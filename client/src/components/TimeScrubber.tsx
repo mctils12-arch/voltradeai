@@ -8,8 +8,9 @@ import type maplibregl from "maplibre-gl";
 import { setTimeAxis } from "@/lib/timeAxis";
 import { subscribeUnits } from "@/lib/units";
 import {
-  FleetReplayController, type ReplayState, type ReplayKind,
+  FleetReplayController, type ReplayState,
 } from "@/lib/air/fleetReplayController";
+import { WORLD_CHOICE, replayKindsFor, replayLayerId, worldCountsText } from "@/lib/replay/worldReplay";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
   type CloseApproachEntry,
@@ -60,6 +61,7 @@ const AXIS_PUBLISH_SEC = 60;
 const AXIS_PUBLISH_MIN_MS = 1000;
 
 const LAYERS: Array<{ value: string; label: string }> = [
+  { value: WORLD_CHOICE, label: "Whole world (planes + ships)" },
   { value: "aircraft", label: "Aircraft" },
   { value: "vessels", label: "Vessels" },
   { value: "trains", label: "Trains" },
@@ -70,7 +72,8 @@ const LAYERS: Array<{ value: string; label: string }> = [
 
 // TIME MACHINE v2 T-2/T-4: layers with a window-read backend (same server
 // route, kind= query param). Both replay through the fleet controller.
-const WINDOW_KINDS = new Set(["aircraft", "vessels"]);
+// WORLD REPLAY (2026-12-04): "world" replays both on one clock.
+const WINDOW_KINDS = new Set([WORLD_CHOICE, "aircraft", "vessels"]);
 
 const WINDOW_OPTIONS_SEC: Array<{ value: number; label: string }> = [
   { value: 3600, label: "1h" },
@@ -114,8 +117,10 @@ export default function TimeScrubber({ map, onClose }: {
   map: maplibregl.Map | null;
   onClose: () => void;
 }) {
-  const [layer, setLayer] = useState("aircraft");
+  const [layer, setLayer] = useState(WORLD_CHOICE);
   const isWindowMode = WINDOW_KINDS.has(layer);
+  const kinds = replayKindsFor(layer);
+  const isWorld = kinds.length > 1;
 
   // Snapshot-mode state (trains/fires/alerts/gauges) — unchanged.
   const [hoursBack, setHoursBack] = useState(DEFAULT_HOURS_BACK);
@@ -128,6 +133,9 @@ export default function TimeScrubber({ map, onClose }: {
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const [playhead, setPlayhead] = useState<{ value: number; target: number; playing: boolean } | null>(null);
   const ctrlRef = useRef<FleetReplayController | null>(null);
+  // WORLD REPLAY: the kinds after the first ride the leader's clock
+  const followersRef = useRef<FleetReplayController[]>([]);
+  const [followerStates, setFollowerStates] = useState<Array<ReplayState | null>>([]);
   const axisRef = useRef<number | null>(null);
   const axisPubAtRef = useRef(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -234,20 +242,38 @@ export default function TimeScrubber({ map, onClose }: {
       },
     });
     ctrlRef.current = ctrl;
+    const followers = isWorld ? replayKindsFor(WORLD_CHOICE).slice(1).map((k, i) => new FleetReplayController({
+      map,
+      layerId: replayLayerId(k),
+      debugHook: false,
+      clock: () => ctrl.getPlayhead(),
+      getObstruction: () => panelRef.current?.getBoundingClientRect() ?? null,
+      onState: (s) => setFollowerStates((prev) => { const n = prev.slice(); n[i] = s; return n; }),
+      onPlayhead: () => {},
+    })) : [];
+    followersRef.current = followers;
     return () => {
+      for (const f of followers) f.dispose();
+      followersRef.current = [];
       ctrl.dispose();
       if (ctrlRef.current === ctrl) ctrlRef.current = null;
       setReplay(null);
+      setFollowerStates([]);
       setPlayhead(null);
     };
-  }, [map, isWindowMode]);
+  }, [map, isWindowMode, isWorld]);
 
   // window/step/kind → the controller's query (it re-reads from the CURRENT
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
     if (!isWindowMode) return;
     const to = Math.floor(nowRef.current / 1000);
-    ctrlRef.current?.setQuery({ kind: layer as ReplayKind, fromSec: to - windowSec, toSec: to, stepSec });
+    const ks = replayKindsFor(layer);
+    if (ks.length) ctrlRef.current?.setQuery({ kind: ks[0], fromSec: to - windowSec, toSec: to, stepSec });
+    followersRef.current.forEach((f, i) => {
+      const k = ks[i + 1];
+      if (k) f.setQuery({ kind: k, fromSec: to - windowSec, toSec: to, stepSec });
+    });
     setTimeAxis({ mode: "live" });
     axisRef.current = null;
   }, [layer, isWindowMode, windowSec, stepSec, map]);
@@ -312,8 +338,10 @@ export default function TimeScrubber({ map, onClose }: {
   const cursorValue = playhead?.value ?? toSec;
   const cursorIso = new Date(cursorValue * 1000).toISOString();
   const atLive = isWindowMode ? cursorValue >= toSec - 1 && !winPlaying : hoursBack === 0;
-  const approaches: CloseApproachEntry[] = (layer === "aircraft" && data?.closeApproaches) || [];
-  const caMeta = layer === "aircraft" ? data?.closeApproachesMeta : undefined;
+  const hasAircraft = kinds[0] === "aircraft";
+  const approaches: CloseApproachEntry[] = (hasAircraft && data?.closeApproaches) || [];
+  const caMeta = hasAircraft ? data?.closeApproachesMeta : undefined;
+  const followerData = followerStates.map((s) => s?.data ?? null);
   const focusKey = replay?.focusKey ?? null;
   const lod = replay?.lod;
   // collapsed by default (the panel shares the left edge with the Legend
@@ -389,7 +417,9 @@ export default function TimeScrubber({ map, onClose }: {
         {isWindowMode && replay?.error && <span className="vt-timescrub-error">{replay.error}{data ? " — showing the previous read" : ""}</span>}
         {isWindowMode && !replay?.error && data && (
           <>
-            {data.hexes.length} {data.kind === "vessels" ? "vessels" : "aircraft"}{data.hexes_seen > data.hexes.length && ` (of ${data.hexes_seen})`} in view
+            {isWorld
+              ? worldCountsText([data, ...followerData].map((d, i) => d && kinds[i] ? { kind: kinds[i], shown: d.hexes.length, seen: d.hexes_seen } : null))
+              : <>{data.hexes.length} {data.kind === "vessels" ? "vessels" : "aircraft"}{data.hexes_seen > data.hexes.length && ` (of ${data.hexes_seen})`}</>} in view
             {" · "}{data.step_sec === 0 ? "full fidelity" : `${data.step_sec / 60}min step`}
             {lod && lod.tracks > 0 && ` · ${lod.full} curtains, ${lod.thin} lines, ${lod.headOnly} heads-only`}
             {" · "}{ageText(replay?.fetchedAtMs ?? null, nowTick)}{replay?.loading && " · updating view…"}
@@ -408,7 +438,7 @@ export default function TimeScrubber({ map, onClose }: {
         )}
       </div>
 
-      {isWindowMode && layer === "aircraft" && data && (
+      {isWindowMode && hasAircraft && data && (
         <div className="vt-timescrub-ca" data-vt-timescrub-ca>
           <button className="vt-timescrub-ca-head" data-vt-timescrub-ca-toggle
                   aria-expanded={caExpanded}
@@ -467,7 +497,7 @@ export default function TimeScrubber({ map, onClose }: {
 
       <div className="vt-timescrub-note">
         {isWindowMode
-          ? "Historical replay from our own archive — not live. The replay follows your view (pan, tilt, zoom) and re-reads only when you leave the loaded area; heads move linearly between real recorded fixes and never across a gap. Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day."
+          ? (isWorld ? "Planes and ships play on one clock. " : "") + "Historical replay from our own archive — not live. The replay follows your view (pan, tilt, zoom) and re-reads only when you leave the loaded area; heads move linearly between real recorded fixes and never across a gap. Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day."
           : <>Historical replay from our own archive — not live. Window: last {Math.round(maxHours / 24)} days.
              Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day.</>}
       </div>

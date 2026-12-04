@@ -139,7 +139,10 @@ export class FleetReplayController {
   private readonly onPlayhead: (valueSec: number, targetSec: number, playing: boolean) => void;
   private readonly budget: FleetBudget;
   private readonly fetchMax: number;
-  private readonly layer = new FleetReplayLayer({ id: "fleet-replay-3d" });
+  private readonly layer: FleetReplayLayer;
+  /** WORLD REPLAY (2026-12-04): a follower reads its playhead from the
+   *  leader's clock every SIM frame instead of keeping its own */
+  private readonly clock?: () => { value: number; target: number };
   private readonly getObstruction?: () => RectLike | null;
   private readonly tracker = new CameraTargetTracker();
   private unregs: Array<() => void> = [];
@@ -200,8 +203,18 @@ export class FleetReplayController {
     tier?: string | null;
     /** screen rect of UI covering the map (the panel) — framing avoids it */
     getObstruction?: () => RectLike | null;
+    /** GL layer id; a second controller on the same map needs its own
+     *  (default "fleet-replay-3d") */
+    layerId?: string;
+    /** WORLD REPLAY: follow another controller's playhead (one clock for
+     *  planes + ships). A follower never plays on its own. */
+    clock?: () => { value: number; target: number };
+    /** publish the harness debug hook (default true; one per page) */
+    debugHook?: boolean;
   }) {
     this.map = opts.map;
+    this.layer = new FleetReplayLayer({ id: opts.layerId ?? "fleet-replay-3d" });
+    this.clock = opts.clock;
     this.getObstruction = opts.getObstruction;
     this.onState = opts.onState;
     this.onPlayhead = opts.onPlayhead;
@@ -219,11 +232,13 @@ export class FleetReplayController {
       draws: () => this.layer.getDrawStats(),
       lod: () => this.state.lod,
     };
-    (globalThis as { __vtFleetReplay?: FleetReplayDebug }).__vtFleetReplay = dbg;
-    this.unregs.push(() => {
-      const g = globalThis as { __vtFleetReplay?: FleetReplayDebug };
-      if (g.__vtFleetReplay === dbg) delete g.__vtFleetReplay;
-    });
+    if (opts.debugHook !== false) {
+      (globalThis as { __vtFleetReplay?: FleetReplayDebug }).__vtFleetReplay = dbg;
+      this.unregs.push(() => {
+        const g = globalThis as { __vtFleetReplay?: FleetReplayDebug };
+        if (g.__vtFleetReplay === dbg) delete g.__vtFleetReplay;
+      });
+    }
     this.unregs.push(
       this.loop.register((dt, now) => this.streamTick(now), PRIORITY.STREAM, { label: "fleetReplay.stream" }),
       this.loop.register((dt, now) => this.simTick(dt, now), PRIORITY.SIM, { label: "fleetReplay.sim" }),
@@ -252,7 +267,7 @@ export class FleetReplayController {
   }
 
   setPlaying(p: boolean): void {
-    if (!this.query) return;
+    if (!this.query || this.clock) return;
     if (p && this.playTarget >= this.query.toSec - 0.5) {
       // restart from the window start when play is pressed at the end
       this.playTarget = this.query.fromSec;
@@ -414,6 +429,18 @@ export class FleetReplayController {
   private simTick(dtMs: number, nowMs: number): void {
     if (this.disposed || !this.query) return;
     const q = this.query;
+    if (this.clock) {
+      // follower: the leader's clock IS this playhead (same frame, no own spring)
+      const c = this.clock();
+      const clamp = (v: number) => Math.min(q.toSec, Math.max(q.fromSec, v));
+      if (Number.isFinite(c.value) && Number.isFinite(c.target)) {
+        this.playing = false;
+        this.playTarget = clamp(c.target);
+        this.playValue = clamp(c.value);
+      }
+      this.emitPlayhead(false, nowMs);
+      return;
+    }
     if (this.playing) {
       this.playTarget += (dtMs / 1000) * playRateSecPerSec(q.toSec - q.fromSec, q.stepSec);
       if (this.playTarget >= q.toSec) {

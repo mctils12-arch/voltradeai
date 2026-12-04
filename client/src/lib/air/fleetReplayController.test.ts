@@ -333,3 +333,31 @@ test("helpers: play rate matches the old tick cadence; spring easing is monotone
   let prev = 0;
   for (let x = 0.05; x <= 1; x += 0.05) { const v = springEase(x); assert.ok(v >= prev); prev = v; }
 });
+
+test("WORLD REPLAY: a follower rides the leader's clock and never plays on its own", async () => {
+  const map = fakeMap();
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  const from = T0, to = T0 + 3600;
+  const leader = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: () => {}, onPlayhead: () => {} });
+  let fph = { value: 0, target: 0, playing: true };
+  const follower = new FleetReplayController({
+    map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", layerId: "fleet-replay-3d-vessels", debugHook: false,
+    clock: () => leader.getPlayhead(), onState: () => {}, onPlayhead: (value, target, playing) => { fph = { value, target, playing }; },
+  });
+  assert.ok(map.layers.has("fleet-replay-3d") && map.layers.has("fleet-replay-3d-vessels"), "two layers, two ids");
+  leader.setQuery({ kind: "aircraft", fromSec: from, toSec: to, stepSec: 300 });
+  follower.setQuery({ kind: "vessels", fromSec: from, toSec: to, stepSec: 300 });
+  follower.setPlaying(true); // ignored: the leader owns play
+  assert.equal(follower.isPlaying(), false);
+  leader.setPlayheadTarget(from + 600);
+  step(100, 30);
+  const l = leader.getPlayhead();
+  const fo = follower.getPlayhead();
+  assert.equal(fo.target, l.target);
+  assert.ok(Math.abs(fo.value - l.value) < 1, `same instant (${fo.value} vs ${l.value})`);
+  assert.equal(fph.playing, false);
+  follower.dispose();
+  assert.ok(map.layers.has("fleet-replay-3d"), "disposing the follower leaves the leader's layer");
+  leader.dispose();
+});
