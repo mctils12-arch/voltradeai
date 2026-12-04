@@ -522,3 +522,17 @@ test("SwimPlanStore: seedHistory drops stale, malformed and impossible rows; uns
   s.upsert(f, now);
   assert.equal(s.lookup("DAL1234", now)!.firstSeen, now, "no matching seed row -> first-seen is now");
 });
+
+test("arrival ETA (2026-12-04): parsed from <arrival> runwayTime, kept through messages that carry none", () => {
+  const [f] = parseSfdpsMessages(FH);
+  assert.equal(f.arrivalTime, Date.parse("2026-09-28T16:40:00Z"));
+  assert.equal(f.arrivalTimeActual, false);
+  assert.equal(f.departureTime, Date.parse("2026-09-28T14:30:00Z"), "the departure time is not mistaken for the arrival");
+  const store = new SwimPlanStore();
+  const now = Date.parse("2026-09-28T14:00:00Z");
+  store.upsert(f, now);
+  store.upsert({ ...f, arrivalTime: null, arrivalTimeActual: undefined, routePoints: [] }, now + 60_000);
+  const p = store.lookup("DAL1234", now + 60_000);
+  assert.equal(p?.arrivalTime, Date.parse("2026-09-28T16:40:00Z"));
+  assert.equal(p?.arrivalTimeActual, false);
+});

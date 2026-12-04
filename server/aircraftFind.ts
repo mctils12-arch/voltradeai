@@ -38,7 +38,19 @@
 // planes ("watched_only": someone is asking for one aircraft by name); once
 // the quota is SPENT no lookup leaves and the answer comes from what the
 // server holds, with upstream "limited".
-// PRIVACY: community ADS-B only (adsb.lol, ODbL) — nothing FAA/SWIM-sourced.
+// FILED PLAN (2026-12-04, owner: "when I type in an airplane … there is no
+// ADS-B signal … can we go and look if there's a flight plan that's made? And
+// then be like, oh, this is where its ETA is"): when the answer is NOT live,
+// the FAA SWIM SFDPS filed plan for the tail (or the callsign it last flew
+// under) rides along as `filed_plan` — route ends, departure time and ETA,
+// labeled FAA-filed. A plan is a plan, not a position: the state is never
+// promoted and no position is drawn from it.
+// N-NUMBER -> HEX (same day): a US tail with no snapshot/registry row gets
+// its ICAO hex computed (shared/nNumber.ts), so the provider's hex lookup and
+// our archive can still answer for it.
+// PRIVACY: positions are community ADS-B only (adsb.lol, ODbL). FAA SWIM data
+// appears only as `filed_plan`, and never for an FAA LADD aircraft (the
+// owner asked the FAA to limit display): filed = "withheld_ladd" instead.
 // IDENTITY: exact matches only; a row is never attributed to a tail it does
 // not itself name.
 
@@ -47,6 +59,7 @@ import { adsbLolGovernor, adsbLolRequestHeaders, parseRetryAfter, type UpstreamG
 import type { FixBatch } from "./aircraftFixBus";
 import { mapPointAircraft } from "./aircraftTiling";
 import { ROW_FIELDS, encodeRow, toSnapRow, type SnapRow } from "./globalSnapshot";
+import { nNumberToIcao } from "../shared/nNumber";
 import {
   HEARD_FRESH_MS, batchUrl, heardFromRaw, hexBatchUrl, normalizeReg, rawAircraftRows, rawHasPosition,
   upstreamBaseMs, type HeardReading, type RawAircraft, type TrackedPlane,
@@ -123,6 +136,24 @@ export interface FindLastSeen {
   via: "snapshot" | "tracked" | "archive" | "upstream";
 }
 
+/** the FAA-filed plan for a tail that is not live (aircraftFindFiled.ts) */
+export interface FindFiledPlan {
+  callsign: string;
+  departure: string | null;
+  arrival: string | null;
+  /** ms epoch: actual when the FAA reported it, else the filed estimate */
+  departure_time: number | null;
+  /** ms epoch: the FAA's ETA (or actual arrival when arrival_actual) */
+  arrival_time: number | null;
+  arrival_actual: boolean;
+  cruise_alt_ft: number | null;
+  status: string | null;
+  /** when the FAA last updated this plan (ms) */
+  updated_at: number;
+  source: string;
+}
+export type FindFiled = "found" | "none" | "withheld_ladd" | "not_needed" | "unavailable";
+
 export interface FindResult {
   kind: "raw";
   q: string;
@@ -148,6 +179,9 @@ export interface FindResult {
    *  (not finished within FIND_ARCHIVE_BUDGET_MS: this answer does not include
    *  it, and asking again in a few seconds will); "failed"; "no_hex" */
   archive: "read" | "not_needed" | "timed_out" | "failed" | "no_hex";
+  /** a not-live tail's FAA-filed plan (null when live, none, or withheld) */
+  filed_plan: FindFiledPlan | null;
+  filed: FindFiled;
   source: string;
   honesty: string;
 }
@@ -167,6 +201,10 @@ export interface FindDeps {
   timeoutMs?: number;
   /** time allowed for lastArchived inside one answer (default FIND_ARCHIVE_BUDGET_MS) */
   archiveBudgetMs?: number;
+  /** the FAA-filed plan for a callsign (injected: aircraftFindFiled.ts);
+   *  "ladd" = an FAA LADD aircraft whose plan must not be shown; absent =
+   *  no filed-plan feed */
+  filedPlan?: (callsign: string, hex: string | null) => FindFiledPlan | null | "ladd";
 }
 
 export interface AircraftFinder {
@@ -234,8 +272,21 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
       kind: "raw", q: q.ident, hex: null, reg: null, at: now(), age_s: null,
       fields: ROW_FIELDS, rows: [], heard: null, last_seen: null, tracked: false,
       answered_from: null, upstream: "not-needed", archive: "not_needed", source: FIND_SOURCE, honesty: FIND_HONESTY,
+      filed_plan: null, filed: "not_needed",
       ...o,
     });
+    /** a not-live answer carries the FAA-filed plan when one exists */
+    const withPlan = (r: FindResult, callsigns: Array<string | null | undefined>): FindResult => {
+      if (!deps.filedPlan) return { ...r, filed: "unavailable" };
+      let ladd = false;
+      for (const cs of Array.from(new Set(callsigns.filter((c): c is string => !!c).map((c) => c.trim().toUpperCase())))) {
+        let p: FindFiledPlan | null | "ladd" = null;
+        try { p = deps.filedPlan(cs, r.hex); } catch (e) { lastError = errText(e); return { ...r, filed: "unavailable" }; }
+        if (p === "ladd") { ladd = true; continue; }
+        if (p) return { ...r, filed_plan: p, filed: "found" };
+      }
+      return { ...r, filed: ladd ? "withheld_ladd" : "none" };
+    };
     const ageS = (ms: number) => Math.max(0, Math.round((now() - ms) / 100) / 10);
 
     // 1. the worldwide snapshot (which also holds the tracked fixes)
@@ -250,7 +301,10 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     const hexHint = q.hex ?? snap?.hex ?? null;
     const tp = planes.find((p) => p.reg === q.ident)
       ?? (hexHint ? planes.find((p) => String(p.hex || "").toLowerCase() === hexHint) : undefined);
-    const hex = hexHint ?? (tp?.hex ? String(tp.hex).toLowerCase() : null);
+    const heldHex = hexHint ?? (tp?.hex ? String(tp.hex).toLowerCase() : null);
+    // a US tail nobody holds: its hex is computed from the N-number (for our
+    // archive; the provider is still asked by registration, as before)
+    const hex = heldHex ?? nNumberToIcao(q.ident);
     const reg = tp?.reg ?? (snap?.reg ? String(snap.reg).toUpperCase() : null);
     const ident = { hex, reg, tracked: !!tp };
 
@@ -268,7 +322,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     const newest = (): FindLastSeen | null => (lastSeen.length ? lastSeen.reduce((a, b) => (b.at > a.at ? b : a)) : null);
     const heardFresh = (h: HeardReading | null | undefined): h is HeardReading => !!h && t - h.at <= HEARD_FRESH_MS;
     if (heardFresh(tp?.heard) && !tp?.heard?.has_position) {
-      return base({ ...ident, state: "heard", age_s: ageS(tp.heard.at), heard: tp.heard, last_seen: newest(), answered_from: "tracked" });
+      return withPlan(base({ ...ident, state: "heard", age_s: ageS(tp.heard.at), heard: tp.heard, last_seen: newest(), answered_from: "tracked" }), [q.ident, snap?.callsign]);
     }
 
     // 3. ONE upstream lookup
@@ -278,7 +332,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     if (!gov.admit("find", t)) counts.upstream_quota_skips++;
     else if (!allowUpstream(t)) counts.upstream_limited++;
     else {
-      const up = await askUpstream({ hex, ident: q.ident });
+      const up = await askUpstream({ hex: heldHex, ident: q.ident });
       if (up === "error") upstream = "error";
       else if (!up.row) upstream = "empty";
       else {
@@ -300,7 +354,7 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
           if (row) lastSeen.push({ at: row.seenAt, lat: row.lat, lon: row.lon, alt_ft: row.altFt, via: "upstream" });
         }
         if (heardFresh(heard)) {
-          return base({ hex: upHex, reg: upReg, tracked: !!tp, state: "heard", age_s: ageS(heard.at), heard, last_seen: newest(), answered_from: "upstream", upstream });
+          return withPlan(base({ hex: upHex, reg: upReg, tracked: !!tp, state: "heard", age_s: ageS(heard.at), heard, last_seen: newest(), answered_from: "upstream", upstream }), [q.ident, upReg, snap?.callsign]);
         }
       }
     }
@@ -329,9 +383,9 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     }
     const last = newest();
     if (last) {
-      return base({ ...ident, state: "last_seen", age_s: ageS(last.at), last_seen: last, answered_from: last.via === "upstream" ? "upstream" : last.via, upstream, archive });
+      return withPlan(base({ ...ident, state: "last_seen", age_s: ageS(last.at), last_seen: last, answered_from: last.via === "upstream" ? "upstream" : last.via, upstream, archive }), [q.ident, reg, snap?.callsign]);
     }
-    return base({ ...ident, state: "unknown", upstream, archive });
+    return withPlan(base({ ...ident, state: "unknown", upstream, archive }), [q.ident, reg, snap?.callsign]);
   };
 
   return {
@@ -384,3 +438,4 @@ export function registerAircraftFindRoute(app: Express, deps: FindDeps): Aircraf
   });
   return finder;
 }
+

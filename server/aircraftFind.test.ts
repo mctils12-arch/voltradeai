@@ -336,7 +336,8 @@ test("the archive field says what happened: read, failed, not needed for a live 
   const l = await createAircraftFinder(live.deps).find(q("ab8c8e"));
   assert.equal(l.state, "live");
   assert.equal(l.archive, "not_needed");
-  assert.equal((await createAircraftFinder(rig().deps).find(q("N404XX"))).archive, "no_hex");
+  // (2026-12-04) a US N-number now has its hex computed, so "no hex" is a non-US tail
+  assert.equal((await createAircraftFinder(rig().deps).find(q("G-EZTL"))).archive, "no_hex");
 });
 
 test("withinBudget: the value in time, the fallback after it, an early failure thrown, a late failure swallowed", async () => {
@@ -354,4 +355,75 @@ test("withinBudget: the value in time, the fallback after it, an early failure t
     process.off("unhandledRejection", onUnhandled);
   }
   assert.equal(unhandled, 0, "a read that fails after its budget is not an unhandled rejection");
+});
+
+// ── 2026-12-04: no ADS-B -> the FAA-filed plan and ETA; N-number -> hex ──
+import { filedPlanFromSwim, FILED_SOURCE } from "./aircraftFindFiled";
+import { SwimPlanStore, type SwimFlightMessage } from "./swimSfdps";
+
+const swimMsg = (o: Partial<SwimFlightMessage> = {}): SwimFlightMessage => ({
+  gufi: "g-1", callsign: "N843S", departure: "KCLT", arrival: "KTEB", cruiseAltFt: 41000, routeText: "KCLT..KTEB",
+  routePoints: [], messageType: "FH", isAmendment: false, isCancellation: false, isCompleted: false,
+  timestamp: T0 - 60_000, departureTime: T0 + 30 * 60_000, arrivalTime: T0 + 125 * 60_000, arrivalTimeActual: false,
+  position: null, flightStatus: "PROPOSED", ...o,
+});
+
+test("a US tail nobody holds: its hex is computed from the N-number so our archive can answer", async () => {
+  const r = rig();
+  let askedHex: string | null = null;
+  r.deps.lastArchived = async (h) => { askedHex = h; return null; };
+  const out = await createAircraftFinder(r.deps).find(q("N843S"));
+  assert.equal(out.hex, "ab8c8e");
+  assert.equal(askedHex, "ab8c8e");
+  assert.deepEqual(r.calls, ["https://api.adsb.lol/v2/reg/N843S"], "the provider is still asked by registration");
+  assert.equal(out.archive, "read");
+});
+
+test("NOT LIVE + a filed plan: the FAA plan and ETA ride along; the state is never promoted, no position drawn", async () => {
+  const store = new SwimPlanStore();
+  store.upsert(swimMsg(), T0 - 60_000);
+  const r = rig();
+  r.deps.filedPlan = filedPlanFromSwim(() => store, () => false, () => T0);
+  const out = await createAircraftFinder(r.deps).find(q("N843S"));
+  assert.equal(out.state, "unknown");
+  assert.equal(out.last_seen, null);
+  assert.equal(out.filed, "found");
+  assert.deepEqual(out.filed_plan, {
+    callsign: "N843S", departure: "KCLT", arrival: "KTEB", departure_time: T0 + 30 * 60_000,
+    arrival_time: T0 + 125 * 60_000, arrival_actual: false, cruise_alt_ft: 41000, status: "PROPOSED",
+    updated_at: T0 - 60_000, source: FILED_SOURCE,
+  });
+});
+
+test("an FAA LADD aircraft's filed plan is withheld, never shown", async () => {
+  const store = new SwimPlanStore();
+  store.upsert(swimMsg(), T0 - 60_000);
+  const r = rig();
+  r.deps.filedPlan = filedPlanFromSwim(() => store, (hex, cs) => hex === "ab8c8e" || cs === "N843S", () => T0);
+  const out = await createAircraftFinder(r.deps).find(q("N843S"));
+  assert.equal(out.filed, "withheld_ladd");
+  assert.equal(out.filed_plan, null);
+});
+
+test("filed plan: none, cancelled, live answers and no feed are each said honestly", async () => {
+  const store = new SwimPlanStore();
+  const r = rig();
+  r.deps.filedPlan = filedPlanFromSwim(() => store, () => false, () => T0);
+  assert.equal((await createAircraftFinder(r.deps).find(q("N843S"))).filed, "none");
+  store.upsert(swimMsg({ flightStatus: "CANCELLED" }), T0 - 60_000);
+  const c = rig();
+  c.deps.filedPlan = filedPlanFromSwim(() => store, () => false, () => T0);
+  assert.equal((await createAircraftFinder(c.deps).find(q("N843S"))).filed_plan, null);
+  const live = rig();
+  live.deps.filedPlan = () => { throw new Error("a live answer must not ask"); };
+  live.snapshot.ingest({ provider: "adsblol", origin: "tracked", aircraft: [fix()], fetchedAt: T0 - 4_000 }, T0 - 4_000);
+  const l = await createAircraftFinder(live.deps).find(q("N843S"));
+  assert.equal(l.state, "live");
+  assert.equal(l.filed, "not_needed");
+  assert.equal((await createAircraftFinder(rig().deps).find(q("N843S"))).filed, "unavailable");
+});
+
+test("routes.ts wires the filed-plan reader with the LADD check", () => {
+  const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  assert.match(src, /filedPlan: filedPlanFromSwim\(\(\) => getFlightPlanContext\(\)\.swim, \(h, c\) => laddRegistry\(\)\.isLadd\(h, c\)\)/);
 });

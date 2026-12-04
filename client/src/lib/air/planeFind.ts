@@ -56,6 +56,51 @@ export interface PlaneFindAnswer {
   last_seen?: FindLastSeen | null;
   tracked?: boolean;
   upstream?: string | null;
+  /** 2026-12-04: a not-live tail's FAA-filed plan (route ends, ETD, ETA) */
+  filed_plan?: FindFiledPlan | null;
+  filed?: 'found' | 'none' | 'withheld_ladd' | 'not_needed' | 'unavailable';
+}
+
+/** GET /api/data/aircraft/find's filed_plan (FAA SWIM SFDPS, as filed) */
+export interface FindFiledPlan {
+  callsign: string;
+  departure: string | null;
+  arrival: string | null;
+  departure_time: number | null;
+  arrival_time: number | null;
+  arrival_actual: boolean;
+  cruise_alt_ft: number | null;
+  status: string | null;
+  updated_at: number;
+}
+
+/** "18:30Z" */
+const fmtZulu = (ms: number): string => `${new Date(ms).toISOString().slice(11, 16)}Z`;
+/** "in 1 h 35 min" / "25 min ago" */
+function relTime(ms: number, nowMs: number): string {
+  const mins = Math.round((ms - nowMs) / 60_000);
+  const a = Math.abs(mins);
+  const span = a >= 60 ? `${Math.floor(a / 60)} h${a % 60 ? ` ${a % 60} min` : ''}` : `${a} min`;
+  return a === 0 ? 'now' : mins > 0 ? `in ${span}` : `${span} ago`;
+}
+
+/**
+ * The no-ADS-B answer's flight plan sentence (owner 2026-12-04: "there is no
+ * ADS-B signal … look if there's a flight plan that's made … this is where
+ * its ETA is"). FILED, never a position; '' when there is nothing to say.
+ */
+export function filedPlanSentence(ans: Pick<PlaneFindAnswer, 'filed' | 'filed_plan'>, nowMs: number): string {
+  if (ans.filed === 'withheld_ladd') {
+    return 'its FAA flight plan is not shown: the owner limits its display through the FAA LADD privacy program';
+  }
+  const p = ans.filed_plan;
+  if (ans.filed !== 'found' || !p) return ans.filed === 'none' ? 'no FAA flight plan is on file for it right now' : '';
+  const route = `${p.departure ?? '?'} → ${p.arrival ?? '?'}`;
+  const parts = [`FAA flight plan on file: ${route}`];
+  if (finite(p.departure_time)) parts.push(`${p.departure_time > nowMs ? 'departs' : 'departed'} ${fmtZulu(p.departure_time)} (${relTime(p.departure_time, nowMs)})`);
+  if (finite(p.arrival_time)) parts.push(`${p.arrival_actual ? 'landed' : 'ETA'} ${fmtZulu(p.arrival_time)} (${relTime(p.arrival_time, nowMs)})`);
+  else parts.push('no ETA filed');
+  return `${parts.join(', ')} — as filed with the FAA, not a tracked position`;
 }
 
 /** 'invalid' = the server refused the query's shape; null = unreachable. */
@@ -136,8 +181,10 @@ export function decidePlaneFind(
       };
     }
   }
+  const plan = filedPlanSentence(ans, nowMs);
+  const withPlan = (note: string): string => (plan ? `${note}. ${plan[0].toUpperCase()}${plan.slice(1)}` : note);
   if (ans.state === 'heard' && ans.heard && finite(ans.heard.at)) {
-    return { kind: 'heard', note: heardSentence(label, ans.heard, nowMs, ans.last_seen, system) };
+    return { kind: 'heard', note: withPlan(heardSentence(label, ans.heard, nowMs, ans.last_seen, system)) };
   }
   const ls = ans.last_seen;
   if (ans.state === 'last_seen' && ls && finite(ls.at) && finite(ls.lat) && finite(ls.lon)) {
@@ -147,14 +194,14 @@ export function decidePlaneFind(
     const via = VIA_TEXT[String(ls.via || '')];
     return {
       kind: 'last_seen', hex: ans.hex ? String(ans.hex).toLowerCase() : null, reg: ans.reg ?? null,
-      note: `${head} — last seen ${fmtAgeShort(Math.max(0, nowMs - ls.at))} ago near ${fmtLatLon(ls.lat, ls.lon)}${alt}${via ? ` (${via})` : ''}`
-        + (ans.hex ? '; its archived trips are on the card' : ''),
+      note: withPlan(`${head} — last seen ${fmtAgeShort(Math.max(0, nowMs - ls.at))} ago near ${fmtLatLon(ls.lat, ls.lon)}${alt}${via ? ` (${via})` : ''}`
+        + (ans.hex ? '; its archived trips are on the card' : '')),
     };
   }
   return {
     kind: 'unknown',
-    note: `no "${q}" in the current view, our worldwide feed, the 24/7 tracked list or the provider's lookup right now${upstreamCaveat(ans.upstream)}`
-      + ' — it may be on the ground with its transponder off, or outside receiver coverage; type searches (e.g. B738) cover the current view only; watched planes stay reachable via their archive',
+    note: withPlan(`no "${q}" in the current view, our worldwide feed, the 24/7 tracked list or the provider's lookup right now${upstreamCaveat(ans.upstream)}`
+      + ' — it may be on the ground with its transponder off, or outside receiver coverage; type searches (e.g. B738) cover the current view only; watched planes stay reachable via their archive'),
   };
 }
 
