@@ -181,6 +181,11 @@ export interface SwimFlightMessage {
   timestamp: number | null;
   /** best departure time known (actual > estimated), ms epoch */
   departureTime: number | null;
+  /** additive (2026-12-04): best arrival time known (actual > estimated:
+   *  the ETA), ms epoch; absent/null when the message carries none */
+  arrivalTime?: number | null;
+  /** true when arrivalTime is the ACTUAL arrival, false = an estimate */
+  arrivalTimeActual?: boolean;
   /** en-route position report when carried */
   position: { lat: number; lon: number; altFt: number | null } | null;
   flightStatus: string | null;
@@ -471,6 +476,16 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     }
     departureTime = departureTime ?? isoMs(deepAttr(dep, ["time", "timeValue"]));
   }
+  // the same reading for the arrival: <arrival><runwayPositionAndTime><runwayTime>
+  // <estimated time=…/> is the FAA's ETA; <actual> once it has landed
+  let arrivalTime: number | null = null;
+  let arrivalTimeActual = false;
+  if (arr) {
+    for (const k of ["actual", "estimated", "controlled", "target"]) {
+      const t = isoMs(attr(findFirst(arr, k), "time") ?? textOf(findFirst(arr, k)));
+      if (t != null) { arrivalTime = t; arrivalTimeActual = k === "actual"; break; }
+    }
+  }
 
   let position: SwimFlightMessage["position"] = null;
   const enRoute = findFirst(flight, "enRoute");
@@ -484,6 +499,7 @@ function extractFlight(flight: XNode, message: XNode | null): SwimFlightMessage 
     gufi: gufi ? gufi.trim() : null, callsign, departure, arrival, cruiseAltFt,
     routeText: routeText ? routeText.trim() : null, routePoints, ...(routeKind ? { routeKind } : {}), messageType,
     isAmendment, isCancellation, isCompleted, timestamp, departureTime, position,
+    ...(arrivalTime != null ? { arrivalTime, arrivalTimeActual } : {}),
     flightStatus: flightStatus || null,
   };
 }
@@ -668,6 +684,9 @@ export interface StoredSwimPlan {
   flightStatus: string | null;
   timestamp: number | null;
   departureTime: number | null;
+  /** additive (2026-12-04): ETA (or actual arrival), ms epoch */
+  arrivalTime?: number | null;
+  arrivalTimeActual?: boolean;
   firstSeen: number;
   updatedAt: number;
   amendments: number;
@@ -824,6 +843,10 @@ export class SwimPlanStore {
       flightStatus: keep(m.flightStatus, prev?.flightStatus),
       timestamp: m.timestamp ?? prev?.timestamp ?? null,
       departureTime: m.departureTime ?? prev?.departureTime ?? null,
+      ...((m.arrivalTime ?? prev?.arrivalTime) != null
+        ? { arrivalTime: (m.arrivalTime ?? prev?.arrivalTime) as number,
+            arrivalTimeActual: m.arrivalTime != null ? !!m.arrivalTimeActual : !!prev?.arrivalTimeActual }
+        : {}),
       firstSeen: prev?.firstSeen ?? restored?.firstSeen ?? now,
       updatedAt: now,
       amendments: prev?.amendments ?? restored?.amendments ?? 0,

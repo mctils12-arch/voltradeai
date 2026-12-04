@@ -194,3 +194,27 @@ test('refreshTrackedSignals: fetches only when nothing was published recently; o
   assert.equal(trackedSignalFor('ab8c8e', t), 'live', 'a failed refresh leaves the last rows (they expire by age)');
   assert.equal(trackedSignalFor('ab8c8e', t + TRACKED_SIGNAL_MAX_AGE_MS), null);
 });
+
+// ── 2026-12-04: no ADS-B -> the FAA-filed plan and its ETA ──
+import { filedPlanSentence } from './planeFind.ts';
+
+test('no ADS-B + a filed plan: route, ETD and ETA in Zulu with relative times, labeled as filed — never a position', () => {
+  const plan = {
+    callsign: 'N843S', departure: 'KCLT', arrival: 'KTEB', departure_time: NOW + 30 * 60_000,
+    arrival_time: NOW + 125 * 60_000, arrival_actual: false, cruise_alt_ft: 41000, status: 'PROPOSED', updated_at: NOW,
+  };
+  const s = filedPlanSentence({ filed: 'found', filed_plan: plan }, NOW);
+  assert.match(s, /^FAA flight plan on file: KCLT → KTEB, departs \d\d:\d\dZ \(in 30 min\), ETA \d\d:\d\dZ \(in 2 h 5 min\) — as filed with the FAA, not a tracked position$/);
+  const u = decidePlaneFind('N843S', { state: 'unknown', upstream: 'empty', filed: 'found', filed_plan: plan }, NOW, 'imperial');
+  assert.equal(u.kind, 'unknown', 'a plan never promotes the state');
+  assert.match(u.note, /archive\. FAA flight plan on file: KCLT → KTEB/);
+  const gone = filedPlanSentence({ filed: 'found', filed_plan: { ...plan, departure_time: NOW - 60 * 60_000, arrival_time: null } }, NOW);
+  assert.match(gone, /departed \d\d:\d\dZ \(1 h ago\), no ETA filed/);
+});
+
+test('LADD withheld, none on file, and no feed are each worded honestly', () => {
+  assert.match(filedPlanSentence({ filed: 'withheld_ladd', filed_plan: null }, NOW), /LADD privacy program/);
+  assert.equal(filedPlanSentence({ filed: 'none', filed_plan: null }, NOW), 'no FAA flight plan is on file for it right now');
+  assert.equal(filedPlanSentence({ filed: 'unavailable', filed_plan: null }, NOW), '');
+  assert.equal(filedPlanSentence({}, NOW), '');
+});

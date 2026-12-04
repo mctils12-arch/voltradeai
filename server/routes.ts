@@ -38,6 +38,8 @@ import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { registerAircraftFindRoute } from "./aircraftFind";
+import { filedPlanFromSwim } from "./aircraftFindFiled";
+import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
 import { startGlobalScopes, GLOBAL_SCOPES, GLOBAL_POLL_MS } from "./globalScopes";
@@ -1099,6 +1101,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     tracked: () => trackedPoller.getRegistry().planes,
     publish: publishFixes,
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
+    filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c)), // a not-live tail's FAA-filed plan + ETA (never LADD)
   });
   // GET /api/data/aircraft/estimate/:hex — the last real fix and, beside it, an ESTIMATED position and path
   // (dead reckoning, then along the route), every part marked estimated (server/aircraftEstimate.ts)
