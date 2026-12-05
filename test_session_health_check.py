@@ -181,6 +181,18 @@ def test_subsystems_warn_on_degraded():
     assert "alpaca=error" in f["detail"]
 
 
+def test_subsystems_warn_on_a_stale_faa_chart_cycle():
+    # 2026-12-05: the /data map's FAA charts served an edition 37 days past its
+    # expiry with no alarm. /api/health now carries `charts`; a stale cycle
+    # must reach the session report as a WARN, not be skipped as informational.
+    h = _health()
+    h["checks"]["charts"] = {"status": "degraded", "stale": ["sectional", "tac", "ifrlow", "ifrhigh"],
+                             "days_expired": 37, "gates_top_level_status": False}
+    f = hc.check_health_subsystems(h)
+    assert f["severity"] == hc.WARN
+    assert "charts=degraded" in f["detail"]
+
+
 def test_subsystems_ignores_bot_status_field():
     # bot's own status vocabulary ("active") is not the ok/error vocabulary
     # the other subsystems use — must not be misclassified as degraded.

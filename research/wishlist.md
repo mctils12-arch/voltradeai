@@ -5062,3 +5062,23 @@ ALSO FOR THE HUMAN, same family, not proposed: the limit counts the whole accoun
 - OWNER BUTTONS ON THE AI ENGINE PAGE: YES ("i like the onwer buttons"): run a scan now, reset the circuit breaker, close a position, place a manual order.
 - THE THREE LEGACY MONITORING ROUTES: REMOVE ("if the old monitoring routes dont work get rid of them"), with the tests that pinned them.
 - STILL WITH THE HUMAN after that conversation: the kill-switch option for the new base holding (recommended: option 2, the kill measured from a peak reset on the day the base changes); the daily loss day (recommended: option A, this file 2026-11-20); execution-layer decisions 1 to 4; the routine fixes; ADSBLOL_API_KEY (the human was filling in the free key request form on 11-25); the two missing chart-bake settings (R2_ACCOUNT_ID, R2_TILES_BUCKET, in the cloud environment the bake routine runs in, not Railway).
+
+## 2026-12-05 — TWO DARK FEEDS THAT ONLY THE HUMAN CAN TURN BACK ON (health agent, A5 program inventory; no spend in either)
+
+1. GOOGLE AIR QUALITY API — dark since 2026-10-06 (human action, about 3 minutes, $0).
+   - WHAT IS DARK: the `airquality` archive (16 strategic sites, one current-conditions reading every 3 h each, started 2026-07-07) has 92 day files, the newest 2026-10-06. /api/data/streams reads it stale (1,384 h on 12-05). The /data Air Quality page (#/data/air-quality) shows no readings. Nothing has been recorded for 60 days, and an archive gap never refills.
+   - WHAT THE SERVER READS (/api/data/air-quality, 2026-12-05 16:40Z): every site answers HTTP 403 PERMISSION_DENIED / SERVICE_DISABLED: "Air Quality API is not yet enabled on the GCP project".
+   - LIKELY CAUSE, NOT VERIFIED (no session can see the GCP console): the stream worked for three months and stopped on 10-06, the day after the $300 trial is estimated to have ended (~2026-10-05, this file's GCP item). Google Maps Platform APIs need an active billing account even inside the free monthly allotment, and they read as disabled when billing lapses. So either the API was disabled or the project's billing account is no longer active.
+   - ACTION (the human): in https://console.cloud.google.com for the project that owns GOOGLE_MAPS_API_KEY: (a) Billing: confirm a billing account is linked and active; (b) APIs & Services → Library → "Air Quality API" → Enable; (c) the key's API restrictions list Air Quality API. Readings return on the next 3-hourly poll, with no deploy. Check: /api/data/air-quality `count` > 0 and no `awaiting_enable`.
+   - SPEND: $0 expected. The server's budget guard holds it to about 128 calls a day (about 3,900 a month) against the 5,000 free calls a month. The GCP $20 budget tripwire recommended earlier in this file still applies.
+   - BUILD-FIRST: not a purchase; the build exists (#353) and only the toggle is missing.
+
+2. FAA CHART BAKE SETTINGS — the reason the /data FAA charts stopped advancing (restating the 11-25 item with today's evidence).
+   - EVIDENCE (2026-12-05): all four chart layers (VFR Sectional, TAC, IFR Low, IFR High) serve the 2026-09-03 edition, 37 days past its 2026-10-29 expiry.
+     - The FAA's own tile service still reports "Updated with the latest charts on 09-03-2026" for all four.
+     - The FAA has posted the GeoTIFFs for 10-29 and already for 12-24 (scripts/faa_charts/cycle.py newest_published).
+     - Our own bake, the designed way past the service's lag, has never published an edition: the manifest at R2_PUBLIC_URL/tiles/faa/manifest.json lists none for any chart.
+     - scripts/faa_charts/run.py cannot publish without R2_ACCOUNT_ID and R2_TILES_BUCKET where it runs. This session has R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_PUBLIC_URL, but not those two.
+   - ACTION (the human): add R2_ACCOUNT_ID and R2_TILES_BUCKET (the public tiles bucket behind R2_PUBLIC_URL) to the cloud environment that runs the chart-bake routine. The next run publishes Sectional and TAC. IFR Low/High stay on the FAA service until a stricter IFR edge match ships (their gate failed on 2026-10-06).
+   - SPEND: $0. R2 storage is about 1.7 GB per edition, within the free tier, with two editions only around a switch.
+   - WHAT CHANGED TODAY (v1.0.1579): /api/health carries a `charts` check. It reads degraded whenever a served edition is past its cycle, so every session's health check now reports the stall as a WARN instead of leaving it to a map badge.

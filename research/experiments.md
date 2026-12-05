@@ -121467,3 +121467,33 @@ TESTS: test_event_reaction_study.py +1 (events on the last, second-to-last and 2
 RERUN: no manual trigger exists. A process that boots inside Saturday 07:00-15:00 ET runs it 2 minutes after boot (the week's attempt is per process; latest is null). So a deploy of this PR before ~19:55Z today starts the re-run on the warm cache; otherwise Saturday 12-12 12:02Z (the cache stays valid: panel b20261129 refreshes after 30 days). PRIORS for the next run: ends ok 0.75; if it ends error, the reason names a frame in summarize/panel_verdicts 0.6 of that; elapsed under 60 min on the warm cache 0.5 (unknown how much of today's 2.5 h was fetching).
 ROLLBACK: revert; or VOLTRADE_EVENT_STUDY=0. Trigger: a run that errors in win() or measure_ticker again.
 STARVED: no.
+
+## 2026-12-05 (Sat, ~17:30Z, deploy window open) [REPAIR] — T-DATACORE serving module (server/aeroCharts.ts + test) + one /api/health line (server/bot.ts, outside frozen paths) + scripts test pin (test_session_health_check.py) + shared (package.json, research/wishlist.md, research/experiments.md) — the FAA chart cycle stalled 37 days with no alarm: /api/health now carries a `charts` check (v1.0.1579)
+VERSION: v1.0.1579.
+EVIDENCE (production v1.0.1578, 2026-12-05 16:40Z):
+- /api/data/aero/status: Sectional, TAC, IFR Low and IFR High all have edition 2026-09-03, editionSource service-metadata, expires 2026-10-29, expired true, behindCurrentCycle true, tileSource faa-service. `ownBake.published` is empty for all four; the manifest was read 16:14Z with no error.
+- Upstream FAA ArcGIS metadata, read directly: all four report "Updated with the latest charts on 09-03-2026".
+- scripts/faa_charts/cycle.py newest_published: 2026-12-24 for all four families, so the FAA has posted the 10-29 GeoTIFFs and the next cycle's too.
+ROOT CAUSE (three parts, read, not assumed):
+- (1) UPSTREAM LAG: the FAA's tile service never loaded the 10-29 cycle. It is still on 09-03, now 37 days into the next cycle. The 10-06 entry measured the same lag (07-09 while 09-03 was out), so this is how the service behaves.
+- (2) THE DESIGNED WAY PAST IT NEVER RAN TO PUBLICATION: our own bake (scripts/faa_charts/run.py, v1.0.1033) baked 09-03 in a session on 10-06 but could not upload: "needs R2_ACCOUNT_ID + R2_TILES_BUCKET". Since then the routine that runs it has lacked the same two settings (wishlist 2026-11-25 "still with the human"). The manifest has never named an edition, so the server correctly stays on the lagging service.
+- (3) NOTHING ALARMED: the expiry existed only as the map card's badge and a field on /api/data/aero/status. /api/health, scripts/session_health_check.py and research_state_check.py had no chart check, so a 37-day stall surfaced only in this program's A5 inventory. Law V ("a provider chain that falls through to its last option logs the failure loudly") was violated at (3).
+- (1) is the FAA's and (2) is the human's (two settings). The code defect is (3), and it is fixed here.
+PRIOR (stated before building): a `charts` block on /api/health reading degraded when a served edition is past its cycle would have turned every DAILY session's subsystems check from OK to WARN on 2026-10-29. P(the session check picks it up with no change to session_health_check.py) 0.9, because check_health_subsystems WARNs on any non-ok check. Confirmed by test.
+FIX:
+- server/aeroCharts.ts: pure `aeroCycleHealth(rows, now)`. Status: degraded when any chart's served edition is expired or behind the current FAA cycle; unknown when the metadata is unreadable or the service is not mounted; ok otherwise. It reports names, editions, days expired, and the own-bake editions published, with `gates_top_level_status: false`. The service gets `cycleHealth()`, computed from cached metadata and the cached manifest with no fetch on the health path. The module gets `aeroChartHealth()`. The 30-minute manifest tick logs "[aero] CHART CYCLE STALE: …" once per distinct reading; the day count is in the text, so a stall is logged daily.
+- server/bot.ts: Check 5e `checks.checks.charts = aeroChartHealth()` beside feeds/jobs. It never flips the top-level status and never reaches healthGate's SERVING_CHECKS.
+WHY NOT REFRESH: there is nothing for code to refresh. The FAA service is upstream, and publishing our bake needs the two settings no session holds. Filed with today's evidence in wishlist.md (2026-12-05 item 2), with the Air Quality API toggle (item 1, as the lead asked).
+NASR fix bundle: a different mechanism. It is the 28-day NASR CSV committed by scripts/refresh_nasr.py, and research_state_check already WARNs on it. Its own PR next.
+DOWNSTREAM (two steps): /api/health `checks.charts` reads degraded on deploy → session_health_check's subsystems finding goes OK → WARN ("charts=degraded") and the pipeline-health history records it → the stall stays visible every day until the bake publishes or the FAA service catches up. No serving, tile or client behaviour changes. The map card already badges "expired / behind current FAA cycle" (Law V's per-layer age), so no UI change is needed; this is plumbing.
+TESTS:
+- server/aeroCharts.test.ts +4:
+  - The 12-05 production state reads degraded: all four named, 37 days, no bake.
+  - ok on 10-28 23:59Z, degraded from 10-29 00:00Z, unknown when unreadable; a stale chart outranks an unreadable one.
+  - A live service whose tile metadata stays on 09-03 reads ok on 10-01 and degraded on 12-05.
+  - /api/health wires it and healthGate does not gate on it.
+- On main's code the file does not load (no such export).
+- test_session_health_check.py +1: a degraded `charts` block reaches the report as WARN "charts=degraded".
+RESULTS: aero tests 44/44 (aeroCharts + aeroBake); healthGate/jobHeartbeat/crashVisibility/diag 73/73; session health subsystems 4/4; tsc ratchet 6 <= 6; deploy-gate smoke PASS (200 in 4.5 s on the built bundle).
+ROLLBACK: revert. The check only reports. Trigger: a false degraded (a current edition read as stale), or any change to the /api/health HTTP code.
+STARVED: no (next: NASR refresh, own PR).
