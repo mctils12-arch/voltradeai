@@ -117,7 +117,7 @@ test("meta honesty: gated products listed as coming, never as live endpoints; Gr
 
 test("wiring pinned: /api/v1 routes registered behind requireApiKey; meta is the only public one", () => {
   const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
-  for (const p of ["/api/v1/meta", "/api/v1/tracks/:kind/:id", "/api/v1/stats/portdwell", "/api/v1/stats/shadow", "/api/v1/stats/archive", "/api/v1/graph", "/api/v1/stats/plant-operations", "/api/v1/stats/secftd", "/api/v1/stats/midas", "/api/v1/stats/occ-volume", "/api/v1/data/earnings-language", "/api/v1/data/earnings-language-history", "/api/v1/data/appstore-rankings", "/api/v1/data/appstore-rankings-history", "/api/v1/data/github-activity", "/api/v1/data/github-activity-history", "/api/v1/data/crop-conditions", "/api/v1/stats/vix-term-structure", "/api/v1/stats/nrc-reactor-status", "/api/v1/data/13f-holdings", "/api/v1/data/13f-holdings-history", "/api/v1/stats/eu-macro", "/api/v1/stats/fred-macro", "/api/v1/data/bank-failures", "/api/v1/data/clinical-trials", "/api/v1/data/fda-events", "/api/v1/data/treasury-auctions", "/api/v1/data/dts", "/api/v1/data/rail-traffic", "/api/v1/data/gnss-integrity-signal", "/api/v1/data/dtcc-swaps", "/api/v1/data/fleet-utilization", "/api/v1/data/insider", "/api/v1/data/insider-history", "/api/v1/data/attention", "/api/v1/data/attention-history", "/api/v1/data/wiki-attention-signal", "/api/v1/data/cot", "/api/v1/data/cot-history", "/api/v1/data/contracts", "/api/v1/data/short-volume", "/api/v1/data/short-volume-history", "/api/v1/data/short-interest", "/api/v1/data/ats-summary", "/api/v1/data/methane-plumes", "/api/v1/data/coal-terminals", "/api/v1/data/coal-mine-features", "/api/v1/data/iron-ore-mines", "/api/v1/data/chemicals", "/api/v1/data/iron-steel-plants", "/api/v1/data/lng-shipyards", "/api/v1/data/steel-raw-materials", "/api/v1/data/jodi-oil-stocks"]) {
+  for (const p of ["/api/v1/meta", "/api/v1/tracks/:kind/:id", "/api/v1/stats/portdwell", "/api/v1/stats/shadow", "/api/v1/stats/archive", "/api/v1/replay/window", "/api/v1/graph", "/api/v1/stats/plant-operations", "/api/v1/stats/secftd", "/api/v1/stats/midas", "/api/v1/stats/occ-volume", "/api/v1/data/earnings-language", "/api/v1/data/earnings-language-history", "/api/v1/data/appstore-rankings", "/api/v1/data/appstore-rankings-history", "/api/v1/data/github-activity", "/api/v1/data/github-activity-history", "/api/v1/data/crop-conditions", "/api/v1/stats/vix-term-structure", "/api/v1/stats/nrc-reactor-status", "/api/v1/data/13f-holdings", "/api/v1/data/13f-holdings-history", "/api/v1/stats/eu-macro", "/api/v1/stats/fred-macro", "/api/v1/data/bank-failures", "/api/v1/data/clinical-trials", "/api/v1/data/fda-events", "/api/v1/data/treasury-auctions", "/api/v1/data/dts", "/api/v1/data/rail-traffic", "/api/v1/data/gnss-integrity-signal", "/api/v1/data/dtcc-swaps", "/api/v1/data/fleet-utilization", "/api/v1/data/insider", "/api/v1/data/insider-history", "/api/v1/data/attention", "/api/v1/data/attention-history", "/api/v1/data/wiki-attention-signal", "/api/v1/data/cot", "/api/v1/data/cot-history", "/api/v1/data/contracts", "/api/v1/data/short-volume", "/api/v1/data/short-volume-history", "/api/v1/data/short-interest", "/api/v1/data/ats-summary", "/api/v1/data/methane-plumes", "/api/v1/data/coal-terminals", "/api/v1/data/coal-mine-features", "/api/v1/data/iron-ore-mines", "/api/v1/data/chemicals", "/api/v1/data/iron-steel-plants", "/api/v1/data/lng-shipyards", "/api/v1/data/steel-raw-materials", "/api/v1/data/jodi-oil-stocks"]) {
     assert.ok(routes.includes(`"${p}"`), `route ${p} missing`);
   }
   const v1Block = routes.slice(routes.indexOf("/api/v1 — the DATA PRODUCT"));
@@ -1188,4 +1188,29 @@ test("signals catalog (/api/v1/signals): endpoint row, agent tool, response sche
   assert.equal((routes.match(/signalProductsPayload\(\)/g) || []).length, 2, "the preview and the keyed route share one payload builder");
   assert.ok(routes.includes('meterUsage({ key: auth.key, endpoint: "/api/v1/signals", status: 200, tier: auth.tier })'));
   assert.ok(routes.includes('meterUsage({ key: auth.key, endpoint: "/api/v1/signals", status: 500, tier: auth.tier })'));
+});
+
+test("replay/window (World Replay step 1): keyed manifest documented as archive metadata, its schema keys match a real built manifest", async () => {
+  assert.equal(LICENSE_MARKS["replay/window"].resell, "ok");
+  const tool = agentToolSpec().tools.find((t) => t.name === "voltrade_replay_window");
+  assert.ok(tool, "voltrade_replay_window tool must exist");
+  assert.deepEqual(tool.returns_provenance, ["replay/window"]);
+  assert.deepEqual(tool.input_schema.required, ["layers", "bbox"]);
+  assert.ok(tool.description.includes("not that anything passed through the view"), "file-level coverage honesty must travel");
+  const entry = (apiMeta().endpoints as Array<{ path: string; preview?: string }>).find((e) => e.path === "/api/v1/replay/window");
+  assert.ok(entry && entry.preview?.startsWith("/api/data/replay/window?"), "preview carries the params the route requires");
+  const op = openApiSpec().paths["/api/v1/replay/window"].get;
+  assert.deepEqual(op.parameters.map((p) => [p.name, p.required]), [["layers", true], ["bbox", true], ["from", false], ["to", false], ["zoom", false], ["step", false]]);
+  // the schema's keys are the keys a real manifest carries
+  const { buildReplayManifest } = await import("./replayWindow");
+  const m = await buildReplayManifest({
+    fromSec: 1_796_000_000, toSec: 1_796_003_600, defaulted: false,
+    bbox: { minLon: -180, minLat: -90, maxLon: 180, maxLat: 90 }, zoom: 5, stepSec: null, layers: ["aircraft"],
+  }, { baseDir: fs.mkdtempSync(path.join(os.tmpdir(), "rw-schema-")), nowMs: 1_796_010_000_000, coldSource: null, cacheMs: 0 });
+  type Obj = { properties: Record<string, { items?: Obj }>; required: string[] };
+  const schema = RESPONSE_DATA_SCHEMAS.voltrade_replay_window as unknown as Obj;
+  assert.deepEqual(Object.keys(m).sort(), Object.keys(schema.properties).sort());
+  const layerSchema = schema.properties.layers.items as Obj;
+  for (const k of Object.keys(m.layers[0])) assert.ok(k in layerSchema.properties, `layer field ${k} missing from the schema`);
+  for (const k of layerSchema.required) assert.ok(k in m.layers[0], `schema requires ${k}, the manifest lacks it`);
 });

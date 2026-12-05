@@ -37,13 +37,13 @@ import { registerHeapGauge } from "./heapDiag";
 export const SUPPORTED_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges"] as const;
 export type LayerName = (typeof SUPPORTED_LAYERS)[number];
 
-interface LayerSource {
+export interface LayerSource {
   dir: string;                       // directory under the archive base
   mode: "position" | "event";       // hourly track files vs. daily event files
   provenance: string;                // short source label, mirrors /api/data/* attributions
 }
 
-const LAYER_SOURCES: Record<LayerName, LayerSource> = {
+export const LAYER_SOURCES: Record<LayerName, LayerSource> = {
   aircraft: { dir: "aircraft", mode: "position", provenance: "own position archive (ADS-B community chain: adsb.lol primary)" },
   vessels:  { dir: "vessels",  mode: "position", provenance: "own position archive (aisstream.io AIS)" },
   trains:   { dir: "trains",   mode: "position", provenance: "own position archive (Digitraffic FI CC BY 4.0 + Entur NO NLOD)" },

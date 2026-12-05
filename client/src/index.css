@@ -3593,6 +3593,30 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   min-height: 14px;
 }
 .vt-timescrub-error { color: var(--accent-red); }
+/* REPLAY WINDOW MANIFEST (2026-12-05): per-layer recorded hours and gaps,
+   one strip per replayed kind, aligned under the slider (the label column
+   matches the 40px play button + 10px gap of .vt-timescrub-controls; the
+   bar is inset by the range thumb's half-width so 0%/100% sit under the
+   thumb's end positions) */
+.vt-timescrub-coverage { display: flex; flex-direction: column; gap: 3px; margin-top: -4px; }
+.vt-timescrub-cov-row {
+  display: grid; grid-template-columns: 40px 1fr; column-gap: 10px; align-items: center;
+}
+.vt-timescrub-cov-label {
+  font-size: 9.5px; color: var(--text-tertiary); text-align: right; line-height: 1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.vt-timescrub-cov-bar {
+  position: relative; height: 6px; margin: 0 8px; border-radius: 3px; overflow: hidden;
+  background: var(--surface-2); border: 1px solid var(--border-subtle);
+}
+.vt-timescrub-cov-seg { position: absolute; top: 0; bottom: 0; }
+.vt-cov-held { background: rgba(77, 159, 255, 0.75); }
+.vt-cov-missing {
+  background: repeating-linear-gradient(135deg, rgba(255, 90, 110, 0.55) 0 3px, transparent 3px 6px);
+}
+.vt-cov-expired { background: rgba(102, 128, 160, 0.35); }
+.vt-timescrub-cov-note { font-size: 11px; color: var(--text-secondary); line-height: 1.35; }
 .vt-timescrub-note {
   font-size: 10px; color: var(--text-tertiary); line-height: 1.4;
 }

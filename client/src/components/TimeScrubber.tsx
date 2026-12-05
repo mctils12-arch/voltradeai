@@ -10,7 +10,11 @@ import { subscribeUnits } from "@/lib/units";
 import {
   FleetReplayController, type ReplayState,
 } from "@/lib/air/fleetReplayController";
-import { WORLD_CHOICE, replayKindsFor, replayLayerId, worldCountsText } from "@/lib/replay/worldReplay";
+import {
+  WORLD_CHOICE, replayKindsFor, replayLayerId, worldCountsText,
+  manifestBbox, replayManifestUrl, asReplayManifest, coverageSegments, coverageLine, coverageRowLabel,
+  type ReplayManifest,
+} from "@/lib/replay/worldReplay";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
   type CloseApproachEntry,
@@ -141,6 +145,9 @@ export default function TimeScrubber({ map, onClose }: {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [, setUnitsTick] = useState(0);
   const [caOpen, setCaOpen] = useState(false);
+  // REPLAY WINDOW MANIFEST (Part B step 1): what each replayed layer really
+  // holds in this window — one read per window, drawn under the scrub bar
+  const [manifest, setManifest] = useState<ReplayManifest | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
   const [playing, setPlaying] = useState(false);
@@ -278,6 +285,28 @@ export default function TimeScrubber({ map, onClose }: {
     axisRef.current = null;
   }, [layer, isWindowMode, windowSec, stepSec, map]);
 
+  // one manifest read per window/step/kind (never per frame or per drag):
+  // coverage is per archive hour, so the view at the moment of asking only
+  // parameterizes the source URLs the server echoes back
+  useEffect(() => {
+    setManifest(null);
+    if (!map || !isWindowMode) return;
+    const ks = replayKindsFor(layer);
+    if (!ks.length) return;
+    const to = Math.floor(nowRef.current / 1000);
+    let url: string;
+    try {
+      const b = map.getBounds();
+      url = replayManifestUrl(ks, to - windowSec, to, manifestBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), map.getZoom(), stepSec);
+    } catch { return; } // style not ready — the strip simply stays off
+    const ac = new AbortController();
+    fetch(url, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
+      .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
+    return () => ac.abort();
+  }, [map, isWindowMode, layer, windowSec, stepSec]);
+
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
   // Law V age readout refresh
@@ -412,6 +441,27 @@ export default function TimeScrubber({ map, onClose }: {
         )}
       </div>
 
+      {isWindowMode && manifest && (
+        <div className="vt-timescrub-coverage" data-vt-timescrub-coverage>
+          {manifest.layers.map((l) => (
+            <div key={l.layer} className="vt-timescrub-cov-row" data-vt-timescrub-cov-row={l.layer}>
+              <span className="vt-timescrub-cov-label">{coverageRowLabel(l)}</span>
+              <div className="vt-timescrub-cov-bar" role="img"
+                   aria-label={coverageLine(l) ?? `${coverageRowLabel(l)}: recorded through the whole window`}>
+                {coverageSegments(l, manifest.window.from, manifest.window.to).map((g) => (
+                  <span key={`${g.state}-${g.from}`} className={`vt-timescrub-cov-seg vt-cov-${g.state}`}
+                        style={{ left: `${g.left}%`, width: `${g.width}%` }}
+                        title={`${g.state === "held" ? "recorded" : g.state === "expired" ? "past the replay retention" : "nothing recorded"}: ${fmtUtc(new Date(g.from * 1000).toISOString())} to ${fmtUtc(new Date(g.to * 1000).toISOString())}`} />
+                ))}
+              </div>
+            </div>
+          ))}
+          {manifest.layers.map((l) => coverageLine(l)).filter((t): t is string => !!t).map((t) => (
+            <div key={t} className="vt-timescrub-cov-note" data-vt-timescrub-cov-note>{t}</div>
+          ))}
+        </div>
+      )}
+
       <div className="vt-timescrub-status" role="status" aria-live="polite">
         {isWindowMode && replay?.loading && !data && "Loading…"}
         {isWindowMode && replay?.error && <span className="vt-timescrub-error">{replay.error}{data ? " — showing the previous read" : ""}</span>}
@@ -497,7 +547,7 @@ export default function TimeScrubber({ map, onClose }: {
 
       <div className="vt-timescrub-note">
         {isWindowMode
-          ? (isWorld ? "Planes and ships play on one clock. " : "") + "Historical replay from our own archive — not live. The replay follows your view (pan, tilt, zoom) and re-reads only when you leave the loaded area; heads move linearly between real recorded fixes and never across a gap. Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day."
+          ? (isWorld ? "Planes and ships play on one clock. " : "") + (manifest ? "The bars under the slider show the hours our archive recorded anywhere in the world; gaps are hours with nothing recorded. " : "") + "Historical replay from our own archive — not live. The replay follows your view (pan, tilt, zoom) and re-reads only when you leave the loaded area; heads move linearly between real recorded fixes and never across a gap. Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day."
           : <>Historical replay from our own archive — not live. Window: last {Math.round(maxHours / 24)} days.
              Dated imagery layers (night lights, NDVI, soil moisture…) follow this clock to their nearest available day.</>}
       </div>

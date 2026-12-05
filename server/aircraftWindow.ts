@@ -186,6 +186,11 @@ let defaultColdSource: ColdHourSource | null = null;
 export function setColdHourSource(src: ColdHourSource | null): void {
   defaultColdSource = src;
 }
+/** The boot-registered cold source (null = local only). Read by the replay
+ *  window manifest (server/replayWindow.ts) to say which hours R2 holds. */
+export function getColdHourSource(): ColdHourSource | null {
+  return defaultColdSource;
+}
 
 interface Accum {
   pts: Array<[number, number, number, number | null]>;
