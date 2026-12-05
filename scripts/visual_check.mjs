@@ -9416,6 +9416,168 @@ async function main() {
                    tti: null, perf: {}, failures: ibFailures, warnings: [], info: { imageryBase: ibInfo } });
   }
 
+  // ── ZOOM WITHOUT BLANKS (brief A3, 2026-12-05; CLAUDE.md Rendering & Motion
+  // Law, mechanical enforcement item 2): during a scripted zoom from a
+  // continental view to street level, no frame may show the bare map
+  // background where imagery belongs. Every other battery aborts external
+  // tiles (deterministic, but then nothing ever loads and a blank frame is
+  // unmeasurable). This one serves LOCAL fixture tiles for the Esri imagery
+  // and both DEM pyramids — generated here, opaque, with a per-tile delay
+  // (a network stand-in) — and samples the GL canvas on every rendered
+  // frame. Flat projection: the globe's outer space is background by design.
+  // Runs at 1440x900 and the S24 viewport (412x915, DPR 2), terrain off and
+  // on, with the default layers (aircraft, ships, imagery, borders).
+  // `--page zoomblank` runs this battery alone. MEASUREMENT FIRST: the
+  // per-run numbers are reported; ZOOM_BLANK_GATE decides whether a blank
+  // frame fails the build.
+  if (!only || only === "data" || only === "zoomblank") {
+    const ZOOM_BLANK_GATE = false; // flips to true in the PR that makes the zoom blank-free
+    PAGE_FIXTURES = {};
+    const zbFailures = [];
+    const zbInfo = {};
+    const base = `http://127.0.0.1:${port}`;
+    // deterministic fixture tiles: an opaque checker in a per-tile hue
+    // (imagery) or a smooth terrarium hill field (DEM)
+    const tileCache = new Map();
+    const hash = (z, x, y) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) >>> 0;
+    const imageryTile = (z, x, y) => {
+      const k = `i${z}/${x}/${y}`;
+      if (tileCache.has(k)) return tileCache.get(k);
+      const png = new PNG({ width: 256, height: 256 });
+      const h = hash(z, x, y);
+      const r0 = 60 + (h % 120), g0 = 70 + ((h >> 8) % 110), b0 = 50 + ((h >> 16) % 90);
+      for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
+        const i = (py * 256 + px) * 4;
+        const check = ((px >> 5) + (py >> 5)) % 2 ? 18 : 0;
+        png.data[i] = r0 + check; png.data[i + 1] = g0 + check; png.data[i + 2] = b0 + check; png.data[i + 3] = 255;
+      }
+      const buf = PNG.sync.write(png);
+      tileCache.set(k, buf);
+      return buf;
+    };
+    const demTile = (z, x, y) => {
+      const k = `d${z}/${x}/${y}`;
+      if (tileCache.has(k)) return tileCache.get(k);
+      const png = new PNG({ width: 256, height: 256 });
+      const n = 2 ** z;
+      for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
+        const lon = ((x + px / 256) / n) * 360 - 180;
+        const yy = (y + py / 256) / n;
+        const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * yy))) * 180) / Math.PI;
+        const hM = 1500 + 900 * Math.sin(lon * 0.35) * Math.cos(lat * 0.5);
+        const v = hM + 32768, r = Math.floor(v / 256), g = Math.floor(v % 256), b = Math.floor((v % 1) * 256);
+        const i = (py * 256 + px) * 4;
+        png.data[i] = r; png.data[i + 1] = g; png.data[i + 2] = b; png.data[i + 3] = 255;
+      }
+      const buf = PNG.sync.write(png);
+      tileCache.set(k, buf);
+      return buf;
+    };
+    const delayOf = (z, x, y) => 150 + (hash(z, x, y) % 250); // 150-400 ms, deterministic
+    const serveFixtureTiles = async (ctx) => {
+      await ctx.route("**/*", async (route) => {
+        const u = route.request().url();
+        if (u.startsWith(base)) return route.continue();
+        let m = u.match(/World_Imagery\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)/);
+        if (m) {
+          const [z, y, x] = m.slice(1).map(Number);
+          await new Promise((r) => setTimeout(r, delayOf(z, x, y)));
+          return route.fulfill({ status: 200, contentType: "image/png", body: imageryTile(z, x, y) }).catch(() => {});
+        }
+        if (/tiles\.mapterhorn\.com\/tilejson\.json/.test(u)) {
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+            tilejson: "2.2.0", tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.png"], minzoom: 0, maxzoom: 12, encoding: "terrarium" }) });
+        }
+        m = u.match(/(?:tiles\.mapterhorn\.com|elevation-tiles-prod\/terrarium)\/(\d+)\/(\d+)\/(\d+)\.(?:png|webp)/);
+        if (m) {
+          const [z, x, y] = m.slice(1).map(Number);
+          await new Promise((r) => setTimeout(r, delayOf(z, x, y)));
+          return route.fulfill({ status: 200, contentType: "image/png", body: demTile(z, x, y) }).catch(() => {});
+        }
+        return route.abort();
+      });
+    };
+    for (const vp of [{ w: 1440, h: 900, dpr: 1, tag: "1440" }, { w: 412, h: 915, dpr: 2, tag: "s24" }]) {
+      for (const terrain of [false, true]) {
+        const tag = `${vp.tag}${terrain ? "-terrain" : ""}`;
+        const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr,
+          isMobile: vp.w < 640, hasTouch: vp.w < 640 });
+        await serveFixtureTiles(ctx);
+        await ctx.addInitScript((t) => {
+          try {
+            sessionStorage.setItem("vt-gov-off", "1"); // pixel ratio pinned: measure the scene, not the governor
+            localStorage.setItem("vt-map-globe", "0");
+            localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft", "vessels", "boundaries", ...(t ? ["terrain"] : [])],
+              camera: { lng: -98, lat: 38.5, zoom: 4, bearing: 0, pitch: t ? 50 : 0 } }));
+          } catch {}
+        }, terrain);
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on("pageerror", (e) => errs.push(e.message));
+        try {
+          await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+          for (let i = 0; i < 80; i++) {
+            if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"))) break;
+            await page.waitForTimeout(250);
+          }
+          // settle: the starting view fully loaded before the zoom begins
+          for (let i = 0; i < 40; i++) {
+            if (await page.evaluate(() => { try { return window.__vtMap.areTilesLoaded(); } catch { return false; } })) break;
+            await page.waitForTimeout(250);
+          }
+          await page.waitForTimeout(800);
+          // start the zoom with a per-frame sampler, screenshot mid-way, then collect
+          await page.evaluate(() => {
+            const map = window.__vtMap;
+            const canvas = map.getCanvas();
+            const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+            // the page background the map clears to (#050a13) and a small tolerance
+            const isBg = (r, g, b) => Math.abs(r - 5) <= 4 && Math.abs(g - 10) <= 4 && Math.abs(b - 19) <= 4;
+            const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+            // a 12x8 grid over the lower 70% of the canvas (GL rows count from
+            // the bottom; above that a pitched terrain view shows sky by design)
+            const pts = [];
+            for (let j = 0; j < 8; j++) for (let i = 0; i < 12; i++) pts.push([Math.floor(W * (i + 0.5) / 12), Math.floor(H * 0.7 * (j + 0.5) / 8)]);
+            const px = new Uint8Array(4);
+            const frames = [];
+            const onRender = () => {
+              let bg = 0;
+              for (const [x, y] of pts) { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (isBg(px[0], px[1], px[2])) bg++; }
+              frames.push({ z: map.getZoom(), bg: bg / pts.length });
+            };
+            map.on("render", onRender);
+            window.__zbProbe = { frames, stop: () => map.off("render", onRender) };
+            map.easeTo({ center: [-105.0, 39.74], zoom: 15, duration: 6000, easing: (t) => t });
+          });
+          await page.waitForTimeout(3600); // ~z11.6 on the linear ease
+          await page.screenshot({ path: path.join(OUT, `data-zoomblank-${tag}-mid.png`) });
+          await page.waitForTimeout(2800);
+          const res = await page.evaluate(() => {
+            const { frames, stop } = window.__zbProbe;
+            stop();
+            const map = window.__vtMap;
+            const blank = frames.filter((f) => f.bg >= 0.10);
+            const worst = frames.reduce((a, f) => (f.bg > a.bg ? f : a), { bg: 0, z: null });
+            return { frames: frames.length, blankFrames: blank.length, worstBlankShare: Math.round(worst.bg * 100) / 100,
+                     worstAtZoom: worst.z == null ? null : Math.round(worst.z * 10) / 10,
+                     firstBlankZoom: blank.length ? Math.round(blank[0].z * 10) / 10 : null, endZoom: map.getZoom() };
+          });
+          zbInfo[tag] = res;
+          if (res.frames < 10) zbFailures.push(`zoomblank ${tag}: only ${res.frames} frames rendered during the zoom — measurement invalid`);
+          else if (ZOOM_BLANK_GATE && res.blankFrames > 0) zbFailures.push(`zoomblank ${tag}: ${res.blankFrames} of ${res.frames} frames showed bare background (worst ${Math.round(res.worstBlankShare * 100)}% of samples at z${res.worstAtZoom})`);
+          await page.screenshot({ path: path.join(OUT, `data-zoomblank-${tag}.png`) });
+          for (const e of errs) zbFailures.push(`zoomblank ${tag}: pageerror: ${e}`);
+        } catch (e) {
+          zbFailures.push(`zoomblank ${tag}: battery crashed: ` + String(e?.message || e).split("\n")[0]);
+        }
+        await ctx.close();
+      }
+    }
+    console.log("\n[ZOOM BLANK] " + JSON.stringify(zbInfo));
+    results.push({ page: "data-zoomblank", width: 1440, label: "zoom-no-blank", screenshot: path.join(OUT, "data-zoomblank-1440.png"),
+                   tti: null, perf: {}, failures: zbFailures, warnings: [], info: { zoomBlank: zbInfo } });
+  }
+
   // ── VIEW MEMORY (brief A1, 2026-12-05; lib/mapViewMemory.ts): the map opens
   // with the layers and camera this browser left it in; a first visit gets
   // aircraft, ships, satellite imagery and borders. Own browser contexts (fresh
