@@ -2555,7 +2555,7 @@
    "status": "live",
    "group": "environmental",
    "costTier": "moderate",
-   "source": "NASA GIBS/ESDIS — VIIRS/SNPP Day/Night Band, public domain",
+   "source": "NASA GIBS/ESDIS — VIIRS/NOAA-21 Day/Night Band (gap-filled, BRDF-corrected), public domain",
    "description": "Daily night-lights radiance imagery, dated (default: yesterday — GIBS never carries same-day data; step back further via the on-panel scrubber). As-is display, no predictive claim — metro/industrial radiance MoM/YoY delta as a regional-economic-activity proxy is an open gate-2 hypothesis (research/open_questions.md), not yet surfaced as a signal. Some dates/areas render blank on the daylight side of the terminator or from sensor gaps — honest, not a bug.",
    "field": true,
    "altitudeRef": "surface",
@@ -2590,7 +2590,7 @@
    "status": "live",
    "group": "environmental",
    "costTier": "moderate",
-   "source": "NASA GIBS/ESDIS — VIIRS/SNPP NDVI 8-day composite, public domain",
+   "source": "NASA GIBS/ESDIS — VIIRS/NOAA-20 NDVI 8-day composite, public domain",
    "description": "Vegetation greenness (NDVI) as an 8-day composite — greener = denser/healthier canopy — dated (default: yesterday returns the current composite; step back via the on-panel scrubber). As-is display, no predictive claim: an NDVI anomaly over a named crop belt as a yield proxy (CBOT corn/soy/wheat) is an open gate-2 hypothesis (research/open_questions.md), not yet a signal. Ocean and barren areas are legitimately blank — NDVI is a land-vegetation index, not a bug.",
    "field": true
   },

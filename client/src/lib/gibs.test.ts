@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime } from "./gibs";
+import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime,
+  GIBS_NIGHTLIGHTS, GIBS_VEGETATION, gibsLatestDate, gibsServedDate } from "./gibs";
+import fs from "node:fs";
+import path from "node:path";
 
 test("gibsTileUrl: builds the verified WMTS REST template with z/y/x tokens intact", () => {
   const url = gibsTileUrl(
@@ -89,3 +92,48 @@ test("gibsLatestScanTime: a non-ok response or thrown fetch returns null, never 
   );
   assert.equal(threw, null);
 });
+
+// ── 2026-12-05: Suomi NPP ended in GIBS on 2026-11-02; both SNPP layers 404'd ──
+test("night lights and vegetation ask a live JPSS product with the same tile matrix set, not Suomi NPP", () => {
+  assert.equal(GIBS_NIGHTLIGHTS.layer, "VIIRS_NOAA21_GapFilled_BRDF_Corrected_DayNightBand_Radiance");
+  assert.equal(GIBS_VEGETATION.layer, "VIIRS_NOAA20_NDVI_8Day");
+  for (const s of [GIBS_NIGHTLIGHTS, GIBS_VEGETATION]) {
+    assert.ok(!/SNPP/.test(s.layer));
+    assert.equal(s.tileMatrixSet, "GoogleMapsCompatible_Level8");
+  }
+});
+
+test("no map layer asks GIBS for a Suomi NPP product (sweep of datamap.tsx's layer specs)", () => {
+  const dm = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "pages", "datamap.tsx"), "utf8");
+  const specs = dm.match(/layer: "[A-Za-z0-9_-]+"/g) ?? [];
+  assert.ok(specs.length >= 5, "sanity: the sweep finds the GIBS layer specs");
+  assert.deepEqual(specs.filter((x) => x.includes("SNPP")), []);
+  assert.ok(dm.includes("GIBS_NIGHTLIGHTS,") && dm.includes("GIBS_VEGETATION,"));
+});
+
+test("gibsServedDate: a date after the product's newest is held at the newest; unknown newest leaves it", () => {
+  assert.deepEqual(gibsServedDate("2026-12-04", "2026-11-02"), { date: "2026-11-02", clamped: true });
+  assert.deepEqual(gibsServedDate("2026-11-01", "2026-11-02"), { date: "2026-11-01", clamped: false });
+  assert.deepEqual(gibsServedDate("2026-11-02", "2026-11-02"), { date: "2026-11-02", clamped: false });
+  assert.deepEqual(gibsServedDate("2026-12-04", null), { date: "2026-12-04", clamped: false });
+});
+
+test("gibsLatestDate reads GIBS's own layer-time-actual on the default tile; null when unreadable", async () => {
+  const orig = globalThis.fetch;
+  const asked: string[] = [];
+  try {
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      asked.push(`${init?.method} ${url}`);
+      return new Response(null, { status: 200, headers: { "layer-time-actual": "2026-11-02T00:00:00Z" } });
+    }) as typeof fetch;
+    assert.equal(await gibsLatestDate(GIBS_VEGETATION), "2026-11-02");
+    assert.deepEqual(asked, ["HEAD https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_NDVI_8Day/default/default/GoogleMapsCompatible_Level8/0/0/0.png"]);
+    globalThis.fetch = (async () => new Response(null, { status: 404 })) as typeof fetch;
+    assert.equal(await gibsLatestDate(GIBS_VEGETATION), null);
+    globalThis.fetch = (async () => { throw new Error("offline"); }) as typeof fetch;
+    assert.equal(await gibsLatestDate(GIBS_NIGHTLIGHTS), null);
+  } finally {
+    globalThis.fetch = orig;
+  }
+});
+

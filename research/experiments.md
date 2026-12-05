@@ -122011,3 +122011,32 @@ TESTS: server/waterViolators.test.ts, 9 in all.
 - On main's module the file does not load (no resolveEchoColumns).
 OTHER CHECKS: tsc ratchet 6 ≤ 6. Visual harness `--page data`: PASS at 390/768/1440 plus its batteries, 0 hard failures (built bundle). The status-line change is text on an existing error state.
 STARVED: no (next: nightlights + vegetation, Suomi NPP → NOAA-20/21).
+
+## 2026-12-05 (Sat, ~19:45Z, deploy window open) [REPAIR] — T-CLIENT by assignment (client/src/lib/gibs.ts + test, client/src/lib/gibsLatest.ts new, client/src/pages/datamap.tsx layer config lines) + shared (datacore/layers.json two source strings, package.json, research/experiments.md) — night lights and vegetation: off Suomi NPP (dead in GIBS since 2026-11-02) onto NOAA-21 / NOAA-20, held at each product's newest GIBS date (v1.0.1598)
+VERSION: v1.0.1598 (rebased onto main v1.0.1597; first committed as 1.0.1590 on main v1.0.1589).
+EVIDENCE (A5 live layer probe, production v1.0.1584, 18:42-19:12Z): nightlights and vegetation each requested 52 tiles and got 52 × HTTP 404.
+ROOT CAUSE (read, not assumed):
+- GIBS's own capabilities (GetCapabilities, read 19:11Z) give VIIRS_SNPP_GapFilled_BRDF_Corrected_DayNightBand_Radiance and VIIRS_SNPP_NDVI_8Day a Default (latest) date of 2026-11-02. `layer-time-actual` on their "default" tile says the same.
+- Suomi NPP has published nothing since. The layers asked for "yesterday" (2026-12-04), which does not exist for those products. 11-02 is also the date the FIRMS fire stream lost Suomi NPP (KNOWN BROKEN #56).
+- Successors in the same capabilities document, same tile matrix set (GoogleMapsCompatible_Level8): VIIRS_NOAA21_GapFilled_BRDF_Corrected_DayNightBand_Radiance (Default 2026-12-04) and VIIRS_NOAA20_NDVI_8Day (Default 2026-12-04). A tile 5/12/7 answers 200 for both on 12-03 and 12-04.
+SNPP SWEEP (every GIBS id the client asks for, against the same capabilities):
+- These two were the only SNPP products.
+- The others are current: MODIS_Combined_Value_Added_AOD (12-04), MODIS_Combined_Flood_3-Day (12-05), SMAP_L4 root-zone soil moisture (12-02, its own 7-day latency), TROPOMI NO2 (12-05), OMPS_NOAA20 SO2 (12-05), GOES-East FireTemp (18:20Z), VIIRS_NOAA20 true color (the base, 12-06).
+- GEDI biomass and VIIRS Black Marble are fixed-date products by design.
+FIRE STREAM CHECK (the lead's question, since #56's gap shares the date): not SNPP-only. server/nasaFirms.ts asks NOAA-20, then NOAA-21, then SNPP (the #56 fix). /api/data/fires `poll` at 19:28Z: source_used VIIRS_NOAA20_NRT, 32,543 rows.
+FIX:
+- gibs.ts: the two products move to GIBS_NIGHTLIGHTS (NOAA-21) and GIBS_VEGETATION (NOAA-20) constants, with a sensor label for attributions.
+- gibsLatestDate: reads the product's newest date from GIBS (`layer-time-actual` on the "default" tile; one HEAD request, CORS-exposed).
+- gibsServedDate (pure): holds a requested date after the newest at the newest.
+- lib/gibsLatest.ts useGibsDateClamp: runs on enable or date change and moves the scrubber date back to the newest available date, so the scrubber, the legend and the status line show the date the map draws. If NOAA-20/21 ever stop, the layer shows their last date instead of 404s.
+- datamap.tsx: the two specs, their attributions, and one hook call each. No map-event triggers (Law I).
+- layers.json: the two registry source strings name the new satellites.
+DOWNSTREAM (two steps): enabling either layer → one HEAD to GIBS, then 256 px tiles from NOAA-21/NOAA-20 for yesterday → the map draws night lights and NDVI again, and the layer card's attribution and date read the true sensor and date. NOAA-21 and NOAA-20 have different overpass times from SNPP, so a day-to-day comparison across 11-02 mixes sensors. These are RAW displays with no signal claim (the nasa_gibs_nightlights root's gate-1 note stands on its SNPP measurement).
+TESTS: client/src/lib/gibs.test.ts, 13 in all.
+- The two specs are NOAA-21/NOAA-20 at Level8, not SNPP.
+- A sweep of datamap.tsx's `layer: "…"` specs finds no SNPP product (and finds ≥5 specs).
+- gibsServedDate holds a later date at the newest, leaves an earlier or equal one, and leaves it when the newest is unknown.
+- gibsLatestDate HEADs the default tile and reads layer-time-actual; null on 404 or offline.
+- The new spec/sweep tests fail on main (no such exports; datamap still asks SNPP).
+OTHER CHECKS: layersRegistry (server) 25/25, layerRegistry (client) 5/5, tsc 6 ≤ 6. Visual harness --page data: PASS at 390/768/1440 with its batteries, 0 hard failures. LIVE CHECK on the built bundle (API proxied read-only to production, GIBS reached live, each layer alone): nightlights 1 HEAD + 52 tiles, all 200, NOAA-21 2026-12-04; vegetation 1 HEAD + 52 tiles, all 200, NOAA-20 2026-12-04 (before: 52/52 404 each).
+STARVED: no.
