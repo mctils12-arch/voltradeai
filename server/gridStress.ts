@@ -183,19 +183,38 @@ function monthPercentile(values: Map<string, number>, targetIso: string):
   return { percentile: r == null ? null : Math.round(r * 100), sampleDays: peers.length };
 }
 
+/** Why forecast strain is not served (2026-12-05, [RULE-REVIEW]; research/
+ *  open_questions.md): the griddemand archive keeps the FIRST day-ahead
+ *  forecast received per hour, which arrives while the hour is still in the
+ *  future; for aggregates that first value is a partial sum (2026-12-05 hour
+ *  22: US48 archived 251 MWh against 464,305 in the live sweep), so strain
+ *  read off the archive is wrong (US48 showed +11,655%). The fold still
+ *  computes strain from the archive, for the day the archive is repaired;
+ *  no reading serves it until then. */
+export const STRAIN_WITHHELD_REASON =
+  "withheld: the archive keeps the first day-ahead forecast received for each hour, which for region " +
+  "aggregates is a partial sum, so strain read from it is wrong; it returns once the forecast archive is repaired";
+
 export interface GridStressReading {
   date: string;
   respondent: string;
   demand_peak_mw: number | null;
   demand_percentile: number | null;
   demand_sample_days: number;
+  /** always null while STRAIN_WITHHELD_REASON applies (never a guessed number) */
   forecast_strain_pct: number | null;
   strain_percentile: number | null;
   strain_sample_days: number;
+  /** why strain is null; null only if strain were ever served again */
+  strain_withheld: string | null;
   weather_degree_days: number | null;
   weather_percentile: number | null;
   weather_sample_days: number;
   composite_percentile: number | null;
+  /** the ingredients the composite used (or would use): "demand", "weather" */
+  composite_ingredients: string[];
+  /** why the composite is null, when it is */
+  composite_note: string | null;
 }
 
 /** Picks the most recent day with a complete ERCO peak reading, walking
@@ -212,7 +231,8 @@ function pickTargetDay(daily: Map<string, DailyDemandAgg>, nowMs: number, lookba
 /** Build one region's descriptive reading from its daily agg map. `dd` is the
  *  per-region weather (TX degree days) or null where we have no weather join —
  *  in that case weather + composite are honestly null (never guessed), and the
- *  region still shows demand percentile + forecast strain. */
+ *  region still shows its demand percentile. Forecast strain is withheld for
+ *  every region (STRAIN_WITHHELD_REASON). */
 export function readingFromDaily(
   respondent: string, daily: Map<string, DailyDemandAgg>,
   dd: Map<string, number> | null, nowMs: number,
@@ -221,27 +241,27 @@ export function readingFromDaily(
   if (!targetIso) return null;
   const target = daily.get(targetIso)!;
   const peakByDay = new Map<string, number>();
-  const strainByDay = new Map<string, number>();
   daily.forEach((v, iso) => {
     if (v.peak != null) peakByDay.set(iso, v.peak);
-    if (v.strainCount > 0) strainByDay.set(iso, v.strainSum / v.strainCount);
   });
-  const targetStrain = target.strainCount > 0 ? target.strainSum / target.strainCount : null;
+  // strain is folded (foldRegionsDailyAsync's strainSum) but NOT served:
+  // see STRAIN_WITHHELD_REASON
   const targetDd = dd ? (dd.get(targetIso) ?? null) : null;
 
   const demandPct = monthPercentile(peakByDay, targetIso);
-  const strainPct = targetStrain == null
-    ? { percentile: null, sampleDays: 0 }
-    : monthPercentile(strainByDay, targetIso);
   const weatherPct = (dd && targetDd != null) ? monthPercentile(dd, targetIso) : { percentile: null, sampleDays: 0 };
 
   // Composite = equal-weighted mean of the AVAILABLE descriptive percentiles
-  // (deliberately NOT the voided gate-2 fitted weights). ERCO has all three;
-  // regions without a weather join composite over demand+strain only.
-  const parts = [demandPct.percentile, strainPct.percentile, weatherPct.percentile].filter(
-    (p): p is number => p != null,
-  );
-  const composite = parts.length >= 2 ? Math.round(parts.reduce((a, b) => a + b, 0) / parts.length) : null;
+  // (deliberately NOT the voided gate-2 fitted weights), from the validated
+  // ingredients only: demand (EIA-930 gate 1) and, for ERCO, TX weather.
+  // Two are needed; one alone is just that ingredient, so it is not called a
+  // composite.
+  const ingredients: Array<[string, number | null]> = [["demand", demandPct.percentile], ["weather", weatherPct.percentile]];
+  const used = ingredients.filter((x): x is [string, number] => x[1] != null);
+  const composite = used.length >= 2 ? Math.round(used.reduce((a, [, v]) => a + v, 0) / used.length) : null;
+  const compositeNote = composite != null ? null
+    : `needs two ingredients; available: ${used.length ? used.map(([k]) => k).join(", ") : "none"}` +
+      (dd ? "" : " (no weather join for this region; forecast strain withheld)");
 
   return {
     date: targetIso,
@@ -249,13 +269,16 @@ export function readingFromDaily(
     demand_peak_mw: target.peak,
     demand_percentile: demandPct.percentile,
     demand_sample_days: demandPct.sampleDays,
-    forecast_strain_pct: targetStrain == null ? null : Math.round(targetStrain * 1000) / 10,
-    strain_percentile: strainPct.percentile,
-    strain_sample_days: strainPct.sampleDays,
+    forecast_strain_pct: null,
+    strain_percentile: null,
+    strain_sample_days: 0,
+    strain_withheld: STRAIN_WITHHELD_REASON,
     weather_degree_days: targetDd,
     weather_percentile: weatherPct.percentile,
     weather_sample_days: weatherPct.sampleDays,
     composite_percentile: composite,
+    composite_ingredients: (composite != null ? used : ingredients).map(([k]) => k),
+    composite_note: compositeNote,
   };
 }
 
