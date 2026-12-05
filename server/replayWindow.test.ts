@@ -332,3 +332,23 @@ test("gnss row: counted from the aircraft archive's hours (local + R2), read by 
   assert.ok(located.length > 0 && located.every((k) => k === "aircraft"), "R2 is asked about aircraft hours");
   assert.ok((REPLAY_LAYERS as readonly string[]).includes("gnss"));
 });
+
+test("tfr row: the flight restriction record's day files; kept forever, so an old day without a file is missing, never expired", async () => {
+  _clearReplayWindowCache();
+  const base = tmpBase();
+  const today = Math.floor(NOW / 86400) * 86400;
+  touch(base, "flightrestrictions", `${dayName(today - 2 * 86400)}.jsonl.gz`);
+  touch(base, "flightrestrictions", `${dayName(today)}.jsonl`);
+  touch(base, "flightrestrictions", "_open.json");
+  const m = await buildReplayManifest(q({ fromSec: today - 40 * 86400, toSec: NOW, layers: ["tfr"] }), { baseDir: base, nowMs: NOW_MS, coldSource: fakeCold([], 0), cacheMs: 0 });
+  const t = m.layers[0];
+  assert.equal(t.label, "Flight restrictions");
+  assert.equal(t.grain, "day");
+  assert.equal(t.units.held, 2);
+  assert.equal(t.units.expired, 0, "the record has no retention window");
+  assert.equal(t.units.missing, 39);
+  assert.ok(t.source.endpoint.startsWith("/api/data/replay/tfr?bbox="));
+  assert.ok(t.source.endpoint.endsWith("&at={at}"));
+  assert.deepEqual(t.source.tiers_read, ["local"]);
+  assert.match(t.note ?? "", /began 2026-11-22/);
+});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite } from "lucide-react";
+import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert } from "lucide-react";
 import type maplibregl from "maplibre-gl";
 // EARTH TWIN E1: this panel IS the global time axis's UI — every committed
 // scrub publishes the instant so dated layers (GIBS imagery) follow the same
@@ -19,6 +19,8 @@ import {
   GnssReplayFollower, gnssStatusLine, GNSS_CLASS_COLOR, GNSS_CLASS_LABEL,
   type GnssFollowerState, type GnssClass,
 } from "@/lib/replay/gnssReplay";
+import { TfrReplayFollower, tfrStatusLine, tfrKind, type TfrFollowerState } from "@/lib/replay/tfrReplay";
+import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
   type CloseApproachEntry,
@@ -156,6 +158,9 @@ export default function TimeScrubber({ map, onClose }: {
   // playhead; off until asked for (each read opens an archive hour)
   const [gnssOn, setGnssOn] = useState(false);
   const [gnss, setGnss] = useState<GnssFollowerState | null>(null);
+  // layer 2: the FAA flight restrictions our record held at the playhead
+  const [tfrOn, setTfrOn] = useState(false);
+  const [tfr, setTfr] = useState<TfrFollowerState | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
   const [playing, setPlaying] = useState(false);
@@ -289,6 +294,17 @@ export default function TimeScrubber({ map, onClose }: {
     return () => { fol.dispose(); setGnss(null); };
   }, [map, isWindowMode, isWorld, gnssOn]);
 
+  // flight restrictions: the same clock, while the toggle is on
+  useEffect(() => {
+    if (!map || !isWindowMode || !tfrOn) return;
+    const fol = new TfrReplayFollower({
+      map,
+      clock: () => ctrlRef.current?.getPlayhead() ?? { value: Math.floor(nowRef.current / 1000), target: Math.floor(nowRef.current / 1000) },
+      onState: (s) => setTfr(s),
+    });
+    return () => { fol.dispose(); setTfr(null); };
+  }, [map, isWindowMode, isWorld, tfrOn]);
+
   // window/step/kind → the controller's query (it re-reads from the CURRENT
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
@@ -313,6 +329,7 @@ export default function TimeScrubber({ map, onClose }: {
     const ks: string[] = replayKindsFor(layer);
     if (!ks.length) return;
     if (gnssOn) ks.push("gnss");
+    if (tfrOn) ks.push("tfr");
     const to = Math.floor(nowRef.current / 1000);
     let url: string;
     try {
@@ -325,7 +342,7 @@ export default function TimeScrubber({ map, onClose }: {
       .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
       .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
     return () => ac.abort();
-  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn]);
+  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn]);
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
@@ -408,6 +425,13 @@ export default function TimeScrubber({ map, onClose }: {
                   title="GPS integrity: aircraft broadcasting zero GPS integrity (NIC 0) at the playhead, from our archive"
                   onClick={() => setGnssOn((v) => !v)}>
             <Satellite size={13} /> GPS
+          </button>
+        )}
+        {isWindowMode && (
+          <button className="vt-timescrub-chip vt-timescrub-chip-next" data-vt-timescrub-tfr aria-pressed={tfrOn}
+                  title="Flight restrictions: the FAA's list as our record held it at the playhead"
+                  onClick={() => setTfrOn((v) => !v)}>
+            <ShieldAlert size={13} /> TFR
           </button>
         )}
         <button aria-label="Close time machine" onClick={() => { setPlaying(false); ctrlRef.current?.setPlaying(false); clearMapLayer(); onClose(); }}>
@@ -504,6 +528,25 @@ export default function TimeScrubber({ map, onClose }: {
           </div>
           <div className="vt-timescrub-cov-note">
             Counts from our aircraft archive in the 15 minutes before the playhead; broadcast positions only. Raw counts, not a jamming verdict.
+          </div>
+        </div>
+      )}
+
+      {isWindowMode && tfrOn && (
+        <div className="vt-timescrub-gnss" data-vt-timescrub-tfr-panel>
+          <div className="vt-timescrub-gnss-line" data-vt-timescrub-tfr-status>
+            {tfr?.error ? <span className="vt-timescrub-error">Flight restrictions: {tfr.error}</span>
+              : tfrStatusLine(tfr?.data ?? null, tfr?.playheadSec || playhead?.value || Math.floor(nowRef.current / 1000), !!tfr?.loading)}
+          </div>
+          {tfr?.data?.status === "ok" && tfr.data.restrictions.length > 0 && (
+            <div className="vt-timescrub-gnss-legend" data-vt-timescrub-tfr-legend>
+              {RESTRICTION_KIND_ORDER.filter((k) => tfr.data!.restrictions.some((r) => r.rings && tfrKind(r) === k)).map((k) => (
+                <span key={k}><i style={{ background: RESTRICTION_KIND_COLOR[k] }} />{RESTRICTION_KIND_LABEL[k]}</span>
+              ))}
+            </div>
+          )}
+          <div className="vt-timescrub-cov-note">
+            Our record of the FAA's list (tfr.faa.gov), read every 30 minutes since 2026-11-22. US only; not for flight planning.
           </div>
         </div>
       )}

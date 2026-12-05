@@ -46,7 +46,7 @@ import { parseBbox, type Bbox } from "./viewport";
 // ── layers ───────────────────────────────────────────────────────────────────
 /** The layers the Time Machine can replay today, each with the endpoint that
  *  already serves it. A name is added here only with a real endpoint. */
-export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss"] as const;
+export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss", "tfr"] as const;
 export type ReplayLayer = (typeof REPLAY_LAYERS)[number];
 
 interface LayerSpec {
@@ -59,7 +59,13 @@ interface LayerSpec {
   coldTier: boolean;
   /** a layer DERIVED from another layer's archive (no snapshot source of its
    *  own): the directory it reads, the cold-tier kind and the provenance */
-  derived?: { dir: string; coldKind: "aircraft" | "vessels"; provenance: string; note: string };
+  derived?: {
+    dir: string; provenance: string; note: string;
+    /** the R2 kind whose hours it reads (none = local files only) */
+    coldKind?: "aircraft" | "vessels";
+    /** the record is kept forever: a unit without a file is missing, never expired */
+    permanent?: boolean;
+  };
 }
 
 const LAYER_SPECS: Record<ReplayLayer, LayerSpec> = {
@@ -77,6 +83,16 @@ const LAYER_SPECS: Record<ReplayLayer, LayerSpec> = {
       dir: "aircraft", coldKind: "aircraft",
       provenance: "counted from our own aircraft archive (ADS-B NIC, broadcast positions only)",
       note: "held hours are aircraft archive hours; integrity fields are on aircraft rows since 2026-08-11",
+    },
+  },
+  // layer 2: the server's own record of the FAA's flight restriction list
+  // (server/faaTfrArchive.ts day files), replayed as of T by server/replayTfr.ts
+  tfr: {
+    label: "Flight restrictions", grain: "day", reads: "instant", coldTier: false,
+    derived: {
+      dir: "flightrestrictions", permanent: true,
+      provenance: "our record of the FAA's public flight restriction list (tfr.faa.gov), read every 30 minutes",
+      note: "the record began 2026-11-22; a day without a file was not recorded",
     },
   },
 };
@@ -305,6 +321,9 @@ function bboxParam(b: Bbox): string {
 
 function endpointFor(layer: ReplayLayer, q: ReplayWindowQuery): string {
   const bb = encodeURIComponent(bboxParam(q.bbox));
+  if (layer === "tfr") {
+    return `/api/data/replay/tfr?bbox=${bb}&at={at}`;
+  }
   if (layer === "gnss") {
     return `/api/data/replay/gnss?bbox=${bb}&zoom=${Number(q.zoom.toFixed(2))}&at={at}`;
   }
@@ -337,7 +356,7 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
   const layers: LayerManifest[] = [];
   for (const layer of q.layers) {
     const spec = LAYER_SPECS[layer];
-    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss">];
+    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss" | "tfr">];
     const unitSec = spec.grain === "hour" ? 3600 : 86400;
     // served by /api/data/snapshot (bounded by its own 30-day window)
     const snapshotRead = spec.reads === "instant" && !spec.derived;
@@ -368,7 +387,7 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
       else if (useCold && spec.grain === "hour") {
         const where = cold!.locate(spec.derived?.coldKind ?? (layer as "aircraft" | "vessels"), u);
         state = where === "available" ? "r2" : where === "expired" ? "expired" : "missing";
-      } else if (u + unitSec <= (snapshotRead ? snapMinSec : rawMinSec)) state = "expired";
+      } else if (!spec.derived?.permanent && u + unitSec <= (snapshotRead ? snapMinSec : rawMinSec)) state = "expired";
       else state = "missing";
       // the snapshot read cannot serve an instant outside its window, even
       // from a file still on disk (fires keep 31 local days, the read 30)

@@ -73,6 +73,13 @@ test("coverage: the GPS integrity row is short-labeled and says no cells is no d
   assert.equal(coverageLine(g), "GPS: no recorded data in this window. No cells in this replay means no data, not clean GPS.");
 });
 
+test("coverage: the flight restriction row is short-labeled and says no record is not open airspace", () => {
+  const t = layer({ layer: "tfr", label: "Flight restrictions", grain: "day", status: "none", holds: null,
+    units: { past: 3, held: 0, local: 0, r2: 0, missing: 3, expired: 0, future: 0 } });
+  assert.equal(coverageRowLabel(t), "TFRs");
+  assert.equal(coverageLine(t), "TFRs: no recorded data in this window. No restrictions drawn here means no record, not open airspace.");
+});
+
 test("world replays planes and ships with aircraft leading the clock", () => {
   assert.deepEqual(replayKindsFor(WORLD_CHOICE), ["aircraft", "vessels"]);
   assert.deepEqual(replayKindsFor("aircraft"), ["aircraft"]);

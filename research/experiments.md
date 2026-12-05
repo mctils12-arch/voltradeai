@@ -121752,3 +121752,105 @@ TESTS: test_research_state_check.py +6:
 On main they fail (no such functions or key). 64 passed. test_snapshot_refresh + test_session_health_check: 142 passed.
 ROLLBACK: revert. Trigger: a served-copy read that WARNs while /api/diag/portdwell_weekly_captured shows a capture within 9 days.
 STARVED: no (next: close markers #49/#56).
+
+
+## 2026-12-05 (Saturday, deploy window open) [PRODUCT] — T-DATACORE (server/replayTfr.ts new + test, server/faaTfrArchive.ts reader export, server/replayWindow.ts tfr row + test, server/apiProduct.ts docs lists) + its UI counterpart (client/src/lib/replay/tfrReplay.ts new + test, client/src/components/TimeScrubber.tsx, client/src/lib/replay/worldReplay.ts, index.css, the harness fixture) + shared (server/routes.ts, package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — WORLD REPLAY step 2, layer 2 of 4: flight restrictions on the Time Machine clock
+VERSION: v1.0.1591 (rebased behind #1955, #1951 and #1952).
+Program brief "World Replay and Map Fixes" (human, 2026-12-05), Part B step 2, layer 2 (the lead's order: GNSS, TFR, chokepoints, grid stress; one PR each).
+
+PRIOR (stated before measuring):
+- The server's record of the FAA's public list (faaTfrArchive.ts, since 2026-11-22) holds `listed` / `detail` / `left` lines, one per change, with our read times. Replaying the lines at or before T should reproduce the list as of our last read before T.
+- That replay should agree with the record's own open set at the latest read. It should take a few ms over two weeks of day files, which are small: the first day is about 0.2 MB, later days far less.
+- Gaps should show only where a change line's prev_read is far behind its seen. A gap with no change during it is invisible to the record; I expect to have to say so.
+
+BUILT:
+- server/replayTfr.ts: GET /api/data/replay/tfr?at=&bbox=.
+  - at: unix seconds or ISO, bucketed to the minute. Bad input returns 400.
+  - Replay rule: lines with seen ≤ T are applied oldest first. `listed` opens a notice, `detail` fills in a missing outline, `left` closes it. A line read after T is never applied.
+  - Answer statuses:
+    - before_record: T is before the record began, and the answer says when it began.
+    - not_recorded: T's day has no file and there is no read within 45 min before T. Just after midnight, before the day's first read, the state is still yesterday's last read.
+    - gap: a change line's prev_read ≤ T < seen with more than 45 min between them. The gap search also looks up to 7 days AFTER T for the first change line, used only to detect the gap. A stopped recording (T past the last recorded read + 45 min) is also a gap.
+    - ok: carries last_read, age_sec, and an age bound of 30 min (reads every 30 minutes) while no gap shows.
+  - Bounds (Law IV): at most 62 day files back. Closed days are parsed once into an 80-entry cache; today's file is re-read at most once a minute. If the record is older than the lookback, notices listed before it are added from _open.json (named, no outline) and complete=false is set.
+  - Output:
+    - Restrictions are capped at 300. The view filters what is returned, never what is counted (listed_total, with_outline, without_outline, outside_view).
+    - Outlines are converted from the record's [lat, lon] to GeoJSON [lon, lat].
+    - Each restriction carries the rule the FAA's detail file names (faa.rule).
+- faaTfrArchive.ts: its private day-file reader is exported as readFaaTfrDayLines, so both readers keep the same size guard. No behavior change.
+- Replay window manifest: a "tfr" row.
+  - Day grain over the record's own day files.
+  - The record is kept forever (`permanent`), so an old day without a file is "missing", never "expired".
+  - Endpoint /api/data/replay/tfr?bbox=…&at={at}; note "the record began 2026-11-22".
+- Client:
+  - lib/replay/tfrReplay.ts TfrReplayFollower. Same clock, no camera (US-only and at most about 70 notices, so the read is always world-wide). Reads once per playhead minute, one at a time, with a 64-answer cache. Swaps in RENDER, fades by lerp. Draws one polygon per outlined area, colored by the live layer's palette from the FAA-named rule (restrictionKind). A gap, before_record, not_recorded or failed answer draws nothing. Law IV contract and teardown.
+  - Time Machine: a TFR chip next to GPS in the header; the title is kept on one line.
+  - Panel: a status line with listed / drawn / without outline and the age of the newest change in the record before the playhead, a legend of the kinds drawn, and a "TFRs" coverage strip.
+- Not here: the /api/v1 mirror (step 7).
+
+TRACE (two steps):
+- Toggle on → one GET per playhead minute (one in flight).
+- Server: reads at most 62 small day files once, then cached; 3-14 ms cold, 0.7 ms warm on the real record.
+- Response: 60-80 KB (FAA polygons up to 512 points per ring).
+- Map: one fill + one line layer, at most a few hundred polygons.
+- No archive writes, no trading code.
+
+MEASURED, real data: the live record's 14 day files (2026-11-22..12-05, 231 lines, read-only through /api/diag/archive) copied to a temp dir and replayed through buildTfrAt.
+
+| at (UTC) | status | listed | drawn | named only | newest record line | read time | answer |
+|---|---|---|---|---|---|---|---|
+| 11-21 12:00 | before_record | — | — | — | — | — | — |
+| 11-22 12:00 | before_record | — | — | — | — | — | — |
+| 11-28 18:00 | ok | 54 | 42 | 12 | 39 min before T | 13.9 ms | 61.6 KB |
+| 12-04 03:00 | ok | 60 | 48 | 12 | 9 min before T | 4.7 ms | 79.9 KB |
+| 12-05 17:00 | ok | 61 | 46 | 15 | 105 min before T | 3.0 ms | 63.7 KB |
+
+- 11-22 12:00 is before_record because the record began at 18:43Z, not midnight.
+- Warm re-read: 0.68 ms.
+- The 12-05 count (61) equals the live record's `open: 61` (/api/data/swim/notam/tfrs/history record view, ~18:30Z), the PRIOR's consistency check.
+- The "newest record line" column is the latest change line ≤ T, not the latest read: reads with no change write nothing. That is why the line says "last change in the record … reads every 30 min", and why age_max_sec (1800) is the stated bound.
+- Gaps with no change inside them are invisible to the record (as predicted).
+
+TESTS:
+- server/replayTfr.test.ts (11):
+  - parse and 7 rejections;
+  - line parsing, rings kept [lat, lon] until the answer;
+  - as-of-T across appear and leave, including prev_read and the FDC rule;
+  - before_record, plus "no record";
+  - a gap proven by a line 2 days later; not_recorded; a stopped recording;
+  - just-after-midnight;
+  - the view filters but never counts, and named-only notices;
+  - a detail line completing an outline, and a gz day;
+  - the lookback with _open.json and complete=false;
+  - the route 200/400 and its wiring;
+  - no trading imports.
+- server/replayWindow.test.ts: +1 (tfr row: day grain, permanent, never expired).
+- client/src/lib/replay/tfrReplay.test.ts (4):
+  - contract, guard and URL;
+  - kinds from the FAA rule with the live palette, and one polygon per area;
+  - status lines for every state;
+  - follower: reads at the playhead, swaps in RENDER, clears for before_record and for an error, serves a scrub-back from memory, tears down.
+- client/src/lib/replay/worldReplay.test.ts: +1.
+- faaTfrArchive + swimCapture suites unchanged and green (22).
+- tsc ratchet 6 ≤ 6; counter ratchet green, pins raised.
+
+HARNESS: node scripts/visual_check.mjs --page data.
+- Result: 0 hard failures at 390/768/1440.
+- New assertions:
+  - the TFR chip toggles on and reports aria-pressed;
+  - the status counts "2 drawn, 1 without a published outline" and states the record's age at the playhead;
+  - a two-kind legend renders;
+  - the fill and line layers are on the map;
+  - a TFRs coverage strip is drawn;
+  - the chip passes the occlusion hit-test;
+  - toggling off removes both layers and the source.
+- First run FAILED at 1440: the second chip wrapped the "TIME MACHINE" title onto two lines, pushing the slider under the Legend's float bar. Fixed with a no-wrap title and compact chips; the rerun passed.
+- Screenshots reviewed (.visual/data-timescrub-{390,768,1440}.png): one-line header with GPS and TFR chips; fixture outlines drawn in the live palette (security red, hazard orange); the TFR status sits below the GPS block, inside the panel's scroll at 390.
+- The pre-existing Legend overlap on the lower panel is being fixed by the map agent in its own PR.
+- Data page at 390 px: median 17 ms, p95 17 ms.
+
+RESULT vs PRIOR: confirmed on real data as above. Live check after deploy: /api/data/replay/tfr?at=<a time 2026-11-23 onward>&bbox=-180,-90,180,90 should list 45-65 notices, and the latest at should equal the record view's `open`.
+
+B6 NOTE (lead, recorded so it is not lost): the Time Machine's "no ship data" message must also cover the Europe-only and partial days 08-12..08-22, labelling regional coverage as regional, not global silence. Folded into step 6.
+
+STARVED: yes (step 2 layers 3-4 next: chokepoint transits, grid stress).

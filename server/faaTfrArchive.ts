@@ -447,7 +447,9 @@ export function buildFaaTfrHistory(files: ReadonlyArray<{ day: string; lines: re
 
 const gunzip = promisify(zlib.gunzip);
 
-async function readDayLines(dir: string, day: string): Promise<{ lines: string[] | null; skipped: "too_large" | "read_failed" | null }> {
+/** One day file's lines (plain or gz), bounded by FAA_TFR_HISTORY_MAX_FILE_BYTES; null lines = no file. Also read by
+ *  server/replayTfr.ts (the Time Machine's as-of-T read), so both readers keep the same size guard. */
+export async function readFaaTfrDayLines(dir: string, day: string): Promise<{ lines: string[] | null; skipped: "too_large" | "read_failed" | null }> {
   for (const name of [`${day}.jsonl`, `${day}.jsonl.gz`]) {
     const fp = path.join(dir, name);
     try {
@@ -480,7 +482,7 @@ export function readFaaTfrHistory(input: { days?: number; now: number; baseDir?:
     const files: Array<{ day: string; lines: string[] | null; skipped: "too_large" | "read_failed" | null }> = [];
     for (let i = days - 1; i >= 0; i--) {
       const day = iso(end - i * DAY_MS).slice(0, 10);
-      files.push({ day, ...(await readDayLines(dir, day)) });
+      files.push({ day, ...(await readFaaTfrDayLines(dir, day)) });
     }
     return { days_requested: days, from_day: files[0].day, to_day: toDay, ...buildFaaTfrHistory(files) };
   })();

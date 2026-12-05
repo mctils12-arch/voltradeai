@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 283 | 5 | 1 | 27 | 11 |
+| HTTP routes | 284 | 5 | 1 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -125,7 +125,7 @@ layers are not listed one by one here.
 | probe | `price_panel` | price panel build |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (327)
+## Surfaced (328)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -199,6 +199,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/plates/:airport/:pdf` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/replay/gnss` | `server/replayGnss.ts` | a page calls it |
+| route | `GET /api/data/replay/tfr` | `server/replayTfr.ts` | a page calls it |
 | route | `GET /api/data/replay/window` | `server/replayWindow.ts` | a page calls it |
 | route | `GET /api/watchlist` | `server/routes.ts` | a page calls it |
 | route | `POST /api/watchlist/add` | `server/routes.ts` | a page calls it |
