@@ -1094,7 +1094,8 @@ export interface ArchiveBbox { lamin: number; lamax: number; lomin: number; loma
 
 /**
  * Does an archive row fall inside `bbox`? Handles both shapes this archive
- * writes: point rows (top-level `lat`/`lon`, every raw stream) and
+ * writes: point rows (top-level `lat`/`lon`, or the raw position streams'
+ * short keys `la`/`lo`) and
  * ROLLUP-SUMMARY rows (`vessels_tracks`/`aircraft_tracks`/`trains_tracks` —
  * one row per entity per day, past RAW_RETENTION_DAYS, carrying a
  * `[minLa, minLo, maxLa, maxLo]` `bbox` array covering that whole day's
@@ -1117,6 +1118,17 @@ export function rowInBbox(row: Record<string, unknown>, bbox: ArchiveBbox): bool
   const lat = Number(row.lat), lon = Number(row.lon);
   if (Number.isFinite(lat) && Number.isFinite(lon)) {
     return lat >= bbox.lamin && lat <= bbox.lamax && lon >= bbox.lomin && lon <= bbox.lomax;
+  }
+  // FIXED 2026-12-05: the raw POSITION streams (aircraft, vessels, trains)
+  // write their point as the short keys `la`/`lo` (archiveAircraft /
+  // archiveVessels), not `lat`/`lon`, so every bbox-scoped diag read of a
+  // raw position stream matched ZERO rows (found probing chokepoints: eight
+  // straits, zero ships, on a day the same boxes held 2-1,284 vessels in
+  // the rollups). Strict number checks: an absent or null coordinate is not
+  // a 0 and never matches.
+  const la = row.la, lo = row.lo;
+  if (typeof la === "number" && typeof lo === "number" && Number.isFinite(la) && Number.isFinite(lo)) {
+    return la >= bbox.lamin && la <= bbox.lamax && lo >= bbox.lomin && lo <= bbox.lomax;
   }
   const rb = row.bbox;
   if (Array.isArray(rb) && rb.length === 4 && rb.every((n) => typeof n === "number" && Number.isFinite(n))) {
