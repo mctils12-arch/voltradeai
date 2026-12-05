@@ -625,6 +625,35 @@ test("rowInBbox: a row with neither lat/lon nor a valid 4-element numeric bbox a
     "NaN lat/lon correctly falls through to the bbox-array path rather than false-matching on NaN comparisons");
 });
 
+// REGRESSION (2026-12-05): raw aircraft/vessel/train rows carry their point
+// as `la`/`lo`; a bbox-scoped diag read of a raw position stream returned
+// zero rows for every box. Both the predicate and a real day read through
+// readArchiveDay's rowFilter (the "archive" diag probe's path) must match.
+test("rowInBbox: raw position rows (la/lo short keys) match; null/absent coordinates never read as 0", () => {
+  assert.equal(rowInBbox({ t: 1, i: "366999000", la: 33.74, lo: -118.272, v: 0.1 }, LA_BBOX), true, "a vessel row in the port");
+  assert.equal(rowInBbox({ t: 1, i: "a2605b", la: 60, lo: -140, al: 9000 }, LA_BBOX), false, "an aircraft row far away");
+  assert.equal(rowInBbox({ la: LA_BBOX.lamin, lo: LA_BBOX.lomax }, LA_BBOX), true, "corners inclusive, as for lat/lon");
+  assert.equal(rowInBbox({ la: null, lo: null }, { lamin: -1, lamax: 1, lomin: -1, lomax: 1 }), false, "null is not (0, 0)");
+  assert.equal(rowInBbox({ la: "33.74", lo: "-118.27" }, LA_BBOX), false, "a string is not a coordinate");
+  assert.equal(rowInBbox({ lat: 60, lon: -140, la: 33.74, lo: -118.272 }, LA_BBOX), false, "lat/lon, when present, still decide (byte-identical old path)");
+});
+
+test("readArchiveDay + rowInBbox: a bbox-scoped read of a raw vessel hour file returns the rows inside the box", async () => {
+  const base = tmp();
+  const dir = path.join(base, "vessels");
+  fs.mkdirSync(dir, { recursive: true });
+  const rows = [
+    { t: 100, i: "m-in-1", la: 33.75, lo: -118.27 },
+    { t: 101, i: "m-out", la: 51.0, lo: 1.4 },
+    { t: 102, i: "m-in-2", la: 33.70, lo: -118.20 },
+  ];
+  fs.writeFileSync(path.join(dir, "2026-12-04-00.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const got = await readArchiveDay("vessels", "2026-12-04", base, 5000, (r) => rowInBbox(r, LA_BBOX));
+  assert.ok(got);
+  assert.deepEqual(got!.rows.map((r) => r.i), ["m-in-1", "m-in-2"]);
+  fs.rmSync(base, { recursive: true, force: true });
+});
+
 // archiveFileTimestampRanges (2026-09-01, closes KNOWN BROKEN #37's own
 // filed NEXT step (2): report each file's OWN embedded `t` range so a
 // filename/content mismatch is visible without Railway volume access).
