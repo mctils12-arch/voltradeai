@@ -50,6 +50,7 @@ import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
 import { nearestAirport } from "./airportsIndex";
 import { registerArchiveOffloadRoutes } from "./archiveOffload";
+import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
@@ -1269,6 +1270,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try { res.json({ ...archiveStats(), generated_at: new Date().toISOString() }); } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
   registerArchiveOffloadRoutes(app); // R2 cold tier: offload + rolling replay window + /api/data/archive/offload-status
+  registerReplayWindowRoute(app); // GET /api/data/replay/window: per-layer source URL, held range and gaps for one window (server/replayWindow.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)
 
   // Fires × facilities cross-tie (worldview-globe Pillar 6, backend inference).
@@ -4403,6 +4405,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (e: any) {
       res.status(500).json({ error: e?.message });
       meterUsage({ key: auth.key, endpoint: "/api/v1/stats/archive", status: 500, tier: auth.tier });
+    }
+  });
+
+  // Replay window manifest, keyed (World Replay Part B step 1, 2026-12-05):
+  // the same answer the public /api/data/replay/window gives
+  // (server/replayWindow.ts), behind the datacore API boundary. Archive
+  // metadata only; the source URLs inside point at the existing reads.
+  app.get("/api/v1/replay/window", async (req, res) => {
+    const auth = requireApiKey(req, res);
+    if (!auth) return;
+    try {
+      const out = await replayWindowAnswer(req.query as Record<string, unknown>);
+      if (out.status !== 200) {
+        res.status(out.status).json(out.body);
+        meterUsage({ key: auth.key, endpoint: "/api/v1/replay/window", status: out.status, tier: auth.tier });
+        return;
+      }
+      res.json(v1Envelope("replay/window", out.body, Date.parse(out.body.generated_at)));
+      meterUsage({ key: auth.key, endpoint: "/api/v1/replay/window", status: 200, tier: auth.tier });
+    } catch (e: unknown) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "replay window manifest failed" });
+      meterUsage({ key: auth.key, endpoint: "/api/v1/replay/window", status: 500, tier: auth.tier });
     }
   });
 

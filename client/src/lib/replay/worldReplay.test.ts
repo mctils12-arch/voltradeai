@@ -1,6 +1,70 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WORLD_CHOICE, replayKindsFor, replayLayerId, worldCountsText } from "./worldReplay.ts";
+import {
+  WORLD_CHOICE, replayKindsFor, replayLayerId, worldCountsText,
+  manifestBbox, replayManifestUrl, asReplayManifest, coverageSegments, coverageLine, coverageRowLabel,
+  type ReplayManifestLayer,
+} from "./worldReplay.ts";
+
+const H = 3600;
+function layer(over: Partial<ReplayManifestLayer> = {}): ReplayManifestLayer {
+  return {
+    layer: "aircraft", label: "Aircraft", grain: "hour", coverage: "known", status: "partial",
+    holds: { from: 0, to: 10 * H },
+    units: { past: 10, held: 7, local: 5, r2: 2, missing: 3, expired: 0, future: 0 },
+    gaps: [{ from: 2 * H, to: 5 * H, reason: "missing" }], gaps_total: 1, ...over,
+  };
+}
+
+test("manifest bbox: map bounds wrap into -180..180, wider-than-world is the world, antimeridian kept", () => {
+  assert.deepEqual(manifestBbox(-10, 40, 10, 50), [-10, 40, 10, 50]);
+  assert.deepEqual(manifestBbox(-400, -95, 300, 95), [-180, -90, 180, 90]);
+  assert.deepEqual(manifestBbox(170, 0, 190, 10), [170, 0, -170, 10]);
+  assert.deepEqual(manifestBbox(-200, 0, -100, 10), [160, 0, -100, 10]);
+  assert.deepEqual(manifestBbox(100, 0, 180, 10), [100, 0, 180, 10], "a view ending on the seam is not a zero-width box");
+});
+
+test("manifest URL carries every param the server requires", () => {
+  const u = replayManifestUrl(["aircraft", "vessels"], 1000.7, 4600, [-10, 40, 10.123456, 50], 5.678, 300);
+  assert.equal(u, "/api/data/replay/window?layers=aircraft,vessels&from=1000&to=4600&bbox=-10,40,10.1235,50&zoom=5.68&step=300");
+});
+
+test("only a real manifest is accepted (the harness answers unknown routes with {})", () => {
+  assert.equal(asReplayManifest({}), null);
+  assert.equal(asReplayManifest(null), null);
+  assert.equal(asReplayManifest({ window: { from: 5, to: 5 }, layers: [] }), null);
+  assert.ok(asReplayManifest({ window: { from: 0, to: 5 }, layers: [], generated_at: "x" }));
+});
+
+test("coverage strip: held stretches around the gaps, as percent of the window", () => {
+  const s = coverageSegments(layer(), 0, 10 * H);
+  assert.deepEqual(s.map((x) => [x.state, Math.round(x.left), Math.round(x.width)]), [["held", 0, 20], ["missing", 20, 30], ["held", 50, 50]]);
+});
+
+test("coverage strip: nothing held draws only the gap; unknown coverage draws nothing", () => {
+  const none = layer({ status: "none", holds: null, gaps: [{ from: 0, to: 10 * H, reason: "missing" }] });
+  assert.deepEqual(coverageSegments(none, 0, 10 * H).map((x) => x.state), ["missing"]);
+  assert.deepEqual(coverageSegments(layer({ coverage: "unknown", status: "unknown" }), 0, 10 * H), []);
+  assert.deepEqual(coverageSegments(layer(), 10, 10), [], "an empty window draws nothing");
+});
+
+test("coverage strip: a cut gap list never paints the unlisted tail as recorded", () => {
+  const cut = layer({ gaps_total: 3, gaps: [{ from: 2 * H, to: 3 * H, reason: "expired" }] });
+  const s = coverageSegments(cut, 0, 10 * H);
+  assert.equal(s[s.length - 1].to, 3 * H, "drawing stops at the last listed gap");
+  assert.ok(!s.some((x) => x.state === "held" && x.to > 3 * H));
+});
+
+test("coverage line: plain words for no data, partial, unknown; nothing for a full window", () => {
+  const ships = layer({ layer: "vessels", label: "Ships", status: "none", holds: null,
+    units: { past: 24, held: 0, local: 0, r2: 0, missing: 24, expired: 0, future: 0 } });
+  assert.equal(coverageLine(ships), "Ships: no recorded data in this window. An empty sea in this replay is missing data, not an empty sea.");
+  assert.equal(coverageLine(layer({ status: "full" })), null);
+  assert.equal(coverageLine(layer({ units: { past: 10, held: 7, local: 5, r2: 2, missing: 1, expired: 2, future: 0 } })),
+    "Planes: 7 of 10 hours recorded, 2 hours past the replay retention; the gaps are marked on the bar.");
+  assert.match(coverageLine(layer({ coverage: "unknown", status: "unknown" }))!, /unknown/);
+  assert.equal(coverageRowLabel(layer({ layer: "trains", label: "Trains" })), "Trains");
+});
 
 test("world replays planes and ships with aircraft leading the clock", () => {
   assert.deepEqual(replayKindsFor(WORLD_CHOICE), ["aircraft", "vessels"]);

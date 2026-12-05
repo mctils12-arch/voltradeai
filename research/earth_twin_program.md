@@ -1290,6 +1290,32 @@ Every body: real position or absent — never decorative placement.
   occlusion was real geometry, compression was NOT the cause,
   "Earth + Moon always true" verified to hold for position AND size).
 
+- 2026-12-05 WORLD REPLAY BACKEND, step 1 of 8 SHIPPED (v1.0.1580,
+  T-DATACORE; program brief "World Replay and Map Fixes", Part B; prior
+  state: #1941 v1.0.1577 put planes + ships on one clock). ONE REPLAY
+  WINDOW MANIFEST: GET /api/data/replay/window?from&to&bbox&zoom&layers
+  (server/replayWindow.ts; keyed mirror /api/v1/replay/window) answers,
+  per layer (aircraft, vessels, trains, fires, alerts, gauges), the
+  EXISTING read that serves it (URL already set to the window/view; `{at}`
+  for the snapshot layers), the range held, the gaps (missing vs expired)
+  and how many units sit locally vs only in R2. Metadata only: one cached
+  directory listing per layer + the offload ledger's in-memory locate; no
+  archive file opened (2.5 ms uncached for six layers x 30 days, 0.2 ms
+  cached, measured). Coverage is per archive hour/day file, GLOBAL, not
+  per viewport (stated in the payload and the panel). The Time Machine
+  reads it once per window and draws a recorded/gap strip per replayed
+  kind under the scrub bar, with a plain line when a kind holds nothing
+  ("An empty sea in this replay is missing data, not an empty sea").
+  The fleet controllers still issue their own camera-following window
+  reads (unchanged). NEXT (step 2): GNSS integrity, TFR history,
+  chokepoint transits and grid stress as clock followers, each with an
+  "as of T" bounded read, joining this manifest's whitelist as they
+  gain a replay endpoint. Vessel-archive check for step 6 (read-only,
+  2026-12-05): ships are NOT dark since 2026-08-05 — the outage was
+  08-05 13:00Z to 08-11 (wishlist RESOLVED 2026-08-15); the R2 ledger
+  holds 688 vessel hour files for 2026-11-05..12-03 and the volume 185
+  for 11-28..12-05; details in experiments.md.
+
 ## TIME MACHINE v2 (human directive 2026-08-11 — A3 time-axis deepening; design filed, first slice next)
 
 DIRECTIVE (verbatim intent): the Time Machine "just shows dots — it

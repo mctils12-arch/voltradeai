@@ -3573,6 +3573,29 @@ function startServer() {
       // `.hexes`, no `.to`, a real crash the first live run of this harness
       // caught (`w.hexes is not iterable`). A dedicated small window payload
       // exercises the real hex/points/coverage shape the client reads.
+      // REPLAY WINDOW MANIFEST (2026-12-05, server/replayWindow.ts shape):
+      // planes recorded except one 3-hour gap, ships with nothing recorded —
+      // the Time Machine must draw both strips and say so in words.
+      if (u === "/api/data/replay/window") {
+        const params = new URLSearchParams(qs || "");
+        const to = parseInt(params.get("to") || "0", 10) || Math.floor(Date.now() / 1000);
+        const from = parseInt(params.get("from") || String(to - 86400), 10) || to - 86400;
+        const H = 3600, past = Math.max(1, Math.round((to - from) / H));
+        const g0 = from + Math.floor((to - from) * 0.4 / H) * H;
+        const row = (layer, label, over) => ({
+          layer, label, grain: "hour", coverage: "known",
+          source: { endpoint: `/api/data/aircraft/window?kind=${layer}`, reads: "window", tiers_read: ["local", "r2"], provenance: "fixture" },
+          gaps_total: over.gaps.length, ...over,
+        });
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({
+          kind: "raw", window: { from, to, defaulted: false, max_span_sec: 30 * 86400 }, bbox: [-180, -90, 180, 90], zoom: 4, step_sec: 300,
+          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "vessels"
+            ? row(l, "Ships", { status: "none", holds: null, units: { past, held: 0, local: 0, r2: 0, missing: past, expired: 0, future: 0 }, gaps: [{ from, to, reason: "missing" }], note: "no ships recorded in this window" })
+            : row(l, "Aircraft", { status: "partial", holds: { from, to }, units: { past, held: past - 3, local: past - 3, r2: 0, missing: 3, expired: 0, future: 0 }, gaps: [{ from: g0, to: g0 + 3 * H, reason: "missing" }] })),
+          generated_at: new Date().toISOString(), how_to_read: "fixture",
+        }));
+      }
       if (u.startsWith("/api/data/aircraft/window")) {
         const params = new URLSearchParams(qs || "");
         const to = parseInt(params.get("to") || "0", 10) || Math.floor(Date.now() / 1000);
@@ -6648,6 +6671,16 @@ async function main() {
               const rr = caRows[0].getBoundingClientRect();
               if (rr.width < 4 || rr.height < 30) fails.push("timescrub: close-approach row has no usable size");
               if (rr.bottom > r.bottom + 1 && p.scrollHeight <= p.clientHeight + 2) fails.push("timescrub: close-approach row below the panel with no internal scroll");
+            }
+            // REPLAY WINDOW MANIFEST: the whole-world default draws one
+            // coverage strip per kind and says in words that the fixture
+            // window holds no ships
+            const cov = p.querySelector("[data-vt-timescrub-coverage]");
+            if (!cov) fails.push("timescrub: replay coverage strips missing (manifest not fetched or not drawn)");
+            else {
+              if (cov.querySelectorAll("[data-vt-timescrub-cov-row]").length < 2) fails.push("timescrub: expected a coverage strip for planes and for ships");
+              if (!cov.querySelector(".vt-cov-missing")) fails.push("timescrub: the fixture's gaps were not drawn");
+              if (!/Ships: no recorded data/.test(cov.textContent || "")) fails.push("timescrub: no plain line saying the window holds no ship data");
             }
             for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"]]) {
               const el = document.querySelector(sel);

@@ -28,6 +28,112 @@ export function replayLayerId(kind: ReplayKind): string {
   return kind === "aircraft" ? "fleet-replay-3d" : `fleet-replay-3d-${kind}`;
 }
 
+// ── REPLAY WINDOW MANIFEST (Part B step 1, 2026-12-05) ──────────────────────
+// The Time Machine asks the server ONCE per window what each replayed layer
+// actually holds (GET /api/data/replay/window, server/replayWindow.ts) and
+// draws it under the scrub bar: recorded stretches, gaps, and a plain line
+// when a layer has nothing for the window ("an empty sea is missing data").
+// Coverage there is per archive hour file, global — never per viewport.
+
+/** the subset of the server's LayerManifest the scrub bar reads */
+export interface ReplayManifestLayer {
+  layer: string;
+  label: string;
+  grain: "hour" | "day";
+  coverage: "known" | "unknown";
+  status: "full" | "partial" | "none" | "unknown";
+  holds: { from: number; to: number } | null;
+  units: { past: number; held: number; local: number; r2: number; missing: number; expired: number; future: number };
+  gaps: Array<{ from: number; to: number; reason: "missing" | "expired" }>;
+  gaps_total: number;
+  note?: string;
+}
+export interface ReplayManifest {
+  window: { from: number; to: number };
+  layers: ReplayManifestLayer[];
+  generated_at: string;
+}
+
+/** a map view as the manifest's bbox: longitudes wrapped into -180..180 (a
+ *  view wider than the world is the world), latitudes clamped. Pure. */
+export function manifestBbox(w: number, s: number, e: number, n: number): [number, number, number, number] {
+  const lat = (v: number) => Math.max(-90, Math.min(90, v));
+  const wrap = (v: number) => ((((v + 180) % 360) + 360) % 360) - 180;
+  if (!(e - w < 360)) return [-180, lat(s), 180, lat(n)];
+  let W = wrap(w), E = wrap(e);
+  if (W === E) { W = -180; E = 180; }
+  if (E === -180 && e > w) E = 180; // a view ending exactly on the seam
+  return [W, lat(s), E, lat(n)];
+}
+
+export function replayManifestUrl(kinds: readonly string[], fromSec: number, toSec: number,
+  bbox: [number, number, number, number], zoom: number, stepSec: number): string {
+  return `/api/data/replay/window?layers=${kinds.map(encodeURIComponent).join(",")}` +
+    `&from=${Math.floor(fromSec)}&to=${Math.floor(toSec)}` +
+    `&bbox=${bbox.map((v) => Number(v.toFixed(4))).join(",")}` +
+    `&zoom=${Number(zoom.toFixed(2))}&step=${stepSec}`;
+}
+
+/** a manifest answer, or null for anything that is not one (the client then
+ *  shows no coverage rather than a wrong one) */
+export function asReplayManifest(d: unknown): ReplayManifest | null {
+  const m = d as ReplayManifest | null;
+  if (!m || typeof m !== "object" || !m.window || !Array.isArray(m.layers)) return null;
+  if (!Number.isFinite(m.window.from) || !Number.isFinite(m.window.to) || !(m.window.to > m.window.from)) return null;
+  return m;
+}
+
+export type CoverageState = "held" | "missing" | "expired";
+export interface CoverageSegment { left: number; width: number; state: CoverageState; from: number; to: number }
+
+/** The scrub bar's strip for one layer: held stretches and gaps as percent
+ *  offsets of the window. Held = inside `holds` and in no listed gap; when
+ *  the server cut the gap list (gaps_total > listed), nothing past the last
+ *  listed gap is drawn as held — unlisted is not recorded. Pure. */
+export function coverageSegments(l: ReplayManifestLayer, fromSec: number, toSec: number): CoverageSegment[] {
+  const span = toSec - fromSec;
+  if (!(span > 0) || l.coverage !== "known") return [];
+  const gaps = l.gaps.slice().sort((a, b) => a.from - b.from);
+  const raw: Array<{ from: number; to: number; state: CoverageState }> = gaps.map((g) => ({ from: g.from, to: g.to, state: g.reason }));
+  if (l.holds) {
+    const truncated = l.gaps_total > l.gaps.length;
+    const end = truncated && gaps.length ? Math.min(l.holds.to, gaps[gaps.length - 1].to) : l.holds.to;
+    let cursor = l.holds.from;
+    for (const g of gaps) {
+      if (g.to <= cursor) continue;
+      if (g.from >= end) break;
+      if (g.from > cursor) raw.push({ from: cursor, to: g.from, state: "held" });
+      cursor = Math.max(cursor, g.to);
+    }
+    if (cursor < end) raw.push({ from: cursor, to: end, state: "held" });
+  }
+  const pct = (t: number) => Math.max(0, Math.min(100, ((t - fromSec) / span) * 100));
+  return raw
+    .map((r) => ({ ...r, left: pct(r.from), width: pct(r.to) - pct(r.from) }))
+    .filter((r) => r.width > 0)
+    .sort((a, b) => a.left - b.left);
+}
+
+/** short label for the strip's row, by replay kind */
+export function coverageRowLabel(l: ReplayManifestLayer): string {
+  return l.layer === "aircraft" ? "Planes" : l.layer === "vessels" ? "Ships" : l.label;
+}
+
+/** the plain sentence for a layer that is not fully recorded (null when it is) */
+export function coverageLine(l: ReplayManifestLayer): string | null {
+  const name = coverageRowLabel(l);
+  if (l.coverage !== "known" || l.status === "unknown") return `${name}: what this window holds is unknown (the archive could not be listed).`;
+  if (l.status === "full") return null;
+  const unit = l.grain === "hour" ? "hour" : "day";
+  if (l.status === "none") {
+    const empty = l.layer === "vessels" ? " An empty sea in this replay is missing data, not an empty sea."
+      : l.layer === "aircraft" ? " An empty sky in this replay is missing data, not an empty sky." : "";
+    return `${name}: no recorded data in this window.${empty}`;
+  }
+  const expired = l.units.expired > 0 ? `, ${l.units.expired} ${unit}${l.units.expired === 1 ? "" : "s"} past the replay retention` : "";
+  return `${name}: ${l.units.held} of ${l.units.past} ${unit}s recorded${expired}; the gaps are marked on the bar.`;
+}
+
 /** one status line per kind, in replay order ("812 aircraft · 340 vessels") */
 export function worldCountsText(parts: Array<{ kind: ReplayKind; shown: number; seen: number } | null>): string {
   return parts

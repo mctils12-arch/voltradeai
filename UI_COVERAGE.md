@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 280 | 5 | 1 | 27 | 11 |
+| HTTP routes | 282 | 5 | 1 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -125,7 +125,7 @@ layers are not listed one by one here.
 | probe | `price_panel` | price panel build |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (324)
+## Surfaced (326)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -198,6 +198,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/procedures/:airport/:procId/path` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/:airport/:pdf` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
+| route | `GET /api/data/replay/window` | `server/replayWindow.ts` | a page calls it |
 | route | `GET /api/watchlist` | `server/routes.ts` | a page calls it |
 | route | `POST /api/watchlist/add` | `server/routes.ts` | a page calls it |
 | route | `POST /api/watchlist/remove` | `server/routes.ts` | a page calls it |
@@ -330,6 +331,7 @@ layers are not listed one by one here.
 | route | `GET /api/v1/stats/portdwell` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/stats/shadow` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/stats/archive` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
+| route | `GET /api/v1/replay/window` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/data/portdwell` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/gnss-integrity-signal` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-products` | `server/routes.ts` | a page calls it |

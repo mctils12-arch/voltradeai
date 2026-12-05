@@ -119,6 +119,11 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
     attribution: "VolTradeAI datacore",
     resell: "ok",
   },
+  "replay/window": {
+    license: "VolTradeAI operational metadata (which hours/days our own archives hold, and where). The data each row points to carries its own mark: tracks/aircraft, tracks/vessels, tracks/trains, and the NASA FIRMS / NWS / USGS archives behind the snapshot read.",
+    attribution: "VolTradeAI datacore",
+    resell: "ok",
+  },
   graph: {
     license: "derived from EDGAR Form 4 filings, entity_map, and our own AIS position archive — inherits aisstream conditionality via calls_at edges",
     attribution: "VolTradeAI datacore (SEC EDGAR, GEM ownership, aisstream.io)",
@@ -362,6 +367,7 @@ export function apiMeta() {
       { path: "/api/v1/stats/portdwell", params: "-", desc: "Per-port dwell statistics (completed calls, in-port-now, medians, 3x-median anomaly flags) over the 9 imagery-verified port geofences.", preview: "/api/data/portdwell" },
       { path: "/api/v1/stats/shadow", params: "-", desc: "Dark-ship RAW statistics: AIS gap events, identity candidates, STS-zone loitering — counts with honest coverage caveats.", preview: "/api/data/shadowstats" },
       { path: "/api/v1/stats/archive", params: "-", desc: "Archive growth metadata (streams, samples, days recorded).", preview: "/api/data/archive/stats" },
+      { path: "/api/v1/replay/window", params: "?layers=aircraft,vessels,trains,fires,alerts,gauges (required) · ?bbox=w,s,e,n (required) · ?from=&to= (unix seconds, at most 30 days; omit both for the last 24 h) · ?zoom=0..22 · ?step=60|300|900|3600", desc: "Replay window manifest: for one time window and one view, each layer's existing read (a URL already set to the window and view), the time range our archive actually holds inside the window, and its gaps ('missing' = nothing recorded, 'expired' = past the layer's replay retention), with how many hours/days sit on the server and how many only in cold storage. From archive file listings and the offload ledger only, no file read: a held hour means a file exists for that hour anywhere in the world, not that something passed through the view. Metadata, not data: RAW, no predictive claim.", preview: "/api/data/replay/window?layers=aircraft,vessels&bbox=-180,-90,180,90" },
       { path: "/api/v1/graph", params: "?entity=<ticker|MMSI|CIK|facility id>&hops<=3 (omit entity for counts-only)", desc: "Everything Graph v1 — Form 4 insiders, entity_map operator->ticker, and AIS port-call edges, joined into one node/edge graph. RAW (asserts filed relationships with provenance; no predictive claim).", preview: "/api/data/graph" },
       { path: "/api/v1/stats/plant-operations", params: "-", desc: "Per-facility power-plant utilization ground truth (sum grossLoad MW-days, sum operating hours) from EPA's own unit-level CEMS reporting, TX pilot scope, quarterly cadence. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/plant-operations" },
       { path: "/api/v1/stats/secftd", params: "-", desc: "SEC CNS fails-to-deliver leaderboard: newest settlement date's top fail balances (>=100k share floor, stated). A level, not a daily flow, published on a 2.5-4.5 week SEC lag. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/ftd" },
@@ -477,6 +483,24 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
       input_schema: { type: "object", properties: {}, required: [] },
       endpoint: "GET /api/v1/stats/archive",
       returns_provenance: ["stats/archive"],
+    },
+    {
+      name: "voltrade_replay_window",
+      description: "Replay window manifest for one time window and one map view: for each requested layer (aircraft, vessels, trains, fires, alerts, gauges), the existing read that serves it (a URL already set to the window and view; an {at} in it is the playhead as an ISO time), the time range VolTradeAI's own archive actually holds inside the window, and its gaps, each 'missing' (nothing recorded) or 'expired' (older than the layer's replay retention), plus how many hours or days sit on the server and how many only in cold storage. Built from archive file listings and the offload ledger, never by reading a file: a held hour means the archive has a file for that hour somewhere in the world, not that anything passed through the view. A layer whose archive cannot be listed says coverage 'unknown'. Metadata about the archive, not the positions themselves; RAW, no predictive claim.",
+      input_schema: {
+        type: "object",
+        properties: {
+          layers: { type: "string", description: "Comma list of aircraft, vessels, trains, fires, alerts, gauges." },
+          bbox: { type: "string", description: "Map view as w,s,e,n in degrees (lon -180..180, lat -90..90)." },
+          from: { type: "integer", description: "Window start, unix seconds. Give with `to`, or omit both for the last 24 hours." },
+          to: { type: "integer", description: "Window end, unix seconds; at most 30 days after `from`." },
+          zoom: { type: "number", minimum: 0, maximum: 22, default: 5, description: "Map zoom, passed through to the window read's level of detail." },
+          step: { type: "integer", enum: [60, 300, 900, 3600], description: "Optional replay step in seconds, passed through to the window read." },
+        },
+        required: ["layers", "bbox"],
+      },
+      endpoint: "GET /api/v1/replay/window?layers={layers}&bbox={bbox}&from={from}&to={to}&zoom={zoom}&step={step}",
+      returns_provenance: ["replay/window"],
     },
     {
       name: "voltrade_get_graph",
@@ -1278,6 +1302,25 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
     kinds: { type: "object", additionalProperties: dataObj({ files: INT, bytes: INT, oldest: ANY, newest: ANY }, ["files", "bytes"]) },
     totalBytes: INT,
   }, ["base", "kinds", "totalBytes"]),
+  // routes.ts's `v1Envelope("replay/window", out.body, ...)` where out.body is
+  // replayWindow.ts's exported ReplayManifest / LayerManifest (read
+  // 2026-12-05); server/replayWindow.test.ts pins these keys to a built one.
+  voltrade_replay_window: dataObj({
+    kind: STR,
+    window: dataObj({ from: INT, to: INT, defaulted: BOOL, max_span_sec: INT }, ["from", "to", "defaulted", "max_span_sec"]),
+    bbox: { type: "array", items: { type: "number" } }, zoom: { type: "number" }, step_sec: ANY,
+    layers: { type: "array", items: dataObj({
+      layer: STR, label: STR, grain: { type: "string", enum: ["hour", "day"] },
+      coverage: { type: "string", enum: ["known", "unknown"] },
+      status: { type: "string", enum: ["full", "partial", "none", "unknown"] },
+      source: dataObj({ endpoint: STR, reads: { type: "string", enum: ["window", "instant"] }, tiers_read: ARR, provenance: STR }, ["endpoint", "reads", "tiers_read", "provenance"]),
+      holds: ANY,
+      units: dataObj({ past: INT, held: INT, local: INT, r2: INT, missing: INT, expired: INT, future: INT }, ["past", "held", "local", "r2", "missing", "expired", "future"]),
+      gaps: { type: "array", items: dataObj({ from: INT, to: INT, reason: { type: "string", enum: ["missing", "expired"] } }, ["from", "to", "reason"]) },
+      gaps_total: INT, note: STR,
+    }, ["layer", "label", "grain", "coverage", "status", "source", "holds", "units", "gaps", "gaps_total"]) },
+    generated_at: STR, how_to_read: STR,
+  }, ["kind", "window", "bbox", "zoom", "step_sec", "layers", "generated_at", "how_to_read"]),
   // routes.ts's GET /api/v1/graph branches on ?entity=: omitted returns
   // {counts, caveat, note}; given, returns {entity, hops, caveat,
   // ...neighborhood()} i.e. {nodes, edges}. `counts`/GraphNode/GraphEdge
