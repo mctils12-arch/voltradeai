@@ -7532,7 +7532,7 @@
     - Regime follow-up F7 is unblocked; its premise is corrected in regime
       handoff #4.
 
-49. **[FIX SHIPPED 2026-11-16 (wishlist option (a), human-approved "yes (a)"
+49. **[RESOLVED 2026-12-05 — CONFIRMED LIVE by the A5 health agent, /api/diag/kill_state 18:15Z: Python risk_kill_switch killed false, peak_equity $99,962.18 (the re-baselined shared peak, no longer the $111,736.69 bad-read-era high), kill_equity $79,969.74, resume_equity $94,964.07; engine_last_scan killed false; engine_health status ok, disagree false; Node killSwitch false; /api/health bot.engineKill ok. Option (a) took effect; the two sides agree.] [FIX SHIPPED 2026-11-16 (wishlist option (a), human-approved "yes (a)"
     2026-11-16; [REPAIR] entry of that date in experiments.md) — confirm on
     /api/diag/kill_state after the first post-deploy scan] [FOUND 2026-11-10, scheduled-routine session, LIVE PRODUCTION
     ENTRY HALT — VISIBILITY FIX SHIPPED (v1.0.1347), THE LATCH ITSELF IS A
@@ -8141,7 +8141,7 @@
     MEASUREMENT INTEGRITY) and is worth doing only if the check above
     leaves the guard trimming.
 
-56. **[FOUND 2026-11-20 18:10Z, PRODUCT scheduled routine. FIXED same day,
+56. **[RESOLVED 2026-12-05 — CONFIRMED LIVE by the A5 health agent, 18:20Z: /api/data/streams `fires` live (newest file 0.3 h old); /api/data/fires 30,848 detections in the current poll (capped to 8,000 served); job fires_completeness_daily ok 2026-12-05 06:14Z, 36,169 rows added, 0 failed. The 11-03 to 11-20 gap's refill is the separate follow-up in this file's 2026-11-20 section.] [FOUND 2026-11-20 18:10Z, PRODUCT scheduled routine. FIXED same day,
     v1.0.1499, regression tests in server/nasaFirms.test.ts and
     test_session_health_check.py. NOT a recurrence: no earlier item is
     this symptom.]** The fire-detection archive wrote nothing from
