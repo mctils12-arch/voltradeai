@@ -677,9 +677,11 @@ def measure_ticker(ticker: str, days: list, spy_ret: list, spy_bull: list, bars:
     ci = CarIndex(ret, spy_ret)
 
     def win(j: int, lo: int, hi: int) -> Optional[float]:
-        """CAR[lo,hi] at anchor j, only if the window's entry close is a real bar."""
+        """CAR[lo,hi] at anchor j, only if the window's entry close is a real bar.
+        An entry past the calendar's end (day 0 on the last day, lo >= 2) is no window:
+        None, as ci.car already answers for any window that runs outside the data."""
         e = j + lo - 1
-        return ci.car(j, lo, hi) if (e >= 0 and close[e] is not None) else None
+        return ci.car(j, lo, hi) if (0 <= e < len(close) and close[e] is not None) else None
 
     def anchored(j: int) -> bool:
         """Real bars on day -1 and day 0 and a measurable [0,20] window."""
