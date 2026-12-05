@@ -3643,6 +3643,48 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 @media (max-width: 639px) {
   .vt-timescrub-panel { max-height: 58%; }
 }
+/* STANDING UI LAW — nothing covers the open Time Machine (2026-12-05; seen
+   by the backend agent, confirmed in the harness at 768 and 1440 on main
+   before #1944). The floating Legend (z 18, left 18 px, 272 px wide) sat ON
+   the panel (z 12, left 64 px, up to 300 px wide), and at 768 the nav
+   cluster's cards slid over it beside the open layers panel.
+   While the panel is open, at desktop/tablet widths:
+   - the Legend steps to the RIGHT of the panel (64 + 300 + 12 = 376 px),
+     overriding a dragged position for as long as the panel is open (the
+     saved spot returns when it closes; the grip hides meanwhile, since a
+     drag could not take effect);
+   - where that spot would run into the nav cluster (cluster left edge =
+     width - right offset - 144 px; legend right edge = 648 px + 12 px gap:
+     below 820 px without the layers panel, below 1152 px with it), the
+     Legend docks ABOVE the panel instead (left 64 px, top 12 px, 138 px tall,
+     its body scrolling inside), so its toggle stays on screen and the whole
+     legend stays reachable; with the HISTORICAL badge up (top-centre, 12 px)
+     it docks under the badge (top 56 px, 94 px tall);
+   - where the cluster itself would reach the panel (layers panel open,
+     below 868 px), the cluster collapses to the north-lock button, the
+     analyst-pane precedent. */
+@media (min-width: 640px) {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+    left: 376px !important; top: auto !important; right: auto !important; bottom: 64px !important;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float-bar { visibility: hidden; }
+}
+@media (min-width: 640px) and (max-width: 819px) {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+    left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+}
+@media (min-width: 640px) and (max-width: 1151px) {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float {
+    left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+}
+@media (min-width: 640px) and (max-width: 867px) {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-fab { display: flex; }
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-cluster { display: none; }
+}
 .vt-timescrub-ca {
   display: flex; flex-direction: column; gap: 6px;
   border-top: 1px solid rgba(77, 159, 255, 0.14); padding-top: 8px;
