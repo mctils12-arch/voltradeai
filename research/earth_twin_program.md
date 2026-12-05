@@ -1334,6 +1334,22 @@ Every body: real position or absent — never decorative placement.
   gaps refined for step 6 (experiments.md): no rollups 08-06..08-11,
   Europe-only 08-12..08-16 and 08-20..08-21, global since 08-22.
 
+- 2026-12-05 WORLD REPLAY step 2, layer 2 of 4 SHIPPED (v1.0.1591,
+  T-DATACORE): FLIGHT RESTRICTIONS ON THE CLOCK. GET /api/data/replay/tfr
+  ?at&bbox (server/replayTfr.ts) replays the server's record of the FAA's
+  public list (faaTfrArchive.ts day files, since 2026-11-22 18:43Z) up to
+  our last read at or before T, never past it; before_record /
+  not_recorded / gap (a change line whose prev_read is >45 min behind,
+  found up to 7 days after T, never applied) show nothing and say which.
+  62-day lookback, closed days parsed once, outlines turned to GeoJSON
+  order. Manifest row "tfr" (day grain, permanent: never "expired"). Time
+  Machine: a TFR chip beside GPS; the follower draws the FAA outlines in
+  the live layer's palette by the FAA-named rule and states the record's
+  age at the playhead. Real record replayed: 54-61 notices listed at
+  sampled times, 12-15 without an outline, 3-14 ms cold. NEXT: layer 3
+  chokepoint transits, then grid stress. Step 6 must label the Europe-only
+  and partial vessel days (08-12..08-22) as regional, not as no ships.
+
 ## TIME MACHINE v2 (human directive 2026-08-11 — A3 time-axis deepening; design filed, first slice next)
 
 DIRECTIVE (verbatim intent): the Time Machine "just shows dots — it

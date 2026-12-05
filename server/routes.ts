@@ -52,6 +52,7 @@ import { nearestAirport } from "./airportsIndex";
 import { registerArchiveOffloadRoutes } from "./archiveOffload";
 import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { registerReplayGnssRoute } from "./replayGnss";
+import { registerReplayTfrRoute } from "./replayTfr";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
@@ -1273,6 +1274,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerArchiveOffloadRoutes(app); // R2 cold tier: offload + rolling replay window + /api/data/archive/offload-status
   registerReplayWindowRoute(app); // GET /api/data/replay/window: per-layer source URL, held range and gaps for one window (server/replayWindow.ts)
   registerReplayGnssRoute(app); // GET /api/data/replay/gnss: GPS integrity cells as of the playhead, from the aircraft archive (server/replayGnss.ts)
+  registerReplayTfrRoute(app); // GET /api/data/replay/tfr: the FAA flight restrictions our record held as of the playhead (server/replayTfr.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)
 
   // Fires × facilities cross-tie (worldview-globe Pillar 6, backend inference).
