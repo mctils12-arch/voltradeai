@@ -6907,8 +6907,8 @@ async function main() {
               }, { menuId: id, x: px, y: py, phone: vp.w < 640, crowded });
               for (const f of geo.fails) checks.failures.push(`${who}: ${f}`);
               if (id === "style") {
-                // the menu's whole offer (2026-11-19): three base styles, five chart views
-                const want = ["Natural", "Night", "Minimal", "Satellite", "VFR Sectional", "VFR Terminal", "IFR Low", "IFR High"];
+                // the menu's whole offer (2026-11-19; Daily added by A4 2026-12-05): four base styles, five chart views
+                const want = ["Natural", "Daily", "Night", "Minimal", "Satellite", "VFR Sectional", "VFR Terminal", "IFR Low", "IFR High"];
                 const gone = want.filter((w) => !geo.labels.includes(w));
                 if (gone.length) checks.failures.push(`${who}: option(s) missing from the menu: ${gone.join(", ")}`);
               }
@@ -9159,6 +9159,123 @@ async function main() {
       results.push({ page: "data-bootmarker", width: w, label: "boot-marker", screenshot: shotOf(w),
                      tti: null, perf: {}, failures: w === 1440 ? bmFailures : [], warnings: [], info: w === 1440 ? { bootMarker: bmInfo } : {} });
     }
+  }
+
+  // ── IMAGERY BASE + ITS DATE (brief A4, 2026-12-05; lib/baseImagery.ts): the
+  // Daily base is NASA GIBS true color for yesterday (live axis), costs nothing
+  // until picked, says its date in the status bar, and is torn down when the
+  // user goes back to Natural. External tiles abort here, so the battery reads
+  // the REQUESTED tile URLs (the date is in them) rather than pixels.
+  // `--page imagerybase` runs this battery alone.
+  if (!only || only === "data" || only === "imagerybase") {
+    PAGE_FIXTURES = {};
+    const ibFailures = [];
+    const ibInfo = {};
+    const base = `http://127.0.0.1:${port}`;
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    for (const w of [1440, 390]) {
+      const h = w === 390 ? 844 : 900;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w === 390, isMobile: w === 390 });
+      const gibsReqs = [];
+      await ctx.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.includes("VIIRS_NOAA20_CorrectedReflectance_TrueColor")) gibsReqs.push(u);
+        return u.startsWith(base) ? route.continue() : route.abort();
+      });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      try {
+        await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 60; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 600 }).catch(() => {});
+        if (gibsReqs.length) ibFailures.push(`imagerybase ${w}: ${gibsReqs.length} daily-imagery request(s) before Daily was picked (zero-cost-when-off)`);
+        const pick = async (label) => {
+          await page.click(".vt-preset-chip", { timeout: 3000 });
+          await page.waitForTimeout(250);
+          await page.locator(".vt-preset-pill", { hasText: new RegExp(`^${label}$`) }).first().click({ timeout: 3000 });
+          await page.waitForTimeout(1200);
+        };
+        await pick("Daily");
+        const st = await page.evaluate(() => {
+          const m = window.__vtMap;
+          const el = document.querySelector("[data-vt-imagery-base]");
+          const bar = document.querySelector('[data-testid="imagery-date"]')?.getBoundingClientRect();
+          return {
+            label: el?.textContent?.trim() ?? null, title: el?.getAttribute("title") ?? null,
+            layer: !!m.getLayer("dailytc"), esriVisible: m.getLayoutProperty("imagery", "visibility"),
+            tiles: m.getSource("dailytc")?.tiles?.[0] ?? null,
+            bar: bar ? { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom } : null, vw: window.innerWidth,
+            // Standing UI Law: the longer date label must not cover the map's
+            // attribution control next to it
+            covers: (() => {
+              const a = document.querySelector(".maplibregl-ctrl-attrib")?.getBoundingClientRect();
+              if (!a || !bar || !a.width) return null;
+              return !(bar.right <= a.left || a.right <= bar.left || bar.bottom <= a.top || a.bottom <= bar.top);
+            })(),
+          };
+        });
+        ibInfo[`daily ${w}`] = { ...st, requests: gibsReqs.length };
+        if (st.label !== `NASA ${yesterday}`) ibFailures.push(`imagerybase ${w}: status bar reads "${st.label}", expected "NASA ${yesterday}"`);
+        if (!st.layer) ibFailures.push(`imagerybase ${w}: Daily picked but no dailytc layer`);
+        if (st.esriVisible !== "none") ibFailures.push(`imagerybase ${w}: Esri imagery still drawn under Daily (${st.esriVisible})`);
+        if (!st.tiles || !st.tiles.includes(`/default/${yesterday}/`)) ibFailures.push(`imagerybase ${w}: daily tiles are not for ${yesterday}: ${st.tiles}`);
+        if (!gibsReqs.some((u) => u.includes(`/default/${yesterday}/`))) ibFailures.push(`imagerybase ${w}: no daily tile was requested for ${yesterday}`);
+        if (st.covers) ibFailures.push(`imagerybase ${w}: the status bar covers the map attribution control`);
+        if (!st.bar || st.bar.left < 0 || st.bar.right > st.vw) ibFailures.push(`imagerybase ${w}: the status bar with the daily date does not fit the viewport ${JSON.stringify(st.bar)}`);
+        await page.screenshot({ path: path.join(OUT, `data-imagerybase-daily-${w}.png`) });
+        await pick("Natural");
+        const back = await page.evaluate(() => {
+          const m = window.__vtMap;
+          return { layer: !!m.getLayer("dailytc"), source: !!m.getSource("dailytc"), esriVisible: m.getLayoutProperty("imagery", "visibility"),
+                   label: document.querySelector("[data-vt-imagery-base]")?.textContent?.trim() ?? null };
+        });
+        ibInfo[`natural ${w}`] = back;
+        if (back.layer || back.source) ibFailures.push(`imagerybase ${w}: Daily not torn down after going back to Natural (layer=${back.layer} source=${back.source})`);
+        if (back.esriVisible === "none") ibFailures.push(`imagerybase ${w}: Esri imagery not restored with Natural`);
+        if (!back.label || !/\d{4}-\d{2}-\d{2}|date n\/a|…/.test(back.label) || back.label.startsWith("NASA")) ibFailures.push(`imagerybase ${w}: Natural shows '${back.label}' instead of the Esri capture-date state`);
+        for (const e of errs) ibFailures.push(`imagerybase ${w}: pageerror: ${e}`);
+      } catch (e) {
+        ibFailures.push(`imagerybase ${w}: battery crashed: ` + String(e?.message || e).split("\n")[0]);
+      }
+      await ctx.close();
+    }
+    // a SAVED Daily or Night preset at boot: the chosen base, not Esri drawn
+    // over it (the imagery toggle effect runs after the preset effect and used
+    // to turn Esri back on — a saved Daily rendered identical to Natural)
+    for (const saved of ["daily", "night"]) {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+      await ctx.route("**/*", (route) => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
+      await ctx.addInitScript((p) => { try { localStorage.setItem("vt-map-preset", p); } catch {} }, saved);
+      const page = await ctx.newPage();
+      try {
+        await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 60; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(2500);
+        const st = await page.evaluate(() => {
+          const m = window.__vtMap;
+          return { esri: m.getLayoutProperty("imagery", "visibility"), daily: !!m.getLayer("dailytc"), night: !!m.getLayer("blackmarble"),
+                   label: document.querySelector("[data-vt-imagery-base]")?.textContent?.trim() ?? null };
+        });
+        ibInfo[`saved ${saved}`] = st;
+        if (st.esri !== "none") ibFailures.push(`imagerybase: a saved '${saved}' preset boots with Esri imagery drawn over it (${st.esri})`);
+        if (saved === "daily" && (!st.daily || !st.label?.startsWith("NASA "))) ibFailures.push(`imagerybase: a saved Daily preset boots without its layer or date (${JSON.stringify(st)})`);
+        if (saved === "night" && (!st.night || st.label !== "night lights 2016")) ibFailures.push(`imagerybase: a saved Night preset boots without Black Marble or its date (${JSON.stringify(st)})`);
+      } catch (e) {
+        ibFailures.push(`imagerybase saved ${saved}: battery crashed: ` + String(e?.message || e).split("\n")[0]);
+      }
+      await ctx.close();
+    }
+    console.log("\n[IMAGERY BASE] " + JSON.stringify(ibInfo));
+    results.push({ page: "data-imagerybase", width: 1440, label: "imagery-base", screenshot: path.join(OUT, "data-imagerybase-daily-1440.png"),
+                   tti: null, perf: {}, failures: ibFailures, warnings: [], info: { imageryBase: ibInfo } });
   }
 
   // ── VIEW MEMORY (brief A1, 2026-12-05; lib/mapViewMemory.ts): the map opens

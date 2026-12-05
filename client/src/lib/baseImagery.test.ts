@@ -1,0 +1,100 @@
+// baseImagery.test.ts — brief A4: what the base imagery is and how old it is.
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  CAPTURE_SETTLE_MS, CAPTURE_UNKNOWN, captureKey, captureTitle, DAILY_TRUECOLOR, dailyImageryLabel,
+  dailyTrueColorTiles, esriIdentifyUrl, pickEsriCapture, SettleGate,
+} from "./baseImagery";
+import { gibsDateForAxis } from "./timeAxis";
+
+// A real Esri World_Imagery identify answer (Cushing OK, captured 2026-12-05;
+// first seven results, fields the picker reads). Layer order as served.
+const CUSHING = { results: [
+  { layerId: 0, layerName: "World Imagery", attributes: { "DATE (YYYYMMDD)": "20220124", MinMapLevel: "12", MaxMapLevel: "19", SOURCE: "Vantor", "RESOLUTION (M)": "0.5", DESCRIPTION: "WV02" } },
+  { layerId: 1, layerName: "Low Resolution 15m Imagery", attributes: { MinMapLevel: "0", MaxMapLevel: "11", SOURCE: "Earthstar Geographics", "RESOLUTION (M)": "15", DESCRIPTION: "TerraColor NextGen" } },
+  { layerId: 2, layerName: "High Resolution 60cm Imagery", attributes: { "DATE (YYYYMMDD)": "20220124", MinMapLevel: "12", MaxMapLevel: "19", SOURCE: "Vantor", "RESOLUTION (M)": "0.5", DESCRIPTION: "WV02" } },
+  { layerId: 3, layerName: "High Resolution 30cm Imagery", attributes: { "DATE (YYYYMMDD)": "20220124", MinMapLevel: "12", MaxMapLevel: "19", SOURCE: "Vantor", "RESOLUTION (M)": "0.5", DESCRIPTION: "WV02" } },
+  { layerId: 4, layerName: "Citations", attributes: { "DATE (YYYYMMDD)": "20220124", SOURCE: "Vantor", "RESOLUTION (M)": "0.5", DESCRIPTION: "WV02" } },
+  { layerId: 4, layerName: "Citations", attributes: { "DATE (YYYYMMDD)": "Null", SOURCE: "Earthstar Geographics", "RESOLUTION (M)": "15", DESCRIPTION: "TerraColor NextGen" } },
+  { layerId: 9, layerName: "30cm Resolution Metadata", attributes: { MinMapLevel: "12", MaxMapLevel: "19" } },
+] };
+
+test("at high-res zooms the drawn imagery's date, vendor and resolution are reported", () => {
+  for (const z of [12, 14.4, 19]) {
+    assert.deepEqual(pickEsriCapture(CUSHING, z), { label: "2022-01-24", known: true, source: "Vantor", resM: 0.5 });
+  }
+});
+
+test("below the high-res levels no date is claimed: the undated 15 m mosaic is what is drawn", () => {
+  // the old picker accepted the level-less Citations row and showed 2022-01-24 here
+  const c = pickEsriCapture(CUSHING, 10);
+  assert.equal(c.known, false);
+  assert.equal(c.label, "date n/a");
+  assert.equal(c.source, "Earthstar Geographics");
+  assert.equal(c.resM, 15);
+  assert.match(captureTitle(c), /no capture date published/);
+});
+
+test("garbage or empty answers are 'date n/a', never a guess", () => {
+  for (const body of [null, {}, { results: "x" }, { results: [] }, { results: [{ attributes: { "DATE (YYYYMMDD)": "2022", MinMapLevel: "0", MaxMapLevel: "19" } }] }]) {
+    assert.deepEqual(pickEsriCapture(body, 14), CAPTURE_UNKNOWN);
+  }
+  // a level-less dated row alone is not trusted at any zoom
+  assert.deepEqual(pickEsriCapture({ results: [CUSHING.results[4]] }, 15), CAPTURE_UNKNOWN);
+});
+
+test("the hover text names the date, vendor and resolution", () => {
+  assert.equal(captureTitle(pickEsriCapture(CUSHING, 15)),
+    "Esri World Imagery at the view centre: captured 2022-01-24 (Vantor, 0.5 m). Dates vary within a view and by zoom.");
+});
+
+test("identify URL is the one the map always sent", () => {
+  const u = esriIdentifyUrl({ lng: -96.75, lat: 35.98, zoom: 14, west: -97, south: 35.9, east: -96.5, north: 36.1, widthPx: 800, heightPx: 600 });
+  assert.equal(u, "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/identify" +
+    "?geometry=-96.75000,35.98000&geometryType=esriGeometryPoint&sr=4326&tolerance=1" +
+    "&mapExtent=-97,35.9,-96.5,36.1&imageDisplay=800,600,96&layers=all&returnGeometry=false&f=json");
+});
+
+test("daily base: NASA GIBS NOAA-20 true color on the Time Machine's date, never same-day", () => {
+  assert.deepEqual(dailyTrueColorTiles("2026-12-04"), [
+    "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/2026-12-04/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
+  ]);
+  assert.equal(DAILY_TRUECOLOR.ext, "jpg");
+  assert.equal(dailyImageryLabel("2026-12-04"), "NASA 2026-12-04");
+  const now = Date.parse("2026-12-05T18:00:00Z");
+  assert.equal(gibsDateForAxis({ mode: "live" }, now).dateISO, "2026-12-04", "live → yesterday");
+  assert.equal(gibsDateForAxis({ mode: "historical", atMs: Date.parse("2026-11-20T12:00:00Z") }, now).dateISO, "2026-11-20");
+});
+
+test("captureKey changes only when the centre crosses a tile at this zoom, or the zoom level changes", () => {
+  assert.equal(captureKey(-96.75, 35.98, 14), captureKey(-96.7501, 35.9801, 14.2));
+  assert.notEqual(captureKey(-96.75, 35.98, 14), captureKey(-96.75, 35.98, 15));
+  assert.notEqual(captureKey(-96.75, 35.98, 14), captureKey(-96.70, 35.98, 14));
+  assert.equal(captureKey(180, 0, 3), captureKey(-180, 0, 3), "antimeridian wraps");
+  assert.doesNotThrow(() => captureKey(0, 90, 2));
+});
+
+test("SettleGate: a moving camera looks nothing up; a resting one looks up once", () => {
+  const g = new SettleGate();
+  let t = 0;
+  const fires: string[] = [];
+  const feed = (k: string, dt: number) => { t += dt; const f = g.sample(k, t); if (f) fires.push(f); };
+  // moving through keys every 250 ms: nothing fires
+  for (const k of ["a", "b", "c", "d", "e"]) feed(k, 250);
+  assert.deepEqual(fires, []);
+  // rest on "e"
+  for (let i = 0; i < 10; i++) feed("e", 250);
+  assert.deepEqual(fires, ["e"], "fires once after the settle time");
+  assert.ok(CAPTURE_SETTLE_MS <= 10 * 250);
+  // move away and come back to "e" without resting elsewhere: "e" was already answered
+  feed("f", 250); feed("e", 250);
+  for (let i = 0; i < 10; i++) feed("e", 250);
+  assert.deepEqual(fires, ["e"]);
+  // rest somewhere new, then return and rest: both fire
+  for (let i = 0; i < 10; i++) feed("g", 250);
+  for (let i = 0; i < 10; i++) feed("e", 250);
+  assert.deepEqual(fires, ["e", "g", "e"]);
+  g.reset();
+  for (let i = 0; i < 10; i++) feed("e", 250);
+  assert.deepEqual(fires, ["e", "g", "e", "e"], "reset forgets what fired");
+});
