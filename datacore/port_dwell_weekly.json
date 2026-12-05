@@ -1272,5 +1272,299 @@
         "in_port_now": 35
       }
     ]
+  },
+  {
+    "week_index": 19,
+    "week_start": "2026-11-13T00:00:00.000Z",
+    "week_end": "2026-11-20T00:00:00.000Z",
+    "captured_at": "2026-11-20T00:08:43.826Z",
+    "ports": [
+      {
+        "id": "port_la",
+        "name": "Port of Los Angeles",
+        "dwell_median_h": 9.2,
+        "dwell_p90_h": 55,
+        "dwell_max_h": 160.8,
+        "visits_completed": 270,
+        "unique_vessels": 125,
+        "in_port_now": 63
+      },
+      {
+        "id": "port_lb",
+        "name": "Port of Long Beach",
+        "dwell_median_h": 7.3,
+        "dwell_p90_h": 49.9,
+        "dwell_max_h": 157.2,
+        "visits_completed": 218,
+        "unique_vessels": 126,
+        "in_port_now": 52
+      },
+      {
+        "id": "port_nynj",
+        "name": "Port of NY/NJ (Elizabeth)",
+        "dwell_median_h": 8.5,
+        "dwell_p90_h": 31.4,
+        "dwell_max_h": 81.8,
+        "visits_completed": 270,
+        "unique_vessels": 119,
+        "in_port_now": 28
+      },
+      {
+        "id": "port_savannah",
+        "name": "Port of Savannah (Garden City)",
+        "dwell_median_h": 8.5,
+        "dwell_p90_h": 42,
+        "dwell_max_h": 154,
+        "visits_completed": 99,
+        "unique_vessels": 61,
+        "in_port_now": 14
+      },
+      {
+        "id": "port_houston",
+        "name": "Port of Houston (Barbours Cut)",
+        "dwell_median_h": 8.4,
+        "dwell_p90_h": 17.8,
+        "dwell_max_h": 73.3,
+        "visits_completed": 121,
+        "unique_vessels": 61,
+        "in_port_now": 16
+      },
+      {
+        "id": "port_oakland",
+        "name": "Port of Oakland",
+        "dwell_median_h": 8.9,
+        "dwell_p90_h": 33.8,
+        "dwell_max_h": 105.6,
+        "visits_completed": 221,
+        "unique_vessels": 98,
+        "in_port_now": 44
+      },
+      {
+        "id": "port_seattle",
+        "name": "Port of Seattle",
+        "dwell_median_h": 14.3,
+        "dwell_p90_h": 71.7,
+        "dwell_max_h": 145.1,
+        "visits_completed": 107,
+        "unique_vessels": 81,
+        "in_port_now": 29
+      },
+      {
+        "id": "port_charleston",
+        "name": "Port of Charleston (Wando Welch)",
+        "dwell_median_h": 13.3,
+        "dwell_p90_h": 30.8,
+        "dwell_max_h": 35.8,
+        "visits_completed": 40,
+        "unique_vessels": 33,
+        "in_port_now": 4
+      },
+      {
+        "id": "port_norfolk",
+        "name": "Port of Virginia (Norfolk NIT)",
+        "dwell_median_h": 10.6,
+        "dwell_p90_h": 42.8,
+        "dwell_max_h": 158.6,
+        "visits_completed": 182,
+        "unique_vessels": 97,
+        "in_port_now": 42
+      }
+    ]
+  },
+  {
+    "week_index": 20,
+    "week_start": "2026-11-20T00:00:00.000Z",
+    "week_end": "2026-11-27T00:00:00.000Z",
+    "captured_at": "2026-11-27T00:15:01.995Z",
+    "ports": [
+      {
+        "id": "port_la",
+        "name": "Port of Los Angeles",
+        "dwell_median_h": 9.3,
+        "dwell_p90_h": 41.1,
+        "dwell_max_h": 158.2,
+        "visits_completed": 290,
+        "unique_vessels": 131,
+        "in_port_now": 57
+      },
+      {
+        "id": "port_lb",
+        "name": "Port of Long Beach",
+        "dwell_median_h": 7.2,
+        "dwell_p90_h": 48.7,
+        "dwell_max_h": 138.4,
+        "visits_completed": 253,
+        "unique_vessels": 155,
+        "in_port_now": 57
+      },
+      {
+        "id": "port_nynj",
+        "name": "Port of NY/NJ (Elizabeth)",
+        "dwell_median_h": 9.3,
+        "dwell_p90_h": 28,
+        "dwell_max_h": 102,
+        "visits_completed": 237,
+        "unique_vessels": 111,
+        "in_port_now": 25
+      },
+      {
+        "id": "port_savannah",
+        "name": "Port of Savannah (Garden City)",
+        "dwell_median_h": 14.9,
+        "dwell_p90_h": 41.8,
+        "dwell_max_h": 48.7,
+        "visits_completed": 53,
+        "unique_vessels": 47,
+        "in_port_now": 11
+      },
+      {
+        "id": "port_houston",
+        "name": "Port of Houston (Barbours Cut)",
+        "dwell_median_h": 8.1,
+        "dwell_p90_h": 24.2,
+        "dwell_max_h": 64.3,
+        "visits_completed": 122,
+        "unique_vessels": 81,
+        "in_port_now": 17
+      },
+      {
+        "id": "port_oakland",
+        "name": "Port of Oakland",
+        "dwell_median_h": 9.7,
+        "dwell_p90_h": 36.2,
+        "dwell_max_h": 145.6,
+        "visits_completed": 232,
+        "unique_vessels": 94,
+        "in_port_now": 29
+      },
+      {
+        "id": "port_seattle",
+        "name": "Port of Seattle",
+        "dwell_median_h": 9.7,
+        "dwell_p90_h": 55.7,
+        "dwell_max_h": 97.7,
+        "visits_completed": 106,
+        "unique_vessels": 78,
+        "in_port_now": 34
+      },
+      {
+        "id": "port_charleston",
+        "name": "Port of Charleston (Wando Welch)",
+        "dwell_median_h": 17.7,
+        "dwell_p90_h": 33.4,
+        "dwell_max_h": 45.9,
+        "visits_completed": 26,
+        "unique_vessels": 26,
+        "in_port_now": 3
+      },
+      {
+        "id": "port_norfolk",
+        "name": "Port of Virginia (Norfolk NIT)",
+        "dwell_median_h": 12.9,
+        "dwell_p90_h": 42.4,
+        "dwell_max_h": 138.3,
+        "visits_completed": 148,
+        "unique_vessels": 81,
+        "in_port_now": 33
+      }
+    ]
+  },
+  {
+    "week_index": 21,
+    "week_start": "2026-11-27T00:00:00.000Z",
+    "week_end": "2026-12-04T00:00:00.000Z",
+    "captured_at": "2026-12-04T00:21:18.235Z",
+    "ports": [
+      {
+        "id": "port_la",
+        "name": "Port of Los Angeles",
+        "dwell_median_h": 8.3,
+        "dwell_p90_h": 52.9,
+        "dwell_max_h": 143.4,
+        "visits_completed": 240,
+        "unique_vessels": 128,
+        "in_port_now": 69
+      },
+      {
+        "id": "port_lb",
+        "name": "Port of Long Beach",
+        "dwell_median_h": 8,
+        "dwell_p90_h": 40.7,
+        "dwell_max_h": 153.9,
+        "visits_completed": 222,
+        "unique_vessels": 144,
+        "in_port_now": 65
+      },
+      {
+        "id": "port_nynj",
+        "name": "Port of NY/NJ (Elizabeth)",
+        "dwell_median_h": 9.3,
+        "dwell_p90_h": 24,
+        "dwell_max_h": 139.6,
+        "visits_completed": 254,
+        "unique_vessels": 118,
+        "in_port_now": 32
+      },
+      {
+        "id": "port_savannah",
+        "name": "Port of Savannah (Garden City)",
+        "dwell_median_h": 6.8,
+        "dwell_p90_h": 38,
+        "dwell_max_h": 85,
+        "visits_completed": 75,
+        "unique_vessels": 52,
+        "in_port_now": 13
+      },
+      {
+        "id": "port_houston",
+        "name": "Port of Houston (Barbours Cut)",
+        "dwell_median_h": 10.4,
+        "dwell_p90_h": 31.7,
+        "dwell_max_h": 136.1,
+        "visits_completed": 151,
+        "unique_vessels": 91,
+        "in_port_now": 1
+      },
+      {
+        "id": "port_oakland",
+        "name": "Port of Oakland",
+        "dwell_median_h": 10.4,
+        "dwell_p90_h": 42.4,
+        "dwell_max_h": 161.6,
+        "visits_completed": 194,
+        "unique_vessels": 91,
+        "in_port_now": 33
+      },
+      {
+        "id": "port_seattle",
+        "name": "Port of Seattle",
+        "dwell_median_h": 11.2,
+        "dwell_p90_h": 49.1,
+        "dwell_max_h": 129.9,
+        "visits_completed": 124,
+        "unique_vessels": 81,
+        "in_port_now": 33
+      },
+      {
+        "id": "port_charleston",
+        "name": "Port of Charleston (Wando Welch)",
+        "dwell_median_h": 18.7,
+        "dwell_p90_h": 33.8,
+        "dwell_max_h": 43.2,
+        "visits_completed": 21,
+        "unique_vessels": 24,
+        "in_port_now": 4
+      },
+      {
+        "id": "port_norfolk",
+        "name": "Port of Virginia (Norfolk NIT)",
+        "dwell_median_h": 12.3,
+        "dwell_p90_h": 42.5,
+        "dwell_max_h": 133.2,
+        "visits_completed": 171,
+        "unique_vessels": 92,
+        "in_port_now": 31
+      }
+    ]
   }
 ]
