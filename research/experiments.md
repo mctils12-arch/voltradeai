@@ -121854,3 +121854,77 @@ RESULT vs PRIOR: confirmed on real data as above. Live check after deploy: /api/
 B6 NOTE (lead, recorded so it is not lost): the Time Machine's "no ship data" message must also cover the Europe-only and partial days 08-12..08-22, labelling regional coverage as regional, not global silence. Folded into step 6.
 
 STARVED: yes (step 2 layers 3-4 next: chokepoint transits, grid stress).
+
+## 2026-12-05 (Saturday ~23:40Z, deploy window open) [RULE-REVIEW] — T-DATACORE serving (server/gridStress.ts + test) + its readers (server/analyst.ts tool description, the /api/data/grid-stress route note in server/routes.ts, client/src/pages/gridstress.tsx + test, index.css, the harness fixture and checks) + shared (package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — grid stress withholds forecast strain; the composite uses validated ingredients only
+VERSION: v1.0.1592 (main + 1 at commit time; jumps the queue to right after map #1959, the lead's call; re-incremented at rebase).
+
+MEASUREMENT INTEGRITY: a metric definition changes (the grid-stress composite and its strain ingredient). The change is a named bug with an external ground truth (EIA's own complete forecast in the live sweep), not a tuning.
+- Trading code: no trading code reads grid stress or its composite. `grep -rln -i "grid-stress|gridstress|grid_stress|forecast_strain|griddemand|grid-demand"` over *.py/*.ts outside client/ and dist/ lists:
+  - server modules: gridStress, gridDemand, eia930CatchUp, analyst, routes, archive tooling;
+  - research scripts: grid_stress_gate2*, eia930_gate2, grid_capacity_tx, clock_skew_sweep, gate1_eia930_revision_probe;
+  - session_health_check.py and tests.
+  - Not on the list: bot_engine.py, server/bot.ts, strategies/, system_config.py, ml_model_v2.py, voltrade_daemon.py.
+
+PRIOR (stated before changing): the archived DF is the first value received per hour (gridDemand.ts's dedup) and, for aggregates, a partial sum; strain read from the archive is therefore wrong for aggregates and the composite inherits it. Expected after the change: every strain null with its reason; composites exist only where two validated ingredients exist (ERCO with weather on a date the CPC archive holds), else null with the reason.
+
+FOUND (live, read-only, before the change):
+- Archived DF vs the live sweep, 2026-12-05 hour 22:
+
+| Respondent | Archived DF | Live sweep DF |
+|---|---|---|
+| US48 | 251 | 464,305 |
+| NW | 1,220 | 41,833 |
+| SW, CISO, ERCO, MISO | equal | equal |
+
+- Every archived US48 DF hour on 2026-12-05 was 136-7,401 MWh against ~470,000 MWh of demand.
+
+BEFORE vs AFTER, same archive: production /api/data/grid-stress at 1796513202731 (history depth 2,896 days), target day 2026-12-04, every region. The after values are computed from the same served demand/weather percentiles with the new rule.
+
+| Region | Demand pctile | Strain % (pctile) before | Weather pctile | Composite before | Strain after | Composite after |
+|---|---|---|---|---|---|---|
+| US48 | 68 | +11,655 (99) | — | 84 | withheld | null: needs two ingredients; available: demand |
+| CISO | 93 | +13.8 (99) | — | 96 | withheld | null, same |
+| ERCO | 90 | +0.4 (50) | null on 12-04 | 70 | withheld | null: available: demand (weather absent for the date) |
+| MISO | 71 | +2.0 (97) | — | 84 | withheld | null |
+| PJM | 35 | +2.7 (74) | — | 55 | withheld | null |
+| NYIS | 6 | +1.8 (18) | — | 12 | withheld | null |
+| ISNE | 8 | +1.8 (66) | — | 37 | withheld | null |
+| SWPP | 60 | −1.2 (53) | — | 57 | withheld | null |
+| FPL | 100 | +2.7 (72) | — | 86 | withheld | null |
+| SE | — | +0.8 (—) | — | — | withheld | null |
+| NW | — | +1,329.3 (—) | — | — | withheld | null |
+| SW | — | +418.8 (—) | — | — | withheld | null |
+
+- Demand percentiles are unchanged for every region.
+- When ERCO's weather is present, its composite becomes the mean of demand and weather. The page fixture shows 82 and 74 giving 78.
+
+BIAS DIRECTION:
+- Before, every aggregate's strain sat at the 99th percentile because recent corrupted days were ranked against clean backfilled days. That biased the composites UP: US48 84, CISO 96.
+- After, no composite can be moved by forecast artifacts. The remaining composite (ERCO, demand + weather) leans toward demand and temperature extremes and has no forecast-miss term.
+- A change that made readings look calmer would be suspect by default. Here the justification is the named bug and the external ground truth: EIA's complete value in the live sweep.
+
+TESTS:
+- server/gridStress.test.ts:
+  - +2 tests: the partial-aggregate regression reproducing the live shape, and composite = demand + weather only, which a wild strain cannot move.
+  - One assertion replaced ("MISO forecast strain computed" → strain null, the reason present, the composite never uses strain). It encoded the removed behavior; the replacement asserts more, not less.
+  - The fold-level strain tests are untouched.
+- client/src/pages/gridstress.test.ts (new, 2).
+- analyst 14/14.
+- tsc ratchet 6 ≤ 6; counter ratchet green, pins raised.
+
+HARNESS: node scripts/visual_check.mjs --page gridstress, 0 hard failures at 390/768/1440.
+- New checks:
+  - the strain tile reads "Withheld" with its reason, and no percentage;
+  - the composite basis says "demand + weather; forecast strain not used";
+  - 82nd and 74th give the 78th percentile;
+  - no bare null, NaN or undefined on the page;
+  - no overflow.
+- Screenshots reviewed: the hatched bar reads as withheld, not as zero. The 390 px tile wraps its reason in 7 lines.
+
+RESULT vs PRIOR: as stated. After deploy: /api/data/grid-stress shows every forecast_strain_pct null with strain_withheld, and composites null except ERCO on dates with weather.
+
+OPEN, filed in research/open_questions.md (bf1-bf3):
+- the forecast archive repair (its own PR, after the chokepoint counter);
+- CISO's own EIA forecast gap;
+- the gate-2 scripts' DF reads.
+STARVED: no (next: rowInBbox, then the chokepoint counter).

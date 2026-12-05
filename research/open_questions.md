@@ -25610,3 +25610,42 @@ WHAT THIS CHANGES: nothing is confirmed about the simulator (two trades, one fal
 - (be3) ON A HALF DAY THE SCAN KEEPS THE 2-MINUTE "POWER HOUR" PACE AFTER THE 13:00 CLOSE. Read today: scans of 12,173 names at 20:03Z, 20:06Z, 20:09Z, 20:11Z, 20:13Z, 20:16Z (15:03 to 15:16 ET), each "interval: 2min based on market time". `getTier2Interval` (server/bot.ts) reads the clock hour only. Nothing can trade (the scan is passed Alpaca's `clock.is_open`), so the cost is compute and audit rows on three afternoons a year. TESTABLE FORM: the interval reads the calendar's half days and uses the after-hours pace from 13:00 ET. Small, T-BOT; low value, filed so it is not found again.
 - (be4) THE AFTER-CLOSE MERGE SWEEP RUNS HOURS AFTER THE CLOSE, ONCE A DAY. .github/workflows/automerge-sweep.yml is scheduled at :07 and :37 past 20 to 23 UTC on weekdays (eight runs a day). Read today (the Actions run list): 12 runs in all since it was added; the last four started 2026-11-24T04:41Z, 11-25T03:29Z, 11-26T02:44Z and 11-27T02:45Z, one a day, 21:44 to 23:42 ET. Today neither the 21:07Z nor the 21:37Z run had started by 21:42Z, and #1937, green since 11:44 ET, was merged by hand at 16:45 ET. So a PR the gate defers "to after the 4pm ET close" has been deploying near 22:00 ET or later, and any session that needs it merged first waits or merges by hand. The workflow file is frozen; I do not know why the schedule fires once (GitHub delays and drops scheduled runs on busy hours; that is a guess, not read). NOT a spend and not a break: nothing is lost but hours. If the human wants it sooner, the unfrozen route is a session-side step: the DAILY routine, which starts after the close, merges deferred green PRs oldest first before its own work (what this session did). Filed for the human's weekly read with (ax1), which is the same gate.
 - STILL OPEN FROM BEFORE, unchanged: (bd2), (bd3) and the 18:07Z entry's own list (a concurrent session; it also filed a "(bd1)", a different item from the 16:10Z (bd1) closed above); (bc2) part (vi), (bc3); (bb1)-(bb5); (ba2)-(ba4); (az1), (az2); (ay1)-(ay3); (av1) rest, (av3), (av4), (av6)-(av8), (aw1) (iii) and (iv); (ph1)-(ph6), (ph8), (ph9); (au3)-(au5); (at3), (at4), (at5); (as3)-(as5); (aq2) the fallback's date window, (aq3), (aq4).
+
+## 2026-12-05 (~23:40Z; Saturday, market closed) — the archived EIA-930 day-ahead forecast is the first value received, a partial sum for aggregates; grid stress withholds strain ([RULE-REVIEW], v1.0.1592); what is left open
+- [FOUND, live, read-only] /api/data/grid-stress served, for target day 2026-12-04:
+
+  | Region | Strain | Strain percentile | Composite |
+  |---|---|---|---|
+  | US48 | +11,655% | 99th | 84 |
+  | NW | +1,329.3% | — | — |
+  | SW | +418.8% | — | — |
+  | CISO | +13.8% | 99th | 96 |
+
+  Cause: server/gridDemand.ts archiveDemand keeps the FIRST value it receives for each respondent|period|type. A day-ahead forecast (DF) row first arrives while its hour is still in the future, when an aggregate's forecast is a partial sum; the complete value that arrives later is dropped as a duplicate.
+
+  Evidence at 2026-12-05 hour 22:
+
+  | Respondent | Archived DF | Live sweep DF (/api/data/grid-demand) |
+  |---|---|---|
+  | US48 | 251 MWh | 464,305 |
+  | NW | 1,220 | 41,833 |
+  | SW, CISO, ERCO, MISO | equal | equal |
+
+  Every archived US48 DF hour that day was 136-7,401 MWh, against about 470,000 MWh of demand. Demand (D) is not affected: gate 1, revision stability, passed.
+- [BUILT, this entry's PR] server/gridStress.ts withholds forecast strain and its percentile for EVERY region (STRAIN_WITHHELD_REASON on each reading).
+  - The composite now uses demand (and, for ERCO, TX weather) only.
+  - It needs two ingredients, and each reading says which it used or what is missing.
+  - The Grid Stress page shows "Withheld" with the reason. The analyst console's grid_stress tool says never to quote a strain.
+  - The fold still computes strain, for when the archive is repaired.
+- (bf1) THE FORECAST ARCHIVE IS CORRUPT FOR AGGREGATES; REPAIR IS ITS OWN PR, WITH ITS OWN VALIDATION (queued after the chokepoint counter).
+  - TESTABLE FORM: for N >= 30 past days spread over 2026-07-07..now and 10 days before 2026-07-07 (the historical backfill), re-read each respondent's DF from EIA (eia930CatchUp.ts's read-back) and compare it with the archived first value, per hour. Call an hour corrupted when they differ by more than 1%.
+  - PRIORS, stated before the read:
+    - aggregates (US48, NW, SW, SE) are corrupted on >= 80% of live-poll days since 2026-07-07;
+    - single BAs (ERCO, MISO, PJM, NYIS, ISNE, SWPP, FPL, CISO) are corrupted on <= 10% of those days;
+    - backfilled days (fetched as past hours) are corrupted on ~0%.
+  - FIX SHAPE TO TEST: archiveDemand re-appends a DF row whose value changed, and readers take the LAST value per hour. Then re-read the affected days and record which days were repaired. Strain returns only after the re-read days pass the same comparison.
+  - LADDER: the DF series has never passed gate 1 (DATA); strain is not served until it does.
+- (bf2) CISO'S OWN EIA FORECAST IS FAR BELOW ITS DEMAND, a separate observation and NOT our archive: the live sweep at 2026-12-05T22 has CISO D 27,410 against DF 17,055 (the archive holds the same 17,055).
+  - TESTABLE FORM: over 30 days of the live sweep, CISO |D-DF|/D against the other single BAs. If CISO stays > 20% while the others are < 5%, it is a definitional difference in EIA's CISO DF (footprint or scope), to be read from EIA-930's documentation and named in the stream's notes, never "corrected" by us.
+- (bf3) GATE-2 SCRIPTS USED THE SAME FORECAST COLUMN. scripts/grid_stress_gate2.py and grid_stress_gate2_v3.py computed "forecast strain" from the archive. Both gate-2 runs were VOIDED on other grounds, so no shipped verdict rests on it. Any future re-run must read DF only after (bf1) is repaired. Check: grep both scripts for the DF read, and state in their next run's log which DF they used.
+- STILL OPEN FROM BEFORE, unchanged.
