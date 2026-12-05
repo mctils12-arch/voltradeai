@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import {
-  euDayAheadPricesEnabled, ZONES, periodStamp, priceUrl, parseAck, parsePrices,
+  euDayAheadPricesEnabled, ZONES, PRICE_ZONES, periodStamp, priceUrl, parseAck, parsePrices,
   fetchPrices, archivePrices, refreshPrices, latestPrices, seedFileInWindow,
   SEED_WINDOW_DAYS, HOURS_BEFORE, HOURS_AFTER,
   readRecentArchivedPrices, _resetEuDayAheadPricesForTests,
@@ -130,7 +130,7 @@ test("refresh sweep: forward window covers not-yet-published tomorrow honestly, 
   let calls = 0;
   const fake = async (url: string) => {
     calls++;
-    if (url.includes(ZONES.SE)) return { ok: true, status: 200, text: async () => ACK };
+    if (url.includes(PRICE_ZONES.SE4)) return { ok: true, status: 200, text: async () => ACK };
     return {
       ok: true, status: 200,
       text: async () => PUB(SERIES("EUR", "MWH",
@@ -139,10 +139,10 @@ test("refresh sweep: forward window covers not-yet-published tomorrow honestly, 
   };
   await refreshPrices(fake as any, { ENTSOE_API_KEY: "k" } as any,
                       Date.parse("2026-07-06T12:00:00Z"), base, 0);
-  assert.equal(calls, Object.keys(ZONES).length);
+  assert.equal(calls, Object.keys(PRICE_ZONES).length);
   const hit = latestPrices();
   assert.ok(hit);
-  assert.equal(hit!.stats.length, 7, "acked zone yields no rows — absent from stats, never zero-filled");
+  assert.equal(hit!.stats.length, Object.keys(PRICE_ZONES).length - 1, "acked zone yields no rows — absent from stats, never zero-filled");
   const fr = hit!.stats.find((s) => s.zone === "FR")!;
   assert.equal(fr.latest_price, -5, "position 2 (later timestamp) is latest, even though it is the negative one");
   assert.equal(fr.window_min_price, -5);
@@ -151,7 +151,7 @@ test("refresh sweep: forward window covers not-yet-published tomorrow honestly, 
   assert.equal(fr.negative_price_points, 1);
   assert.equal(fr.currency, "EUR");
   assert.equal(fr.unit, "MWH");
-  assert.equal(hit!.issues.SE, "ack: Authentication failed.");
+  assert.equal(hit!.issues.SE4, "ack: Authentication failed.");
   assert.ok(!("FR" in hit!.issues), "healthy zones carry no issue entry");
 });
 
@@ -226,4 +226,26 @@ test("refreshPrices: an already-warm cache is never overwritten by a transient e
   } finally {
     _resetEuDayAheadPricesForTests();
   }
+});
+
+// 2026-12-05: IT and SE answered "No matching data found" (read 2026-12-05):
+// their country codes are control areas, not bidding zones, and A44
+// prices exist only per bidding zone (ENTSO-E's EIC register, Y_eicCodes.csv).
+test("price sweep asks bidding zones only: never Italy's or Sweden's country code; IT's 7 and SE's 4 zones each asked once", async () => {
+  const asked: string[] = [];
+  const fake = async (url: string) => {
+    asked.push(new URL(url).searchParams.get("in_Domain") ?? "");
+    return { ok: true, status: 200, text: async () => PUB(SERIES("EUR", "MWH", PERIOD("2026-12-05T10:00Z", "PT60M", [[1, "90"]]))) };
+  };
+  const rows = await fetchPrices(fake as any, { ENTSOE_API_KEY: "k" } as any, Date.parse("2026-12-05T12:00:00Z"), 0);
+  assert.ok(!asked.includes(ZONES.IT), "10YIT-GRTN-----B is a control area: A44 has no data for it");
+  assert.ok(!asked.includes(ZONES.SE), "10YSE-1--------K is a market balance area: A44 has no data for it");
+  for (const eic of ["10Y1001A1001A73I", "10Y1001A1001A70O", "10Y1001A1001A71M", "10Y1001A1001A788", "10Y1001C--00096J",
+    "10Y1001A1001A75E", "10Y1001A1001A74G", "10Y1001A1001A44P", "10Y1001A1001A45N", "10Y1001A1001A46L", "10Y1001A1001A47J"]) {
+    assert.equal(asked.filter((a) => a === eic).length, 1, eic);
+  }
+  for (const z of ["DE_LU", "FR", "ES", "NL", "PL", "BE"]) assert.equal(PRICE_ZONES[z], ZONES[z], `${z} keeps its shared code`);
+  assert.equal(asked.length, 17);
+  assert.deepEqual(new Set(rows.map((r) => r.zone)), new Set(Object.keys(PRICE_ZONES)), "each zone reported as itself");
+  assert.equal(Object.keys(ZONES).length, 8, "load and generation keep the shared country-level map");
 });

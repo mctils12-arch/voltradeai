@@ -121545,3 +121545,33 @@ TESTS (no new behaviour, data only):
 - server/aircraftIntent, cifp, navAirways (the modules that load these files): 52 passed.
 NEXT CYCLE: 2026-12-24 (28 days). research_state_check WARNs 7 days after it begins if it is still uncommitted.
 STARVED: no (next: EU day-ahead IT/SE zone codes).
+## 2026-12-05 (Sat, ~18:40Z, deploy window open) [REPAIR] — T-DATACORE (server/euDayAheadPrices.ts + test, datacore/manifests/eudayaheadprices.json) + its UI counterpart (client/src/pages/euPower.tsx zone names, header) + harness fixture (scripts/visual_check.mjs, two rows) + shared (package.json, research/experiments.md) — EU day-ahead prices: Italy and Sweden are asked per bidding zone (v1.0.1583)
+VERSION: v1.0.1583 (rebased onto main v1.0.1582; first committed as 1.0.1581 on main v1.0.1580).
+EVIDENCE (/api/data/eu-day-ahead-prices, 2026-12-05 16:40Z): 6 zones priced. IT and SE `issues`: "ack: No matching data found for Data item ENERGY_PRICES [12.1.D] (10YIT-GRTN-----B …)" / "(10YSE-1--------K …)". The same two country codes work for load and generation mix (/api/data/eu-load lists IT and SE, no issues).
+PRIOR (stated before checking): IT and SE price only per sub-zone, so their country codes are not ENTSO-E bidding zones. P 0.85.
+VERIFIED against ENTSO-E's own EIC register (Y_eicCodes.csv, downloaded 2026-12-05 from eepublicdownloads.blob.core.windows.net/cio-lio/csv/):
+- 10YIT-GRTN-----B "Italy": Control Area, LFC Area, LFC Block, Member State, Scheduling Area. NOT a Bidding Zone.
+- 10YSE-1--------K "Sweden": Control Area, LFC Area, Member State, Scheduling Area, Market Balance Area. NOT a Bidding Zone.
+- The six working codes (DE_LU, FR, ES, NL, PL, BE) are each listed as "Bidding Zone".
+- Bidding Zones found for the two countries: Italy North 10Y1001A1001A73I, Centre-North …A70O, Centre-South …A71M, South …A788, Calabria 10Y1001C--00096J, Sicily …A75E, Sardinia …A74G; Swedish Elspot Areas SE1 …A44P, SE2 …A45N, SE3 …A46L, SE4 …A47J.
+- Prior confirmed. A44 (day-ahead price) is published per bidding zone, while load (A65) and generation (A75) are published per control area, which is why only prices failed.
+FIX:
+- euDayAheadPrices.ts: new PRICE_ZONES map = the six shared bidding zones + Italy's 7 + Sweden's 4 = 17. The price sweep iterates it. Each zone is reported as itself; there is no country average, because no published country price exists to average to. The shared ZONES map (load, generation) is unchanged.
+- Cost: 17 calls per 2 h instead of 8, at 1 s spacing, far under ENTSO-E's 400/min.
+- Manifest: scope and call count corrected.
+- UI counterpart (euPower.tsx):
+  - Zone names for the 11 new codes, as in ENTSO-E's register; the Swedish zones also carry their usual city.
+  - Header now reads "load and generation for 8 countries, day-ahead price for 17 bidding zones (Italy and Sweden price by region)". The old text said "8 bidding zones", which was wrong for load and generation too.
+DOWNSTREAM (two steps): the first sweep after deploy asks 17 zones → about 11 new zones appear on the price tab and in the eudayaheadprices archive (append-only, new zone keys, no rewrite of old rows) → `issues` loses IT and SE. If any one of the 11 has no publication (e.g. a zone ENTSO-E stops publishing), it shows under `issues` as itself instead of being hidden. No signal claims change (RAW, gate-locked).
+TESTS:
+- server/euDayAheadPrices.test.ts +1: the sweep never asks Italy's or Sweden's country code, asks each of the 11 bidding zones once (17 calls in all), keeps the six shared codes, and reports every zone as itself. The shared ZONES map stays 8. On main's module the file fails to load (no PRICE_ZONES).
+- The existing sweep test now simulates its acked zone on SE4 (it was SE, which is no longer asked). Its assertions keep their strength: one call per zone, the acked zone absent from stats, the ack text in `issues`.
+RESULTS:
+- Tests: euDayAheadPrices + euLoad + euGenerationMix 47/47; test_data_stream_registry_check 8/8.
+- Ratchets: tsc 6 ≤ 6; counter OK.
+- Visual harness `npm run visual -- --page eupower`: PASS at 390/768/1440, 0 hard failures (load tab, header wraps cleanly at 390).
+- Price tab, a one-off Playwright run over the built bundle with a 17-zone fixture: 17 tiles at 390/768/1440, 0 tiles overflowing, every label named. Reviewed against DESIGN.md: same tile grid, no new pattern. At 1440 the 17 tiles sit in rows of 8.
+- The harness fixture gains IT_CNOR and SE4 rows.
+LIVE CHECK AFTER DEPLOY: /api/data/eu-day-ahead-prices `count` 17 and no IT/SE in `issues` after the first sweep (≤ 2 h). P 0.85; Calabria is the likeliest to be missing (newest zone, 2021).
+ROLLBACK: revert. Trigger: more than 2 of the 11 new zones in `issues` for 24 h.
+STARVED: no.
