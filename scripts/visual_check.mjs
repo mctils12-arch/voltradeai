@@ -7305,7 +7305,7 @@ async function main() {
         if (!e?.skip) checks.failures.push("toggle-consistency: driver error — " + (e?.message || e));
       }
       // ── COST-BUDGET BADGE (BUILD ORDER 4 #2, GIP Part 4 cost-budget item):
-      // DEFAULT_ON's registry-native costTier sum is 13 ("light" — badge
+      // the old 14-layer DEFAULT_ON's costTier sum is 13 (switched on below since A1) ("light" — badge
       // silent, proven by every other capture in this file never showing
       // it). Turning on every remaining real toggleable layer (terrain +
       // both weather fields + rivergauges/alerts/surfacewater/forest/
@@ -7324,6 +7324,14 @@ async function main() {
           await page.waitForTimeout(100);
         }
         const extraToggle = ["terrain", "weather", "weather_temp", "weather_wind", "rivergauges", "alerts", "surfacewater", "forest", "boundaries"];
+        // A1 (2026-12-05): the first-visit set shrank from the old 14-layer
+        // DEFAULT_ON (weight 13) to imagery+aircraft+vessels+boundaries, so the
+        // battery now switches the rest of that old set on itself. Same layers,
+        // same 35 total, same "heavy" assertion — only who turned them on moved.
+        const formerDefaults = ["places", "sites", "insider", "earnings", "shortvol", "attention", "cot", "powerplants", "trains", "shadowstats", "portdwell", "graph"];
+        for (const id of formerDefaults) {
+          if (await page.locator(`[data-vt-layer="${id}"] [role="switch"]`).count()) await clickSwitchVerified(id, true);
+        }
         for (const id of extraToggle) {
           await clickSwitchVerified(id, true);
           await page.waitForTimeout(60);
@@ -9146,6 +9154,151 @@ async function main() {
       results.push({ page: "data-bootmarker", width: w, label: "boot-marker", screenshot: shotOf(w),
                      tti: null, perf: {}, failures: w === 1440 ? bmFailures : [], warnings: [], info: w === 1440 ? { bootMarker: bmInfo } : {} });
     }
+  }
+
+  // ── VIEW MEMORY (brief A1, 2026-12-05; lib/mapViewMemory.ts): the map opens
+  // with the layers and camera this browser left it in; a first visit gets
+  // aircraft, ships, satellite imagery and borders. Own browser contexts (fresh
+  // localStorage each), 1440 only — it exercises state, not layout.
+  //  A first visit: the defaults are on; ships are HELD (the fixture registry
+  //    says vessels "awaiting_key"), so their switch is off and /api/data/vessels
+  //    is never called; nothing else from the old 14-layer default fetches.
+  //  B round trip: borders off, trains on, a tilted camera over Ukraine;
+  //    reload; the same layers and camera come back (pitch kept, no auto-tilt).
+  //  C corrupt storage: the defaults, no page error.
+  //  D a stored id the registry no longer lists is dropped from the record.
+  // `--page viewmemory` runs this battery alone.
+  if (!only || only === "data" || only === "viewmemory") {
+    PAGE_FIXTURES = {};
+    const vmFailures = [];
+    const vmInfo = {};
+    const base = `http://127.0.0.1:${port}`;
+    const shot = path.join(OUT, "data-viewmemory-1440.png");
+    const KEY = "vt-map-view";
+    const newCtx = async () => {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+      await ctx.route("**/*", (route) => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
+      return ctx;
+    };
+    const openMap = async (page, { reload = false } = {}) => {
+      if (reload) await page.reload({ waitUntil: "load", timeout: 30000 });
+      else await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(1500);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (let round = 0; round < 8; round++) {
+        const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+        if (!(await btn.count())) break;
+        await btn.click().catch(() => {});
+        await page.waitForTimeout(100);
+      }
+    };
+    const switches = (page, ids) => page.evaluate((list) => Object.fromEntries(list.map((id) => [
+      id, document.querySelector(`[data-vt-layer="${id}"] [role="switch"]`)?.getAttribute("aria-checked") ?? "missing",
+    ])), ids);
+    const stored = (page) => page.evaluate((k) => { try { return JSON.parse(localStorage.getItem(k) || "null"); } catch { return "unreadable"; } }, KEY);
+    const flip = async (page, id, want) => {
+      const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if ((await sw.getAttribute("aria-checked").catch(() => null)) === String(want)) return true;
+        await page.evaluate((lid) => document.querySelector(`[data-vt-layer="${lid}"]`)?.scrollIntoView({ block: "center" }), id).catch(() => {});
+        await sw.click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(300);
+      }
+      return (await sw.getAttribute("aria-checked").catch(() => null)) === String(want);
+    };
+    const DEFAULTS = ["aircraft", "boundaries", "imagery"];
+    const OLD_DEFAULTS_ONLY = ["places", "sites", "insider", "earnings", "shortvol", "attention", "cot", "powerplants", "trains", "shadowstats", "portdwell", "graph"];
+    try {
+      // A + B — one browser profile across a reload
+      {
+        const ctx = await newCtx();
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on("pageerror", (e) => errs.push(e.message));
+        const apiCalls = [];
+        page.on("request", (r) => { try { const u = new URL(r.url()); if (u.pathname.startsWith("/api/data/")) apiCalls.push(u.pathname); } catch {} });
+        await openMap(page);
+        const sw0 = await switches(page, [...DEFAULTS, "vessels", "trains"]);
+        vmInfo.firstVisit = sw0;
+        for (const id of DEFAULTS) if (sw0[id] !== "true") vmFailures.push(`viewmemory: first visit — '${id}' is not on (aria-checked=${sw0[id]})`);
+        if (sw0.vessels !== "false") vmFailures.push(`viewmemory: first visit — ships are awaiting a key in the fixture registry but the switch reads ${sw0.vessels}`);
+        const vesselCalls = apiCalls.filter((p) => p.startsWith("/api/data/vessels"));
+        vmInfo.firstVisitVesselCalls = vesselCalls.length;
+        if (vesselCalls.length) vmFailures.push(`viewmemory: first visit — a held layer (ships, awaiting key) fetched ${vesselCalls.length}x`);
+        const strays = OLD_DEFAULTS_ONLY.filter((id) => apiCalls.some((p) => p === `/api/data/${id}` || p.startsWith(`/api/data/${id}/`) || p.startsWith(`/api/data/${id}?`)));
+        if (strays.length) vmFailures.push(`viewmemory: first visit fetched data for layers that are off: ${strays.join(", ")}`);
+        await page.waitForTimeout(800);
+        const rec0 = await stored(page);
+        vmInfo.firstVisitRecord = rec0;
+        if (!rec0 || rec0.v !== 1 || !["aircraft", "boundaries", "imagery", "vessels"].every((id) => rec0.layers?.includes(id)))
+          vmFailures.push(`viewmemory: first visit did not store the defaults (held ships included): ${JSON.stringify(rec0)}`);
+        // B — change the view
+        const offOk = await flip(page, "boundaries", false);
+        const onOk = await flip(page, "trains", true);
+        if (!offOk || !onOk) vmFailures.push(`viewmemory: could not set up the round trip (borders off=${offOk}, trains on=${onOk})`);
+        const CAM = { lng: 30.5, lat: 50.4, zoom: 5.5, bearing: -20, pitch: 40 };
+        await page.evaluate((c) => window.__vtMap.jumpTo({ center: [c.lng, c.lat], zoom: c.zoom, bearing: c.bearing, pitch: c.pitch }), CAM);
+        await page.waitForTimeout(3500); // >= one ~1s camera sample + the 1.5s settle debounce
+        const rec1 = await stored(page);
+        vmInfo.savedRecord = rec1;
+        if (!rec1 || rec1.layers?.includes("boundaries") || !rec1.layers?.includes("trains"))
+          vmFailures.push(`viewmemory: the toggles were not saved: ${JSON.stringify(rec1?.layers)}`);
+        if (!rec1?.camera || Math.abs(rec1.camera.lng - CAM.lng) > 0.01 || Math.abs(rec1.camera.zoom - CAM.zoom) > 0.05)
+          vmFailures.push(`viewmemory: the camera was not saved: ${JSON.stringify(rec1?.camera)}`);
+        await openMap(page, { reload: true });
+        const sw1 = await switches(page, ["aircraft", "boundaries", "trains", "imagery"]);
+        vmInfo.afterReload = sw1;
+        if (sw1.boundaries !== "false" || sw1.trains !== "true" || sw1.aircraft !== "true" || sw1.imagery !== "true")
+          vmFailures.push(`viewmemory: after reload the layers are not the ones left on: ${JSON.stringify(sw1)}`);
+        const cam = await page.evaluate(() => { const m = window.__vtMap; const c = m.getCenter(); return { lng: c.lng, lat: c.lat, zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() }; });
+        vmInfo.cameraAfterReload = cam;
+        if (Math.abs(cam.lng - CAM.lng) > 0.01 || Math.abs(cam.lat - CAM.lat) > 0.01 || Math.abs(cam.zoom - CAM.zoom) > 0.05 ||
+            Math.abs(cam.bearing - CAM.bearing) > 0.5 || Math.abs(cam.pitch - CAM.pitch) > 0.5)
+          vmFailures.push(`viewmemory: after reload the camera is not the one left: ${JSON.stringify(cam)} vs ${JSON.stringify(CAM)}`);
+        await page.screenshot({ path: shot });
+        for (const e of errs) vmFailures.push(`viewmemory: pageerror: ${e}`);
+        await ctx.close();
+      }
+      // C — corrupt storage falls back to the defaults
+      {
+        const ctx = await newCtx();
+        await ctx.addInitScript((k) => { try { localStorage.setItem(k, "{not json"); } catch {} }, KEY);
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on("pageerror", (e) => errs.push(e.message));
+        await openMap(page);
+        const sw = await switches(page, DEFAULTS);
+        vmInfo.corrupt = sw;
+        for (const id of DEFAULTS) if (sw[id] !== "true") vmFailures.push(`viewmemory: corrupt storage — '${id}' is not on (${sw[id]})`);
+        for (const e of errs) vmFailures.push(`viewmemory: corrupt storage — pageerror: ${e}`);
+        await ctx.close();
+      }
+      // D — a removed layer id is dropped from the record once the registry loads
+      {
+        const ctx = await newCtx();
+        await ctx.addInitScript((k) => {
+          try { if (!sessionStorage.getItem("vm-seeded")) { sessionStorage.setItem("vm-seeded", "1"); localStorage.setItem(k, JSON.stringify({ v: 1, layers: ["aircraft", "imagery", "retired_layer_x"], camera: null })); } } catch {}
+        }, KEY);
+        const page = await ctx.newPage();
+        await openMap(page);
+        await page.waitForTimeout(800);
+        const rec = await stored(page);
+        vmInfo.removedId = rec;
+        if (!rec || rec.layers?.includes("retired_layer_x") || !rec.layers?.includes("aircraft"))
+          vmFailures.push(`viewmemory: a layer id the registry no longer lists was kept (or the rest lost): ${JSON.stringify(rec?.layers)}`);
+        await ctx.close();
+      }
+    } catch (e) {
+      vmFailures.push("viewmemory: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    console.log("\n[VIEW MEMORY] " + JSON.stringify(vmInfo));
+    results.push({ page: "data-viewmemory", width: 1440, label: "view-memory", screenshot: shot,
+                   tti: null, perf: {}, failures: vmFailures, warnings: [], info: { viewMemory: vmInfo } });
   }
 
   await browser.close();
