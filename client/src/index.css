@@ -4134,6 +4134,11 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-gridstress-bar { height: 5px; border-radius: 3px; background: rgba(102, 128, 160, 0.2); overflow: hidden; }
 .vt-gridstress-bar-fill { height: 100%; border-radius: 3px; transition: width 0.3s ease; }
 .vt-gridstress-tile-sub { font-size: 10.5px; color: var(--text-tertiary); margin-top: 6px; line-height: 1.4; }
+/* 2026-12-05: a withheld ingredient reads as withheld (hatched, muted), never as a zero bar */
+.vt-gridstress-tile-withheld .vt-gridstress-tile-value { color: var(--text-secondary); }
+.vt-gridstress-bar-withheld {
+  background: repeating-linear-gradient(135deg, rgba(102, 128, 160, 0.28) 0 4px, transparent 4px 8px);
+}
 .vt-gridstress-composite {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   margin-top: 12px; padding: 12px 14px; background: var(--bg-card);

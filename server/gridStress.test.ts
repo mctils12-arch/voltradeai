@@ -11,6 +11,7 @@ import zlib from "node:zlib";
 import {
   foldErcoDailyAsync, loadTxDegreeDays, pctRank, computeGridStressReading,
   gridStressEnabled, foldRegionsDailyAsync, computeAllRegionsStress, REGION_LABEL,
+  STRAIN_WITHHELD_REASON, readingFromDaily,
 } from "./gridStress";
 
 function mkArchive(): string {
@@ -182,10 +183,66 @@ test("computeAllRegionsStress: per-region readings; non-TX regions have null wea
   // MISO (no per-region degree days) never fabricates weather
   assert.equal(miso.weather_degree_days, null);
   assert.equal(miso.weather_percentile, null);
-  // both compute demand percentile + forecast strain from real rows
+  // both compute demand percentile from real rows
   assert.ok(miso.demand_percentile != null, "MISO demand percentile computed");
-  assert.ok(miso.forecast_strain_pct != null, "MISO forecast strain computed");
   assert.ok(erco.demand_percentile != null, "ERCO demand percentile computed");
+  // [RULE-REVIEW] 2026-12-05: this test asserted "MISO forecast strain
+  // computed" until the archived day-ahead forecast was found to be the first
+  // value received (a partial sum for aggregates); strain is now withheld for
+  // EVERY region, with its reason, and never served as a number
+  for (const r of [miso, erco]) {
+    assert.equal(r.forecast_strain_pct, null);
+    assert.equal(r.strain_percentile, null);
+    assert.equal(r.strain_withheld, STRAIN_WITHHELD_REASON);
+    assert.ok(!r.composite_ingredients.includes("strain"), "the composite never uses strain");
+  }
+});
+
+// REGRESSION (2026-12-05, live): the archive's first-received US48 forecast was
+// ~250 MWh against ~470,000 MWh of demand, so /api/data/grid-stress served
+// US48 strain +11,655% at the 99th percentile and a composite of 84. A fixture
+// with that partial-sum shape must produce no strain and no composite built
+// on it.
+test("partial-aggregate forecast: no strain served and no composite built on it", async () => {
+  const base = mkArchive();
+  for (let d = 1; d <= 7; d++) {
+    const day = `2024-07-0${d}`;
+    writeDay(base, day, [
+      row(`${day}T00`, "US48", "D", 470000 + d * 1000),
+      row(`${day}T00`, "US48", "DF", 250 + d), // the partial first-received sum
+    ]);
+  }
+  const { regions } = await computeAllRegionsStress(base, Date.parse("2024-07-08"));
+  const us48 = regions.find((r) => r.respondent === "US48")!;
+  assert.ok(us48, "US48 present");
+  // the fold still sees the (absurd) strain: the defect is in the archive, not hidden
+  const folded = (await foldRegionsDailyAsync(["US48"], base)).get("US48")!.get("2024-07-07")!;
+  assert.ok(folded.strainSum / folded.strainCount > 100, "the archived forecast is a partial sum (> +10,000%)");
+  // …and the reading serves none of it
+  assert.equal(us48.forecast_strain_pct, null);
+  assert.equal(us48.strain_percentile, null);
+  assert.match(us48.strain_withheld!, /first day-ahead forecast received/);
+  assert.equal(us48.demand_percentile, 100, "demand, the validated ingredient, is still read");
+  assert.equal(us48.composite_percentile, null, "one ingredient is not a composite");
+  assert.deepEqual(us48.composite_ingredients, ["demand", "weather"]);
+  assert.match(us48.composite_note!, /needs two ingredients; available: demand/);
+});
+
+test("composite = demand and weather only, and says so (ERCO with a TX degree-day join)", () => {
+  const daily = new Map<string, { peak: number | null; strainSum: number; strainCount: number }>();
+  const dd = new Map<string, number>();
+  for (let d = 1; d <= 7; d++) {
+    const iso = `2024-07-0${d}`;
+    daily.set(iso, { peak: 100 + d, strainSum: 50, strainCount: 1 }); // a wild strain must not move anything
+    dd.set(iso, 10 + d);
+  }
+  const r = readingFromDaily("ERCO", daily, dd, Date.parse("2024-07-08"))!;
+  assert.equal(r.demand_percentile, 100);
+  assert.equal(r.weather_percentile, 100);
+  assert.equal(r.composite_percentile, 100, "mean of demand and weather only");
+  assert.deepEqual(r.composite_ingredients, ["demand", "weather"]);
+  assert.equal(r.composite_note, null);
+  assert.equal(r.forecast_strain_pct, null);
 });
 
 test("REGION_LABEL: every configured respondent has a human label", () => {

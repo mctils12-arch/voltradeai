@@ -20,10 +20,14 @@ interface GridStressReading {
   forecast_strain_pct: number | null;
   strain_percentile: number | null;
   strain_sample_days: number;
+  /** why strain is not served (2026-12-05: the archived forecast is a partial sum for aggregates) */
+  strain_withheld?: string | null;
   weather_degree_days: number | null;
   weather_percentile: number | null;
   weather_sample_days: number;
   composite_percentile: number | null;
+  composite_ingredients?: string[];
+  composite_note?: string | null;
 }
 interface GridStressPayload {
   kind: string;
@@ -62,6 +66,25 @@ function barColor(v: number | null): string {
   if (v >= 90) return "var(--accent-red)";
   if (v >= 70) return "var(--accent-orange)";
   return "var(--accent-blue, #4d9fff)";
+}
+
+/** A withheld ingredient says so, and why — never a blank or a dash */
+export function WithheldTile({ label, reason }: { label: string; reason: string }) {
+  return (
+    <div className="vt-gridstress-tile vt-gridstress-tile-withheld" data-vt-gridstress-withheld>
+      <div className="vt-gridstress-tile-label">{label}</div>
+      <div className="vt-gridstress-tile-value">Withheld</div>
+      <div className="vt-gridstress-bar vt-gridstress-bar-withheld" role="img" aria-label={`${label}: withheld`} />
+      <div className="vt-gridstress-tile-sub">{reason.replace(/^withheld: /, "")}</div>
+    </div>
+  );
+}
+
+/** What the composite was built from, or what it is missing */
+export function compositeWords(r: Pick<GridStressReading, "composite_percentile" | "composite_ingredients" | "composite_note">): string {
+  const ing = (r.composite_ingredients ?? []).join(" + ");
+  if (r.composite_percentile != null) return `equal-weighted mean of ${ing || "the available ingredients"}; forecast strain not used`;
+  return r.composite_note ? `not computed: ${r.composite_note}` : "not computed";
 }
 
 function Tile({ label, value, percentile, sampleDays, sub }: {
@@ -158,9 +181,11 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
               <Tile label="Demand" value={fmtMw(reading.demand_peak_mw)}
                     percentile={reading.demand_percentile} sampleDays={reading.demand_sample_days}
                     sub="same-month daily peak" />
-              <Tile label="Forecast strain" value={fmtPct(reading.forecast_strain_pct)}
-                    percentile={reading.strain_percentile} sampleDays={reading.strain_sample_days}
-                    sub="realized vs. day-ahead" />
+              {reading.strain_withheld
+                ? <WithheldTile label="Forecast strain" reason={reading.strain_withheld} />
+                : <Tile label="Forecast strain" value={fmtPct(reading.forecast_strain_pct)}
+                        percentile={reading.strain_percentile} sampleDays={reading.strain_sample_days}
+                        sub="realized vs. day-ahead" />}
               <Tile label="Weather extremity" value={reading.weather_degree_days == null ? "—" : `${Math.round(reading.weather_degree_days)} HDD+CDD`}
                     percentile={reading.weather_percentile} sampleDays={reading.weather_sample_days}
                     sub="TX population-weighted" />
@@ -168,9 +193,10 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
             <div className="vt-gridstress-composite">
               <span className="vt-gridstress-composite-label">Equal-weighted composite</span>
               <span className="vt-gridstress-composite-value" style={{ color: barColor(reading.composite_percentile) }}>
-                {fmtPercentile(reading.composite_percentile)}
+                {reading.composite_percentile == null && reading.composite_note ? "Not computed" : fmtPercentile(reading.composite_percentile)}
               </span>
             </div>
+            <div className="vt-filings-sub" data-vt-gridstress-composite-basis>{compositeWords(reading)}</div>
           </>
         )}
 

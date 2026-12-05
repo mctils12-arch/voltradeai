@@ -165,8 +165,9 @@ export const ANALYST_TOOLS: Array<{ name: string; description: string; input_sch
   {
     name: "grid_stress",
     description:
-      "TX/ERCOT grid-stress reading (descriptive composite of demand percentile, day-ahead " +
-      "forecast strain, weather degree-days). IMPORTANT: predictive:false — this reading FAILED " +
+      "TX/ERCOT grid-stress reading (descriptive composite of demand percentile and weather " +
+      "degree-days; day-ahead forecast strain is WITHHELD — the reading's strain_withheld says why, " +
+      "so never quote a strain figure). IMPORTANT: predictive:false — this reading FAILED " +
       "ladder gate 2 and is descriptive only; never present it as predictive. No input.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
