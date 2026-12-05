@@ -389,6 +389,14 @@ ARCHIVE_MANIFEST = [
         "paths": ("datacore/port_dwell_weekly.json",),
         "date_field": "captured_at",
         "format": "json_array",
+        # 2026-12-05: the SERVER captures each completed week itself
+        # (server/portDwellCapture.ts, Tier-3); this file is the committed cold
+        # copy a session syncs. The check reads the served copy first (needs
+        # DIAG_TOKEN) and alarms on IT, weekly cadence + 2 days; the cold copy
+        # lagging alone is a note, not a WARN (it read "22d stale" on
+        # 2026-12-05 while the server held every week).
+        "served": {"path": "/api/diag/portdwell_weekly_captured", "list": "weeks",
+                   "date_field": "captured_at", "warn_days": 9},
         "refresh_hint": (
             "scripts/portdwell_weekly_snapshot.ts (captures one completed week "
             "at a time into datacore/port_dwell_weekly.json — preferred path "
@@ -541,6 +549,35 @@ def check_archive_freshness(name, newest_date, today, warn_days, refresh_hint):
                     f"{age_days}d since newest record ({newest_date}) — below the {warn_days}d trigger")
 
 
+def check_served_archive(name, served_newest, served_error, cold_newest, today, served_warn_days,
+                         cold_warn_days, refresh_hint):
+    """Pure: an archive the SERVER accumulates, with a committed cold copy.
+    The served copy decides the severity; the cold copy only adds a note.
+    Unreadable served copy (no token, network) -> the cold-copy check, saying so."""
+    label = f"archive_freshness:{name}"
+    if served_newest is None:
+        f = check_archive_freshness(name, cold_newest, today, cold_warn_days, refresh_hint)
+        return finding(f["severity"], label, f"served copy not read ({served_error or 'no date'}); committed copy: {f['detail']}")
+    try:
+        served_age = (today - date.fromisoformat(served_newest)).days
+    except ValueError:
+        return finding(WARN, label, f"served newest date '{served_newest}' is not ISO YYYY-MM-DD — check parsing")
+    if served_age > served_warn_days:
+        return finding(WARN, label, f"SERVED copy {served_age}d stale (newest {served_newest}, trigger {served_warn_days}d+): "
+                                    f"the server stopped capturing — read its job, then sync via: {refresh_hint}")
+    note = ""
+    if cold_newest is None:
+        note = "; committed copy has no dated record"
+    else:
+        try:
+            cold_age = (today - date.fromisoformat(cold_newest)).days
+            if cold_age > cold_warn_days:
+                note = f"; committed copy {cold_age}d behind (newest {cold_newest}): sync when convenient via: {refresh_hint}"
+        except ValueError:
+            note = f"; committed copy date '{cold_newest}' unparseable"
+    return finding(OK, label, f"served copy {served_age}d since newest capture ({served_newest}), below the {served_warn_days}d trigger{note}")
+
+
 def check_nasr_cycle(committed, current, grace_days=7, today=None):
     """Pure: WARN when the committed NASR fix cycle is behind the current FAA
     28-day cycle by more than grace_days (FAA publishes a few days early/late).
@@ -571,7 +608,8 @@ def check_known_broken(items):
     return finding(OK, "known_broken", f"{len(items)} items total, all carry an explicit close marker")
 
 
-def run_all_checks(register, tags, known_broken_items, today, starved_flags=None, archive_freshness=None):
+def run_all_checks(register, tags, known_broken_items, today, starved_flags=None, archive_freshness=None,
+                   served_freshness=None):
     checks = [
         check_audits_overdue(register, today),
         check_thrash_ratio(tags),
@@ -583,8 +621,15 @@ def run_all_checks(register, tags, known_broken_items, today, starved_flags=None
         by_name = {root["name"]: root for root in ARCHIVE_MANIFEST}
         for name, newest_date in archive_freshness.items():
             root = by_name[name]
+            warn_days = root.get("warn_days", ARCHIVE_FRESHNESS_WARN_DAYS)
+            if root.get("served") and served_freshness is not None:
+                served_newest, served_error = served_freshness.get(name, (None, "not asked"))
+                checks.append(check_served_archive(
+                    name, served_newest, served_error, newest_date, today, root["served"]["warn_days"],
+                    warn_days, root["refresh_hint"]))
+                continue
             checks.append(check_archive_freshness(
-                name, newest_date, today, root.get("warn_days", ARCHIVE_FRESHNESS_WARN_DAYS),
+                name, newest_date, today, warn_days,
                 root["refresh_hint"],
             ))
     return checks
@@ -605,6 +650,37 @@ def _read(repo_root, relpath):
     except OSError as e:
         print(f"[research_state_check] could not read {relpath}: {e}", file=sys.stderr)
         return ""
+
+
+def _http_json(url, token, timeout=30):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"x-diag-token": token, "user-agent": "research_state_check"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def gather_served_freshness(manifest=ARCHIVE_MANIFEST, base_url=None, token=None, fetch=_http_json):
+    """I/O: {name: (newest YYYY-MM-DD or None, error or None)} for each entry with a
+    `served` copy. Never raises: an unreadable copy is reported, and the check
+    falls back to the committed file."""
+    base_url = (base_url or os.environ.get("VOLTRADE_BASE_URL") or "https://voltradeai.com").rstrip("/")
+    token = token if token is not None else os.environ.get("DIAG_TOKEN", "")
+    out = {}
+    for root in manifest:
+        sv = root.get("served")
+        if not sv:
+            continue
+        if not token:
+            out[root["name"]] = (None, "DIAG_TOKEN not set")
+            continue
+        try:
+            doc = fetch(base_url + sv["path"], token)
+            dates = [str(r.get(sv["date_field"]))[:10] for r in (doc.get(sv["list"]) or [])
+                     if isinstance(r, dict) and r.get(sv["date_field"])]
+            out[root["name"]] = (max(dates), None) if dates else (None, "served copy has no dated record")
+        except Exception as e:  # advisory: never break the state check
+            out[root["name"]] = (None, f"{type(e).__name__}: {e}"[:120])
+    return out
 
 
 def gather(repo_root):
@@ -629,7 +705,8 @@ def main():
     args = ap.parse_args()
 
     register, tags, items, starved_flags, archive_freshness = gather(os.path.abspath(args.repo_root))
-    findings = run_all_checks(register, tags, items, date.today(), starved_flags, archive_freshness)
+    findings = run_all_checks(register, tags, items, date.today(), starved_flags, archive_freshness,
+                              served_freshness=gather_served_freshness())
     try:
         import importlib.util
         here = os.path.dirname(os.path.abspath(__file__))

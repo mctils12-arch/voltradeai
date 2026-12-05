@@ -664,3 +664,64 @@ def test_the_aircraft_entity_spine_is_checked_for_staleness(tmp_path):
     ok = rsc.check_archive_freshness("bundled_aircraft_entity_spine", newest, date(2026, 8, 18), root["warn_days"], root["refresh_hint"])
     assert ok["severity"] == rsc.OK
 
+
+# ── archives the server accumulates: the served copy decides (2026-12-05) ────
+# port_dwell_weekly read "22d stale" on 2026-12-05 while the server's Tier-3
+# capture held every week through 12-04; only the committed cold copy lagged.
+
+def _pd():
+    return next(r for r in rsc.ARCHIVE_MANIFEST if r["name"] == "port_dwell_weekly")
+
+
+def test_port_dwell_names_its_served_copy():
+    sv = _pd()["served"]
+    assert sv["path"] == "/api/diag/portdwell_weekly_captured" and sv["list"] == "weeks"
+    assert sv["date_field"] == "captured_at" and sv["warn_days"] == 9
+
+
+def test_served_copy_current_and_cold_copy_behind_is_ok_with_a_note():
+    f = rsc.check_served_archive("port_dwell_weekly", "2026-12-04", None, "2026-11-13", date(2026, 12, 5), 9, 21, "sync")
+    assert f["severity"] == rsc.OK
+    assert "served copy 1d" in f["detail"] and "committed copy 22d behind" in f["detail"]
+
+
+def test_a_stale_served_copy_warns_even_when_the_cold_copy_is_fresh():
+    f = rsc.check_served_archive("port_dwell_weekly", "2026-11-20", None, "2026-12-04", date(2026, 12, 5), 9, 21, "sync")
+    assert f["severity"] == rsc.WARN and "SERVED copy 15d stale" in f["detail"]
+
+
+def test_an_unreadable_served_copy_falls_back_to_the_cold_copy_and_says_so():
+    f = rsc.check_served_archive("port_dwell_weekly", None, "DIAG_TOKEN not set", "2026-11-13", date(2026, 12, 5), 9, 21, "sync")
+    assert f["severity"] == rsc.WARN
+    assert f["detail"].startswith("served copy not read (DIAG_TOKEN not set)") and "22d stale" in f["detail"]
+    ok = rsc.check_served_archive("port_dwell_weekly", None, "timeout", "2026-12-01", date(2026, 12, 5), 9, 21, "sync")
+    assert ok["severity"] == rsc.OK
+
+
+def test_gather_served_freshness_reads_the_newest_capture_and_never_raises():
+    calls = []
+    def fetch(url, token):
+        calls.append((url, token))
+        return {"weeks": [{"captured_at": "2026-11-27T00:15:01Z"}, {"captured_at": "2026-12-04T00:21:18Z"}, {"x": 1}]}
+    out = rsc.gather_served_freshness(base_url="https://example.test/", token="t", fetch=fetch)
+    assert out == {"port_dwell_weekly": ("2026-12-04", None)}
+    assert calls == [("https://example.test/api/diag/portdwell_weekly_captured", "t")]
+    def boom(url, token):
+        raise OSError("down")
+    name, err = "port_dwell_weekly", rsc.gather_served_freshness(token="t", fetch=boom)["port_dwell_weekly"][1]
+    assert "OSError" in err
+    assert rsc.gather_served_freshness(token="")["port_dwell_weekly"] == (None, "DIAG_TOKEN not set")
+
+
+def test_run_all_checks_uses_the_served_copy_when_given():
+    fresh = {r["name"]: "2026-12-01" for r in rsc.ARCHIVE_MANIFEST}
+    fresh["port_dwell_weekly"] = "2026-11-13"
+    served = {"port_dwell_weekly": ("2026-12-04", None)}
+    findings = rsc.run_all_checks([], [], [], date(2026, 12, 5), archive_freshness=fresh, served_freshness=served)
+    pd = next(f for f in findings if f["label"] == "archive_freshness:port_dwell_weekly")
+    assert pd["severity"] == rsc.OK and "served copy" in pd["detail"]
+    # without served dates the old cold-copy check applies unchanged
+    findings = rsc.run_all_checks([], [], [], date(2026, 12, 5), archive_freshness=fresh)
+    pd = next(f for f in findings if f["label"] == "archive_freshness:port_dwell_weekly")
+    assert pd["severity"] == rsc.WARN and "22d stale" in pd["detail"]
+

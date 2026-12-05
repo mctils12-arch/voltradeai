@@ -121728,3 +121728,27 @@ CHANGE: `python3 scripts/sentinel2_refresh.py`, exit 0.
 TESTS (data only): test_cdse_chips, test_cdse_s1_chips, test_cdse_site_chips, test_sentinel2_refresh, test_tankfill_estimator, test_tankfill_gate1, test_tankfill_s1: 53 passed.
 NO SIGNAL CLAIM: the tank_fill layer stays "planned" (gate 2 unpassed); accumulation only.
 STARVED: no (next: port-dwell check retargeted at the served copy; close markers #49/#56).
+## 2026-12-05 (Sat, ~18:10Z, deploy window open) [REPAIR] — scripts (research_state_check.py + test) + shared (package.json, research/experiments.md) — the port-dwell freshness check reads the SERVED copy, so it stops reading "stale" when only the committed cold copy lags (v1.0.1590)
+VERSION: v1.0.1590 (rebased onto main v1.0.1589; first committed as 1.0.1584 on main v1.0.1583).
+EVIDENCE (filed as a NEXT in the 2026-12-05 port-dwell sync entry, approved by the lead): research_state_check read "port_dwell_weekly: 22d stale" on 2026-12-05 while /api/diag/portdwell_weekly_captured held every week through #21 (captured 2026-12-04). The check read only the committed cold copy, so it alarmed on a sync lag and would stay silent if the SERVER's capture stopped while someone kept the cold copy fresh.
+PRIOR (stated before building): reading the served copy turns today's false WARN into OK with a note, and would WARN within 9 days of the server's capture stopping. With the old check that took 21 days after the last sync. P 0.9.
+CHANGE (scripts/research_state_check.py):
+- The port_dwell_weekly manifest entry gains `served`: probe path, list key, date field, warn after 9 days (weekly capture + 2 days).
+- New pure check_served_archive:
+  - the served copy decides the severity;
+  - a lagging cold copy adds a note, not a WARN;
+  - an unreadable served copy (no DIAG_TOKEN, network) falls back to the unchanged cold-copy check and says so.
+- New gather_served_freshness: thin I/O with an injectable fetch; it never raises.
+- main() passes the served dates; run_all_checks without them behaves exactly as before.
+- No threshold on the cold copy changed (21 days).
+RESULT (run on this branch, ~18:10Z): with DIAG_TOKEN, "served copy 1d since newest capture (2026-12-04), below the 9d trigger; committed copy 22d behind … sync when convenient". Without the token, the old WARN, prefixed "served copy not read (DIAG_TOKEN not set)". Prior confirmed.
+TESTS: test_research_state_check.py +6:
+- the manifest names the served copy;
+- served current + cold behind = OK with a note;
+- served stale = WARN even with a fresh cold copy;
+- an unreadable served copy falls back and says so;
+- the gather reads the newest capture, reports errors and never raises;
+- run_all_checks uses served dates when given, and the old path otherwise.
+On main they fail (no such functions or key). 64 passed. test_snapshot_refresh + test_session_health_check: 142 passed.
+ROLLBACK: revert. Trigger: a served-copy read that WARNs while /api/diag/portdwell_weekly_captured shows a capture within 9 days.
+STARVED: no (next: close markers #49/#56).
