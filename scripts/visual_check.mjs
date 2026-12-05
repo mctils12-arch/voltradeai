@@ -3595,10 +3595,39 @@ function startServer() {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({
           kind: "raw", window: { from, to, defaulted: false, max_span_sec: 30 * 86400 }, bbox: [-180, -90, 180, 90], zoom: 4, step_sec: 300,
-          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "vessels"
+          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "gnss"
+            ? row(l, "GPS integrity", { status: "partial", holds: { from, to }, units: { past, held: past - 3, local: past - 3, r2: 0, missing: 3, expired: 0, future: 0 }, gaps: [{ from: g0, to: g0 + 3 * H, reason: "missing" }] })
+            : l === "vessels"
             ? row(l, "Ships", { status: "none", holds: null, units: { past, held: 0, local: 0, r2: 0, missing: past, expired: 0, future: 0 }, gaps: [{ from, to, reason: "missing" }], note: "no ships recorded in this window" })
             : row(l, "Aircraft", { status: "partial", holds: { from, to }, units: { past, held: past - 3, local: past - 3, r2: 0, missing: 3, expired: 0, future: 0 }, gaps: [{ from: g0, to: g0 + 3 * H, reason: "missing" }] })),
           generated_at: new Date().toISOString(), how_to_read: "fixture",
+        }));
+      }
+      // GPS INTEGRITY AS OF T (2026-12-05, server/replayGnss.ts shape): a
+      // block of cells over the Baltic with one hot band, one thin cell,
+      // the rest clean — the follower must draw them and state their age.
+      if (u === "/api/data/replay/gnss") {
+        const params = new URLSearchParams(qs || "");
+        const at = parseInt(params.get("at") || "0", 10) || Math.floor(Date.now() / 1000);
+        // centered on the requested view so the screenshot shows them
+        const [bw, bs, be, bn] = (params.get("bbox") || "14,53,20,57").split(",").map(Number);
+        const cLat = Math.max(-80, Math.min(76, (bs + bn) / 2)), cLon = be > bw ? (bw + be) / 2 : 0;
+        const s0 = Math.round((cLat - 2) * 2) / 2, w0 = Math.round((cLon - 3) * 2) / 2;
+        const cells = [];
+        for (let a = 0; a < 8; a++) for (let b = 0; b < 12; b++) {
+          const s = s0 + a * 0.5, w = w0 + b * 0.5;
+          const ac = 6 + ((a * 7 + b * 3) % 9);
+          const z = a >= 2 && a <= 4 && b >= 5 ? Math.ceil(ac * 0.4) : 0;
+          cells.push([s, w, ac * 4, z * 4, ac, z]);
+        }
+        cells.push([s0 + 4, w0 + 6, 2, 2, 1, 1]);
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({
+          kind: "raw", layer: "gnss", at, span_sec: 900, from: at - 900, bbox: [-180, -90, 180, 90], zoom: 5, cell_deg: 0.5,
+          cell_fields: ["south", "west", "fixes", "fixes_nic0", "aircraft", "aircraft_nic0"],
+          cells, cells_total: cells.length, capped: false, fixes: cells.reduce((n, c) => n + c[2], 0), fixes_without_integrity: 0,
+          newest_fix: at - 40, age_sec: 40, hours: [{ hour: at - (at % 3600), state: "local" }], status: "ok", note: "", basis: "fixture",
+          generated_at: new Date().toISOString(),
         }));
       }
       if (u.startsWith("/api/data/aircraft/window")) {
@@ -6655,6 +6684,13 @@ async function main() {
           // hit-test, which the Legend card can overlap at desktop widths)
           await page.$eval("[data-vt-timescrub-ca-toggle]", (el) => el.click())
             .catch(() => checks.failures.push("timescrub: close-approach toggle missing for an aircraft window"));
+          // WORLD REPLAY Part B step 2: the GPS integrity overlay follows the
+          // replay clock — toggle it on through its own control and wait for
+          // the follower's first read to land and be stated
+          await page.$eval("[data-vt-timescrub-gnss]", (el) => el.click())
+            .catch(() => checks.failures.push("timescrub: GPS integrity toggle missing in window mode"));
+          await page.waitForFunction(() => /cells/.test(document.querySelector("[data-vt-timescrub-gnss-status]")?.textContent || ""), null, { timeout: 8000 })
+            .catch(() => checks.failures.push("timescrub: GPS integrity status never stated its cells (follower read not drawn)"));
           await page.waitForTimeout(250);
           const tsChecks = await page.evaluate(() => {
             const fails = [];
@@ -6686,8 +6722,17 @@ async function main() {
               if (cov.querySelectorAll("[data-vt-timescrub-cov-row]").length < 2) fails.push("timescrub: expected a coverage strip for planes and for ships");
               if (!cov.querySelector(".vt-cov-missing")) fails.push("timescrub: the fixture's gaps were not drawn");
               if (!/Ships: no recorded data/.test(cov.textContent || "")) fails.push("timescrub: no plain line saying the window holds no ship data");
+              if (!cov.querySelector('[data-vt-timescrub-cov-row="gnss"]')) fails.push("timescrub: no coverage strip for the GPS integrity overlay");
             }
-            for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"]]) {
+            const gs = document.querySelector("[data-vt-timescrub-gnss-status]");
+            if (!/before the playhead/.test(gs?.textContent || "")) fails.push("timescrub: GPS integrity line does not state the data age at the playhead (Law V)");
+            if ((document.querySelectorAll("[data-vt-timescrub-gnss-legend] span").length) !== 4) fails.push("timescrub: GPS integrity legend should name its four classes");
+            try {
+              const m = window.__vtMap;
+              if (m && !m.getLayer("replay-gnss-cells")) fails.push("timescrub: GPS integrity cells layer not on the map");
+            } catch { /* map hook absent: covered elsewhere */ }
+            if (document.querySelector("[data-vt-timescrub-gnss]")?.getAttribute("aria-pressed") !== "true") fails.push("timescrub: GPS integrity toggle does not report its pressed state");
+            for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"], ["GPS integrity toggle", "[data-vt-timescrub-gnss]"]]) {
               const el = document.querySelector(sel);
               if (!el) { fails.push(`timescrub: ${label} control missing`); continue; }
               const b = el.getBoundingClientRect();
@@ -6713,6 +6758,13 @@ async function main() {
           });
           checks.failures.push(...tsChecks);
           await page.screenshot({ path: path.join(OUT, `${name}-timescrub-${vp.w}.png`), animations: "disabled" });
+          // Law IV: toggling the overlay off removes its layer and source
+          await page.$eval("[data-vt-timescrub-gnss]", (el) => el.click()).catch(() => {});
+          await page.waitForTimeout(150);
+          const gnssLeft = await page.evaluate(() => {
+            try { const m = window.__vtMap; return !!m && (!!m.getLayer("replay-gnss-cells") || !!m.getSource("replay-gnss")); } catch { return false; }
+          });
+          if (gnssLeft) checks.failures.push("timescrub: GPS integrity layer/source left on the map after toggling off (Law IV teardown)");
           // FLIGHT PROGRAM replay: the fleet GL layer must have compiled and
           // drawn under SwiftShader (unit tests only see the GLSL as strings),
           // and focusing an approach must fly to the pair and draw its

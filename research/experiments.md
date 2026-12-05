@@ -121631,3 +121631,72 @@ CHANGE:
 NOT DONE (stated so it is not lost): retargeting this check at the served copy, as the 2026-11-25 note proposes for the bundled snapshots, would stop the false "stale" reading when only the cold copy lags. That is a separate change, filed here as a NEXT rather than bundled.
 TESTS (data only, no new behaviour): server/portDwellWeekly + portDwellCapture 29 passed; scripts/portdwell_weekly_snapshot.test.ts passed; test_research_state_check 58 passed.
 STARVED: no (next: sentinel2 tank_fill refresh).
+
+## 2026-12-05 (Saturday, deploy window open) [PRODUCT] — T-DATACORE (server/replayGnss.ts new + test, server/replayWindow.ts gnss row + test, server/apiProduct.ts docs lists) + its UI counterpart (client/src/lib/replay/gnssReplay.ts new + test, client/src/components/TimeScrubber.tsx, client/src/lib/replay/worldReplay.ts, index.css, the harness fixture) + shared (server/routes.ts, package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — WORLD REPLAY step 2, layer 1 of 4: GPS integrity cells on the Time Machine clock
+VERSION: v1.0.1587 (rebased behind #1948 and #1949, which took v1.0.1584 and v1.0.1586).
+Program brief "World Replay and Map Fixes" (human, 2026-12-05), Part B step 2: "Add GPS jamming (GNSS integrity cells), TFR history, chokepoint transits and grid stress as followers of the Time Machine clock. Each one shows what was true at the playhead, not what is true now." The lead ordered one PR per layer, GNSS first.
+PRIOR (stated before measuring): GNSS integrity was never archived as spatial cells. gnssIntegrityDaily.ts keeps only the two gate-2 boxes (Baltic candidate, control) per day, and gnssIntegrityQuery.ts aggregates band x origin, not space. So an "as of T" cell read has to count from the aircraft archive's own hour files (nic `ni` and pos_type `pt` are on every aircraft row since 2026-08-11). Expected: one hour file holds enough broadcast rows to fill cells over busy airspace in a 15-minute span. Cells will be thin over oceans and most of Africa (receiver coverage, not clean GPS), which the UI must say. Parsing an hour once and filtering memory should make a playhead move inside an hour cost single-digit ms. A real hour (~290 KB gz) should parse in about 100 ms.
+BUILT:
+- server/replayGnss.ts: GET /api/data/replay/gnss?at=&bbox=&zoom=&span=.
+  - Inputs: at is unix seconds or ISO, bucketed down to the minute. It must fall between 2026-01-01 and now+60 s. bbox goes through viewport.parseBbox (antimeridian ok). zoom 0..22 picks a cell of 2/1/0.5 degrees. span is one of 300/900/1800/3600 (default 900). Bad input gets a 400.
+  - Reads at most the hour files the span (T-span, T] touches (two at most), local first, then R2 through the boot ColdHourSource. An hour after T is never opened. An expired hour is refused. A missing hour is a gap.
+  - Row rules are gnssIntegrityQuery's: numeric ni only, broadcast origin only (mlat/TIS-B excluded), airborne only.
+  - Per cell it returns fixes, fixes_nic0, aircraft, aircraft_nic0 (distinct icao24 across hours). No rate is returned.
+  - Cells are capped at 4,000, keeping the most NIC-0 aircraft, and the cut is reported. Fixes without an integrity reading in the view and span are reported, not counted.
+  - Also returns newest_fix and age_sec at T (Law V), and the state of each hour.
+  - Status is ok/none/missing/expired with a plain note. Basis text: "RAW counts, not a jamming verdict".
+  - Parsed hours go into typed arrays in a 6-hour LRU. The hour still being written is never cached. Answers are cached 10 min (closed hours) or 30 s (open hour).
+- Replay window manifest: new layer "gnss" ("GPS integrity", hour grain, local + R2 coverage of the aircraft archive's hours). Its source endpoint is the as-of-T read with at={at}, and its note says the fields are recorded only since 2026-08-11.
+- Client: lib/replay/gnssReplay.ts GnssReplayFollower follows the leader's playhead through the same `clock` the ships controller uses.
+  - frameCore STREAM decides a read when the playhead's minute or the settled camera target changes. One read at a time; when it lands, the next tick asks for the latest minute. A 48-answer memory cache serves scrub-backs.
+  - RENDER swaps the source and fades opacity by lerp (Law I: no map.on).
+  - A missing/expired/failed answer clears the cells rather than leaving another time's up.
+  - Law IV: maxFeatures 4000, vramBudget 4 MB, dispose() unregisters, aborts, removes the layer and source, and leaves the live registry.
+  - Classes are gpsjam.org's bands on the share of AIRCRAFT at NIC 0: under 2%, 2-10%, over 10%. A cell with fewer than 3 aircraft is grey "thin", never given a share.
+- Time Machine (window mode): a "GPS integrity (aircraft at NIC 0)" toggle, off by default. When on, the panel shows a status line with the cell count, the count over 10%, and the newest fix's age before the playhead (plus "catching up" while a read is behind), a four-class legend, and a basis note. The manifest adds a "GPS" coverage strip. datamap.tsx untouched.
+- Not done here, said plainly: the /api/v1 mirror is step 7's boundary work. Times before 2026-11-05 (outside R2's 30-day rolling window) have no cells; the per-day Baltic/control summary is the only older GNSS record and is not spatial.
+TRACE (two steps):
+- Toggle on → one GET per minute of playhead movement or settled camera change. While playing, reads are paced by server latency, one in flight.
+- Server: the first read of an hour costs a ~100 ms stream parse (two hours at most per read). Later reads in that hour filter memory (~2-8 ms). R2 hours cost one cold fetch each, cached on disk by archiveOffload.
+- Map: one geojson fill layer of at most 4,000 quads.
+- No archive writes and no change to retention.
+MEASURED (synthetic hour files with the live row schema, this sandbox):
+- 6,000 rows/hour (123 KB gz): first read 63 ms; same hour, world view 1.7 ms; regional 0.3 ms; world answer 1,276 cells / 22.8 KB.
+- 40,000 rows/hour (767 KB gz): first read 209 ms; same hour 8.1 ms world / 3.3 ms regional; world capped at 4,000 cells / 71 KB; heap 74 MB in the bench process.
+- A real local aircraft hour averages 291 KB gz (offload-status: 522 files / 152.2 MB).
+TESTS:
+- server/replayGnss.test.ts (11):
+  - parse: unix/ISO, bucket, cell by zoom, 13 rejections;
+  - row rules (NIC 0 vs healthy vs mlat vs ground vs no reading vs after T vs before span vs out of view vs no pos_type vs bad JSON);
+  - one aircraft across two hours counts once, and the hour after T is not opened;
+  - missing vs expired, and today's data never shown for an unrecorded time;
+  - an R2 hour is counted, and a second playhead in that hour does not fetch again;
+  - pre-08-11 note;
+  - cap keeps the NIC-0 cell;
+  - antimeridian;
+  - route 200/400 and wiring;
+  - no trading imports.
+- server/replayWindow.test.ts: +1 (the gnss row: local + R2 + missing, endpoint, provenance, note, R2 asked about aircraft hours).
+- client/src/lib/replay/gnssReplay.test.ts (8):
+  - contract;
+  - guard;
+  - URL/bbox wrap;
+  - classes and polygons;
+  - status lines incl. age;
+  - follower: reads at the leader's playhead, swaps in RENDER, fades by lerp, re-reads on a new minute only, tears down;
+  - follower: expired/failed clears;
+  - follower: scrub-back is served from memory.
+- client/src/lib/replay/worldReplay.test.ts: +1 (GPS label and its no-data sentence).
+- tsc ratchet 6 <= 6. Counter ratchet green.
+HARNESS: node scripts/visual_check.mjs --page data, 0 hard failures at 390/768/1440. New Time Machine assertions: the GPS chip toggles on through its own control and reports aria-pressed; the follower's status line states its cells and the newest fix's age before the playhead; a GPS coverage strip is drawn; the four-class legend renders; the cells layer is on the map; the chip passes the occlusion hit-test with the slider, play and layer select; toggling off removes the layer and source (Law IV). The fixture cells are centered on the requested view. First run FAILED at 1440: a checkbox row above the slider pushed the slider and play under the Legend card's header. Moved the toggle into the panel header as a chip (no height change); the rerun passed. Screenshots .visual/data-timescrub-{390,768,1440}.png reviewed against DESIGN.md: cells draw as a 0.5-degree fill grid (green/amber/red/grey tokens at 0.42 opacity); the chip sits in the header beside the close button; the GPS strip sits under Planes/Ships. PRE-EXISTING, not introduced here, reported to the lead: the Legend card (collapsed chip at 390, open card at 768/1440) and at 768 the map nav controls overlap the lower Time Machine panel (coverage sentences, status lines, close approaches). Data page frame time at 390 px in this run: median 33 ms, p95 50 ms (step 1's run measured 17/33 on a less loaded machine; this pass measures the page before the Time Machine opens, so the overlay is not in it; other agents were building in parallel).
+RESULT vs PRIOR: not measurable live until merge. After deploy, read /api/data/replay/gnss?at=<a recent hour>&bbox=10,50,35,65&zoom=6 and record: cells, aircraft per cell over the Baltic, the share of over-10% cells, and the first-read latency.
+VESSEL ARCHIVE, measured further for step 6 (read-only, /api/diag/archive, 2026-12-05 ~17:40Z, input from the lead's B6 note):
+- Day rollups (vessels_tracks) exist for every day 2026-08-05..11-27 except 08-06..08-11. Those six days have no file: the 08-05 13:00Z outage.
+- 11-28..12-04 have no rollup yet. That is by design: a day is rolled up only when its raw hours leave the disk, and those days are still on disk as raw hours (24/24 hour files each; 12-05 hours 00-17 present at the time of reading).
+- Regional sample: 300 rollup rows per region per day, six boxes (Europe, N America, S America, Africa/ME, Asia, Oceania).
+  - Global coverage on 08-05; 08-17..08-19; 08-22 onward.
+  - EUROPE ONLY on 08-12..08-16 and 08-20..08-21. All other regions returned zero rows.
+  - Short days: 08-12 (14 h), 08-17 (17 h), 08-19 (7-11 h), 08-22 non-Europe (10 h).
+  - Every weekly sample from 08-26 to 11-25 shows all six regions with 24 hours.
+- So "AIS dark since 2026-08-05" is stale. The real gaps are 08-06..08-11 (none), seven Europe-only days in mid-August, and the thin days found earlier (08-15, 09-15). The lead's live read (28,940 vessel records in the 16:30Z hour) agrees.
+STARVED: yes (step 2 layers 2-4 next: TFR history, chokepoint transits, grid stress).

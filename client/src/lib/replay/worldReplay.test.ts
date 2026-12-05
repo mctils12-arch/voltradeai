@@ -66,6 +66,13 @@ test("coverage line: plain words for no data, partial, unknown; nothing for a fu
   assert.equal(coverageRowLabel(layer({ layer: "trains", label: "Trains" })), "Trains");
 });
 
+test("coverage: the GPS integrity row is short-labeled and says no cells is no data", () => {
+  const g = layer({ layer: "gnss", label: "GPS integrity", status: "none", holds: null,
+    units: { past: 4, held: 0, local: 0, r2: 0, missing: 4, expired: 0, future: 0 } });
+  assert.equal(coverageRowLabel(g), "GPS");
+  assert.equal(coverageLine(g), "GPS: no recorded data in this window. No cells in this replay means no data, not clean GPS.");
+});
+
 test("world replays planes and ships with aircraft leading the clock", () => {
   assert.deepEqual(replayKindsFor(WORLD_CHOICE), ["aircraft", "vessels"]);
   assert.deepEqual(replayKindsFor("aircraft"), ["aircraft"]);

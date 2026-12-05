@@ -307,3 +307,28 @@ test("spinout-ready: the module imports no trading code", () => {
   const imports = [...src.matchAll(/from "\.\/([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(imports.sort(), ["aircraftWindow", "datacoreArchive", "queryEngine", "viewport"]);
 });
+
+test("gnss row: counted from the aircraft archive's hours (local + R2), read by the as-of-T endpoint", async () => {
+  _clearReplayWindowCache();
+  const base = tmpBase();
+  const h0 = Math.floor((NOW - 4 * H) / H) * H;
+  touch(base, "aircraft", `${hourName(h0 + 2 * H)}.jsonl.gz`);
+  touch(base, "aircraft", `${hourName(h0 + 3 * H)}.jsonl.gz`);
+  const located: string[] = [];
+  const cold = fakeCold([h0], 0);
+  const locate = cold.locate.bind(cold);
+  cold.locate = (k, h) => { located.push(k); return locate(k, h); };
+  const m = await buildReplayManifest(q({ fromSec: h0, toSec: h0 + 4 * H, layers: ["gnss"] }), { baseDir: base, nowMs: NOW_MS, coldSource: cold, cacheMs: 0 });
+  const g = m.layers[0];
+  assert.equal(g.layer, "gnss");
+  assert.equal(g.label, "GPS integrity");
+  assert.deepEqual(g.units, { past: 4, held: 3, local: 2, r2: 1, missing: 1, expired: 0, future: 0 });
+  assert.deepEqual(g.gaps, [{ from: h0 + H, to: h0 + 2 * H, reason: "missing" }]);
+  assert.ok(g.source.endpoint.startsWith("/api/data/replay/gnss?bbox="), g.source.endpoint);
+  assert.ok(g.source.endpoint.endsWith("&at={at}"));
+  assert.deepEqual(g.source.tiers_read, ["local", "r2"]);
+  assert.match(g.source.provenance, /aircraft archive/);
+  assert.match(g.note ?? "", /since 2026-08-11/);
+  assert.ok(located.length > 0 && located.every((k) => k === "aircraft"), "R2 is asked about aircraft hours");
+  assert.ok((REPLAY_LAYERS as readonly string[]).includes("gnss"));
+});

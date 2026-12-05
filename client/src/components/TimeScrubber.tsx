@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
+import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite } from "lucide-react";
 import type maplibregl from "maplibre-gl";
 // EARTH TWIN E1: this panel IS the global time axis's UI — every committed
 // scrub publishes the instant so dated layers (GIBS imagery) follow the same
@@ -15,6 +15,10 @@ import {
   manifestBbox, replayManifestUrl, asReplayManifest, coverageSegments, coverageLine, coverageRowLabel,
   type ReplayManifest,
 } from "@/lib/replay/worldReplay";
+import {
+  GnssReplayFollower, gnssStatusLine, GNSS_CLASS_COLOR, GNSS_CLASS_LABEL,
+  type GnssFollowerState, type GnssClass,
+} from "@/lib/replay/gnssReplay";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
   type CloseApproachEntry,
@@ -148,6 +152,10 @@ export default function TimeScrubber({ map, onClose }: {
   // REPLAY WINDOW MANIFEST (Part B step 1): what each replayed layer really
   // holds in this window — one read per window, drawn under the scrub bar
   const [manifest, setManifest] = useState<ReplayManifest | null>(null);
+  // DISRUPTION LAYERS (Part B step 2): GPS integrity cells follow the same
+  // playhead; off until asked for (each read opens an archive hour)
+  const [gnssOn, setGnssOn] = useState(false);
+  const [gnss, setGnss] = useState<GnssFollowerState | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
   const [playing, setPlaying] = useState(false);
@@ -270,6 +278,17 @@ export default function TimeScrubber({ map, onClose }: {
     };
   }, [map, isWindowMode, isWorld]);
 
+  // GPS integrity: a follower of the leader's clock while the toggle is on
+  useEffect(() => {
+    if (!map || !isWindowMode || !gnssOn) return;
+    const fol = new GnssReplayFollower({
+      map,
+      clock: () => ctrlRef.current?.getPlayhead() ?? { value: Math.floor(nowRef.current / 1000), target: Math.floor(nowRef.current / 1000) },
+      onState: (s) => setGnss(s),
+    });
+    return () => { fol.dispose(); setGnss(null); };
+  }, [map, isWindowMode, isWorld, gnssOn]);
+
   // window/step/kind → the controller's query (it re-reads from the CURRENT
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
@@ -291,8 +310,9 @@ export default function TimeScrubber({ map, onClose }: {
   useEffect(() => {
     setManifest(null);
     if (!map || !isWindowMode) return;
-    const ks = replayKindsFor(layer);
+    const ks: string[] = replayKindsFor(layer);
     if (!ks.length) return;
+    if (gnssOn) ks.push("gnss");
     const to = Math.floor(nowRef.current / 1000);
     let url: string;
     try {
@@ -305,7 +325,7 @@ export default function TimeScrubber({ map, onClose }: {
       .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
       .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
     return () => ac.abort();
-  }, [map, isWindowMode, layer, windowSec, stepSec]);
+  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn]);
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
@@ -381,6 +401,15 @@ export default function TimeScrubber({ map, onClose }: {
     <div className="vt-timescrub-panel" data-vt-timescrub-panel role="dialog" aria-label="Time scrubber" ref={panelRef}>
       <div className="vt-timescrub-header">
         <span className="vt-timescrub-title"><Clock size={15} /> Time Machine</span>
+        {/* disruption overlays ride the replay clock; in the header so the
+            panel keeps its height and the control stays clear of the Legend */}
+        {isWindowMode && (
+          <button className="vt-timescrub-chip" data-vt-timescrub-gnss aria-pressed={gnssOn}
+                  title="GPS integrity: aircraft broadcasting zero GPS integrity (NIC 0) at the playhead, from our archive"
+                  onClick={() => setGnssOn((v) => !v)}>
+            <Satellite size={13} /> GPS
+          </button>
+        )}
         <button aria-label="Close time machine" onClick={() => { setPlaying(false); ctrlRef.current?.setPlaying(false); clearMapLayer(); onClose(); }}>
           <X size={16} />
         </button>
@@ -459,6 +488,23 @@ export default function TimeScrubber({ map, onClose }: {
           {manifest.layers.map((l) => coverageLine(l)).filter((t): t is string => !!t).map((t) => (
             <div key={t} className="vt-timescrub-cov-note" data-vt-timescrub-cov-note>{t}</div>
           ))}
+        </div>
+      )}
+
+      {isWindowMode && gnssOn && (
+        <div className="vt-timescrub-gnss" data-vt-timescrub-gnss-panel>
+          <div className="vt-timescrub-gnss-line" data-vt-timescrub-gnss-status>
+            {gnss?.error ? <span className="vt-timescrub-error">GPS integrity: {gnss.error}</span>
+              : gnssStatusLine(gnss?.data ?? null, gnss?.playheadSec || playhead?.value || Math.floor(nowRef.current / 1000), !!gnss?.loading)}
+          </div>
+          <div className="vt-timescrub-gnss-legend" data-vt-timescrub-gnss-legend>
+            {(["high", "mid", "low", "thin"] as GnssClass[]).map((c) => (
+              <span key={c}><i style={{ background: GNSS_CLASS_COLOR[c] }} />{GNSS_CLASS_LABEL[c]}</span>
+            ))}
+          </div>
+          <div className="vt-timescrub-cov-note">
+            Counts from our aircraft archive in the 15 minutes before the playhead; broadcast positions only. Raw counts, not a jamming verdict.
+          </div>
         </div>
       )}
 

@@ -1316,6 +1316,24 @@ Every body: real position or absent — never decorative placement.
   holds 688 vessel hour files for 2026-11-05..12-03 and the volume 185
   for 11-28..12-05; details in experiments.md.
 
+- 2026-12-05 WORLD REPLAY step 2, layer 1 of 4 SHIPPED (v1.0.1587,
+  T-DATACORE): GPS INTEGRITY CELLS ON THE CLOCK. GET /api/data/replay/gnss
+  ?at&bbox&zoom&span (server/replayGnss.ts) counts, per 2/1/0.5-degree
+  cell, airborne broadcast aircraft at NIC 0 vs all with an integrity
+  reading in the span (default 15 min) before T, from the aircraft
+  archive's hour files (local, then R2; never an hour after T; expired =
+  refused, missing = gap; RAW counts, not a jamming verdict). The manifest
+  whitelist gains "gnss". Time Machine: a GPS chip in the panel header
+  starts a follower of the leader's playhead (client/src/lib/replay/
+  gnssReplay.ts: frameCore STREAM/RENDER, no map.on, cleared for an
+  unrecorded time, Law IV teardown) and states the cells' age at the
+  playhead. Reach: as far back as R2's 30-day rolling window (older GNSS
+  history is only the non-spatial Baltic/control daily summary). NEXT:
+  layer 2 TFR history (server/faaTfrArchive.ts), then chokepoint
+  transits, then grid stress; /api/v1 mirrors wait for step 7. Vessel
+  gaps refined for step 6 (experiments.md): no rollups 08-06..08-11,
+  Europe-only 08-12..08-16 and 08-20..08-21, global since 08-22.
+
 ## TIME MACHINE v2 (human directive 2026-08-11 — A3 time-axis deepening; design filed, first slice next)
 
 DIRECTIVE (verbatim intent): the Time Machine "just shows dots — it
