@@ -6790,17 +6790,36 @@ async function main() {
                   fails.push(`timescrub: map control ${sel} OCCLUDED by <${hit.tagName.toLowerCase()} class='${String(hit.className).slice(0, 30)}'> with panel open`);
                 }
               }
-              // STANDING UI LAW (2026-12-05): no floating card may overlap the
-              // open Time Machine panel — the Legend card covered it at 768
-              // and 1440, and at 768 the nav cluster's cards did too
+            }
+            // STANDING UI LAW (2026-12-05): no floating card may overlap the
+            // open Time Machine panel — the Legend card covered it at 768
+            // and 1440, and at 768 the nav cluster's cards did too; at 390 the
+            // Legend pill and the north-lock button sat on the sheet
+            {
               const overlaps = (a, b) => a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 &&
                 a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+              const shown = (el) => el && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden";
               const others = [["legend", document.querySelector("[data-vt-legend-float]")],
+                ["north-lock button", document.querySelector("[data-vt-nav-fab]")],
+                // the bottom-left status bar carries the imagery DATE (Law V) —
+                // it must stay readable exactly while a past date is replayed
+                ["status bar (scale, zoom, imagery date)", document.querySelector('[data-testid="imagery-date"]')],
                 ...[...document.querySelectorAll(".vt-nav-cluster .vt-nav-card")].map((e, i) => [`nav card ${i + 1}`, e])];
               for (const [label, el] of others) {
-                if (!el || getComputedStyle(el).display === "none" || getComputedStyle(el).visibility === "hidden") continue;
+                if (!shown(el)) continue;
                 const b = el.getBoundingClientRect();
                 if (overlaps(r, b)) fails.push(`timescrub: the ${label} overlaps the open Time Machine panel (${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)})`);
+              }
+              if (!shown(document.querySelector('[data-testid="imagery-date"]'))) fails.push("timescrub: the status bar (imagery date) is not shown while the Time Machine is open");
+              // the panel's own rows never draw over each other (they were
+              // squashed by flex-shrink inside the max-height and overflowed
+              // into the next row: the "in view" line over CLOSE APPROACHES)
+              const rows = [...p.children].filter((c) => c.getBoundingClientRect().height > 0);
+              for (let i = 1; i < rows.length; i++) {
+                const above = rows[i - 1].getBoundingClientRect(), below = rows[i].getBoundingClientRect();
+                const content = rows[i - 1].scrollHeight;
+                if (content > above.height + 1) fails.push(`timescrub: panel row ${i} (${String(rows[i - 1].className).slice(0, 30)}) is squashed: ${Math.round(above.height)}px shown of ${content}px`);
+                if (above.bottom > below.top + 1) fails.push(`timescrub: panel rows ${i} and ${i + 1} overlap`);
               }
               // …and stepping aside never means gone: the Legend and its own
               // toggle stay on screen and pressable

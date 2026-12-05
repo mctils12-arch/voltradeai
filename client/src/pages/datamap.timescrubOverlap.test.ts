@@ -53,3 +53,19 @@ test("the geometry the breakpoints were derived from is still the geometry", () 
   assert.match(css, /\.vt-nav-cluster \{[^}]*right: 16px;[^}]*width: 144px/);
   assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] \.vt-nav-cluster \{ right: 348px; \}/);
 });
+
+test("the panel's rows keep their height (it scrolls), and it ends above the status bar", () => {
+  assert.ok(flat.includes(".vt-timescrub-panel > * { flex-shrink: 0; }"), "rows can squash and overflow into each other again");
+  assert.ok(flat.includes("@media (min-width: 640px) { .vt-timescrub-panel { max-height: calc(100% - 214px); } }"));
+  // the status bar it must clear: bottom 12 px, mono 10.5 px with 4 px padding
+  assert.match(css, /\.vt-map-statusbar \{[^}]*left: 12px; bottom: 12px;/);
+  // 162 (panel top) + 214 = 376: leaves 52 px under the panel for the 12 + ~27 px bar and a gap
+  assert.match(css, /\.vt-timescrub-panel \{[^}]*top: 162px;/);
+});
+
+test("phone: the sheet sits above the status bar; the Legend pill and north-lock button leave the sheet", () => {
+  assert.ok(flat.includes("@media (max-width: 639px) { .vt-timescrub-panel { bottom: 46px; }"));
+  assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }'));
+  assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"] .vt-nav-fab { top: 68px; bottom: auto; }'));
+  assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px; }'));
+});
