@@ -121575,3 +121575,22 @@ RESULTS:
 LIVE CHECK AFTER DEPLOY: /api/data/eu-day-ahead-prices `count` 17 and no IT/SE in `issues` after the first sweep (≤ 2 h). P 0.85; Calabria is the likeliest to be missing (newest zone, 2021).
 ROLLBACK: revert. Trigger: more than 2 of the 11 new zones in `issues` for 24 h.
 STARVED: no.
+
+## 2026-12-05 (Sat, ~19:55Z) [REPAIR] — research/open_questions.md only + package.json — KNOWN BROKEN #49 and #56 carry close markers, with today's live evidence (v1.0.1584)
+VERSION: v1.0.1584 at commit, on main v1.0.1583. Several approved PRs are queued ahead; this one re-increments on rebase.
+WHY: research_state_check listed #49, #50, #51, #56 and #58 without a close marker. The A5 inventory read #49 and #56 as working live. Both lacked only the marker.
+- #49 (Python -20% kill latched against a stale peak). /api/diag/kill_state 18:15Z:
+  - Python risk_kill_switch killed false, peak $99,962.18. This is the re-baselined shared peak; the bad-read-era $111,736.69 is gone.
+  - kill $79,969.74, resume $94,964.07.
+  - engine_last_scan killed false.
+  - engine_health ok, disagree false.
+  - Node killSwitch false.
+  - Option (a) took effect.
+- #56 (fire archive silent 11-03 → 11-20). 18:20Z:
+  - streams `fires` live (0.3 h).
+  - /api/data/fires 30,848 detections in the poll.
+  - fires_completeness_daily ok 06:14Z, +36,169 rows, 0 failed.
+  - The gap's refill stays the separate 2026-11-20 follow-up.
+RESULT: research_state_check now lists 3 open items (#50, #51, #58). #58's own close condition has been met since 17:03Z: the re-run on v1.0.1578 ended ok in 193.7 s with verdicts. It is the lead's to close, together with reading the E4 "CANDIDATE SIGNAL (gate 2)" verdict, which needs its own research entry. Not marked here.
+TESTS: no code; test_research_state_check 58 passed.
+STARVED: no.
