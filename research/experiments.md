@@ -122094,3 +122094,88 @@ TESTS: server/datacoreArchive.test.ts +2.
 NO UI: a token-gated diag probe; pure plumbing.
 RESULT vs PRIOR: after deploy, /api/diag/archive?stream=vessels&day=<recent>&bbox=35.8,36.2,-5.9,-5.3 (Gibraltar) should return a few hundred rows, not 0. The chokepoint counter (next) builds on correct raw bbox reads.
 STARVED: no (next: the chokepoint counter as specified).
+## 2026-12-05 (Saturday, deploy window open) [PRODUCT] — T-DATACORE (server/replayGrid.ts new + test, server/replayWindow.ts grid row + test, server/apiProduct.ts docs lists) + its UI counterpart (client/src/lib/replay/gridReplay.ts new + test, client/src/components/TimeScrubber.tsx, client/src/lib/replay/worldReplay.ts, index.css, the harness fixture) + shared (server/routes.ts, package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — WORLD REPLAY step 2, layer 4 of 4: grid demand on the Time Machine clock
+VERSION: v1.0.1602 (rebased onto #1963 v1.0.1601; first written as v1.0.1592).
+
+Program brief "World Replay and Map Fixes" (human, 2026-12-05), Part B step 2, layer 4.
+- Layer 3 (chokepoint transits) did not ship: the counters the brief names do not exist. The lead's decision, in order:
+  1. this layer;
+  2. the /api/diag/archive bbox bug (la/lo vs lat/lon) as its own PR;
+  3. chokepoints as a new derived product: a persisted per-strait hourly gate-crossing record, receiver coverage built in, cited gate lines.
+
+PRIOR (stated before measuring): gridDemand.ts already archives EIA-930 hourly demand (D) and day-ahead forecast (DF) per balancing authority, one day file per UTC observation day back to 2019. An "as of T" read is then a two-file lookup. I expected strain ((D − DF) / DF) to be the natural stress figure, within ±10% for single BAs.
+
+BUILT:
+- server/replayGrid.ts: GET /api/data/replay/grid?at=.
+  - Input: at is unix seconds or ISO; it must be on or after 2019-01-01 and not in the future. The hour bucket goes to the reader; region ages are measured from the playhead itself.
+  - Per balancing authority, it returns the demand EIA published for the hour T falls in, using EIA's own hour label without restating hour-start vs hour-end.
+  - It adds the change from the same labelled hour 24 h earlier.
+  - It adds the age at the playhead. An earlier hour within 6 h is marked "stale" and stated as such; past 6 h a BA gets nothing. A later hour is never read.
+  - It reads at most three day files. Closed days are parsed once and cached.
+  - Status is ok / partial / not_recorded. The answer carries predictive: false.
+- No forecast and no strain, a change from the PRIOR (measured below). The archive keeps the FIRST forecast received, which for aggregates is a partial sum. Demand passed EIA-930 gate 1 (revision stability); the forecast was never validated.
+- Replay window manifest: a "grid" row.
+  - Day grain over the griddemand day files; permanent, so never "expired".
+  - Endpoint /api/data/replay/grid?at={at}.
+  - Note: descriptive only, and not drawn on the map.
+- Client: lib/replay/gridReplay.ts GridReplayFollower.
+  - Same clock. Reads once per playhead hour, one read at a time, with a 96-answer cache. A failed read clears the panel. Teardown unregisters and aborts.
+  - Panel reading: one line per BA, e.g. "Texas (ERCOT): 55k MW, +10.0% vs 24 h earlier · hour 14 UTC, 20 min before the playhead". The status line names the hour and says "Descriptive, not a stress signal".
+  - No map layer: the repo has no balancing-authority outlines, and none are invented.
+- Time Machine: the overlay toggles move from the header to one "On the clock" row (GPS, TFR, Grid), so a third toggle doesn't crowd the header. The layout was checked against #1955's Legend move.
+- Not here: the /api/v1 mirror (step 7).
+
+TRACE (two steps):
+- Toggle on → one GET per playhead hour (one in flight).
+- Server: at most three ~60 KB day files, parsed once (0.1–2 ms on real data).
+- Answer: about 2.7 KB.
+- No map state, no archive writes, no trading code.
+
+MEASURED, real data: the live archive's 2026-12-03..05 griddemand day files (576 / 576 / 481 lines, read-only via /api/diag/archive) replayed through buildGridAt.
+- Before the change (D vs first-received DF, as at 2026-12-04 14:30Z):
+  - US48 "strain" was +20,069.7%: DF ≈ 2.4 GW against D = 476 GW.
+  - CAISO read +5% to +39% across samples.
+  - ERCOT read −0.5% to +0.4%, plausible.
+  - The PRIOR held for ERCOT and failed for every aggregate and for CAISO, so the forecast was dropped.
+- After (D vs the same hour 24 h earlier):
+
+| at (UTC) | status | US48 | ERCOT | CAISO |
+|---|---|---|---|---|
+| 12-04 14:30 | ok | 476,409 MW (−2.4%) | 51,301 (+1.5%) | 23,428 (+2.7%) |
+| 12-04 23:59 | ok | 504,567 (+1.2%) | 56,892 (+2.3%) | 26,467 (−1.9%) |
+| 12-05 17:20 | ok | 465,056 (−4.4%) | 53,776 (+1.7%) | 26,339 (−9.8%) |
+| 12-05 19:30 (10 min before the sample's now) | partial | hour 18 for all 12 BAs ("stale", EIA's ~1–2 h lag) | | |
+
+- Read times 0.1–2.1 ms; answers about 2.7 KB.
+- OPEN, filed here: whether EIA's hourly "period" is hour-ending or hour-beginning. The answer shows the label as published and makes no claim either way.
+- OPEN, filed here: the archived DF series is unusable for aggregates as stored. A fix would be gridDemand.ts keeping the LAST value per hour, or a separate DF re-read. That needs its own validation and is not done here.
+
+TESTS:
+- server/replayGrid.test.ts (6):
+  - parse and 5 rejections;
+  - the line index: first value per hour, legacy lines are demand, DF rows not read;
+  - as of T with a later hour never used, no forecast or strain served, the 24 h change, stale with its age, the ok/partial notes;
+  - past the stale window and with no file, not_recorded;
+  - earlier day files reached, gz included;
+  - route 200/400, ages from the playhead, wiring, no trading imports.
+- server/replayWindow.test.ts: +1 (grid row).
+- client/src/lib/replay/gridReplay.test.ts (3):
+  - guard, URL, number words;
+  - region lines and status lines;
+  - follower: one read per hour, cleared on a failure, scrub-back from memory, nothing read after teardown.
+- client/src/lib/replay/worldReplay.test.ts: +1.
+- gridStress / gridDemand / timescrubOverlap suites green.
+- Targeted total: 192 pass. tsc ratchet 6 ≤ 6; counter ratchet green, pins raised.
+
+HARNESS: node scripts/visual_check.mjs --page data, 0 hard failures at 390/768/1440 (on a tree with #1955).
+- New assertions:
+  - the Grid toggle and its hit-test;
+  - the status line names the hour and says descriptive;
+  - three region lines in plain words, and a stale line with its age (Law V);
+  - a Grid coverage strip;
+  - toggling off removes the panel.
+- Screenshots reviewed: the "On the clock" row (GPS/TFR/Grid) wraps to two lines at 768/1440 inside the panel; the Legend docks beside or above per #1955.
+- Data page at 390 px: median 17 ms, p95 17 ms.
+
+RESULT vs PRIOR: partly refuted (strain unusable), as measured above. Live check after deploy: /api/data/replay/grid?at=<an hour 2+ h ago> should show 12 BAs "ok" with 24 h changes within ±15%.
+STARVED: yes (next: the diag bbox fix, then chokepoints per the lead's spec).
