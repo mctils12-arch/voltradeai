@@ -80,6 +80,13 @@ test("coverage: the flight restriction row is short-labeled and says no record i
   assert.equal(coverageLine(t), "TFRs: no recorded data in this window. No restrictions drawn here means no record, not open airspace.");
 });
 
+test("coverage: the grid demand row is short-labeled and says no reading is not a quiet grid", () => {
+  const g = layer({ layer: "grid", label: "Grid demand", grain: "day", status: "none", holds: null,
+    units: { past: 2, held: 0, local: 0, r2: 0, missing: 2, expired: 0, future: 0 } });
+  assert.equal(coverageRowLabel(g), "Grid");
+  assert.equal(coverageLine(g), "Grid: no recorded data in this window. No grid reading here means no record, not a quiet grid.");
+});
+
 test("world replays planes and ships with aircraft leading the clock", () => {
   assert.deepEqual(replayKindsFor(WORLD_CHOICE), ["aircraft", "vessels"]);
   assert.deepEqual(replayKindsFor("aircraft"), ["aircraft"]);
