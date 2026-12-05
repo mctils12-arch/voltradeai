@@ -649,3 +649,18 @@ def test_nasr_cycle_check_grace_and_stale():
     assert rsc.check_nasr_cycle(c, n, today=date(2026, 11, 2))["severity"] == rsc.OK  # within grace
     f = rsc.check_nasr_cycle(c, n, today=date(2026, 11, 20))
     assert f["severity"] == rsc.WARN and "refresh_nasr.py" in f["detail"]
+
+
+def test_the_aircraft_entity_spine_is_checked_for_staleness(tmp_path):
+    # 2026-12-05: built 2026-07-05 and refreshed by no one for 151 days with no
+    # flag in this check; the July build would have WARNed from 2026-08-19.
+    (tmp_path / "datacore" / "aircraft").mkdir(parents=True)
+    (tmp_path / "datacore" / "aircraft" / "entity_spine.json").write_text('{"built": "2026-07-05T08:28:13+00:00", "entities": {}}')
+    newest = rsc.gather_archive_freshness(str(tmp_path))["bundled_aircraft_entity_spine"]
+    assert newest == "2026-07-05"
+    root = next(r for r in rsc.ARCHIVE_MANIFEST if r["name"] == "bundled_aircraft_entity_spine")
+    f = rsc.check_archive_freshness("bundled_aircraft_entity_spine", newest, date(2026, 12, 5), root["warn_days"], root["refresh_hint"])
+    assert f["severity"] == rsc.WARN
+    ok = rsc.check_archive_freshness("bundled_aircraft_entity_spine", newest, date(2026, 8, 18), root["warn_days"], root["refresh_hint"])
+    assert ok["severity"] == rsc.OK
+

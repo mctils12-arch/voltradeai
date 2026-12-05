@@ -252,7 +252,7 @@ export const LAZY_TABLES = {
   // /api/data/powerplants + two cross-tie routes — resident soon after boot
   // either way; the saving is the bundle text and the inlined-literal cost.
   usPowerPlants: lazyJsonTable("datacore/powerplants/us_power_plants.json"),
-  // entity_spine (3.9MB, the largest): per-hex route + fleet rollup/series.
+  // entity_spine (18.3MB raw / ~47MB heap once parsed, measured 2026-12-05; the largest): per-hex route + fleet rollup/series.
   entitySpine: lazyJsonTable("datacore/aircraft/entity_spine.json"),
   // CPC degree days: grid-stress poller (when enabled) + inventory stamp.
   cpcDegreeDays: lazyJsonTable("datacore/cpc/degree_days.json", { refreshable: true }),

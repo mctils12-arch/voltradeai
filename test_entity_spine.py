@@ -73,3 +73,25 @@ def test_date8_honesty():
     assert sp._date8("") is None
     assert sp._date8("2022071") is None
     assert sp._date8("NONE    ") is None
+
+
+# 2026-12-05: /api/data/aircraft/hexes holds only the archive's rolling window,
+# so a rebuild from it alone dropped 3,311 of the July spine's 11,821 airframes
+# (all still FAA-registered, e.g. a6faee N549SC). The spine now accumulates.
+def test_previous_hexes_are_carried_into_the_next_build(tmp_path):
+    spine = tmp_path / "entity_spine.json"
+    spine.write_text('{"built":"2026-07-05","entities":{"A6FAEE":{"owner":"x"},"a1433a":{"owner":"y"}}}')
+    assert sp.previous_hexes(str(spine)) == {"a6faee", "a1433a"}
+    assert sp.previous_hexes(str(tmp_path / "missing.json")) == set()
+
+
+def test_a_carried_hex_is_resolved_again_against_the_current_registry():
+    # the carried hex A1433A is not in this run's window; the registry still has it -> it stays
+    window = {"abcdef"}
+    wanted = window | ({"a1433a"} - window)
+    master = MASTER_HEADER + "\n" + SWA_ROW + "\n"
+    out = sp.parse_master(master, wanted, sp.parse_acftref(ACFTREF_TEXT))
+    assert set(out) == {"a1433a"}
+    # a carried hex the registry no longer lists simply drops (never kept from the old file)
+    assert sp.parse_master(MASTER_HEADER + "\n", {"a1433a"}, {}) == {}
+
