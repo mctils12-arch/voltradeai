@@ -121615,3 +121615,19 @@ TESTS: client/src/lib/baseImagery.test.ts (8 new, on a real captured identify re
 HARNESS: `npm run visual -- --page data` (headless SwiftShader): 0 hard failures, every data battery PASS incl. imagerybase, viewmemory and the zero-cost all-off boot; TTI / pan median / p95 at 390, 768 and 1440 px: 885 / 17 / 33 ms, 908 / 50 / 67 ms, 783 / 67 / 83 ms. Real-tile render check (scratch script, tiles through the proxy, Gulf coast z6): Natural and Daily now differ (mean luma 46 vs 93; the Daily frame shows 2026-12-04's clouds). Screenshots reviewed against DESIGN.md: the Daily date fits the status bar at 390 without covering the attribution control (the first label, 'NASA daily 2026-12-04', did cover it at 390 and was shortened).
 SEEN WHILE IN THE HARNESS (not fixed here, own PR next): the Legend card covers the Time Machine panel at 768 and 1440, and at 768 the right-hand nav cluster overlaps it too. Present on main before #1944 (baseline screenshot of a3d255b shows the same).
 STARVED: yes (A3 next: the 1,164-tile elevation lookup, prefetch from the zoom target).
+
+## 2026-12-05 (Sat, ~17:50Z, deploy window open) [PIPELINE] — T-DATACORE data only (datacore/port_dwell_weekly.json) + shared (package.json, research/experiments.md) — port-dwell weekly series: the committed copy synced with the server's captures (weeks 19-21) (v1.0.1586)
+VERSION: v1.0.1586 (rebased onto main v1.0.1585; first committed as 1.0.1583 on main v1.0.1582).
+EVIDENCE: research_state_check WARN "archive_freshness:port_dwell_weekly: 22d stale (newest record 2026-11-13)".
+WHY (read, not assumed): NOTHING STOPPED ON THE SERVER.
+- server/portDwellCapture.ts's Tier-3 job captured every completed week on time. /api/diag/portdwell_weekly_captured lists 16 weeks through #21 (2026-11-27 → 12-04, captured 2026-12-04T00:21Z).
+- Only the committed cold copy lagged, at #18. That copy is datacore/port_dwell_weekly.json, the durable copy that survives a volume loss.
+- Its sync (scripts/portdwell_weekly_snapshot.ts) is session-run, and no session ran it after 11-13.
+- The freshness check reads the committed copy, which is why it read stale while the series on the server was whole.
+CHANGE:
+- `DIAG_TOKEN=… npx tsx scripts/portdwell_weekly_snapshot.ts https://voltradeai.com` merged weeks 19, 20 and 21 from the server's captures, by the preferred path: no fallback fold, nothing skipped.
+- The file goes from 13 to 16 weeks. No week already in it was rewritten (append-only merge).
+- No code changed. research_state_check now reads it as 1 day old.
+NOT DONE (stated so it is not lost): retargeting this check at the served copy, as the 2026-11-25 note proposes for the bundled snapshots, would stop the false "stale" reading when only the cold copy lags. That is a separate change, filed here as a NEXT rather than bundled.
+TESTS (data only, no new behaviour): server/portDwellWeekly + portDwellCapture 29 passed; scripts/portdwell_weekly_snapshot.test.ts passed; test_research_state_check 58 passed.
+STARVED: no (next: sentinel2 tank_fill refresh).
