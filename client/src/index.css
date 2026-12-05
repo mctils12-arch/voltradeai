@@ -3690,6 +3690,31 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-fab { display: flex; }
   .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-cluster { display: none; }
 }
+/* …and the open Time Machine covers nothing it should not (2026-12-05):
+   - its rows never squash: inside the panel's max-height a flex column
+     shrank each row toward its min-height and the text overflowed into the
+     next row (the "N aircraft · N vessels in view" lines over CLOSE
+     APPROACHES at 1440); rows keep their height and the panel scrolls;
+   - it ends ABOVE the bottom-left status bar (scale, zoom, imagery date:
+     bottom 12 px, ~27 px tall) — the date the user needs most exactly
+     while replaying a past day (Law V): desktop/tablet max-height
+     100% - 162 (top) - 52, phone sheet lifted to bottom 46 px;
+   - phone: the Legend pill docks at the top between the button columns
+     (left 64 px, like the tablet dock; its open body capped to the space
+     above the sheet), and the north-lock button moves up under the layers
+     button, so neither sits on the sheet. */
+.vt-timescrub-panel > * { flex-shrink: 0; }
+@media (min-width: 640px) {
+  .vt-timescrub-panel { max-height: calc(100% - 214px); }
+}
+@media (max-width: 639px) {
+  .vt-timescrub-panel { bottom: 46px; }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 82px); }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px; }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 126px); }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-nav-fab { top: 68px; bottom: auto; }
+}
 .vt-timescrub-ca {
   display: flex; flex-direction: column; gap: 6px;
   border-top: 1px solid rgba(77, 159, 255, 0.14); padding-top: 8px;
