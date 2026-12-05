@@ -121710,3 +121710,27 @@ TESTS: client/src/pages/datamap.timescrubOverlap.test.ts (5: the attribute, each
 RESULT vs PRIOR: as expected. Full `--page data` harness on the rebased tree: 0 hard failures (TTI / pan median / p95: 390 px 792 / 17 / 17 ms; 768 px 953 / 50 / 83 ms; 1440 px 1081 / 67 / 100 ms; single SwiftShader runs). Screenshots: at 1440 the Legend sits to the right of the panel; at 768 it sits above the panel with its toggle pressable, and the north-lock button replaces the cluster. Counters (measured after rebasing on #1954): tests_run_in_ci / tests_gating_merge 1009 -> 1010, assertions 45915 -> 45931.
 NOT FIXED, seen in the same screenshots: inside the Time Machine panel the "N aircraft · N vessels in view" lines overlap the CLOSE APPROACHES heading at 1440; and the open panel's bottom covers the bottom-left status bar (scale, zoom, imagery date). Both inside/under the panel; separate small PR if wanted.
 STARVED: yes (A3 next).
+
+## 2026-12-05 (Sat, ~19:35Z, deploy window open) [REPAIR] — T-DATACORE (server/waterViolators.ts + test) + its UI counterpart (client/src/pages/datamap.tsx, the layer's status line) + shared (server/routes.ts one field, package.json, research/experiments.md) — EPA water violators: the ECHO columns are looked up by name, and a schema change fails loudly (v1.0.1589)
+VERSION: v1.0.1589 at commit, on main v1.0.1588. #1951 carries the same number and merges first; this PR re-increments on rebase.
+EVIDENCE (A5 live layer probe, production v1.0.1584, 18:42-19:12Z): /api/data/waterviolators read `warming_up: true, violators: []`, and the layer had stayed on "warming up — EPA ECHO fetch in progress".
+ROOT CAUSE (read, not assumed):
+- The module asked ECHO's bulk download for columns by number: 24/25 for FacLat/FacLong, verified against cwa_rest_services.metadata on 2026-07-12.
+- ECHO's metadata (read 2026-12-05) now lists 24/25 as CWPNAICSCodes/CWPNAICSDescs and FacLat/FacLong as 26/27. Every other column we use moved too (PermitTypeDesc 54→56, SNCStatus 98→100, QtrsWithNC 101→103, FormalEaCnt 114→116).
+- The CSV therefore had no FacLat/FacLong, every row failed the coordinate check, and the cache never filled. The failure was logged per refresh but nothing reached the route or the layer.
+- The query and the download themselves work: 24,955 rows.
+PRIOR (stated before the fix): resolving the ids by name restores about 25k violators on the first refresh. P 0.9.
+FIX:
+- New ECHO_COLUMNS, listed by name. Every refresh first reads cwa_rest_services.metadata and resolves the ids.
+- A metadata answer missing a REQUIRED column (CWPName, FacLat, FacLong, CWPQtrsWithNC) throws EchoSchemaError before any download.
+- An unreadable metadata endpoint falls back to the ids pinned on 2026-12-05 (1,2,4,5,26,27,56,100,103,116).
+- parseDownloadCsv refuses a header without the required columns (EchoSchemaError) instead of returning zero quiet rows.
+- The last failure is kept (waterViolatorsLastError). The route's warming-up answer carries it as `error`, and the layer's status line shows "EPA ECHO refresh failed: …" instead of "warming up".
+RESULT, measured against live ECHO from this session (fetchWaterViolators, 23 s): 24,954 violators, 1 quarantined, error null. Prior confirmed.
+DOWNSTREAM (two steps): the next server refresh after deploy (boot, then weekly) fills the cache → /api/data/waterviolators serves about 25k EPA-published chronic violators → the hazards layer draws them, and the location dossier's waterViolators context (routes.ts) has data again. A future renumbering is followed automatically; a removed column now reads as an error on the layer and in the server log, never as an endless warm-up.
+TESTS: server/waterViolators.test.ts, 9 in all.
+- New: the 2026-12-05 metadata resolves to 26/27, and the old 24/25 are not asked; a further move (FacLat → 30) is followed; a CSV without lat/long throws, and through the fetch it records "ECHO SCHEMA CHANGED"; metadata without FacLat stops the refresh before the download.
+- Changed to the new contract: the fetch test now expects 3 calls (metadata, query, download) and asserts the resolved qcolumns. The url test pins the new fallback ids; the old pin asserted the ids that caused the bug.
+- On main's module the file does not load (no resolveEchoColumns).
+OTHER CHECKS: tsc ratchet 6 ≤ 6. Visual harness `--page data`: PASS at 390/768/1440 plus its batteries, 0 hard failures (built bundle). The status-line change is text on an existing error state.
+STARVED: no (next: nightlights + vegetation, Suomi NPP → NOAA-20/21).

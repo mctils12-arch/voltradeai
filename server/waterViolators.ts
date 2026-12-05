@@ -22,10 +22,21 @@
 import { validateRecord, coordValid, freshnessStatus, type LayerHealth, type QualityIssue } from "./dataQuality";
 
 const BASE = "https://echodata.epa.gov/echo/cwa_rest_services";
-// qcolumns: 1 CWPName, 2 SourceID, 4 CWPCity, 5 CWPState, 24 FacLat,
-// 25 FacLong, 54 CWPPermitTypeDesc, 98 CWPSNCStatus, 101 CWPQtrsWithNC,
-// 114 CWPFormalEaCnt (verified against cwa_rest_services.metadata 2026-07-12)
-const QCOLUMNS = "1,2,4,5,24,25,54,98,101,114";
+/** The download columns we read, BY NAME. ECHO selects columns by numeric id,
+ *  and EPA renumbers them: the 2026-07-12 ids (24/25 = FacLat/FacLong) had
+ *  become 24/25 = NAICS by 2026-12-05 (FacLat 26, FacLong 27), so every refresh
+ *  parsed zero rows and the layer sat on "warming up" with no error anywhere.
+ *  The ids are now looked up from cwa_rest_services.metadata on every refresh. */
+export const ECHO_COLUMNS = [
+  "CWPName", "SourceID", "CWPCity", "CWPState", "FacLat", "FacLong",
+  "CWPPermitTypeDesc", "CWPSNCStatus", "CWPQtrsWithNC", "CWPFormalEaCnt",
+] as const;
+/** Columns without which no row can be served: a missing one fails the refresh loudly. */
+export const ECHO_REQUIRED_COLUMNS = ["CWPName", "FacLat", "FacLong", "CWPQtrsWithNC"] as const;
+/** Fallback when the metadata endpoint itself cannot be read: the ids
+ *  cwa_rest_services.metadata gave on 2026-12-05. The CSV header check below
+ *  still refuses a download whose columns are not the ones named. */
+export const ECHO_PINNED_QCOLUMNS = "1,2,4,5,26,27,56,100,103,116";
 
 export interface WaterViolator {
   name: string;
@@ -85,10 +96,29 @@ export function violatorFromRow(r: Record<string, string>): { v?: WaterViolator;
   };
 }
 
+/** Pure: ECHO metadata JSON -> the qcolumns string for ECHO_COLUMNS, and any
+ *  named column the metadata does not list. */
+export function resolveEchoColumns(meta: unknown): { qcolumns: string | null; missing: string[] } {
+  const cols = (meta as { Results?: { ResultColumns?: Array<{ ObjectName?: string; ColumnID?: string }> } })?.Results?.ResultColumns;
+  if (!Array.isArray(cols)) return { qcolumns: null, missing: [...ECHO_COLUMNS] };
+  const byName = new Map<string, string>();
+  for (const c of cols) if (c && typeof c.ObjectName === "string" && c.ColumnID != null) byName.set(c.ObjectName, String(c.ColumnID));
+  const missing = ECHO_COLUMNS.filter((n) => !byName.has(n));
+  const ids = ECHO_COLUMNS.map((n) => byName.get(n)).filter((x): x is string => Boolean(x));
+  return { qcolumns: ids.length ? ids.join(",") : null, missing };
+}
+
+/** Thrown (and logged) when ECHO's download no longer carries a column we need. */
+export class EchoSchemaError extends Error {}
+
 export function parseDownloadCsv(csv: string): { violators: WaterViolator[]; suspect: number } {
   const lines = csv.split("\n").filter((l) => l.trim().length);
   if (lines.length < 2) return { violators: [], suspect: 0 };
   const header = parseCsvLine(lines[0]);
+  const absent = ECHO_REQUIRED_COLUMNS.filter((c) => !header.includes(c));
+  if (absent.length) {
+    throw new EchoSchemaError(`ECHO CSV lacks ${absent.join(", ")} (header: ${header.slice(0, 12).join(",")})`);
+  }
   const violators: WaterViolator[] = [];
   let suspect = 0;
   for (let i = 1; i < lines.length; i++) {
@@ -106,23 +136,54 @@ type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: numbe
 export function facilitiesUrl(): string {
   return `${BASE}.get_facilities?output=JSON&p_act=Y&p_qiv=GT8&responseset=1&p_maxrows=1`;
 }
-export function downloadUrl(qid: string): string {
-  return `${BASE}.get_download?output=CSV&qid=${encodeURIComponent(qid)}&qcolumns=${QCOLUMNS}`;
+export function metadataUrl(): string {
+  return `${BASE}.metadata?output=JSON`;
+}
+export function downloadUrl(qid: string, qcolumns: string = ECHO_PINNED_QCOLUMNS): string {
+  return `${BASE}.get_download?output=CSV&qid=${encodeURIComponent(qid)}&qcolumns=${qcolumns}`;
+}
+
+/** The last refresh failure, for the route's warming-up answer (null after a good refresh). */
+let lastError: string | null = null;
+export function waterViolatorsLastError(): string | null { return lastError; }
+
+/** Column ids by name from ECHO's metadata; the pinned ids when it cannot be read.
+ *  A metadata answer that lacks a REQUIRED column is a schema change: it throws. */
+export async function echoQcolumns(fetchImpl: FetchFn, init: Record<string, unknown>): Promise<string> {
+  try {
+    const r = await fetchImpl(metadataUrl(), { ...init, signal: AbortSignal.timeout(60000) as any });
+    if (!r.ok) throw new Error(`metadata -> ${r.status}`);
+    const { qcolumns, missing } = resolveEchoColumns(JSON.parse(await r.text()));
+    const missingRequired = missing.filter((m) => (ECHO_REQUIRED_COLUMNS as readonly string[]).includes(m));
+    if (missingRequired.length) throw new EchoSchemaError(`ECHO metadata no longer lists ${missingRequired.join(", ")}`);
+    if (missing.length) console.error(`[datacore] waterviolators: ECHO metadata lacks optional ${missing.join(", ")}`);
+    if (qcolumns) return qcolumns;
+    throw new Error("metadata listed no column");
+  } catch (e: any) {
+    if (e instanceof EchoSchemaError) throw e;
+    console.error(`[datacore] waterviolators: ECHO metadata unreadable (${e?.message || e}); using the ids pinned 2026-12-05`);
+    return ECHO_PINNED_QCOLUMNS;
+  }
 }
 
 export async function fetchWaterViolators(fetchImpl: FetchFn = fetch as any):
     Promise<{ violators: WaterViolator[]; suspect: number }> {
   const ua = { headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" } };
   try {
+    const qcolumns = await echoQcolumns(fetchImpl, ua);
     const r1 = await fetchImpl(facilitiesUrl(), { ...ua, signal: AbortSignal.timeout(60000) as any });
     if (!r1.ok) { console.error(`[datacore] waterviolators qid -> ${r1.status}`); return { violators: [], suspect: 0 }; }
     const qid = JSON.parse(await r1.text())?.Results?.QueryID;
     if (!qid) { console.error("[datacore] waterviolators: no QueryID"); return { violators: [], suspect: 0 }; }
-    const r2 = await fetchImpl(downloadUrl(String(qid)), { ...ua, signal: AbortSignal.timeout(180000) as any });
-    if (!r2.ok) { console.error(`[datacore] waterviolators csv -> ${r2.status}`); return { violators: [], suspect: 0 }; }
-    return parseDownloadCsv(await r2.text());
+    const r2 = await fetchImpl(downloadUrl(String(qid), qcolumns), { ...ua, signal: AbortSignal.timeout(180000) as any });
+    if (!r2.ok) { lastError = `csv -> HTTP ${r2.status}`; console.error(`[datacore] waterviolators ${lastError}`); return { violators: [], suspect: 0 }; }
+    const out = parseDownloadCsv(await r2.text());
+    lastError = out.violators.length ? null : `ECHO answered but no row passed the quality gate (${out.suspect} quarantined)`;
+    if (lastError) console.error(`[datacore] waterviolators: ${lastError}`);
+    return out;
   } catch (e: any) {
-    console.error("[datacore] waterviolators:", e?.message || e);
+    lastError = `${e instanceof EchoSchemaError ? "ECHO SCHEMA CHANGED: " : ""}${e?.message || e}`.slice(0, 240);
+    console.error("[datacore] waterviolators:", lastError);
     return { violators: [], suspect: 0 };
   }
 }
