@@ -51,21 +51,24 @@ test("RATCHET: the page's map \"move\" listeners are the two LOD appliers and no
   assert.equal(registrations, named.length, "a \"move\" handler is registered inline (not by name), so this ratchet cannot see what it does");
 });
 
-test("the status bar renders the readout component, ahead of the unchanged capture date", () => {
+test("the status bar renders the readout component, ahead of the base imagery's date", () => {
   has(pageSrc, /^import \{ MapScaleReadout \} from "@\/components\/MapScaleReadout";$/m, "datamap.tsx does not import the readout component");
   const start = pageSrc.indexOf('className="vt-map-statusbar"');
   assert.ok(start >= 0, "the combined status bar is gone from datamap.tsx");
-  const bar = pageSrc.slice(start, start + 900);
+  // 2000: the A4 date block (2026-12-05) names the drawn base and its date
+  const bar = pageSrc.slice(start, start + 2000);
   assert.match(bar, /data-testid="imagery-date" role="status"/, "the bar keeps the attributes the visual harness and screen readers key on");
-  assert.match(bar, /title="Map scale · zoom level · Esri World Imagery capture date at the view centre \(varies within a view and by zoom\)"/);
+  assert.match(bar, /title="Map scale · zoom level · date of the base imagery at the view centre"/);
   // one element, stable props: the map (null until ready) and nothing that
   // changes per render, or React.memo could not skip the page's re-renders
   assert.match(bar, /<MapScaleReadout map=\{mapReady \? mapRef\.current : null\} \/>/);
   const readoutAt = bar.indexOf("<MapScaleReadout");
   const dateAt = bar.indexOf("vt-statusbar-date");
   assert.ok(dateAt > readoutAt, "the capture date follows the readout inside the same bar");
-  assert.match(bar, /\{enabled\.imagery && \(/, "the capture date is still gated on the imagery base");
-  assert.match(bar, /\{imageryDate\.label\}/);
+  assert.match(bar, /\{enabled\.imagery && mapPreset !== "minimal" && \(\(\) => \{/, "the date is still gated on the imagery base (no imagery under Minimal)");
+  // the Esri capture date under Natural, the NASA date under Daily, Black Marble's year under Night
+  assert.match(bar, /daily \? dailyImageryLabel\(dailyImageryDate\) : night \? "night lights 2016" : imageryDate\.label/);
+  assert.match(bar, /data-vt-imagery-base=\{mapPreset\}/);
   // the spans the readout owns are not also drawn by the page
   lacks(pageSrc, /vt-statusbar-(scale|bar|zoom)\b/, "the scale / zoom spans are rendered twice (page and component)");
 });

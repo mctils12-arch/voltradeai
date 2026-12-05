@@ -285,6 +285,7 @@ import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } fr
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
 // (night lights) is the first consumer; G2b-h reuse this same helper.
 import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime } from "@/lib/gibs";
+import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
@@ -3335,6 +3336,10 @@ export default function DataMapPage() {
   // expands to the right on hover/click, collapses on mouse-leave. The
   // open/close behaviour and the placement live in components/RailMenu.
   const [presetOpen, setPresetOpen] = useState(false);
+  // A4 "Daily" base (lib/baseImagery): NASA GIBS true color for the Time
+  // Machine's date (yesterday when live). Followed in the axis effect below.
+  const [dailyImageryDate, setDailyImageryDate] = useState<string>(() => gibsDateForAxis(getTimeAxis(), Date.now()).dateISO);
+  const imageryOnRef = useRef(true);
   useEffect(() => {
     try { window.localStorage.setItem(GLOBE_PREF_KEY, globeOn ? "1" : "0"); } catch {}
     const map = mapRef.current;
@@ -3380,8 +3385,26 @@ export default function DataMapPage() {
         if (map.getLayer("blackmarble")) map.removeLayer("blackmarble");
         if (map.getSource("blackmarble")) map.removeSource("blackmarble");
       }
+      // A4 Daily: one global NASA image per day (250 m) on the axis date.
+      // Its tiles follow the date in the effect below; zero cost off-preset.
+      if (mapPreset === "daily") {
+        if (!map.getSource("dailytc")) {
+          map.addSource("dailytc", {
+            type: "raster", tiles: dailyTrueColorTiles(dailyImageryDateRef.current), tileSize: 256,
+            maxzoom: DAILY_TRUECOLOR_MAXZOOM, attribution: DAILY_TRUECOLOR_ATTRIB,
+          } as any);
+        }
+        if (!map.getLayer("dailytc")) {
+          map.addLayer({ id: "dailytc", type: "raster", source: "dailytc", paint: baseRasterPaint({}),
+            layout: { visibility: imageryOnRef.current ? "visible" : "none" } } as any, "imagery");
+        }
+      } else {
+        if (map.getLayer("dailytc")) map.removeLayer("dailytc");
+        if (map.getSource("dailytc")) map.removeSource("dailytc");
+      }
       // Base imagery hidden for night (black marble shows through) + minimal
-      // (clean dark base shows through); visible for natural + terrain.
+      // (clean dark base shows through) + daily (NASA shows through);
+      // visible for natural + terrain.
       const imageryVisible = mapPreset === "natural" || mapPreset === "terrain";
       if (map.getLayer("imagery")) {
         map.setLayoutProperty("imagery", "visibility", imageryVisible ? "visible" : "none");
@@ -3392,6 +3415,18 @@ export default function DataMapPage() {
       if (mapPreset === "minimal") setEnabled((s) => (s.boundaries ? s : { ...s, boundaries: true }));
     } catch { /* base swap failed — data layers unaffected, map stays alive */ }
   }, [mapPreset, mapReady]);
+
+  const dailyImageryDateRef = useRef(dailyImageryDate);
+  dailyImageryDateRef.current = dailyImageryDate;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || mapPreset !== "daily") return;
+    try {
+      (map.getSource("dailytc") as { setTiles?: (t: string[]) => void } | undefined)?.setTiles?.(dailyTrueColorTiles(dailyImageryDate));
+    } catch (e) {
+      console.warn("[VT] daily imagery could not switch to", dailyImageryDate, e); // Law V: never silent
+    }
+  }, [dailyImageryDate, mapPreset, mapReady]);
 
   // FAA AERONAUTICAL CHART BASE VIEWS (lib/aeroCharts + server/aeroCharts):
   // Satellite | VFR Sectional | VFR Terminal | IFR Low | IFR High, with a
@@ -3530,6 +3565,7 @@ export default function DataMapPage() {
       setSo2Date(gibsDateForAxis(axis, now).dateISO);
       setFloodsDate(gibsDateForAxis(axis, now).dateISO);
       setSoilmoistureDate(gibsDateForAxis(axis, now, SOIL_LATENCY_DAYS).dateISO);
+      setDailyImageryDate(gibsDateForAxis(axis, now).dateISO);
     };
     return subscribeTimeAxis(apply);
   }, []);
@@ -5867,7 +5903,14 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
-    try { map.setLayoutProperty("imagery", "visibility", enabled.imagery ? "visible" : "none"); } catch {}
+    // A4: Esri is drawn only under the presets that show it. This effect runs
+    // after the preset effect, so on a boot with a saved Daily/Night preset it
+    // used to turn Esri back on over the chosen base (measured with real tiles
+    // 2026-12-05: a saved Daily preset rendered pixel-identical to Natural).
+    const esriDrawn = !!enabled.imagery && (mapPreset === "natural" || mapPreset === "terrain");
+    try { map.setLayoutProperty("imagery", "visibility", esriDrawn ? "visible" : "none"); } catch {}
+    imageryOnRef.current = !!enabled.imagery;
+    try { if (map.getLayer("dailytc")) map.setLayoutProperty("dailytc", "visibility", enabled.imagery ? "visible" : "none"); } catch { setStatus("imagery", "error"); }
     // IMAGERY METADATA honesty (DESIGN.md 2026-07-04): the rule says
     // display capture dates WHERE AVAILABLE — available since the
     // identify endpoint was verified (census §3 #9, DATACORE MAXIMUS
@@ -5875,7 +5918,7 @@ export default function DataMapPage() {
     // panel note points to it.
     if (enabled.imagery) setStatus("imagery", "active", undefined, "capture date of the view centre shown on-map (bottom-left); dates vary within a view");
     else setStatus("imagery", "off");
-  }, [enabled.imagery, mapReady, setStatus]);
+  }, [enabled.imagery, mapReady, setStatus, mapPreset]);
 
   // ── Phase 3a: live viewport capture-date readout (2026-07-07) ──
   // Esri World_Imagery identify at the VIEW CENTRE on every settle
@@ -5899,10 +5942,15 @@ export default function DataMapPage() {
     if (!mapRef.current || !mapReady) return;
     return subscribeUnits(() => setUnitsTick((n) => n + 1));
   }, [mapReady]);
+  // A4 (2026-12-05): the lookup is driven from a camera SAMPLE on the shared
+  // frame loop, not a moveend handler (Law I, retroactive on touch). The
+  // SettleGate fires once the view centre's tile key has held still for
+  // CAPTURE_SETTLE_MS — the same "date of where you came to rest" as before,
+  // with no map event. Only while Esri is the drawn base (Natural preset).
+  const [imageryCaptureTitle, setImageryCaptureTitle] = useState<string>("");
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !enabled.imagery) return;
-    let timer: number | undefined;
+    if (!map || !mapReady || !enabled.imagery || mapPreset !== "natural") return;
     let ctrl: AbortController | null = null;
     let gone = false;
     const lookup = async () => {
@@ -5911,45 +5959,36 @@ export default function DataMapPage() {
         ctrl = new AbortController();
         const c = map.getCenter();
         const b = map.getBounds();
-        const zoom = Math.round(map.getZoom());
+        const zoom = map.getZoom();
         const el = map.getContainer();
-        const url = "https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/identify" +
-          `?geometry=${c.lng.toFixed(5)},${c.lat.toFixed(5)}&geometryType=esriGeometryPoint&sr=4326&tolerance=1` +
-          `&mapExtent=${b.getWest()},${b.getSouth()},${b.getEast()},${b.getNorth()}` +
-          `&imageDisplay=${el.clientWidth || 400},${el.clientHeight || 400},96&layers=all&returnGeometry=false&f=json`;
+        const url = esriIdentifyUrl({
+          lng: c.lng, lat: c.lat, zoom, west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth(),
+          widthPx: el.clientWidth || 400, heightPx: el.clientHeight || 400,
+        });
         const r = await fetch(url, { signal: ctrl.signal });
-        const d = await r.json();
-        const hit = (d?.results || [])
-          .map((x: any) => x?.attributes || {})
-          .find((a: any) => {
-            const raw = a["DATE (YYYYMMDD)"];
-            if (!raw || !/^\d{8}$/.test(String(raw))) return false;
-            const lo = parseInt(a.MinMapLevel, 10), hi = parseInt(a.MaxMapLevel, 10);
-            return !(Number.isFinite(lo) && zoom < lo) && !(Number.isFinite(hi) && zoom > hi);
-          });
+        const cap = pickEsriCapture(await r.json(), zoom);
         if (gone) return;
-        if (hit) {
-          const raw = String(hit["DATE (YYYYMMDD)"]);
-          const iso = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
-          setImageryDate({ label: iso, known: true });
-        } else {
-          setImageryDate({ label: "date n/a", known: false });
-        }
+        setImageryDate({ label: cap.label, known: cap.known });
+        setImageryCaptureTitle(captureTitle(cap));
       } catch {
         // transport/abort: keep a known value; never fabricate one
         if (!gone) setImageryDate((v) => (v.known ? v : { label: "date n/a", known: false }));
       }
     };
-    const onMove = () => { window.clearTimeout(timer); timer = window.setTimeout(lookup, 1200); };
-    map.on("moveend", onMove);
-    onMove();
+    const gate = new SettleGate();
+    let lastSample = -Infinity;
+    const off = frameCore().register((_dt, nowMs) => {
+      if (nowMs - lastSample < CAPTURE_SAMPLE_MS) return;
+      lastSample = nowMs;
+      const c = map.getCenter();
+      if (gate.sample(captureKey(c.lng, c.lat, map.getZoom()), nowMs)) void lookup();
+    }, PRIORITY.RENDER, { label: "imagery-date" });
     return () => {
       gone = true;
-      map.off("moveend", onMove);
-      window.clearTimeout(timer);
+      off();
       ctrl?.abort();
     };
-  }, [mapReady, enabled.imagery]);
+  }, [mapReady, enabled.imagery, mapPreset]);
 
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
@@ -15366,16 +15405,27 @@ export default function DataMapPage() {
         void unitsTick; // re-render on unit-system change
         return (
           <div className="vt-map-statusbar" data-testid="imagery-date" role="status"
-               title="Map scale · zoom level · Esri World Imagery capture date at the view centre (varies within a view and by zoom)">
+               title="Map scale · zoom level · date of the base imagery at the view centre">
             <MapScaleReadout map={mapReady ? mapRef.current : null} />
-            {enabled.imagery && (
-              <>
-                <span className="vt-statusbar-sep">·</span>
-                <span className={`vt-statusbar-date${imageryDate.known ? "" : " vt-statusbar-date-unknown"}`}>
-                  {imageryDate.label}
-                </span>
-              </>
-            )}
+            {enabled.imagery && mapPreset !== "minimal" && (() => {
+              // A4: the date of the imagery actually drawn (Law V)
+              const daily = mapPreset === "daily", night = mapPreset === "night";
+              const label = daily ? dailyImageryLabel(dailyImageryDate) : night ? "night lights 2016" : imageryDate.label;
+              const known = daily || night || imageryDate.known;
+              const title = daily
+                ? `NASA GIBS VIIRS (NOAA-20) true color for ${dailyImageryDate}: one global image per day at 250 m, clouds included. Follows the Time Machine's date; yesterday when live.`
+                : night ? "NASA VIIRS Black Marble, the 2016 annual composite of Earth at night."
+                : (imageryCaptureTitle || "Esri World Imagery capture date at the view centre (varies within a view and by zoom)");
+              return (
+                <>
+                  <span className="vt-statusbar-sep">·</span>
+                  <span className={`vt-statusbar-date${known ? "" : " vt-statusbar-date-unknown"}`}
+                        data-vt-imagery-base={mapPreset} title={title}>
+                    {label}
+                  </span>
+                </>
+              );
+            })()}
           </div>
         );
       })()}
@@ -15495,6 +15545,7 @@ export default function DataMapPage() {
           <div className="vt-preset-pills">
             {([
               ["natural", "Natural"],
+              ["daily", "Daily"],
               ["night", "Night"],
               ["minimal", "Minimal"],
             ] as const).map(([id, label]) => (
