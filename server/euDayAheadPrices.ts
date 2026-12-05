@@ -41,7 +41,11 @@
  * unpublished future points are simply absent, never fabricated.
  *
  * Scope v1: same 8 country-level zones as euLoad.ts/euGenerationMix.ts.
- * Rate limit 400 req/min; the 2h poll's 8 spaced calls (separate from
+ * CORRECTED 2026-12-05 (PRICE_ZONES below): a day-ahead price is published
+ * per BIDDING ZONE, and Italy's and Sweden's country codes are not bidding
+ * zones, so IT and SE answered "No matching data found" (read 2026-12-05).
+ * Their bidding zones are queried instead (17 zones in all).
+ * Rate limit 400 req/min; the 2h poll's 17 spaced calls (separate from
  * load's and generation's own 8 each) stays nowhere near it.
  *
  * HYPOTHESIS (gate-locked; joins eumacro census #7 + euLoad/
@@ -65,6 +69,30 @@ export function euDayAheadPricesEnabled(env: NodeJS.ProcessEnv = process.env): b
 }
 
 export { ZONES };
+
+/** Day-ahead prices are published per BIDDING ZONE (A44). ENTSO-E's own EIC
+ *  register (Y_eicCodes.csv, read 2026-12-05) lists the six other shared
+ *  ZONES as "Bidding Zone", but Italy's 10YIT-GRTN-----B and Sweden's
+ *  10YSE-1--------K only as control/scheduling/market-balance areas. They
+ *  answered "No matching data found" (read 2026-12-05). Load (A65) and generation
+ *  (A75) are published per control area, so euLoad/euGenerationMix keep the
+ *  country codes and are unaffected. Italy has seven bidding zones and Sweden
+ *  four; each is queried and reported as itself, never averaged into a
+ *  country figure (there is no published country price to average to). */
+export const PRICE_ZONES: Record<string, string> = {
+  DE_LU: ZONES.DE_LU, FR: ZONES.FR, ES: ZONES.ES, NL: ZONES.NL, PL: ZONES.PL, BE: ZONES.BE,
+  IT_NORD: "10Y1001A1001A73I",
+  IT_CNOR: "10Y1001A1001A70O",
+  IT_CSUD: "10Y1001A1001A71M",
+  IT_SUD: "10Y1001A1001A788",
+  IT_CALA: "10Y1001C--00096J",
+  IT_SICI: "10Y1001A1001A75E",
+  IT_SARD: "10Y1001A1001A74G",
+  SE1: "10Y1001A1001A44P",
+  SE2: "10Y1001A1001A45N",
+  SE3: "10Y1001A1001A46L",
+  SE4: "10Y1001A1001A47J",
+};
 
 export const HOURS_BEFORE = 24;
 export const HOURS_AFTER = 48;
@@ -172,7 +200,7 @@ export async function fetchPrices(fetchImpl: FetchFn = fetch as any,
   const rt = new Date(now).toISOString().slice(0, 10);
   const out: PriceObs[] = [];
   for (const k of Object.keys(lastIssues)) delete lastIssues[k];
-  for (const [zone, eic] of Object.entries(ZONES)) {
+  for (const [zone, eic] of Object.entries(PRICE_ZONES)) {
     try {
       const r = await fetchImpl(priceUrl(eic, key, now - HOURS_BEFORE * 3600_000, now + HOURS_AFTER * 3600_000), {
         headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" },

@@ -36,6 +36,11 @@ type TabKey = "load" | "genmix" | "price";
 const ZONE_NAMES: Record<string, string> = {
   DE_LU: "Germany–Luxembourg", FR: "France", ES: "Spain", IT: "Italy",
   NL: "Netherlands", PL: "Poland", BE: "Belgium", SE: "Sweden",
+  // day-ahead prices exist only per bidding zone: Italy's seven, Sweden's four
+  // (server/euDayAheadPrices.ts PRICE_ZONES; names as in ENTSO-E's EIC register)
+  IT_NORD: "Italy North", IT_CNOR: "Italy Centre-North", IT_CSUD: "Italy Centre-South", IT_SUD: "Italy South",
+  IT_CALA: "Italy Calabria", IT_SICI: "Italy Sicily", IT_SARD: "Italy Sardinia",
+  SE1: "Sweden SE1 (Luleå)", SE2: "Sweden SE2 (Sundsvall)", SE3: "Sweden SE3 (Stockholm)", SE4: "Sweden SE4 (Malmö)",
 };
 const zoneName = (z: string) => ZONE_NAMES[z] || z;
 
@@ -112,7 +117,7 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
         <div>
           <div className="vt-filings-title">EU power markets — ENTSO-E</div>
           <div className="vt-filings-sub">
-            realised load, generation by fuel, day-ahead clearing price — 8 bidding zones, RAW, no predictive claim ·{" "}
+            realised load and generation by fuel for 8 countries, day-ahead clearing price for 17 bidding zones (Italy and Sweden price by region) — RAW, no predictive claim ·{" "}
             {anyLive ? "live" : anyWarming ? "warming up…" : enabled ? "loading…" : "awaiting API key"} ·{" "}
             <a href="https://transparency.entsoe.eu" target="_blank" rel="noreferrer">ENTSO-E Transparency Platform <ExternalLink size={11} /></a>
           </div>
