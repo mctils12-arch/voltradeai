@@ -46,7 +46,7 @@ import { parseBbox, type Bbox } from "./viewport";
 // ── layers ───────────────────────────────────────────────────────────────────
 /** The layers the Time Machine can replay today, each with the endpoint that
  *  already serves it. A name is added here only with a real endpoint. */
-export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges"] as const;
+export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss"] as const;
 export type ReplayLayer = (typeof REPLAY_LAYERS)[number];
 
 interface LayerSpec {
@@ -57,6 +57,9 @@ interface LayerSpec {
   reads: "window" | "instant";
   /** does that endpoint fall back to the R2 cold tier for an hour absent locally */
   coldTier: boolean;
+  /** a layer DERIVED from another layer's archive (no snapshot source of its
+   *  own): the directory it reads, the cold-tier kind and the provenance */
+  derived?: { dir: string; coldKind: "aircraft" | "vessels"; provenance: string; note: string };
 }
 
 const LAYER_SPECS: Record<ReplayLayer, LayerSpec> = {
@@ -66,6 +69,16 @@ const LAYER_SPECS: Record<ReplayLayer, LayerSpec> = {
   fires: { label: "Fire detections", grain: "day", reads: "instant", coldTier: false },
   alerts: { label: "NWS alerts", grain: "day", reads: "instant", coldTier: false },
   gauges: { label: "River gauges", grain: "day", reads: "instant", coldTier: false },
+  // Part B step 2 (disruption layers): GPS integrity cells are counted from
+  // the aircraft archive's own hour files (server/replayGnss.ts)
+  gnss: {
+    label: "GPS integrity", grain: "hour", reads: "instant", coldTier: true,
+    derived: {
+      dir: "aircraft", coldKind: "aircraft",
+      provenance: "counted from our own aircraft archive (ADS-B NIC, broadcast positions only)",
+      note: "held hours are aircraft archive hours; integrity fields are on aircraft rows since 2026-08-11",
+    },
+  },
 };
 
 // ── caps ─────────────────────────────────────────────────────────────────────
@@ -292,6 +305,9 @@ function bboxParam(b: Bbox): string {
 
 function endpointFor(layer: ReplayLayer, q: ReplayWindowQuery): string {
   const bb = encodeURIComponent(bboxParam(q.bbox));
+  if (layer === "gnss") {
+    return `/api/data/replay/gnss?bbox=${bb}&zoom=${Number(q.zoom.toFixed(2))}&at={at}`;
+  }
   if (layer === "aircraft" || layer === "vessels") {
     return `/api/data/aircraft/window?kind=${layer}&bbox=${bb}&from=${q.fromSec}&to=${q.toSec}` +
       `&zoom=${Number(q.zoom.toFixed(2))}${q.stepSec != null ? `&step=${q.stepSec}` : ""}`;
@@ -321,8 +337,10 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
   const layers: LayerManifest[] = [];
   for (const layer of q.layers) {
     const spec = LAYER_SPECS[layer];
-    const src = LAYER_SOURCES[layer];
+    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss">];
     const unitSec = spec.grain === "hour" ? 3600 : 86400;
+    // served by /api/data/snapshot (bounded by its own 30-day window)
+    const snapshotRead = spec.reads === "instant" && !spec.derived;
     const useCold = spec.coldTier && !!cold;
     const source: LayerManifest["source"] = {
       endpoint: endpointFor(layer, q),
@@ -348,13 +366,13 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
       if (u > nowSec) state = "future";
       else if (listing.units.has(u)) state = "local";
       else if (useCold && spec.grain === "hour") {
-        const where = cold!.locate(layer as "aircraft" | "vessels", u);
+        const where = cold!.locate(spec.derived?.coldKind ?? (layer as "aircraft" | "vessels"), u);
         state = where === "available" ? "r2" : where === "expired" ? "expired" : "missing";
-      } else if (u + unitSec <= (spec.reads === "instant" ? snapMinSec : rawMinSec)) state = "expired";
+      } else if (u + unitSec <= (snapshotRead ? snapMinSec : rawMinSec)) state = "expired";
       else state = "missing";
       // the snapshot read cannot serve an instant outside its window, even
       // from a file still on disk (fires keep 31 local days, the read 30)
-      if (spec.reads === "instant" && state === "local" && u + unitSec <= snapMinSec) state = "expired";
+      if (snapshotRead && state === "local" && u + unitSec <= snapMinSec) state = "expired";
       units.push({ start: u, state });
     }
     const folded = foldUnits(units, unitSec, q.fromSec, q.toSec);
@@ -362,6 +380,7 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
       folded.units.held === 0 ? "none" : folded.units.held === folded.units.past ? "full" : "partial";
     const notes: string[] = [];
     if (status === "none") notes.push(`no ${spec.label.toLowerCase()} recorded in this window`);
+    if (spec.derived) notes.push(spec.derived.note);
     if (spec.coldTier && !cold) notes.push("the R2 cold tier is not wired on this server: hours held only there are counted missing");
     layers.push({
       layer, label: spec.label, grain: spec.grain, coverage: "known", status, source, ...folded,
