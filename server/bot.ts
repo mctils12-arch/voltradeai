@@ -94,6 +94,7 @@ import { latestCboeVix, refreshCboeVix } from "./cboeVix";
 import { aggregateSiteReport, liveSiteReport } from "./siteReport";
 import { EMAIL_FROM } from "./emailSender";
 import { observeFeedDeadAir } from "./feedDeadAir";
+import { aeroChartHealth } from "./aeroCharts";
 import { readGnssIntegrityWindow, type Bbox } from "./gnssIntegrityQuery";
 import { loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
 import { computePortDwellAsync, computePortDwellAsyncTimed, portsFromSites } from "./portDwell";
@@ -2341,6 +2342,16 @@ print(json.dumps(data))
       checks.checks.jobs = healthJobsBlock(jobHeartbeatReport());
     } catch (err: unknown) {
       checks.checks.jobs = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
+    }
+
+    // Check 5e: FAA CHART CYCLE (2026-12-05, Law V). The /data map's four FAA
+    // chart layers served the 2026-09-03 edition for 37 days past its expiry
+    // and nothing alarmed. Same contract as `feeds`/`jobs`: names, editions
+    // and day counts only, never the top-level status or the HTTP code.
+    try {
+      checks.checks.charts = aeroChartHealth();
+    } catch (err: unknown) {
+      checks.checks.charts = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
     }
 
     // Check 6: data-provider licensing (monetization tripwire, CLAUDE.md

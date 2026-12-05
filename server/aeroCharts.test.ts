@@ -12,6 +12,7 @@ import {
   AERO_CHARTS, AERO_EMPTY_PNG, AERO_TMP_ENTRY_FLOOR_BYTES, aeroCacheControl, aeroCacheKey, aeroClientTileTemplate,
   aeroUpstreamTileUrl, addDays, createAeroChartService, createTmpLru, editionInfo, faaCycleStart,
   isAeroChartId, parseEditionFromSubject, prefetchTiles, sniffImageType, validTile, handleAeroTile, overviewTiles,
+  aeroCycleHealth, aeroChartHealth,
 } from "./aeroCharts";
 import type { R2Client } from "./r2Client";
 import sharp from "sharp";
@@ -546,4 +547,70 @@ test("IFR Low: the service claims z7 but z7 is blank over CONUS — z7 and below
   const tiles = log.urls.filter((u) => u.includes("/tile/")).map((u) => u.split("/tile/")[1]);
   assert.ok(tiles.every((t) => t.startsWith("8/")), `only z8 FAA tiles read, got ${tiles.join(",")}`);
   assert.equal(tiles.length, 4);
+});
+
+// ── the chart cycle must fail loudly when it stops advancing (Law V) ─────────
+// 2026-12-05: Sectional, TAC, IFR Low and IFR High served the 2026-09-03
+// edition 37 days past its 2026-10-29 expiry. The FAA tile service never loaded
+// the 10-29 cycle and our own bake had published nothing; only the map card's
+// badge said so. /api/health now carries the check.
+
+const DEC5 = Date.parse("2026-12-05T16:00:00Z");
+const row = (id: "sectional" | "tac" | "ifrlow" | "ifrhigh", edition: string | null, nowMs: number, bakes = 0) => {
+  const ed = editionInfo(edition, nowMs);
+  return { id, source: ed.source, edition: ed.edition, expires: ed.expires, expired: ed.expired,
+    behindCurrentCycle: ed.behindCurrentCycle, currentFaaCycle: ed.currentFaaCycle, bakesPublished: bakes };
+};
+
+test("cycle health: the 2026-12-05 production state reads degraded, names every chart, the edition and the days", () => {
+  const h = aeroCycleHealth((["sectional", "tac", "ifrlow", "ifrhigh"] as const).map((id) => row(id, "2026-09-03", DEC5)), DEC5);
+  assert.equal(h.status, "degraded");
+  assert.deepEqual(h.stale, ["sectional", "tac", "ifrlow", "ifrhigh"]);
+  assert.equal(h.current_faa_cycle, "2026-10-29");
+  assert.equal(h.days_expired, 37);
+  assert.equal(h.own_bake_editions_published, 0);
+  assert.equal(h.gates_top_level_status, false);
+  assert.match(h.detail ?? "", /^4 of 4 FAA chart layers serve an edition past its 56-day cycle: 2026-09-03 \(FAA tile service, expired 2026-10-29\)/);
+  assert.match(h.detail ?? "", /no edition published/);
+});
+
+test("cycle health: ok inside the cycle, degraded from the expiry day itself, unknown when the age cannot be read", () => {
+  const inCycle = Date.parse("2026-10-28T23:59:00Z");
+  assert.equal(aeroCycleHealth([row("sectional", "2026-09-03", inCycle)], inCycle).status, "ok");
+  const expiryDay = Date.parse("2026-10-29T00:00:00Z");
+  const h = aeroCycleHealth([row("sectional", "2026-09-03", expiryDay)], expiryDay);
+  assert.equal(h.status, "degraded");
+  assert.equal(h.days_expired, 0);
+  const unv = row("ifrhigh", null, DEC5);
+  const u = aeroCycleHealth([unv], DEC5);
+  assert.equal(u.status, "unknown");
+  assert.deepEqual(u.unverified, ["ifrhigh"]);
+  assert.equal(u.editions.ifrhigh, null);
+  assert.equal(aeroCycleHealth([], DEC5).status, "unknown");
+  // a stale chart outranks an unreadable one
+  assert.equal(aeroCycleHealth([unv, row("tac", "2026-09-03", DEC5)], DEC5).status, "degraded");
+});
+
+test("cycle health from the live service: a tile service stuck on one edition turns degraded once it expires", async () => {
+  let t = Date.parse("2026-10-01T12:00:00Z");
+  const svc = createAeroChartService({
+    now: () => t, env: {}, tmpDir: tmpDir(), r2: { ...fakeR2(), configured: false },
+    fetchImpl: fakeFetch((u) => (u.includes("?f=json") ? META("Updated with the latest charts on 09-03-2026.") : { status: 200, body: JPEG }), { urls: [] }),
+  });
+  for (const id of ["sectional", "tac", "ifrlow", "ifrhigh"] as const) await svc.edition(id);
+  assert.equal(svc.cycleHealth().status, "ok");
+  t = DEC5;
+  const h = svc.cycleHealth();
+  assert.equal(h.status, "degraded");
+  assert.equal(h.stale.length, 4);
+  assert.equal(h.days_expired, 37);
+});
+
+test("/api/health carries the chart cycle check, informational only; unmounted reads unknown", () => {
+  const dir = path.dirname(new URL(import.meta.url).pathname);
+  const bot = fs.readFileSync(path.join(dir, "bot.ts"), "utf8");
+  assert.ok(bot.includes("checks.checks.charts = aeroChartHealth();"), "bot.ts /api/health must carry the charts check");
+  const gate = fs.readFileSync(path.join(dir, "healthGate.ts"), "utf8");
+  assert.ok(!/SERVING_CHECKS[^\n]*charts/.test(gate), "a stale chart must never gate a deploy");
+  assert.equal(aeroChartHealth().status, "unknown");
 });

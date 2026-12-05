@@ -277,6 +277,68 @@ export function editionInfo(serviceEdition: string | null, nowMs: number, bakes?
   };
 }
 
+// ── pure: is the chart cycle advancing? (Law V: a source falling behind fails loudly) ──
+// 2026-12-05: all four layers had served the 2026-09-03 edition for 37 days
+// past its 2026-10-29 expiry. The FAA tile service never loaded the 10-29
+// cycle, and our own bake (scripts/faa_charts/run.py), the designed way past
+// that lag, had published no edition at all. The stall showed only as a badge
+// on the map card and a field on /api/data/aero/status, which no routine
+// reads. This block puts it on /api/health, where every session's health
+// check turns a non-ok check into a WARN.
+
+export interface AeroCycleRow {
+  id: AeroChartId;
+  source: EditionInfo["source"];
+  edition: string;
+  expires: string | null;
+  expired: boolean;
+  behindCurrentCycle: boolean;
+  currentFaaCycle: string;
+  /** editions our own bake has published for this chart (the manifest) */
+  bakesPublished: number;
+}
+
+export interface AeroCycleHealth {
+  status: "ok" | "degraded" | "unknown";
+  current_faa_cycle: string | null;
+  /** charts whose served edition is past its cycle */
+  stale: AeroChartId[];
+  /** charts whose service metadata is unreachable: age unknown */
+  unverified: AeroChartId[];
+  editions: Partial<Record<AeroChartId, string | null>>;
+  /** days since the oldest stale edition expired */
+  days_expired: number | null;
+  own_bake_editions_published: number;
+  detail?: string;
+  gates_top_level_status: false;
+}
+
+export function aeroCycleHealth(rows: readonly AeroCycleRow[], nowMs: number): AeroCycleHealth {
+  const stale = rows.filter((r) => r.source !== "unverified" && (r.expired || r.behindCurrentCycle));
+  const unverified = rows.filter((r) => r.source === "unverified");
+  const published = rows.reduce((n, r) => n + r.bakesPublished, 0);
+  const expiredDays = stale.filter((r) => r.expires).map((r) => Math.floor((nowMs - Date.parse(`${r.expires}T00:00:00Z`)) / DAY_MS));
+  const daysExpired = expiredDays.length ? Math.max(...expiredDays) : null;
+  const out: AeroCycleHealth = {
+    status: stale.length ? "degraded" : unverified.length || !rows.length ? "unknown" : "ok",
+    current_faa_cycle: rows[0]?.currentFaaCycle ?? null,
+    stale: stale.map((r) => r.id),
+    unverified: unverified.map((r) => r.id),
+    editions: Object.fromEntries(rows.map((r) => [r.id, r.source === "unverified" ? null : r.edition])),
+    days_expired: daysExpired,
+    own_bake_editions_published: published,
+    gates_top_level_status: false,
+  };
+  if (stale.length) {
+    const eds = Array.from(new Set(stale.map((r) => `${r.edition} (${r.source === "own-bake" ? "own bake" : "FAA tile service"}, expired ${r.expires})`)));
+    out.detail = `${stale.length} of ${rows.length} FAA chart layers serve an edition past its ${FAA_CYCLE_DAYS}-day cycle: ${eds.join(", ")}; `
+      + `current FAA cycle ${out.current_faa_cycle}, ${daysExpired ?? 0} d expired; own bake: ${published ? `${published} edition(s) published` : "no edition published (scripts/faa_charts/run.py)"}`;
+  } else if (out.status === "unknown") {
+    out.detail = rows.length ? `edition unknown (service metadata unreachable): ${out.unverified.join(", ")}` : "aero chart service not mounted";
+  }
+  return out;
+}
+
 /** Browser cache policy: a request pinned to the CURRENT edition is
  *  immutable (the URL changes when the edition does); anything else gets a
  *  short life so a stale-pinned tab re-asks soon. */
@@ -1017,8 +1079,22 @@ export function createAeroChartService(deps: AeroDeps = {}) {
     });
   }
 
+  /** The cycle check /api/health carries — synchronous, from cached metadata
+   *  and the cached bake manifest (never a fetch on the health path). */
+  function cycleHealth(): AeroCycleHealth {
+    const t = now();
+    return aeroCycleHealth(AERO_CHART_IDS.map((id) => {
+      const ed = editionInfo(charts[id].serviceEdition, t, bakeState.manifest[id]);
+      return {
+        id, source: ed.source, edition: ed.edition, expires: ed.expires, expired: ed.expired,
+        behindCurrentCycle: ed.behindCurrentCycle, currentFaaCycle: ed.currentFaaCycle,
+        bakesPublished: (bakeState.manifest[id] ?? []).length,
+      };
+    }), t);
+  }
+
   return {
-    getTile, edition, status, runPrefetch, registryEntries,
+    getTile, edition, status, runPrefetch, registryEntries, cycleHealth,
     stopPrefetch: () => { stopRequested = true; },
     _charts: charts, _counters: counters,
   };
@@ -1027,6 +1103,11 @@ export function createAeroChartService(deps: AeroDeps = {}) {
 export type AeroChartService = ReturnType<typeof createAeroChartService>;
 
 let service: AeroChartService | null = null;
+
+/** /api/health's `charts` check (bot.ts). "unknown" until the routes are mounted. */
+export function aeroChartHealth(): AeroCycleHealth {
+  return service ? service.cycleHealth() : aeroCycleHealth([], Date.now());
+}
 
 /** Adds `aeroCharts` to the imagery (base) row of the layers registry. Pure
  *  pass-through for every other row, and when the service is not mounted. */
@@ -1092,7 +1173,17 @@ export function registerAeroChartRoutes(app: Express, deps: AeroDeps & { startTi
     // the manifest is otherwise only re-read on demand; keep it current so a
     // new bake (or the day one takes effect) reaches the registry without a
     // tile request first
-    const bakeTick = setInterval(() => { for (const id of AERO_CHART_IDS) void svc.edition(id); }, AERO_BAKE_MANIFEST_TTL_MS);
+    // Law V: a stale cycle is logged loudly, once per distinct reading (the
+    // day count in it changes daily, so a stall is logged every day)
+    let lastStaleLog = "";
+    const bakeTick = setInterval(() => {
+      for (const id of AERO_CHART_IDS) void svc.edition(id);
+      const h = svc.cycleHealth();
+      if (h.status === "degraded" && h.detail && h.detail !== lastStaleLog) {
+        lastStaleLog = h.detail;
+        console.warn(`[aero] CHART CYCLE STALE: ${h.detail}`);
+      }
+    }, AERO_BAKE_MANIFEST_TTL_MS);
     bakeTick.unref?.();
     const kick = () => {
       svc.runPrefetch().catch((e: unknown) => console.warn(`[aero] prefetch failed: ${errText(e)}`));
