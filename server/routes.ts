@@ -26,7 +26,7 @@ import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { pipeWebBody } from "./streamSafety";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
-import { bootWaterViolatorsPoll, latestWaterViolators } from "./waterViolators";
+import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
@@ -2956,7 +2956,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const hit = latestWaterViolators();
     if (!hit) {
       return res.json({ kind: "raw", source: "EPA ECHO Clean Water Act compliance (public domain)",
-                         predictive: false, warming_up: true, violators: [] });
+                         predictive: false, warming_up: true, violators: [], error: waterViolatorsLastError() });
     }
     res.set("Cache-Control", "public, max-age=21600");
     res.json({
