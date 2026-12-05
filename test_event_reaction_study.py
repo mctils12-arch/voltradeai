@@ -373,6 +373,29 @@ class TestMeasureTickerNoLookahead(unittest.TestCase):
                                     {"E2_item_1_01": [30]})
         self.assertEqual(recs2, [])
 
+    def test_event_on_the_last_calendar_day_is_not_measured_and_does_not_crash(self):
+        # 2026-12-05 production run (event_study_weekly, 2.5 h): "IndexError: list index
+        # out of range". A day 0 on the calendar's last day made the [2,x] windows look up
+        # their entry close one bar past the end (close[i0 + 1]) before any bounds check.
+        # Such an event has no [0,20] window, so it is excluded, like one a day earlier.
+        days = self._days(700)
+        rng = random.Random(5)
+        closes = [30.0]
+        for _ in range(699):
+            closes.append(closes[-1] * (1 + rng.gauss(0, 0.01)))
+        bars = {"date": days, "close": closes, "high": [c * 1.01 for c in closes],
+                "low": [c * 0.99 for c in closes], "volume": [1e6] * 700}
+        spy_ret, bull = [None] + [0.0] * 699, [True] * 700
+        base, ym = m.measure_ticker("T", days, spy_ret, bull, bars, {"E2_item_1_01": [400]})
+        self.assertEqual(len(base), 1)
+        for last in (699, 698, 680):
+            recs, ym2 = m.measure_ticker("T", days, spy_ret, bull, bars, {"E2_item_1_01": [400, last]})
+            self.assertEqual(recs, base, last)       # the late event adds nothing and moves nothing
+            self.assertEqual(ym2, ym)
+        alone, _ = m.measure_ticker("T", days, spy_ret, bull, bars, {"E2_item_1_01": [699]},
+                                    delisting_return=-0.3, floor_close=list(closes))
+        self.assertEqual(alone, [])
+
 
 if __name__ == "__main__":
     unittest.main()

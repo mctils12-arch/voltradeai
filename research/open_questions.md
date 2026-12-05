@@ -8287,6 +8287,20 @@
     cause is in the study's own stages (SEC 403/429, the 1,200 MB budget,
     which no full run has tested): read `last_run.reason`, do not touch the
     cache again.
+    UPDATE 2026-12-05 (health agent, v1.0.1578): THE CACHE FIX HELD; A
+    DIFFERENT DEFECT SURFACED. Sat 12-05 the run went 12:14:47Z to
+    14:44:11Z uninterrupted on the volume cache (11.3 MB, 98 files) and
+    ended error "IndexError: list index out of range" (recentErrors 4). It
+    is the first run to reach the measurement stage. Root cause, reproduced
+    offline with the same message: event_reaction.measure_ticker's win()
+    read the window's entry close (close[i0 + lo - 1]) before any bounds
+    check, so an event whose day 0 is the panel calendar's LAST day indexes
+    one bar past the end for the [2,x] windows. Fixed by a bounds check
+    (such an event has no [0,20] window and was always to be excluded; no
+    record changes for any input that completed before). The error reason
+    now names its last three frames (file:line function), since the job
+    keeps no stderr. Not a recurrence of the deploy-kill cause. CLOSE WHEN
+    unchanged: a `latest` with verdicts.
 
 59. **[RESOLVED 2026-11-23 — FOUND 16:20Z by the voltrade-daily-midday routine, FIXED
     v1.0.1533 (#1893), READ ON PRODUCTION 21:30Z: first_date 2020-07-27, the stray

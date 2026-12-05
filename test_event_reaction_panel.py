@@ -629,3 +629,42 @@ def test_a_run_survives_a_damaged_cache_file_and_reports_it(tmp_path):
     latest = json.load(open(os.path.join(str(tmp_path / "out"), "latest.json")))
     assert latest["meta"]["sec_cache_unreadable_dropped"] == [os.path.join("form345", "1999q1.pairs.json.gz")]
     assert not os.path.exists(stray)
+
+
+# ── 2026-12-05: the first run to reach the measurement stage died on an event filed
+# on the panel's last day ("IndexError: list index out of range", 2.5 h in). ─────
+def test_an_event_on_the_panels_last_day_is_counted_not_measured_and_the_run_ends_ok(tmp_path):
+    root, cache = _offline_world(tmp_path)
+    base = erp.run(root, str(tmp_path / "out0"), cache, 4000, "1.0.test", client=_NoNetwork())
+    assert base["status"] == "ok", base
+    before = json.load(open(tmp_path / "out0" / "latest.json"))
+    path = os.path.join(cache, "b20261029-c1", "submissions.json.gz")
+    subs = er._jload(path)
+    last = len(DAYS) - 1      # 10:00 ET on the calendar's last day: day 0 = that day, day -1 is a real bar
+    subs[f"{1:010d}"]["s"]["eightk"].append(
+        {"acc": "e9", "fd": DAYS[last], "acc_utc": f"{DAYS[last]}T15:00:00.000Z", "items": ["1.01"], "doc": "d.htm"})
+    er._jdump(path, subs)
+    res = erp.run(root, str(tmp_path / "out"), cache, 4000, "1.0.test", client=_NoNetwork())
+    assert res["status"] == "ok", res
+    after = json.load(open(tmp_path / "out" / "latest.json"))
+    assert after["meta"]["raw_events_by_type"][E2] == before["meta"]["raw_events_by_type"][E2] + 1
+    assert after["meta"]["measured_by_type"] == before["meta"]["measured_by_type"]
+    assert after["summary"] == before["summary"] and after["verdicts"] == before["verdicts"]
+
+
+def test_an_unexpected_error_names_where_it_was_raised(tmp_path, capsys, monkeypatch):
+    # The 2026-12-05 failure reached the heartbeat as "IndexError: list index out of range"
+    # and nothing else: the job keeps no stderr. The reason now carries the last frames.
+    def boom(*_a, **_k):
+        return [][1]
+    monkeypatch.setattr(erp, "run", boom)
+    out = str(tmp_path / "out")
+    rc = erp.main(["--run", "--out-dir", out, "--cache-dir", str(tmp_path / "c")])
+    res = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert rc == 1 and res["status"] == "error"
+    assert res["reason"].startswith("IndexError [test_event_reaction_panel.py:")      # innermost frame first
+    assert " boom < event_reaction_panel.py:" in res["reason"] and " main]: " in res["reason"]
+    assert res["reason"].endswith(": list index out of range")
+    assert "/" not in res["reason"].split("]")[0], "file names only, no paths"
+    assert len(res["reason"]) <= 300
+    assert json.load(open(os.path.join(out, "last_run.json")))["reason"] == res["reason"]

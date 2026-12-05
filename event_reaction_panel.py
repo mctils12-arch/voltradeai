@@ -59,6 +59,7 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
 import zipfile
 import zlib
 from collections import Counter, defaultdict
@@ -859,7 +860,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         res = {"status": "error", "reason": f"memory budget: {e}"}
         _write_atomic(os.path.join(out_dir, "last_run.json"), {**res, "finished_at": datetime.now(timezone.utc).isoformat()})
     except Exception as e:   # noqa: BLE001 — one JSON line for the scheduler; the last good latest.json is untouched
-        res = {"status": "error", "reason": f"{type(e).__name__}: {e}"[:300]}
+        # the job keeps no stderr: the reason names the last frames (file:line function, innermost first)
+        where = " < ".join(f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
+                           for f in reversed(traceback.extract_tb(e.__traceback__)[-3:]))
+        res = {"status": "error", "reason": f"{type(e).__name__} [{where}]: {e}"[:300]}
         _write_atomic(os.path.join(out_dir, "last_run.json"), {**res, "finished_at": datetime.now(timezone.utc).isoformat()})
     print(json.dumps(res, separators=(",", ":")))
     return 0 if res.get("status") in ("ok", "skipped", "insufficient") else 1
