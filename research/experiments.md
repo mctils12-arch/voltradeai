@@ -121954,3 +121954,26 @@ OPEN, filed in research/open_questions.md (bf1-bf3):
 - CISO's own EIA forecast gap;
 - the gate-2 scripts' DF reads.
 STARVED: no (next: rowInBbox, then the chokepoint counter).
+## 2026-12-05 (Sat, ~18:15Z) [REPAIR] — research/open_questions.md only + package.json — KNOWN BROKEN #49 and #56 carry close markers, with today's live evidence (v1.0.1595)
+VERSION: v1.0.1595 (rebased onto main v1.0.1594; first committed as 1.0.1584 on main v1.0.1583).
+WHY: research_state_check listed #49, #50, #51, #56 and #58 without a close marker. The A5 inventory read #49 and #56 as working live. Both lacked only the marker.
+- #49 (Python -20% kill latched against a stale peak). /api/diag/kill_state 18:15Z:
+  - Python risk_kill_switch killed false, peak $99,962.18. This is the re-baselined shared peak; the bad-read-era $111,736.69 is gone.
+  - kill $79,969.74, resume $94,964.07.
+  - engine_last_scan killed false.
+  - engine_health ok, disagree false.
+  - Node killSwitch false.
+  - Option (a) took effect.
+- #56 (fire archive silent 11-03 → 11-20). 18:20Z:
+  - streams `fires` live (0.3 h).
+  - /api/data/fires 30,848 detections in the poll.
+  - fires_completeness_daily ok 06:14Z, +36,169 rows, 0 failed.
+  - The gap's refill stays the separate 2026-11-20 follow-up.
+RESULT: research_state_check now lists 2 open items (#50, #51). ADDED ON THE 2026-12-06 REBASE (the lead's call): #58's close marker, job evidence only (the 2026-12-05 re-run on v1.0.1578 ended ok at 17:03:45Z in 193.7 s, 67,283 events, verdicts written); and an open_questions.md section "2026-12-05 — A5 program check: dispositions filed": (a5-1) E4's "CANDIDATE SIGNAL (gate 2)" needs its own ladder read before anyone treats it as a signal, not interpreted; (a5-2) floodzones through our origin under A2's CDN plan; (a5-3) design debt (touch targets, clipped launcher); (a5-4) harness fixture clocks (map agent).
+TESTS: no code; test_research_state_check 58 passed.
+STARVED: no.
+
+## 2026-12-06 [NO-ACTION] — research/experiments.md only — time-label correction for the health agent's entries of 2026-12-05
+The clock times in the health agent's 2026-12-05 entry headings ran roughly 40-100 minutes ahead of real UTC (they were estimated, not read). Corrected in place before merge: #1949 (~17:50Z), #1951 (~18:05Z), #1952 (~18:10Z), this PR's own entry (~18:15Z). Already merged and left as written (append-only): #1945 "~18:00Z" (real ~17:20Z), #1947 "~18:40Z" (real ~17:35Z), #1948 "~18:15Z" (real ~17:40Z). Dates, measurements, and the times quoted from probes and logs (e.g. 16:21Z, 17:03:45Z) were read from the sources and are unaffected.
+STARVED: no.
+
