@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert } from "lucide-react";
+import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert, Zap } from "lucide-react";
 import type maplibregl from "maplibre-gl";
 // EARTH TWIN E1: this panel IS the global time axis's UI — every committed
 // scrub publishes the instant so dated layers (GIBS imagery) follow the same
@@ -20,6 +20,7 @@ import {
   type GnssFollowerState, type GnssClass,
 } from "@/lib/replay/gnssReplay";
 import { TfrReplayFollower, tfrStatusLine, tfrKind, type TfrFollowerState } from "@/lib/replay/tfrReplay";
+import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerState } from "@/lib/replay/gridReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
@@ -161,6 +162,9 @@ export default function TimeScrubber({ map, onClose }: {
   // layer 2: the FAA flight restrictions our record held at the playhead
   const [tfrOn, setTfrOn] = useState(false);
   const [tfr, setTfr] = useState<TfrFollowerState | null>(null);
+  // layer 4: EIA-930 grid demand per balancing authority (a panel reading)
+  const [gridOn, setGridOn] = useState(false);
+  const [grid, setGrid] = useState<GridFollowerState | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
   const [playing, setPlaying] = useState(false);
@@ -305,6 +309,16 @@ export default function TimeScrubber({ map, onClose }: {
     return () => { fol.dispose(); setTfr(null); };
   }, [map, isWindowMode, isWorld, tfrOn]);
 
+  // grid demand: the same clock; nothing on the map (no outlines to draw)
+  useEffect(() => {
+    if (!map || !isWindowMode || !gridOn) return;
+    const fol = new GridReplayFollower({
+      clock: () => ctrlRef.current?.getPlayhead() ?? { value: Math.floor(nowRef.current / 1000), target: Math.floor(nowRef.current / 1000) },
+      onState: (s) => setGrid(s),
+    });
+    return () => { fol.dispose(); setGrid(null); };
+  }, [map, isWindowMode, isWorld, gridOn]);
+
   // window/step/kind → the controller's query (it re-reads from the CURRENT
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
@@ -330,6 +344,7 @@ export default function TimeScrubber({ map, onClose }: {
     if (!ks.length) return;
     if (gnssOn) ks.push("gnss");
     if (tfrOn) ks.push("tfr");
+    if (gridOn) ks.push("grid");
     const to = Math.floor(nowRef.current / 1000);
     let url: string;
     try {
@@ -342,7 +357,7 @@ export default function TimeScrubber({ map, onClose }: {
       .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
       .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
     return () => ac.abort();
-  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn]);
+  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn]);
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
@@ -418,22 +433,6 @@ export default function TimeScrubber({ map, onClose }: {
     <div className="vt-timescrub-panel" data-vt-timescrub-panel role="dialog" aria-label="Time scrubber" ref={panelRef}>
       <div className="vt-timescrub-header">
         <span className="vt-timescrub-title"><Clock size={15} /> Time Machine</span>
-        {/* disruption overlays ride the replay clock; in the header so the
-            panel keeps its height and the control stays clear of the Legend */}
-        {isWindowMode && (
-          <button className="vt-timescrub-chip" data-vt-timescrub-gnss aria-pressed={gnssOn}
-                  title="GPS integrity: aircraft broadcasting zero GPS integrity (NIC 0) at the playhead, from our archive"
-                  onClick={() => setGnssOn((v) => !v)}>
-            <Satellite size={13} /> GPS
-          </button>
-        )}
-        {isWindowMode && (
-          <button className="vt-timescrub-chip vt-timescrub-chip-next" data-vt-timescrub-tfr aria-pressed={tfrOn}
-                  title="Flight restrictions: the FAA's list as our record held it at the playhead"
-                  onClick={() => setTfrOn((v) => !v)}>
-            <ShieldAlert size={13} /> TFR
-          </button>
-        )}
         <button aria-label="Close time machine" onClick={() => { setPlaying(false); ctrlRef.current?.setPlaying(false); clearMapLayer(); onClose(); }}>
           <X size={16} />
         </button>
@@ -456,6 +455,29 @@ export default function TimeScrubber({ map, onClose }: {
                   onChange={(e) => setStepSec(Number(e.target.value))}>
             {STEP_OPTIONS_SEC.map((o) => <option key={o.value} value={o.value}>{o.label} step</option>)}
           </select>
+        </div>
+      )}
+
+      {/* disruption overlays ride the replay clock: one row of toggles, so a
+          fourth or fifth overlay never crowds the header */}
+      {isWindowMode && (
+        <div className="vt-timescrub-overlays" data-vt-timescrub-overlays role="group" aria-label="Overlays on the replay clock">
+          <span className="vt-timescrub-overlays-label">On the clock</span>
+          <button className="vt-timescrub-chip" data-vt-timescrub-gnss aria-pressed={gnssOn}
+                  title="GPS integrity: aircraft broadcasting zero GPS integrity (NIC 0) at the playhead, from our archive"
+                  onClick={() => setGnssOn((v) => !v)}>
+            <Satellite size={13} /> GPS
+          </button>
+          <button className="vt-timescrub-chip" data-vt-timescrub-tfr aria-pressed={tfrOn}
+                  title="Flight restrictions: the FAA's list as our record held it at the playhead"
+                  onClick={() => setTfrOn((v) => !v)}>
+            <ShieldAlert size={13} /> TFR
+          </button>
+          <button className="vt-timescrub-chip" data-vt-timescrub-grid aria-pressed={gridOn}
+                  title="Grid demand: EIA-930 demand and forecast per balancing authority at the playhead"
+                  onClick={() => setGridOn((v) => !v)}>
+            <Zap size={13} /> Grid
+          </button>
         </div>
       )}
 
@@ -547,6 +569,26 @@ export default function TimeScrubber({ map, onClose }: {
           )}
           <div className="vt-timescrub-cov-note">
             Our record of the FAA's list (tfr.faa.gov), read every 30 minutes since 2026-11-22. US only; not for flight planning.
+          </div>
+        </div>
+      )}
+
+      {isWindowMode && gridOn && (
+        <div className="vt-timescrub-gnss" data-vt-timescrub-grid-panel>
+          <div className="vt-timescrub-gnss-line" data-vt-timescrub-grid-status>
+            {grid?.error ? <span className="vt-timescrub-error">Grid demand: {grid.error}</span> : gridStatusLine(grid?.data ?? null, !!grid?.loading)}
+          </div>
+          {grid?.data && grid.data.status !== "not_recorded" && (
+            <ul className="vt-timescrub-grid-list" data-vt-timescrub-grid-list>
+              {grid.data.regions.map((r) => (
+                <li key={r.respondent} className={r.status === "ok" ? undefined : "vt-timescrub-grid-stale"}>
+                  {gridRegionLine(r, grid.playheadSec || playhead?.value || grid.data!.at, grid.data!.at)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="vt-timescrub-cov-note">
+            EIA-930 hourly demand as our archive first received it (EIA revises later), against the same hour 24 h earlier. No forecast: the archived day-ahead forecast is incomplete. Balancing authorities are not drawn on the map.
           </div>
         </div>
       )}

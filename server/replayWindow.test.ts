@@ -352,3 +352,18 @@ test("tfr row: the flight restriction record's day files; kept forever, so an ol
   assert.deepEqual(t.source.tiers_read, ["local"]);
   assert.match(t.note ?? "", /began 2026-11-22/);
 });
+
+test("grid row: the griddemand day files, kept forever, read as of T; said to be descriptive and not drawn", async () => {
+  _clearReplayWindowCache();
+  const base = tmpBase();
+  const today = Math.floor(NOW / 86400) * 86400;
+  touch(base, "griddemand", `${dayName(today - 400 * 86400)}.jsonl.gz`);
+  touch(base, "griddemand", `${dayName(today - 86400)}.jsonl.gz`);
+  touch(base, "griddemand", `${dayName(today)}.jsonl`);
+  const m = await buildReplayManifest(q({ fromSec: today - 3 * 86400, toSec: NOW, layers: ["grid"] }), { baseDir: base, nowMs: NOW_MS, coldSource: fakeCold([], 0), cacheMs: 0 });
+  const g = m.layers[0];
+  assert.equal(g.label, "Grid demand");
+  assert.deepEqual(g.units, { past: 4, held: 2, local: 2, r2: 0, missing: 2, expired: 0, future: 0 });
+  assert.equal(g.source.endpoint, "/api/data/replay/grid?at={at}");
+  assert.match(g.note ?? "", /descriptive only/);
+});
