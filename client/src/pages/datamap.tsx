@@ -200,6 +200,7 @@ import {
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
 import { epochAgeDays, propagate } from "@/lib/orbital/propagate";
 import { readTerrainExag, TERRAIN_EXAG_KEY, TERRAIN_EXAG_MIN, TERRAIN_EXAG_MAX, TERRAIN_EXAG_DEFAULT } from "@/lib/terrainExag";
+import { bootMapView, CAMERA_SAMPLE_MS, layersToSave, MAP_VIEW_KEY, MapViewWriter, onPageLeave, readCamera, readMapView, reconcileLayers } from "@/lib/mapViewMemory";
 import { apsidesKm, orbitalSpeedKmh, periodMinutes } from "@/lib/orbital/satDerived";
 import { siteCoverageReport, coverageQueryAllowed } from "@/lib/orbital/siteQuery";
 import { STARLINK_MIN_ELEV_DEG } from "@/lib/orbital/geometry";
@@ -705,7 +706,7 @@ const BOOT_STORE: import("@/lib/blackbox").Storage = (() => {
 const BOOT_QS = (() => { try { return new URLSearchParams(window.location.search); } catch { return new URLSearchParams(); } })();
 if (BOOT_QS.get("reset") === "1") {
   // escape hatch: /app?reset=1#/data wipes persisted view state
-  resetAll(BOOT_STORE, ["vt-map-globe", "vt-terrain-exag", "vt-map-preset", "vt-map-fs", "vt-field-opacity"]);
+  resetAll(BOOT_STORE, ["vt-map-globe", "vt-terrain-exag", "vt-map-preset", "vt-map-fs", "vt-field-opacity", MAP_VIEW_KEY]);
 }
 const BOOT_REPORT = bootBegin(BOOT_STORE, BOOT_STARTED_AT,
   `${BOOT_STARTED_AT.toString(36)}-${Math.random().toString(36).slice(2, 7)}`);
@@ -919,9 +920,10 @@ const TRIP_QUALITY_LABEL: Record<string, string> = {
 const HAZARD_RADIUS_PRESETS_KM = [10, 25, 50, 100, 200];
 const HAZARD_RADIUS_KM_DEFAULT = 50;
 const ALL_OFF = typeof window !== "undefined" && window.sessionStorage?.getItem("vt-layers-all-off") === "1";
-const DEFAULT_ON: Record<string, boolean> = ALL_OFF
-  ? { imagery: true }
-  : { imagery: true, places: true, aircraft: true, sites: true, insider: true, earnings: true, shortvol: true, attention: true, cot: true, powerplants: true, trains: true, shadowstats: true, portdwell: true, graph: true };
+// The opening layer set (brief A1, 2026-12-05): the layers this browser had on
+// last time, else the first-visit defaults (aircraft, ships, satellite imagery,
+// borders) — lib/mapViewMemory.ts. Under ALL_OFF only the imagery mounts and
+// nothing is restored or saved. Was a fixed 14-layer DEFAULT_ON on every visit.
 
 // Layer panel v2 (2026-07-04): with 7+ layers the flat list stopped scaling —
 // collapsible groups keep the panel scannable as layers keep arriving.
@@ -2720,7 +2722,10 @@ export default function DataMapPage() {
   // detail can surface the exposed plants without a network round-trip on click.
   const riverPlantsRef = useRef<Record<string, any>>({});
   const [layers, setLayers] = useState<LayerMeta[]>([]);
-  const [enabled, setEnabled] = useState<Record<string, boolean>>(DEFAULT_ON);
+  // A1 view memory: read once per mount (an in-app return to the map gets the
+  // latest saved view, not the one from the page's first load).
+  const [bootView] = useState(() => bootMapView(readMapView(BOOT_STORE), { allOff: ALL_OFF, safe: BOOT_SAFE }));
+  const [enabled, setEnabled] = useState<Record<string, boolean>>(bootView.layers);
   const [runtime, setRuntime] = useState<Record<string, { status: RuntimeStatus; count?: number; note?: string }>>({});
   const [mapReady, setMapReady] = useState(false);
   // v2.4 load-perf: heavy default-on layers (registry data, pollers) mount
@@ -3632,7 +3637,9 @@ export default function DataMapPage() {
   const demPreflightRef = useRef<Record<string, boolean | undefined>>({});
   // bumped when a pre-flight verdict lands so the terrain effect re-runs
   const [demNonce, setDemNonce] = useState(0);
-  const terrainWasOnRef = useRef<boolean>(false);
+  // A1: a restored view with terrain on is not an off→on toggle — its saved
+  // pitch stands instead of the one-time auto-tilt
+  const terrainWasOnRef = useRef<boolean>(!!(bootView.camera && bootView.layers.terrain));
   const autoTiltedRef = useRef<boolean>(false); // WE tilted the camera — terrain-off undoes it
   const exagRafRef = useRef<number | null>(null); // rAF-coalesced slider apply
   const exagTrailTimerRef = useRef<number | null>(null); // trailing trail re-datum — rebuilding the curtain per-frame is what made the drag lag
@@ -3784,6 +3791,54 @@ export default function DataMapPage() {
       .catch(() => { /* next resume tries again; the feeds refresh regardless */ });
   }), []);
 
+  // ── A1 VIEW MEMORY (lib/mapViewMemory.ts) ──
+  // Once the registry lands: a restored id the registry no longer lists is
+  // dropped; one it lists but that cannot run now (awaiting key, feed down)
+  // is HELD — switched off so it is not fetched, still saved so it comes back.
+  const viewHeldRef = useRef<string[]>([]);
+  const viewRegistryIdsRef = useRef<Set<string> | undefined>(undefined);
+  const viewWriterRef = useRef<MapViewWriter | null>(null);
+  if (bootView.persist && !viewWriterRef.current) {
+    viewWriterRef.current = new MapViewWriter(BOOT_STORE, {
+      layers: Object.keys(bootView.layers), camera: bootView.camera,
+    });
+  }
+  useEffect(() => {
+    if (!layers.length || viewRegistryIdsRef.current) return;
+    viewRegistryIdsRef.current = new Set(layers.map((l) => l.id));
+    const reg = layers.map((l) => ({ id: l.id, status: l.status }));
+    setEnabled((s) => {
+      const r = reconcileLayers(s, reg);
+      viewHeldRef.current = r.held;
+      return r.enabled;
+    });
+  }, [layers]);
+  // writes are driven from STATE: the layer map here, a camera sample below
+  useEffect(() => {
+    viewWriterRef.current?.setLayers(layersToSave(enabled, viewHeldRef.current, viewRegistryIdsRef.current));
+  }, [enabled]);
+  // The camera is SAMPLED on the shared frame loop (~1 Hz) and written once it
+  // has settled — no map-event handler (Law I), nothing visual recomputed.
+  // Page hide / unmount flush whatever is pending.
+  useEffect(() => {
+    const map = mapRef.current;
+    const writer = viewWriterRef.current;
+    if (!map || !mapReady || !writer) return;
+    let lastSample = -Infinity;
+    const off = frameCore().register((_dt, nowMs) => {
+      if (nowMs - lastSample < CAMERA_SAMPLE_MS) return;
+      lastSample = nowMs;
+      writer.setCamera(readCamera(map));
+    }, PRIORITY.RENDER, { label: "view-memory" });
+    const onHide = () => { writer.setCamera(readCamera(map)); writer.flush(); };
+    const offLeave = onPageLeave(onHide); // pagehide, or the tab going hidden
+    return () => {
+      off();
+      offLeave();
+      onHide();
+    };
+  }, [mapReady]);
+
   // Map bootstrap (maplibre JS lazy-loaded to keep the main bundle lean)
   useEffect(() => {
     let cancelled = false;
@@ -3865,8 +3920,10 @@ export default function DataMapPage() {
                 paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
             ],
           },
-          center: [-96.77, 37.5],
-          zoom: 3.6,
+          // A1: the camera this browser left the map in, else the US default
+          center: bootView.camera ? [bootView.camera.lng, bootView.camera.lat] : [-96.77, 37.5],
+          zoom: bootView.camera ? bootView.camera.zoom : 3.6,
+          ...(bootView.camera ? { bearing: bootView.camera.bearing, pitch: bootView.camera.pitch } : {}),
           attributionControl: { compact: true } as any,
           // flight-track handoff (2026-07-20): the nav cluster owns the
           // keyboard (Q/E rotate, R/F tilt, arrows pan, +/− zoom — window-
@@ -14250,9 +14307,9 @@ export default function DataMapPage() {
   }, [layers]);
 
   // active-cost-budget advisory (BUILD ORDER 4 #2): sums the registry-native
-  // costTier of every currently-active layer. Today's default-on set
-  // (imagery+aircraft+sites+insider+earnings+shortvol+powerplants+trains+
-  // shadowstats+portdwell) weighs 14 — at the "light" ceiling, so the badge
+  // costTier of every currently-active layer. The first-visit set (A1,
+  // 2026-12-05: imagery+aircraft+vessels+boundaries) weighs 8 with vessels
+  // live (6 while held) — under the "light" ceiling of 14, so the badge
   // stays silent by default (zero visual regression); it only surfaces once
   // a user (or a future larger registry's defaults) actually loads enough
   // heavy layers to matter.
