@@ -423,6 +423,15 @@ ARCHIVE_MANIFEST = [
         "date_field": "built", "format": "json_object", "warn_days": 21,
         "refresh_hint": "first read job snapshot_refresh_nightly on Pipeline health (the server refreshes its served copy nightly; this file is the cold-start copy); by hand: python3 scripts/snapshot_refresh.py",
     },
+    # 2026-12-05: the aircraft entity spine (FAA registry x our observed hexes)
+    # sat 151 days unrefreshed (built 2026-07-05; /api/data/streams read it
+    # "stale" the whole time, but nothing a session runs flagged it). Its
+    # manifest cadence is ~monthly; 45 days gives a monthly refresh slack.
+    {
+        "name": "bundled_aircraft_entity_spine", "paths": ("datacore/aircraft/entity_spine.json",),
+        "date_field": "built", "format": "json_object", "warn_days": 45,
+        "refresh_hint": "download https://registry.faa.gov/database/ReleasableAircraft.zip (browser User-Agent; the host 403s others), unzip MASTER.txt + ACFTREF.txt, then python3 scripts/build_entity_spine.py --faa-dir <dir> --hexes-url https://voltradeai.com/api/data/aircraft/hexes (carries every airframe the committed spine already identifies)",
+    },
     {
         "name": "bundled_jodi_stocks", "paths": ("datacore/jodi/primary_stocks.json",),
         "date_field": "built_at", "format": "json_object", "warn_days": 45,  # monthly release

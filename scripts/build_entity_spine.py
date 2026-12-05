@@ -108,6 +108,21 @@ def parse_master(text, wanted_hexes, acftref):
     return out
 
 
+def previous_hexes(path=OUT):
+    """Hexes the committed spine already identifies. /api/data/aircraft/hexes
+    covers only the archive's rolling local window, so a rebuild from it alone
+    DROPS every airframe last seen before that window (measured 2026-12-05:
+    3,311 of the 11,821 July identities, still registered with the FAA). The
+    spine accumulates instead: every hex it ever identified is asked again,
+    and re-resolved against the current registry (a deregistered airframe
+    still drops out; that is the registry's answer, not ours)."""
+    if not os.path.exists(path):
+        return set()
+    with open(path) as fh:
+        doc = json.load(fh)
+    return {h.lower() for h in (doc.get("entities") or {})}
+
+
 def fetch_hexes(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=120) as r:
@@ -120,6 +135,8 @@ def main():
     ap.add_argument("--faa-dir", required=True, help="directory containing MASTER.txt + ACFTREF.txt")
     ap.add_argument("--hexes-url", help="prod /api/data/aircraft/hexes URL")
     ap.add_argument("--hexes", help="file with one icao24 hex per line (offline)")
+    ap.add_argument("--no-carry", action="store_true",
+                    help="do NOT re-ask the hexes the committed spine already identifies (rebuild from the window only)")
     args = ap.parse_args()
 
     if args.hexes:
@@ -129,7 +146,10 @@ def main():
         wanted = fetch_hexes(args.hexes_url)
     else:
         raise SystemExit("need --hexes or --hexes-url")
-    print(f"{len(wanted)} archived hexes to match")
+    observed = len(wanted)
+    carried = set() if args.no_carry else previous_hexes() - wanted
+    wanted |= carried
+    print(f"{observed} hexes in the archive window + {len(carried)} carried from the committed spine = {len(wanted)} to match")
 
     with open(os.path.join(args.faa_dir, "ACFTREF.txt"), encoding="utf-8", errors="replace") as fh:
         acftref = parse_acftref(fh.read())
@@ -143,6 +163,8 @@ def main():
         "source": "FAA Releasable Aircraft DB x voltradeai aircraft archive hexes",
         "license": "US government work, public domain; attribution 'FAA Aircraft Registry'",
         "archived_hexes": len(wanted),
+        "window_hexes": observed,
+        "carried_hexes": len(carried),
         "matched": len(entities),
         "entities": dict(sorted(entities.items())),
     }

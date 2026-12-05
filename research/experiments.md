@@ -121575,3 +121575,24 @@ RESULTS:
 LIVE CHECK AFTER DEPLOY: /api/data/eu-day-ahead-prices `count` 17 and no IT/SE in `issues` after the first sweep (≤ 2 h). P 0.85; Calabria is the likeliest to be missing (newest zone, 2021).
 ROLLBACK: revert. Trigger: more than 2 of the 11 new zones in `issues` for 24 h.
 STARVED: no.
+
+## 2026-12-05 (Sat, ~18:15Z, deploy window open) [REPAIR] — T-DATACORE (datacore/aircraft/entity_spine.json, scripts/build_entity_spine.py + test_entity_spine.py, scripts/research_state_check.py + test, server/lazyAssets.ts comment) + shared (package.json, research/experiments.md) — aircraft entity spine: 151 days unrefreshed with no session-side flag; refreshed, made to accumulate, and added to the freshness check (v1.0.1584)
+VERSION: v1.0.1584 (rebased onto main v1.0.1583; first committed as 1.0.1583 on main v1.0.1582).
+EVIDENCE: /api/data/streams `aircraftspine` stale, 3,680 h (snapshot built 2026-07-05, threshold ~960 h). The manifest's cadence is "session-run refresh ~monthly" (scripts/build_entity_spine.py, never on Railway).
+WHY IT STOPPED (read, not assumed): the refresh exists only as a session-run script, and the session-side checks never named it. scripts/research_state_check.py's ARCHIVE_MANIFEST (the mechanism built 2026-09-24 for exactly this class, extended 2026-10-12 to four bundled snapshots) does not list it; only /api/data/streams marks it stale, and no routine reads that list per stream. No credential or human step is involved: the FAA registry is public (browser User-Agent) and the hexes come from our own public route.
+A SECOND DEFECT, found while refreshing: /api/data/aircraft/hexes covers only the archive's rolling local window. A plain rebuild from it DROPPED 3,311 of the July spine's 11,821 identities, all still in the FAA registry; the existing ratchet test's pinned airframe (a6faee, N549SC) is one of them. Writing the file as built would have failed that test, which I did not weaken. The builder now carries every hex the committed spine already identifies into the next build, re-resolved against the current registry: a deregistered airframe still drops, as the registry says. `--no-carry` restores the window-only build.
+REFRESH (FAA ReleasableAircraft.zip, files dated 2026-12-04; hexes read 18:00Z):
+- 82,723 window hexes + 3,311 carried = 86,034 asked; 54,882 matched (was 11,821).
+- 31 July identities dropped. Each is no longer in MASTER.txt under that hex (deregistered or re-coded).
+- File 3.97 → 18.34 MB raw (1.67 MB gzipped).
+- Measured heap once parsed: 10.5 → 47.1 MB (node --expose-gc, JSON.parse of each file). It is a lazy table, loaded on first use by the entity card and fleet utilization and then kept. Production heap is 1.59 GB of a 6.2 GB limit, cgroup headroom 19 GB.
+- dist/ is 169 MB after the build, and the deploy-gate smoke still answers 200 in 4.2 s.
+ALARM: research_state_check gains `bundled_aircraft_entity_spine` (json_object `built`, warn after 45 days, refresh hint with the exact commands). The July build would have WARNed from 2026-08-19.
+DOWNSTREAM (two steps): /api/data/aircraft/entity/:hex identifies about 4.6x more airframes → fleet utilization (/data, RAW, `owners_total`) sees more FAA owners, so its leaderboard and counts change on deploy because the identity coverage changed, not the fleet. Its gate-1 hypothesis (fleet utilization x earnings) is unchanged and still gate-locked. Heap +37 MB once the table is touched.
+TESTS:
+- test_entity_spine.py +2: previous hexes are read (case-normalized) and carried; a carried hex is re-resolved against the current registry and drops if unlisted. The first fails on main (no previous_hexes).
+- test_research_state_check.py +1: the spine is in the freshness manifest; the July stamp WARNs on 12-05 and is OK on 08-18. Fails on main (no such entry).
+- Existing server/aircraftEntities ratchet: passes on the refreshed file. With the plain rebuild it had failed (a6faee missing).
+RESULTS: test_entity_spine + test_research_state_check 66/66; server aircraftEntities, fleetUtilization, lazyAssets, repoFiles 34/34; tsc 6 ≤ 6; counter ratchet OK; build OK; deploy-gate smoke 200.
+ROLLBACK: revert (the July file returns). Trigger: heap pressure attributed to the spine table, or a fleet-utilization owner count that drops on the next refresh (it should only grow).
+STARVED: no (next: tank_fill and port_dwell_weekly root causes).
