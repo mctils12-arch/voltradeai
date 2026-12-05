@@ -5082,3 +5082,27 @@ ALSO FOR THE HUMAN, same family, not proposed: the limit counts the whole accoun
    - ACTION (the human): add R2_ACCOUNT_ID and R2_TILES_BUCKET (the public tiles bucket behind R2_PUBLIC_URL) to the cloud environment that runs the chart-bake routine. The next run publishes Sectional and TAC. IFR Low/High stay on the FAA service until a stricter IFR edge match ships (their gate failed on 2026-10-06).
    - SPEND: $0. R2 storage is about 1.7 GB per edition, within the free tier, with two editions only around a switch.
    - WHAT CHANGED TODAY (v1.0.1579): /api/health carries a `charts` check. It reads degraded whenever a served edition is past its cycle, so every session's health check now reports the stall as a WARN instead of leaving it to a map badge.
+
+## 2026-12-05 — CUSHING TANK-FILL ARCHIVE: FOURTH STALL, A STRUCTURAL FIX NEEDS THE HUMAN (health agent; HEALTH OF THE LOOP rule 4)
+
+FACTS:
+- The Sentinel-2/Sentinel-1 tank-fill collectors (scripts/sentinel2_refresh.py) are session-run. They stalled about 12 weeks (found 2026-09-24), then 19, 22 and 26 days (2026-10-11, 11-01, 12-05).
+- Two fixes already shipped on this subsystem: a freshness WARN (09-24) and a one-command wrapper (10-11). Both work, and neither makes anything run it.
+- Today's catch-up spent about 86 of the 10,000 free CDSE processing units a month.
+- The archive is gate-2-unpassed accumulation. A missed scene in a stall is still downloadable later; Copernicus keeps history. So a stall costs freshness, not data, until the v3.1 composite-window work needs a dense series.
+
+OPTIONS (the human picks; none is built):
+- (A) A WEEKLY SCHEDULED TASK (cheapest, no code).
+  - The human adds a cloud scheduled task, weekly (e.g. Sunday), with the prompt "run python3 scripts/sentinel2_refresh.py (pip install numpy xlrd rasterio tifffile first), then open a data PR with the archives".
+  - It needs CDSE_CLIENT_ID and CDSE_CLIENT_SECRET in that task's environment; they are in this session's.
+  - Cost: one short session a week.
+- (B) A SERVER-SIDE NIGHTLY JOB ON RAILWAY. Needs, each checked today:
+  - rasterio and tifffile added to requirements.txt (they are not in it; numpy and xlrd are), which grows the image;
+  - the CDSE credentials set on Railway (unknown whether they are);
+  - about 120 MB of chips on the volume, growing about 10 MB a month (they are gitignored, so the volume would be their only home);
+  - a writer that commits nothing, with the served archive on the volume and the git copy as cold backup, like the port-dwell capture.
+  - Several sessions of work, against a volume already short of space.
+- (C) Keep it session-run and accept stalls. The WARN already fires at 21 days.
+
+RECOMMENDATION: (A). It is the same mechanism that already runs the human's other routines, costs no build, and fixes the actual gap (nothing runs it). Revisit (B) only if the v3.1 composite-window gate needs a gap-free daily series.
+SPEND: $0 (CDSE free tier).

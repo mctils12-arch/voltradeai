@@ -121710,3 +121710,21 @@ TESTS: client/src/pages/datamap.timescrubOverlap.test.ts (5: the attribute, each
 RESULT vs PRIOR: as expected. Full `--page data` harness on the rebased tree: 0 hard failures (TTI / pan median / p95: 390 px 792 / 17 / 17 ms; 768 px 953 / 50 / 83 ms; 1440 px 1081 / 67 / 100 ms; single SwiftShader runs). Screenshots: at 1440 the Legend sits to the right of the panel; at 768 it sits above the panel with its toggle pressable, and the north-lock button replaces the cluster. Counters (measured after rebasing on #1954): tests_run_in_ci / tests_gating_merge 1009 -> 1010, assertions 45915 -> 45931.
 NOT FIXED, seen in the same screenshots: inside the Time Machine panel the "N aircraft · N vessels in view" lines overlap the CLOSE APPROACHES heading at 1440; and the open panel's bottom covers the bottom-left status bar (scale, zoom, imagery date). Both inside/under the panel; separate small PR if wanted.
 STARVED: yes (A3 next).
+## 2026-12-05 (Sat, ~18:05Z, deploy window open) [PIPELINE] — T-DATACORE data only (datacore/sentinel2/*) + shared (package.json, research/experiments.md, research/wishlist.md) — Cushing tank-fill archives caught up (4th stall); the structural fix filed (v1.0.1589)
+VERSION: v1.0.1589 (rebased onto main v1.0.1588; first committed as 1.0.1584 on main v1.0.1583).
+EVIDENCE: research_state_check WARN "archive_freshness:sentinel2_tank_fill: 26d stale (newest record 2026-11-09, trigger 21d+)".
+WHY IT STOPPED (read, not assumed): no credential is missing, since CDSE_CLIENT_ID and CDSE_CLIENT_SECRET are in the session env. The collectors are SESSION-RUN by design, and no session ran them after 11-09.
+- This is the FOURTH stall of this archive: ~12 weeks before 2026-09-24, 19 days on 2026-10-11, 22 days on 2026-11-01, 26 days now.
+- Two fixes have already been applied to the same subsystem. 2026-09-24 put it in research_state_check's freshness manifest (the WARN). 2026-10-11 built the one-command wrapper scripts/sentinel2_refresh.py. Both work: the WARN fired on 11-30, and the wrapper ran cleanly today.
+- Neither makes a session run it. A fresh sandbox also lacks rasterio and tifffile (pip-installed here, as on 11-01), so the wrapper refuses before any write.
+- The 2026-11-01 entry's own NEXT said "a 3rd stall suggests scheduling this server-side rather than another reminder".
+- Under HEALTH OF THE LOOP rule 4 (two fixes on one subsystem = architecture smell), this session does NOT add a third reminder. It catches the archive up and files the structural options in wishlist.md (2026-12-05, tank-fill item) for the human.
+CHANGE: `python3 scripts/sentinel2_refresh.py`, exit 0.
+- v1 (keyless STAC): +6 readings (2 scenes x 3 sites; 11-19, 11-21); 99 in all. Levels r -0.583, week-over-week deltas r +0.052 vs EIA Cushing, n=33. Printed by the tool, no claim.
+- v2 (CDSE): +3 chips. 11-19 and 11-21 read; 12-04 is cloud-skipped and recorded as skipped (n_tanks 0), as the estimator does. 121 lines.
+- v3 (CDSE S1): 71 chips rehydrated + 2 new (11-17, 11-29). Whole-file rebuild: 73 readings, 234 tanks. The rewrite of existing lines is the documented per-tank-median renormalization, not a loss.
+- CDSE use: 4.2 + 81.6 PU planned of the 10,000 free monthly tier; $0.
+- No code changed. research_state_check now reads the archive 1 day old (newest 12-04).
+TESTS (data only): test_cdse_chips, test_cdse_s1_chips, test_cdse_site_chips, test_sentinel2_refresh, test_tankfill_estimator, test_tankfill_gate1, test_tankfill_s1: 53 passed.
+NO SIGNAL CLAIM: the tank_fill layer stays "planned" (gate 2 unpassed); accumulation only.
+STARVED: no (next: port-dwell check retargeted at the served copy; close markers #49/#56).
