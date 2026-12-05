@@ -284,7 +284,8 @@ import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
 // (night lights) is the first consumer; G2b-h reuse this same helper.
-import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime } from "@/lib/gibs";
+import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime, GIBS_NIGHTLIGHTS, GIBS_VEGETATION } from "@/lib/gibs";
+import { useGibsDateClamp } from "@/lib/gibsLatest";
 import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
@@ -3517,6 +3518,8 @@ export default function DataMapPage() {
   // worldview_globe.md G2a: night-lights time-scrubber state. Defaults to
   // the charter's "yesterday" — GIBS daily layers never carry today's data.
   const [nightlightsDate, setNightlightsDate] = useState<string>(() => gibsDefaultDate(Date.now()));
+  // held at the product's newest GIBS date (Suomi NPP stopped 2026-11-02; lib/gibsLatest.ts)
+  useGibsDateClamp(GIBS_NIGHTLIGHTS, !!enabled.nightlights, nightlightsDate, setNightlightsDate);
   // worldview_globe.md G2c: aerosol optical depth time-scrubber state (same
   // yesterday-default rule as night lights — GIBS daily layers never carry
   // same-day data).
@@ -3525,6 +3528,7 @@ export default function DataMapPage() {
   // yesterday-default; NDVI is an 8-day composite, so a yesterday request
   // returns the current composite (verified non-blank over land at build time).
   const [vegetationDate, setVegetationDate] = useState<string>(() => gibsDefaultDate(Date.now()));
+  useGibsDateClamp(GIBS_VEGETATION, !!enabled.vegetation, vegetationDate, setVegetationDate);
   // worldview_globe.md G2d: root-zone soil moisture (SMAP). Unlike the daily/
   // composite layers above, SMAP L4 lands ~6 days back, so the default steps
   // back a conservative 7 days (SOIL_LATENCY_DAYS) rather than "yesterday" —
@@ -6642,12 +6646,12 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-nightlights")) map.removeLayer("gibs-nightlights");
       if (map.getSource("gibs-nightlights")) map.removeSource("gibs-nightlights");
       const url = gibsTileUrl(
-        { layer: "VIIRS_SNPP_GapFilled_BRDF_Corrected_DayNightBand_Radiance", tileMatrixSet: "GoogleMapsCompatible_Level8", ext: "png" },
+        GIBS_NIGHTLIGHTS,
         nightlightsDate,
       );
       map.addSource("gibs-nightlights", {
         type: "raster", tiles: [url], tileSize: 256, maxzoom: 8,
-        attribution: "Night lights (moon/cloud-corrected) · VIIRS/SNPP · NASA GIBS/ESDIS (public domain)",
+        attribution: `Night lights (moon/cloud-corrected) · ${GIBS_NIGHTLIGHTS.sensor} · NASA GIBS/ESDIS (public domain)`,
       } as any);
       const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
       map.addLayer({
@@ -6725,12 +6729,12 @@ export default function DataMapPage() {
       if (map.getLayer("gibs-vegetation")) map.removeLayer("gibs-vegetation");
       if (map.getSource("gibs-vegetation")) map.removeSource("gibs-vegetation");
       const url = gibsTileUrl(
-        { layer: "VIIRS_SNPP_NDVI_8Day", tileMatrixSet: "GoogleMapsCompatible_Level8", ext: "png" },
+        GIBS_VEGETATION,
         vegetationDate,
       );
       map.addSource("gibs-vegetation", {
         type: "raster", tiles: [url], tileSize: 256, maxzoom: 8,
-        attribution: "Vegetation index (NDVI, 8-day) · VIIRS/SNPP · NASA GIBS/ESDIS (public domain)",
+        attribution: `Vegetation index (NDVI, 8-day) · ${GIBS_VEGETATION.sensor} · NASA GIBS/ESDIS (public domain)`,
       } as any);
       const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
       map.addLayer({
