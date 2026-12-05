@@ -121865,3 +121865,19 @@ BUILT (CSS only): `.vt-timescrub-panel > * { flex-shrink: 0 }` (the panel scroll
 TESTS: datamap.timescrubOverlap.test.ts +2 (7 total). Harness timescrub battery, now at EVERY width: the status bar, Legend, north-lock button and nav cards stay clear of the open panel; the status bar is shown; no panel row is squashed or overlaps the next; the Legend toggle stays pressable. Before: 8 failures (4 at 390, 2 at 768, 2 at 1440).
 RESULT vs PRIOR: as expected. `--page data`: 0 hard failures (TTI / pan median / p95: 390 px 737 / 17 / 17 ms; 768 px 909 / 50 / 83 ms; 1440 px 863 / 50 / 67 ms). Screenshots: the imagery date is readable under the open panel at all three widths; at 390 the Legend pill sits top-left and the north-lock button top-right, the sheet above the status bar. All 1,917 client tests pass. Counters (measured after rebasing on #1956): assertions 46050 -> 46058.
 STARVED: yes (A3 elevation next: committed locally, 1,164 -> 24 DEM requests, all decoded off-thread).
+
+## 2026-12-05 (Saturday, deploy window open) [REPAIR] — T-DATACORE (server/datacoreArchive.ts rowInBbox + test) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — bbox-scoped archive reads matched zero raw position rows
+VERSION: v1.0.1593 (main + 1 at commit time; re-incremented at rebase if #1962 merges first).
+FOUND (2026-12-05, probing chokepoint coverage for the World Replay program): GET /api/diag/archive?stream=vessels&day=2026-12-04&bbox=<strait> returned 0 rows for each of eight straits (Hormuz, Bab-el-Mandeb, Suez, Malacca/Singapore, Panama, Bosporus, Gibraltar, Dover). On vessels_tracks rollups, the same boxes held 3 / 2 / 6 / 1,284 / 129 / 17 / 399 / 272 vessels on 2026-11-27.
+- Cause: rowInBbox read `row.lat`/`row.lon` and the rollups' `bbox` array, but raw aircraft/vessel/train rows are written with the short keys `la`/`lo`. Every bbox-scoped read of a raw position stream through the "archive" diag probe matched nothing.
+- Fires and other point streams use lat/lon and were unaffected.
+PRIOR: the fix makes bbox reads of raw streams return the rows inside the box. Nothing else changes: the lat/lon path is kept byte-identical and checked first.
+FIX: after the lat/lon check, accept `la`/`lo` when both are finite numbers. A null or absent coordinate never reads as (0, 0), and a string is not a coordinate.
+TESTS: server/datacoreArchive.test.ts +2.
+- The predicate on vessel and aircraft rows, corners included. It refuses null and strings, and lat/lon still decide when both shapes are present.
+- A real bbox-scoped readArchiveDay over a raw vessel hour file, the diag probe's own path.
+- Both FAIL on the previous code (checked by running them against main's datacoreArchive.ts) and pass with the fix.
+- datacoreArchive + diag suites 87/87. tsc ratchet 6 ≤ 6; counter ratchet green.
+NO UI: a token-gated diag probe; pure plumbing.
+RESULT vs PRIOR: after deploy, /api/diag/archive?stream=vessels&day=<recent>&bbox=35.8,36.2,-5.9,-5.3 (Gibraltar) should return a few hundred rows, not 0. The chokepoint counter (next) builds on correct raw bbox reads.
+STARVED: no (next: the chokepoint counter as specified).
