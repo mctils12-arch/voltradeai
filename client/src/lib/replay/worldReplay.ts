@@ -116,7 +116,7 @@ export function coverageSegments(l: ReplayManifestLayer, fromSec: number, toSec:
 
 /** short label for the strip's row, by replay kind */
 export function coverageRowLabel(l: ReplayManifestLayer): string {
-  return l.layer === "aircraft" ? "Planes" : l.layer === "vessels" ? "Ships" : l.layer === "gnss" ? "GPS" : l.label;
+  return l.layer === "aircraft" ? "Planes" : l.layer === "vessels" ? "Ships" : l.layer === "gnss" ? "GPS" : l.layer === "tfr" ? "TFRs" : l.label;
 }
 
 /** the plain sentence for a layer that is not fully recorded (null when it is) */
@@ -128,7 +128,8 @@ export function coverageLine(l: ReplayManifestLayer): string | null {
   if (l.status === "none") {
     const empty = l.layer === "vessels" ? " An empty sea in this replay is missing data, not an empty sea."
       : l.layer === "aircraft" ? " An empty sky in this replay is missing data, not an empty sky."
-      : l.layer === "gnss" ? " No cells in this replay means no data, not clean GPS." : "";
+      : l.layer === "gnss" ? " No cells in this replay means no data, not clean GPS."
+      : l.layer === "tfr" ? " No restrictions drawn here means no record, not open airspace." : "";
     return `${name}: no recorded data in this window.${empty}`;
   }
   const expired = l.units.expired > 0 ? `, ${l.units.expired} ${unit}${l.units.expired === 1 ? "" : "s"} past the replay retention` : "";

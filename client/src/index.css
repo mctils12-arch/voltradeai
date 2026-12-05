@@ -3625,6 +3625,11 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   border: 1px solid var(--border); border-radius: 999px;
   color: var(--text-secondary);
 }
+/* the second chip sits right after the first, not pushed apart; the title
+   never wraps (a two-line header pushes the scrub bar under the Legend) */
+.vt-timescrub-header .vt-timescrub-chip.vt-timescrub-chip-next { margin-left: 0; }
+.vt-timescrub-header .vt-timescrub-title { white-space: nowrap; }
+.vt-timescrub-header .vt-timescrub-chip { padding: 3px 7px; gap: 4px; flex-shrink: 0; }
 .vt-timescrub-header .vt-timescrub-chip[aria-pressed="true"] {
   color: var(--accent-bright); border-color: var(--accent); background: rgba(77, 159, 255, 0.14);
 }
