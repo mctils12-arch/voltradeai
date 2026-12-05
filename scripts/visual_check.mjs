@@ -6753,6 +6753,30 @@ async function main() {
                   fails.push(`timescrub: map control ${sel} OCCLUDED by <${hit.tagName.toLowerCase()} class='${String(hit.className).slice(0, 30)}'> with panel open`);
                 }
               }
+              // STANDING UI LAW (2026-12-05): no floating card may overlap the
+              // open Time Machine panel — the Legend card covered it at 768
+              // and 1440, and at 768 the nav cluster's cards did too
+              const overlaps = (a, b) => a.width > 0 && a.height > 0 && b.width > 0 && b.height > 0 &&
+                a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+              const others = [["legend", document.querySelector("[data-vt-legend-float]")],
+                ...[...document.querySelectorAll(".vt-nav-cluster .vt-nav-card")].map((e, i) => [`nav card ${i + 1}`, e])];
+              for (const [label, el] of others) {
+                if (!el || getComputedStyle(el).display === "none" || getComputedStyle(el).visibility === "hidden") continue;
+                const b = el.getBoundingClientRect();
+                if (overlaps(r, b)) fails.push(`timescrub: the ${label} overlaps the open Time Machine panel (${Math.round(b.left)},${Math.round(b.top)} ${Math.round(b.width)}x${Math.round(b.height)})`);
+              }
+              // …and stepping aside never means gone: the Legend and its own
+              // toggle stay on screen and pressable
+              const lg = document.querySelector("[data-vt-legend-float]");
+              const head = lg?.querySelector(".vt-legend-head");
+              if (!lg || getComputedStyle(lg).display === "none" || !head) fails.push("timescrub: the Legend is not reachable while the Time Machine is open");
+              else {
+                const hb = head.getBoundingClientRect();
+                const hit = document.elementFromPoint(hb.left + hb.width / 2, hb.top + hb.height / 2);
+                if (hb.width < 4 || hb.top < 0 || hb.bottom > innerHeight || !hit || !(hit === head || head.contains(hit))) {
+                  fails.push(`timescrub: the Legend's toggle is not pressable while the Time Machine is open (${Math.round(hb.left)},${Math.round(hb.top)} hit=${hit?.className ?? "none"})`);
+                }
+              }
             }
             return fails;
           });

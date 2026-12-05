@@ -15181,7 +15181,8 @@ export default function DataMapPage() {
       className={`vt-map-page${detail?.kind === "aircraft" && flightProfile && !spaceActive ? " vt-profile-open" : ""}`}
       data-vt-map
       data-vt-panel-open={panelOpen ? "true" : "false"}
-      data-vt-analyst-open={analystOpen ? "true" : "false"}>
+      data-vt-analyst-open={analystOpen ? "true" : "false"}
+      data-vt-timescrub-open={timescrubOpen ? "true" : "false"}>
       {filingsOpen && (
         <FilingsView onBack={() => { window.location.hash = "#/data"; setFilingsOpen(false); }} />
       )}
