@@ -1350,6 +1350,20 @@ Every body: real position or absent — never decorative placement.
   chokepoint transits, then grid stress. Step 6 must label the Europe-only
   and partial vessel days (08-12..08-22) as regional, not as no ships.
 
+- 2026-12-05 WORLD REPLAY step 2, layer 4 of 4 SHIPPED (v1.0.1592,
+  T-DATACORE): GRID DEMAND ON THE CLOCK. GET /api/data/replay/grid?at
+  (server/replayGrid.ts) reads the griddemand archive (EIA-930, back to
+  2019): per balancing authority, the demand for the hour the playhead
+  falls in (EIA's label as published), its change from 24 h earlier, and
+  its age; an earlier hour within 6 h is "stale", nothing past it, never
+  a later hour. No forecast or strain: the archive keeps the FIRST
+  day-ahead forecast received, a partial sum for aggregates (US48 ~2 GW vs
+  ~470 GW). Panel reading, not a map layer (no BA outlines exist). Manifest
+  row "grid". The Time Machine's toggles now sit in one "On the clock" row.
+  Layer 3 (chokepoint transits) is NOT built: the counters do not exist;
+  the lead's plan is a persisted per-strait hourly gate-crossing record
+  with receiver coverage and cited gate lines, after the diag bbox fix.
+
 ## TIME MACHINE v2 (human directive 2026-08-11 — A3 time-axis deepening; design filed, first slice next)
 
 DIRECTIVE (verbatim intent): the Time Machine "just shows dots — it
