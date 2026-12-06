@@ -29,9 +29,10 @@ const PATH_FROM_CALLER: Record<string, string> = {
   "dtccCapMarks.ts": "appends `_cap_marks.jsonl` in the stream directory it is handed; its one caller is dtccSwaps.ts, which passes its own archiveBaseDir()-rooted directory (durable)",
 };
 
-// Known stray, wishlisted for the human (frozen file — see wishlist billing
-// amendment): billing SQLite at process.cwd(). MUST shrink, never grow.
-const WISHLISTED_STRAYS = new Set(["billing.ts"]);
+// Known strays, wishlisted for the human. MUST shrink, never grow. EMPTY since
+// 2026-12-06: the one entry, billing.ts (its own SQLite file at process.cwd()),
+// was fixed under the owner's Workstream F authorization.
+const WISHLISTED_STRAYS = new Set<string>([]);
 
 const WRITE_RE = /fs\.(writeFileSync|appendFileSync|createWriteStream|mkdirSync)\s*\(|new Database\s*\(/;
 const DURABLE_MARKERS = [
@@ -76,12 +77,20 @@ test("archiveBaseDir resolves under /data when the volume exists (the mount cont
 });
 
 test("the wishlisted-stray set never grows silently", () => {
-  // billing.ts is the ONLY accepted stray (frozen file; migration proposal
-  // filed in research/wishlist.md for the human). If billing.ts is fixed,
-  // remove it here so the ratchet tightens.
-  assert.deepEqual(Array.from(WISHLISTED_STRAYS), ["billing.ts"]);
+  // Until 2026-12-06 this test PINNED A DEFECT: it required billing.ts to be
+  // the one accepted stray and to contain the line
+  //   path.resolve(process.cwd(), "voltradeai.db")
+  // so that fixing it would be noticed and the ratchet tightened, as its own
+  // message asked. billing.ts now uses auth.ts's connection (the volume
+  // database), so the set is empty and stays empty.
+  assert.deepEqual(Array.from(WISHLISTED_STRAYS), []);
   const src = fs.readFileSync(path.join(SERVER, "billing.ts"), "utf8");
-  assert.ok(src.includes('path.resolve(process.cwd(), "voltradeai.db")'),
-    "billing.ts stray signature changed — if the path was fixed to /data, " +
-    "remove billing.ts from WISHLISTED_STRAYS and close the wishlist item");
+  assert.ok(!WRITE_RE.test(src),
+    "billing.ts opens a database or writes a file of its own again: it must use the connection auth.ts exports");
+  assert.ok(!src.includes("process.cwd()"), "billing.ts resolves a path from the working directory (wiped on every deploy)");
+  assert.match(src, /import \{[^}]*\bdb\b[^}]*\} from "\.\/auth"/, "billing.ts must read and write auth's database");
+  // and the database it shares is the durable one
+  const auth = fs.readFileSync(path.join(SERVER, "auth.ts"), "utf8");
+  assert.ok(auth.includes('fs.existsSync("/data") ? "/data" : process.cwd()') && auth.includes("export const db = new Database(DB_PATH)"),
+    "auth.ts no longer opens its database on the /data volume: billing shares that connection");
 });

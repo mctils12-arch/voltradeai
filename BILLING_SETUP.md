@@ -56,9 +56,19 @@ You need a deployed URL before this step works.
    - `customer.subscription.deleted`
    - `customer.subscription.trial_will_end`
    - `invoice.payment_failed`
-6. Click **Add endpoint**
-7. After creation, click into the endpoint → reveal the **Signing secret** (starts `whsec_...`)
-8. Save it — paste into Railway
+6. **REQUIRED — API version.** Set the endpoint's **API version** to the one
+   `server/billing.ts` pins in `new Stripe(..., { apiVersion })` (today
+   `2024-12-18.acacia`). Do not leave it on the account default. Stripe writes
+   each event in the endpoint's version, and in its newer versions (the
+   installed SDK's own `2025-08-27.basil` among them) a subscription no longer
+   carries `current_period_end` at its top level, which is the field the
+   webhook stores: on a newer version every
+   `customer.subscription.*` event would write an empty period end over the
+   real one. (Via the API: `api_version` on the webhook endpoint create call.)
+   When the SDK and its API version are updated, this step changes with them.
+7. Click **Add endpoint**
+8. After creation, click into the endpoint → reveal the **Signing secret** (starts `whsec_...`)
+9. Save it — paste into Railway
 
 ## 4. Set Railway environment variables
 
