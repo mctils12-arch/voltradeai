@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 289 | 5 | 2 | 27 | 11 |
+| HTTP routes | 290 | 5 | 2 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -126,7 +126,7 @@ layers are not listed one by one here.
 | probe | `price_panel` | price panel build |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (333)
+## Surfaced (334)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -227,6 +227,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/plants-near-rivergauges` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/plants-under-alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/streams` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/freshness` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/quality-dashboard` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-ladder` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/pipeline-health-dashboard` | `server/routes.ts` | a page calls it |

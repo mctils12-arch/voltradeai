@@ -50,6 +50,7 @@ import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
+import { setDtppStatusSource } from "./freshnessTable";
 
 export const NOT_FOR_NAVIGATION = "NOT FOR NAVIGATION — FAA CIFP/d-TPP data drawn for situational awareness only.";
 export const APPROACH_HONESTY =
@@ -264,6 +265,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     return lazy;
   };
   const georefCache = new Map<string, GeorefResult>();
+  // G.3 (2026-12-06): the freshness table reads which d-TPP cycle is served (server/freshnessTable.ts)
+  setDtppStatusSource(() => { const s = ctx().dtpp.status(); return { loaded: s.loaded, cycle: s.cycle }; });
 
   /** CIFP index (required) + d-TPP index (optional — charts degrade to none) */
   const load = async (res: Response) => {

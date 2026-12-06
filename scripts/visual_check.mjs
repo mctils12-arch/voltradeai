@@ -1075,6 +1075,37 @@ const PAGES = {
         },
       },
     }),
+    // G.3 freshness table (2026-12-06): the production shape of that day —
+    // a stale feed, four FAA charts a cycle behind, a source with no record,
+    // fresh rows, and sources shown but not judged.
+    "/api/data/freshness": () => {
+      const ago = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
+      const r = (id, group, label, ageH, cadenceH, status, note = null) =>
+        ({ id, group, label, newest: ageH == null ? null : ago(ageH), cadence_h: cadenceH, age_h: ageH, status, note });
+      const rows = [
+        r("archive:satellites", "archive", "satellites", null, 6, "dead"),
+        r("archive:airquality", "archive", "airquality", 1413.8, 3, "stale"),
+        r("faa:chart:sectional", "faa", "FAA sectional chart", 2340, 1344, "stale", "serving 2026-09-03; 2026-10-29 has been in effect for 924 h"),
+        r("faa:chart:ifrlow", "faa", "FAA ifrlow chart", 2340, 1344, "stale", "serving 2026-09-03; 2026-10-29 has been in effect for 924 h"),
+        r("job:lazy_prices_weekly", "job", "Lazy Prices weekly test", 3.6, null, "late", "Sun 16:00-18:00 ET"),
+        r("faa:cifp", "faa", "FAA CIFP procedures", 252, 672, "fresh", "serving 2612, the cycle in effect"),
+        r("faa:dtpp", "faa", "FAA d-TPP plates", 252, 672, "fresh", "serving 2612, the cycle in effect"),
+        r("archive:vessels", "archive", "vessels", 0.1, 1, "fresh"),
+        r("archive:aircraft", "archive", "aircraft", 0.1, 1, "fresh"),
+        r("archive:cftccot", "archive", "cftccot", 47.8, 168, "fresh"),
+        r("archive:dtccswaps", "archive", "dtccswaps", 21.8, 24, "fresh", "one file per calendar day"),
+        r("archive:griddemand", "archive", "griddemand", 6.9, 6, "fresh", "EIA-930 posts in batches: gaps of 7-9 h seen 2026-12-06"),
+        r("archive:cropconditions", "archive", "cropconditions", 957.7, 168, "off", "USDA crop progress runs April-November"),
+        r("archive:fdicfailures", "archive", "fdicfailures", 2445.8, null, "event", "bank failures as they occur"),
+        r("archive:sentinel2", "archive", "sentinel2", null, null, "session", "revisit- and cloud-dependent"),
+      ];
+      const counts = { fresh: 0, late: 0, stale: 0, dead: 0, idle: 0, event: 0, session: 0, off: 0 };
+      for (const x of rows) counts[x.status]++;
+      return {
+        evaluated_at: ago(0), status: "degraded", counts, rows, missing_inputs: [],
+        not_fresh: rows.filter((x) => ["late", "stale", "dead"].includes(x.status)).map((x) => x.id), rules: "",
+      };
+    },
     "/api/data/fires/completeness": () => ({
       kind: "raw", enabled: true, job: "fires_completeness_daily",
       last_run_at: new Date(Date.now() - 130 * 60_000).toISOString(),

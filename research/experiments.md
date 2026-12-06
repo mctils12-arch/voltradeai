@@ -122561,3 +122561,39 @@ ADDENDUM (2026-12-07, at the rebase behind #1969): FIRST REAL NUMBERS FROM THE R
 - Built here: the replay read passes the gate table's `under_review` through and forces `traffic_reading` false for that gate. The panel line names the reason. The legend gains an under-review entry when such a gate is in the answer. The status line counts it apart ("x of 6 straits have receiver coverage (1 under review)").
 - Tests: 1 new server test (a box that looks covered is still not traffic under review) and 1 new client test (wording, style, status). The harness fixture adds Singapore under review: the line must say "count under review" with its reason, must never say "crossed" or "covered", and the legend must show 4 entries.
 - Machine note: `server/eventStudy.test.ts`'s boot test fails locally ("expected 13, got 12"). Traced by another agent to this machine's shared heartbeat store under /data/voltrade sitting at its 12-run cap from local runs. CI's own test job passes on main, so it is machine state, not this change.
+## 2026-12-06 (Sun, ~22:25Z, built locally; held under the PR cap and the merge hold) [PIPELINE] — T-DATACORE (server/freshnessTable.ts + test, new; server/procedures.ts one registration) + its UI counterpart (client/src/pages/qualityDashboard.tsx Freshness section, client/src/lib/freshnessView.ts + test, new; scripts/visual_check.mjs one fixture) + shared (server/bot.ts one health block, server/routes.ts one route, UI_COVERAGE.md, package.json, research/experiments.md) — GridVision overhaul G.3: one freshness table on /api/health and in the Data quality panel (v1.0.1603)
+VERSION: v1.0.1603 (rebased onto main v1.0.1602; first committed as 1.0.1600 on main v1.0.1599; the lead renumbers).
+TERRITORY: T-DATACORE primary; the Data quality panel is its UI counterpart (#/data/quality, not datamap.tsx).
+WHY: until now freshness was spread across `feeds` (dead air), `jobs` (heartbeats), `charts` (#1943) and the streams inventory's keyword heuristic, which parses cadence prose. No single view said, per source: newest record, expected cadence, age, status.
+WHAT:
+- `STREAM_CADENCE`, a registry in code: one entry per manifested stream, 82 in all. Each has a mode: polled with a NUMERIC cadence (longest normal gap; business-day sources use 72 h for Friday→Monday), event-driven, or session-run. Seasonal sources list their quiet months (crop conditions).
+  - A ratchet test requires exactly one entry per manifest and none without one.
+- Status rules:
+  - archive streams: fresh ≤ 2× cadence < late ≤ 5× < stale; dead = no record.
+  - FAA cycle data (CIFP, d-TPP, bundled NASR, each aero chart): fresh on the cycle in effect, late inside 24 h of a rollover, stale after, idle until first loaded.
+  - jobs: the heartbeat registry's own verdict (ok/not_due → fresh, late → late, missing/errored → stale, switched off → off).
+  - event- and session-written streams are shown with their age, not judged.
+- `/api/health` gains `checks.freshness`: the whole table, informational. It never sets the top-level status or the HTTP code (healthGate.ts is unchanged).
+- `GET /api/data/freshness` serves the same table to the panel. It reads caches only.
+- The Data quality panel gains a Freshness section after Feed health:
+  - a summary line, problems first;
+  - a table (Source, Kind, Newest record, Expected, Age, Status) that always lists every problem and folds the rest behind "Show all";
+  - a footnote with the rules.
+CALIBRATED AGAINST PRODUCTION (live /api/data/streams, 2026-12-06 ~22:05Z; prior stated before the run: most streams fresh, a handful of real problems, P 0.7). First pass: 59 fresh, 3 late, 1 stale, 2 dead.
+- Four cadences were corrected from the measurement, each with its reason in the registry:
+  - appstore: 6 h → 24 h. It is polled every 6 h but writes a line only when a chart changes.
+  - griddemand and gridgeneration: 2 h → 6 h. EIA-930 posts in batches; gaps of 7-9 h were seen.
+  - filings_10kq: polled → session. The nightly backfill writes outside the archive directory: lazy_prices_backfill.py's header says so, and its job row carries its freshness.
+- Result: 62 fresh, 6 event, 11 session, 1 off-season (cropconditions). The real problems found:
+  - STALE `airquality`: newest record 2026-10-09, 1,414 h, against a 3 h cadence;
+  - DEAD `satellites`: no archive record (CelesTrak blocks Railway, R17);
+  - the four aero charts, stale since 2026-10-29 (already in `charts`).
+- Nothing was silenced to make a row green.
+NOT YET IN THE TABLE (stated in the module and the PR): satellite GP epoch age per operator, which comes from agent 4's feed once it exposes it; the base imagery's date (a client-side layer).
+DOWNSTREAM: `session_health_check`'s generic subsystem WARN reads a degraded `freshness` block with no script change. The block reads degraded today (airquality, satellites, charts), which is true.
+TESTS:
+- server/freshnessTable.test.ts (8): the registry ratchet, the 2×/5× boundaries, archive rows (polled, event, session, off-season, unregistered), cycle rows (fresh, late within 24 h, stale, idle), FAA rows at production's 2026-12-06 shape, job mapping, table ordering and degraded/unknown, and the wiring (the health block never sets the top-level status).
+- client/src/lib/freshnessView.test.ts (3).
+- procedures, streamsInventory and healthGate suites pass (33).
+- Visual harness `--page quality`: PASS at 390/768/1440, 0 hard failures. The screenshots were reviewed against DESIGN.md: the existing table shell; at 390 the table stacks into labelled rows; status colors come from the theme tokens (no new hex).
+STARVED: no (next: NASR automatic rollover; then G.4 cycle badges).

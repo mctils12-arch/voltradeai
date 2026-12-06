@@ -190,6 +190,7 @@ import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, r
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
 import { bootGdeltPoll, latestGdeltEvents } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
+import { liveFreshnessTable } from "./freshnessTable";
 import { attachLayerFreshness } from "./layerFreshness";
 import {
   buildStreamHealthSummary as buildQualityStreamHealth,
@@ -1446,6 +1447,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // the archive-growth scan, and the imagery-verification registries —
   // zero new pollers, zero new network calls. Cache-only / sync reads, same
   // event-loop discipline as the routes it composes.
+  // G.3 (2026-12-06): the freshness table, the same one /api/health carries
+  // (server/freshnessTable.ts); the Data quality panel renders it. Caches only.
+  app.get("/api/data/freshness", (_req, res) => {
+    try {
+      let jobs: ReturnType<typeof publicJobsReport>["jobs"] | null = null;
+      try { jobs = publicJobsReport().jobs; } catch (e: unknown) { console.error("[freshness] jobs:", e instanceof Error ? e.message : e); }
+      res.setHeader("Cache-Control", "no-store");
+      res.json(liveFreshnessTable(jobs));
+    } catch (e: unknown) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "freshness table failed" });
+    }
+  });
+
   app.get("/api/data/quality-dashboard", (_req, res) => {
     try {
       const inv = getStreamsInventoryCached();
