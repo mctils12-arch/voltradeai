@@ -52,7 +52,7 @@ export const AIRPLANES_LIVE: AircraftProviderSpec = {
   },
   enabled: false,
   legacy: {
-    paths: ["server/routes.ts (viewport chain, second provider)", "server/sweepFailover.ts (world-sweep failover, second provider)"],
+    paths: ["server/aircraftViewportRoute.ts (viewport chain, second provider)", "server/sweepFailover.ts (world-sweep failover, second provider)"],
     gatedByEnv: [],
   },
   verified: {

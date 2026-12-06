@@ -141,7 +141,8 @@ test("fast lane: a hex adsb.lol returns NOTHING for is filled from adsb.fi (prov
 });
 
 test("wiring: routes.ts gap-fills the viewport answer before archiving; globalAircraft passes the fast-lane fallback", () => {
-  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
   const iFetch = routes.indexOf("const fetched = await fetchDiscs(plan");
   const iFill = routes.indexOf("gapFiller().fillDisc(plan, fetched.aircraft, sources)");
   const iArchive = routes.indexOf("archiveAircraft(aircraft, ARCHIVE_SITES)");

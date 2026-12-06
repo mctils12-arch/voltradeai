@@ -118,8 +118,8 @@ test("adsb.lol's declared endpoints are the URLs the feed modules build today", 
   assert.equal(e.hex!(["a1b2c3"]), fastLaneUrl("a1b2c3"));
   assert.equal(e.hex!(["a1b2c3", "d4e5f6"]), hexBatchUrl(["a1b2c3", "d4e5f6"]));
   assert.equal(e.reg!(["N123AB", "G-KELS"]), batchUrl(["N123AB", "G-KELS"]));
-  // ... and the viewport chain's own adsb.lol entry (routes.ts) is the same disc shape
-  const routes = fs.readFileSync(path.join(HERE, "routes.ts"), "utf8");
+  // ... and the viewport chain's own adsb.lol entry (aircraftViewportRoute.ts) is the same disc shape
+  const routes = fs.readFileSync(path.join(HERE, "aircraftViewportRoute.ts"), "utf8");
   assert.ok(routes.includes("`https://api.adsb.lol/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}`"));
 });
 
