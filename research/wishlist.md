@@ -2285,6 +2285,15 @@ server/durability.test.ts pins the current stray signature and says
 exactly what to update once you apply this. The monetization
 tripwire already forces a review before billing activates — this
 proposal is now part of that checklist.
+**UPDATE 2026-12-06: BUILT, awaiting the owner's merge** (draft PR,
+`manual-review`, v1.0.1598; the owner's 2026-12-06 directive authorizes
+Workstream F work on billing.ts). billing.ts now uses the connection
+auth.ts exports instead of opening a second file, so there is no second
+path at all; the durability ratchet's stray set is empty.
+server/billingDatabase.test.ts: 0 of 8 pass on the old file, 8 of 8 on
+the new one. A SECOND defect was found while testing and is filed at the
+end of this file (2026-12-06, billing routes mounted before the cookie
+parser).
 
 ## BLOCKED-FOR-MIKE (standing list per the overnight directive
 2026-07-05: items needing paid keys, spend, or a human-only decision.
@@ -5106,3 +5115,18 @@ OPTIONS (the human picks; none is built):
 
 RECOMMENDATION: (A). It is the same mechanism that already runs the human's other routines, costs no build, and fixes the actual gap (nothing runs it). Revisit (B) only if the v3.1 composite-window gate needs a gap-free daily series.
 SPEND: $0 (CDSE free tier).
+
+## [FROZEN-PATH PROPOSAL · filed 2026-12-06] Billing's signed-in routes are mounted before the cookie parser: every one answers 401, to everyone
+
+WHAT WAS MEASURED (a scratch express app mounted in the order server/index.ts uses, with a valid session cookie; not committed):
+- `GET /api/billing/status` -> 401 "Not authenticated". `POST /api/billing/checkout` -> 401.
+- A route mounted after `cookieParser()` in the same app -> 200 and sees the cookie.
+WHY: server/index.ts line 62 calls `registerBillingRoutes(app)` before `express.json()` (line 64) and before `registerRoutes()`, which is where `app.use(cookieParser())` lives (server/routes.ts line 223). That order is deliberate for the WEBHOOK, which needs the raw body. But the same call registers checkout, portal, status and the owner's tier override, and Express runs handlers in registration order: those four run with no `req.cookies` (so `requireAuth` refuses everyone) and no parsed `req.body` (so `plan: "annual"` in a JSON body is never read; only `?plan=` would be).
+WHAT IT MEANS: with the database fix merged, a Stripe webhook can change a user's tier, but nobody can START a checkout, open the portal or read their status from the site. The sandbox end-to-end test cannot pass until this is fixed too. Billing is dark today (no STRIPE_SECRET_KEY on production: /api/health licensing reads ok and the webhook answers 503), so nothing has been lost.
+NOT VERIFIED: I did not run server/index.ts itself against a signed-in session; the reproduction mirrors its mount order line for line.
+PROPOSED FIX (its own PR, draft + `manual-review`; billing.ts is a FROZEN PATH and the owner's Workstream F authorization covers it), before / after:
+- BEFORE: one `registerBillingRoutes(app)` registers the webhook and the four signed-in routes together, ahead of every parser.
+- AFTER, option A (smallest): in billing.ts, give the four signed-in routes their own `cookieParser()` and `express.json()` as route-level middleware. index.ts and routes.ts are untouched; the webhook keeps its raw body.
+- AFTER, option B: split billing.ts into `registerBillingWebhook(app)` (stays where it is) and `registerBillingRoutes(app)` (called after the parsers). Cleaner; touches index.ts as well.
+- Either way: a test that mounts the app in index.ts's real order and requires 200 for a signed-in status call and a JSON `plan` that is honoured.
+RECOMMENDATION: option A. One file, and it cannot be undone by someone reordering index.ts later.

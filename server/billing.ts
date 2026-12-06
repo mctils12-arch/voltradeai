@@ -1,9 +1,7 @@
 import type { Express, Request, Response } from "express";
 import express from "express";
 import Stripe from "stripe";
-import Database from "better-sqlite3";
-import path from "path";
-import { requireAuth } from "./auth";
+import { requireAuth, db } from "./auth";
 
 /**
  * VolTradeAI Billing — Stripe subscription integration.
@@ -31,8 +29,14 @@ const STRIPE_PRICE_ID_MONTHLY = process.env.STRIPE_PRICE_ID_MONTHLY || "";
 const STRIPE_PRICE_ID_ANNUAL = process.env.STRIPE_PRICE_ID_ANNUAL || "";
 const APP_URL = process.env.APP_URL || "https://voltradeai.com";
 
-const dbPath = path.resolve(process.cwd(), "voltradeai.db");
-const db = new Database(dbPath);
+// ONE DATABASE (2026-12-06). The users and sessions tables every query below
+// reads and writes are created and owned by auth.ts, in its database (the
+// Railway volume: /data/voltrade.db, or DB_PATH). This module uses that same
+// connection. Until this date it opened a second file, `voltradeai.db` in the
+// working directory, which held neither table and was wiped on every deploy:
+// checkout, portal and status answered 500, and a webhook could never change a
+// user's tier (research/wishlist.md, durability audit 2026-07-05).
+// server/billingDatabase.test.ts holds this in place.
 
 let stripe: Stripe | null = null;
 if (STRIPE_SECRET_KEY) {
