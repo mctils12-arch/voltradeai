@@ -1088,6 +1088,10 @@ const PAGES = {
         r("faa:chart:sectional", "faa", "FAA sectional chart", 2340, 1344, "stale", "serving 2026-09-03; 2026-10-29 has been in effect for 924 h"),
         r("faa:chart:ifrlow", "faa", "FAA ifrlow chart", 2340, 1344, "stale", "serving 2026-09-03; 2026-10-29 has been in effect for 924 h"),
         r("job:lazy_prices_weekly", "job", "Lazy Prices weekly test", 3.6, null, "late", "Sun 16:00-18:00 ET"),
+        // the 2026-12-04 incident as the serving row would have read it
+        r("serving:/api/data/aircraft", "serving", "/api/data/aircraft", null, null, "late",
+          "502 on 977 of 8,824 requests (11.1%) in the last 60 min; last error: aircraft feed unavailable: adsblol held by its daily quota"),
+        r("serving:all-other", "serving", "all other data routes", null, null, "fresh", "2,942 requests on 41 routes, none answered 5xx in the last 60 min"),
         r("faa:cifp", "faa", "FAA CIFP procedures", 252, 672, "fresh", "serving 2612, the cycle in effect"),
         r("faa:dtpp", "faa", "FAA d-TPP plates", 252, 672, "fresh", "serving 2612, the cycle in effect"),
         r("archive:vessels", "archive", "vessels", 0.1, 1, "fresh"),
