@@ -70,7 +70,8 @@ export function straitsUrl(atSec: number): string {
 }
 
 export const COVERAGE_COLOR: Record<CoverageClass, string> = {
-  covered: "#4d9fff", partial: "#e0a526", thin: "#8a8f98", unknown: "#8a8f98",
+  // the GPS layer's palette: green = receivers see the strait, amber = partly, grey = they do not
+  covered: "#2f9e6a", partial: "#e0a526", thin: "#8a8f98", unknown: "#8a8f98",
 };
 export const COVERAGE_LABEL: Record<CoverageClass, string> = {
   covered: "receiver coverage: counts are traffic",
