@@ -1,0 +1,9 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+
+Itinerary #: QX-20193
+SCHEDULE CHANGE
+
+Date: 12/18/2026
+Depart: TEB
+Arrive: MDW
+ETD: 09:30 ET

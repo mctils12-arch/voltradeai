@@ -5106,3 +5106,12 @@ OPTIONS (the human picks; none is built):
 
 RECOMMENDATION: (A). It is the same mechanism that already runs the human's other routines, costs no build, and fixes the actual gap (nothing runs it). Revisit (B) only if the v3.1 composite-window gate needs a gap-free daily series.
 SPEND: $0 (CDSE free tier).
+
+## 2026-12-06 — SCHEDULE MAIL INGEST: three things only the owner can supply (no spend proposed)
+
+WHAT: server/scheduleIngest.ts (v1.0.1598, draft PR, `manual-review`) reads gridvision-flights@agentmail.to and turns forwarded charter/schedule mail into placeholder flights. It is off until these are set.
+1. THE APPROVED SENDERS. SCHEDULE_INGEST_ALLOWED_SENDERS (Railway, comma-separated, exact addresses). It ships empty: nothing is accepted. Which address a forward arrives from depends on how Outlook sends it (a manual forward comes from the owner's address; an auto-forward or redirect rule may keep the original sender). The safe way to find out: set the switch and the key with the list still empty, forward one mail, and read the ignored sender on GET /api/admin/schedule-ingest; then approve that address.
+2. THE KEY. AGENTMAIL_API_KEY in Railway (an AgentMail API key for the organization that owns the inbox), then SCHEDULE_INGEST_ENABLED=1. A variable change redeploys and restarts the bot, so it belongs after the close (DEPLOY WINDOW).
+3. HOW LONG MAIL IS KEPT. Accepted mail is stored as received on the volume (corporate travel detail: names in signatures, passenger counts). Today nothing deletes it; the store stops at 50 MB. DECISION: keep it indefinitely (it is the source of each flight), or delete a mail some days after its last flight has departed. Not built until the owner says which.
+NOT VERIFIED: whether Railway can reach api.agentmail.to (the first poll after enabling shows it: `poll.last_error` on the route); AgentMail's plan limits for this organization (not read; the poller makes at most one list call every 5 minutes plus one read per accepted mail).
+BUILD-FIRST: nothing is bought. The raw material is the owner's own mail; the reader is ours (fixed patterns, no model, no per-mail cost). A mailbox we host ourselves would replace AgentMail only by running a mail server, which is more work for no gain while the existing inbox does the job.

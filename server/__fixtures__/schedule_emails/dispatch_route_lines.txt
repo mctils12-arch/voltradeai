@@ -1,0 +1,4 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+OPS UPDATE
+14DEC26 KTEB-KPBI ETD 1330Z N560QS
+16DEC26 KPBI-KTEB ETD 1900Z N560QS

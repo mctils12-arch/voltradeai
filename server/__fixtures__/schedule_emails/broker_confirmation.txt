@@ -1,0 +1,16 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+
+Trip Confirmation #48213
+
+Aircraft: Citation XLS+      Tail #: N560QS
+Passengers: 4
+
+Leg 1
+Departure: KTEB (Teterboro, NJ)   Mon 12/14/2026 08:30 AM EST
+Arrival:   KPBI (West Palm Beach, FL)   Mon 12/14/2026 11:15 AM EST
+
+Leg 2
+Departure: KPBI (West Palm Beach, FL)   Wed 12/16/2026 02:00 PM EST
+Arrival:   KTEB (Teterboro, NJ)   Wed 12/16/2026 04:40 PM EST
+
+Thank you for flying with Example Air Charter.

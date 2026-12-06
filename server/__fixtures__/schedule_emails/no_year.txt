@@ -1,0 +1,4 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+
+Depart: KTEB 14 Dec 08:30
+Arrive: KPBI

@@ -176,6 +176,10 @@
   "GET /api/data/aircraft/track/:hex": [
    "partial",
    "A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps."
+  ],
+  "GET /api/admin/schedule-ingest": [
+   "missing",
+   "Owner only. Placeholder flights read from forwarded charter/schedule mail (server/scheduleIngest.ts): tail, departure, destination, date and time as the mail states them, each with its source mail, plus the mails set aside for review and the senders that were ignored. OFF until SCHEDULE_INGEST_ENABLED and AGENTMAIL_API_KEY are set, so today it answers an empty list. No page reads it yet. Placement: the standalone ADS-B app's schedule view is its first reader (a planned flight beside the watched tails, tail shown as pending until a later mail names it); on the web, a planned flight shown beside a watched tail on /data, and a 'Schedule mail' section on the owner's /admin page for the review queue and the ignored senders."
   ]
  },
  "probes": {

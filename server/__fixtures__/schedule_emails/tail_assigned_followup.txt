@@ -1,0 +1,10 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+
+Itinerary #: QX-20193
+Your aircraft has been assigned.
+
+Date: 12/18/2026
+Depart: TEB
+Arrive: MDW
+ETD: 07:45 ET
+Tail: N812QX

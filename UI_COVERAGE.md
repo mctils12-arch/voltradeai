@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 284 | 5 | 1 | 27 | 11 |
+| HTTP routes | 284 | 5 | 2 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -26,11 +26,12 @@ Map layers: 258 in `datacore/layers.json` (255 live). The /data layers panel, th
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 
-## Missing: user-relevant, no UI yet (2)
+## Missing: user-relevant, no UI yet (3)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/bot/stream` | `server/bot.ts` | Live event stream (SSE) of the bot's actions. No page listens to it: the AI Engine page polls. Placement: feed the existing activity log on the AI Engine page from the stream so it updates without a refresh. |
+| route | `GET /api/admin/schedule-ingest` | `server/routes.ts` | Owner only. Placeholder flights read from forwarded charter/schedule mail (server/scheduleIngest.ts): tail, departure, destination, date and time as the mail states them, each with its source mail, plus the mails set aside for review and the senders that were ignored. OFF until SCHEDULE_INGEST_ENABLED and AGENTMAIL_API_KEY are set, so today it answers an empty list. No page reads it yet. Placement: the standalone ADS-B app's schedule view is its first reader (a planned flight beside the watched tails, tail shown as pending until a later mail names it); on the web, a planned flight shown beside a watched tail on /data, and a 'Schedule mail' section on the owner's /admin page for the review queue and the ignored senders. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
 ## Partial (27)

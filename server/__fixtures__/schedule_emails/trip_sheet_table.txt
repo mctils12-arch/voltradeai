@@ -1,0 +1,9 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+
+TRIP SHEET  -  Trip No. 7731-B
+
+Leg  Date         Depart  Arrive  ETD (Local)  ETA (Local)  Tail
+1    14-Dec-2026  KTEB    KPBI    0830         1115         N560QS
+2    16-Dec-2026  KPBI    KTEB    1400         1640         TBD
+
+Crew and catering to follow.

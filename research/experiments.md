@@ -122011,3 +122011,23 @@ TESTS: server/waterViolators.test.ts, 9 in all.
 - On main's module the file does not load (no resolveEchoColumns).
 OTHER CHECKS: tsc ratchet 6 ≤ 6. Visual harness `--page data`: PASS at 390/768/1440 plus its batteries, 0 hard failures (built bundle). The status-line change is text on an existing error state.
 STARVED: no (next: nightlights + vegetation, Suomi NPP → NOAA-20/21).
+
+## 2026-12-06 (Sun, ~21:15Z, deploy window open) [PRODUCT] — T-BILLING+EMAIL (new: server/scheduleIngest.ts, server/scheduleEmailParser.ts, their tests and fixtures) + shared (server/routes.ts wiring, UI_COVERAGE.md, ci/ui_coverage_notes.json, ci/counter_baseline.txt, package.json, research/*) — SCHEDULE MAIL INGEST: forwarded charter mail becomes placeholder flights; off by default; no billing change (v1.0.1598)
+TERRITORY DECLARATION (first entry of this agent, GridVision overhaul agent 6, Workstream F): server/billing.ts (a FROZEN PATH; the owner's 2026-12-06 directive authorizes work on it for Workstream F only, every such PR draft + `manual-review`, merged by the owner) and the new schedule-ingest modules named above. This PR touches no billing file.
+VERSION: v1.0.1598 (main v1.0.1597).
+WHY: owner directive 2026-12-06, Workstream F, AgentMail: an inbox the ADS-B app owns (gridvision-flights@agentmail.to, created the same day); charter and schedule mail forwarded to it becomes placeholder flights whose source is the stored mail; only senders the owner approves; bodies are data.
+WHAT SHIPPED:
+- server/scheduleIngest.ts: a poller for that inbox (AgentMail REST, list then read, bearer key). It runs only when SCHEDULE_INGEST_ENABLED is set and AGENTMAIL_API_KEY is present; otherwise no timer, no request, no file.
+- The sender list (SCHEDULE_INGEST_ALLOWED_SENDERS) ships empty. With the switch on and the list empty every mail is ignored and logged by sender and subject, which is how the owner sees the address a forward really arrives from. A refused mail's body is never fetched.
+- server/scheduleEmailParser.ts: fixed patterns only, no model. Three layouts: a table with a header row, labelled lines, a one-line route. A leg needs departure, destination, date and time from the mail; a leg lacking one is stored as needs_review with the missing field named. The tail is optional; a later mail for the same leg fills it in.
+- Stored on the volume under <DATA_DIR>/schedule_ingest (beside the archive, not in it, so the public archive statistics never list it), capped at 50 MB.
+- GET /api/admin/schedule-ingest (owner only): the placeholders, the review queue, the ignored senders, the poll state; `?source=<message id>` returns the stored mail.
+PRIOR (stated before any real mail has been read; none has): the layouts are my own synthetic shapes, not the owner's operator's. P(the first real forward parses to complete legs) about 0.5; P(it is at least kept for review with nothing invented) about 0.95.
+MEASURED (tests only; no live inbox call was made from this session):
+- 39 tests in 2 files, all pass: the sender list, eleven synthetic mails in five layouts, re-poll and crash-replay idempotency, the tail arriving later, a retimed leg, instruction mails stored and ignored.
+- Mutation check: 12 single-rule breaks (sender match, seen set, the switch, unref, replay id, label refusal, display-name handling, forwarded-header drop, EST-in-July, weekday check, route airports, mid-value airport words): each turns at least one test red.
+- tsc ratchet 6 <= 6 (the 3 errors in billing.ts are on main). Counter ratchet OK; pins raised: tests 1013 -> 1015, assertions 46093 -> 46328. Deploy gate smoke PASS (health 200 in 2.6 s with the switch off).
+DOWNSTREAM (two steps): switch on + key set -> the poller lists the inbox every 5 minutes -> an approved sender's mail is stored and read -> placeholders appear on the owner route -> the ADS-B app (another session) and later the web watch list read them. Switch off (today): nothing runs; the route answers an empty list.
+NOT DONE, STATED: no page reads the route yet (UI_COVERAGE.md lists it as missing, with its placement); the real hit rate is unknown until the owner forwards a mail; a table whose columns are one space apart is not read (kept for review); yearless dates are not read; attachments (PDF itineraries) are listed by name and size, not read.
+NEEDS THE HUMAN (wishlist.md, same date): the approved sender addresses; the AgentMail key in Railway; how long forwarded mail is kept.
+STARVED: no (next: billing.ts points at the auth database, the 2026-07-05 wishlist proposal; nothing in billing can pass an end-to-end test before that).

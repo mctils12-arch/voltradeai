@@ -48,7 +48,7 @@ import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
-import { nearestAirport } from "./airportsIndex";
+import { nearestAirport, airportByIdent } from "./airportsIndex";
 import { registerArchiveOffloadRoutes } from "./archiveOffload";
 import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { registerReplayGnssRoute } from "./replayGnss";
@@ -64,6 +64,7 @@ import { budgetStatus as tiles3dBudgetStatus, loadLedger as loadTiles3dLedger, a
 import { is3dTilesUrl, withKey as tiles3dWithKey, ROOT_URL as TILES3D_ROOT_URL } from "./tiles3dProxy";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { liveSiteReport } from "./siteReport";
+import { scheduleIngestView, setScheduleAirportLookup, startScheduleIngest } from "./scheduleIngest";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed } from "./vesselStream";
 import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
@@ -4287,6 +4288,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.set("Cache-Control", "no-store");
     try { res.json(liveSiteReport(db)); }
     catch (e) { res.status(500).json({ error: "site report unavailable", detail: e instanceof Error ? e.message : String(e) }); }
+  });
+
+  // Schedule mail -> placeholder flights (server/scheduleIngest.ts). It runs
+  // only with SCHEDULE_INGEST_ENABLED and AGENTMAIL_API_KEY both set; otherwise
+  // no timer exists and nothing is requested. Mail is private: owner-only route.
+  setScheduleAirportLookup((code) => { const a = airportByIdent(code); return a ? { icao: a.id, name: a.n } : null; });
+  startScheduleIngest();
+  app.get("/api/admin/schedule-ingest", requireOwner, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const out = scheduleIngestView({ source: typeof req.query.source === "string" ? req.query.source : undefined });
+    res.status(out.status).json(out.body);
   });
 
   // ── Self-serve preview API key accounts (PLATFORM P3,

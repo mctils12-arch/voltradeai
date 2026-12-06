@@ -1,0 +1,15 @@
+SYNTHETIC FIXTURE (written for tests; not a real email, operator, traveller or trip)
+
+FYI - new trip for next week.
+
+From: Dispatch Desk <dispatch@charter-operator.example>
+Sent: Monday, December 7, 2026 9:12 AM
+To: Traveler One <traveler@corp.example>
+Subject: Itinerary 2026-0193 confirmed
+
+Itinerary #: QX-20193
+Date: December 18, 2026
+Depart: Teterboro, NJ - TEB
+Arrive: Chicago Midway (MDW)
+Departure Time: 7:45 AM Eastern
+Aircraft Registration: To be advised
