@@ -69,6 +69,7 @@ import { haversineNm, worldPlan, type PlanDisc } from "./globalDiscPlan";
 import { MAX_DISC_AGE_MS, SweepScheduler, UA, sweepEnabled, unrefTimer } from "./globalSweep";
 import { majorAirportPoints } from "./airportsIndex";
 import { billingActive } from "./providerCompliance";
+import { legacyCallAllowed } from "./providers/aircraft/index";
 import type { AircraftPoint } from "./datacoreArchive";
 
 /** The bus origin of a failover disc (snapshot `via`, archive decision). */
@@ -153,6 +154,12 @@ export function failoverOffReason(env: NodeJS.ProcessEnv = process.env): string 
   if (failoverRpsFromEnv(env) <= 0) return "SWEEP_FAILOVER_RPS=0";
   if (!sweepEnabled(env)) return "the world sweep itself is off (GLOBAL_SWEEP_ENABLED=0)";
   if (billingActive(env)) return "billing is active: adsb.fi and airplanes.live are non-commercial";
+  // commercial mode without a billing signal (AIRCRAFT_MODE=commercial): the
+  // same rule, from the provider registry. Off unless a provider it could
+  // ask is cleared for commercial use (neither is, 2026-12-06).
+  if (!FAILOVER_PROVIDERS.some((p) => legacyCallAllowed(p.key, env))) {
+    return "commercial mode (AIRCRAFT_MODE=commercial): adsb.fi and airplanes.live are non-commercial";
+  }
   return null;
 }
 

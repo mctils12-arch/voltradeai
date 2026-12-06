@@ -5199,3 +5199,78 @@ HONESTY CLAUSE: one receiver does not make the map worldwide by itself, and a pa
 
 THE ASK: (1) send the adhoc key form (Option A), today, free; (2) say yes or no to one receiver and where it will sit (Option B); (3) nothing to buy from Option C now. A second receiver adds a second region and a spare for the feeder keys; decide after the first has run a month.
 SPEND PROPOSED: about USD 200-250 once (Option B). USD 0 recurring.
+
+## 2026-12-06 — BEFORE BILLING IS TURNED ON: commercial mode now binds, and today it removes most of the live aircraft map (feeds agent, Workstream D; an owner decision, no spend proposed here)
+
+WHAT CHANGED (the change that ships with this entry; it updates the "WHAT IT DOES NOT DO YET" line of the register above): `AIRCRAFT_MODE=commercial`, or any billing signal (BILLING_ENABLED=true, or a Stripe key present), now stops every aircraft request path from asking a provider that is not cleared for commercial use. Before it, the sweep failover and the tracked-planes backup already stopped under billing, but the viewport chain (the map's own requests) and the gap-fill (which also answers the selected plane) kept asking airplanes.live and adsb.fi. That was the licence violation that blocked billing. It is closed: tests hold that in commercial mode none of the five paths can send those providers, or OpenSky, a request. OpenSky is stricter still (lead's ruling): its terms require a written agreement for operational use even when nothing is sold, so it is not asked in either mode until a human marks the licence held in the registry. Its credentials are not set in production, so nothing changes there today.
+
+WHAT IT COSTS, MEASURED (production, 2026-12-06, GET /api/data/aircraft/global):
+- 20:39Z: 9,764 aircraft in the worldwide snapshot, 9,764 of them (100%) from adsb.fi.
+- 20:42Z: 5,535 aircraft, 5,012 from adsb.fi (90.6%) and 523 from adsb.lol's LADD list.
+- adsb.lol, the one cleared provider, gives this server 500 requests a day (no key). At that limit the server's own rule keeps it for the watched tails and the LADD list: the world sweep, the map's viewport requests and the selected-plane lookups do not ask it at all.
+SO, IN PLAIN WORDS: the day billing is switched on with things as they are, the live aircraft layer shows the watched tails, the LADD list (about 500 aircraft) and nothing else. Roughly nine aircraft in ten disappear from the map, in every region, and a viewport request answers "aircraft feed unavailable". Nothing is estimated or back-filled to hide it. /api/health (`checks.aircraft_providers.commercial_mode`) and the worldwide endpoint (`coverage.licence`) state the same count live, before and after the switch, with the number of requests not sent.
+
+WHAT RESTORES IT (each is in the two entries above, with prices and the BUILD-FIRST analysis):
+1. the free adsb.lol "adhoc" key: 1,000 a day. Still under the 5,000 a day at which the world sweep runs, so it does not bring the map back by itself;
+2. one receiver and the adsb.lol feeder key (about USD 200-250 once): 7,200 a day, and the whole-world snapshot from the receiver's address. The first step that makes a commercial map worldwide again, at a slower refresh than today's;
+3. adsb.lol's "center" plan (EUR 499 a month): the whole world in one request, the full present design;
+4. a commercial arrangement with adsb.fi or airplanes.live (no price published; "contact us"), or an OpenSky licence (no price published).
+Until one of these exists, turning billing on trades the live map for the right to charge. That is the owner's call to make with this number in view; nothing in the code makes it for them.
+
+THE TRIPWIRE STAYS AS IT IS (lead's ruling, 2026-12-06): under billing the `licensing` health check (providerCompliance.ts) still reads "violation" and degrades /api/health, because it counts the providers NAMED in the chain, not the ones that can be asked. It is a second, independent check and it is not changed. Whether it should read the gate or outcomes instead is the owner's decision, filed in the next entry with the exact before and after.
+
+## 2026-12-06 — TWO OWNER DECISIONS ON LICENCES: (1) should the MONETIZATION TRIPWIRE read the licence gate? (2) the replay archive holds positions from a non-commercial provider (feeds agent; rule change proposed, none applied; no spend)
+
+### (1) The tripwire and the gate: exact before and after
+
+NOTHING IS CHANGED: providerCompliance.ts and its tests are as the human approved them on 2026-07-03. This is the proposal, for a yes or a no.
+
+- WHAT THE TRIPWIRE REPORTS UNDER BILLING TODAY (BILLING_ENABLED=true, or a Stripe key present): `aircraftProviderCompliance()` answers `violation`, "billing is active but non-commercial-licensed aircraft provider(s) remain in the chain: airplaneslive, adsbfi (plus opensky when its credentials are set)". /api/health then shows `checks.licensing: warning` and top-level `status: degraded` (never the HTTP code), and a COMPLIANCE-WARNING row goes to the audit log every 6 hours. It reports this because those providers are NAMED in the chain. It does not look at whether a request can reach them.
+- WHAT IS TRUE SINCE THE BINDING CHANGE: under billing no request can reach them (the licence gate; tests on all five paths). So with the gate working, billing on means a permanent `degraded` for a violation that is not happening.
+- WHAT IT WOULD REPORT IF IT READ THE GATE: `ok` under billing whenever the gate refuses every named non-commercial provider; `violation` only when the gate would let one through (for example a provider wrongly marked cleared in the registry).
+- WHAT PROTECTION IS LOST BY THAT: today the tripwire is INDEPENDENT of the gate. If the gate has a bug, or a new code path asks a non-commercial provider without calling the gate, today's tripwire still alarms, because it only reads the list of names. A tripwire that reads the gate is silent in exactly that case: the same wrong answer feeds both. What would remain is the test that every module naming those hosts is one of the five gated ones.
+- A THIRD FORM, which keeps the independence: the tripwire reads OUTCOMES, not the gate. Violation when, under billing, any non-commercial provider actually answered a request or holds a row in the live snapshot (both are already counted: the snapshot's rows by provider, each path's request counters). A gate bug then still alarms, within one request, and a working gate reads `ok`.
+OPTIONS: (A) leave it (loud forever under billing; the owner reads `degraded` as "names still in the chain", and the `aircraft_providers` block for what is really asked); (B) read the gate (clean health, protection above lost); (C) read outcomes (clean health when nothing non-commercial answers, independent of the gate; a few hours of work plus new tests, and the old tests' meaning changes, so it needs the owner's yes). RECOMMENDATION: (C) before billing is turned on, (A) until then.
+
+### (2) The replay archive: which provider each archived aircraft position came from
+
+WHY IT MATTERS: commercial mode stops NEW requests to non-commercial providers. It does not touch positions already archived, and the track and replay routes serve them. adsb.fi's terms: "personal, non-commercial use only. You may not license, sell, rent, or lease any part of the data or the service." Whether archived adsb.fi positions may be shown or sold in a paid product is a licence question for the owner (and for adsb.fi, if asked). Nothing is filtered or gated by this entry.
+
+MEASURED (read-only, production, 2026-12-06 ~21:50-21:57Z, GET /api/diag/archive?stream=aircraft&day=D&limit=5000, one request per 12 s). Every archived aircraft line carries its provider (`pv`). THE SAMPLE IS THE FIRST 5,000 LINES OF EACH UTC DAY, the minutes shown after 00:00 UTC, not the whole day: the probe reads a day in time order and stops at its limit. So these are shares of each day's first hour or so, not of the day.
+
+| UTC day | lines read | they span | adsb.fi | adsb.lol | other / no tag |
+|---|---|---|---|---|---|
+| 2026-12-06 | 5,000 | 77 min | 2,417 (48.3%) | 2,583 (51.7%) | 0 |
+| 2026-12-05 | 5,000 | 97 min | 3,176 (63.5%) | 1,824 (36.5%) | 0 |
+| 2026-12-04 | 5,000 | 80 min | 3,098 (62.0%) | 1,902 (38.0%) | 0 |
+| 2026-12-03 | 5,000 | 80 min | 3,106 (62.1%) | 1,894 (37.9%) | 0 |
+| 2026-12-02 | 5,000 | 92 min | 3,045 (60.9%) | 1,955 (39.1%) | 0 |
+| 2026-12-01 | 5,000 | 92 min | 3,328 (66.6%) | 1,672 (33.4%) | 0 |
+| 2026-11-30 | 5,000 | 76 min | 3,104 (62.1%) | 1,896 (37.9%) | 0 |
+| 2026-11-29 | 5,000 | 100 min | 3,372 (67.4%) | 1,628 (32.6%) | 0 |
+| 2026-11-28 | 5,000 | 120 min | 3,770 (75.4%) | 1,230 (24.6%) | 0 |
+| 2026-11-27 | 5,000 | 289 min | 2,870 (57.4%) | 2,130 (42.6%) | 0 |
+| 2026-11-26 | 5,000 | 70 min | 2,532 (50.6%) | 2,468 (49.4%) | 0 |
+| 2026-11-25 | 5,000 | 61 min | 2,575 (51.5%) | 2,425 (48.5%) | 0 |
+| 2026-11-24 | 5,000 | 66 min | 2,908 (58.2%) | 2,092 (41.8%) | 0 |
+| 2026-11-23 | 5,000 | 74 min | 2,607 (52.1%) | 2,393 (47.9%) | 0 |
+| 2026-11-22 | 5,000 | 101 min | 2,865 (57.3%) | 2,135 (42.7%) | 0 |
+| 2026-11-21 | 5,000 | 52 min | 3,211 (64.2%) | 1,789 (35.8%) | 0 |
+| 2026-11-20 | 5,000 | 43 min | 1,727 (34.5%) | 3,273 (65.5%) | 0 |
+| 2026-11-19 | 5,000 | 54 min | 2,583 (51.7%) | 2,417 (48.3%) | 0 |
+| 2026-11-18 | 5,000 | 61 min | 2,509 (50.2%) | 2,491 (49.8%) | 0 |
+| 2026-11-17 | 5,000 | 16 min | 1,071 (21.4%) | 3,929 (78.6%) | 0 |
+| 2026-11-16 | 5,000 | 20 min | 372 (7.4%) | 4,628 (92.6%) | 0 |
+| 2026-11-15 | 5,000 | 26 min | 307 (6.1%) | 4,693 (93.9%) | 0 |
+| 2026-11-07 to 2026-11-14 | 0 | | | | the probe returned no files for these 8 days (older than the local tier); not measured, not assumed empty |
+
+READING IT:
+- Since 2026-11-18, the day after adsb.lol's daily quota was found and its lanes were held back, adsb.fi is the larger part: 54,803 of 95,000 sampled lines (57.7%) over 19 days, between 34.5% and 75.4% a day. Before that (11-15, 11-16) it was 6-7%.
+- No line carried airplanes.live or OpenSky, and none lacked a tag.
+- The archive is also much thinner since 11-17: 5,000 lines took 16-26 minutes of a day before, and 43-289 minutes after. The bulk log of the adsb.lol world sweep was switched off that day to cut the hosting bill.
+- So for "World Replay" as a paid product: the two days measured before the change are about 93% adsb.lol (ODbL: sellable with attribution and share-alike), and the weeks since are more than half adsb.fi (not sellable under its public terms). Earlier months were not measured. The archive can be split exactly, because every line names its provider; nothing has to be guessed.
+- NOT MEASURED: the whole of each day (a full count needs a counting probe, a small build); days before 11-15; the watched tails' permanent log, which takes adsb.fi fixes from its backup poller.
+
+VESSELS, for completeness: archived vessel lines carry NO provider tag. The archive has two sources by construction: aisstream.io (worldwide; its redistribution terms are marked "re-read at switch" in the 2026-07-04 checklist above, still not re-read) and Fintraffic / Digitraffic (Finnish waters; CC BY 4.0, commercial use allowed with credit). Their shares cannot be read from the rows. If the vessel replay is to be sold, the vessel writer needs a provider tag first (a small change; not made here).
+
+THE ASK: (a) for the tripwire, A, B or C; (b) for the archive, whether paid replay may include adsb.fi-sourced positions (ask adsb.fi, or sell only the adsb.lol part); (c) whether to build the full-day counting probe and the vessel provider tag so both questions have exact numbers.

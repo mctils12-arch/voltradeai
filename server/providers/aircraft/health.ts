@@ -1,7 +1,8 @@
 // The /api/health block for the aircraft providers (Workstream D, 2026-12-06):
 // for every ENABLED provider, what was used against its ceiling per minute and
-// per day; for every other declared provider, why it is off and whether a
-// legacy code path still calls it.
+// per day; for every other declared provider, why it is off, whether a legacy
+// code path names it and whether that path may ask it now; and what
+// commercial mode costs, counted on the worldwide snapshot's rows.
 //
 // Same contract as the `feeds`, `jobs` and `charts` checks: informational.
 // It never flips the top-level `status` and never touches the HTTP code
@@ -10,9 +11,11 @@
 
 import { adsbLolGovernor, type UpstreamGovernor } from "../../adsbGovernor";
 import {
-  AIRCRAFT_PROVIDERS, aircraftMode, enableDecision, legacyActive, legacyUnclearedProviders, tiersForDailyLimit,
-  type AircraftProviderSpec,
+  AIRCRAFT_PROVIDERS, aircraftMode, clearedForCommercialUse, commercialModeReadout, enableDecision, legacyActive,
+  legacyCallDecision, tiersForDailyLimit,
+  type AircraftProviderSpec, type CommercialModeReadout,
 } from "./index";
+import { aircraftRowsBySource, licenceRefusals } from "./licenceGate";
 
 export interface ProviderUsageBlock {
   licence_class: string;
@@ -58,10 +61,16 @@ export interface AircraftProvidersHealth {
   mode_conflict: boolean;
   enabled: string[];
   providers: Record<string, ProviderUsageBlock>;
-  /** declared, not enabled: licence class, why off, and whether a legacy path calls it today */
-  disabled: { key: string; licence_class: string; reason: string; legacy_path_active: boolean }[];
-  /** providers a legacy path calls today whose licence is not commercial (what the licensing check watches) */
+  /** declared, not enabled in the registry: licence class and why; whether a
+   *  code path that predates the registry names it (and its credentials are
+   *  set); and whether that path may ask it now (the licence gate) */
+  disabled: { key: string; licence_class: string; reason: string; legacy_path_active: boolean; asked_now: boolean; not_asked_reason: string | null }[];
+  /** providers a legacy path asks NOW that are not cleared for commercial use
+   *  (always empty in commercial mode: the gate refuses them) */
   legacy_uncleared: string[];
+  /** what commercial mode costs, on the rows the worldwide snapshot holds now,
+   *  and the requests not sent because of the licence rule since boot */
+  commercial_mode: CommercialModeReadout & { requests_not_sent: Record<string, Record<string, number>> };
   gates_top_level_status: false;
 }
 
@@ -108,22 +117,32 @@ function usageBlock(spec: AircraftProviderSpec, gov: UpstreamGovernor, now: numb
 
 /** The block. `governors` maps a provider key to its governor; today only
  *  adsb.lol has one. An enabled provider without a governor is reported with
- *  a warning rather than left out. */
+ *  a warning rather than left out. `rowsBySource` is the worldwide snapshot's
+ *  rows by provider (default: the registered snapshot; null = none to read). */
 export function aircraftProvidersHealth(
   now: number = Date.now(),
   env: NodeJS.ProcessEnv = process.env,
   governors: Record<string, UpstreamGovernor> = { adsblol: adsbLolGovernor },
   specs: readonly AircraftProviderSpec[] = AIRCRAFT_PROVIDERS,
+  rowsBySource: Record<string, number> | null = aircraftRowsBySource(now),
 ): AircraftProvidersHealth {
   const m = aircraftMode(env);
   const providers: Record<string, ProviderUsageBlock> = {};
   const enabled: string[] = [];
   const disabled: AircraftProvidersHealth["disabled"] = [];
   const warnings: string[] = [];
+  const legacy: string[] = [];
   for (const spec of specs) {
     const d = enableDecision(spec, env);
     if (!d.enabled) {
-      disabled.push({ key: spec.key, licence_class: spec.licence.class, reason: d.reason, legacy_path_active: legacyActive(spec, env) });
+      const active = legacyActive(spec, env);
+      const call = legacyCallDecision(spec.key, env, specs);
+      const asked = active && call.allowed;
+      disabled.push({
+        key: spec.key, licence_class: spec.licence.class, reason: d.reason,
+        legacy_path_active: active, asked_now: asked, not_asked_reason: active && !call.allowed ? call.reason : null,
+      });
+      if (asked && !clearedForCommercialUse(spec)) legacy.push(spec.key);
       continue;
     }
     enabled.push(spec.key);
@@ -131,14 +150,7 @@ export function aircraftProvidersHealth(
     if (!gov) { warnings.push(`${spec.key} is enabled but has no governor: its use is not counted`); continue; }
     providers[spec.key] = usageBlock(spec, gov, now);
   }
-  const legacy = legacyUnclearedProviders(env, specs);
   if (m.conflict) warnings.push("AIRCRAFT_MODE=noncommercial is set while billing signals are present: commercial mode is in force");
-  if (m.mode === "commercial" && legacy.length) {
-    warnings.push(
-      `commercial mode does not yet switch off the code paths that predate the registry: ${legacy.join(", ")} `
-      + "(non-commercial or unlicensed) can still be called; see the licensing check",
-    );
-  }
   return {
     status: warnings.length ? "warning" : "ok",
     ...(warnings.length ? { detail: warnings.join("; ") } : {}),
@@ -149,6 +161,7 @@ export function aircraftProvidersHealth(
     providers,
     disabled,
     legacy_uncleared: legacy,
+    commercial_mode: { ...commercialModeReadout(rowsBySource, env, specs), requests_not_sent: licenceRefusals() },
     gates_top_level_status: false,
   };
 }

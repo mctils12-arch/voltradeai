@@ -297,7 +297,7 @@ test("AIRCRAFT_MODE: two values, default non-commercial, billing forces commerci
   );
 });
 
-test("AIRCRAFT_MODE changes nothing today: same enabled set, same health figures in both modes", () => {
+test("AIRCRAFT_MODE changes nothing in the ENABLED set or the enabled provider's figures; it binds the legacy paths", () => {
   const g = new UpstreamGovernor({ bgRps: 0.4, ceilingRps: 1 });
   g.noteQuota(headers({ "x-ratelimit-limit": "500, 500;w=86400", "x-ratelimit-remaining": "239", "x-ratelimit-reset": "3600" }), T0, 200);
   const a = aircraftProvidersHealth(T0, env({ AIRCRAFT_MODE: "noncommercial" }), { adsblol: g });
@@ -307,10 +307,13 @@ test("AIRCRAFT_MODE changes nothing today: same enabled set, same health figures
   assert.deepEqual(b.providers, a.providers);
   assert.equal(a.mode, "noncommercial");
   assert.equal(b.mode, "commercial");
-  // what it does NOT do yet is said, not hidden
+  // since the mode binds (aircraftLicenceGate.test.ts), commercial mode asks no
+  // uncleared provider and there is nothing left to warn about
   assert.equal(a.status, "ok");
-  assert.equal(b.status, "warning");
-  assert.match(b.detail!, /does not yet switch off the code paths that predate the registry: airplaneslive, adsbfi/);
+  assert.equal(b.status, "ok");
+  assert.deepEqual(a.legacy_uncleared, ["airplaneslive", "adsbfi"]);
+  assert.deepEqual(b.legacy_uncleared, []);
+  assert.equal(b.commercial_mode.in_force, true);
 });
 
 // ── 5. the registry and the compliance tripwire agree ──
@@ -360,7 +363,7 @@ test("each declared legacy path is a module that really names the provider's hos
 test("no new provider is called: the registry folder fetches nothing and reads no secret", () => {
   const dir = path.join(HERE, "providers", "aircraft");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts"));
-  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "opensky.ts", "types.ts"]);
+  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "licenceGate.ts", "opensky.ts", "types.ts"]);
   for (const f of files) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     assert.doesNotMatch(src, /\bfetch\s*\(/, `${f} sends no request`);

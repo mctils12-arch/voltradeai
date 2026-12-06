@@ -21,6 +21,7 @@
 
 import { mapPointAircraft, type DiscPlan } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
+import { licenceGate, type LicencePath } from "./providers/aircraft/licenceGate";
 
 /** viewports wider than this (one disc) are not gap-filled */
 export const GAPFILL_MAX_RADIUS_NM = 60;
@@ -56,6 +57,8 @@ export function mergeMissing<T extends { icao24?: string | null }>(primary: T[],
 export interface GapFillStats {
   disc_requests: number; hex_requests: number; rows_added: number;
   skipped_rate: number; errors: number; last_error: string | null;
+  /** fills not asked because adsb.fi's licence is non-commercial and the mode is commercial */
+  skipped_licence: number;
 }
 
 export interface GapFiller {
@@ -78,14 +81,26 @@ export function createGapFiller(deps: {
   headers?: Record<string, string>;
   timeoutMs?: number;
   enabled?: boolean;
+  /** where the licence mode is read (default process.env) */
+  env?: NodeJS.ProcessEnv;
+  /** May this path ask adsb.fi? Default: the registry's licence gate, read
+   *  at every call (commercial mode: no, and no request is sent). */
+  licence?: (path: LicencePath) => boolean;
 } = {}): GapFiller {
   const enabled = deps.enabled ?? gapFillEnabled();
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   const headers = deps.headers ?? { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" };
   const timeoutMs = deps.timeoutMs ?? GAPFILL_TIMEOUT_MS;
+  const licence = deps.licence ?? ((path: LicencePath) => licenceGate(GAPFILL_PROVIDER, path, deps.env));
   let lastAt = -Infinity;
-  const s: GapFillStats = { disc_requests: 0, hex_requests: 0, rows_added: 0, skipped_rate: 0, errors: 0, last_error: null };
+  const s: GapFillStats = { disc_requests: 0, hex_requests: 0, rows_added: 0, skipped_rate: 0, errors: 0, last_error: null, skipped_licence: 0 };
+  /** the licence before the rate slot: a refusal must not use up the slot */
+  const allowed = (path: LicencePath): boolean => {
+    if (licence(path)) return true;
+    s.skipped_licence++;
+    return false;
+  };
 
   const takeSlot = (): boolean => {
     const t = now();
@@ -109,7 +124,7 @@ export function createGapFiller(deps: {
 
   return {
     async fillDisc(plan, primary, providersUsed) {
-      if (!enabled || !shouldGapFill(plan, providersUsed) || !takeSlot()) return { aircraft: primary, added: 0 };
+      if (!enabled || !shouldGapFill(plan, providersUsed) || !allowed("gapfill") || !takeSlot()) return { aircraft: primary, added: 0 };
       s.disc_requests++;
       const c = plan.centers[0];
       const raw = await get(adsbFiDiscUrl(c.lat, c.lon, plan.radiusNm));
@@ -130,7 +145,7 @@ export function createGapFiller(deps: {
       return { aircraft: merged, added };
     },
     async fetchHex(hex) {
-      if (!enabled || !takeSlot()) return [];
+      if (!enabled || !allowed("selected") || !takeSlot()) return [];
       s.hex_requests++;
       const raw = await get(adsbFiHexUrl(hex));
       if (!raw) return [];
