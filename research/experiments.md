@@ -122179,3 +122179,97 @@ HARNESS: node scripts/visual_check.mjs --page data, 0 hard failures at 390/768/1
 
 RESULT vs PRIOR: partly refuted (strain unusable), as measured above. Live check after deploy: /api/data/replay/grid?at=<an hour 2+ h ago> should show 12 BAs "ok" with 24 h changes within ±15%.
 STARVED: yes (next: the diag bbox fix, then chokepoints per the lead's spec).
+
+RESULT vs PRIOR: as stated. After deploy: /api/data/grid-stress shows every forecast_strain_pct null with strain_withheld, and composites null except ERCO on dates with weather.
+
+OPEN, filed in research/open_questions.md (bf1-bf3):
+- the forecast archive repair (its own PR, after the chokepoint counter);
+- CISO's own EIA forecast gap;
+- the gate-2 scripts' DF reads.
+STARVED: no (next: rowInBbox, then the chokepoint counter).
+
+
+## 2026-12-06 (Sunday ~00:30Z, market closed, deploy window open) [PIPELINE] — T-DATACORE (server/chokepointTransits.ts new + test, datacore/manifests/chokepoints.json new, the heartbeat registry row in server/jobHeartbeat.ts) + shared (server/routes.ts boot line, package.json, ci/counter_baseline.txt, research/experiments.md, research/wishlist.md) — STRAIT CROSSINGS RECORD (World Replay Part B; chokepoints PR 1 of 2: the job, the record, the backfill, the heartbeat)
+VERSION: v1.0.1603 (rebased onto #1961 v1.0.1602; first written as v1.0.1595).
+
+WHY: the brief's "chokepoint transit counters" did not exist (found 2026-12-05). The lead's decision was to build them as a new DERIVED product from our AIS archive, with cited gate lines and measured receiver coverage. RAW derived counts, not a signal (no ladder gate).
+
+GATE LINES (cited, not drawn by us): the IHO S-23 (1953) limit lines across six straits, with the PANGAEA digitization's coordinates (Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0).
+- The six: Hormuz (Persian Gulf / Gulf of Oman), Bab-el-Mandeb (Red Sea / Gulf of Aden), Gibraltar (eastern limit, Europa Point to Point Almina), Dover (Walde to Leathercoat Point), the Bosporus (northern entrance, Rumili to Anatoli), Singapore Strait (western limit, Tanjong Piai to Little Karimun).
+- Each digitized end matches the degree values S-23 gives, to within 0.5 arc-minute, and the code keeps them beside the coordinates.
+- Left out: Panama (no S-23 limit), the Suez Canal (S-23 defines only the Gulf of Suez entrance), Malacca north (a ~400 km limit).
+- The IHO PDF is a scan; its text could not be machine-read here. The limits are checkable by eye against it.
+
+COVERAGE MEASURE: self-contained.
+- PortWatch's terms need permission for commercial reuse (research/wishlist.md, 2026-12-06), so no PortWatch number is in the code, the API or the UI.
+- A gate-hour has coverage when ≥ 2 distinct vessels are in the gate box (the line's extent padded 0.25°). The class is the share of such hours over a rolling 7 days, among hours with vessel data.
+
+THRESHOLDS, filed BEFORE THE FIRST RUN (the lead approved thin < 0.1 / partial 0.1–1.0 / covered ≥ 1.0 for the PortWatch ratio; with the measure changed, these replace them, said here and in the PR):
+- thin < 0.25;
+- partial 0.25–0.9;
+- covered ≥ 0.9;
+- unknown when no hour in the window has vessel data.
+
+PRIOR (stated before the first run):
+- From the 2026-11-21..27 rollups (vessels per day in a ±0.3° box): Gibraltar ~397, Dover ~282, Singapore ~377, Bosporus ~23, Hormuz ~2, Bab-el-Mandeb ~2.
+- Expected coverage shares and classes:
+
+| Gate | Expected share | Class |
+|---|---|---|
+| Gibraltar, Dover, Singapore | ≥ 0.95 | covered |
+| Bosporus | 0.25–0.6 | partial |
+| Hormuz, Bab-el-Mandeb | < 0.1 | thin |
+
+- Expected crossings per day:
+  - Dover: 200–500 (ferries counted under passenger);
+  - Gibraltar: 100–300 (ferries likewise);
+  - Singapore: 150–400;
+  - Hormuz and Bab-el-Mandeb: 0–3.
+- A box count above the true transit count is expected wherever local traffic (ferries, anchorages, port calls) sits inside the box. That is why crossings, not box vessels, are the traffic figure, and why the class only reads presence.
+
+BUILT:
+- server/chokepointTransits.ts: per gate per UTC hour:
+  - distinct vessels whose consecutive fixes (≤ 2 h apart) cross the line, counted in the hour of the first fix past it;
+  - those crossings by the sea moved into, and by AIS class (cargo 70-79, tanker 80-89, passenger 60-69, other);
+  - box_vessels and box_fixes, the coverage reading.
+  - A missing hour is written as state no_vessel_data (why: missing | fetch_failed | unreadable), never zeros.
+  - The carry joins the last fix of one hour to the first of the next; a gap or a restart breaks it.
+- The job: every 10 min (first pass 3 min after boot), heartbeat "chokepoint_transits".
+  - Up to 6 closed hours a pass, oldest unprocessed first, within the last 30 days; a 15-minute settle.
+  - Reads local hours first, then R2 through the boot cold source, whose cache is the container's tmp dir, not the volume.
+  - A regex pre-filter keeps only fixes inside a gate box before any JSON.parse.
+  - Progress is kept in _progress.json; day files are gzipped after 3 days through gzipDayFile.
+- datacore/manifests/chokepoints.json: source, license (aisstream terms for the counts; CC BY 3.0 for the gates), attribution, field map, confidence model. It also puts the record on the Streams tab, the UI counterpart for this PR. The replay read, manifest row and chip come in PR 2.
+
+MEASURED:
+- Synthetic hour shaped like the live vessel hours (100,000 rows, 1.39 MB gz; the live R2 mean is 1.87 MB gz): read with the pre-filter 92 ms; 2,984 fixes kept; count 3.2 ms.
+- A 6-hour pass is ~0.6 s every 10 min. The 30-day backfill (~720 hours) finishes in ~20 hours of passes.
+- STORAGE ADDED (B5): ~32.6 KB/day as plain files for the first 3 days, then ~2.3 KB/day gzipped (~0.9 MB a year), plus _progress.json (~8 KB).
+- R2 (a): the backfill reads only hours older than the vessel local floor (8 days): ~22 days × 24 = ~528 GETs once. Hours younger than 8 days are read from the volume. After the backfill, new hours are counted while still local, so steady state is ~0 R2 reads, plus at most one GET per restart when the carry is rebuilt from an hour already in R2. GETs are Class B operations; the free tier is 10 M a month and R2 egress is free.
+- EVENT LOOP (b): the hour is streamed (readline over a gunzip stream), so the loop yields between chunks, not only between hours. Measured longest block while reading one hour: 2.9 ms (100,000 rows) and 1.6 ms (250,000 rows); p99 1.4 ms.
+- CPU PER PASS (c):
+  - a 6-hour backfill pass: 617 ms wall, ~650 ms CPU, longest block 5.8 ms;
+  - during the US regular session (09:30-16:00 ET, weekdays; holidays treated as session days) a pass does ONE hour, ~120 ms CPU every 10 min, so the backfill batch never runs beside Tier-1 at full size.
+
+DURABILITY (the lead's review, 2026-12-06):
+- (1) CARRY ACROSS RESTARTS. The join of an hour's first fixes to the previous hour's last fixes was process memory. After a restart it is rebuilt from the previous hour's own file (local or R2). Where that hour has no readable file, the hour's lines say carry false and their count is a floor.
+- (2) DUPLICATES. A process exit between appending an hour and saving progress re-appends the hour. The record is read through ONE reader, readChokepointRecords: LAST line wins per (gate, t), .gz read before the plain file, at most 31 days. PR 2's replay read and B3's rules both use it.
+- (3) TRANSIENT FAILURES STAY RETRYABLE. A failed R2 fetch or an unreadable file is neither appended nor marked done. It is retried on later passes, with the count kept in _progress.json, up to 12 attempts (~2 h). Only then is the hour written as no_vessel_data with why and attempts.
+  - "missing" (no file anywhere) is final once the hour has settled, because a vessel hour leaves the volume only once its whole day is verified in R2 and is ≥ 8 days old (archiveOffload.ts VESSEL_HOT_TIER_DAYS).
+  - On a server without the cold tier, a missing hour older than 8 days stays retryable.
+- TESTS +7: carry rebuilt after a restart; carry false without a previous file; a simulated crash between the two writes, read back one line per gate-hour, last wins; .gz before late plain lines, gate filter, day bound; fetch failure retried, then counted on success, then bounded to no_vessel_data with its attempts; missing final vs retryable without the cold tier; the session throttle. 16 in the file.
+
+TESTS: server/chokepointTransits.test.ts (9 first, 16 after the review; see DURABILITY):
+- gates, S-23 wording, opposite-side seas, the source string, the left-out reasons;
+- geometry: across, along, beyond the segment's end;
+- one hour: distinct crossings by sea and class, box coverage, a back-and-forth counted once, the carry across the hour boundary, a stale join refused;
+- the regex pre-filter over a gz hour file;
+- a pass over a temp archive: local, R2, a missing hour as no_vessel_data, progress, nothing twice;
+- the settle and open hour refused, gzip after 3 days;
+- coverage classes;
+- boot wiring and the registry row;
+- no trading imports.
+Also: jobHeartbeat 21/21 and manifests + streamsInventory 17/17.
+
+RESULT vs PRIOR: after deploy and the backfill, read /api/diag/archive?stream=chokepoints&day=<a day in the window>. Record per gate: the coverage share against the prior, crossings per day against the prior ranges, and the no_vessel_data hours. If Bosporus or a covered gate lands in another class, the thresholds are NOT moved silently: a follow-up entry states the measured shares first.
+STARVED: no (next: chokepoints PR 2, the replay read, manifest row and Time Machine chip).
