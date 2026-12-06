@@ -24,6 +24,7 @@ import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerSt
 import {
   StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, UNDER_REVIEW_COLOR, UNDER_REVIEW_LABEL, type StraitsFollowerState,
 } from "@/lib/replay/straitsReplay";
+import { subscribeOpenReplay, takePendingReplay, replayLine, type PendingReplay } from "@/lib/replay/openReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
@@ -144,6 +145,10 @@ export default function TimeScrubber({ map, onClose }: {
   // Window-mode state — owned by the fleet replay controller.
   const [windowSec, setWindowSec] = useState(DEFAULT_WINDOW_SEC);
   const [stepSec, setStepSec] = useState(DEFAULT_STEP_SEC);
+  // OPEN REPLAY (2026-12-06): a range asked for from a card or the search
+  // sheet (lib/replay/openReplay) fixes the window's END; without one the
+  // window ends "now" as before
+  const [fixed, setFixed] = useState<PendingReplay | null>(null);
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const [playhead, setPlayhead] = useState<{ value: number; target: number; playing: boolean } | null>(null);
   const ctrlRef = useRef<FleetReplayController | null>(null);
@@ -340,16 +345,42 @@ export default function TimeScrubber({ map, onClose }: {
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
     if (!isWindowMode) return;
-    const to = Math.floor(nowRef.current / 1000);
+    const to = fixed ? fixed.toSec : Math.floor(nowRef.current / 1000);
+    const from = fixed ? fixed.fromSec : to - windowSec;
     const ks = replayKindsFor(layer);
-    if (ks.length) ctrlRef.current?.setQuery({ kind: ks[0], fromSec: to - windowSec, toSec: to, stepSec });
+    if (ks.length) ctrlRef.current?.setQuery({ kind: ks[0], fromSec: from, toSec: to, stepSec });
     followersRef.current.forEach((f, i) => {
       const k = ks[i + 1];
-      if (k) f.setQuery({ kind: k, fromSec: to - windowSec, toSec: to, stepSec });
+      if (k) f.setQuery({ kind: k, fromSec: from, toSec: to, stepSec });
     });
+    // an asked-for range plays from its start; "now" windows start at their end
+    if (fixed) ctrlRef.current?.setPlayheadTarget(from);
     setTimeAxis({ mode: "live" });
     axisRef.current = null;
-  }, [layer, isWindowMode, windowSec, stepSec, map]);
+  }, [layer, isWindowMode, windowSec, stepSec, map, fixed]);
+
+  // OPEN REPLAY: take a request made before this panel loaded, then apply
+  // each later one while open (subscribe, not a map event: Law I holds)
+  useEffect(() => {
+    const apply = (p: PendingReplay) => {
+      setPlaying(false);
+      setLayer(p.kind === "world" ? WORLD_CHOICE : p.kind);
+      setStepSec(p.stepSec);
+      setWindowSec(p.toSec - p.fromSec);
+      setFixed(p);
+    };
+    const first = takePendingReplay();
+    if (first) apply(first);
+    return subscribeOpenReplay(() => { const p = takePendingReplay(); if (p) apply(p); });
+  }, []);
+
+  // frame the asked-for area once per request (a camera command, not a
+  // reaction to a map event)
+  useEffect(() => {
+    if (!map || !fixed?.bbox) return;
+    const [w, s, e, n] = fixed.bbox;
+    try { map.fitBounds([[w, s], [e, n]], { padding: 48, maxZoom: 11 }); } catch (err: unknown) { console.warn("[timescrub] frame replay:", err instanceof Error ? err.message : err); }
+  }, [map, fixed?.seq]);
 
   // one manifest read per window/step/kind (never per frame or per drag):
   // coverage is per archive hour, so the view at the moment of asking only
@@ -363,11 +394,11 @@ export default function TimeScrubber({ map, onClose }: {
     if (tfrOn) ks.push("tfr");
     if (gridOn) ks.push("grid");
     if (straitsOn) ks.push("chokepoints");
-    const to = Math.floor(nowRef.current / 1000);
+    const to = fixed ? fixed.toSec : Math.floor(nowRef.current / 1000);
     let url: string;
     try {
       const b = map.getBounds();
-      url = replayManifestUrl(ks, to - windowSec, to, manifestBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), map.getZoom(), stepSec);
+      url = replayManifestUrl(ks, fixed ? fixed.fromSec : to - windowSec, to, manifestBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), map.getZoom(), stepSec);
     } catch { return; } // style not ready — the strip simply stays off
     const ac = new AbortController();
     fetch(url, { signal: ac.signal })
@@ -375,7 +406,7 @@ export default function TimeScrubber({ map, onClose }: {
       .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
       .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
     return () => ac.abort();
-  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn, straitsOn]);
+  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn, straitsOn, fixed]);
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
@@ -430,13 +461,15 @@ export default function TimeScrubber({ map, onClose }: {
   };
 
   const data = replay?.data ?? null;
-  const toSec = Math.floor(nowRef.current / 1000);
-  const fromSec = toSec - windowSec;
+  const toSec = fixed ? fixed.toSec : Math.floor(nowRef.current / 1000);
+  const fromSec = fixed ? fixed.fromSec : toSec - windowSec;
   const winPlaying = !!playhead?.playing;
   const atIso = new Date(nowRef.current - hoursBack * 3600_000).toISOString();
   const cursorValue = playhead?.value ?? toSec;
   const cursorIso = new Date(cursorValue * 1000).toISOString();
-  const atLive = isWindowMode ? cursorValue >= toSec - 1 && !winPlaying : hoursBack === 0;
+  const atLive = isWindowMode ? !fixed && cursorValue >= toSec - 1 && !winPlaying : hoursBack === 0;
+  const windowOptions = WINDOW_OPTIONS_SEC.some((o) => o.value === windowSec) ? WINDOW_OPTIONS_SEC
+    : [...WINDOW_OPTIONS_SEC, { value: windowSec, label: windowSec < 86400 ? `${+(windowSec / 3600).toFixed(1)}h` : `${+(windowSec / 86400).toFixed(1)}d` }];
   const hasAircraft = kinds[0] === "aircraft";
   const approaches: CloseApproachEntry[] = (hasAircraft && data?.closeApproaches) || [];
   const caMeta = hasAircraft ? data?.closeApproachesMeta : undefined;
@@ -457,7 +490,7 @@ export default function TimeScrubber({ map, onClose }: {
       </div>
 
       <select className="vt-timescrub-layer" data-vt-timescrub-layer value={layer}
-              onChange={(e) => { setPlaying(false); setLayer(e.target.value); }}>
+              onChange={(e) => { setPlaying(false); setFixed(null); setLayer(e.target.value); }}>
         {LAYERS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
       </select>
 
@@ -465,14 +498,21 @@ export default function TimeScrubber({ map, onClose }: {
         <div className="vt-timescrub-window-row" data-vt-timescrub-window-row>
           <select className="vt-timescrub-layer" data-vt-timescrub-window value={windowSec}
                   aria-label="Replay window length"
-                  onChange={(e) => setWindowSec(Number(e.target.value))}>
-            {WINDOW_OPTIONS_SEC.map((o) => <option key={o.value} value={o.value}>{o.label} window</option>)}
+                  onChange={(e) => { setFixed(null); setWindowSec(Number(e.target.value)); }}>
+            {windowOptions.map((o) => <option key={o.value} value={o.value}>{o.label} window</option>)}
           </select>
           <select className="vt-timescrub-layer" data-vt-timescrub-step value={stepSec}
                   aria-label="Replay time step"
                   onChange={(e) => setStepSec(Number(e.target.value))}>
             {STEP_OPTIONS_SEC.map((o) => <option key={o.value} value={o.value}>{o.label} step</option>)}
           </select>
+        </div>
+      )}
+
+      {isWindowMode && fixed && (
+        <div className="vt-timescrub-cov-note" data-vt-timescrub-replaying style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+          <span>{replayLine(fixed)}</span>
+          <button className="vt-timescrub-chip" data-vt-timescrub-replay-clear onClick={() => setFixed(null)}>Back to now</button>
         </div>
       )}
 

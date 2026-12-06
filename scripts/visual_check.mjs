@@ -7079,6 +7079,30 @@ async function main() {
             try { const m = window.__vtMap; return !!m && (!!m.getLayer("replay-tfr-fill") || !!m.getLayer("replay-tfr-line") || !!m.getSource("replay-tfr")); } catch { return false; }
           });
           if (tfrLeft) checks.failures.push("timescrub: flight restriction layers/source left on the map after toggling off (Law IV teardown)");
+          // OPEN REPLAY (2026-12-06): a card or the search sheet opens a range
+          // through lib/replay/openReplay; the window event is the same
+          // request. The open panel must take it: the slider spans exactly
+          // the asked range, the line says what is replayed, "Back to now"
+          // returns to the ordinary window.
+          {
+            const nowS = Math.floor(Date.now() / 1000);
+            const ask = { kind: "aircraft", id: "abc123", from: nowS - 6 * 3600, to: nowS - 2 * 3600 };
+            await page.evaluate((d) => window.dispatchEvent(new CustomEvent("vt:open-replay", { detail: d })), ask);
+            await page.waitForFunction(() => /Replaying aircraft ABC123/.test(document.querySelector("[data-vt-timescrub-replaying]")?.textContent || ""), null, { timeout: 8000 })
+              .catch(() => checks.failures.push("timescrub: an open-replay request did not reach the open panel (no 'Replaying' line)"));
+            const span = await page.evaluate(() => {
+              const sl = document.querySelector("[data-vt-timescrub-slider]");
+              return sl ? [Number(sl.getAttribute("min")), Number(sl.getAttribute("max"))] : null;
+            });
+            if (!span || span[0] !== ask.from || span[1] !== ask.to) checks.failures.push(`timescrub: the slider does not span the asked replay range (${JSON.stringify(span)} vs ${ask.from}..${ask.to})`);
+            const clr = await page.$("[data-vt-timescrub-replay-clear]");
+            if (!clr) checks.failures.push("timescrub: no way back from an asked-for replay ('Back to now' missing)");
+            else {
+              await clr.click();
+              await page.waitForTimeout(150);
+              if (await page.$("[data-vt-timescrub-replaying]")) checks.failures.push("timescrub: 'Back to now' did not clear the asked-for replay");
+            }
+          }
           // FLIGHT PROGRAM replay: the fleet GL layer must have compiled and
           // drawn under SwiftShader (unit tests only see the GLSL as strings),
           // and focusing an approach must fly to the pair and draw its
