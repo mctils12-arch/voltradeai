@@ -930,9 +930,12 @@ const ALL_OFF = typeof window !== "undefined" && window.sessionStorage?.getItem(
 
 // Layer panel v2 (2026-07-04): with 7+ layers the flat list stopped scaling —
 // collapsible groups keep the panel scannable as layers keep arriving.
+// ORDER IS THE PANEL'S ORDER (GridVision Workstream C item 2, 2026-12-06): the
+// layer groups come first, starting with Live tracking and Base; the page
+// launchers follow in one collapsed "Dashboards & data" group at the bottom.
 const PANEL_GROUPS = [
-  { id: "base", label: "Base" },
   { id: "live", label: "Live tracking" },
+  { id: "base", label: "Base" },
   { id: "facilities", label: "Facilities" },
   { id: "hazards", label: "Hazards & environment" },
   { id: "grid", label: "Power grid — US (by state)" },
@@ -1359,6 +1362,10 @@ function freshnessLabel(f: NonNullable<LayerMeta["freshness"]>): string {
 // inverted from the old hardcoded collapsed-list so growth is safe by
 // construction instead of by remembering to update a second list.
 const OPEN_GROUPS_BY_DEFAULT = new Set(["base", "live"]);
+/** How many page launchers the "Dashboards & data" group holds — shown on its
+ *  head while it is closed. Pinned to the launcher list by
+ *  layersPanelOrder.test.ts: add a launcher, raise this. */
+const DASHBOARD_PAGE_COUNT = 27;
 // per-group DOM row cap (BUILD ORDER 4 #2 panel-scale item): an open group
 // renders at most this many rows before collapsing the rest behind a
 // "show all" control — bounds panel DOM cost per group regardless of how
@@ -2905,6 +2912,9 @@ export default function DataMapPage() {
   }, [spaceActive, spaceFocus]);
   // collapsed by default, like every non-base/live panel group
   const [celOpen, setCelOpen] = useState(false);
+  // "Dashboards & data" (Workstream C item 2): the page launchers' one group
+  // at the bottom of the layers panel — collapsed on every visit.
+  const [dashOpen, setDashOpen] = useState(false);
   const [showRawInfo, setShowRawInfo] = useState(false);
   const [detail, setDetailState] = useState<Detail | null>(null);
   // LOCATION DOSSIER hazard radius (client toggle — see HAZARD_RADIUS_PRESETS_KM
@@ -15883,241 +15893,6 @@ export default function DataMapPage() {
                 </button>
               ))}
             </div>
-            {/* Streams inventory launcher (Phase 4, 2026-07-06): the archive
-                census is page-wide, not layer-scoped, so it launches from the
-                panel top — "nothing ships invisible". */}
-            <button type="button" className="vt-streams-launch" data-vt-streams-launch
-                    onClick={() => { window.location.hash = "#/data/streams"; setStreamsOpen(true); }}>
-              <DatabaseIcon size={13} /> Streams inventory
-              <span className="vt-streams-launch-sub">every archived stream · health &amp; freshness</span>
-            </button>
-            {/* Data-quality dashboard launcher (MAP V2 ROADMAP R6(b),
-                2026-07-30): platform-wide health/growth/verification
-                summary, page-wide like Streams inventory above rather than
-                a spatial layer. */}
-            <button type="button" className="vt-streams-launch" data-vt-quality-launch
-                    onClick={() => { window.location.hash = "#/data/quality"; setQualityOpen(true); }}>
-              <Shield size={13} /> Data quality
-              <span className="vt-streams-launch-sub">feed health · archive growth · verification coverage</span>
-            </button>
-            {/* Signal-strength dashboard launcher (MAP V2 ROADMAP R6(a),
-                2026-07-30): ladder position of every root, page-wide like
-                the two launchers above. */}
-            {/* Signals PRODUCT hub launcher (PLATFORM INTEGRATION PROGRAM):
-                the gate-2-passed roots as products — the customer-facing
-                sibling of the ladder dashboard below. */}
-            <button type="button" className="vt-streams-launch" data-vt-validated-signals-launch
-                    onClick={() => { window.location.hash = "#/data/validated-signals"; setValidatedSignalsOpen(true); }}>
-              <Sparkles size={13} /> Signals
-              <span className="vt-streams-launch-sub">validated signal products · gate 2 passed · live boards + API</span>
-            </button>
-            <button type="button" className="vt-streams-launch" data-vt-signals-launch
-                    onClick={() => { window.location.hash = "#/data/signals"; setSignalsOpen(true); }}>
-              <TrendingUp size={13} /> Signal strength
-              <span className="vt-streams-launch-sub">ladder position of every data root · what's validated, what isn't</span>
-            </button>
-            {/* Pipeline-health dashboard launcher (MAP V2 ROADMAP R6(c),
-                2026-07-31): closes the R6 dashboard trio, page-wide like the
-                two launchers above. */}
-            <button type="button" className="vt-streams-launch" data-vt-pipelinehealth-launch
-                    onClick={() => { window.location.hash = "#/data/pipeline-health"; setPipelineHealthOpen(true); }}>
-              <Activity size={13} /> Pipeline health
-              <span className="vt-streams-launch-sub">uptime, provider backoff, and compliance status over time</span>
-            </button>
-            {/* Grid-stress launcher (GRID VISION A1 gate-2 FAIL path, 2026-07-07):
-                TX/ERCOT-specific, not a spatial layer, so it launches from the
-                panel top like Streams inventory rather than joining the map's
-                on/off layer list. */}
-            <button type="button" className="vt-streams-launch" data-vt-gridstress-launch
-                    onClick={() => { window.location.hash = "#/data/grid-stress"; setGridStressOpen(true); }}>
-              <Zap size={13} /> Grid stress (TX) — descriptive only
-              <span className="vt-streams-launch-sub">gate-2 FAILED · non-predictive reading</span>
-            </button>
-            {/* Crop-conditions launcher (2026-08-04): USDA NASS national
-                weekly condition ratings — an 18-state aggregate, not a
-                spatial layer, so it launches from the panel top like the
-                other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-cropcond-launch
-                    onClick={() => { window.location.hash = "#/data/crop-conditions"; setCropCondOpen(true); }}>
-              <Leaf size={13} /> Crop conditions — USDA NASS
-              <span className="vt-streams-launch-sub">weekly corn &amp; soybean condition ratings · RAW</span>
-            </button>
-            {/* Drought severity launcher (2026-08-20): CONUS + 8 belt
-                states, not a spatial layer, so it launches from the panel
-                top like crop-conditions immediately above. */}
-            <button type="button" className="vt-streams-launch" data-vt-drought-launch
-                    onClick={() => { window.location.hash = "#/data/drought"; setDroughtOpen(true); }}>
-              <Droplet size={13} /> Drought severity — U.S. Drought Monitor
-              <span className="vt-streams-launch-sub">weekly D0-D4 coverage, CONUS + 8 ag/water states · RAW</span>
-            </button>
-            {/* Facilities-near-fires launcher (2026-08-20): a derived
-                cross-tie over the existing fires feed + strategic-sites
-                archive, not a spatial layer of its own, so it launches from
-                the panel top like drought immediately above. */}
-            <button type="button" className="vt-streams-launch" data-vt-firesfacilities-launch
-                    onClick={() => { window.location.hash = "#/data/fires-near-facilities"; setFiresFacilitiesOpen(true); }}>
-              <Flame size={13} /> Facilities near active fires
-              <span className="vt-streams-launch-sub">strategic assets × NASA FIRMS, live radius join · RAW</span>
-            </button>
-            {/* Plants-under-warnings launcher (2026-11-20, UI coverage batch
-                C): the join of two existing layers (power plants, NWS
-                warnings), not a layer of its own, so it launches here like
-                fires-near-facilities immediately above. */}
-            <button type="button" className="vt-streams-launch" data-vt-plantsalerts-launch
-                    onClick={() => { window.location.hash = "#/data/plants-under-alerts"; setPlantsAlertsOpen(true); }}>
-              <Zap size={13} /> Power plants under weather warnings
-              <span className="vt-streams-launch-sub">US plants × active NWS warning polygons, live join · RAW</span>
-            </button>
-            {/* Air-quality launcher (2026-08-20): per-site current-conditions
-                readings over the strategic-sites archive, not a spatial layer
-                of its own, so it launches from the panel top like
-                fires-near-facilities immediately above. */}
-            <button type="button" className="vt-streams-launch" data-vt-airquality-launch
-                    onClick={() => { window.location.hash = "#/data/air-quality"; setAirQualityOpen(true); }}>
-              <Wind size={13} /> Air quality at strategic sites
-              <span className="vt-streams-launch-sub">Universal + US EPA AQI, PM2.5/NO2, 16 sites · RAW</span>
-            </button>
-            {/* US port imports launcher (2026-08-20): monthly Census FT920
-                port-level values; the feed carries port codes, not
-                coordinates, so it launches from the panel top like
-                air-quality immediately above rather than as a map layer. */}
-            <button type="button" className="vt-streams-launch" data-vt-portimports-launch
-                    onClick={() => { window.location.hash = "#/data/imports"; setPortImportsOpen(true); }}>
-              <Ship size={13} /> US port imports — monthly
-              <span className="vt-streams-launch-sub">general &amp; containerized value by port of entry, US Census FT920 · RAW</span>
-            </button>
-            {/* Rail carloads launcher (2026-11-20, UI coverage batch C):
-                system-wide weekly counts with no coordinates, so it launches
-                from the panel top beside port imports. */}
-            <button type="button" className="vt-streams-launch" data-vt-railtraffic-launch
-                    onClick={() => { window.location.hash = "#/data/rail-traffic"; setRailTrafficOpen(true); }}>
-              <TrainFront size={13} /> Rail carloads — weekly
-              <span className="vt-streams-launch-sub">Class I railroads by commodity group, STB EP 724 · RAW</span>
-            </button>
-            {/* Facility media-events launcher (2026-08-20): GDELT unrest/
-                strike mentions geocoded near our strategic sites. NOT a map
-                layer on purpose — the geocoding is city/ADM-approximate and
-                would look far more precise than it is next to our own point
-                layers — so it launches from the panel top like port imports
-                immediately above. */}
-            <button type="button" className="vt-streams-launch" data-vt-facilityevents-launch
-                    onClick={() => { window.location.hash = "#/data/facility-events"; setFacilityEventsOpen(true); }}>
-              <Megaphone size={13} /> Media events near facilities
-              <span className="vt-streams-launch-sub">GDELT unrest/strike mentions · RAW</span>
-            </button>
-            {/* App Store rankings launcher (2026-08-05): a 16-ticker
-                consumer-app watchlist, not a spatial layer, so it launches
-                from the panel top like the other page-wide dashboards. */}
-            <button type="button" className="vt-streams-launch" data-vt-appstore-launch
-                    onClick={() => { window.location.hash = "#/data/appstore-rankings"; setAppStoreOpen(true); }}>
-              <Smartphone size={13} /> App Store rankings
-              <span className="vt-streams-launch-sub">daily rank &amp; rating, 16 consumer-app tickers · RAW</span>
-            </button>
-            {/* GitHub org engineering-momentum launcher (2026-08-05): a
-                15-org develop-in-public devtools/SaaS watchlist, not a
-                spatial layer, so it launches from the panel top like the
-                other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-githubactivity-launch
-                    onClick={() => { window.location.hash = "#/data/github-activity"; setGithubActivityOpen(true); }}>
-              <GitBranch size={13} /> GitHub engineering momentum
-              <span className="vt-streams-launch-sub">weekly merged-PR &amp; commit counts, 15 devtools tickers · RAW</span>
-            </button>
-            {/* Cboe VIX term structure launcher (2026-08-07): a national
-                volatility-complex reading, not a spatial layer, so it
-                launches from the panel top like the other page-wide
-                dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-vixterm-launch
-                    onClick={() => { window.location.hash = "#/data/vix-term-structure"; setVixTermOpen(true); }}>
-              <Waves size={13} /> Volatility term structure
-              <span className="vt-streams-launch-sub">VIX1D–VIX6M + VVIX daily close · RAW</span>
-            </button>
-            {/* JODI world oil closing-stock levels launcher (2026-08-21):
-                self-reported TOTCRUDE stock levels by country, not a
-                spatial layer, so it launches from the panel top like the
-                other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-jodioil-launch
-                    onClick={() => { window.location.hash = "#/data/jodi-oil-stocks"; setJodiOilOpen(true); }}>
-              <Droplet size={13} /> World oil closing-stock levels
-              <span className="vt-streams-launch-sub">JODI TOTCRUDE by country, monthly · RAW</span>
-            </button>
-            {/* DTCC SBSDR equity swap dissemination launcher (2026-08-23):
-                per-event RAW reading, not a spatial layer, so it launches
-                from the panel top like the other page-wide dashboards
-                above. */}
-            <button type="button" className="vt-streams-launch" data-vt-dtccswaps-launch
-                    onClick={() => { window.location.hash = "#/data/dtcc-swaps"; setDtccSwapsOpen(true); }}>
-              <Repeat size={13} /> Equity swap dissemination
-              <span className="vt-streams-launch-sub">DTCC SBSDR largest notionals, US underliers · RAW</span>
-            </button>
-            {/* Company fundamentals launcher (2026-11-21): the nightly SEC XBRL
-                record has no coordinates, so it opens as a page from the
-                panel top like the other page-wide tables. */}
-            <button type="button" className="vt-streams-launch" data-vt-xbrlfundamentals-launch
-                    onClick={() => { window.location.hash = "#/data/xbrl-fundamentals"; setXbrlFundamentalsOpen(true); }}>
-              <Building2 size={13} /> Company fundamentals (SEC filings)
-              <span className="vt-streams-launch-sub">reported revenue, income and balance sheet, read nightly, with later changes · RAW</span>
-            </button>
-            {/* FMCSA Out-of-Service orders launcher (2026-09-28): per-order
-                enforcement reading with no lat/lon in the upstream dataset,
-                not a spatial layer, so it launches from the panel top like
-                the other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-fmcsaoos-launch
-                    onClick={() => { window.location.hash = "#/data/fmcsa-oos"; setFmcsaOosOpen(true); }}>
-              <Truck size={13} /> Out-of-service orders (FMCSA)
-              <span className="vt-streams-launch-sub">motor-carrier enforcement actions, trailing 45 days · RAW</span>
-            </button>
-            {/* European macro cluster launcher (2026-08-08): ECB/Eurostat/
-                Bundesbank regime-input reading, not a spatial layer, so it
-                launches from the panel top like the other page-wide
-                dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-eumacro-launch
-                    onClick={() => { window.location.hash = "#/data/eu-macro"; setEuMacroOpen(true); }}>
-              <Euro size={13} /> European macro cluster
-              <span className="vt-streams-launch-sub">EUR/USD, €STR, ECB balance sheet, EA20 IP, Bund 10Y · RAW</span>
-            </button>
-            {/* EU power markets launcher (2026-08-16): ENTSO-E load/
-                generation-mix/day-ahead-price across 8 bidding zones, not a
-                spatial layer, so it launches from the panel top like the
-                other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-eupower-launch
-                    onClick={() => { window.location.hash = "#/data/eu-power"; setEuPowerOpen(true); }}>
-              <Plug size={13} /> EU power markets (ENTSO-E)
-              <span className="vt-streams-launch-sub">load, generation mix, day-ahead price · 8 bidding zones · RAW</span>
-            </button>
-            {/* Institutional 13F-HR holdings launcher (2026-08-08): manager
-                filings aren't a spatial layer, so it launches from the
-                panel top like the other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-filings13f-launch
-                    onClick={() => { window.location.hash = "#/data/filings13f"; setFilings13fOpen(true); }}>
-              <Landmark size={13} /> Institutional holdings (13F)
-              <span className="vt-streams-launch-sub">quarterly manager filings, top holdings by value · RAW</span>
-            </button>
-            {/* US macro regime cluster launcher (2026-08-08): FRED national
-                readings, not a spatial layer, so it launches from the panel
-                top like the other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-fredmacro-launch
-                    onClick={() => { window.location.hash = "#/data/fred-macro"; setFredMacroOpen(true); }}>
-              <Percent size={13} /> US macro cluster (FRED)
-              <span className="vt-streams-launch-sub">28 series — rates, curve, labor, inflation, activity · RAW</span>
-            </button>
-            {/* FINRA consolidated short interest + Reg SHO threshold list
-                launcher (2026-08-28): semi-monthly settlement positions,
-                not a spatial layer, so it launches from the panel top like
-                the other page-wide dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-shortinterest-launch
-                    onClick={() => { window.location.hash = "#/data/short-interest"; setShortInterestOpen(true); }}>
-              <TrendingDown size={13} /> Short interest &amp; threshold list (FINRA)
-              <span className="vt-streams-launch-sub">days-to-cover, settlement change %, threshold securities · RAW</span>
-            </button>
-            {/* USA bilateral goods trade launcher (2026-09-07): UN Comtrade
-                national self-reported readings, not a spatial layer, so it
-                launches from the panel top like the other page-wide
-                dashboards above. */}
-            <button type="button" className="vt-streams-launch" data-vt-uncomtrade-launch
-                    onClick={() => { window.location.hash = "#/data/un-comtrade"; setUnComtradeOpen(true); }}>
-              <ArrowLeftRight size={13} /> USA bilateral goods trade (UN Comtrade)
-              <span className="vt-streams-launch-sub">imports/exports vs 6 major partners, monthly · RAW</span>
-            </button>
             {PANEL_GROUPS.flatMap((g) => {
               const members = layers.filter((l) => groupOf(l) === g.id);
               // the by-state drop-down opens on its ALL STATES control
@@ -16492,6 +16267,267 @@ export default function DataMapPage() {
               const orphans = layers.filter((l) => !known.has(groupOf(l)));
               return orphans.length ? renderPanelGroup("_more", "More", orphans) : null;
             })()}
+            {/* DASHBOARDS & DATA (GridVision Workstream C item 2, 2026-12-06,
+                owner: "you scroll past all of them to reach the actual map
+                layers. Flip it … Move all launchers into one collapsed
+                'Dashboards & data' group at the bottom"). Every page launcher
+                that used to stack at the panel top lives here, unchanged —
+                same buttons, same data-vt-*-launch hooks, same hash routes.
+                Collapsed on every visit; the head is the panel's own group
+                head (one keyboard / touch control, 44px). Nothing is removed:
+                client/src/pages/layersPanelOrder.test.ts pins the full list
+                and DASHBOARD_PAGE_COUNT; the harness's `panelorder` battery
+                opens the group and reaches every launcher at 390 / S24 /
+                768 / 1440. A NEW page launcher goes inside this list. */}
+            <div className="vt-layer-group" data-vt-dashboards>
+              <button className="vt-layer-group-head" aria-expanded={dashOpen}
+                      aria-controls="vt-dashboards-list" data-vt-dashboards-head
+                      onClick={() => setDashOpen((v) => !v)}>
+                <span className={`vt-layer-group-chev${dashOpen ? "" : " closed"}`}>▾</span>
+                <span>Dashboards &amp; data</span>
+                <span className="vt-layer-group-count" data-vt-dashboards-count>{DASHBOARD_PAGE_COUNT} pages</span>
+              </button>
+              {dashOpen && (
+                <div className="vt-dash-list" id="vt-dashboards-list" role="group"
+                     aria-label="Dashboards and data pages">
+                {/* Streams inventory launcher (Phase 4, 2026-07-06): the archive
+                    census is page-wide, not layer-scoped, so it launches from the
+                    Dashboards group — "nothing ships invisible". */}
+                <button type="button" className="vt-streams-launch" data-vt-streams-launch
+                        onClick={() => { window.location.hash = "#/data/streams"; setStreamsOpen(true); }}>
+                  <DatabaseIcon size={13} /> Streams inventory
+                  <span className="vt-streams-launch-sub">every archived stream · health &amp; freshness</span>
+                </button>
+                {/* Data-quality dashboard launcher (MAP V2 ROADMAP R6(b),
+                    2026-07-30): platform-wide health/growth/verification
+                    summary, page-wide like Streams inventory above rather than
+                    a spatial layer. */}
+                <button type="button" className="vt-streams-launch" data-vt-quality-launch
+                        onClick={() => { window.location.hash = "#/data/quality"; setQualityOpen(true); }}>
+                  <Shield size={13} /> Data quality
+                  <span className="vt-streams-launch-sub">feed health · archive growth · verification coverage</span>
+                </button>
+                {/* Signal-strength dashboard launcher (MAP V2 ROADMAP R6(a),
+                    2026-07-30): ladder position of every root, page-wide like
+                    the two launchers above. */}
+                {/* Signals PRODUCT hub launcher (PLATFORM INTEGRATION PROGRAM):
+                    the gate-2-passed roots as products — the customer-facing
+                    sibling of the ladder dashboard below. */}
+                <button type="button" className="vt-streams-launch" data-vt-validated-signals-launch
+                        onClick={() => { window.location.hash = "#/data/validated-signals"; setValidatedSignalsOpen(true); }}>
+                  <Sparkles size={13} /> Signals
+                  <span className="vt-streams-launch-sub">validated signal products · gate 2 passed · live boards + API</span>
+                </button>
+                <button type="button" className="vt-streams-launch" data-vt-signals-launch
+                        onClick={() => { window.location.hash = "#/data/signals"; setSignalsOpen(true); }}>
+                  <TrendingUp size={13} /> Signal strength
+                  <span className="vt-streams-launch-sub">ladder position of every data root · what's validated, what isn't</span>
+                </button>
+                {/* Pipeline-health dashboard launcher (MAP V2 ROADMAP R6(c),
+                    2026-07-31): closes the R6 dashboard trio, page-wide like the
+                    two launchers above. */}
+                <button type="button" className="vt-streams-launch" data-vt-pipelinehealth-launch
+                        onClick={() => { window.location.hash = "#/data/pipeline-health"; setPipelineHealthOpen(true); }}>
+                  <Activity size={13} /> Pipeline health
+                  <span className="vt-streams-launch-sub">uptime, provider backoff, and compliance status over time</span>
+                </button>
+                {/* Grid-stress launcher (GRID VISION A1 gate-2 FAIL path, 2026-07-07):
+                    TX/ERCOT-specific, not a spatial layer, so it launches from the
+                    Dashboards group like Streams inventory rather than joining the map's
+                    on/off layer list. */}
+                <button type="button" className="vt-streams-launch" data-vt-gridstress-launch
+                        onClick={() => { window.location.hash = "#/data/grid-stress"; setGridStressOpen(true); }}>
+                  <Zap size={13} /> Grid stress (TX) — descriptive only
+                  <span className="vt-streams-launch-sub">gate-2 FAILED · non-predictive reading</span>
+                </button>
+                {/* Crop-conditions launcher (2026-08-04): USDA NASS national
+                    weekly condition ratings — an 18-state aggregate, not a
+                    spatial layer, so it launches from the Dashboards group like the
+                    other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-cropcond-launch
+                        onClick={() => { window.location.hash = "#/data/crop-conditions"; setCropCondOpen(true); }}>
+                  <Leaf size={13} /> Crop conditions — USDA NASS
+                  <span className="vt-streams-launch-sub">weekly corn &amp; soybean condition ratings · RAW</span>
+                </button>
+                {/* Drought severity launcher (2026-08-20): CONUS + 8 belt
+                    states, not a spatial layer, so it launches from the Dashboards
+                    group like crop-conditions immediately above. */}
+                <button type="button" className="vt-streams-launch" data-vt-drought-launch
+                        onClick={() => { window.location.hash = "#/data/drought"; setDroughtOpen(true); }}>
+                  <Droplet size={13} /> Drought severity — U.S. Drought Monitor
+                  <span className="vt-streams-launch-sub">weekly D0-D4 coverage, CONUS + 8 ag/water states · RAW</span>
+                </button>
+                {/* Facilities-near-fires launcher (2026-08-20): a derived
+                    cross-tie over the existing fires feed + strategic-sites
+                    archive, not a spatial layer of its own, so it launches from
+                    the Dashboards group like drought immediately above. */}
+                <button type="button" className="vt-streams-launch" data-vt-firesfacilities-launch
+                        onClick={() => { window.location.hash = "#/data/fires-near-facilities"; setFiresFacilitiesOpen(true); }}>
+                  <Flame size={13} /> Facilities near active fires
+                  <span className="vt-streams-launch-sub">strategic assets × NASA FIRMS, live radius join · RAW</span>
+                </button>
+                {/* Plants-under-warnings launcher (2026-11-20, UI coverage batch
+                    C): the join of two existing layers (power plants, NWS
+                    warnings), not a layer of its own, so it launches here like
+                    fires-near-facilities immediately above. */}
+                <button type="button" className="vt-streams-launch" data-vt-plantsalerts-launch
+                        onClick={() => { window.location.hash = "#/data/plants-under-alerts"; setPlantsAlertsOpen(true); }}>
+                  <Zap size={13} /> Power plants under weather warnings
+                  <span className="vt-streams-launch-sub">US plants × active NWS warning polygons, live join · RAW</span>
+                </button>
+                {/* Air-quality launcher (2026-08-20): per-site current-conditions
+                    readings over the strategic-sites archive, not a spatial layer
+                    of its own, so it launches from the Dashboards group like
+                    fires-near-facilities immediately above. */}
+                <button type="button" className="vt-streams-launch" data-vt-airquality-launch
+                        onClick={() => { window.location.hash = "#/data/air-quality"; setAirQualityOpen(true); }}>
+                  <Wind size={13} /> Air quality at strategic sites
+                  <span className="vt-streams-launch-sub">Universal + US EPA AQI, PM2.5/NO2, 16 sites · RAW</span>
+                </button>
+                {/* US port imports launcher (2026-08-20): monthly Census FT920
+                    port-level values; the feed carries port codes, not
+                    coordinates, so it launches from the Dashboards group like
+                    air-quality immediately above rather than as a map layer. */}
+                <button type="button" className="vt-streams-launch" data-vt-portimports-launch
+                        onClick={() => { window.location.hash = "#/data/imports"; setPortImportsOpen(true); }}>
+                  <Ship size={13} /> US port imports — monthly
+                  <span className="vt-streams-launch-sub">general &amp; containerized value by port of entry, US Census FT920 · RAW</span>
+                </button>
+                {/* Rail carloads launcher (2026-11-20, UI coverage batch C):
+                    system-wide weekly counts with no coordinates, so it launches
+                    from the Dashboards group beside port imports. */}
+                <button type="button" className="vt-streams-launch" data-vt-railtraffic-launch
+                        onClick={() => { window.location.hash = "#/data/rail-traffic"; setRailTrafficOpen(true); }}>
+                  <TrainFront size={13} /> Rail carloads — weekly
+                  <span className="vt-streams-launch-sub">Class I railroads by commodity group, STB EP 724 · RAW</span>
+                </button>
+                {/* Facility media-events launcher (2026-08-20): GDELT unrest/
+                    strike mentions geocoded near our strategic sites. NOT a map
+                    layer on purpose — the geocoding is city/ADM-approximate and
+                    would look far more precise than it is next to our own point
+                    layers — so it launches from the Dashboards group like port imports
+                    immediately above. */}
+                <button type="button" className="vt-streams-launch" data-vt-facilityevents-launch
+                        onClick={() => { window.location.hash = "#/data/facility-events"; setFacilityEventsOpen(true); }}>
+                  <Megaphone size={13} /> Media events near facilities
+                  <span className="vt-streams-launch-sub">GDELT unrest/strike mentions · RAW</span>
+                </button>
+                {/* App Store rankings launcher (2026-08-05): a 16-ticker
+                    consumer-app watchlist, not a spatial layer, so it launches
+                    from the Dashboards group like the other page-wide dashboards. */}
+                <button type="button" className="vt-streams-launch" data-vt-appstore-launch
+                        onClick={() => { window.location.hash = "#/data/appstore-rankings"; setAppStoreOpen(true); }}>
+                  <Smartphone size={13} /> App Store rankings
+                  <span className="vt-streams-launch-sub">daily rank &amp; rating, 16 consumer-app tickers · RAW</span>
+                </button>
+                {/* GitHub org engineering-momentum launcher (2026-08-05): a
+                    15-org develop-in-public devtools/SaaS watchlist, not a
+                    spatial layer, so it launches from the Dashboards group like the
+                    other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-githubactivity-launch
+                        onClick={() => { window.location.hash = "#/data/github-activity"; setGithubActivityOpen(true); }}>
+                  <GitBranch size={13} /> GitHub engineering momentum
+                  <span className="vt-streams-launch-sub">weekly merged-PR &amp; commit counts, 15 devtools tickers · RAW</span>
+                </button>
+                {/* Cboe VIX term structure launcher (2026-08-07): a national
+                    volatility-complex reading, not a spatial layer, so it
+                    launches from the Dashboards group like the other page-wide
+                    dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-vixterm-launch
+                        onClick={() => { window.location.hash = "#/data/vix-term-structure"; setVixTermOpen(true); }}>
+                  <Waves size={13} /> Volatility term structure
+                  <span className="vt-streams-launch-sub">VIX1D–VIX6M + VVIX daily close · RAW</span>
+                </button>
+                {/* JODI world oil closing-stock levels launcher (2026-08-21):
+                    self-reported TOTCRUDE stock levels by country, not a
+                    spatial layer, so it launches from the Dashboards group like the
+                    other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-jodioil-launch
+                        onClick={() => { window.location.hash = "#/data/jodi-oil-stocks"; setJodiOilOpen(true); }}>
+                  <Droplet size={13} /> World oil closing-stock levels
+                  <span className="vt-streams-launch-sub">JODI TOTCRUDE by country, monthly · RAW</span>
+                </button>
+                {/* DTCC SBSDR equity swap dissemination launcher (2026-08-23):
+                    per-event RAW reading, not a spatial layer, so it launches
+                    from the Dashboards group like the other page-wide dashboards
+                    above. */}
+                <button type="button" className="vt-streams-launch" data-vt-dtccswaps-launch
+                        onClick={() => { window.location.hash = "#/data/dtcc-swaps"; setDtccSwapsOpen(true); }}>
+                  <Repeat size={13} /> Equity swap dissemination
+                  <span className="vt-streams-launch-sub">DTCC SBSDR largest notionals, US underliers · RAW</span>
+                </button>
+                {/* Company fundamentals launcher (2026-11-21): the nightly SEC XBRL
+                    record has no coordinates, so it opens as a page from the
+                    Dashboards group like the other page-wide tables. */}
+                <button type="button" className="vt-streams-launch" data-vt-xbrlfundamentals-launch
+                        onClick={() => { window.location.hash = "#/data/xbrl-fundamentals"; setXbrlFundamentalsOpen(true); }}>
+                  <Building2 size={13} /> Company fundamentals (SEC filings)
+                  <span className="vt-streams-launch-sub">reported revenue, income and balance sheet, read nightly, with later changes · RAW</span>
+                </button>
+                {/* FMCSA Out-of-Service orders launcher (2026-09-28): per-order
+                    enforcement reading with no lat/lon in the upstream dataset,
+                    not a spatial layer, so it launches from the Dashboards group like
+                    the other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-fmcsaoos-launch
+                        onClick={() => { window.location.hash = "#/data/fmcsa-oos"; setFmcsaOosOpen(true); }}>
+                  <Truck size={13} /> Out-of-service orders (FMCSA)
+                  <span className="vt-streams-launch-sub">motor-carrier enforcement actions, trailing 45 days · RAW</span>
+                </button>
+                {/* European macro cluster launcher (2026-08-08): ECB/Eurostat/
+                    Bundesbank regime-input reading, not a spatial layer, so it
+                    launches from the Dashboards group like the other page-wide
+                    dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-eumacro-launch
+                        onClick={() => { window.location.hash = "#/data/eu-macro"; setEuMacroOpen(true); }}>
+                  <Euro size={13} /> European macro cluster
+                  <span className="vt-streams-launch-sub">EUR/USD, €STR, ECB balance sheet, EA20 IP, Bund 10Y · RAW</span>
+                </button>
+                {/* EU power markets launcher (2026-08-16): ENTSO-E load/
+                    generation-mix/day-ahead-price across 8 bidding zones, not a
+                    spatial layer, so it launches from the Dashboards group like the
+                    other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-eupower-launch
+                        onClick={() => { window.location.hash = "#/data/eu-power"; setEuPowerOpen(true); }}>
+                  <Plug size={13} /> EU power markets (ENTSO-E)
+                  <span className="vt-streams-launch-sub">load, generation mix, day-ahead price · 8 bidding zones · RAW</span>
+                </button>
+                {/* Institutional 13F-HR holdings launcher (2026-08-08): manager
+                    filings aren't a spatial layer, so it launches from the
+                    Dashboards group like the other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-filings13f-launch
+                        onClick={() => { window.location.hash = "#/data/filings13f"; setFilings13fOpen(true); }}>
+                  <Landmark size={13} /> Institutional holdings (13F)
+                  <span className="vt-streams-launch-sub">quarterly manager filings, top holdings by value · RAW</span>
+                </button>
+                {/* US macro regime cluster launcher (2026-08-08): FRED national
+                    readings, not a spatial layer, so it launches from the Dashboards
+                    group like the other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-fredmacro-launch
+                        onClick={() => { window.location.hash = "#/data/fred-macro"; setFredMacroOpen(true); }}>
+                  <Percent size={13} /> US macro cluster (FRED)
+                  <span className="vt-streams-launch-sub">28 series — rates, curve, labor, inflation, activity · RAW</span>
+                </button>
+                {/* FINRA consolidated short interest + Reg SHO threshold list
+                    launcher (2026-08-28): semi-monthly settlement positions,
+                    not a spatial layer, so it launches from the Dashboards group like
+                    the other page-wide dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-shortinterest-launch
+                        onClick={() => { window.location.hash = "#/data/short-interest"; setShortInterestOpen(true); }}>
+                  <TrendingDown size={13} /> Short interest &amp; threshold list (FINRA)
+                  <span className="vt-streams-launch-sub">days-to-cover, settlement change %, threshold securities · RAW</span>
+                </button>
+                {/* USA bilateral goods trade launcher (2026-09-07): UN Comtrade
+                    national self-reported readings, not a spatial layer, so it
+                    launches from the Dashboards group like the other page-wide
+                    dashboards above. */}
+                <button type="button" className="vt-streams-launch" data-vt-uncomtrade-launch
+                        onClick={() => { window.location.hash = "#/data/un-comtrade"; setUnComtradeOpen(true); }}>
+                  <ArrowLeftRight size={13} /> USA bilateral goods trade (UN Comtrade)
+                  <span className="vt-streams-launch-sub">imports/exports vs 6 major partners, monthly · RAW</span>
+                </button>
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>

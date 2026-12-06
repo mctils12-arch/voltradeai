@@ -10009,6 +10009,267 @@ async function main() {
                    tti: null, perf: {}, failures: vmFailures, warnings: [], info: { viewMemory: vmInfo } });
   }
 
+  // ── LAYERS PANEL ORDER (GridVision Workstream C item 2, 2026-12-06; owner:
+  // "the panel top is a stack of page launchers … and you scroll past all of
+  // them to reach the actual map layers. Flip it"). The layer groups come
+  // first, Live tracking then Base; every page launcher sits in ONE collapsed
+  // "Dashboards & data" group at the bottom of the panel. Nothing is removed:
+  // every launcher the panel had (the list below, the same one
+  // client/src/pages/layersPanelOrder.test.ts pins in the source) is reached
+  // here by keyboard AND by pointer (a tap on the touch viewports), opens its
+  // page, and is never covered, clipped or off-page. Runs at 390, the S24
+  // viewport (412x915, DPR 2), 768 and 1440. `--page panelorder` runs this
+  // battery alone.
+  if (!only || only === "data" || only === "panelorder") {
+    PAGE_FIXTURES = {};
+    const PO_LAUNCHERS = [
+      ["data-vt-streams-launch", "#/data/streams"], ["data-vt-quality-launch", "#/data/quality"],
+      ["data-vt-validated-signals-launch", "#/data/validated-signals"], ["data-vt-signals-launch", "#/data/signals"],
+      ["data-vt-pipelinehealth-launch", "#/data/pipeline-health"], ["data-vt-gridstress-launch", "#/data/grid-stress"],
+      ["data-vt-cropcond-launch", "#/data/crop-conditions"], ["data-vt-drought-launch", "#/data/drought"],
+      ["data-vt-firesfacilities-launch", "#/data/fires-near-facilities"], ["data-vt-plantsalerts-launch", "#/data/plants-under-alerts"],
+      ["data-vt-airquality-launch", "#/data/air-quality"], ["data-vt-portimports-launch", "#/data/imports"],
+      ["data-vt-railtraffic-launch", "#/data/rail-traffic"], ["data-vt-facilityevents-launch", "#/data/facility-events"],
+      ["data-vt-appstore-launch", "#/data/appstore-rankings"], ["data-vt-githubactivity-launch", "#/data/github-activity"],
+      ["data-vt-vixterm-launch", "#/data/vix-term-structure"], ["data-vt-jodioil-launch", "#/data/jodi-oil-stocks"],
+      ["data-vt-dtccswaps-launch", "#/data/dtcc-swaps"], ["data-vt-xbrlfundamentals-launch", "#/data/xbrl-fundamentals"],
+      ["data-vt-fmcsaoos-launch", "#/data/fmcsa-oos"], ["data-vt-eumacro-launch", "#/data/eu-macro"],
+      ["data-vt-eupower-launch", "#/data/eu-power"], ["data-vt-filings13f-launch", "#/data/filings13f"],
+      ["data-vt-fredmacro-launch", "#/data/fred-macro"], ["data-vt-shortinterest-launch", "#/data/short-interest"],
+      ["data-vt-uncomtrade-launch", "#/data/un-comtrade"],
+    ];
+    const PO_VIEWPORTS = [
+      { w: 390, h: 844, dpr: 1, tag: "390", touch: true },
+      { w: 412, h: 915, dpr: 2, tag: "s24", touch: true },
+      { w: 768, h: 1024, dpr: 1, tag: "768", touch: true },
+      { w: 1440, h: 900, dpr: 1, tag: "1440", touch: false },
+    ];
+    for (const vp of PO_VIEWPORTS) {
+      const poFailures = [];
+      const poInfo = {};
+      const shot = path.join(OUT, `data-panelorder-${vp.tag}.png`);
+      const shotOpen = path.join(OUT, `data-panelorder-${vp.tag}-open.png`);
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr,
+        hasTouch: vp.touch, isMobile: vp.touch && vp.w < 640 });
+      try {
+        const page = await ctx.newPage();
+        await page.route("**/*", (route) => {
+          const u = route.request().url();
+          if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+          return route.abort();
+        });
+        const poErrors = [];
+        page.on("pageerror", (e) => poErrors.push(e.message));
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 60; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        // a press the way this viewport's user makes it
+        const press = (loc) => (vp.touch ? loc.tap({ timeout: 4000 }) : loc.click({ timeout: 4000 }));
+        const openPanel = async () => {
+          if (await page.locator(".vt-layer-panel").count()) return true;
+          await press(page.locator(".vt-map-fab").first()).catch(() => {});
+          await page.waitForSelector(".vt-layer-panel", { timeout: 4000 }).catch(() => {});
+          return (await page.locator(".vt-layer-panel").count()) > 0;
+        };
+        // headless renders on software GL, so the page raises its device notice
+        // (on a phone it sits over the open panel); close it the way a user
+        // would. It can arrive seconds after the map does, so every phase
+        // below asks again before it hit-tests.
+        const dismissNotice = async () => {
+          const x = page.locator('.vt-device-notice button[aria-label="Dismiss"]');
+          if (await x.count()) { await x.first().click({ timeout: 1500 }).catch(() => {}); await page.waitForTimeout(120); }
+        };
+        await page.waitForSelector(".vt-device-notice", { timeout: 4000 }).catch(() => {});
+        await dismissNotice();
+        if (!(await openPanel())) throw new Error("the layers panel never opened");
+        await page.waitForSelector(".vt-layer-panel .vt-layer-group-head", { timeout: 8000 }).catch(() => {});
+        await page.evaluate(() => { document.querySelector(".vt-layer-panel").scrollTop = 0; });
+        await page.waitForTimeout(200);
+
+        // 1 ── what the panel opens on
+        const top = await page.evaluate(() => {
+          const panel = document.querySelector(".vt-layer-panel");
+          const pr = panel.getBoundingClientRect();
+          const vh = window.innerHeight;
+          const heads = [...panel.querySelectorAll(".vt-layer-group-head")];
+          const label = (h) => (h.children[1]?.textContent || "").trim();
+          const visible = (el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= pr.top - 1 && r.bottom <= Math.min(pr.bottom, vh) + 1; };
+          const firstVisible = heads.find(visible);
+          const dash = panel.querySelector("[data-vt-dashboards]");
+          const dashHead = dash && dash.querySelector("[data-vt-dashboards-head]");
+          return {
+            groups: heads.map(label),
+            firstVisible: firstVisible ? label(firstVisible) : null,
+            firstVisibleOffset: firstVisible ? Math.round(firstVisible.getBoundingClientRect().top - pr.top) : null,
+            firstExpanded: firstVisible ? firstVisible.getAttribute("aria-expanded") : null,
+            layerRowsInView: [...panel.querySelectorAll("[data-vt-layer]")].filter(visible).length,
+            launchersInDom: panel.querySelectorAll(".vt-streams-launch").length,
+            dash: !!dash, dashIsLast: !!dash && panel.lastElementChild === dash,
+            dashExpanded: dashHead ? dashHead.getAttribute("aria-expanded") : null,
+            dashCount: (dash?.querySelector("[data-vt-dashboards-count]")?.textContent || "").trim(),
+            dashLabel: dashHead ? label(dashHead) : null,
+            units: !!panel.querySelector(".vt-units-toggle"),
+            panel: { left: Math.round(pr.left), right: Math.round(pr.right), top: Math.round(pr.top), bottom: Math.round(pr.bottom) },
+            vw: window.innerWidth, vh,
+            pageOverflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+          };
+        });
+        poInfo.top = top;
+        if (top.firstVisible !== "Live tracking") poFailures.push(`panelorder: the first visible group is "${top.firstVisible}" (must be Live tracking)`);
+        if (top.groups[0] !== "Live tracking" || top.groups[1] !== "Base") poFailures.push(`panelorder: the groups start ${JSON.stringify(top.groups.slice(0, 2))} (must be Live tracking, then Base)`);
+        if (top.firstExpanded !== "true") poFailures.push("panelorder: Live tracking is not open on a fresh visit");
+        if (top.layerRowsInView < 3) poFailures.push(`panelorder: only ${top.layerRowsInView} layer row(s) are in view when the panel opens (the layers must be what it opens on)`);
+        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below the panel top (something is stacked above the layer groups)`);
+        if (top.launchersInDom !== 0) poFailures.push(`panelorder: ${top.launchersInDom} page launcher(s) are rendered while Dashboards & data is closed`);
+        if (!top.dash || !top.dashIsLast) poFailures.push("panelorder: the Dashboards & data group is missing or is not the last block of the panel");
+        if (top.dashExpanded !== "false") poFailures.push(`panelorder: Dashboards & data is not collapsed on a fresh visit (aria-expanded=${top.dashExpanded})`);
+        if (top.dashLabel !== "Dashboards & data") poFailures.push(`panelorder: the group reads "${top.dashLabel}"`);
+        if (top.dashCount !== `${PO_LAUNCHERS.length} pages`) poFailures.push(`panelorder: the group's head says "${top.dashCount}" (${PO_LAUNCHERS.length} launchers are pinned)`);
+        if (!top.units) poFailures.push("panelorder: the unit switch left the panel (it stays until the settings popover exists)");
+        if (top.panel.right > top.vw + 1 || top.panel.left < -1 || top.panel.bottom > top.vh + 1 || top.panel.top < -1) poFailures.push(`panelorder: the panel leaves the window: ${JSON.stringify(top.panel)} in ${top.vw}x${top.vh}`);
+        if (top.pageOverflowX > 1) poFailures.push(`panelorder: the page overflows sideways by ${top.pageOverflowX}px`);
+        await page.screenshot({ path: shot });
+
+        // 2 ── keyboard: focus the group's head, Enter opens it, Tab walks every launcher in order
+        await dismissNotice();
+        const headSel = ".vt-layer-panel [data-vt-dashboards-head]";
+        await page.evaluate((s) => { const h = document.querySelector(s); h.scrollIntoView({ block: "center" }); h.focus(); }, headSel);
+        const headFocused = await page.evaluate((s) => document.activeElement === document.querySelector(s), headSel);
+        if (!headFocused) poFailures.push("panelorder: the Dashboards & data head cannot take keyboard focus");
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(250);
+        const opened = await page.evaluate((s) => ({ exp: document.querySelector(s)?.getAttribute("aria-expanded"),
+          n: document.querySelectorAll(".vt-layer-panel .vt-dash-list .vt-streams-launch").length,
+          controls: document.querySelector(s)?.getAttribute("aria-controls"), list: !!document.getElementById("vt-dashboards-list") }), headSel);
+        poInfo.keyboardOpen = opened;
+        if (opened.exp !== "true" || opened.n !== PO_LAUNCHERS.length) poFailures.push(`panelorder: Enter on the head opened ${opened.n} launcher(s), aria-expanded=${opened.exp} (${PO_LAUNCHERS.length} expected)`);
+        if (opened.controls !== "vt-dashboards-list" || !opened.list) poFailures.push("panelorder: the head's aria-controls does not name the launcher list");
+        const tabbed = [];
+        for (let i = 0; i < PO_LAUNCHERS.length; i++) {
+          if (await page.locator(".vt-device-notice").count()) { // closing it moves focus: put it back where it was
+            const was = await page.evaluate(() => { const a = document.activeElement; if (a) a.setAttribute("data-po-focus", "1"); return !!a; });
+            await dismissNotice();
+            if (was) await page.evaluate(() => { const a = document.querySelector("[data-po-focus]"); if (a) { a.removeAttribute("data-po-focus"); a.focus(); } });
+          }
+          await page.keyboard.press("Tab");
+          tabbed.push(await page.evaluate(() => {
+            const el = document.activeElement;
+            const panel = document.querySelector(".vt-layer-panel");
+            if (!el || !panel) return null;
+            const r = el.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+            const hook = [...el.attributes].map((a) => a.name).find((n) => /^data-vt-.*-launch$/.test(n)) || null;
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { hook, inView: r.top >= pr.top - 1 && r.bottom <= Math.min(pr.bottom, window.innerHeight) + 1, hit: !!hit && (hit === el || el.contains(hit)),
+              under: hit && !(hit === el || el.contains(hit)) ? String(hit.className || hit.tagName).slice(0, 40) : null, y: [Math.round(r.top), Math.round(r.bottom)],
+              ring: getComputedStyle(el).outlineStyle !== "none" && parseFloat(getComputedStyle(el).outlineWidth) >= 2 };
+          }));
+        }
+        const tabOrder = tabbed.map((t) => t?.hook);
+        if (JSON.stringify(tabOrder) !== JSON.stringify(PO_LAUNCHERS.map((l) => l[0]))) poFailures.push(`panelorder: Tab from the head does not walk the launchers in order: ${JSON.stringify(tabOrder.slice(0, 6))}…`);
+        const kbHidden = tabbed.filter((t) => t && (!t.inView || !t.hit)).map((t) => t.hook);
+        if (kbHidden.length) {
+          const first = tabbed.find((t) => t && (!t.inView || !t.hit));
+          poFailures.push(`panelorder: ${kbHidden.length} launcher(s) take focus while out of view or covered: ${kbHidden.slice(0, 4).join(", ")} (first at y ${first.y.join("-")}${first.under ? `, under ${first.under}` : ", outside the panel's visible area"})`);
+        }
+        const noRing = tabbed.filter((t) => t && !t.ring).map((t) => t.hook);
+        if (noRing.length) poFailures.push(`panelorder: ${noRing.length} launcher(s) show no focus ring under the keyboard: ${noRing.slice(0, 4).join(", ")}`);
+        // Enter on a focused launcher opens its page; the page's own route closes it again
+        const backToMap = async () => {
+          await page.evaluate(() => { window.location.hash = "#/data"; });
+          await page.waitForTimeout(250);
+          if (!(await openPanel())) return false;
+          if (!(await page.locator(".vt-layer-panel .vt-dash-list").count())) {
+            await page.evaluate((s) => document.querySelector(s)?.scrollIntoView({ block: "center" }), headSel);
+            await press(page.locator(headSel)).catch(() => {});
+            await page.waitForTimeout(200);
+          }
+          return (await page.locator(".vt-layer-panel .vt-dash-list .vt-streams-launch").count()) === PO_LAUNCHERS.length;
+        };
+        await page.evaluate((h) => document.querySelector(`.vt-layer-panel [${h}]`)?.focus(), PO_LAUNCHERS[0][0]);
+        await page.keyboard.press("Enter");
+        await page.waitForTimeout(350);
+        const kbHash = await page.evaluate(() => window.location.hash);
+        if (kbHash !== PO_LAUNCHERS[0][1]) poFailures.push(`panelorder: Enter on the first launcher went to "${kbHash}" (${PO_LAUNCHERS[0][1]})`);
+        if (!(await backToMap())) poFailures.push("panelorder: after a page opened from the keyboard, the launcher list could not be reached again");
+
+        // 3 ── pointer / touch: every launcher is in the panel, a 44px target, uncovered, and opens its page
+        await dismissNotice();
+        const reach = [];
+        for (const [hook, hash] of PO_LAUNCHERS) {
+          const sel = `.vt-layer-panel .vt-dash-list [${hook}]`;
+          const loc = page.locator(sel);
+          if (!(await loc.count())) { reach.push({ hook, missing: true }); if (!(await backToMap())) break; continue; }
+          const geo = await page.evaluate((s) => {
+            const el = document.querySelector(s);
+            el.scrollIntoView({ block: "center" });
+            const panel = document.querySelector(".vt-layer-panel");
+            const r = el.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { w: Math.round(r.width), h: Math.round(r.height),
+              inPanel: r.left >= pr.left - 1 && r.right <= pr.right + 1 && r.top >= pr.top - 1 && r.bottom <= pr.bottom + 1,
+              inWindow: r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1,
+              covered: !hit || !(hit === el || el.contains(hit)) ? String((hit && (hit.className || hit.tagName)) || "nothing").slice(0, 40) : null,
+              cut: el.scrollWidth > el.clientWidth + 1 };
+          }, sel);
+          let hashAfter = null, pressErr = null;
+          try { await press(loc); await page.waitForTimeout(250); hashAfter = await page.evaluate(() => window.location.hash); }
+          catch (e) { pressErr = String(e?.message || e).split("\n")[0].slice(0, 80); }
+          reach.push({ hook, ...geo, hashAfter, wantHash: hash, pressErr });
+          if (!(await backToMap())) { poFailures.push(`panelorder: after opening ${hash} the launcher list could not be reached again`); break; }
+        }
+        poInfo.reached = reach.filter((r) => r.hashAfter === r.wantHash).length;
+        poInfo.minTarget = reach.length ? { w: Math.min(...reach.filter((r) => r.w).map((r) => r.w)), h: Math.min(...reach.filter((r) => r.h).map((r) => r.h)) } : null;
+        const bad = (pred) => reach.filter(pred).map((r) => r.hook.replace(/^data-vt-|-launch$/g, ""));
+        const missing = bad((r) => r.missing);
+        if (missing.length) poFailures.push(`panelorder: launcher(s) not in the group: ${missing.join(", ")}`);
+        if (reach.length !== PO_LAUNCHERS.length) poFailures.push(`panelorder: only ${reach.length} of ${PO_LAUNCHERS.length} launchers were tried`);
+        const small = bad((r) => !r.missing && (r.h < 44 || r.w < 44));
+        if (small.length) poFailures.push(`panelorder: ${small.length} launcher(s) under 44px (smallest ${poInfo.minTarget?.w}x${poInfo.minTarget?.h}): ${small.slice(0, 4).join(", ")}`);
+        const off = bad((r) => !r.missing && (!r.inPanel || !r.inWindow));
+        if (off.length) poFailures.push(`panelorder: ${off.length} launcher(s) leave the panel or the window: ${off.slice(0, 4).join(", ")}`);
+        const cov = reach.filter((r) => !r.missing && r.covered);
+        if (cov.length) poFailures.push(`panelorder: ${cov.length} launcher(s) covered by another element (first: ${cov[0].hook} under ${cov[0].covered})`);
+        const cut = bad((r) => !r.missing && r.cut);
+        if (cut.length) poFailures.push(`panelorder: ${cut.length} launcher label(s) cut off sideways: ${cut.slice(0, 4).join(", ")}`);
+        const wrong = reach.filter((r) => !r.missing && r.hashAfter !== r.wantHash);
+        if (wrong.length) poFailures.push(`panelorder: ${wrong.length} launcher(s) did not open their page by ${vp.touch ? "tap" : "click"} (first: ${wrong[0].hook} -> "${wrong[0].hashAfter}"${wrong[0].pressErr ? `, ${wrong[0].pressErr}` : ""})`);
+
+        // 4 ── open, scrolled to the group: nothing overflows, and the head closes it again
+        await page.evaluate((s) => document.querySelector(s)?.scrollIntoView({ block: "start" }), headSel);
+        await page.waitForTimeout(200);
+        const openGeo = await page.evaluate(() => {
+          const panel = document.querySelector(".vt-layer-panel");
+          const pr = panel.getBoundingClientRect();
+          const list = panel.querySelector(".vt-dash-list");
+          const lr = list ? list.getBoundingClientRect() : null;
+          return { panelScrolls: panel.scrollHeight > panel.clientHeight + 1, panelOverflowX: Math.max(0, panel.scrollWidth - panel.clientWidth),
+            listInside: !!lr && lr.left >= pr.left - 1 && lr.right <= pr.right + 1,
+            panelInWindow: pr.left >= -1 && pr.right <= window.innerWidth + 1 && pr.top >= -1 && pr.bottom <= window.innerHeight + 1,
+            pageOverflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
+        });
+        poInfo.open = openGeo;
+        if (openGeo.panelOverflowX > 1 || !openGeo.listInside) poFailures.push(`panelorder: the open group overflows the panel sideways (${openGeo.panelOverflowX}px)`);
+        if (!openGeo.panelInWindow || openGeo.pageOverflowX > 1) poFailures.push("panelorder: with the group open the panel or the page leaves the window");
+        if (!openGeo.panelScrolls) poFailures.push("panelorder: the panel does not scroll with the group open (the launchers would be cut off)");
+        await page.screenshot({ path: shotOpen });
+        await press(page.locator(headSel)).catch(() => {});
+        await page.waitForTimeout(200);
+        const closed = await page.evaluate((s) => ({ exp: document.querySelector(s)?.getAttribute("aria-expanded"), n: document.querySelectorAll(".vt-layer-panel .vt-streams-launch").length }), headSel);
+        if (closed.exp !== "false" || closed.n !== 0) poFailures.push(`panelorder: a ${vp.touch ? "tap" : "click"} on the head did not close the group (aria-expanded=${closed.exp}, ${closed.n} launchers left)`);
+        for (const e of poErrors) poFailures.push(`panelorder: pageerror: ${e}`);
+      } catch (e) {
+        poFailures.push("panelorder: battery crashed: " + String(e?.message || e).split("\n")[0]);
+      }
+      await ctx.close();
+      console.log(`\n[PANEL ORDER ${vp.tag}] ` + JSON.stringify(poInfo));
+      results.push({ page: "data-panelorder", width: vp.w, label: `panel-order-${vp.tag}`, screenshot: shot,
+                     tti: null, perf: {}, failures: poFailures, warnings: [], info: { panelOrder: poInfo } });
+    }
+  }
+
   await browser.close();
   srv.close();
 
