@@ -82,3 +82,37 @@ export async function gibsLatestScanTime(spec: GibsLayerSpec): Promise<string | 
     return null;
   }
 }
+
+// ── products whose satellite ended (2026-12-05) ─────────────────────────────
+// Suomi NPP has published nothing in GIBS since 2026-11-02 (its products'
+// capabilities Default and `layer-time-actual` both read 2026-11-02; the same
+// date as the FIRMS fire gap, KNOWN BROKEN #56). The night-lights and
+// vegetation layers asked SNPP products for "yesterday" and every tile 404'd.
+// Both now use a JPSS successor that GIBS serves to the present, with the
+// identical tile matrix set and the same processing (gap-filled BRDF-corrected
+// Day/Night Band; 8-day NDVI composite).
+export const GIBS_NIGHTLIGHTS: GibsLayerSpec & { sensor: string } = {
+  layer: "VIIRS_NOAA21_GapFilled_BRDF_Corrected_DayNightBand_Radiance",
+  tileMatrixSet: "GoogleMapsCompatible_Level8", ext: "png", sensor: "VIIRS/NOAA-21",
+};
+export const GIBS_VEGETATION: GibsLayerSpec & { sensor: string } = {
+  layer: "VIIRS_NOAA20_NDVI_8Day",
+  tileMatrixSet: "GoogleMapsCompatible_Level8", ext: "png", sensor: "VIIRS/NOAA-20",
+};
+
+/** The product's newest date as GIBS itself states it: the date part of
+ *  `layer-time-actual` on the "default" tile (the capabilities Default).
+ *  null when it cannot be read; never a guess. */
+export async function gibsLatestDate(spec: GibsLayerSpec): Promise<string | null> {
+  const t = await gibsLatestScanTime(spec);
+  return t && /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : null;
+}
+
+/** Pure: the date a dated layer can actually draw. A requested date after the
+ *  product's newest date is held at the newest (and says so); an unknown
+ *  newest date leaves the request as is. */
+export function gibsServedDate(requested: string, latest: string | null): { date: string; clamped: boolean } {
+  if (latest && requested > latest) return { date: latest, clamped: true };
+  return { date: requested, clamped: false };
+}
+
