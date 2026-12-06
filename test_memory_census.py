@@ -14,6 +14,7 @@ to stay inside its limits, to emit no value, and to be reachable only the
 way the daemon and the diag route say.
 """
 import inspect
+import itertools
 import os
 import re
 import sys
@@ -35,12 +36,27 @@ def _chain(n, tag):
     return [{"occ": f"{tag}{j}", "strike": float(j) + 0.25, "bid": j * 0.1 + 0.01} for j in range(n)]
 
 
+def _no_wall_clock():
+    """The census's time budget reads `clock`. Under full-suite load the walk
+    over the test process's own heap can pass the 8 s default (2026-12-06: a
+    one-off `stopped_early == "budget_sec"` that passes 5 of 5 alone), so a
+    test asserting WHAT the census names must not also depend on how fast the
+    machine is. A frozen clock never trips the budget; the object limits still
+    apply. The budget itself is tested with its own ticking clock below."""
+    return 0.0
+
+
+def _census(*a, **kw):
+    kw.setdefault("clock", _no_wall_clock)
+    return mc.census(*a, **kw)
+
+
 def test_a_short_cache_of_large_values_is_named_first():
     # The shape the length-ranked instrument misses: 50 keys, 100,000 objects.
     m, mods = _fake()
     m._chain_cache = {f"T{i}_7_60": _chain(500, f"T{i}") for i in range(50)}
     m.small = {i: i for i in range(5000)}
-    out = mc.census(modules=mods, top=500)
+    out = _census(modules=mods, top=500)
     # Closures and frames of the test runner itself are holders too; the
     # claim is about module-level names.
     top = [r for r in out["holders"] if not r["name"].startswith(("closure ", "frame "))][0]
@@ -49,6 +65,24 @@ def test_a_short_cache_of_large_values_is_named_first():
     assert top["objects"] > 100_000 and top["mb"] > 1
     assert "truncated" not in top
     assert out["stopped_early"] is None
+
+
+def test_the_naming_tests_do_not_depend_on_how_fast_the_machine_is():
+    # REGRESSION 2026-12-06: the test above once failed under full-suite load
+    # on `stopped_early == "budget_sec"` and passed 5 of 5 alone. The same walk
+    # on a machine slow enough to read one second per clock call stops on the
+    # budget, so the old assertion was a statement about the machine.
+    m, mods = _fake()
+    m._chain_cache = {f"T{i}_7_60": _chain(500, f"T{i}") for i in range(50)}
+    slow = itertools.count(0.0, 1.0)
+    out = mc.census(modules=mods, top=500, clock=lambda: next(slow))
+    assert out["stopped_early"] == "budget_sec"
+    # The helper the naming tests use holds the clock still: the same walk
+    # completes and names the holder, however slow the machine.
+    out = _census(modules=mods, top=500)
+    assert out["stopped_early"] is None
+    top = [r for r in out["holders"] if not r["name"].startswith(("closure ", "frame "))][0]
+    assert top["name"] == "fake_scanner_mod._chain_cache" and top["objects"] > 100_000
 
 
 def test_an_instance_attribute_a_class_attribute_and_a_closure_are_named():
@@ -70,7 +104,7 @@ def test_an_instance_attribute_a_class_attribute_and_a_closure_are_named():
         return lambda: hidden
 
     m.fn = make()
-    out = mc.census(modules=mods, top=500)
+    out = _census(modules=mods, top=500)
     names = {r["name"]: r for r in out["holders"]}
     assert names["fake_scanner_mod.client"]["objects"] > 12_000
     assert names["fake_scanner_mod.Client.registry"]["objects"] > 6_000
@@ -91,7 +125,7 @@ def test_a_running_threads_local_is_named_by_its_function():
     t.start()
     try:
         assert ready.wait(5)
-        out = mc.census(modules={}, top=500)
+        out = _census(modules={}, top=500)
         rows = [r for r in out["holders"] if r["name"] == "frame leaked_dispatch:payload"]
         assert rows and rows[0]["objects"] > 12_000
     finally:
@@ -104,7 +138,7 @@ def test_an_object_is_counted_under_one_name_only():
     shared = _chain(2000, "S")
     m.a_first = {"x": shared}
     m.b_second = {"y": shared}
-    out = mc.census(modules=mods, top=500)
+    out = _census(modules=mods, top=500)
     names = {r["name"]: r["objects"] for r in out["holders"]}
     assert names["fake_scanner_mod.a_first"] > 8000
     assert "fake_scanner_mod.b_second" not in names   # under 1,000 once the shared list is taken
@@ -113,32 +147,32 @@ def test_an_object_is_counted_under_one_name_only():
 def test_root_descends_one_level_and_ranks_the_keys():
     m, mods = _fake()
     m._cache = {"SPY_7_60": _chain(3000, "SPY"), "AAPL_7_60": _chain(300, "AAPL"), "n": 1}
-    out = mc.census(root="fake_scanner_mod._cache", modules=mods)
+    out = _census(root="fake_scanner_mod._cache", modules=mods)
     assert out["root"]["len"] == 3 and out["children_total"] == 3
     assert [c["name"] for c in out["children"]] == ["[SPY_7_60]", "[AAPL_7_60]", "[n]"]
     assert out["children"][0]["objects"] > 10 * out["children"][1]["objects"] * 0.9
     assert out["root"]["objects"] == sum(c["objects"] for c in out["children"])
     inst = types.SimpleNamespace(big=_chain(1000, "B"), tiny=1)
     m.obj = inst
-    out = mc.census(root="fake_scanner_mod.obj", modules=mods)
+    out = _census(root="fake_scanner_mod.obj", modules=mods)
     assert out["children"][0]["name"] == ".big"
-    assert mc.census(root="fake_scanner_mod.nope", modules=mods) == {"error": "no such name: fake_scanner_mod.nope"}
-    assert "error" in mc.census(root="nomodule.attr", modules=mods)
+    assert _census(root="fake_scanner_mod.nope", modules=mods) == {"error": "no such name: fake_scanner_mod.nope"}
+    assert "error" in _census(root="nomodule.attr", modules=mods)
 
 
 def test_limits_cut_the_walk_and_say_so():
     m, mods = _fake()
     m.huge = [[float(i) + 0.5] for i in range(40_000)]
     m.other = [[float(i) + 0.25] for i in range(40_000)]
-    out = mc.census(modules=mods, per_root=10_000, samples=0)
+    out = _census(modules=mods, per_root=10_000, samples=0)
     rows = {r["name"]: r for r in out["holders"]}
     assert rows["fake_scanner_mod.huge"]["truncated"] is True
     assert rows["fake_scanner_mod.huge"]["objects"] == 10_000
-    out = mc.census(modules=mods, max_objects=8_000, per_root=1_000_000, samples=0)
+    out = _census(modules=mods, max_objects=8_000, per_root=1_000_000, samples=0)
     assert out["stopped_early"] == "max_objects"
     assert out["objects_walked"] < 20_000
     ticks = iter(range(10_000_000))
-    out = mc.census(modules=mods, budget_sec=1, samples=0, clock=lambda: next(ticks))
+    out = _census(modules=mods, budget_sec=1, samples=0, clock=lambda: next(ticks))
     assert out["stopped_early"] == "budget_sec"
 
 
@@ -158,7 +192,7 @@ def test_the_longest_unreached_container_gets_its_owner_chain():
     keep = build()
     try:
         sys.modules["keeper_mod"] = keep
-        out = mc.census(modules={"keeper_mod": types.ModuleType("empty")}, samples=3)
+        out = _census(modules={"keeper_mod": types.ModuleType("empty")}, samples=3)
     finally:
         del sys.modules["keeper_mod"]
     owners = [o for o in out["unreached_owners"] if o.get("len") == 20_000]
@@ -176,7 +210,7 @@ def test_no_value_is_emitted_and_url_keys_are_reported_by_length():
     m.session_headers = {"APCA-API-SECRET-KEY": secret,
                          "https://api.example.com/v1?apikey=" + secret: _chain(600, "U"),
                          ("AAPL", 30): _chain(600, "A"), object(): 1}
-    out = mc.census(root="fake_scanner_mod.session_headers", modules=mods)
+    out = _census(root="fake_scanner_mod.session_headers", modules=mods)
     text = repr(out)
     assert secret not in text and "api.example.com" not in text
     labels = [c["name"] for c in out["children"]]
@@ -184,7 +218,7 @@ def test_no_value_is_emitted_and_url_keys_are_reported_by_length():
     assert any(re.fullmatch(r"\[<url-like key, \d+ chars>\]", n) for n in labels)
     assert "[(AAPL, 30)]" in labels and "[<object>]" in labels
     assert mc._key_label("x" * 500) == "x" * 48
-    full = repr(mc.census(modules=mods))
+    full = repr(_census(modules=mods))
     assert secret not in full
 
 
@@ -220,12 +254,12 @@ def test_the_walk_never_runs_the_code_of_what_it_measures():
     m.h = h
     m.patched_fn = mm
     m.plain = {"x": h, "mock": mm}
-    out = mc.census(modules=mods, top=500)
+    out = _census(modules=mods, top=500)
     assert calls == []
     assert len(mm.mock_calls) == 1          # the mock was not called or read into new children
     rows = {r["name"]: r for r in out["holders"]}
     assert rows["fake_scanner_mod.h"]["objects"] > 3000 and rows["fake_scanner_mod.h"]["len"] == 1
-    out = mc.census(root="fake_scanner_mod.h", modules=mods)
+    out = _census(root="fake_scanner_mod.h", modules=mods)
     assert calls == [] and out["children"][0]["name"] == "[rows]"
     import json
     json.dumps(out)   # plain JSON types only
@@ -238,7 +272,7 @@ def test_a_namespace_is_never_billed_to_the_name_that_reaches_it():
     m.big = _chain(5000, "G")
     holder = types.SimpleNamespace(g=vars(m))
     m.a_holder = holder               # sorts before `big`
-    out = mc.census(modules=mods, top=500)
+    out = _census(modules=mods, top=500)
     rows = {r["name"]: r["objects"] for r in out["holders"]}
     assert rows["fake_scanner_mod.big"] > 15_000
     assert "fake_scanner_mod.a_holder" not in rows
