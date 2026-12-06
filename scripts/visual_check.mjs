@@ -9543,28 +9543,88 @@ async function main() {
             for (let j = 0; j < 8; j++) for (let i = 0; i < 12; i++) pts.push([Math.floor(W * (i + 0.5) / 12), Math.floor(H * 0.7 * (j + 0.5) / 8)]);
             const px = new Uint8Array(4);
             const frames = [];
+            // harness-only read of MapLibre's tile manager (internals)
+            window.__zbCentreLag = (m) => {
+              try {
+                const tm = m.style.tileManagers && m.style.tileManagers.imagery;
+                const ideal = Math.floor(m.getZoom() + 1);
+                const c = m.getCenter();
+                let best = -1;
+                for (const id of tm.getRenderableIds()) {
+                  const t = tm.getTileByID(id);
+                  if (!t || !t.hasData || !t.hasData()) continue;
+                  const { z, x, y } = t.tileID.canonical;
+                  const n = 2 ** z;
+                  const cx = Math.floor(((c.lng + 180) / 360) * n);
+                  const la = (c.lat * Math.PI) / 180;
+                  const cy = Math.floor(((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2) * n);
+                  if (cx === x && cy === y && z > best) best = z;
+                }
+                return best < 0 ? null : ideal - best;
+              } catch { return null; }
+            };
             const onRender = () => {
               let bg = 0;
               for (const [x, y] of pts) { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (isBg(px[0], px[1], px[2])) bg++; }
-              frames.push({ z: map.getZoom(), bg: bg / pts.length });
+              // SHARPNESS (A3 slice 4): how many levels the imagery drawn under the
+              // view CENTRE lags the tile zoom MapLibre wants for the camera
+              // (coveringZoomLevel: floor(zoom + 1) for 256 px tiles). Centre, not
+              // the whole view: a pitched view's horizon is coarser by design.
+              const lag = window.__zbCentreLag ? window.__zbCentreLag(map) : null;
+              frames.push({ t: performance.now(), z: map.getZoom(), bg: bg / pts.length, lag });
             };
             map.on("render", onRender);
-            window.__zbProbe = { frames, stop: () => map.off("render", onRender) };
+            // cost of the zoom: long tasks and the JS heap high-water mark
+            const cost = { longTasks: 0, heapPeakMB: null };
+            let lto = null;
+            try { lto = new PerformanceObserver((l) => { cost.longTasks += l.getEntries().length; }); lto.observe({ entryTypes: ["longtask"] }); } catch { lto = null; }
+            const heapIv = setInterval(() => {
+              try { const mb = performance.memory.usedJSHeapSize / 1048576; cost.heapPeakMB = Math.max(cost.heapPeakMB ?? 0, Math.round(mb * 10) / 10); } catch { cost.heapPeakMB = null; }
+            }, 100);
+            window.__zbProbe = { frames, cost, stop: () => { map.off("render", onRender); clearInterval(heapIv); try { lto?.disconnect(); } catch { lto = null; } }, endT: null };
+            map.once("moveend", () => { window.__zbProbe.endT = performance.now(); }); // harness-side timing only
             map.easeTo({ center: [-105.0, 39.74], zoom: 15, duration: 6000, easing: (t) => t });
           });
           await page.waitForTimeout(3600); // ~z11.6 on the linear ease
           await page.screenshot({ path: path.join(OUT, `data-zoomblank-${tag}-mid.png`) });
           await page.waitForTimeout(2800);
+          // TIME TO SHARP: from the zoom's end (moveend) until the imagery drawn
+          // under the view centre is at the camera's tile zoom (null: not within 15 s)
+          const sharp = await page.evaluate(async () => {
+            const map = window.__vtMap;
+            const probe = window.__zbProbe;
+            const start = performance.now();
+            while (probe.endT == null && performance.now() - start < 5000) await new Promise((r) => requestAnimationFrame(r));
+            const end = probe.endT ?? performance.now();
+            for (const f of probe.frames) if (f.t >= end && f.lag === 0) return Math.round(f.t - end);
+            while (performance.now() - end < 15000) {
+              if (window.__zbCentreLag(map) === 0) return Math.round(performance.now() - end);
+              map.triggerRepaint();
+              await new Promise((r) => requestAnimationFrame(r));
+            }
+            return null;
+          });
           const res = await page.evaluate(() => {
             const { frames, stop } = window.__zbProbe;
             stop();
             const map = window.__vtMap;
             const blank = frames.filter((f) => f.bg >= 0.10);
             const worst = frames.reduce((a, f) => (f.bg > a.bg ? f : a), { bg: 0, z: null });
+            const endT = window.__zbProbe.endT ?? Infinity;
+            const cost = window.__zbProbe.cost;
+            const pf = window.__vtPrefetch ? { requested: window.__vtPrefetch.stats.requested, aborted: window.__vtPrefetch.stats.aborted,
+              servedFromCache: window.__vtPrefetch.served.fromCache, joined: window.__vtPrefetch.served.joined, network: window.__vtPrefetch.served.network,
+              cacheKB: Math.round(window.__vtPrefetch.cache.bytes / 1024) } : null;
+            const lagged = frames.filter((f) => f.lag != null && f.t < endT); // MID-zoom frames only
+            const within1 = lagged.filter((f) => f.lag <= 1).length;
             return { frames: frames.length, blankFrames: blank.length, worstBlankShare: Math.round(worst.bg * 100) / 100,
+                     sharpShare: lagged.length ? Math.round((within1 / lagged.length) * 100) / 100 : null,
+                     longTasks: cost.longTasks, heapPeakMB: cost.heapPeakMB, prefetch: pf,
+                     maxLagLevels: lagged.length ? Math.max(...lagged.map((f) => f.lag)) : null,
                      worstAtZoom: worst.z == null ? null : Math.round(worst.z * 10) / 10,
                      firstBlankZoom: blank.length ? Math.round(blank[0].z * 10) / 10 : null, endZoom: map.getZoom() };
           });
+          res.timeToSharpMs = sharp;
           zbInfo[tag] = res;
           if (res.frames < 10) zbFailures.push(`zoomblank ${tag}: only ${res.frames} frames rendered during the zoom — measurement invalid`);
           else if (ZOOM_BLANK_GATE && res.blankFrames > 0) zbFailures.push(`zoomblank ${tag}: ${res.blankFrames} of ${res.frames} frames showed bare background (worst ${Math.round(res.worstBlankShare * 100)}% of samples at z${res.worstAtZoom})`);

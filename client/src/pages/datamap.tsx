@@ -5,6 +5,9 @@ import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satell
 // its controls render unpositioned. The JS stays dynamically imported below.
 import "maplibre-gl/dist/maplibre-gl.css";
 import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
+import { createImageryPipeline, IMAGERY_PROTOCOL, IMAGERY_PROTOCOL_TILES, imageryProtocolStats } from "@/render/imageryProtocol";
+import { PREFETCH, planPrefetch, prefetchAllowed, prefetchBudgetBytes } from "@/render/tilePrefetch";
+import { wrapCameraCalls } from "@/render/cameraTarget";
 import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import {
   registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
@@ -667,6 +670,18 @@ const wxFreshness = new FreshnessTracker("weather");
 const IMAGERY_TILES =
   "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
 const IMAGERY_ATTRIB = "© Esri, Maxar, Earthstar Geographics";
+// A3 slice 4 (Law II.4): imagery tiles go through our own protocol so tiles
+// prefetched from the camera's DESTINATION (render/tilePrefetch.ts) are served
+// from a bounded byte cache; everything else is fetched as before.
+const IMAGERY_PIPE = createImageryPipeline(
+  (t) => IMAGERY_TILES.replace("{z}", String(t.z)).replace("{y}", String(t.y)).replace("{x}", String(t.x)),
+  (url, init) => fetch(url, init),
+);
+if (typeof window !== "undefined") {
+  (window as unknown as { __vtPrefetch?: unknown }).__vtPrefetch = {
+    stats: IMAGERY_PIPE.prefetcher.stats, served: imageryProtocolStats, cache: IMAGERY_PIPE.cache,
+  };
+}
 
 // ── W1 GLOBE MODE (ANALYST CONSOLE charter, 2026-07-07) ──
 // MapLibre v5 native globe projection is the default view; the library
@@ -3880,6 +3895,7 @@ export default function DataMapPage() {
     let cancelled = false;
     let offScaleUnits: (() => void) | null = null;
     let offDrapeGuard: (() => void) | null = null;
+    let offCameraWrap: (() => void) | null = null;
     (async () => {
       try {
         const maplibregl = (await import("maplibre-gl")).default;
@@ -3894,6 +3910,8 @@ export default function DataMapPage() {
           const { Protocol } = await import("pmtiles");
           maplibregl.addProtocol("pmtiles", new Protocol().tile);
         } catch {}
+        // vtimg:// — the base imagery through IMAGERY_PIPE (idempotent)
+        try { maplibregl.addProtocol(IMAGERY_PROTOCOL, IMAGERY_PIPE.handler as never); } catch (e) { console.warn("[VT] imagery protocol", e); }
         // W1 globe: feature-detect on the loaded library (an older bundle
         // or constrained runtime without setProjection degrades to flat
         // with the toggle disabled), then bake the initial projection into
@@ -3941,7 +3959,7 @@ export default function DataMapPage() {
             ...(startGlobe ? { projection: { type: "globe" } } : {}),
             glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
             sources: {
-              imagery: { type: "raster", tiles: [IMAGERY_TILES], tileSize: 256, attribution: IMAGERY_ATTRIB },
+              imagery: { type: "raster", tiles: [IMAGERY_PROTOCOL_TILES], tileSize: 256, attribution: IMAGERY_ATTRIB },
               // Law II.2 pinned base (A3, 2026-12-05): the same imagery capped at
               // IMAGERY_PIN_MAXZOOM in its own tile cache, drawn UNDER the main
               // layer — a few low-zoom tiles nothing else evicts, so a region the
@@ -3997,6 +4015,8 @@ export default function DataMapPage() {
         // mount in async order all over this file, so the guard re-floats
         // buried customs on every styledata instead of trusting add order.
         offDrapeGuard = installDrapeOrderGuard(map as any);
+        // A3 slice 4: every easeTo / flyTo we issue records its destination
+        offCameraWrap = wrapCameraCalls(map as never, IMAGERY_PIPE.tracker);
         let readyFired = false;
         const ready = () => {
           if (cancelled || readyFired) return;
@@ -4059,6 +4079,7 @@ export default function DataMapPage() {
       cancelled = true;
       try { offScaleUnits?.(); } catch {}
       try { offDrapeGuard?.(); } catch {}
+      try { offCameraWrap?.(); } catch { offCameraWrap = null; }
       try { delete (window as any).__vtMap; } catch {}
       try { mapRef.current?.remove(); mapRef.current = null; } catch {}
     };
@@ -5927,6 +5948,34 @@ export default function DataMapPage() {
     if (enabled.imagery) setStatus("imagery", "active", undefined, "capture date of the view centre shown on-map (bottom-left); dates vary within a view");
     else setStatus("imagery", "off");
   }, [enabled.imagery, mapReady, setStatus, mapPreset]);
+
+  // ── A3 slice 4 (Law II.4): prefetch the base imagery from where the camera
+  // is GOING. Read on the shared frame loop (STREAM priority: after input and
+  // sim have moved the target), never a map-event handler (Law I). Off on
+  // Save-Data / low-memory devices; torn down whenever Esri is not drawn.
+  useEffect(() => {
+    const map = mapRef.current;
+    const esriOn = !!enabled.imagery && (mapPreset === "natural" || mapPreset === "terrain");
+    if (!map || !mapReady || !esriOn || !prefetchAllowed(navigator as never)) return;
+    const tier = (window as unknown as { __vtDeviceTier?: { tier?: "full" | "reduced" | "minimal" } }).__vtDeviceTier?.tier;
+    if (tier) IMAGERY_PIPE.cache.capBytes = prefetchBudgetBytes(tier);
+    let last = -Infinity;
+    let planned = false;
+    const off = frameCore().register((_dt, nowMs) => {
+      if (nowMs - last < PREFETCH.PLAN_EVERY_MS) return;
+      last = nowMs;
+      const target = IMAGERY_PIPE.tracker.read(map as never, nowMs);
+      if (!target) { if (planned) { IMAGERY_PIPE.prefetcher.cancel(); planned = false; } return; }
+      const el = map.getContainer();
+      IMAGERY_PIPE.prefetcher.update(planPrefetch(target, map.getZoom(), { w: el.clientWidth || 800, h: el.clientHeight || 600 }));
+      planned = true;
+    }, PRIORITY.STREAM, { label: "imagery-prefetch" });
+    return () => {
+      off();
+      IMAGERY_PIPE.prefetcher.cancel();
+      IMAGERY_PIPE.cache.clear(); // Law IV: bytes released when the base is off
+    };
+  }, [mapReady, enabled.imagery, mapPreset]);
 
   // ── Phase 3a: live viewport capture-date readout (2026-07-07) ──
   // Esri World_Imagery identify at the VIEW CENTRE on every settle
