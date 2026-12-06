@@ -122718,3 +122718,39 @@ TESTS: test_submarine_cables_build.py 44 pass (decode table per value, rule orde
 HARNESS: new battery `--page cables` (zero cost when off; 3 layers + 1 source on; one colour expression across the three; legend = the map's colours in the same order; dashed vs dotted; a power card at 1440, 768, 390 and S24 412x915 inside the window with no filler; teardown on off): PASS. Its first run caught a real defect the unit tests had missed: the line-width nested a zoom curve inside "*", which the style spec forbids, so MapLibre silently dropped the solid layer (only disused/planned drew). Fixed, and a style-spec validation test now guards it. Screenshots reviewed against DESIGN.md: legend rows read cleanly, the card's facts grid holds at 390 and S24; seen, not touched: the collapsed Legend chip overlaps the bottom of an open card at 1440 (existing layout, not this layer). The full `--page data` run: see the PR body.
 RESULT vs PRIOR: as expected on power (+1,300 segments incl. category-only power) and on untagged (64% of segments); Wikidata reached 3.4% of segments. File shrank instead of growing.
 STARVED: no (next: PR 2 oil and gas platforms, PR 3 pipelines, on the lead's call).
+## 2026-12-06 (Sun, ~22:50Z, deploy window open) [RESEARCH] — research/* only (wishlist.md entry, open_questions.md KNOWN BROKEN #65) + package.json — Lazy Prices gate 2 has never read: the "whole plan" rule waits on a tail the backfill cannot close in time; filed as the human's measurement decision, nothing changed (v1.0.1602)
+VERSION: v1.0.1602 (rebased onto main v1.0.1601; first committed as 1.0.1598 on main v1.0.1597). No code or constant changed.
+TERRITORY: research/* (shared) + package.json. A5 health agent.
+QUESTION: why has the weekly pre-registered Lazy Prices test (`lazy_prices_weekly`) never produced a verdict? `/api/diag/lazy_prices` reads `latest: null` and `last_run: null`.
+PRIOR (stated at 20:33Z, before today's 21:00-23:00Z run): skip with "1 of 71,861 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03)". P ≈ 0.9.
+MECHANISM (read from lazy_prices_backfill.py and lazy_prices_run.py):
+- A filing day may close only before the plan's listing day − CLOSE_LAG_DAYS (2).
+- The backfill stops at the first open day, and `coverage()` counts every filing dated after it as pending.
+- So each listing's last 2-3 days hold the test, and the relisting about every 8 days brings a fresh tail.
+- A Sunday reads only when the listing landed Saturday-Monday UTC.
+RESULT: the run started 2026-12-06T21:17:40Z and ended "skipped: backfill incomplete: 1 of 65645 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03) — the pre-registered verdict is read only on the whole plan".
+- The prior held in shape: a skip on one pending filing on the plan's last day.
+- The number was the wrong field. 71,861 is `backfill.plan.filings`, the whole listing back to 2015. 65,645 is `coverage()`'s count of plan filings dated on or after the backfill's start date (`since`): the test's denominator and what the runner prints.
+- Skips on record: 2026-11-15 (the first pass, legitimate), 2026-11-29 (11 of 65,630, all on the plan's last day), and 2026-12-06. 2026-11-22 was not recorded (only the latest heartbeat is kept). There have been 0 reads.
+FILED:
+- research/wishlist.md: options (A) completeness over the closeable window plus the verdict-of-record pin, or (B) a frozen pre-registered end date (recommended: 2026-11-30, fixed before any read). Each would be one [RULE-REVIEW] PR under MEASUREMENT INTEGRITY with a regression test at production's shape.
+- research/open_questions.md: KNOWN BROKEN #65. It closes when `/api/diag/lazy_prices` shows a `latest` read under the chosen rule.
+- No code, constant or sample definition was touched: changing the pre-registered sample is the human's decision.
+STARVED: no.
+
+## 2026-12-06 (Sun, ~23:00Z) [RESEARCH] — research/* only (wishlist.md entry for the owner) — every deploy leaves the service unreachable for about 15 s: traced, costed, filed; nothing changed (v1.0.1602, same PR as the Lazy Prices filing)
+TERRITORY: research/*. A5 health agent (GridVision overhaul workstream G), read-only.
+QUESTION (from the lead): what were the 2026-12-05 16:58-17:34Z 502s with "connection dial timeout" across three instance ids?
+FINDING:
+- They are the deploy switchovers of #1942, #1943 and #1944. Each burst falls on the moment Railway removed the outgoing deployment (16:58:46, 17:16:37, 17:34:06Z), and the dial timeouts name the outgoing instance (b9524a10, bde0904c, af35c72c).
+- The server's audit log puts each SIGTERM at 16:58:27.4, 17:16:19.6 and 17:33:49.0Z. The shutdown cancels the open orders and exits within about 70 ms.
+- The first request answered by the new container started 16:58:43, 17:16:34 and 17:34:04Z. So nothing answers for 14-16 s per deploy.
+- Railway's proxy routes requests in that gap to the stopped container, tries it 3 × 5 s, and returns 502 at 15 s. A polling client sees up to about 30 s of failed requests per deploy.
+- Railway's own documentation explains why the gap exists: it prevents multiple deployments from being active and mounted on a service with a volume (https://docs.railway.com/volumes/reference, Caveats).
+FILED: research/wishlist.md 2026-12-06 entry, for the owner.
+- The measured cost.
+- Option 1, overlap: per Railway's volume caveat it should not apply here; if it ever ran two instances, two trading loops and two sets of archive writers would share the volume.
+- Option 2, drain: a delayed exit after the cancel-all would leave Tier-1, Tier-2, the floor and the writers running, free to submit orders nothing manages. A safe drain stops them first (T-BOT). Under the volume rule it probably moves the gap rather than removing it (an inference, stated as one).
+- Option 3, client retry: assigned to agent 3.
+- The lead decided: no overlap setting and no change to gracefulShutdown in this program.
+STARVED: no.

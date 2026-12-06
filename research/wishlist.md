@@ -5215,3 +5215,104 @@ BUILD-FIRST ANALYSIS:
 4. A further FREE step exists and is filed, not built: EMODnet Human Activities "Cables, Telecommunication / Power, Actual Routes" (record-level CC BY 4.0; read 2026-12-07) for European waters. It is a second geometry source over OSM (needs a dedupe rule) and its telecom record names a commercial originator ("France - SIGCables - Orange ©") whose own terms EMODnet tells users to check, so it is CONDITIONAL in datacore/LICENSING_AUDIT.md. Its "schematic routes" telecom set is TeleGeography's property: NO.
 HONESTY CLAUSE: the free layer will stay thin on landing points and owners outside Europe and outside the systems famous enough to have a Wikidata item. If the owner wants those for every cable, the TeleGeography annual licence is the only lawful complete source we found.
 THE ASK: none required. Optional: request a TeleGeography map-data quote if landing stations/owners for every cable are wanted (price unknown until asked).
+## 2026-12-06 — LAZY PRICES GATE 2 HAS NEVER READ: the "whole plan" rule waits on a tail the backfill can never close in time [MEASUREMENT DECISION — the human's; nothing changed]
+
+WHAT IS HAPPENING, IN PLAIN WORDS:
+- The weekly Lazy Prices test (job `lazy_prices_weekly`, Sundays 16:00-18:00 ET) is a pre-registered ONE-LOOK test. Since 2026-11-15 it may read only when the nightly backfill has scored its "whole plan" (`lazy_prices_backfill.coverage()`).
+- The backfill scores 10-Ks day by day. It may finish ("close") a day only once the plan was listed at least 2 days after it (`CLOSE_LAG_DAYS` = 2), so the plan is not missing late filings for that day.
+- So the last 2-3 days of every plan stay open. The backfill stops at the first of them, and every 10-K filed on a LATER day inside that window counts as "not scored yet". The test then skips.
+- The plan is re-listed about every 8 days: after 7 full days, at the next nightly slice. Each new listing brings its own fresh open tail.
+- A Sunday can therefore read only when the latest listing happened to land Saturday-Monday (UTC). Only then does no business-day filing sit after the open day.
+
+EVIDENCE:
+- `/api/diag/lazy_prices` (2026-12-06 20:34Z): `latest: null` and `last_run: null`. The test has never produced a verdict.
+- 2026-11-15: skipped, 10,054 of 71,747 unscored. That was the first pass still in progress, legitimate.
+- 2026-11-29: skipped, "11 of 65,630 plan filings not scored yet (from 2026-11-25; plan runs to 2026-11-25)". All 11 were on the plan's last day.
+- 2026-12-06 (today), prediction stated before the run (20:33Z): skip with "1 of 71,861 … (from 2026-12-03; plan runs to 2026-12-03)", P ≈ 0.9.
+  - The plan was listed 2026-12-04T03:07Z, so the close limit is before 12-02.
+  - The backfill stopped "waiting for a plan listed after 2026-12-02 before closing it", 1 filing left.
+- OUTCOME: the run started 2026-12-06T21:17:40Z and ended "skipped: backfill incomplete: 1 of 65645 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03) — the pre-registered verdict is read only on the whole plan".
+  - The prediction held in shape: a skip on one pending filing dated 12-03, the plan's last day.
+  - The count in the prediction was the wrong field. 71,861 is `backfill.plan.filings` in /api/diag/lazy_prices: every 10-K the listing holds, back to 2015. 65,645 is what `coverage()` counts and the runner prints: plan filings dated on or after the backfill's start date (the plan meta's `since`). The test's denominator is 65,645.
+- 2026-11-22: NOT RECORDED. Only the latest heartbeat is kept and no session logged that Sunday. `latest: null` shows it did not read.
+- HOW MANY SUNDAYS WOULD SKIP UNDER THE CURRENT RULE cannot be counted exactly from the record. Only the current plan's `completed_at` is kept, not the history of listings.
+  - What the record does show: in 4 Sundays since the gate went live, 0 reads.
+  - The mechanism says a read happens only in weeks when the listing's UTC weekday is Saturday-Monday. With the roughly 8-day relisting cycle the weekday moves about one day per cycle, so expect roughly 2-3 reads in 7 cycles. They come at irregular Sundays, not "every Sunday".
+- WHY THE 2026-11-15 DESIGN MISSED IT: its downstream note expected "the week's new 10-Ks are scored the same night, so pending is normally 0 again by Sunday". The close lag keeps the newest days open until the NEXT listing, so the tail is pending by design.
+
+WHAT THE PRE-REGISTRATION SAYS (sec_filings_gate2.py header, registered before any return was computed; quoted):
+- "out of sample : cohorts from 2015-01 onward; the in-sample period is shown as context and never decides the verdict."
+- "significance : Newey-West (lag 2, overlapping 63d windows on monthly cohorts), t >= the Bonferroni-style critical value for the number of variants tried, over >= 24 OOS cohorts."
+- The registration names NO end date and does not say "whole plan". The "whole plan" rule is the 2026-11-15 runner gate (lazy_prices_run.py: "the test is pre-registered as ONE look, and rows that stop at the backfill's cursor are a sample cut by our own progress, not the registered one").
+- The related open question (open_questions.md 2026-11-15, "after the first complete read, every weekly re-run is ANOTHER look"): pin the first complete read as the verdict of record. Not built yet.
+
+OPTIONS (each is a [RULE-REVIEW] PR under MEASUREMENT INTEGRITY; the harness constants are untouched in both):
+- (A) COMPLETE OVER THE CLOSEABLE WINDOW.
+  - `coverage()` counts as pending only plan filings dated before the plan's close limit (listing day − 2 days). The excluded tail is recorded in the coverage block: count, first and last day.
+  - What it does to the single look: the sample ends at a stated boundary (2-3 days before the listing) instead of at our progress. The first Sunday after this ships reads.
+  - Bias direction: none toward PASS or FAIL. The excluded filings are the newest 2-3 days, whose 63-trading-day forward windows are not complete anyway; their monthly cohort is the open month. The gate still never sees returns.
+  - Cost: small, and the test reads within a week.
+  - Drawback: the boundary moves each week. Together with the unbuilt verdict-of-record pin, later Sundays would re-read a grown sample (optional stopping).
+- (B) FREEZE A PRE-REGISTERED END DATE.
+  - Before any read, register the test sample's last filing day: for example the close limit of the first listing at which (A)'s condition holds, or a fixed calendar date such as 2026-11-30.
+  - `coverage()` then requires every plan filing up to that date to be scored. Later listings extend the backfill but never the test's sample.
+  - What it does to the single look: exactly one look, on one fixed sample. It also settles the 2026-11-15 "read of record" question by construction: the verdict of record is the read on that frozen sample, and later Sundays add nothing.
+  - Bias direction: none, provided the date is fixed before any read. Choosing it after seeing a result would be the bias this rule exists to prevent.
+  - Cost: small (a constant plus the coverage cut). One registration record in experiments.md before the next Sunday.
+
+RECOMMENDATION: (B), with the end date fixed now, before any read. Suggested: the last filing day of a closed month, 2026-11-30. Its 63-day forward windows complete in late February 2027; until then the harness's own cohort rules decide what counts.
+- (B) is the only option that keeps the registered single look single, and it closes the separate verdict-of-record question at the same time.
+- (A) is acceptable only together with the verdict-of-record pin (first complete read immutable).
+- Either one: one [RULE-REVIEW] PR, its MEASUREMENT INTEGRITY statement saying the harness output is unchanged on identical complete inputs and only WHICH filings form "complete" changes, plus a regression test at production's shape (open cursor 12-02, 1 filing on 12-03).
+
+DECISION NEEDED: "(B) with end date 2026-11-30", "(B) with another date", "(A) plus the verdict-of-record pin", or "leave as is" (the test reads on its own in the occasional week whose listing lands Saturday-Monday UTC).
+SPEND: $0. NOTHING CHANGED by this entry: no code or constant was touched.
+
+## 2026-12-06 — EVERY DEPLOY MAKES THE SITE UNREACHABLE FOR ABOUT 15 s; a polling client sees up to about 30 s of failed requests [OWNER'S DECISION — nothing changed]
+
+WHAT HAPPENS (measured, Railway HTTP log + the server's own audit log, 2026-12-05 switchovers at 16:58, 17:16 and 17:34Z):
+- On each deploy, Railway sends SIGTERM to the running container. The server's shutdown (server/bot.ts gracefulShutdown) cancels all open orders and exits in about 20-70 ms; the audit log's SHUTDOWN rows show "Received SIGTERM" and "Graceful shutdown" within that span.
+- SIGTERM times were 16:58:27.4, 17:16:19.6 and 17:33:49.0. The first request the new container answered started 16:58:43, 17:16:34 and 17:34:04. So for 14-16 s per deploy nothing answers.
+- A request sent in that gap is routed to the stopped container. Railway's proxy tries it three times, 5 s each ("connection dial timeout" against the OUTGOING instance id), and returns 502 after 15 s.
+- So a client polling every few seconds sees up to about 30 s of hung, then failed, requests per deploy.
+- At the current pace there are several deploys a day (five between 16:41 and 18:12Z on 12-05), each one also restarting the bot and cancelling its open orders.
+- Railway's HTTP log is the only record. The serving row being built for /api/health (GridVision overhaul G.3 follow-up) will show it as a brief, labelled blip.
+
+WHAT RAILWAY'S OWN DOCUMENTATION SAYS (read 2026-12-06):
+- Volumes reference, Caveats (https://docs.railway.com/volumes/reference): "Replicas cannot be used with volumes." Also: "To prevent data corruption, we prevent multiple deployments from being active and mounted to the same service. This means that there will be a small amount of downtime when re-deploying a service that has a volume attached, even if there is a healthcheck endpoint configured." The healthchecks page carries the same paragraph.
+- Deployments reference, Singleton deploys (https://docs.railway.com/deployments/reference): "Once the new deployment is online, the old deployment is sent a SIGTERM signal. By default, it is given 0 seconds to gracefully shutdown before being forcefully stopped with a SIGKILL." The grace is RAILWAY_DEPLOYMENT_DRAINING_SECONDS.
+- Deployment teardown (https://docs.railway.com/deployments/deployment-teardown): overlap (RAILWAY_DEPLOYMENT_OVERLAP_SECONDS) keeps the previous deployment active for a set time after the new one is active.
+- Our service has a volume (/data/voltrade).
+
+THE OPTIONS AND THEIR RISKS, PLAINLY:
+1. OVERLAP (RAILWAY_DEPLOYMENT_OVERLAP_SECONDS).
+   - Railway's volume caveat says it does not run two deployments mounted on one volume, so on this service an overlap should not happen at all.
+   - I have not tested whether Railway ignores the setting, refuses it, or does something else on a volume service. Testing that means trying it on production.
+   - IF it did run two instances, everything doubles for the overlap seconds:
+     - two trading loops with their own order paths: Tier-1 stop monitoring, Tier-2 entries and the floor rebalance could each submit the same order twice;
+     - two kill-switch evaluators;
+     - every archive writer appending to the same volume files (aircraft, vessels, trains hour files, heartbeats, audit log, the offload manifest), which risks interleaved or torn lines and two offload runs deleting local files;
+     - two R2 offloaders.
+   - That is exactly the corruption Railway's rule exists to prevent.
+   - Expected effect: none on the gap (not allowed); unknown if it were.
+2. A DRAIN (RAILWAY_DEPLOYMENT_DRAINING_SECONDS, plus a server change so the old process keeps answering HTTP before it exits).
+   - What it could buy: while draining, the old process would answer requests instead of refusing connections.
+   - But under the volume rule the new deployment cannot mount the volume until the old one has stopped. So a longer drain most likely moves the gap rather than removing it: the new container's ~15 s boot still starts only after the old one exits. This is an inference from the documentation, not measured.
+   - What the bot does during a drain if only the exit is delayed: the open orders are already cancelled, and then everything keeps running:
+     - Tier-1 stop monitoring (~30 s cadence) can submit exit orders;
+     - Tier-2 scans can submit new entries;
+     - the floor rebalance can trade;
+     - Python daemon calls continue;
+     - every archive writer keeps writing to the volume until SIGKILL, which can then cut a write mid-file.
+     Any order submitted after the cancel-all stays open at the broker with no process managing it until the new one boots.
+   - A safe drain therefore means first stopping every trading timer and writer (an exit-only drain is not safe), and that is a change to the shutdown path in server/bot.ts (T-BOT, the owner's).
+3. CLIENT RETRY (assigned to agent 3): the map treats a failed poll as transient and retries after a short backoff. It removes the visible errors without touching the server or the trading loop. It does not remove the ~15 s with no fresh data, which is honest and short.
+
+SEPARATE T-BOT RISK, FOR THE OWNER (independent of the options above): THE CANCEL-ALL ON SHUTDOWN IS NOT GUARANTEED TO RUN.
+- Railway's documented default is 0 seconds between SIGTERM and SIGKILL (Deployments reference, Singleton deploys).
+- server/bot.ts gracefulShutdown cancels every open order on SIGTERM. That call has completed on every recorded shutdown (about 20 ms in the audit log's SHUTDOWN rows), but only because it is fast.
+- With a 0 s grace, nothing guarantees it finishes before the SIGKILL. If it does not, open orders stay at the broker across the deploy with no process managing them until the new one boots.
+- Whether to set a few seconds of RAILWAY_DEPLOYMENT_DRAINING_SECONDS so the cancel-all is guaranteed time, or to accept the race, is the owner's call. It touches the shutdown path (T-BOT).
+RECOMMENDATION: option 3 now (assigned). Leave 1 off: the volume caveat says it cannot help here, and the doubling risk is unacceptable if it ever did run. Consider 2 only as a deliberate T-BOT change: stop timers and writers first, then cancel orders, then serve read-only until exit, with a few seconds of draining configured. Expect it to shorten the visible gap little or not at all while the volume rule holds. The remaining lever is a faster boot to a passing /api/health (about 15 s today), which is measurable by the deploy-gate smoke (scripts/deploy_gate_smoke.mjs).
+DECISION NEEDED: the owner's, on 1 and 2. Nothing changes until then.
+SPEND: $0.
