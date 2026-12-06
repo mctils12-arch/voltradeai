@@ -47,6 +47,7 @@ import { mapPointAircraft } from "./aircraftTiling";
 import { parseRetryAfter } from "./adsbGovernor";
 import { UA } from "./globalSweep";
 import { billingActive } from "./providerCompliance";
+import { legacyCallAllowed } from "./providers/aircraft/index";
 import { failoverBackoffMs } from "./sweepFailover";
 import type { AircraftPoint } from "./datacoreArchive";
 import { activeHexes, foldTrackedRows, rawAircraftRows, upstreamBaseMs, type TrackedRegistry } from "./trackedPlanes";
@@ -89,6 +90,9 @@ export function trackedBackupOffReason(env: NodeJS.ProcessEnv = process.env): st
   const v = String(env.TRACKED_BACKUP_ENABLED ?? "1").trim().toLowerCase();
   if (v === "0" || v === "false" || v === "off" || v === "no") return "TRACKED_BACKUP_ENABLED=0";
   if (billingActive(env)) return "billing is active: adsb.fi is non-commercial";
+  // commercial mode without a billing signal (AIRCRAFT_MODE=commercial): the
+  // same rule, from the provider registry
+  if (!legacyCallAllowed(TRACKED_BACKUP_PROVIDER, env)) return "commercial mode (AIRCRAFT_MODE=commercial): adsb.fi is non-commercial";
   return null;
 }
 

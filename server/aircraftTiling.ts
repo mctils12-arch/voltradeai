@@ -48,6 +48,7 @@ import { adsbLolGovernor, adsbLolKeyHeader, GOVERNED_PROVIDER_KEY, parseRetryAft
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { attachIntent, parseReadsbIntent } from "./aircraftIntent";
 import { markLaddRow, rawRowIsLadd } from "./laddRegistry";
+import { licenceGate } from "./providers/aircraft/licenceGate";
 
 /** adsb.lol / airplanes.live / adsb.fi point-query hard radius cap (nm). */
 export const DISC_RADIUS_MAX_NM = 250;
@@ -314,8 +315,12 @@ export interface TiledFetchDeps {
   /** shared adsb.lol governor (records only — never blocks this chain);
    *  null disables accounting (tests). Default: the process singleton. */
   governor?: UpstreamGovernor | null;
-  /** where ADSBLOL_API_KEY is read (default process.env) */
+  /** where ADSBLOL_API_KEY and the licence mode are read (default process.env) */
   env?: NodeJS.ProcessEnv;
+  /** May this chain ask the provider? Default: the registry's licence gate
+   *  (providers/aircraft/licenceGate.ts): in commercial mode a provider that
+   *  is not cleared for commercial use is passed over, with no request sent. */
+  licence?: (providerKey: string) => boolean;
 }
 
 export interface TiledFetchResult {
@@ -350,6 +355,7 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
     timeoutMs = 12000,
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
     governor = adsbLolGovernor,
+    licence = (key: string) => licenceGate(key, "viewport", deps.env),
   } = deps;
   // adsb.lol's key goes to adsb.lol only
   const governedHeaders = { ...headers, ...adsbLolKeyHeader(deps.env) };
@@ -358,6 +364,9 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
 
   async function oneDisc(c: DiscCenter): Promise<any[] | null> {
     for (const p of providers) {
+      // the licence comes first: a provider commercial mode does not ask is
+      // passed over before anything else is looked at, and nothing is sent
+      if (!licence(p.key)) { errs.push(`${p.key} not asked in commercial mode (licence)`); continue; }
       if (backoffActive(p.key)) { errs.push(`${p.key} in backoff`); continue; }
       const governed = p.key === GOVERNED_PROVIDER_KEY;
       const gov = governed ? governor : null;
