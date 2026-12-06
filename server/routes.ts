@@ -56,6 +56,7 @@ import { bootChokepointTransits } from "./chokepointTransits";
 import { bootDisruptionEvents, registerDisruptionsRoute, disruptionsAnswer } from "./disruptionEvents";
 import { registerReplayTfrRoute } from "./replayTfr";
 import { registerReplayGridRoute } from "./replayGrid";
+import { registerReplayChokepointsRoute } from "./replayChokepoints";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
@@ -1282,6 +1283,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerDisruptionsRoute(app); // GET /api/data/disruptions: RAW disruption detections (GPS onset, strait drop, FAA programs) (server/disruptionEvents.ts)
   registerReplayTfrRoute(app); // GET /api/data/replay/tfr: the FAA flight restrictions our record held as of the playhead (server/replayTfr.ts)
   registerReplayGridRoute(app); // GET /api/data/replay/grid: EIA-930 demand and forecast per balancing authority as of the playhead (server/replayGrid.ts)
+  registerReplayChokepointsRoute(app); // GET /api/data/replay/chokepoints: strait gate-line crossings as of the playhead, from the record (server/replayChokepoints.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)
 
   // Fires × facilities cross-tie (worldview-globe Pillar 6, backend inference).
