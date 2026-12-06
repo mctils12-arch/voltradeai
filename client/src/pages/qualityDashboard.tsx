@@ -13,6 +13,9 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
 import { archiveRows, fmtBytes, offsiteLines, type ArchiveStats, type OffloadStatus } from "@/lib/archiveView";
+import {
+  FRESH_COLOR, FRESH_LABEL, FRESH_GROUP_LABEL, fmtCadence, fmtHours, fmtUtc, freshnessSummary, shownFreshRows, type FreshnessTable,
+} from "@/lib/freshnessView";
 
 interface StreamHealthSummary {
   total: number;
@@ -65,6 +68,21 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
   const [offload, setOffload] = useState<OffloadStatus | null>(null);
   const [archiveError, setArchiveError] = useState({ stats: false, offload: false });
   const [allArchives, setAllArchives] = useState(false);
+  // Freshness (G.3, 2026-12-06): one table for every archive, FAA cycle and
+  // scheduled job, the same one /api/health carries. Its own read.
+  const [fresh, setFresh] = useState<FreshnessTable | null>(null);
+  const [freshError, setFreshError] = useState(false);
+  const [allFresh, setAllFresh] = useState(false);
+  const loadFresh = async () => {
+    try {
+      const r = await fetch("/api/data/freshness");
+      if (!r.ok) throw new Error(String(r.status));
+      setFresh(await r.json());
+      setFreshError(false);
+    } catch {
+      setFreshError(true);
+    }
+  };
   const loadArchive = async () => {
     const get = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
     const [st, off] = await Promise.allSettled([get("/api/data/archive/stats"), get("/api/data/archive/offload-status")]);
@@ -98,7 +116,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
       setRefreshing(false);
     }
   };
-  useEffect(() => { void load(); void loadChecks(); void loadArchive(); }, []);
+  useEffect(() => { void load(); void loadChecks(); void loadArchive(); void loadFresh(); }, []);
   const rows = useMemo(() => archiveRows(stats, offload, Date.now()), [stats, offload]);
   const shownRows = allArchives ? rows : rows.slice(0, ARCHIVES_SHOWN);
 
@@ -133,7 +151,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
               : error ? "dashboard unavailable — retry below" : "loading…"}
           </div>
         </div>
-        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { void load(); void loadChecks(); void loadArchive(); }}
+        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { void load(); void loadChecks(); void loadArchive(); void loadFresh(); }}
                 style={{ marginLeft: "auto" }} disabled={refreshing}>
           <RefreshCw size={15} className={refreshing ? "vt-spin" : undefined} />
         </button>
@@ -174,6 +192,54 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                   streams inventory
                 </a> for a per-stream breakdown.
               </div>
+            </section>
+
+            <section className="vt-quality-section" data-vt-quality-freshness>
+              <div className="vt-quality-section-head">
+                <span>Freshness</span>
+                <span className="vt-quality-section-sub">
+                  every archive, FAA cycle and scheduled job against its own expected cadence
+                </span>
+              </div>
+              {freshError && !fresh && <div className="vt-filings-sub">The freshness table did not load. Refresh asks again.</div>}
+              {!freshError && !fresh && <div className="vt-filings-sub">Loading…</div>}
+              {fresh && (
+                <>
+                  <div className="vt-filings-sub" data-vt-fresh-summary>
+                    {freshnessSummary(fresh)}
+                    {fresh.missing_inputs.length > 0 && ` · not yet read: ${fresh.missing_inputs.join("; ")}`}
+                  </div>
+                  <div className="vt-filings-tablewrap vt-tablewrap-flow">
+                    <table className="vt-filings-table">
+                      <thead>
+                        <tr><th>Source</th><th>Kind</th><th>Newest record</th><th className="num">Expected</th><th className="num">Age</th><th>Status</th></tr>
+                      </thead>
+                      <tbody>
+                        {shownFreshRows(fresh, allFresh).map((r) => (
+                          <tr key={r.id} data-vt-fresh={r.id} data-vt-fresh-status={r.status} title={r.note ?? undefined}>
+                            <td data-l="Source">{r.label}</td>
+                            <td data-l="Kind">{FRESH_GROUP_LABEL[r.group]}</td>
+                            <td data-l="Newest record">{fmtUtc(r.newest)}</td>
+                            <td data-l="Expected" className="num">{fmtCadence(r.cadence_h)}</td>
+                            <td data-l="Age" className="num">{fmtHours(r.age_h)}</td>
+                            <td data-l="Status" style={{ color: FRESH_COLOR[r.status] }}>{FRESH_LABEL[r.status]}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {fresh.rows.length > shownFreshRows(fresh, false).length && (
+                    <button type="button" className="vt-pua-more" data-vt-fresh-more onClick={() => setAllFresh((v) => !v)}>
+                      {allFresh ? "Show the problems and the first rows only" : `Show all ${fresh.rows.length} sources`}
+                    </button>
+                  )}
+                  <div className="vt-filings-sub vt-streams-foot">
+                    Late means older than twice the source's expected cadence, stale five times. An FAA source is fresh on the
+                    cycle in effect and stale once a rollover is a day old. Sources written only when something happens, or
+                    by a session rather than the server, are shown with their age and not judged. Read at {fmtUtc(fresh.evaluated_at)}.
+                  </div>
+                </>
+              )}
             </section>
 
             <section className="vt-quality-section">

@@ -97,6 +97,7 @@ import { EMAIL_FROM } from "./emailSender";
 import { observeFeedDeadAir } from "./feedDeadAir";
 import { aeroChartHealth } from "./aeroCharts";
 import { aircraftProvidersHealth } from "./providers/aircraft/health";
+import { freshnessHealthBlock, liveFreshnessTable } from "./freshnessTable";
 import { readGnssIntegrityWindow, type Bbox } from "./gnssIntegrityQuery";
 import { loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
 import { computePortDwellAsync, computePortDwellAsyncTimed, portsFromSites } from "./portDwell";
@@ -2365,6 +2366,17 @@ print(json.dumps(data))
       checks.checks.aircraft_providers = aircraftProvidersHealth();
     } catch (err: unknown) {
       checks.checks.aircraft_providers = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
+    }
+
+    // Check 5g: FRESHNESS TABLE (2026-12-06, GridVision overhaul G.3). One
+    // row per archive stream, FAA cycle source and scheduled job: newest
+    // record, cadence, age, status (server/freshnessTable.ts). Same contract
+    // as `feeds`/`jobs`/`charts`: informational, never the top-level status
+    // or the HTTP code. Reads caches only.
+    try {
+      checks.checks.freshness = freshnessHealthBlock(liveFreshnessTable(publicJobsReport().jobs));
+    } catch (err: unknown) {
+      checks.checks.freshness = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
     }
 
     // Check 6: data-provider licensing (monetization tripwire, CLAUDE.md
