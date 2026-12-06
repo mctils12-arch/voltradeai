@@ -1,0 +1,28 @@
+{
+ "stream": "chokepoints",
+ "storage": "append-only JSONL day-files under <archive>/chokepoints/ by the UTC day of the counted hour (gz after 3 days); one line per gate per hour. Beside them, not part of the record: _progress.json (the hours already counted, last 30 days). A gate-hour can appear more than once (a restart between appending an hour and saving progress, or a recount): readers use server/chokepointTransits.ts readChokepointRecords, which keeps the LAST line per (gate, t)",
+ "written_by": "server/chokepointTransits.ts runChokepointPass (every 10 min: up to 6 closed vessel hours per pass, oldest unprocessed first, back to 30 days on first boot)",
+ "source": "DERIVED from our own vessel archive (aisstream.io terrestrial AIS, the `vessels` stream: hour files on the volume or the R2 cold tier), counted against six gate lines: the limit lines IHO S-23 'Limits of Oceans and Seas' (3rd ed., 1953) draws across the Strait of Hormuz, Bab-el-Mandeb, the Strait of Gibraltar (eastern limit), the Strait of Dover, the Bosporus (northern entrance) and the Singapore Strait (western limit), with the coordinates of the PANGAEA digitization (Sieger 2012). Left out, each for its reason: Panama (S-23 defines no limit there), the Suez Canal (S-23 defines only the Gulf of Suez entrance, which counts Gulf traffic, not canal transits), Malacca north (its S-23 limit is ~400 km long; the Singapore Strait gate covers the route).",
+ "license": "Counts: derived from aisstream.io data under its free API terms (see the vessels manifest). Gate lines: IHO S-23 (1953) as digitized by Sieger 2012, PANGAEA, CC BY 3.0 (attribution required, kept on every surface that shows the gates)",
+ "attribution": "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0. Vessel positions: aisstream.io",
+ "schema_version": 1,
+ "field_map": {
+  "gate / hour / t": "the gate id (hormuz, bab_el_mandeb, gibraltar, dover, bosporus, singapore), the counted UTC hour as 'YYYY-MM-DDTHH', and its start in unix seconds",
+  "state": "ok = the vessel hour file was read and counted; no_vessel_data = no vessel file for the hour (why: missing = none anywhere, final once the hour has settled because a vessel hour leaves the volume only once verified in R2; fetch_failed / unreadable = the file exists but could not be read on 12 passes, `attempts` says how many). A no_vessel_data hour is NOT zero crossings",
+  "src": "where the vessel hour came from: local (the volume) or r2 (the cold tier)",
+  "crossings": "distinct vessels (MMSI) whose consecutive archived fixes, at most 2 h apart, lie on opposite sides of the gate line with the move between them crossing it; counted in the hour of the first fix past the line",
+  "dir": "distinct crossing vessels by the sea they moved into (the gate's two S-23 seas)",
+  "class": "distinct crossing vessels by AIS ship type: cargo 70-79, tanker 80-89, passenger 60-69 (ferries, which cross many times a day), other (any other or no type)",
+  "box_vessels / box_fixes": "distinct vessels and fixes inside the gate's box (the line's extent padded by 0.25 deg) that hour, crossing or not: the receiver-coverage reading",
+  "carry": "true when the previous hour's last fixes were joined (in memory, or rebuilt from that hour's own file after a restart), so a crossing straddling the hour boundary is counted; false = they could not be, and `crossings` is a FLOOR"
+ },
+ "confidence_model": "RAW DERIVED counts, not a signal (no ladder gate passed) and not an official transit count. Known limits: (1) terrestrial AIS hears only ships near a receiver: where box_vessels stays near zero the gate has no receiver coverage and a zero is 'no coverage', never 'closed' (measured 2026-12-05: Hormuz and Bab-el-Mandeb see ~2 vessels a day against tens of transits); coverage is classed per gate from box_vessels over a rolling 7 days (server/chokepointTransits.ts coverageClass, thresholds filed in research/experiments.md); (2) a crossing between two fixes more than 2 h apart is not counted; (3) after a restart the join across the hour boundary is rebuilt from the previous hour's own file; where that hour has no readable file the line says carry false and its count is a floor; (4) a vessel crossing back and forth within an hour counts once that hour, in the direction of its last crossing; across hours it is counted each hour it crosses (ferries: read class.passenger); (5) lon/lat treated as a plane at the strait's scale; (6) days before the raw vessel hours on disk or in R2 (the 30-day rolling window) have no hourly record: the daily rollups' polylines carry no fix times, so a crossing cannot be dated to the hour and is not inferred.",
+ "geo_fields": [
+  "the gate line of each `gate` (server/chokepointTransits.ts GATES: [lat, lon] ends)"
+ ],
+ "entity_key": "gate",
+ "sentiment": null,
+ "started": "2026-12-06",
+ "cadence": "hourly lines, written within ~25 min of the hour's end (10-min passes, 15-min settle); first boot backfills the last 30 days at 6 hours a pass",
+ "_note": "Built 2026-12-05/06 (World Replay program, Part B; the lead's decision after the brief's 'chokepoint transit counters' were found not to exist). Gate lines cited, not drawn by us; receiver coverage measured, not assumed."
+}

@@ -5106,3 +5106,26 @@ OPTIONS (the human picks; none is built):
 
 RECOMMENDATION: (A). It is the same mechanism that already runs the human's other routines, costs no build, and fixes the actual gap (nothing runs it). Revisit (B) only if the v3.1 composite-window gate needs a gap-free daily series.
 SPEND: $0 (CDSE free tier).
+
+## 2026-12-06 — IMF PORTWATCH: TERMS NEED THE HUMAN BEFORE ANY USE IN THE PRODUCT (MONETIZATION TRIPWIRE; no spend)
+WHY IT CAME UP: the strait crossings record (server/chokepointTransits.ts) needs a way to tell "no ships" from "no receiver". IMF PortWatch publishes per-chokepoint average daily transits (2019-2024) and DAILY transit calls since 2019 for 28 chokepoints.
+
+WHAT THE TERMS SAY (read 2026-12-06; quoted):
+- PortWatch's datasets carry "Custom License" and link to the IMF's Copyright and Usage page.
+- That page's "Use of IMF Data" terms allow "download, extract, copy, create derivative works, publish, distribute, and use Data obtained from IMF Sites", with attribution and integrity conditions. However, "For any potential commercial reuse of IMF Data, please email copyright@imf.org to request permission".
+- PortWatch's own FAQ: "For questions about commercial redistribution of the datasets, please contact copyright@imf.org".
+- The IMF also prohibits "bulk download of information by automated technology without explicit permission".
+- The underlying AIS is third-party (PortWatch cites "Kpler; UN Global Platform").
+
+WHAT WAS DONE MEANWHILE: no PortWatch number is in our code, any API answer or the UI.
+- The coverage class is self-contained: the share of hours in a rolling 7 days with at least 2 distinct vessels in the gate box. It is calibrated against the gates where we visibly have receivers (Gibraltar, Dover, Singapore). Thresholds are filed in research/experiments.md.
+- PortWatch averages were read once, by hand, to state the problem (Hormuz ~89 transits/day against our ~2 vessels/day in the box). They are not stored.
+
+THE HUMAN DECIDES:
+- (1) Email copyright@imf.org asking whether (a) a per-strait average as an internal calibration constant and (b) showing PortWatch daily counts beside ours on /data are allowed for a commercial product.
+- (2) A RESEARCH USE TO PROPOSE, not to ship: GATE-1 validation of our gate crossings against PortWatch's daily transit calls for Gibraltar, Dover and Singapore.
+  - Testable form: for 30 days, our merchant crossings (cargo + tanker) per day against PortWatch transit calls. Correlation r > 0.8 and a stable ratio is gate-1 PASS for those three gates.
+  - It needs the API pull permission (the "bulk download" clause) or a manual download.
+  - Until then the record stays a RAW derived count with no ladder claim.
+
+SPEND: $0.

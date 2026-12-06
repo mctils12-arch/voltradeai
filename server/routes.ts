@@ -52,6 +52,7 @@ import { nearestAirport } from "./airportsIndex";
 import { registerArchiveOffloadRoutes } from "./archiveOffload";
 import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { registerReplayGnssRoute } from "./replayGnss";
+import { bootChokepointTransits } from "./chokepointTransits";
 import { registerReplayTfrRoute } from "./replayTfr";
 import { registerReplayGridRoute } from "./replayGrid";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
@@ -1275,6 +1276,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerArchiveOffloadRoutes(app); // R2 cold tier: offload + rolling replay window + /api/data/archive/offload-status
   registerReplayWindowRoute(app); // GET /api/data/replay/window: per-layer source URL, held range and gaps for one window (server/replayWindow.ts)
   registerReplayGnssRoute(app); // GET /api/data/replay/gnss: GPS integrity cells as of the playhead, from the aircraft archive (server/replayGnss.ts)
+  bootChokepointTransits(); // hourly strait gate-line crossings from the vessel archive -> <archive>/chokepoints (server/chokepointTransits.ts)
   registerReplayTfrRoute(app); // GET /api/data/replay/tfr: the FAA flight restrictions our record held as of the playhead (server/replayTfr.ts)
   registerReplayGridRoute(app); // GET /api/data/replay/grid: EIA-930 demand and forecast per balancing authority as of the playhead (server/replayGrid.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)

@@ -329,6 +329,20 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_FAA_TFR_LIST off, or the FAA notice feed is not configured",
   },
   {
+    // chokepointTransits.ts bootChokepointTransits: first pass 3 min after
+    // boot, then every 10 min, day and night: up to 6 closed vessel hours
+    // per pass counted against the six S-23 strait gate lines (a 30-day
+    // backfill on first boot, then one or two hours a pass).
+    id: "chokepoint_transits", label: "Strait gate-line crossings from the vessel archive (every 10 min)",
+    source: "server/chokepointTransits.ts", kind: "interval", window: { kind: "always" },
+    cadenceMs: 10 * MIN, graceMs: 20 * MIN, maxRunMs: 15 * MIN,
+    enabledWhen: (env) => {
+      const v = String(env.VOLTRADE_CHOKEPOINTS ?? "").trim().toLowerCase();
+      return !(v === "off" || v === "0" || v === "false" || v === "no");
+    },
+    disabledReason: "VOLTRADE_CHOKEPOINTS off",
+  },
+  {
     // firesCompleteness.ts bootFiresCompleteness: first tick 2 min after boot,
     // then every 30 min; one pass per UTC day from 06:00 UTC (the day is kept
     // in the job's ledger, so a restart does not run it again). Asks NASA
