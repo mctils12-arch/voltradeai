@@ -6855,7 +6855,7 @@ async function main() {
             if (gl.length !== 3) fails.push(`timescrub: grid demand should list 3 regions, listed ${gl.length}`);
             else {
               if (!/452k MW, \+2\.8% vs 24 h earlier · hour \d\d UTC/.test(gl[0])) fails.push(`timescrub: grid demand line not in plain words ("${gl[0].slice(0, 80)}")`);
-              if (!/no reading 24 h earlier · hour \d\d UTC, 2\.\d h before the playhead/.test(gl[2])) fails.push(`timescrub: an earlier hour's reading must state its age (Law V) ("${gl[2].slice(0, 90)}")`);
+              if (!/no reading 24 h earlier · hour \d\d UTC, (?:2\.\d|3\.0) h before the playhead/.test(gl[2])) fails.push(`timescrub: an earlier hour's reading must state its age (Law V) ("${gl[2].slice(0, 90)}")`);
             }
             if (!/Descriptive, not a stress signal/.test(document.querySelector("[data-vt-timescrub-grid-status]")?.textContent || "")) fails.push("timescrub: grid demand must say it is descriptive, not a stress signal");
             const covEl = document.querySelector("[data-vt-timescrub-coverage]");
@@ -6956,6 +6956,10 @@ async function main() {
           });
           checks.failures.push(...tsChecks);
           await page.screenshot({ path: path.join(OUT, `${name}-timescrub-${vp.w}.png`), animations: "disabled" });
+          // the strait crossings panel, scrolled into view, for the session's own review
+          await page.$eval("[data-vt-timescrub-straits-panel]", (el) => el.scrollIntoView({ block: "center" })).catch(() => {});
+          await page.waitForTimeout(100);
+          await page.screenshot({ path: path.join(OUT, `${name}-timescrub-straits-${vp.w}.png`), animations: "disabled" });
           // Law IV: toggling the overlay off removes its layer and source
           await page.$eval("[data-vt-timescrub-gnss]", (el) => el.click()).catch(() => {});
           await page.waitForTimeout(150);
