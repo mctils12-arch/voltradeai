@@ -17,6 +17,7 @@ import { registerAdminStats } from "./adminStats";
 import { registerTerms } from "./terms";
 import { preloadLazyAssets, describePreload } from "./lazyAssets";
 import { markBootStage } from "./exitRecorder";
+import { reportRequestError, sentryRequestSpans, startSentryServer } from "./sentryServer";
 
 const app = express();
 app.set("trust proxy", true); // Bug 36: Railway runs behind a reverse proxy
@@ -37,6 +38,10 @@ app.use(antiScraping());
 const strictAuth = createStrictAuthLimiter();
 app.use("/api/auth/login", strictAuth.middleware);
 app.use("/api/auth/register", strictAuth.middleware);
+// Request traces for Sentry (server/sentryServer.ts). Without SENTRY_DSN_SERVER
+// this is one boolean test per request: the SDK is never loaded. It observes a
+// request's route and status; it rewrites nothing.
+app.use(sentryRequestSpans());
 registerRobots(app);
 registerHoneypots(app);
 registerAdminStats(app);
@@ -120,11 +125,12 @@ app.use((req, res, next) => {
   await registerRoutes(httpServer, app);
   markBootStage("routes_registered");
 
-  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = err.message || "Internal Server Error";
 
     console.error("Internal Server Error:", err);
+    reportRequestError(err, req, status); // a 5xx goes to Sentry when it is on; never throws
 
     if (res.headersSent) {
       return next(err);
@@ -156,6 +162,9 @@ app.use((req, res, next) => {
     () => {
       log(`serving on port ${port}`);
       markBootStage("listening");
+      // AFTER the port is open, so loading the SDK can never delay the first
+      // /api/health answer. Without SENTRY_DSN_SERVER nothing is loaded at all.
+      void startSentryServer();
     },
   );
 })();
