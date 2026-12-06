@@ -44,6 +44,7 @@ import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
 import { startGlobalScopes, GLOBAL_SCOPES, GLOBAL_POLL_MS } from "./globalScopes";
 import { registerGlobalAircraftRoutes } from "./globalAircraft";
+import { noteBackoff, noteRecovered, noteViewportOutage, noteViewportServed, setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
@@ -568,6 +569,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch {}
   });
   complianceAuditTick();
+  // one audit line per provider state change (backoff entered / left, daily
+  // quota spent, viewport feed unavailable / back): providerEvents.ts
+  setProviderAuditWriter((type, message) => {
+    db.prepare("INSERT INTO audit_log (time, type, message) VALUES (?, ?, ?)").run(new Date().toISOString(), type, message.slice(0, 500));
+  });
   // memory audit 2026-11-03 A3: entries unused for VOLTRADE_IDLE_TTL_MIN are
   // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
   const aircraftCache = idleTtlMap<string, { at: number; data: any }>("routes.aircraftCache");
@@ -613,7 +619,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     ];
     const fetched = await fetchDiscs(plan, {
       providers: PROVIDERS, headers: UA,
-      backoffActive, backoffBump, backoffClear,
+      backoffActive,
+      // the same backoff as before, plus ONE audit line when an aircraft
+      // provider's starts and one when it ends (providerEvents.ts). Here and
+      // not in the helpers above: those are shared with the trains and AIS feeds.
+      backoffBump: (p, error) => { backoffBump(p); noteBackoff(p, "viewport", feedBackoff[p].until, error ?? null); },
+      backoffClear: (p) => { noteRecovered(p, "viewport"); backoffClear(p); },
     });
     const { sources, discsOk } = fetched;
     // COVERAGE GAP-FILL (2026-10-14): a zoomed-in view also gets the hexes
@@ -661,8 +672,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // try again, same as any other missed refresh cycle).
   function refreshAircraftInBackground(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean) {
     getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled)
-      .then((data) => setAircraftCache(key, data))
-      .catch(() => {});
+      .then((data) => { setAircraftCache(key, data); noteViewportServed(); })
+      .catch((e) => noteViewportOutage(String(e?.message || e), "cached rows"));
   }
 
   app.get("/api/data/aircraft", async (req, res) => {
@@ -724,6 +735,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // and a late-settling orphan can't clobber its replacement.
       const data = await raceDeadline(getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled), ROUTE_DEADLINE_MS, "aircraft");
       setAircraftCache(key, data);
+      noteViewportServed(); // ends an outage, if one was running: one audit line
       if (String(req.query.since || "") === String(data.time)) {
         return res.json({ unchanged: true, time: data.time, count: data.count });
       }
@@ -732,6 +744,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // No cache existed to fall back on (the SWR branch above already
       // handles every case where one does) — an honest outage response.
       res.set("Cache-Control", "no-store"); // never let an edge cache an outage
+      // recorded once when it starts, not once per refused request (2026-12-04:
+      // 972 of these went to one browser and nothing wrote it down)
+      noteViewportOutage(String(e?.message || e), "502");
       res.status(502).json({ error: `aircraft feed unavailable: ${e?.message || e}`, aircraft: [] });
     }
   });

@@ -16,6 +16,7 @@ import {
   type AircraftProviderSpec, type CommercialModeReadout,
 } from "./index";
 import { aircraftRowsBySource, licenceRefusals } from "./licenceGate";
+import { providerBackoffStates, viewportOutageState, type BackoffState } from "./providerEvents";
 
 export interface ProviderUsageBlock {
   licence_class: string;
@@ -71,6 +72,12 @@ export interface AircraftProvidersHealth {
   /** what commercial mode costs, on the rows the worldwide snapshot holds now,
    *  and the requests not sent because of the licence rule since boot */
   commercial_mode: CommercialModeReadout & { requests_not_sent: Record<string, Record<string, number>> };
+  /** each provider's backoff state NOW, per request path (viewport,
+   *  sweep-failover, tracked-backup; "governor" for adsb.lol). A path that
+   *  has never backed off has no row. Each change also wrote one audit line. */
+  backoff: Record<string, Omit<BackoffState, "provider">[]>;
+  /** is the viewport route unable to answer live right now, and since when */
+  viewport_feed: ReturnType<typeof viewportOutageState>;
   gates_top_level_status: false;
 }
 
@@ -125,6 +132,7 @@ export function aircraftProvidersHealth(
   governors: Record<string, UpstreamGovernor> = { adsblol: adsbLolGovernor },
   specs: readonly AircraftProviderSpec[] = AIRCRAFT_PROVIDERS,
   rowsBySource: Record<string, number> | null = aircraftRowsBySource(now),
+  backoffStates: BackoffState[] = providerBackoffStates(),
 ): AircraftProvidersHealth {
   const m = aircraftMode(env);
   const providers: Record<string, ProviderUsageBlock> = {};
@@ -151,6 +159,13 @@ export function aircraftProvidersHealth(
     providers[spec.key] = usageBlock(spec, gov, now);
   }
   if (m.conflict) warnings.push("AIRCRAFT_MODE=noncommercial is set while billing signals are present: commercial mode is in force");
+  const backoff: AircraftProvidersHealth["backoff"] = {};
+  for (const b of backoffStates) {
+    const { provider, ...rest } = b;
+    (backoff[provider] ??= []).push(rest);
+  }
+  const viewport = viewportOutageState(now);
+  if (viewport.active) warnings.push(`the viewport aircraft feed has had no live answer for ${viewport.for_s} s: ${viewport.last_detail ?? "no provider could be asked"}`);
   return {
     status: warnings.length ? "warning" : "ok",
     ...(warnings.length ? { detail: warnings.join("; ") } : {}),
@@ -162,6 +177,8 @@ export function aircraftProvidersHealth(
     disabled,
     legacy_uncleared: legacy,
     commercial_mode: { ...commercialModeReadout(rowsBySource, env, specs), requests_not_sent: licenceRefusals() },
+    backoff,
+    viewport_feed: viewport,
     gates_top_level_status: false,
   };
 }

@@ -85,6 +85,7 @@
 // caller changed.
 
 import { ADSB_LOL } from "./providers/aircraft/adsblol";
+import { noteBackoff, noteRecovered, providerAuditWrite } from "./providers/aircraft/providerEvents";
 import type { AircraftProviderSpec, GovernorPolicy } from "./providers/aircraft/types";
 
 /** adsb.lol's pacing rules, from the registry (a spec without them fails at load, not with a silent default) */
@@ -184,6 +185,15 @@ export interface GovernorOptions {
   keyConfigured?: boolean;
   /** where state changes are said (the process singleton logs; tests stay quiet) */
   log?: (msg: string) => void;
+  /** told when a request fails into a backoff and when one next succeeds
+   *  (the process singleton turns the CHANGES into audit lines:
+   *  providers/aircraft/providerEvents.ts; tests stay quiet) */
+  events?: GovernorEvents;
+}
+
+export interface GovernorEvents {
+  backoff(untilMs: number, error: string, now: number): void;
+  recovered(now: number): void;
 }
 
 export type Lane = "fg" | "bg";
@@ -277,6 +287,7 @@ export class UpstreamGovernor {
   private readonly quotaModeOverride: "full" | "watched_only" | null;
   private readonly keyConfigured: boolean;
   private readonly log: ((msg: string) => void) | null;
+  private readonly events: GovernorEvents | null;
 
   constructor(o: GovernorOptions) {
     this.bgRps = Math.max(0, o.bgRps);
@@ -287,6 +298,7 @@ export class UpstreamGovernor {
     this.quotaModeOverride = o.quotaModeOverride ?? null;
     this.keyConfigured = !!o.keyConfigured;
     this.log = o.log ?? null;
+    this.events = o.events ?? null;
   }
 
   // ── daily quota ────────────────────────────────────────────────────────
@@ -538,11 +550,16 @@ export class UpstreamGovernor {
         const step = Math.min(this.maxBackoffMs, this.baseBackoffMs * 2 ** (this.bgFailures - 1));
         this.backoffUntil = Math.max(this.backoffUntil, now + Math.max(step, ra));
       }
+      // reporting only: nothing below reads it back
+      this.events?.backoff(Math.max(this.backoffUntil, this.fgPauseUntil), status === 0 ? "no response" : String(status), now);
     } else if (lane === "bg" && status >= 200 && status < 400) {
       this.failures = 0;
       this.bgFailures = 0;
       this.backoffUntil = 0;
       this.fgPauseUntil = 0;
+      this.events?.recovered(now);
+    } else if (status >= 200 && status < 400) {
+      this.events?.recovered(now); // a viewer's request was answered: adsb.lol is answering again
     }
   }
 
@@ -663,7 +680,7 @@ export const DEFAULT_ADSB_TOTAL_RPS_CEILING = POLICY.totalRpsCeiling;
  *  `governor` block (the env settings still override them, clamped as before).
  *  Only a provider that declares the block can be governed. */
 export function governorForProvider(
-  spec: AircraftProviderSpec, env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void,
+  spec: AircraftProviderSpec, env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void, events?: GovernorEvents,
 ): UpstreamGovernor {
   const policy = spec.governor;
   if (!policy) throw new Error(`provider registry: ${spec.key} declares no governor policy`);
@@ -673,16 +690,26 @@ export function governorForProvider(
     quotaModeOverride: quotaModeOverrideFromEnv(env),
     keyConfigured: !!String(env[policy.keyEnv] ?? "").trim(),
     log,
+    events,
   });
 }
 
-export function governorFromEnv(env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void): UpstreamGovernor {
-  return governorForProvider(ADSB_LOL, env, log);
+export function governorFromEnv(env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void, events?: GovernorEvents): UpstreamGovernor {
+  return governorForProvider(ADSB_LOL, env, log, events);
 }
 
 /** THE process-wide adsb.lol governor (viewport chain + global sweep). It is
  *  the one that says quota changes in the log. */
-export const adsbLolGovernor: UpstreamGovernor = governorFromEnv(process.env, (msg) => console.error(msg));
+export const adsbLolGovernor: UpstreamGovernor = governorFromEnv(
+  process.env,
+  // "daily quota spent ... until <time>": said once per exhaustion, on the console and now in the audit log
+  (msg) => { console.error(msg); providerAuditWrite(msg.replace(/^\[adsb-governor\] /, "")); },
+  // one audit line when adsb.lol starts failing our requests and one when it next answers
+  {
+    backoff: (untilMs, error, now) => noteBackoff(ADSB_LOL.key, "governor", untilMs, error, now),
+    recovered: (now) => noteRecovered(ADSB_LOL.key, "governor", now),
+  },
+);
 
 /** Provider key the governor accounts for (the other chain members are
  *  separate upstreams with their own limits). */

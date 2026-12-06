@@ -307,7 +307,8 @@ export interface TiledFetchDeps {
   headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
   backoffActive?: (key: string) => boolean;
-  backoffBump?: (key: string) => void;
+  /** `error` is the failure in its own words (the audit line of a backoff quotes it) */
+  backoffBump?: (key: string, error?: string) => void;
   backoffClear?: (key: string) => void;
   spacingMs?: number;
   timeoutMs?: number;
@@ -400,7 +401,7 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
         return mapped;
       } catch (e: any) {
         if (!statusNoted) gov?.noteResult("fg", 0, Date.now()); // network error / timeout
-        backoffBump(p.key);
+        backoffBump(p.key, String(e?.message || e));
         const cause = e?.cause?.code || e?.cause?.message || "";
         errs.push(`${p.key}: ${e?.message}${cause ? ` (${cause})` : ""}`);
       }
