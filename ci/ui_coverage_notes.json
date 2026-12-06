@@ -431,6 +431,10 @@
    "partial",
    "13F page: since 2026-11-21 the page asks by filed day and each day's line states it against EDGAR's index (complete / partial / sample, through /api/data/filings13f/history). Not on a page: the nightly pass's own last run and how far back the archive is complete. Placement: one line under the 13F page header."
   ],
+  "r2_archive": [
+   "plumbing",
+   "An operator's independent check of the R2 cold tier: a LIST diffed both ways against the offload and permanent-tier ledgers, and a sha256 and line-count read-back of up to 5 objects. It gates storage-rule changes; the user-facing figure (what R2 holds) is already in the /data map's Data quality view (client/src/pages/qualityDashboard.tsx) through /api/data/archive/offload-status."
+  ],
   "archive_day_counts": [
    "partial",
    "A session's count of what the day files of three archives hold (hourly grid generation, hourly grid demand, Wikipedia page views): rows, groups and null values per day, and the compressed days that carry the signature of the overwrite fault repaired on 2026-11-26. Not on a page: it is the instrument that names the days to read again from the source, and its first reading has not been taken. Placement once it has: one line per archive on Pipeline health saying how many days were found incomplete and how many have been read again."

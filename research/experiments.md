@@ -122779,3 +122779,34 @@ HARNESS: `--page cables` extended: the end layer is a symbol drawing vt-cable-br
 FILED: research/open_questions.md (sc-1) cable repairs from our own AIS archive as a lawful proxy for "is this cable working", with its ladder path; (sc-2) navigational warnings as its ground truth (licence to check first). TeleGeography stays out (wishlist entry from #1980 stands).
 RESULT vs PRIOR: as expected: about a third of the open ends were real ends at offshore structures; the true source gaps are long telecom routes.
 STARVED: no (next: PR 2 oil and gas platforms).
+## 2026-12-06 (Sun, ~21:40Z, built locally; held by the lead under the 10-PR cap) [PIPELINE] — T-DATACORE (server/r2ArchiveVerify.ts + test, new; server/archiveOffload.ts one registration) + the diag whitelist (server/diag.ts, server/bot.ts one case) + shared (ci/ui_coverage_notes.json, UI_COVERAGE.md, ci/counter_baseline.txt, package.json, research/experiments.md) — `r2_archive` diag probe: an independent check that the R2 cold tier holds what its ledgers say (v1.0.1599)
+VERSION: v1.0.1599 (main v1.0.1598 + 1 at rebase; first committed as 1.0.1598 on main v1.0.1597; the lead renumbers).
+TERRITORY: T-DATACORE, agent 5 (GridVision overhaul workstream H, owner addendum 2026-12-06).
+WHY: the owner's addendum says "before changing storage rules, confirm uploads to voltrade-archive are actually landing." It gates H.2 (hot tier 22→3 / 8→3 days) and H.3 (a tier rule for every kind).
+- The read-only proof the same day: 12 of 12 sampled hours (aircraft and vessels, 2026-11-06 to 11-28) loaded from R2 through the cold path and parsed into plausible traffic, with 0 errors.
+- What that proof could not show:
+  - that R2's bytes are the bytes the offload recorded (its sha256 is in the ledger, which no route exposes);
+  - that the ledger's 1,390 objects match a listing made by anything other than the offload's own reconcile;
+  - which bucket the server writes to (by design, offload-status never names it).
+PRIOR (stated before running it on production): the listing agrees with both ledgers apart from at most a handful of keys that sit between a PUT and the next manifest save, and every sampled sha matches. P 0.85. Because the ledger is reconciled daily against a listing, a disagreement would most likely be a size or sha mismatch, not a missing key.
+WHAT IT DOES (read-only, token-gated, no network beyond R2 itself):
+- `?prefix=archive/…` or `permanent/…` LISTs the bucket (up to 50 pages) and reports per kind/stream: object count, bytes, first and last key. It then diffs both ways against the ledger for that prefix: keys in R2 but not the ledger, keys in the ledger but not R2, and size disagreements. A truncated listing says so and never claims a clean diff.
+- `?key=` (at most 5) GETs each object one at a time and recomputes sha256 and the gunzipped non-empty line count (the permanent tier's own gzipLineCount). It compares them with the ledger's bytes and sha256, and with its line count where the ledger keeps one (permanent/ only; the offload ledger records none).
+  - A ledger without a value is reported as null, never as a pass.
+  - Shas are shown as 12-character prefixes, because the diag sanitizer redacts long hex; the comparison is done on the full hash.
+- The bucket NAME (R2_ARCHIVE_BUCKET) is reported. No key, account id or credential is ever reported. offload-status is unchanged.
+TESTS: server/r2ArchiveVerify.test.ts, 6.
+- The fake R2 client holds one good object, one the ledger claims but R2 lacks (404), one whose bytes differ from the recorded sha, one R2 holds that no ledger records, and one permanent day with a line count.
+- Assertions cover:
+  - the two-way diff;
+  - the size mismatch;
+  - the truncated-listing honesty;
+  - the per-key sha, bytes and line verdicts;
+  - the whitelist (no traversal, only archive/ and permanent/);
+  - the 5-key cap;
+  - no write method is ever called;
+  - the output survives sanitizeDiag;
+  - the wiring in bot.ts, diag.ts and archiveOffload.ts.
+- diag.test.ts and archiveOffload.test.ts still pass (60). Ratchets: counters OK (the assertions pin is raised 46093 → 46107 to lock the gain in), tsc 6 ≤ 6. UI_COVERAGE: classified plumbing (an operator instrument); the user-facing R2 figure stays in the Data quality view.
+NEXT: after deploy, run `?prefix=archive/`, `?prefix=permanent/`, and `?key=` on the 12 hours read on 2026-12-06 (5 at a time), and record the result here. H.2 and H.3 stay gated until the listing and the hashes match.
+STARVED: no (next: G.2b, built locally, held by the PR cap).

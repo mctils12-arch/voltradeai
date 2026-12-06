@@ -60,6 +60,7 @@ import { createR2Client, errText, r2ConfigDiagnostics, r2ConfigFromEnv, type R2C
 import { preserveWeeklyBeforeRollup } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup } from "./gnssIntegrityDaily";
 import { foldIntentDays } from "./aircraftIntentDaily";
+import { setR2ProbeSource } from "./r2ArchiveVerify";
 
 // ── constants ───────────────────────────────────────────────────────────────
 const DAY_MS = 86_400_000;
@@ -950,6 +951,13 @@ export function registerArchiveOffloadRoutes(app: Express, deps: OffloadDeps & {
   const svc = createArchiveOffloadService(deps);
   setColdHourSource(svc.coldSource);
   setColdDayFileSource(svc.permanent.coldSource); // /api/diag/archive reads days held only in R2
+  // /api/diag/r2_archive: lists and reads R2 itself to check both ledgers (bucket NAME only)
+  setR2ProbeSource({
+    client: svc.client,
+    offloadManifest: svc.getManifest,
+    permanentManifest: svc.permanent.getManifest,
+    bucket: r2ConfigFromEnv(deps.env ?? process.env)?.bucket ?? null,
+  });
   if (deps.startTimers !== false) svc.start();
   app.get("/api/data/archive/offload-status", async (_req, res) => {
     try { res.json(await svc.status()); } catch (e: unknown) { res.status(500).json({ error: errText(e) || "offload status failed" }); }
