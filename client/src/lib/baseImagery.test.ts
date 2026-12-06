@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CAPTURE_SETTLE_MS, CAPTURE_UNKNOWN, captureKey, captureTitle, DAILY_TRUECOLOR, dailyImageryLabel,
-  dailyTrueColorTiles, esriIdentifyUrl, pickEsriCapture, SettleGate,
+  dailyTrueColorTiles, deepestEsriLevel, drawnEsriZoom, ESRI_IMAGERY_TILES, ESRI_MAX_LEVEL, ESRI_MAX_PROBES,
+  esriIdentifyUrl, esriTileOf, esriTilemapUrl, esriZoomStop, parseTilemapHas, pickEsriCapture, SettleGate,
 } from "./baseImagery";
 import { gibsDateForAxis } from "./timeAxis";
 
@@ -97,4 +98,72 @@ test("SettleGate: a moving camera looks nothing up; a resting one looks up once"
   g.reset();
   for (let i = 0; i < 10; i++) feed("e", 250);
   assert.deepEqual(fires, ["e", "g", "e", "e"], "reset forgets what fired");
+});
+
+// ── owner report 2026-12-06: never the "Map data not yet available" tile ──
+
+test("Esri tiles ask for a 404 instead of the placeholder", () => {
+  // measured live 2026-12-06: without the parameter a missing tile is HTTP 200
+  // with a grey placeholder JPEG; with it, 404 (and a real tile is unchanged)
+  assert.ok(ESRI_IMAGERY_TILES.endsWith("/tile/{z}/{y}/{x}?blankTile=false"), ESRI_IMAGERY_TILES);
+  assert.ok(ESRI_IMAGERY_TILES.startsWith("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/"));
+});
+
+test("tile of a point and the tilemap URL (row before column, 1x1 block)", () => {
+  // the live probe point: open Pacific, lon -139.5 lat 2.0
+  assert.deepEqual(esriTileOf(-139.5, 2.0, 13), { x: 921, y: 4050 });
+  assert.deepEqual(esriTileOf(-139.5, 2.0, 14), { x: 1843, y: 8100 });
+  assert.equal(esriTilemapUrl(13, 921, 4050),
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tilemap/13/4050/921/1/1");
+  // clamps: the poles and the antimeridian stay inside the grid
+  assert.deepEqual(esriTileOf(180, 89.9, 2), { x: 0, y: 0 });
+  assert.deepEqual(esriTileOf(-180, -89.9, 2), { x: 0, y: 3 });
+});
+
+test("tilemap answers parse to true / false / null", () => {
+  // answers as served 2026-12-06
+  assert.equal(parseTilemapHas({ data: [1], location: { height: 1, left: 921, top: 4050, width: 1 }, valid: true }), true);
+  assert.equal(parseTilemapHas({ data: [0], location: { height: 1, left: 1843, top: 8100, width: 1 }, valid: true }), false);
+  assert.equal(parseTilemapHas({ data: [1], valid: false }), null);
+  assert.equal(parseTilemapHas({ error: { code: 400 } }), null);
+  assert.equal(parseTilemapHas(null), null);
+  assert.equal(parseTilemapHas({ data: [7], valid: true }), null);
+});
+
+test("deepest level: the last level with data, bounded probes", async () => {
+  const run = async (deepest: number, hint?: number) => {
+    const asked: number[] = [];
+    const d = await deepestEsriLevel(async (l) => { asked.push(l); return l <= deepest; }, hint);
+    return { d, asked };
+  };
+  // the hint right: two probes (hint has data, hint + 1 has none)
+  let r = await run(13, 13);
+  assert.equal(r.d, 13);
+  assert.deepEqual(r.asked, [13, 14]);
+  // every depth from 1 to the scheme's maximum, from a wrong hint, within the bound
+  for (let deepest = 1; deepest <= ESRI_MAX_LEVEL; deepest++) {
+    for (const hint of [1, 8, 16, 23]) {
+      r = await run(deepest, hint);
+      assert.equal(r.d, deepest, `deepest ${deepest} from hint ${hint}`);
+      assert.ok(r.asked.length <= ESRI_MAX_PROBES, `${r.asked.length} probes for ${deepest} from ${hint}`);
+    }
+  }
+  // an unreadable answer: no stop at all, never a guessed one
+  assert.equal(await deepestEsriLevel(async (l) => (l === 14 ? null : l <= 13), 13), null);
+  // a bound hit returns the deepest level KNOWN to have data (never deeper)
+  const capped = await deepestEsriLevel(async (l) => l <= 20, 1, 2);
+  assert.ok(capped != null && capped <= 20);
+});
+
+test("the zoom stop: the last map zoom at which the deepest real level is the one requested", () => {
+  // a 256-px raster on the 512-px map, rounded: map zoom z asks for level round(z + 1)
+  for (const deepest of [13, 17, 19]) {
+    const stop = esriZoomStop(deepest);
+    assert.equal(Math.round(stop + 1), deepest, `at the stop the map asks for level ${deepest}`);
+    assert.equal(Math.round(stop + 0.03 + 1), deepest + 1, "just past the edge it would ask for the missing level");
+  }
+  // the date line reads the drawn level's zoom
+  assert.equal(drawnEsriZoom(17, esriZoomStop(13)), esriZoomStop(13));
+  assert.equal(drawnEsriZoom(9, esriZoomStop(13)), 9);
+  assert.equal(drawnEsriZoom(17, null), 17);
 });
