@@ -5129,3 +5129,73 @@ THE HUMAN DECIDES:
   - Until then the record stays a RAW derived count with no ladder claim.
 
 SPEND: $0.
+
+## 2026-12-06 — AIRCRAFT PROVIDER COMPLIANCE REGISTER (feeds agent, GridVision overhaul Workstream D; the MONETIZATION TRIPWIRE's record, one row per provider)
+
+WHAT THIS IS: the licence class of every aircraft-position provider this server calls or has declared, read from each provider's own pages on 2026-12-06. The code copy is `server/providers/aircraft/*.ts` (the provider registry, shipped with this entry); `server/aircraftProviderRegistry.test.ts` fails if a key or a class here and there disagree. Classes: **commercial** = the terms permit commercial use; **non-commercial** = they forbid it without a separate agreement (must be OFF whenever billing signals are present); **licensed** = usable only under a written or paid licence we do not hold (OFF in both modes). No provider is wired before its row is here. The 2026-07-03 tripwire entry above stays as written; this register is its current, per-provider form.
+
+| Provider key | Class | Licence / terms, as read | Published rate ceiling | Max radius | In the registry | Called today by code that predates the registry | Read from (2026-12-06) |
+|---|---|---|---|---|---|---|---|
+| `adsblol` | commercial | ODbL 1.0: reuse allowed, commercial included, with attribution and share-alike on derived databases. "free keys: no commercial guarantees. best-effort." | 500/day per IP with no key (what production is on); 1,000/day free "adhoc" key; 7,200/day feeder key; paid plans below | 250 nm | ENABLED (the only one) | governed by adsbGovernor.ts | adsb.lol/docs/open-data/api (updated 2026-12-04), api.adsb.lol, adsb.lol/sponsor, adsb.lol/request |
+| `airplaneslive` | non-commercial | API guide: "No SLA, No Uptime Guarantee, Non-Commercial Use". Commercial access by arrangement. | 1 request/s (API guide). No daily figure published. | 250 nm | declared, DISABLED | yes: viewport chain (2nd), sweep failover (2nd). Production's request was REFUSED 403 on 2026-12-06. | airplanes.live/api-guide |
+| `adsbfi` | non-commercial | "for personal, non-commercial use only. You may not license, sell, rent, or lease any part of the data or the service." Must cite adsb.fi with a link. | 1 request/s public; feeders: /v2/snapshot (whole world) once per 30 s. No daily figure published. | 250 nm | declared, DISABLED | yes: viewport chain (3rd), gap-fill, sweep failover (1st), tracked-planes backup. It carried every non-scope row of the world snapshot on 2026-12-06. | github.com/adsbfi/opendata README |
+| `opensky` | licensed | Non-profit research and education only. ANY operational REST use in a live product or automated system, and any use by a commercial entity, needs a written licence. Several accounts to get more requests: forbidden. | credits/day: 400 anonymous, 4,000 account, 8,000 active feeder; 14,400/hour licensed. A world query costs 4 credits. | n/a (box or world) | declared, DISABLED | only while OPENSKY_CLIENT_ID + OPENSKY_CLIENT_SECRET are set; production reported them NOT set on 2026-12-06 | openskynetwork.github.io/opensky-api/rest.html, opensky-network.org/about/terms-of-use |
+| `flyitalyadsb` | commercial | The provider's own statement: commercial use "allowed on every plan, Free included", one attribution line, CC BY-SA 4.0. Reselling the data as an API or feed is "agreed case by case". | free key: 30/min and 300,000/month; Pro EUR 49/month + VAT: 300/min, 10 million/month, whole world in one request | 500 km (free) | declared, DISABLED | no | flyitalyadsb.com/en/dati/confronto (its comparison page) |
+| `adsbexchange` | licensed | Community API: personal, non-commercial only. Its terms forbid use "as an input to ... any algorithmic trading system ... or investment decision platform" and inside any product offered to third parties. Commercial use = Enterprise, annual contract. | Community: 10,000 requests/month for USD 10, USD 0.0015 per extra request. Enterprise: by quote. | 250 nm | declared, DISABLED | no | rapidapi.com/adsbx/api/adsbexchange-com1 (+ /pricing), adsbexchange.com/data |
+
+NOT VERIFIED (kept out of the table's claims; each is also in the provider's file under `verified.unverified`):
+- airplanes.live: the terms-of-use page sits behind a bot check and was not read. "Internal business use is allowed" and "the API answers feeder addresses only since August 2026" come from third parties and a forum post by the provider's account, not from its documentation. The 403 to production is measured.
+- FlyItalyADSB: the commercial-use statement is its marketing page; no terms-of-service text was read, nor its request paths. The registry therefore marks it `termsRead: false`, and the licence rule keeps such a provider off while billing signals are present.
+- adsb.lol feeder key: the sponsor page equates it with the paid "tower" plan (72,000 requests a MONTH, about 2,400 a day sustained), while the API page lists 7,200/day and says "there is no weekly or monthly quota". Which holds for a feeder is not established. Its data cap is stated as 2 GB/day on one page and 20 GB/month on another.
+- OpenSky and ADS-B Exchange Enterprise licence prices: not published.
+
+WHAT THE REGISTRY ENFORCES (tests in server/aircraftProviderRegistry.test.ts): a non-commercial provider cannot be enabled while BILLING_ENABLED=true or a Stripe key is present, whatever AIRCRAFT_MODE says; a licensed provider cannot be enabled until `licence.held` is set by a human; AIRCRAFT_MODE=commercial does the same without billing. WHAT IT DOES NOT DO YET: the three legacy paths above are not switched by it. Under billing the existing tripwire (providerCompliance.ts) degrades /api/health for them exactly as before, and the new `aircraft_providers` health block says in words that commercial mode does not yet switch them off. Moving each legacy path under the registry is the next work in Workstream D, one provider per change.
+
+TWO THINGS THE HUMAN SHOULD KNOW FROM THE READ:
+1. ADS-B Exchange's cheap API is closed to this platform by its own terms (the trading-system clause), not only by price. Only an Enterprise contract could apply.
+2. OpenSky's terms require a written licence for operational use even with nothing sold. The legacy OpenSky path is credential-gated and the credentials are not set in production, so nothing is in breach today; do not set them before the research agreement the human asked for on 2026-07-03 exists.
+
+## 2026-12-06 — DECISION + SMALL SPEND: one ADS-B receiver feeding adsb.lol (and adsb.fi, OpenSky) for the feeder keys; and adsb.lol's paid plans, priced (feeds agent, Workstream D)
+
+WHY NOW (measured on production 2026-12-06, GET /api/data/aircraft/global, coverage.sweep.governor.quota):
+- adsb.lol gives this server 500 requests a day: no key is configured, and the limit is counted per IP.
+- The server's design wants about 29,520 a day (type lane 11,520, disc lane 12,960, tracked poller 2,880, mil/ladd/pia scopes 2,160), plus viewers. It is granted about 300 (261 used by 20:39Z): the watched tails (200 a day) and the LADD list (96 a day). The world sweep, the military/PIA scopes, the viewport discs and the selected-plane lane ask adsb.lol nothing, all 24 hours.
+- The quota itself is not being run out any more (0 exhaustions in the 19.4 hours that process had been up). The lanes are held off by rule since 2026-11-17, and the map is carried by adsb.fi, a non-commercial provider. So the day billing is on, the live map has 500 requests a day and nothing else.
+
+OPTION A — the free "adhoc" key (USD 0, a form only the human can send): adsb.lol/request asks who you are, what you are building, the organisation's revenue and how the ODbL terms are met; the key arrives by email after the address is verified. 500 -> 1,000 a day. It doubles the watched-tail budget and nothing more: the governor opens the world sweep only from 5,000 a day. Worth doing today because it is free; set it in Railway as ADSBLOL_API_KEY (the lead does that step; the value never goes in chat or a file).
+
+OPTION B — one receiver (about USD 200-250 once; RECOMMENDED):
+- WHAT TO BUY (prices read 2026-12-06 on flightaware.store, list price / sale price shown that day):
+  - ready-to-run FlightFeeder Pro, 1090 MHz (Raspberry Pi 3B+, Pro Stick Plus radio, power supply, flashed SD card, indoor antenna): USD 199.99 / 149.99;
+  - 1090 MHz outdoor antenna, 66 cm: USD 49.99 / 37.49, plus a coax jumper (not priced here);
+  - or build it: Pro Stick Plus USD 45.99 / 34.49, the antenna above, any Raspberry Pi (Zero 2 W lists at USD 15, Pi 4 "from USD 35" on raspberrypi.com; one reseller's 2 GB Pi 4 was about USD 93 in November per a third party), official power supply and an SD card. A third party's estimate for a whole build is USD 167-236 indoor and USD 304-451 with an outdoor mast (radar.dataero.eu/shop; its figures, not ours).
+  - It also needs a place: power, internet and a view of the sky, the higher the better. Running cost is a few watts. That place is the human's to choose.
+- WHAT IT UNLOCKS, per provider (each provider's own pages, read 2026-12-06):
+  - adsb.lol (ODbL, the commercially cleared one): the feeder key, 7,200 requests a day, after the station "has been feeding for a couple of weeks"; and the raw re-api, where the whole world may be asked twice a minute, but ONLY from the receiver's own IP address (their page: "if you want to access it from another location, you will need to use a VPN, or a proxy"). So the receiver's computer would fetch the world snapshot and hand it to our server, the same shape as the CelesTrak catalog mirror. UNVERIFIED: whether a feeder's month is capped at 72,000 requests (the sponsor page says feeder = "tower"), and whether the 2 GB/day or 20 GB/month data cap covers the re-api.
+  - adsb.fi: /v2/snapshot, every aircraft it sees, once per 30 s, again by the feeder's IP. Non-commercial: off the day billing is on.
+  - OpenSky: 8,000 credits a day instead of 4,000 (2,000 world queries) at 30% uptime. Unusable without the written licence either way (register above).
+  - airplanes.live: third parties say its API now answers feeder addresses only; feeding would probably end the 403. Non-commercial.
+  - It also adds real coverage where the receiver sits, to every network it feeds, and its own line-of-sight traffic is ours with no licence at all.
+- WHAT IT DOES NOT DO: 7,200 a day is still a quarter of what the present design asks for. With the feeder key the governor's "full" mode would run the sweep at 4,320 requests a day (60% share): the type lane alone needs 11,520 for a one-minute world refresh, so the world would refresh about every 2.7 minutes, or the re-api relay carries the world feed and the key is kept for viewers and watched tails. And if the month really is capped at 72,000, a governor that knows only the daily window would spend the month in ten days. The governor has to learn the monthly window before a feeder key is set (filed as work, not as a risk to accept).
+
+OPTION C — adsb.lol's paid plans (adsb.lol/sponsor, read 2026-12-06; billed through GitHub Sponsors in USD at EUR 1 = USD 1.20; "the monthly request and data allowances are the total you can use in a month"):
+
+| Plan | EUR / month (USD billed) | per minute | per day | per MONTH (= sustained per day) | data / month | Notes |
+|---|---|---|---|---|---|---|
+| clearance | 20 (24) | 72 | 6,000 | 24,000 (800) | 10 GB | |
+| tower | 50 (60) | 144 | 7,200 | 72,000 (2,400) | 20 GB | "included with feeder" |
+| approach | 99 (119) | 360 | 18,000 | 180,000 (6,000) | 200 GB | |
+| center | 499 (599), or 4,990 a year | 720 | 96,000 | 960,000 (32,000) | 1 TB | whole world in one request, 60 a minute, counted apart |
+| oceanic | 999 (1,199), or 9,990 a year | 1,440 | 360,000 | 3,600,000 (120,000) | 5 TB | 120 world requests a minute, real-time stream |
+
+Reading it against our numbers: no plan under "center" sustains even the type lane (11,520 a day = 345,600 a month). "center" covers the whole present design and makes most of it unnecessary (the world in one request). "tower" buys exactly what a receiver gets free, so a receiver pays for itself against it in about four months.
+
+BUILD-FIRST ANALYSIS (the rule's four questions):
+1. Raw material: yes for what one antenna hears. ADS-B is broadcast in the clear on 1090 MHz; our receiver's traffic costs nothing and carries no licence. The WORLD is thousands of other people's receivers; what the networks sell is that aggregation, which we cannot build.
+2. Accumulation: no. A live position cannot be recorded in advance. (The archive of past flights keeps growing either way.)
+3. Inference: built and labelled (the position estimate for a plane that stopped reporting); it fills seconds to minutes, not a missing world feed.
+4. So the worldwide live feed is the paid part, and the feeder route pays for it in data instead of money. The waste cut comes first and is free: measured 2026-12-06 on 5,535 aircraft the discs returned, 93.0% had a type in the type lane's seed list and 97.7% would be covered at its 400-type cap, so the disc lane (12,960 requests a day wanted) adds 2.3-7% of aircraft, and only 1.2% (no type at all) can be found by a disc alone.
+HONESTY CLAUSE: one receiver does not make the map worldwide by itself, and a paid "center" plan would do in a day what the free route does in several changes. At USD 599 a month against about USD 250 once, the free route is recommended while nothing is sold; if the map product gets a launch date, price "center" against that revenue then.
+
+THE ASK: (1) send the adhoc key form (Option A), today, free; (2) say yes or no to one receiver and where it will sit (Option B); (3) nothing to buy from Option C now. A second receiver adds a second region and a spare for the feeder keys; decide after the first has run a month.
+SPEND PROPOSED: about USD 200-250 once (Option B). USD 0 recurring.
