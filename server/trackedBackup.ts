@@ -48,6 +48,7 @@ import { parseRetryAfter } from "./adsbGovernor";
 import { UA } from "./globalSweep";
 import { billingActive } from "./providerCompliance";
 import { legacyCallAllowed } from "./providers/aircraft/index";
+import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
 import { failoverBackoffMs } from "./sweepFailover";
 import type { AircraftPoint } from "./datacoreArchive";
 import { activeHexes, foldTrackedRows, rawAircraftRows, upstreamBaseMs, type TrackedRegistry } from "./trackedPlanes";
@@ -226,6 +227,7 @@ export function createTrackedBackup(deps: {
     lastError = error;
     const wait = failoverBackoffMs(status, failures, retryAfterMs);
     backoffUntil = now() + wait;
+    noteBackoff(TRACKED_BACKUP_PROVIDER, "tracked-backup", backoffUntil, error, now());
     if (failures === 1 || failures % TRACKED_BACKUP_LOG_EVERY === 0) {
       console.error(`[tracked-backup] adsb.fi request failed (${error}, ${failures} in a row): waiting ${Math.ceil(wait / 1000)}s`);
     }
@@ -271,6 +273,7 @@ export function createTrackedBackup(deps: {
       const points = mapPointAircraft({ ac: f.positioned }, "ac", TRACKED_BACKUP_PROVIDER) as AircraftPoint[];
       c.ok++;
       failures = 0;
+      noteRecovered(TRACKED_BACKUP_PROVIDER, "tracked-backup", now());
       backoffUntil = 0;
       lastOkAt = now();
       lastStatus = 200;
