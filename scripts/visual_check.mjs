@@ -3598,7 +3598,9 @@ function startServer() {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({
           kind: "raw", window: { from, to, defaulted: false, max_span_sec: 30 * 86400 }, bbox: [-180, -90, 180, 90], zoom: 4, step_sec: 300,
-          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "grid"
+          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "chokepoints"
+            ? { ...row(l, "Strait crossings", { status: "partial", holds: { from: to - 86400 * 3, to }, units: { past: Math.ceil(past / 24), held: Math.min(3, Math.ceil(past / 24)), local: Math.min(3, Math.ceil(past / 24)), r2: 0, missing: Math.max(0, Math.ceil(past / 24) - 3), expired: 0, future: 0 }, gaps: [{ from, to: to - 86400 * 3, reason: "missing" }] }), grain: "day" }
+            : l === "grid"
             ? { ...row(l, "Grid demand", { status: "full", holds: { from, to }, units: { past: Math.ceil(past / 24), held: Math.ceil(past / 24), local: Math.ceil(past / 24), r2: 0, missing: 0, expired: 0, future: 0 }, gaps: [] }), grain: "day" }
             : l === "tfr"
             ? { ...row(l, "Flight restrictions", { status: "partial", holds: { from: to - 86400 * 13, to }, units: { past: Math.ceil(past / 24), held: Math.max(1, Math.ceil(past / 24) - 1), local: Math.max(1, Math.ceil(past / 24) - 1), r2: 0, missing: 1, expired: 0, future: 0 }, gaps: [{ from, to: from + 86400, reason: "missing" }] }), grain: "day" }
@@ -3618,6 +3620,31 @@ function startServer() {
       // named only — the follower must draw two and say one has no outline.
       // GRID DEMAND AS OF T (2026-12-05, server/replayGrid.ts shape): three
       // regions, one reporting an earlier hour with no reading 24 h before it.
+      // STRAIT CROSSINGS AS OF T (2026-12-06, server/replayChokepoints.ts
+      // shape): a covered strait with traffic and a receiver-thin one whose
+      // vessels must read as "vessels seen", never as crossings.
+      if (u === "/api/data/replay/chokepoints") {
+        const params = new URLSearchParams(qs || "");
+        const at = parseInt(params.get("at") || "0", 10) || Math.floor(Date.now() / 1000);
+        const hourSec = Math.floor(at / 3600) * 3600;
+        const src = "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0";
+        const g = (id, name, line, seas, hour, cls, share) => ({
+          id, name, s23: "fixture", line, seas, status: "ok", hour, why_no_data: null,
+          last24h: { crossings: hour.crossings * 24, hours_counted: 24, hours_no_data: 0, hours_not_recorded: 0, floor: false },
+          coverage: { cls, share, hours: 168 }, traffic_reading: cls === "covered" || cls === "partial", age_sec: at - hourSec,
+        });
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({
+          kind: "raw", layer: "chokepoints", derived: true, at, hour: new Date(hourSec * 1000).toISOString().slice(0, 13),
+          gates: [
+            g("dover", "Strait of Dover", [[1.37, 51.15], [1.62, 50.86]], ["North Sea", "English Channel"],
+              { crossings: 14, dir: { "North Sea": 6, "English Channel": 8 }, class: { cargo: 9, tanker: 3, passenger: 1, other: 1 }, vessels_seen: 52, carry: true }, "covered", 1),
+            g("hormuz", "Strait of Hormuz", [[56.43, 26.6], [56.27, 26.08]], ["Persian Gulf", "Gulf of Oman"],
+              { crossings: 1, dir: { "Persian Gulf": 1, "Gulf of Oman": 0 }, class: { cargo: 1, tanker: 0, passenger: 0, other: 0 }, vessels_seen: 2, carry: true }, "thin", 0.03),
+          ],
+          left_out: [], source: src, counts_source: "fixture", basis: "fixture", generated_at: new Date().toISOString(),
+        }));
+      }
       if (u === "/api/data/replay/grid") {
         const params = new URLSearchParams(qs || "");
         const at = parseInt(params.get("at") || "0", 10) || Math.floor(Date.now() / 1000);
@@ -6780,6 +6807,11 @@ async function main() {
             .catch(() => checks.failures.push("timescrub: grid demand toggle missing in window mode"));
           await page.waitForFunction(() => /regions report this hour/.test(document.querySelector("[data-vt-timescrub-grid-status]")?.textContent || ""), null, { timeout: 8000 })
             .catch(() => checks.failures.push("timescrub: grid demand status never stated its hour (follower read not shown)"));
+          // layer 3: strait crossings on the same clock (lines + a panel)
+          await page.$eval("[data-vt-timescrub-straits]", (el) => el.click())
+            .catch(() => checks.failures.push("timescrub: strait crossings toggle missing in window mode"));
+          await page.waitForFunction(() => /straits have receiver coverage/.test(document.querySelector("[data-vt-timescrub-straits-status]")?.textContent || ""), null, { timeout: 8000 })
+            .catch(() => checks.failures.push("timescrub: strait crossings status never stated its hour (follower read not shown)"));
           await page.waitForTimeout(250);
           const tsChecks = await page.evaluate(() => {
             const fails = [];
@@ -6828,6 +6860,21 @@ async function main() {
             if (!/Descriptive, not a stress signal/.test(document.querySelector("[data-vt-timescrub-grid-status]")?.textContent || "")) fails.push("timescrub: grid demand must say it is descriptive, not a stress signal");
             const covEl = document.querySelector("[data-vt-timescrub-coverage]");
             if (covEl && !covEl.querySelector('[data-vt-timescrub-cov-row="grid"]')) fails.push("timescrub: no coverage strip for the grid demand overlay");
+            // strait crossings: a thin strait is "no receiver coverage" with
+            // its vessels as "vessels seen", never crossings or closed; the
+            // gate lines carry their CC BY attribution in the panel
+            const sCovered = document.querySelector('[data-vt-timescrub-straits-list] [data-vt-strait="dover"]')?.textContent || "";
+            const sThin = document.querySelector('[data-vt-timescrub-straits-list] [data-vt-strait="hormuz"]')?.textContent || "";
+            if (!/14 crossed this hour \(6 into North Sea, 8 into English Channel\) · 336 in the 24 h to this hour · hour \d\d UTC, \d+ min before the playhead/.test(sCovered)) fails.push(`timescrub: a covered strait's line not in plain words with its age (Law V) ("${sCovered.slice(0, 100)}")`);
+            if (!/no receiver coverage\. 2 vessels seen this hour/.test(sThin) || /crossed|closed/.test(sThin)) fails.push(`timescrub: a receiver-thin strait must read "no receiver coverage" with vessels seen, never crossings ("${sThin.slice(0, 100)}")`);
+            if (document.querySelectorAll("[data-vt-timescrub-straits-legend] span").length !== 3) fails.push("timescrub: strait crossings legend should name its three coverage styles");
+            if (!/IHO S-23 \(1953\); digitized by Sieger 2012, doi:10\.1594\/PANGAEA\.777975, CC BY 3\.0/.test(document.querySelector("[data-vt-timescrub-straits-source]")?.textContent || "")) fails.push("timescrub: the strait gate lines' CC BY attribution is not shown");
+            if (covEl && !covEl.querySelector('[data-vt-timescrub-cov-row="chokepoints"]')) fails.push("timescrub: no coverage strip for the strait crossings overlay");
+            if (document.querySelector("[data-vt-timescrub-straits]")?.getAttribute("aria-pressed") !== "true") fails.push("timescrub: strait crossings toggle does not report its pressed state");
+            try {
+              const m = window.__vtMap;
+              if (m && (!m.getLayer("replay-straits-line") || !m.getLayer("replay-straits-dash"))) fails.push("timescrub: strait gate lines (solid covered + dashed thin) not on the map");
+            } catch { /* map hook absent: covered elsewhere */ }
             try {
               const m = window.__vtMap;
               if (m && (!m.getLayer("replay-tfr-fill") || !m.getLayer("replay-tfr-line"))) fails.push("timescrub: flight restriction layers not on the map");
@@ -6840,7 +6887,7 @@ async function main() {
               if (m && !m.getLayer("replay-gnss-cells")) fails.push("timescrub: GPS integrity cells layer not on the map");
             } catch { /* map hook absent: covered elsewhere */ }
             if (document.querySelector("[data-vt-timescrub-gnss]")?.getAttribute("aria-pressed") !== "true") fails.push("timescrub: GPS integrity toggle does not report its pressed state");
-            for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"], ["GPS integrity toggle", "[data-vt-timescrub-gnss]"], ["flight restriction toggle", "[data-vt-timescrub-tfr]"], ["grid demand toggle", "[data-vt-timescrub-grid]"]]) {
+            for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"], ["GPS integrity toggle", "[data-vt-timescrub-gnss]"], ["flight restriction toggle", "[data-vt-timescrub-tfr]"], ["grid demand toggle", "[data-vt-timescrub-grid]"], ["strait crossings toggle", "[data-vt-timescrub-straits]"]]) {
               const el = document.querySelector(sel);
               if (!el) { fails.push(`timescrub: ${label} control missing`); continue; }
               const b = el.getBoundingClientRect();
@@ -6919,6 +6966,13 @@ async function main() {
           await page.$eval("[data-vt-timescrub-grid]", (el) => el.click()).catch(() => {});
           await page.waitForTimeout(100);
           if (await page.$("[data-vt-timescrub-grid-panel]")) checks.failures.push("timescrub: grid demand panel still shown after toggling off");
+          await page.$eval("[data-vt-timescrub-straits]", (el) => el.click()).catch(() => {});
+          await page.waitForTimeout(150);
+          const straitsLeft = await page.evaluate(() => {
+            try { const m = window.__vtMap; return !!m && (!!m.getLayer("replay-straits-line") || !!m.getLayer("replay-straits-dash") || !!m.getSource("replay-straits")); } catch { return false; }
+          });
+          if (straitsLeft) checks.failures.push("timescrub: strait gate lines/source left on the map after toggling off (Law IV teardown)");
+          if (await page.$("[data-vt-timescrub-straits-panel]")) checks.failures.push("timescrub: strait crossings panel still shown after toggling off");
           await page.$eval("[data-vt-timescrub-tfr]", (el) => el.click()).catch(() => {});
           await page.waitForTimeout(150);
           const tfrLeft = await page.evaluate(() => {

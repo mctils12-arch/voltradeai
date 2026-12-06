@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert, Zap } from "lucide-react";
+import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert, Zap, Ship } from "lucide-react";
 import type maplibregl from "maplibre-gl";
 // EARTH TWIN E1: this panel IS the global time axis's UI — every committed
 // scrub publishes the instant so dated layers (GIBS imagery) follow the same
@@ -21,6 +21,9 @@ import {
 } from "@/lib/replay/gnssReplay";
 import { TfrReplayFollower, tfrStatusLine, tfrKind, type TfrFollowerState } from "@/lib/replay/tfrReplay";
 import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerState } from "@/lib/replay/gridReplay";
+import {
+  StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, type StraitsFollowerState,
+} from "@/lib/replay/straitsReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
@@ -165,6 +168,9 @@ export default function TimeScrubber({ map, onClose }: {
   // layer 4: EIA-930 grid demand per balancing authority (a panel reading)
   const [gridOn, setGridOn] = useState(false);
   const [grid, setGrid] = useState<GridFollowerState | null>(null);
+  // layer 3: strait gate-line crossings from our own vessel archive's record
+  const [straitsOn, setStraitsOn] = useState(false);
+  const [straits, setStraits] = useState<StraitsFollowerState | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
   const [playing, setPlaying] = useState(false);
@@ -319,6 +325,17 @@ export default function TimeScrubber({ map, onClose }: {
     return () => { fol.dispose(); setGrid(null); };
   }, [map, isWindowMode, isWorld, gridOn]);
 
+  // strait crossings: the same clock; the six gate lines styled by coverage
+  useEffect(() => {
+    if (!map || !isWindowMode || !straitsOn) return;
+    const fol = new StraitsReplayFollower({
+      map,
+      clock: () => ctrlRef.current?.getPlayhead() ?? { value: Math.floor(nowRef.current / 1000), target: Math.floor(nowRef.current / 1000) },
+      onState: (s) => setStraits(s),
+    });
+    return () => { fol.dispose(); setStraits(null); };
+  }, [map, isWindowMode, isWorld, straitsOn]);
+
   // window/step/kind → the controller's query (it re-reads from the CURRENT
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
@@ -345,6 +362,7 @@ export default function TimeScrubber({ map, onClose }: {
     if (gnssOn) ks.push("gnss");
     if (tfrOn) ks.push("tfr");
     if (gridOn) ks.push("grid");
+    if (straitsOn) ks.push("chokepoints");
     const to = Math.floor(nowRef.current / 1000);
     let url: string;
     try {
@@ -357,7 +375,7 @@ export default function TimeScrubber({ map, onClose }: {
       .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
       .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
     return () => ac.abort();
-  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn]);
+  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn, straitsOn]);
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
@@ -478,6 +496,11 @@ export default function TimeScrubber({ map, onClose }: {
                   onClick={() => setGridOn((v) => !v)}>
             <Zap size={13} /> Grid
           </button>
+          <button className="vt-timescrub-chip" data-vt-timescrub-straits aria-pressed={straitsOn}
+                  title="Strait crossings: vessels crossing six strait limit lines at the playhead, counted from our vessel archive"
+                  onClick={() => setStraitsOn((v) => !v)}>
+            <Ship size={13} /> Straits
+          </button>
         </div>
       )}
 
@@ -589,6 +612,31 @@ export default function TimeScrubber({ map, onClose }: {
           )}
           <div className="vt-timescrub-cov-note">
             EIA-930 hourly demand as our archive first received it (EIA revises later), against the same hour 24 h earlier. No forecast: the archived day-ahead forecast is incomplete. Balancing authorities are not drawn on the map.
+          </div>
+        </div>
+      )}
+
+      {isWindowMode && straitsOn && (
+        <div className="vt-timescrub-gnss" data-vt-timescrub-straits-panel>
+          <div className="vt-timescrub-gnss-line" data-vt-timescrub-straits-status>
+            {straits?.error ? <span className="vt-timescrub-error">Strait crossings: {straits.error}</span> : straitsStatusLine(straits?.data ?? null, !!straits?.loading)}
+          </div>
+          {straits?.data && (
+            <ul className="vt-timescrub-grid-list" data-vt-timescrub-straits-list>
+              {straits.data.gates.map((g) => (
+                <li key={g.id} data-vt-strait={g.id} className={g.traffic_reading ? undefined : "vt-timescrub-grid-stale"}>
+                  {straitLine(g, straits.playheadSec || playhead?.value || straits.data!.at, straits.data!.at)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="vt-timescrub-gnss-legend" data-vt-timescrub-straits-legend>
+            {(["covered", "partial", "thin"] as const).map((c) => (
+              <span key={c}><i style={{ background: COVERAGE_COLOR[c] }} />{COVERAGE_LABEL[c]}</span>
+            ))}
+          </div>
+          <div className="vt-timescrub-cov-note" data-vt-timescrub-straits-source>
+            Distinct vessels crossing each line in our terrestrial AIS archive, per hour; raw counts, not official transits. Coverage is the share of the last 7 days with vessels seen near the line. Gate lines: {straits?.data?.source ?? "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0"}.
           </div>
         </div>
       )}

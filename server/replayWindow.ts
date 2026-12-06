@@ -46,7 +46,7 @@ import { parseBbox, type Bbox } from "./viewport";
 // ── layers ───────────────────────────────────────────────────────────────────
 /** The layers the Time Machine can replay today, each with the endpoint that
  *  already serves it. A name is added here only with a real endpoint. */
-export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss", "tfr", "grid"] as const;
+export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss", "tfr", "grid", "chokepoints"] as const;
 export type ReplayLayer = (typeof REPLAY_LAYERS)[number];
 
 interface LayerSpec {
@@ -106,6 +106,16 @@ const LAYER_SPECS: Record<ReplayLayer, LayerSpec> = {
       note: "descriptive only (the stress index built on it failed validation); balancing authorities, not drawn on the map",
     },
   },
+  // the strait crossings record (server/chokepointTransits.ts: one line per
+  // gate per hour, day files), read as of T by server/replayChokepoints.ts
+  chokepoints: {
+    label: "Strait crossings", grain: "day", reads: "instant", coldTier: false,
+    derived: {
+      dir: "chokepoints", permanent: true,
+      provenance: "counted from our own vessel archive across IHO S-23 limit lines; gates: IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0",
+      note: "hourly lines in day files; a strait with thin receiver coverage reads 'no coverage', never 'closed'",
+    },
+  },
 };
 
 // ── caps ─────────────────────────────────────────────────────────────────────
@@ -117,6 +127,8 @@ export const REPLAY_DEFAULT_SPAN_SEC = 24 * 3600;
 export const REPLAY_MAX_FUTURE_SEC = 3600;
 /** nothing is archived before this (the position archive began 2026-07-03) */
 export const REPLAY_MIN_FROM_SEC = Date.UTC(2026, 0, 1) / 1000;
+/** names one request may list (fixed, so it does not grow with the whitelist) */
+export const REPLAY_MAX_LAYER_NAMES = 16;
 /** gap runs listed per layer; the rest are counted in gaps_total */
 export const REPLAY_MAX_GAPS_LISTED = 200;
 /** directory listings are reused this long (coverage changes hourly at most) */
@@ -187,7 +199,7 @@ export function parseReplayWindowQuery(q: Record<string, unknown>, nowMs: number
     return { ok: false, error: `layers required (comma list of ${REPLAY_LAYERS.join(", ")})` };
   }
   const names = q.layers.split(",").map((s) => s.trim()).filter(Boolean);
-  if (names.length > REPLAY_LAYERS.length * 2) return { ok: false, error: "too many layers" };
+  if (names.length > REPLAY_MAX_LAYER_NAMES) return { ok: false, error: "too many layers" };
   const layers: ReplayLayer[] = [];
   for (const n of names) {
     if (!(REPLAY_LAYERS as readonly string[]).includes(n)) {
@@ -332,6 +344,9 @@ function bboxParam(b: Bbox): string {
 
 function endpointFor(layer: ReplayLayer, q: ReplayWindowQuery): string {
   const bb = encodeURIComponent(bboxParam(q.bbox));
+  if (layer === "chokepoints") {
+    return "/api/data/replay/chokepoints?at={at}";
+  }
   if (layer === "grid") {
     return "/api/data/replay/grid?at={at}";
   }
@@ -370,7 +385,7 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
   const layers: LayerManifest[] = [];
   for (const layer of q.layers) {
     const spec = LAYER_SPECS[layer];
-    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss" | "tfr" | "grid">];
+    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss" | "tfr" | "grid" | "chokepoints">];
     const unitSec = spec.grain === "hour" ? 3600 : 86400;
     // served by /api/data/snapshot (bounded by its own 30-day window)
     const snapshotRead = spec.reads === "instant" && !spec.derived;
