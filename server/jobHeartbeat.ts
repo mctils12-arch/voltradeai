@@ -437,6 +437,20 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_SNAPSHOT_REFRESH off",
   },
   {
+    // nasrRefresh.ts bootNasrRefresh (2026-12-06): 20-min tick, one run per ET
+    // day inside 00:00-01:00 ET; builds the FAA NASR cycle in effect and the
+    // next one (nasr_refresh_job.py). The detail names each cycle's state.
+    id: "nasr_refresh_nightly", label: "FAA NASR cycle refresh: fixes, airways, ATC frequencies (nightly, 00:00-01:00 ET)",
+    source: "server/nasrRefresh.ts", kind: "daily", tz: "America/New_York", dueMin: 0,
+    graceMs: 90 * MIN, maxRunMs: 20 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_NASR_REFRESH;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_NASR_REFRESH off",
+  },
+  {
     // dtccTrsPanel.ts bootDtccTrsPanel: 20-min tick, acts 20:00-04:00 ET only
     // (the hours with no Tier-2 scan). One run per night
     // (dtcc_trs_panel_job.py: the vendor's newest dated equity-swap file folded

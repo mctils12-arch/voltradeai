@@ -37,6 +37,7 @@
 import { cycleAt } from "./cifp";
 import { sharedCifpStore } from "./cifpShared";
 import { navFixesCycle } from "./navFixes";
+import { nasrChoice } from "./nasrTables";
 import { aeroChartHealth } from "./aeroCharts";
 import { getStreamsInventoryCached } from "./streamsInventory";
 import { liveDatasetRows } from "./datasetFreshness";
@@ -218,6 +219,8 @@ export interface FaaInputs {
   dtpp: { loaded: boolean; cycle: string | null } | null;
   /** effective date (YYYY-MM-DD) of the bundled NASR fix table */
   nasr: string | null;
+  /** which copy the NASR readers serve (nasrTables.ts nasrChoice): the bundled files or a cycle the nightly job built on this server */
+  nasrOrigin?: "bundled" | "refreshed" | null;
   aero: { current_faa_cycle: string | null; editions: Record<string, string | null | undefined>; stale: string[]; unverified: string[] } | null;
 }
 
@@ -235,7 +238,8 @@ export function faaRows(f: FaaInputs, nowMs: number): FreshRow[] {
   {
     const nasrMs = f.nasr ? Date.parse(`${f.nasr}T09:01:00Z`) : NaN;
     const inEffect = cur.effective.slice(0, 10);
-    rows.push(cycleRow("faa:nasr", "FAA NASR fixes, airways, frequencies (bundled)", !!f.nasr, f.nasr, Number.isFinite(nasrMs) ? nasrMs : null, inEffect, cur.effectiveMs, nowMs));
+    const nasrLabel = f.nasrOrigin === "refreshed" ? "FAA NASR fixes, airways, frequencies (built on this server)" : "FAA NASR fixes, airways, frequencies (bundled)";
+    rows.push(cycleRow("faa:nasr", nasrLabel, !!f.nasr, f.nasr, Number.isFinite(nasrMs) ? nasrMs : null, inEffect, cur.effectiveMs, nowMs));
   }
   if (f.aero) {
     const current = f.aero.current_faa_cycle;
@@ -322,5 +326,7 @@ export function liveFreshnessTable(jobs: readonly JobFact[] | null, nowMs = Date
   const datasets = (() => { try { return liveDatasetRows(nowMs); } catch (e) { console.error("[freshness] datasets:", e instanceof Error ? e.message : e); return []; } })();
   // the serving rows (servingStats.ts): each data route's 5xx share over the last hour
   const serving = (() => { try { return servingRows(servingStats(), nowMs); } catch (e) { console.error("[freshness] serving:", e instanceof Error ? e.message : e); return []; } })();
-  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), aero }, jobs, datasets, serving }, nowMs);
+  // which NASR copy is served (the nightly rollover, nasrTables.ts): it names the FAA NASR row
+  const nasrOrigin = (() => { try { return nasrChoice(nowMs).origin; } catch { return null; } })();
+  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving }, nowMs);
 }
