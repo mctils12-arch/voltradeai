@@ -89,6 +89,14 @@
    "plumbing",
    "procedures loader status"
   ],
+  "GET /api/data/plates/cycle/:cycle/:airport/:pdf": [
+   "surfaced",
+   "the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06"
+  ],
+  "GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef": [
+   "surfaced",
+   "the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url"
+  ],
   "GET /robots.txt": [
    "plumbing",
    "crawler file"

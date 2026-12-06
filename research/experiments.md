@@ -122053,3 +122053,28 @@ RESULT vs PRIOR: as expected. Blank frames after, two runs each: 1440 terrain of
 TESTS: mapBaseConfig.test.ts +1 (the pin's bound, its order under the main layer, its visibility follows the Esri base). Harness: zoomblank gate ON; imagerybase now also requires the pin hidden under Daily and under a saved Daily/Night preset. `--page data`: 0 hard failures. All 1,918 client tests pass; tsc 6. Counters (measured after rebasing on #1964): assertions 46093 -> 46097.
 NOT DONE: target-driven prefetch (Law II.4) — the lead's PR 3 if the pin alone did not reach zero; it did, so the remaining gap is sharpness-while-zooming (the pin is soft), not blankness. Filed as the next A3 candidate rather than built.
 STARVED: yes (A2 next: mount ?perf=1 on /data, then terrain on tileCore).
+## 2026-12-06 (Sun, ~20:50Z, deploy window open) [REPAIR] — T-DATACORE (server/procedures.ts + test) + shared (ci/ui_coverage_notes.json, UI_COVERAGE.md, ci/counter_baseline.txt, package.json, research/experiments.md) — GridVision overhaul G.2a: approach plates are served under a URL that names their d-TPP cycle, so a browser can no longer keep the previous cycle's plate after a rollover (v1.0.1600)
+VERSION: v1.0.1600 (rebased onto main v1.0.1599; first committed as 1.0.1598 on main v1.0.1597).
+TERRITORY: T-DATACORE, agent 5 (GridVision overhaul workstream G). No client file changes: the client already uses the server's URLs verbatim (checked below).
+REPORT: the owner saw approach plates from an old cycle. The directive suspected that the server kept the old cycle's index until a restart.
+WHAT WAS MEASURED (production, 2026-12-06):
+- /api/data/procedures/status: CIFP and d-TPP both serve cycle 2612, the current one. The server side is not stale.
+- A live plate, /api/data/plates/KSFO/00375CIITY.PDF, came back with `cache-control: public, max-age=86400` and `x-plate-cycle: 2612`.
+- The FAA publishes 00375CIITY.PDF under both d-tpp/2611 and d-tpp/2612 (HTTP 200 for each). PDF names repeat across cycles.
+- The plate URL carried no cycle.
+ROOT CAUSE: a cycle-less URL, cached for a day, over file names that repeat across cycles. After every rollover a browser could show the previous cycle's plate for up to 24 h under the same URL. The server's reload already exists and works: DtppStore.get() and CifpStore.get() re-check cycleAt(now) on every call and load the new cycle on the first request after 0901Z (falling back to the previous cycle with a 10-minute retry). DO NOT RE-FIX THAT; a proactive 0901Z rollover and a pre-warm are the next PR, G.2b.
+PRIOR (stated before the fix): with the cycle in the URL, a rolled-over client is handed a new URL on its next procedures request, and nothing can be cached past the cycle. P 0.95.
+FIX:
+- Every chart URL the server hands out (procedures, flight, runway suggestions, airport diagram, georef pdfUrl) names its cycle: /api/data/plates/cycle/<cycle>/<airport>/<pdf>.
+- A pinned URL is `immutable` (one year) only while its cycle is the one being served.
+- A request for any other cycle's URL is a 302 to the served cycle's URL, `no-store`. It is never answered with another cycle's bytes under the old URL. A malformed cycle is a 400.
+- The legacy cycle-less URLs still work, cached 300 s instead of 86,400 s.
+- The procedures JSON, the path JSON and the georef JSON are cached at most until the cycle expires (capped at the old one hour).
+- Law V: every plate response still says which cycle it serves (X-Plate-Cycle, X-Plate-Source).
+CLIENT CHECK: client/src/components/FlightProcedures.tsx (lines 153, 157, 267) opens `chart.url` verbatim. client/src/lib/air/procedures.ts:108 (`plateGeorefUrl`) appends `/georef?proc=` to it, which matches the new georef route. No client code builds a plate URL itself, so no datamap.tsx patch is needed. UI_COVERAGE: the two new routes are classified surfaced (ci/ui_coverage_notes.json), and the register was regenerated.
+TESTS: server/procedures.test.ts, 13 pass. Ratchets: counters OK (assertions pin raised 46126 -> 46153 at the rebase onto v1.0.1599, to lock the gain in), tsc 6 <= 6.
+- New: the cache helpers.
+- New regression: the same PDF name in two cycles; the cycle rolls while the process stays up. Before the rollover the URL is pinned to A and immutable, and the JSON is capped at the 30 minutes left. After it the URL handed out changes to B, and the long-running store fetched B's metafile. A's URL (and its georef) redirects to B with no-store. B is immutable. The FAA was asked once per cycle, from that cycle's path.
+- Changed to the new contract: three URL assertions now expect the cycle-pinned form; the legacy plate route asserts max-age=300.
+DOWNSTREAM (two steps): after deploy, the next procedures request hands out cycle-pinned URLs, so a browser's old 86,400 s entries for the cycle-less URLs are simply no longer asked for. On the 2026-12-24 rollover the new URLs change, and the immutable cache cannot serve a stale plate. Cost: one extra 302 for a client that still holds a previous cycle's URL. The plate cache in R2 was already keyed by cycle (plates/<cycle>/<pdf>), so nothing changes there; old-cycle R2 expiry is G.2b.
+STARVED: no (next: G.2b, a proactive 0901Z rollover + pre-warm of the top-200 airports + R2 old-cycle expiry).

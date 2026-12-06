@@ -18,8 +18,23 @@
 //   GET /api/data/procedures/flight/:callsign?dep=&arr=
 //   GET /api/data/procedures/:airport
 //   GET /api/data/procedures/:airport/:procId/path?transition=
-//   GET /api/data/plates/:airport/:pdf
-//   GET /api/data/plates/:airport/:pdf/georef?proc=
+//   GET /api/data/plates/cycle/:cycle/:airport/:pdf        (the URL every response hands out)
+//   GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef?proc=
+//   GET /api/data/plates/:airport/:pdf                      (legacy, cycle-less; short-cached)
+//   GET /api/data/plates/:airport/:pdf/georef?proc=          (legacy)
+//
+// PLATE CACHING BY CYCLE (2026-12-06, owner report "the approach plates were
+// showing an old cycle"). The directive suspected the server kept the old
+// cycle's index until a restart. It does not: DtppStore.get() and
+// CifpStore.get() re-check cycleAt(now) on every call and load the new cycle
+// on the first request after 0901Z (a proactive rollover job is G.2b). What
+// was measured: plate URLs carried NO cycle, the PDF was served with
+// max-age=86400, and FAA PDF names repeat across cycles (00375CIITY.PDF exists
+// in d-tpp/2611 and 2612). So after every rollover a browser kept the previous
+// cycle's plate for up to a day under the same URL. Now every URL we hand out
+// names its cycle; a pinned URL is immutable only while its cycle is the one
+// served, and a request for any other cycle is redirected (no-store), never
+// answered with another cycle's bytes.
 
 import type { Express, Request, Response } from "express";
 import {
@@ -57,8 +72,26 @@ export function dtppAirport(d: DtppIndex | null, ap: AirportData | null, id: str
 }
 
 export interface ChartRef { name: string; code: string; pdf: string; url: string; amdt: string | null; amdtDate: string | null }
-const chartRef = (icao: string, c: DtppChart): ChartRef => ({
-  name: c.name, code: c.code, pdf: c.pdf, url: `/api/data/plates/${icao}/${c.pdf}`, amdt: c.amdt, amdtDate: c.amdtDate,
+
+/** The plate URL handed to clients: pinned to the d-TPP cycle it was listed in
+ *  (null cycle = the legacy cycle-less form, short-cached). */
+export function plateUrl(icao: string, pdf: string, cycle: string | null): string {
+  return cycle ? `/api/data/plates/cycle/${cycle}/${icao}/${pdf}` : `/api/data/plates/${icao}/${pdf}`;
+}
+export const PLATE_IMMUTABLE = "public, max-age=31536000, immutable";
+export const PLATE_UNPINNED_MAX_AGE_S = 300;
+/** A plate's Cache-Control: immutable only when the URL pins the cycle being served. */
+export function plateCacheControl(requestedCycle: string | null, servingCycle: string): string {
+  return requestedCycle !== null && requestedCycle === servingCycle ? PLATE_IMMUTABLE : `public, max-age=${PLATE_UNPINNED_MAX_AGE_S}`;
+}
+/** JSON that names a cycle (procedures, path, georef) is never cached past that cycle's expiry. */
+export function cycleBoundedCacheControl(expiresIso: string, nowMs: number, capS = 3600): string {
+  const left = Math.floor((Date.parse(expiresIso) - nowMs) / 1000);
+  return `public, max-age=${Math.max(0, Math.min(capS, Number.isFinite(left) ? left : 0))}`;
+}
+
+const chartRef = (icao: string, c: DtppChart, cycle: string | null): ChartRef => ({
+  name: c.name, code: c.code, pdf: c.pdf, url: plateUrl(icao, c.pdf, cycle), amdt: c.amdt, amdtDate: c.amdtDate,
 });
 
 export interface ProcSummary {
@@ -69,9 +102,10 @@ export interface ProcSummary {
   charts: ChartRef[];
 }
 
-export function summarize(ap: AirportData, p: CifpProcedure, dap: DtppAirport | null, navaidName: (id: string) => string | null): ProcSummary {
+export function summarize(ap: AirportData, p: CifpProcedure, dap: DtppAirport | null, navaidName: (id: string) => string | null,
+  dtppCycle: string | null = null): ProcSummary {
   const a = p.kind === "IAP" ? parseApproachIdent(p.id) : null;
-  const charts = dap ? chartsForProcedure(p.kind, p.id, dap.charts, navaidName).map((c) => chartRef(ap.icao, c)) : [];
+  const charts = dap ? chartsForProcedure(p.kind, p.id, dap.charts, navaidName).map((c) => chartRef(ap.icao, c, dtppCycle)) : [];
   const trs = p.transitions.map((t) => ({ id: t.id, role: segmentRole(p.kind, t.routeType) }));
   const runways = trs.filter((t) => t.role === "runway transition" && /^RW/.test(t.id)).map((t) => t.id.slice(2));
   return {
@@ -328,14 +362,14 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     const withSummary = (ap: AirportData | null, f: FiledMatch | null) => {
       if (!ap || !f) return null;
       const p = ap.procedures.find((x) => x.id === f.id);
-      return p ? { ...f, ...summarize(ap, p, dtppAirport(L.dtpp?.idx ?? null, ap, ap.icao), navName), airport: ap.icao } : null;
+      return p ? { ...f, ...summarize(ap, p, dtppAirport(L.dtpp?.idx ?? null, ap, ap.icao), navName, L.dtpp?.cycle.ident ?? null), airport: ap.icao } : null;
     };
     let wind: Wind | null = null;
     let suggestions: SuggestedApproach[] = [];
     if (arr) {
       wind = await ctx().metar(arr.icao);
       const dap = dtppAirport(L.dtpp?.idx ?? null, arr, arr.icao);
-      suggestions = suggestApproaches(arr, wind, arr.procedures.filter((p) => p.kind === "IAP").map((p) => summarize(arr, p, dap, navName)));
+      suggestions = suggestApproaches(arr, wind, arr.procedures.filter((p) => p.kind === "IAP").map((p) => summarize(arr, p, dap, navName, L.dtpp?.cycle.ident ?? null)));
     }
     res.json({
       callsign: cs,
@@ -370,9 +404,12 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     if (!ap) return res.status(404).json({ error: `${id} has no procedures in FAA CIFP cycle ${L.cifp.cycle.ident}`, notForNavigation: NOT_FOR_NAVIGATION });
     const dap = dtppAirport(L.dtpp?.idx ?? null, ap, id);
     const navName = (x: string) => L.cifp.idx.navaidName(x);
-    const all = ap.procedures.map((p) => summarize(ap, p, dap, navName));
+    const dc = L.dtpp?.cycle.ident ?? null;
+    const all = ap.procedures.map((p) => summarize(ap, p, dap, navName, dc));
     const byName = (a: ProcSummary, b: ProcSummary) => a.name.localeCompare(b.name);
     const apd = dap?.charts.find((c) => c.code === "APD") ?? null;
+    // the chart URLs below are pinned to the d-TPP cycle: the list itself must not outlive it
+    res.setHeader("Cache-Control", cycleBoundedCacheControl(L.dtpp?.cycle.expires ?? L.cifp.cycle.expires, ctx().now()));
     res.json({
       airport: { icao: ap.icao, faa: dap?.faa ?? null, name: ap.name, lat: ap.ll.lat, lon: ap.ll.lon, elevFt: ap.elevFt, magVar: ap.magVar },
       cycle: cycleOut(L.cifp.cycle),
@@ -382,8 +419,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
       stars: all.filter((p) => p.kind === "STAR").sort(byName),
       approaches: all.filter((p) => p.kind === "IAP").sort((a, b) => (a.runway ?? "").localeCompare(b.runway ?? "") || byName(a, b)),
       charts: {
-        airportDiagram: apd ? chartRef(ap.icao, apd) : null,
-        other: (dap?.charts ?? []).filter((c) => c.code === "MIN" || c.code === "HOT" || c.code === "LAH").map((c) => chartRef(ap.icao, c)),
+        airportDiagram: apd ? chartRef(ap.icao, apd, dc) : null,
+        other: (dap?.charts ?? []).filter((c) => c.code === "MIN" || c.code === "HOT" || c.code === "LAH").map((c) => chartRef(ap.icao, c, dc)),
       },
       approachHonesty: APPROACH_HONESTY,
       notForNavigation: NOT_FOR_NAVIGATION,
@@ -402,7 +439,7 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     const proc = ap?.procedures.find((p) => p.id === procId) ?? null;
     if (!ap || !proc) return res.status(404).json({ error: `${procId} not found at ${id} in CIFP cycle ${L.cifp.cycle.ident}` });
     const path = procedurePath(L.cifp.idx, ap, proc, tr);
-    res.setHeader("Cache-Control", "public, max-age=3600");
+    res.setHeader("Cache-Control", cycleBoundedCacheControl(L.cifp.cycle.expires, ctx().now()));
     res.json({ ...path, cycle: cycleOut(L.cifp.cycle), source: "FAA CIFP (ARINC 424)", notForNavigation: NOT_FOR_NAVIGATION });
   });
 
@@ -419,25 +456,54 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     return { id, pdf, chart, cycle: d.cycle };
   };
 
-  app.get("/api/data/plates/:airport/:pdf", async (req: Request, res: Response) => {
-    const p = await plateFor(req, res);
-    if (!p) return;
+  const sendPlate = async (res: Response, p: NonNullable<Awaited<ReturnType<typeof plateFor>>>, requestedCycle: string | null) => {
     try {
       const got = await ctx().plates.get(p.cycle.ident, p.pdf);
       res.setHeader("Content-Type", "application/pdf");
-      res.setHeader("Cache-Control", "public, max-age=86400");
-      res.setHeader("X-Plate-Cycle", p.cycle.ident);
+      res.setHeader("Cache-Control", plateCacheControl(requestedCycle, p.cycle.ident));
+      res.setHeader("X-Plate-Cycle", p.cycle.ident);            // Law V: the response says which cycle it is
       res.setHeader("X-Plate-Source", got.source);
       res.setHeader("Content-Disposition", `inline; filename="${p.pdf}"`);
       res.end(got.body);
     } catch (e: unknown) {
       res.status(502).json({ error: `plate fetch failed: ${errMsg(e)}` });
     }
+  };
+
+  /** A pinned URL whose cycle is not the one served (the cycle rolled, or a
+   *  bad/future ident): redirect to the served cycle's URL, never answer with
+   *  the other cycle's bytes under this URL. no-store so the redirect itself
+   *  is not kept past the next rollover. */
+  const pinnedMismatch = (req: Request, res: Response, p: { id: string; pdf: string; cycle: AiracCycle }, suffix: string): boolean => {
+    const want = String(req.params.cycle);
+    if (want === p.cycle.ident) return false;
+    const q = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Plate-Cycle", p.cycle.ident);
+    res.redirect(302, `${plateUrl(p.id, p.pdf, p.cycle.ident)}${suffix}${q}`);
+    return true;
+  };
+  const badCycle = (req: Request, res: Response): boolean => {
+    if (/^\d{4}$/.test(String(req.params.cycle))) return false;
+    res.status(400).json({ error: "cycle must be a 4-digit AIRAC ident" });
+    return true;
+  };
+
+  app.get("/api/data/plates/cycle/:cycle/:airport/:pdf", async (req: Request, res: Response) => {
+    if (badCycle(req, res)) return;
+    const p = await plateFor(req, res);
+    if (!p || pinnedMismatch(req, res, p, "")) return;
+    await sendPlate(res, p, String(req.params.cycle));
   });
 
-  app.get("/api/data/plates/:airport/:pdf/georef", async (req: Request, res: Response) => {
+  // legacy cycle-less URL (handed out before 2026-12-06): the served cycle, short-cached
+  app.get("/api/data/plates/:airport/:pdf", async (req: Request, res: Response) => {
     const p = await plateFor(req, res);
     if (!p) return;
+    await sendPlate(res, p, null);
+  });
+
+  const georef = async (req: Request, res: Response, p: NonNullable<Awaited<ReturnType<typeof plateFor>>>) => {
     const procId = String(req.query.proc || "").trim().toUpperCase();
     if (!/^[A-Z0-9-]{2,6}$/.test(procId)) return res.status(400).json({ error: "proc (CIFP procedure ident) required" });
     const key = `${p.cycle.ident}|${p.pdf}|${procId}`;
@@ -457,8 +523,21 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
       georefCache.set(key, g);
       while (georefCache.size > GEOREF_CACHE_MAX) georefCache.delete(georefCache.keys().next().value as string);
     }
-    res.setHeader("Cache-Control", "public, max-age=3600");
-    res.json({ ...g, cycle: p.cycle.ident, pdf: p.pdf, chart: p.chart.name, proc: procId, pdfUrl: `/api/data/plates/${p.id}/${p.pdf}`, notForNavigation: NOT_FOR_NAVIGATION });
+    res.setHeader("Cache-Control", cycleBoundedCacheControl(p.cycle.expires, ctx().now()));
+    res.json({ ...g, cycle: p.cycle.ident, pdf: p.pdf, chart: p.chart.name, proc: procId, pdfUrl: plateUrl(p.id, p.pdf, p.cycle.ident), notForNavigation: NOT_FOR_NAVIGATION });
+  };
+
+  app.get("/api/data/plates/cycle/:cycle/:airport/:pdf/georef", async (req: Request, res: Response) => {
+    if (badCycle(req, res)) return;
+    const p = await plateFor(req, res);
+    if (!p || pinnedMismatch(req, res, p, "/georef")) return;
+    await georef(req, res, p);
+  });
+
+  app.get("/api/data/plates/:airport/:pdf/georef", async (req: Request, res: Response) => {
+    const p = await plateFor(req, res);
+    if (!p) return;
+    await georef(req, res, p);
   });
 }
 
