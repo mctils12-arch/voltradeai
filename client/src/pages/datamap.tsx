@@ -286,7 +286,8 @@ import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } fr
 // (night lights) is the first consumer; G2b-h reuse this same helper.
 import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime, GIBS_NIGHTLIGHTS, GIBS_VEGETATION } from "@/lib/gibs";
 import { useGibsDateClamp } from "@/lib/gibsLatest";
-import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
+import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, drawnEsriZoom, ESRI_IMAGERY_TILES, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
+import { attachImageryZoomLimit, imageryZoomStop } from "@/render/imageryZoomLimit";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
@@ -665,8 +666,8 @@ interface DossierCancerCounty {
  *  effect is not an age, it is a render counter. */
 const wxFreshness = new FreshnessTracker("weather");
 
-const IMAGERY_TILES =
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+// a missing tile is a 404, never Esri's "Map data not yet available" (lib/baseImagery)
+const IMAGERY_TILES = ESRI_IMAGERY_TILES;
 const IMAGERY_ATTRIB = "© Esri, Maxar, Earthstar Geographics";
 
 // ── W1 GLOBE MODE (ANALYST CONSOLE charter, 2026-07-07) ──
@@ -5933,6 +5934,8 @@ export default function DataMapPage() {
     // panel note points to it.
     if (enabled.imagery) setStatus("imagery", "active", undefined, "capture date of the view centre shown on-map (bottom-left); dates vary within a view");
     else setStatus("imagery", "off");
+    // the camera stops where Esri's imagery stops (owner report 2026-12-06)
+    if (esriDrawn) return attachImageryZoomLimit(map);
   }, [enabled.imagery, mapReady, setStatus, mapPreset]);
 
   // ── Phase 3a: live viewport capture-date readout (2026-07-07) ──
@@ -5981,7 +5984,7 @@ export default function DataMapPage() {
           widthPx: el.clientWidth || 400, heightPx: el.clientHeight || 400,
         });
         const r = await fetch(url, { signal: ctrl.signal });
-        const cap = pickEsriCapture(await r.json(), zoom);
+        const cap = pickEsriCapture(await r.json(), drawnEsriZoom(zoom, imageryZoomStop(map)));
         if (gone) return;
         setImageryDate({ label: cap.label, known: cap.known });
         setImageryCaptureTitle(captureTitle(cap));
