@@ -299,7 +299,7 @@ import {
   aeroSourceSpec, aeroUnderlayFor, aeroViewReducer, beforeIdAbove,
   mergeAeroMeta, readAeroViewPref, writeAeroViewPref, type AeroViewId,
 } from "@/lib/aeroCharts";
-import { groundElevationSync, prefetchElevation } from "@/lib/elevation";
+import { groundElevationPeek, groundElevationSync, prefetchElevation } from "@/lib/elevation";
 // EARTH TWIN E2 v2 wiring (research/earth_twin_program.md RESUME STATE
 // 2026-07-16): GEBCO TID measured-vs-predicted seafloor confidence — the
 // decode table, color expression, and legend all derive from the SAME
@@ -4832,7 +4832,10 @@ export default function DataMapPage() {
    *  (ground ≪ altitude). NaN (honest gap) passes through. The clamp query
    *  is skipped above 9km — no terrain on Earth reaches it, so max() is
    *  provably identity there (bounds the per-fleet query cost). */
-  const displayAltReal = (map: maplibregl.Map, altM: number, lon: number, lat: number, onGround = false): number => {
+  // fetchOnMiss=false (the whole fleet, A3 2026-12-05): read only tiles the
+  // bounded fleet plan already brought in — one request per aircraft was the
+  // 1,164-tile orbit-to-street zoom. A miss is MSL above a flat plane, as before.
+  const displayAltReal = (map: maplibregl.Map, altM: number, lon: number, lat: number, onGround = false, fetchOnMiss = true): number => {
     if (!onGround && Number.isNaN(altM)) return altM; // honest gap in every datum
     if (map.getTerrain?.()) {
       // TRUE-ALTITUDE DATUM (human 2026-07-21 round 16: "the plane shoots
@@ -4848,7 +4851,7 @@ export default function DataMapPage() {
       return Math.max(altM, groundDisplayAt(map, lon, lat));
     }
     if (onGround) return 0;
-    const g = groundElevationSync(lon, lat) ?? 0;
+    const g = (fetchOnMiss ? groundElevationSync(lon, lat) : groundElevationPeek(lon, lat)) ?? 0;
     return Math.max(0, altM - g);
   };
 
@@ -9696,9 +9699,13 @@ export default function DataMapPage() {
         // worldwide per poll otherwise); legacy datum: ground 0, else MSL
         const worldwide = d.global === true;
         try {
-          if (!map.getTerrain() && !worldwide) {
+          // A3: only where the 3D datum is about to be drawn (one zoom level
+          // before the 2D→3D hand-off), at most ELEV_PREFETCH_MAX tiles nearest
+          // the view centre, replacing the previous poll's plan
+          if (!map.getTerrain() && !worldwide && map.getZoom() >= AIR_3D_MIN_ZOOM - 1) {
+            const c = map.getCenter();
             prefetchElevation(rowsIn.filter((a) => a && (a.on_ground || (a.altitude_m ?? 1e9) < 9000))
-              .map((a) => ({ lon: a.lon, lat: a.lat })));
+              .map((a) => ({ lon: a.lon, lat: a.lat })), { lane: "fleet", center: { lon: c.lng, lat: c.lat } });
           }
         } catch {}
         const rebuild = (rowsNow: any[]) => {
@@ -9707,7 +9714,7 @@ export default function DataMapPage() {
           const hide = hiddenIconHexRef.current;
           const shown = hide ? rowsNow.filter((a) => a?.icao24 !== hide) : rowsNow;
           const built = buildAircraftInstances(shown, worldwide ? undefined : {
-            displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, altM, lon, lat, onGround),
+            displayAlt: (altM, lon, lat, onGround) => displayAltReal(map, altM, lon, lat, onGround, false),
           });
           airRows = built.rows;
           airLayer.setInstances(built.inst, built.groups);

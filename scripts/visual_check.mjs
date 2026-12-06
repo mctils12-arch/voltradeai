@@ -6491,6 +6491,23 @@ async function main() {
         }
       }
 
+      // ── GROUND-ELEVATION BUDGET (A3, 2026-12-05; lib/elevation.ts): with
+      // terrain off, below the 2D→3D aircraft hand-off no fleet DEM tile
+      // is requested at all (it used to be one per tile under every low
+      // aircraft: 1,164 in one orbit-to-street zoom), and at any zoom the
+      // fleet plan stays within its cap. The fixture's low aircraft cover
+      // the continental US, so the old path would request hundreds here.
+      if (cfg.map) {
+        try {
+          const ev = await page.evaluate(() => ({ stats: window.__vtElevation ? { ...window.__vtElevation } : null, zoom: window.__vtMap?.getZoom?.() ?? null }));
+          checks.info.elevation = ev;
+          if (!ev.stats) checks.failures.push("elevation: lib/elevation.ts never loaded its probe hook (window.__vtElevation)");
+          else if (ev.zoom != null && ev.zoom < 7 && ev.stats.requested > 0) checks.failures.push(`elevation: ${ev.stats.requested} DEM tile(s) requested at z${ev.zoom.toFixed(1)}, below the 3D hand-off (expected 0)`);
+        } catch (e) {
+          checks.failures.push("elevation: driver error — " + (e?.message || e));
+        }
+      }
+
       // ── IMAGERY CAPTURE-DATE RATCHET (Phase 3a/5, 2026-07-07): the
       // DESIGN.md imagery-honesty rule requires the capture-date chip on
       // the map whenever the imagery base is on. External Esri calls
