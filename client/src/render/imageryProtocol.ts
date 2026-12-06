@@ -1,14 +1,23 @@
 // imageryProtocol — the base imagery source's tile requests go through
 // MapLibre's public addProtocol hook so a tile PREFETCHED from the camera's
-// destination (render/tilePrefetch.ts) is served from our byte cache instead
-// of the network. A tile we have not prefetched is fetched as before, with
-// MapLibre's own AbortController, and handed back as bytes: MapLibre decodes
-// them with createImageBitmap (off the main thread, Law II.5) — no decode here.
+// destination (render/tilePrefetch.ts) is handed over from our cache instead
+// of the network.
 //
-// Pure apart from the injected fetch; tsx --test drives it.
+// MEASURED (A3 slice 4, harness `zoomblank`): a first version fetched every
+// tile as bytes (fetch + arrayBuffer, MapLibre then createImageBitmap). With
+// prefetch switched OFF that path alone doubled time-to-sharp (~0.8 s →
+// 1.5-2.0 s) and cut the mid-zoom sharp share from ~0.66 to ~0.2 versus
+// MapLibre's own loader. So this handler loads tiles EXACTLY as MapLibre's own
+// HTMLImageElement path does (an <img>, the browser decodes it off the main
+// thread, Law II.5) and returns the element — MapLibre accepts an
+// HTMLImageElement from addProtocol. A tile in flight for MapLibre is
+// fetchPriority "high" (as MapLibre sets it); a PREFETCH is "low", so the
+// browser serves the view the camera is in before the view it is going to.
+//
+// Pure apart from the injected loader; tsx --test drives it.
 
 import { CameraTargetTracker } from "./cameraTarget.ts";
-import { keyOf, prefetchBudgetBytes, Prefetcher, TileByteCache, type TileKey } from "./tilePrefetch.ts";
+import { keyOf, prefetchBudgetBytes, Prefetcher, TileCache, type TileKey, type TileLoader } from "./tilePrefetch.ts";
 
 export const IMAGERY_PROTOCOL = "vtimg";
 /** The imagery source's tile template (z/y/x, the Esri order). */
@@ -24,53 +33,77 @@ export function parseImageryUrl(url: string): TileKey | null {
   return { z, x, y };
 }
 
-type FetchFn = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<ArrayBuffer> }>;
-
-export interface ImageryProtocolDeps {
-  cache: TileByteCache;
-  prefetcher: Prefetcher;
-  urlOf: (t: TileKey) => string;
-  fetchFn: FetchFn;
-}
-
 /** Where each tile request was answered from (probe + tests). */
 export const imageryProtocolStats = { fromCache: 0, joined: 0, network: 0, failed: 0 };
 
-/** The addProtocol handler. Throws on a bad URL or a failed fetch, exactly as
- *  a failed tile request did before (MapLibre marks the tile errored). */
-export function makeImageryProtocol(deps: ImageryProtocolDeps) {
-  return async (params: { url: string }, abortController: AbortController): Promise<{ data: ArrayBuffer }> => {
+/** Decoded RGBA cost of a tile, for the Law IV byte cap. */
+export function imageBytes(img: { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number }): number {
+  const w = img.naturalWidth || img.width || 256, h = img.naturalHeight || img.height || 256;
+  return w * h * 4;
+}
+
+export interface ImageryProtocolDeps<T> {
+  cache: TileCache<T>;
+  prefetcher: Prefetcher<T>;
+  urlOf: (t: TileKey) => string;
+  /** the same load MapLibre would do (fetchPriority high) */
+  load: (url: string, signal: AbortSignal, priority: "high" | "low") => Promise<T | null>;
+}
+
+/** The addProtocol handler. A failed load throws, exactly as a failed tile
+ *  request did before (MapLibre marks the tile errored). */
+export function makeImageryProtocol<T>(deps: ImageryProtocolDeps<T>) {
+  return async (params: { url: string }, abortController: AbortController): Promise<{ data: T }> => {
     const t = parseImageryUrl(params.url);
     if (!t) throw new Error(`imagery protocol: bad tile url ${params.url}`);
     const k = keyOf(t);
-    // a copy: MapLibre may transfer the buffer to its worker, the cache keeps its own
     const hit = deps.cache.get(k);
-    if (hit) { imageryProtocolStats.fromCache++; return { data: hit.slice(0) }; }
+    if (hit !== undefined) { imageryProtocolStats.fromCache++; return { data: hit }; }
     const pending = deps.prefetcher.join(k);
     if (pending) {
-      const buf = await pending;
-      if (buf) { imageryProtocolStats.joined++; return { data: buf.slice(0) }; }
+      const v = await pending;
+      if (v != null) { imageryProtocolStats.joined++; return { data: v }; }
     }
     imageryProtocolStats.network++;
-    const r = await deps.fetchFn(deps.urlOf(t), { signal: abortController.signal });
-    if (!r.ok) { imageryProtocolStats.failed++; throw new Error(`imagery tile ${k}: HTTP ${r.status}`); }
-    return { data: await r.arrayBuffer() };
+    const v = await deps.load(deps.urlOf(t), abortController.signal, "high");
+    if (v == null) { imageryProtocolStats.failed++; throw new Error(`imagery tile ${k}: load failed`); }
+    return { data: v };
   };
 }
 
-export interface ImageryPipeline {
-  cache: TileByteCache;
-  prefetcher: Prefetcher;
+/** Browser loader: an <img>, the way MapLibre's own raster path loads it. */
+export function loadImageElement(url: string, signal: AbortSignal, priority: "high" | "low"): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = priority;
+    const onAbort = () => { img.onload = img.onerror = null; img.src = ""; resolve(null); };
+    if (signal.aborted) { resolve(null); return; }
+    signal.addEventListener("abort", onAbort, { once: true });
+    img.onload = () => { signal.removeEventListener("abort", onAbort); img.onload = img.onerror = null; resolve(img); };
+    img.onerror = () => { signal.removeEventListener("abort", onAbort); img.onload = img.onerror = null; resolve(null); };
+    img.src = url;
+  });
+}
+
+export interface ImageryPipeline<T> {
+  cache: TileCache<T>;
+  prefetcher: Prefetcher<T>;
   tracker: CameraTargetTracker;
-  handler: ReturnType<typeof makeImageryProtocol>;
+  handler: ReturnType<typeof makeImageryProtocol<T>>;
 }
 
 /** The page's one pipeline (a module singleton there: the protocol is
  *  registered once, before the style that names it). The byte cap starts at
  *  the "reduced" budget until the device tier is read (Law IV: never sized
  *  from the user agent). */
-export function createImageryPipeline(urlOf: (t: TileKey) => string, fetchFn: FetchFn): ImageryPipeline {
-  const cache = new TileByteCache(prefetchBudgetBytes("reduced"));
-  const prefetcher = new Prefetcher(cache, urlOf, fetchFn);
-  return { cache, prefetcher, tracker: new CameraTargetTracker(), handler: makeImageryProtocol({ cache, prefetcher, urlOf, fetchFn }) };
+export function createImageryPipeline<T>(
+  urlOf: (t: TileKey) => string,
+  load: (url: string, signal: AbortSignal, priority: "high" | "low") => Promise<T | null>,
+  sizeOf: (v: T) => number,
+): ImageryPipeline<T> {
+  const cache = new TileCache<T>(prefetchBudgetBytes("reduced"), sizeOf);
+  const prefetchLoad: TileLoader<T> = (url, signal) => load(url, signal, "low");
+  const prefetcher = new Prefetcher<T>(cache, urlOf, prefetchLoad);
+  return { cache, prefetcher, tracker: new CameraTargetTracker(), handler: makeImageryProtocol<T>({ cache, prefetcher, urlOf, load }) };
 }

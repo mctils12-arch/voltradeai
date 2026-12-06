@@ -81,10 +81,17 @@ export function planPrefetch(
   return out;
 }
 
-/** Law IV: the byte budget from the device tier (never user-agent sniffing). */
+/** Law IV: the byte budget from the device tier (never user-agent sniffing).
+ *  The cache holds DECODED tiles (256 x 256 RGBA = 256 KB each), so 32 MB is
+ *  128 tiles, 16 MB 64, 8 MB 32 — well inside Law IV's 256 MB mobile /
+ *  768 MB desktop totals. A plan is capped to what its cache can hold
+ *  (tilesForBudget), so it never evicts its own centre. */
 export function prefetchBudgetBytes(tier: "full" | "reduced" | "minimal"): number {
-  // encoded imagery tiles run ~15-40 KB: 24 MB ≈ 600-1,600 tiles, 4 MB ≈ 100-270
-  return tier === "full" ? 24 * 1024 * 1024 : tier === "reduced" ? 8 * 1024 * 1024 : 4 * 1024 * 1024;
+  return tier === "full" ? 32 * 1024 * 1024 : tier === "reduced" ? 16 * 1024 * 1024 : 8 * 1024 * 1024;
+}
+export const DECODED_TILE_BYTES = 256 * 256 * 4;
+export function tilesForBudget(capBytes: number): number {
+  return Math.max(0, Math.min(PREFETCH.MAX_TILES, Math.floor(capBytes / DECODED_TILE_BYTES)));
 }
 
 /** Save-Data or <= 2 GB device memory: no prefetch at all. */
@@ -95,49 +102,52 @@ export function prefetchAllowed(nav: { connection?: { saveData?: boolean }; devi
   return true;
 }
 
-/** LRU of encoded tile bytes under a hard byte cap. */
-export class TileByteCache {
-  private map = new Map<string, ArrayBuffer>();
+/** LRU of tiles under a hard byte cap; `sizeOf` says what each costs. */
+export class TileCache<T> {
+  private map = new Map<string, T>();
   bytes = 0;
-  constructor(public capBytes: number) {}
-  get(k: string): ArrayBuffer | undefined {
+  constructor(public capBytes: number, private readonly sizeOf: (v: T) => number) {}
+  get(k: string): T | undefined {
     const v = this.map.get(k);
-    if (v) { this.map.delete(k); this.map.set(k, v); }
+    if (v !== undefined) { this.map.delete(k); this.map.set(k, v); }
     return v;
   }
   has(k: string): boolean { return this.map.has(k); }
-  set(k: string, v: ArrayBuffer): void {
-    if (this.capBytes <= 0 || v.byteLength > this.capBytes) return;
+  set(k: string, v: T): void {
+    const sz = this.sizeOf(v);
+    if (this.capBytes <= 0 || sz > this.capBytes) return;
     const old = this.map.get(k);
-    if (old) { this.bytes -= old.byteLength; this.map.delete(k); }
+    if (old !== undefined) { this.bytes -= this.sizeOf(old); this.map.delete(k); }
     this.map.set(k, v);
-    this.bytes += v.byteLength;
+    this.bytes += sz;
     for (const [ek, ev] of this.map) {
       if (this.bytes <= this.capBytes) break;
       this.map.delete(ek);
-      this.bytes -= ev.byteLength;
+      this.bytes -= this.sizeOf(ev);
     }
   }
   get size(): number { return this.map.size; }
   clear(): void { this.map.clear(); this.bytes = 0; }
 }
 
-type FetchFn = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; arrayBuffer(): Promise<ArrayBuffer> }>;
+/** Load one tile; resolve null on failure; honour the abort signal. */
+export type TileLoader<T> = (url: string, signal: AbortSignal) => Promise<T | null>;
 
 /**
- * Keeps at most MAX_IN_FLIGHT downloads for the CURRENT plan; a new plan
- * aborts every in-flight download it no longer contains (II.6). The protocol
- * handler can join an in-flight download instead of starting a second one.
+ * Keeps at most MAX_IN_FLIGHT loads for the CURRENT plan; a new plan aborts
+ * every in-flight load it no longer contains (II.6). The protocol handler can
+ * join an in-flight load instead of starting a second one.
  */
-export class Prefetcher {
-  private inflight = new Map<string, { ctrl: AbortController; done: Promise<ArrayBuffer | null> }>();
+export class Prefetcher<T> {
+  private inflight = new Map<string, { ctrl: AbortController; done: Promise<T | null> }>();
   private queue: TileKey[] = [];
   private planKey = "";
-  stats = { requested: 0, completed: 0, aborted: 0, failed: 0, servedFromCache: 0, joined: 0 };
+  stats = { requested: 0, completed: 0, aborted: 0, failed: 0, joined: 0 };
   constructor(
-    private readonly cache: TileByteCache,
+    private readonly cache: TileCache<T>,
     private readonly urlOf: (t: TileKey) => string,
-    private readonly fetchFn: FetchFn,
+    private readonly load: TileLoader<T>,
+    private readonly maxInFlight: () => number = () => PREFETCH.MAX_IN_FLIGHT,
   ) {}
 
   update(plan: readonly TileKey[]): void {
@@ -159,8 +169,8 @@ export class Prefetcher {
     this.planKey = "";
   }
 
-  /** An in-flight download of this tile, if the prefetcher has one. */
-  join(k: string): Promise<ArrayBuffer | null> | null {
+  /** An in-flight load of this tile, if the prefetcher has one. */
+  join(k: string): Promise<T | null> | null {
     const f = this.inflight.get(k);
     if (f) this.stats.joined++;
     return f ? f.done : null;
@@ -168,20 +178,20 @@ export class Prefetcher {
 
   get inFlight(): number { return this.inflight.size; }
 
-  private pump(): void {
-    while (this.inflight.size < PREFETCH.MAX_IN_FLIGHT && this.queue.length) {
+  /** Re-check capacity (e.g. after the page's own tile loads finished). */
+  pump(): void {
+    while (this.inflight.size < this.maxInFlight() && this.queue.length) {
       const t = this.queue.shift()!;
       const k = keyOf(t);
       if (this.cache.has(k) || this.inflight.has(k)) continue;
       const ctrl = new AbortController();
       this.stats.requested++;
-      const done = this.fetchFn(this.urlOf(t), { signal: ctrl.signal })
-        .then(async (r) => {
-          if (!r.ok) throw new Error("bad status");
-          const buf = await r.arrayBuffer();
-          this.cache.set(k, buf);
+      const done = this.load(this.urlOf(t), ctrl.signal)
+        .then((v) => {
+          if (v == null) { if (!ctrl.signal.aborted) this.stats.failed++; return null; }
+          this.cache.set(k, v);
           this.stats.completed++;
-          return buf;
+          return v;
         })
         .catch(() => { if (!ctrl.signal.aborted) this.stats.failed++; return null; })
         .finally(() => { if (this.inflight.get(k)?.ctrl === ctrl) this.inflight.delete(k); this.pump(); });

@@ -5,8 +5,8 @@ import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satell
 // its controls render unpositioned. The JS stays dynamically imported below.
 import "maplibre-gl/dist/maplibre-gl.css";
 import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
-import { createImageryPipeline, IMAGERY_PROTOCOL, IMAGERY_PROTOCOL_TILES, imageryProtocolStats } from "@/render/imageryProtocol";
-import { PREFETCH, planPrefetch, prefetchAllowed, prefetchBudgetBytes } from "@/render/tilePrefetch";
+import { createImageryPipeline, IMAGERY_PROTOCOL, IMAGERY_PROTOCOL_TILES, imageBytes, imageryProtocolStats, loadImageElement } from "@/render/imageryProtocol";
+import { PREFETCH, planPrefetch, prefetchAllowed, prefetchBudgetBytes, tilesForBudget } from "@/render/tilePrefetch";
 import { wrapCameraCalls } from "@/render/cameraTarget";
 import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import {
@@ -675,7 +675,8 @@ const IMAGERY_ATTRIB = "© Esri, Maxar, Earthstar Geographics";
 // from a bounded byte cache; everything else is fetched as before.
 const IMAGERY_PIPE = createImageryPipeline(
   (t) => IMAGERY_TILES.replace("{z}", String(t.z)).replace("{y}", String(t.y)).replace("{x}", String(t.x)),
-  (url, init) => fetch(url, init),
+  loadImageElement,
+  imageBytes,
 );
 if (typeof window !== "undefined") {
   (window as unknown as { __vtPrefetch?: unknown }).__vtPrefetch = {
@@ -5971,7 +5972,8 @@ export default function DataMapPage() {
       const target = IMAGERY_PIPE.tracker.read(map as never, nowMs);
       if (!target) { if (planned) { IMAGERY_PIPE.prefetcher.cancel(); planned = false; } return; }
       const el = map.getContainer();
-      IMAGERY_PIPE.prefetcher.update(planPrefetch(target, map.getZoom(), { w: el.clientWidth || 800, h: el.clientHeight || 600 }));
+      IMAGERY_PIPE.prefetcher.update(planPrefetch(target, map.getZoom(), { w: el.clientWidth || 800, h: el.clientHeight || 600 },
+        { max: tilesForBudget(IMAGERY_PIPE.cache.capBytes) }));
       planned = true;
     }, PRIORITY.STREAM, { label: "imagery-prefetch" });
     return () => {
