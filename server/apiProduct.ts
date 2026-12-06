@@ -124,6 +124,11 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
     attribution: "VolTradeAI datacore",
     resell: "ok",
   },
+  disruptions: {
+    license: "RAW detections derived from three sources, each keeping its own terms: GPS integrity cells from our aircraft archive (adsb.lol ODbL 1.0 primary, non-commercial fallbacks where present), strait crossings from our AIS archive (aisstream.io free terms; gate lines IHO S-23 (1953) digitized by Sieger 2012, PANGAEA, CC BY 3.0), and FAA-declared programs (nasstatus.faa.gov, US government work, public domain). Each event names its source.",
+    attribution: "VolTradeAI datacore (adsb.lol; aisstream.io; IHO S-23 via PANGAEA, CC BY 3.0; FAA National Airspace System Status)",
+    resell: "conditional",
+  },
   graph: {
     license: "derived from EDGAR Form 4 filings, entity_map, and our own AIS position archive — inherits aisstream conditionality via calls_at edges",
     attribution: "VolTradeAI datacore (SEC EDGAR, GEM ownership, aisstream.io)",
@@ -368,6 +373,7 @@ export function apiMeta() {
       { path: "/api/v1/stats/shadow", params: "-", desc: "Dark-ship RAW statistics: AIS gap events, identity candidates, STS-zone loitering — counts with honest coverage caveats.", preview: "/api/data/shadowstats" },
       { path: "/api/v1/stats/archive", params: "-", desc: "Archive growth metadata (streams, samples, days recorded).", preview: "/api/data/archive/stats" },
       { path: "/api/v1/replay/window", params: "?layers=aircraft,vessels,trains,fires,alerts,gauges,gnss,tfr,grid (required) · ?bbox=w,s,e,n (required) · ?from=&to= (unix seconds, at most 30 days; omit both for the last 24 h) · ?zoom=0..22 · ?step=60|300|900|3600", desc: "Replay window manifest: for one time window and one view, each layer's existing read (a URL already set to the window and view), the time range our archive actually holds inside the window, and its gaps ('missing' = nothing recorded, 'expired' = past the layer's replay retention), with how many hours/days sit on the server and how many only in cold storage. From archive file listings and the offload ledger only, no file read: a held hour means a file exists for that hour anywhere in the world, not that something passed through the view. Metadata, not data: RAW, no predictive claim.", preview: "/api/data/replay/window?layers=aircraft,vessels&bbox=-180,-90,180,90" },
+      { path: "/api/v1/disruptions", params: "?from=&to= (unix seconds or ISO, together, at most 31 days; omit both for the last 7 days)", desc: "RAW disruption detections over our own archives, each with the observed values, its baseline, the thresholds and the exclusions it passed: gnss_onset (a 2-degree cell whose share of aircraft broadcasting NIC 0 rose past 10% where the same hour was under 2% all week; stale feed hours excluded), strait_drop (a strait day at or under half its 28-day median crossings while receivers still see the strait; until 28 complete days exist the answer says how many are recorded), faa_program (a ground stop or ground delay program the FAA declared; start = our first capture, end only as published). Not a signal, not a verdict on cause.", preview: "/api/data/disruptions" },
       { path: "/api/v1/graph", params: "?entity=<ticker|MMSI|CIK|facility id>&hops<=3 (omit entity for counts-only)", desc: "Everything Graph v1 — Form 4 insiders, entity_map operator->ticker, and AIS port-call edges, joined into one node/edge graph. RAW (asserts filed relationships with provenance; no predictive claim).", preview: "/api/data/graph" },
       { path: "/api/v1/stats/plant-operations", params: "-", desc: "Per-facility power-plant utilization ground truth (sum grossLoad MW-days, sum operating hours) from EPA's own unit-level CEMS reporting, TX pilot scope, quarterly cadence. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/plant-operations" },
       { path: "/api/v1/stats/secftd", params: "-", desc: "SEC CNS fails-to-deliver leaderboard: newest settlement date's top fail balances (>=100k share floor, stated). A level, not a daily flow, published on a 2.5-4.5 week SEC lag. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/ftd" },
@@ -501,6 +507,20 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
       },
       endpoint: "GET /api/v1/replay/window?layers={layers}&bbox={bbox}&from={from}&to={to}&zoom={zoom}&step={step}",
       returns_provenance: ["replay/window"],
+    },
+    {
+      name: "voltrade_disruptions",
+      description: "RAW disruption detections over VolTradeAI's own archives for a time range (at most 31 days; default the last 7). Three rules: gnss_onset (a 2-degree cell where >= 10 aircraft broadcast a GPS integrity reading, >= 3 at NIC 0 and >= 10% of them, while the same UTC hour's median share over the prior 7 days was < 2%; hours when the global feed was outside 0.5-2x its usual volume are not evaluated), strait_drop (a UTC day at an IHO S-23 strait gate with <= 50% of the median crossings of its prior 28 complete days, the gate covered by our receivers and the vessels seen near it holding >= 80% of their median; it cannot fire until 28 complete days exist, and the answer says how many are recorded), faa_program (a ground stop or ground delay program as the FAA declared it; start is our first capture, a lower bound; end only as published). Each event carries the observed values, the baseline, the exclusions it passed and its source; per-rule status says how many hours or days were evaluated or excluded. RAW detections, not a signal and not a verdict on cause.",
+      input_schema: {
+        type: "object",
+        properties: {
+          from: { type: "integer", description: "Range start, unix seconds. Give with `to`, or omit both for the last 7 days." },
+          to: { type: "integer", description: "Range end, unix seconds; at most 31 days after `from`." },
+        },
+        required: [],
+      },
+      endpoint: "GET /api/v1/disruptions?from={from}&to={to}",
+      returns_provenance: ["disruptions"],
     },
     {
       name: "voltrade_get_graph",
@@ -1321,6 +1341,17 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
     }, ["layer", "label", "grain", "coverage", "status", "source", "holds", "units", "gaps", "gaps_total"]) },
     generated_at: STR, how_to_read: STR,
   }, ["kind", "window", "bbox", "zoom", "step_sec", "layers", "generated_at", "how_to_read"]),
+  // routes.ts's `v1Envelope("disruptions", out.body, ...)` where out.body is
+  // disruptionEvents.ts's exported DisruptionsAnswer (2026-12-06).
+  voltrade_disruptions: dataObj({
+    kind: STR, from: INT, to: INT,
+    events: { type: "array", items: dataObj({
+      id: STR, rule: { type: "string", enum: ["gnss_onset", "strait_drop", "faa_program"] }, rule_version: INT,
+      kind: STR, start: INT, start_basis: STR, end: ANY, end_basis: STR, label: STR,
+      bbox: { type: "array", items: { type: "number" } }, observed: ANY, baseline: ANY, exclusions_passed: ARR, source: STR,
+    }, ["id", "rule", "rule_version", "kind", "start", "start_basis", "end", "end_basis", "label", "bbox", "observed", "baseline", "exclusions_passed", "source"]) },
+    rules: ANY, rejected_rules: ARR, basis: STR, generated_at: STR,
+  }, ["kind", "from", "to", "events", "rules", "rejected_rules", "basis", "generated_at"]),
   // routes.ts's GET /api/v1/graph branches on ?entity=: omitted returns
   // {counts, caveat, note}; given, returns {entity, hops, caveat,
   // ...neighborhood()} i.e. {nodes, edges}. `counts`/GraphNode/GraphEdge
