@@ -122273,3 +122273,35 @@ Also: jobHeartbeat 21/21 and manifests + streamsInventory 17/17.
 
 RESULT vs PRIOR: after deploy and the backfill, read /api/diag/archive?stream=chokepoints&day=<a day in the window>. Record per gate: the coverage share against the prior, crossings per day against the prior ranges, and the no_vessel_data hours. If Bosporus or a covered gate lands in another class, the thresholds are NOT moved silently: a follow-up entry states the measured shares first.
 STARVED: no (next: chokepoints PR 2, the replay read, manifest row and Time Machine chip).
+
+## 2026-12-06 [REPAIR] — T-CLIENT (client/src/lib/baseImagery.ts + test, client/src/render/imageryZoomLimit.ts + test, a 4-line wiring commit in client/src/pages/datamap.tsx, scripts/visual_check.mjs zoomblank) + shared (ci/counter_baseline.txt, research/experiments.md)
+VERSION: v1.0.1604 (main v1.0.1603 after #1965).
+OWNER BUG REPORT (screenshot scratchpad owner_screenshots/2026-12-06_map-data-not-yet-available_z17.png: production /data, flat, z17.0, status bar "200 ft · z17.0 · 2025-10-21"): the whole view was Esri's grey "Map data not yet available" tile. Owner: "I don't want this to display just go to the lowest level available ... and it stops zooming in that spot".
+MEASURED ON THE LIVE ENDPOINT (one request every ~4 s, open Pacific lon -139.5 lat 2.0, 2026-12-06 ~22:30Z):
+- Past Esri's coverage the tile endpoint answers HTTP 200 with the placeholder JPEG (2,521 bytes). MapLibre cannot tell it from imagery, so it draws it.
+- The same URL with `?blankTile=false` answers 404. A real tile is unchanged by the parameter (Denver level 15: 200, 20,136 bytes).
+- `tilemap/{level}/{row}/{col}/1/1` answers {"data":[1|0],"valid":true} with CORS `*`. At the probe point: data at levels 11, 12 and 13; 0 at 14, 15 and 16.
+- The identify request the A4 date picker already makes says MaxMapLevel 11 there. That is the metadata range of the dated layers, not tile availability (tiles go to 13), so it cannot give the stop for free.
+PRIOR: blankTile=false alone removes the placeholder, because MapLibre walks a 404'd tile's parents and keeps the deepest loaded one; the tilemap gives the stop in 2 probes when the neighbourhood is unchanged. P 0.8.
+BUILT:
+- lib/baseImagery.ts: ESRI_IMAGERY_TILES (used by the main AND the pinned source) adds blankTile=false. Also esriTileOf, esriTilemapUrl and parseTilemapHas.
+- deepestEsriLevel: the hint and hint+1 first, then a binary search; at most 8 probes; null on an unreadable answer, and then there is no stop.
+- esriZoomStop(deepest) = deepest - 0.52. A 256-px raster on the 512-px map asks for level round(z + 1), so that is the last map zoom at which the deepest real level is the one requested: at most 1.41x magnified, and no request for a missing level. Chosen over an overzoom allowance because the owner asked for the zoom to stop where the data stops.
+- drawnEsriZoom: the date line reads the drawn level.
+- render/imageryZoomLimit.ts: a frame-loop sampler (Law I: no map-event handler) and a SettleGate keyed on the centre's level-15 tile. The key does not change during a zoom at one spot, so the lookup starts mid-zoom. One abortable lookup at a time; a pan aborts it, and dispose aborts it. Answers are cached for 128 spots, and an unreadable answer is retried after 30 s.
+- A spot already looked up applies its stop at ANY zoom (only a new lookup waits for z10). The map's max zoom is therefore in place before the camera zooms in there, and MapLibre clamps the zoom TARGET (wheel, ease, fly): no overshoot. Only a spot never looked up can be overshot.
+- For that case, applyZoomStop eases the camera down to the stop once, easing again only if a wheel turn cancelled the ease, then holds it with setMaxZoom. Raising the limit is immediate. Attached only while Esri is the drawn base, so Daily and Night keep their own max zoom; dispose gives back the map's own max zoom.
+- datamap.tsx: a separate wiring-only commit (the import at lines 289-290, IMAGERY_TILES at 669-670, the attach at 5937-5938, the date at 5987).
+HARNESS (zoomblank, new "deepest" case at 1440 and on the S24): the fixture behaves like Esri around Denver — levels past 14 are missing, the placeholder is served without the parameter, a 404 with it, and the tilemap says so. The case zooms z9 → z17, then pushes to z18. Both viewports:
+- 0 placeholder frames, 0 bare-background frames, and the placeholder never requested (57-68 404s, 5 tilemap requests).
+- End zoom 13.48 = the map's max zoom = the expected stop; the push to z18 is held.
+- FIRST PASS (an uncached spot): the camera reaches z17 on the overzoomed level-14 parent (real imagery) and eases back. Under SwiftShader the stop took hold 4.1-5.3 s (S24) and 4.8-9.3 s (1440) after the zoom began; on a real GPU, with Esri's latency, expect about 1 s.
+- SECOND PASS (the same spot, now cached): back out to z9, then ease to z17. The highest zoom seen was 13.48 at both viewports (26 and 29 frames): no overshoot.
+- The four existing zoomblank cases: still 0 blank frames.
+RESULT vs PRIOR: as expected.
+TESTS:
+- baseImagery.test.ts +5: the URL carries the parameter; tile and tilemap URL (the live probe's numbers); the tilemap parse; the deepest-level search at every depth 1-23 from four hints, within the bound and null on an unreadable answer; the stop sits on the rounding edge.
+- imageryZoomLimit.test.ts (6): no lookup below z10, one lookup per spot; a cached spot's stop holds at any zoom with no new request; a pan aborts; an unreadable answer gives no stop and no retry inside 30 s; dispose aborts; the clamp eases once, re-eases after a cancel, holds, and raises at once.
+OTHER CHECKS: tsc 6 ≤ 6. Counter ratchet green (pins raised in the PR's last commit). Visual harness `--page data` at 390/768/1440 plus the batteries, including the S24 zoomblank cases: 0 hard failures.
+NOT DONE: the stop follows the view CENTRE; a wide view's edges over a shallower area show their own deepest parent (overzoomed, never the placeholder).
+STARVED: no (the baseline battery PR is next).
