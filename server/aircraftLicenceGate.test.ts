@@ -193,8 +193,8 @@ test("viewport chain: an injected `licence` is honoured before backoff and befor
   assert.equal(out.discsOk, 1);
 });
 
-test("viewport chain: routes.ts names only registered providers and does not override the gate", () => {
-  const routes = fs.readFileSync(path.join(HERE, "routes.ts"), "utf8");
+test("viewport chain: the route names only registered providers and does not override the gate", () => {
+  const routes = fs.readFileSync(path.join(HERE, "aircraftViewportRoute.ts"), "utf8");
   const start = routes.indexOf("const PROVIDERS: DiscProvider[] = [");
   assert.ok(start > 0, "the viewport chain's provider list was not found");
   const block = routes.slice(start, routes.indexOf("];", start));
@@ -203,7 +203,7 @@ test("viewport chain: routes.ts names only registered providers and does not ove
   for (const k of keys) assert.ok(AIRCRAFT_PROVIDERS.some((p) => p.key === k), `${k} has a registry spec`);
   const call = routes.slice(routes.indexOf("await fetchDiscs(plan, {"), routes.indexOf("await fetchDiscs(plan, {") + 400);
   assert.ok(call.includes("providers: PROVIDERS"), "the chain goes through fetchDiscs");
-  assert.doesNotMatch(call.slice(0, call.indexOf("});")), /licence\s*:/, "routes.ts must not replace the licence gate");
+  assert.doesNotMatch(call.slice(0, call.indexOf("});")), /licence\s*:/, "the route must not replace the licence gate");
   // and fetchDiscs applies it by default
   const tiling = fs.readFileSync(path.join(HERE, "aircraftTiling.ts"), "utf8");
   assert.match(tiling, /licence = \(key: string\) => licenceGate\(key, "viewport", deps\.env\)/);
@@ -306,12 +306,12 @@ test("every server module that names an uncleared provider's host is one of the 
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     .filter((f) => hostRe.test(fs.readFileSync(path.join(HERE, f), "utf8")))
     .sort();
-  assert.deepEqual(naming, ["coverageGapFill.ts", "openskyGlobal.ts", "routes.ts", "sweepFailover.ts", "trackedBackup.ts"],
+  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "coverageGapFill.ts", "openskyGlobal.ts", "sweepFailover.ts", "trackedBackup.ts"],
     "a new caller of airplanes.live, adsb.fi or OpenSky must go through the licence gate and be added here");
   const gate: Record<string, RegExp> = {
     "coverageGapFill.ts": /licenceGate\(GAPFILL_PROVIDER, path, deps\.env\)/,
     "openskyGlobal.ts": /legacyCallDecision\(OPENSKY_PROVIDER_KEY, env\)/,
-    "routes.ts": /await fetchDiscs\(plan, \{/, // gated inside fetchDiscs (test above)
+    "aircraftViewportRoute.ts": /await fetchDiscs\(plan, \{/, // gated inside fetchDiscs (test above)
     "sweepFailover.ts": /legacyCallAllowed\(p\.key, env\)/,
     "trackedBackup.ts": /legacyCallAllowed\(TRACKED_BACKUP_PROVIDER, env\)/,
   };

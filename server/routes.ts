@@ -31,7 +31,7 @@ import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED 
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
 import {
-  archiveAircraft, archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
+  archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
   recentTrackCached, archiveStats, archiveBaseDir,
 } from "./datacoreArchive";
 import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
@@ -45,7 +45,8 @@ import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
 import { startGlobalScopes, GLOBAL_SCOPES, GLOBAL_POLL_MS } from "./globalScopes";
 import { registerGlobalAircraftRoutes } from "./globalAircraft";
-import { noteBackoff, noteRecovered, noteViewportOutage, noteViewportServed, setProviderAuditWriter } from "./providers/aircraft/providerEvents";
+import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
+import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
@@ -180,9 +181,7 @@ import {
 import { boot13FPoll, latest13FFilings, trimHoldings, FOCUSED_MAX_HOLDINGS } from "./edgar13f";
 import { filings13fHistory } from "./edgar13fFiledHistory";
 import { bootFredPoll, latestFredSeries, buildMacroPayload, fredEnabled } from "./fredMacro";
-import { raceDeadline, slotExpired, makeSlot, swrDecision, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
-import { planDiscs, fetchDiscs, tilingEnvelope, MAX_DISCS_PER_REFRESH, type DiscProvider } from "./aircraftTiling";
-import { gapFiller } from "./coverageGapFill";
+import { raceDeadline, slotExpired, makeSlot, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
 import { bootContractsPoll, latestContracts } from "./usaSpending";
 import { bootFdaPoll, latestFdaEvents } from "./fdaEvents";
 import { bootClinicalTrialsPoll, latestClinicalTrials } from "./clinicalTrials";
@@ -577,18 +576,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   setProviderAuditWriter((type, message) => {
     db.prepare("INSERT INTO audit_log (time, type, message) VALUES (?, ?, ?)").run(new Date().toISOString(), type, message.slice(0, 500));
   });
-  // memory audit 2026-11-03 A3: entries unused for VOLTRADE_IDLE_TTL_MIN are
-  // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
-  const aircraftCache = idleTtlMap<string, { at: number; data: any }>("routes.aircraftCache");
-  trackMap("routes.aircraftCache", aircraftCache, 20); // memory audit 2026-11-03 A0
-  const aircraftInflight: Map<string, InflightSlot<any>> = new Map();
+  // GET /api/data/aircraft (the live aircraft feed for one map view) is in
+  // aircraftViewportRoute.ts since 2026-12-06, so it can be mounted in a test
+  // with stand-in providers. The backoff table below stays here: the trains
+  // and AIS feeds share it.
   const feedBackoff: Record<string, { failures: number; until: number }> = {};
-  // [SPEED WAVE 1 S-A1] fresh-serve window before a background refresh is
-  // triggered; staleWarn is the outer bound past which the client is told
-  // the payload may be outdated (a full missed refresh cycle, not routine
-  // handoff) — see swrDecision's doc comment in routeGuards.ts.
-  const AIRCRAFT_TTL_MS = 30_000;
-  const AIRCRAFT_STALE_WARN_MS = 60_000;
 
   const backoffActive = (p: string) => (feedBackoff[p]?.until || 0) > Date.now();
   const backoffBump = (p: string) => {
@@ -598,160 +590,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   };
   const backoffClear = (p: string) => { feedBackoff[p] = { failures: 0, until: 0 }; };
 
-  async function fetchAircraft(lamin: number, lamax: number, lomin: number, lomax: number, tiled = false) {
-    const UA = { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" };
-    const time = Math.floor(Date.now() / 1000);
-
-    // All providers share the point+radius API shape (hard max 250nm) — one
-    // request can never cover a wide viewport. VIEWPORT TILING (human
-    // directive 2026-07-16, "the whole visible range"): with an explicit
-    // client bbox (tiled=true) the bbox is covered by a minimal grid of
-    // 250nm discs, capped at MAX_DISCS_PER_REFRESH=8 for provider
-    // politeness, deduped by hex id and merged into one snapshot; the
-    // envelope's `tiling` block states TRUE coverage. Without a bbox
-    // (tiled=false) behavior is the legacy single point-query around view
-    // center. Three independent networks so one flaking doesn't kill the
-    // layer — the 2026-07-03 prod incident was a single provider's egress
-    // flake exponentially backing off = zero aircraft for fresh bboxes.
-    // Chain walk, backoff, mapping and stagger live in aircraftTiling.ts.
-    const plan = planDiscs(lamin, lamax, lomin, lomax, tiled ? MAX_DISCS_PER_REFRESH : 1);
-    const PROVIDERS: DiscProvider[] = [
-      { key: "adsblol", label: "adsb.lol (ADS-B, community)", arr: "ac", url: (la, lo, r) => `https://api.adsb.lol/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}` },
-      { key: "airplaneslive", label: "airplanes.live (ADS-B, community)", arr: "ac", url: (la, lo, r) => `https://api.airplanes.live/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}` },
-      { key: "adsbfi", label: "adsb.fi (ADS-B, community)", arr: "aircraft", url: (la, lo, r) => `https://opendata.adsb.fi/api/v2/lat/${la.toFixed(3)}/lon/${lo.toFixed(3)}/dist/${r}` },
-    ];
-    const fetched = await fetchDiscs(plan, {
-      providers: PROVIDERS, headers: UA,
-      backoffActive,
-      // the same backoff as before, plus ONE audit line when an aircraft
-      // provider's starts and one when it ends (providerEvents.ts). Here and
-      // not in the helpers above: those are shared with the trains and AIS feeds.
-      backoffBump: (p, error) => { backoffBump(p); noteBackoff(p, "viewport", feedBackoff[p].until, error ?? null); },
-      backoffClear: (p) => { noteRecovered(p, "viewport"); backoffClear(p); },
-    });
-    const { sources, discsOk } = fetched;
-    // COVERAGE GAP-FILL (2026-10-14): a zoomed-in view also gets the hexes
-    // adsb.fi sees and the primary answer is blind to (e.g. the CLT surface:
-    // adsb.lol 0 on the ground, adsb.fi 9). Provenance stays adsbfi.
-    const filled = await gapFiller().fillDisc(plan, fetched.aircraft, sources);
-    const aircraft = filled.aircraft;
-    if (filled.added && !sources.some((x) => /adsb\.fi/i.test(x))) sources.push("adsb.fi (coverage gap-fill)");
-
-    // Feed the permanent archive (adaptive thinning inside; fire-and-forget).
-    try { archiveAircraft(aircraft, ARCHIVE_SITES); } catch {}
-
-    // tilingEnvelope keeps the legacy coverage/coverage_note contract and
-    // adds { tiling: { discs, needed, cappedAt, bboxCovered } } so the
-    // layers panel can state true coverage.
-    return { source: sources.join(" + "), kind: "raw", time, ...tilingEnvelope(plan, discsOk, !tiled), count: aircraft.length, aircraft };
-  }
-
-  // Shared in-flight-deduped fetch: the route's cold path awaits this via
-  // raceDeadline; the SWR warm path fires it without awaiting (background
-  // refresh) — one slot per bbox key either way, so concurrent visitors
-  // and a background refresh can never double-hit the upstreams.
-  function getOrStartAircraftFetch(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean): Promise<any> {
-    let slot = aircraftInflight.get(key);
-    if (slotExpired(slot, Date.now())) {
-      slot = makeSlot(() => fetchAircraft(lamin, lamax, lomin, lomax, tiled), Date.now(), (self) => {
-        if (aircraftInflight.get(key) === self) aircraftInflight.delete(key);
-      });
-      aircraftInflight.set(key, slot);
-    }
-    return slot!.p;
-  }
-
-  function setAircraftCache(key: string, data: any) {
-    aircraftCache.set(key, { at: Date.now(), data });
-    if (aircraftCache.size > 20) {
-      const oldest = Array.from(aircraftCache.entries()).sort((a, b) => a[1].at - b[1].at)[0];
-      if (oldest) aircraftCache.delete(oldest[0]);
-    }
-  }
-
-  // [SPEED WAVE 1 S-A1] Fire-and-forget refresh for an expired-but-present
-  // cache entry — the route already responded from cache by the time this
-  // settles; failures are swallowed (the next poll's swrDecision will just
-  // try again, same as any other missed refresh cycle).
-  function refreshAircraftInBackground(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean) {
-    getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled)
-      .then((data) => { setAircraftCache(key, data); noteViewportServed(); })
-      .catch((e) => noteViewportOutage(String(e?.message || e), "cached rows"));
-  }
-
-  app.get("/api/data/aircraft", async (req, res) => {
-    complianceAuditTick();
-    // SCALE S1(b): short shared cache — tabs/users on the same (rounded)
-    // bbox within one poll interval reuse the response at the HTTP layer.
-    res.set("Cache-Control", "public, max-age=10");
-    const num = (v: any, lo: number, hi: number, dflt: number) => {
-      const n = parseFloat(String(v));
-      return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
-    };
-    // GLOBAL defaults; rounded to 1dp so panning re-hits the shared cache.
-    const lamin = Math.round(num(req.query.lamin, -85, 85, -85) * 10) / 10;
-    const lamax = Math.round(num(req.query.lamax, -85, 85, 85) * 10) / 10;
-    const lomin = Math.round(num(req.query.lomin, -180, 180, -180) * 10) / 10;
-    const lomax = Math.round(num(req.query.lomax, -180, 180, 180) * 10) / 10;
-    // VIEWPORT TILING is opt-in by presence of a full explicit bbox — any
-    // param absent/garbage = legacy single point-query (backward compat).
-    const tiled = [req.query.lamin, req.query.lamax, req.query.lomin, req.query.lomax]
-      .every((v) => v !== undefined && Number.isFinite(parseFloat(String(v))));
-    const key = `${lamin},${lamax},${lomin},${lomax}|${tiled ? "t" : "1"}`;
-    const hit = aircraftCache.get(key);
-    if (hit) {
-      // [SPEED WAVE 1 S-A1] Any existing snapshot — even past its TTL —
-      // answers immediately; never block the response on the upstream
-      // fetch (measured cold-cache TTFB 3.8s vs 0.21s warm). A due-for-
-      // refresh entry kicks a fire-and-forget background fetch so the
-      // NEXT poll finds fresh data waiting; only a fully missed refresh
-      // cycle (staleWarn) tells the client the payload may be outdated.
-      // fresh=1 (round 17→18, followed-craft freshness): a client actively
-      // tracking one aircraft tightens the refresh window to 4s for its
-      // stream — upstream hits stay bounded (one background fetch per
-      // cache key per window; the rate limiter guards the ceiling, and
-      // adsb.lol's own cadence caps how fresh real fixes can be anyway).
-      const ttlMs = String(req.query.fresh || "") === "1" ? Math.min(4_000, AIRCRAFT_TTL_MS) : AIRCRAFT_TTL_MS;
-      const { refresh, stale } = swrDecision(Date.now() - hit.at, ttlMs, AIRCRAFT_STALE_WARN_MS);
-      if (refresh) refreshAircraftInBackground(key, lamin, lamax, lomin, lomax, tiled);
-      // Delta support: if the client already holds this snapshot, don't
-      // re-send the payload.
-      if (String(req.query.since || "") === String(hit.data.time)) {
-        return res.json({ unchanged: true, time: hit.data.time, count: hit.data.count });
-      }
-      // SCALE S1(a): optional ?bbox= viewport filter (scale_program.md).
-      // Absent/invalid bbox = payload unchanged; helper lives in viewport.ts
-      // so this handler body (and the raceDeadline guard window) is untouched.
-      return res.json(applyViewport(
-        { ...hit.data, cached: true, ...(stale ? { stale: true, stale_at: hit.at } : {}) },
-        req.query.bbox, "aircraft", (a: any) => [a.lon, a.lat],
-      ));
-    }
-    try {
-      // No cache entry at all for this bbox key (first hit, or long since
-      // evicted) — this is the only path that still blocks on the
-      // upstream. In-flight dedup: concurrent visitors on the same bbox
-      // share ONE upstream request (rate-limit protection is server-wide,
-      // not per-tab). Same stuck-slot defense as trains ([REPAIR
-      // 2026-07-05]): a slot older than the expiry is abandoned, no
-      // request waits past the route deadline (falls to the 502 below),
-      // and a late-settling orphan can't clobber its replacement.
-      const data = await raceDeadline(getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled), ROUTE_DEADLINE_MS, "aircraft");
-      setAircraftCache(key, data);
-      noteViewportServed(); // ends an outage, if one was running: one audit line
-      if (String(req.query.since || "") === String(data.time)) {
-        return res.json({ unchanged: true, time: data.time, count: data.count });
-      }
-      res.json(applyViewport(data, req.query.bbox, "aircraft", (a: any) => [a.lon, a.lat]));
-    } catch (e: any) {
-      // No cache existed to fall back on (the SWR branch above already
-      // handles every case where one does) — an honest outage response.
-      res.set("Cache-Control", "no-store"); // never let an edge cache an outage
-      // recorded once when it starts, not once per refused request (2026-12-04:
-      // 972 of these went to one browser and nothing wrote it down)
-      noteViewportOutage(String(e?.message || e), "502");
-      res.status(502).json({ error: `aircraft feed unavailable: ${e?.message || e}`, aircraft: [] });
-    }
+  const { fetchAircraft } = registerAircraftViewportRoute(app, {
+    sites: ARCHIVE_SITES, backoffActive, backoffBump, backoffClear,
+    backoffUntil: (p) => feedBackoff[p]?.until ?? 0,
   });
 
   // Live vessels (RAW) — aisstream.io AIS websocket, key-gated. Without

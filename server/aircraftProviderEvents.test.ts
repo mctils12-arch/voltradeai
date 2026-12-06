@@ -157,15 +157,15 @@ test("the process singleton writes the spent quota and its backoff changes to th
 test("every path reports its backoff changes, and the audit writer is wired where the server starts", () => {
   const src = (f: string) => fs.readFileSync(path.join(HERE, f), "utf8");
   const routes = src("routes.ts");
+  const route = src("aircraftViewportRoute.ts");
   assert.ok(routes.includes("setProviderAuditWriter((type, message) => {"), "the audit log receives the lines");
-  assert.ok(routes.includes('backoffBump: (p, error) => { backoffBump(p); noteBackoff(p, "viewport", feedBackoff[p].until, error ?? null); },'));
-  assert.ok(routes.includes('backoffClear: (p) => { noteRecovered(p, "viewport"); backoffClear(p); },'));
-  // the helpers themselves are shared with the trains and AIS feeds: they must not label those as aircraft providers
-  const helpers = routes.slice(routes.indexOf("const backoffBump = (p: string) => {"), routes.indexOf("async function fetchAircraft("));
-  assert.doesNotMatch(helpers, /noteBackoff|noteRecovered/);
+  assert.ok(route.includes('backoffBump: (p, error) => { backoffBump(p); noteBackoff(p, "viewport", backoffUntil(p), error ?? null); },'));
+  assert.ok(route.includes('backoffClear: (p) => { noteRecovered(p, "viewport"); backoffClear(p); },'));
+  // routes.ts's helpers are shared with the trains and AIS feeds: they must not label those as aircraft providers
+  assert.doesNotMatch(routes, /noteBackoff|noteRecovered/);
   assert.ok(routes.includes('backoffBump("digitraffic")') && routes.includes('backoffBump("entur")'), "other feeds still use the plain helpers");
-  assert.ok(routes.includes('noteViewportOutage(String(e?.message || e), "502");'));
-  assert.ok(routes.includes('.catch((e) => noteViewportOutage(String(e?.message || e), "cached rows"));'), "a warm view whose refresh fails is an outage too");
+  assert.ok(route.includes('noteViewportOutage(String(e?.message || e), "502");'));
+  assert.ok(route.includes('.catch((e) => noteViewportOutage(String(e?.message || e), "cached rows"));'), "a warm view whose refresh fails is an outage too");
   assert.equal(src("sweepFailover.ts").split('noteBackoff(s.p.key, "sweep-failover"').length - 1, 2, "both failure branches");
   assert.ok(src("sweepFailover.ts").includes('noteRecovered(s.p.key, "sweep-failover", at);'));
   assert.ok(src("trackedBackup.ts").includes('noteBackoff(TRACKED_BACKUP_PROVIDER, "tracked-backup", backoffUntil, error, now());'));

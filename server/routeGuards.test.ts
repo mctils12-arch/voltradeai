@@ -89,7 +89,8 @@ test("swrDecision: past staleWarn (a fully missed refresh cycle) — labeled sta
 // Digitraffic fetch sends the now-required gzip header ──────────────────────
 
 test("routes.ts: trains + aircraft use raceDeadline/slot expiry; Digitraffic gets Accept-Encoding gzip", () => {
-  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
   assert.ok(routes.includes('from "./routeGuards"'), "guards imported");
   const trainsBlock = routes.slice(routes.indexOf("fetchTrains"), routes.indexOf('app.get("/api/data/trains"') + 2000);
   assert.ok(trainsBlock.includes("raceDeadline("), "trains route missing hard deadline");
