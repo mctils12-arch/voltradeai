@@ -9551,7 +9551,28 @@ async function main() {
       return buf;
     };
     const delayOf = (z, x, y) => 150 + (hash(z, x, y) % 250); // 150-400 ms, deterministic
-    const serveFixtureTiles = async (ctx) => {
+    // OWNER REPORT 2026-12-06 (owner_screenshots/2026-12-06_map-data-not-yet-
+    // available_z17.png): past its coverage Esri answers 200 with a grey "Map
+    // data not yet available" tile, or 404 when asked with blankTile=false
+    // (both measured live). `deep` makes the fixture do the same: inside
+    // `region`, levels deeper than `level` are missing, and the tilemap says so.
+    const PLACEHOLDER = [205, 205, 205];
+    const placeholderTile = (() => {
+      const png = new PNG({ width: 256, height: 256 });
+      for (let i = 0; i < 256 * 256; i++) { png.data[i * 4] = PLACEHOLDER[0]; png.data[i * 4 + 1] = PLACEHOLDER[1]; png.data[i * 4 + 2] = PLACEHOLDER[2]; png.data[i * 4 + 3] = 255; }
+      return PNG.sync.write(png);
+    })();
+    const tileLonLat = (z, x, y) => {
+      const n = 2 ** z;
+      return { lon: ((x + 0.5) / n) * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n))) * 180) / Math.PI };
+    };
+    const missing = (deep, z, x, y) => {
+      if (!deep || z <= deep.level) return false;
+      const { lon, lat } = tileLonLat(z, x, y);
+      return lon >= deep.region[0] && lat >= deep.region[1] && lon <= deep.region[2] && lat <= deep.region[3];
+    };
+    const deepStats = { placeholderServed: 0, notFound: 0, tilemap: 0 };
+    const serveFixtureTiles = async (ctx, deep = null) => {
       await ctx.route("**/*", async (route) => {
         const u = route.request().url();
         if (u.startsWith(base)) return route.continue();
@@ -9559,7 +9580,21 @@ async function main() {
         if (m) {
           const [z, y, x] = m.slice(1).map(Number);
           await new Promise((r) => setTimeout(r, delayOf(z, x, y)));
+          if (missing(deep, z, x, y)) {
+            if (/[?&]blankTile=false/.test(u)) { deepStats.notFound++; return route.fulfill({ status: 404, contentType: "text/html", body: "Not Found" }).catch(() => {}); }
+            deepStats.placeholderServed++;
+            return route.fulfill({ status: 200, contentType: "image/jpeg", body: placeholderTile }).catch(() => {});
+          }
           return route.fulfill({ status: 200, contentType: "image/png", body: imageryTile(z, x, y) }).catch(() => {});
+        }
+        m = u.match(/World_Imagery\/MapServer\/tilemap\/(\d+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)/);
+        if (m) {
+          const [z, top, left, w, h] = m.slice(1).map(Number);
+          deepStats.tilemap++;
+          const data = [];
+          for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) data.push(missing(deep, z, left + c, top + r) ? 0 : 1);
+          return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+            body: JSON.stringify({ data, location: { height: h, left, top, width: w }, valid: true }) }).catch(() => {});
         }
         if (/tiles\.mapterhorn\.com\/tilejson\.json/.test(u)) {
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
@@ -9649,6 +9684,116 @@ async function main() {
         }
         await ctx.close();
       }
+    }
+    // ── DEEPEST LEVEL (owner report 2026-12-06): around Denver Esri "has"
+    // imagery only to level DEEP_LEVEL; zoom to z17 there. Required: no frame
+    // shows the placeholder or bare background, the placeholder is never even
+    // requested, and the camera ends at the stop (lib/baseImagery esriZoomStop).
+    const DEEP_LEVEL = 14;
+    const DEEP_STOP = DEEP_LEVEL - 0.5 - 0.02;
+    for (const vp of [{ w: 1440, h: 900, dpr: 1, tag: "1440" }, { w: 412, h: 915, dpr: 2, tag: "s24" }]) {
+      const tag = `${vp.tag}-deepest`;
+      for (const k of Object.keys(deepStats)) deepStats[k] = 0;
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr,
+        isMobile: vp.w < 640, hasTouch: vp.w < 640 });
+      await serveFixtureTiles(ctx, { level: DEEP_LEVEL, region: [-106.5, 38.5, -103.5, 41.0] });
+      await ctx.addInitScript(() => {
+        try {
+          sessionStorage.setItem("vt-gov-off", "1");
+          localStorage.setItem("vt-map-globe", "0");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft", "vessels", "boundaries"],
+            camera: { lng: -105.0, lat: 39.74, zoom: 9, bearing: 0, pitch: 0 } }));
+        } catch {}
+      });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      try {
+        await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"))) break;
+          await page.waitForTimeout(250);
+        }
+        for (let i = 0; i < 40; i++) {
+          if (await page.evaluate(() => { try { return window.__vtMap.areTilesLoaded(); } catch { return false; } })) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(800);
+        await page.evaluate((ph) => {
+          const map = window.__vtMap;
+          const canvas = map.getCanvas();
+          const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+          const isBg = (r, g, b) => Math.abs(r - 5) <= 4 && Math.abs(g - 10) <= 4 && Math.abs(b - 19) <= 4;
+          const isPh = (r, g, b) => Math.abs(r - ph[0]) <= 6 && Math.abs(g - ph[1]) <= 6 && Math.abs(b - ph[2]) <= 6;
+          const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+          const pts = [];
+          for (let j = 0; j < 8; j++) for (let i = 0; i < 12; i++) pts.push([Math.floor(W * (i + 0.5) / 12), Math.floor(H * 0.7 * (j + 0.5) / 8)]);
+          const px = new Uint8Array(4);
+          const frames = [];
+          const onRender = () => {
+            let bg = 0, phN = 0;
+            for (const [x, y] of pts) {
+              gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+              if (isBg(px[0], px[1], px[2])) bg++;
+              if (isPh(px[0], px[1], px[2])) phN++;
+            }
+            frames.push({ z: map.getZoom(), bg: bg / pts.length, ph: phN / pts.length, max: map.getMaxZoom(), t: performance.now() });
+          };
+          map.on("render", onRender);
+          window.__zbDeep = { frames, stop: () => map.off("render", onRender) };
+          // a user's zoom target past the data: the wheel/ease target is z17
+          map.easeTo({ zoom: 17, duration: 3000, easing: (t) => t });
+        }, PLACEHOLDER);
+        await page.waitForTimeout(3400);
+        await page.screenshot({ path: path.join(OUT, `data-zoomblank-${tag}-mid.png`) });
+        // the lookup lands and the clamp eases back (a few samples + EASE_MS)
+        await page.waitForTimeout(4000);
+        // a second push past the stop: the max zoom must hold it now
+        await page.evaluate(() => window.__vtMap.easeTo({ zoom: 18, duration: 600 }));
+        await page.waitForTimeout(1500);
+        const res = await page.evaluate(() => {
+          const { frames, stop } = window.__zbDeep;
+          stop();
+          const map = window.__vtMap;
+          // when the stop took hold: the first frame whose max zoom is under the map's own
+          const known = frames.find((f) => f.max < frames[0].max - 0.01);
+          return { frames: frames.length, blankFrames: frames.filter((f) => f.bg >= 0.10).length,
+                   stopKnownAtZoom: known ? Math.round(known.z * 100) / 100 : null,
+                   stopKnownAfterMs: known ? Math.round(known.t - frames[0].t) : null,
+                   placeholderFrames: frames.filter((f) => f.ph >= 0.10).length,
+                   maxZoomSeen: Math.round(Math.max(...frames.map((f) => f.z)) * 100) / 100,
+                   endZoom: Math.round(map.getZoom() * 100) / 100, maxZoom: Math.round(map.getMaxZoom() * 100) / 100 };
+        });
+        Object.assign(res, { stopExpected: DEEP_STOP, ...deepStats });
+        // CACHED SPOT: back out to z9 and zoom in again at the same spot. The
+        // stop is known, so the max zoom clamps the zoom TARGET: no overshoot.
+        await page.evaluate(() => window.__vtMap.easeTo({ zoom: 9, duration: 1200 }));
+        await page.waitForTimeout(2500);
+        const again = await page.evaluate(async () => {
+          const map = window.__vtMap;
+          const zs = [];
+          const onRender = () => zs.push(map.getZoom());
+          map.on("render", onRender);
+          map.easeTo({ zoom: 17, duration: 3000, easing: (t) => t });
+          await new Promise((r) => setTimeout(r, 4500));
+          map.off("render", onRender);
+          return { frames: zs.length, maxZoomSeen: Math.round(Math.max(...zs) * 100) / 100, endZoom: Math.round(map.getZoom() * 100) / 100 };
+        });
+        res.cachedPass = again;
+        zbInfo[tag] = res;
+        await page.screenshot({ path: path.join(OUT, `data-zoomblank-${tag}.png`) });
+        if (res.frames < 10) zbFailures.push(`zoomblank ${tag}: only ${res.frames} frames rendered — measurement invalid`);
+        if (res.placeholderFrames > 0) zbFailures.push(`zoomblank ${tag}: ${res.placeholderFrames} of ${res.frames} frames showed Esri's "Map data not yet available" placeholder`);
+        if (ZOOM_BLANK_GATE && res.blankFrames > 0) zbFailures.push(`zoomblank ${tag}: ${res.blankFrames} of ${res.frames} frames showed bare background past the deepest level`);
+        if (res.placeholderServed > 0) zbFailures.push(`zoomblank ${tag}: the placeholder was requested ${res.placeholderServed} times (a tile URL without blankTile=false)`);
+        if (!(res.endZoom <= DEEP_STOP + 0.05)) zbFailures.push(`zoomblank ${tag}: the camera ended at z${res.endZoom}, past the stop z${DEEP_STOP} for level ${DEEP_LEVEL}`);
+        if (!(Math.abs(res.maxZoom - DEEP_STOP) <= 0.05)) zbFailures.push(`zoomblank ${tag}: the map's max zoom is ${res.maxZoom}, not the stop z${DEEP_STOP}`);
+        if (!(res.cachedPass && res.cachedPass.frames >= 5 && res.cachedPass.maxZoomSeen <= DEEP_STOP + 0.02)) zbFailures.push(`zoomblank ${tag}: zooming in again at a spot already looked up went past the stop (${JSON.stringify(res.cachedPass)})`);
+        for (const e of errs) zbFailures.push(`zoomblank ${tag}: pageerror: ${e}`);
+      } catch (e) {
+        zbFailures.push(`zoomblank ${tag}: battery crashed: ` + String(e?.message || e).split("\n")[0]);
+      }
+      await ctx.close();
     }
     console.log("\n[ZOOM BLANK] " + JSON.stringify(zbInfo));
     results.push({ page: "data-zoomblank", width: 1440, label: "zoom-no-blank", screenshot: path.join(OUT, "data-zoomblank-1440.png"),
