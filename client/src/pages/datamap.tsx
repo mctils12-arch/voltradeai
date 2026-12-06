@@ -4,7 +4,7 @@ import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satell
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
 import "maplibre-gl/dist/maplibre-gl.css";
-import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, RASTER_FADE_MS } from "@/render/mapBaseConfig";
+import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
 import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import {
   registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
@@ -3946,6 +3946,11 @@ export default function DataMapPage() {
             glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
             sources: {
               imagery: { type: "raster", tiles: [IMAGERY_TILES], tileSize: 256, attribution: IMAGERY_ATTRIB },
+              // Law II.2 pinned base (A3, 2026-12-05): the same imagery capped at
+              // IMAGERY_PIN_MAXZOOM in its own tile cache, drawn UNDER the main
+              // layer — a few low-zoom tiles nothing else evicts, so a region the
+              // main layer has not loaded yet is softer, never blank
+              "imagery-pin": { type: "raster", tiles: [IMAGERY_TILES], tileSize: 256, maxzoom: IMAGERY_PIN_MAXZOOM },
             },
             layers: [
               { id: "bg", type: "background", paint: { "background-color": "#050a13" } },
@@ -3956,6 +3961,8 @@ export default function DataMapPage() {
               // zoom" report describes. RASTER_FADE_MS turns the snap into a
               // resolve; the parent is always present underneath, so the fade
               // costs no blankness. Saturation/contrast lift unchanged.
+              { id: "imagery-pin", type: "raster", source: "imagery-pin",
+                paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
               { id: "imagery", type: "raster", source: "imagery",
                 paint: baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) },
             ],
@@ -5916,6 +5923,7 @@ export default function DataMapPage() {
     // 2026-12-05: a saved Daily preset rendered pixel-identical to Natural).
     const esriDrawn = !!enabled.imagery && (mapPreset === "natural" || mapPreset === "terrain");
     try { map.setLayoutProperty("imagery", "visibility", esriDrawn ? "visible" : "none"); } catch {}
+    try { map.setLayoutProperty("imagery-pin", "visibility", esriDrawn ? "visible" : "none"); } catch { setStatus("imagery", "error"); }
     imageryOnRef.current = !!enabled.imagery;
     try { if (map.getLayer("dailytc")) map.setLayoutProperty("dailytc", "visibility", enabled.imagery ? "visible" : "none"); } catch { setStatus("imagery", "error"); }
     // IMAGERY METADATA honesty (DESIGN.md 2026-07-04): the rule says
