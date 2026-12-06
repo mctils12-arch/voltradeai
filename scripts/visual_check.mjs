@@ -1796,12 +1796,15 @@ const FIXTURES = {
     validation_status: "GATE 2 NOT PASSED (2026-07-07) — two outcome designs voided on their own spot-validation rules (fixture)",
     note: "Descriptive-only TX/ERCOT reading; equal-weighted composite, deliberately not the voided gate-2 fitted weights (fixture).",
     time: 1, history_depth_days: 412,
+    // 2026-12-05 [RULE-REVIEW]: strain withheld (the archived day-ahead
+    // forecast is a partial sum for aggregates); composite = demand + weather
     reading: {
       date: "2026-07-06", respondent: "ERCO",
       demand_peak_mw: 68500, demand_percentile: 82, demand_sample_days: 41,
-      forecast_strain_pct: 1.4, strain_percentile: 61, strain_sample_days: 41,
+      forecast_strain_pct: null, strain_percentile: null, strain_sample_days: 0,
+      strain_withheld: "withheld: the archive keeps the first day-ahead forecast received for each hour, which for region aggregates is a partial sum, so strain read from it is wrong; it returns once the forecast archive is repaired",
       weather_degree_days: 27, weather_percentile: 74, weather_sample_days: 62,
-      composite_percentile: 72,
+      composite_percentile: 78, composite_ingredients: ["demand", "weather"], composite_note: null,
     },
   },
   // Crop conditions — USDA NASS weekly ratings (2026-08-04, RAW display).
@@ -4554,6 +4557,27 @@ async function main() {
         if (over) fail("the section scrolls sideways");
         await page.locator("[data-vt-edgar]").scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-edgar.png`) });
+      }
+      // GRID STRESS ([RULE-REVIEW] 2026-12-05): forecast strain is withheld with its reason (never a number, never a
+      // blank or a zero bar), and the composite says it is built from demand + weather only
+      if (name === "gridstress") {
+        const fail = (m) => checks.failures.push("grid stress: " + m);
+        await page.waitForSelector("[data-vt-gridstress-withheld]", { timeout: 8000 }).catch(() => {});
+        const g = await page.evaluate(() => {
+          const t = (el) => (el?.textContent || "").replace(/\s+/g, " ").trim();
+          const w = document.querySelector("[data-vt-gridstress-withheld]");
+          return {
+            withheld: t(w), basis: t(document.querySelector("[data-vt-gridstress-composite-basis]")),
+            body: t(document.querySelector(".vt-streams-body")),
+            over: w ? Math.round(w.getBoundingClientRect().right - window.innerWidth) : 0,
+          };
+        });
+        if (!/^Forecast strain\s*Withheld\s*the archive keeps the first day-ahead forecast received/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
+        if (/[+-]\d[\d,.]*%/.test(g.withheld)) fail("the withheld strain tile still shows a percentage");
+        if (g.basis !== "equal-weighted mean of demand + weather; forecast strain not used") fail(`the composite basis reads "${g.basis}"`);
+        if (!/78th percentile/.test(g.body)) fail("the composite of demand (82nd) and weather (74th) is not the 78th percentile");
+        if (/NaN|undefined|\bnull\b/.test(g.body)) fail("a bare NaN / undefined / null on the page");
+        if (g.over > 1) fail("the withheld tile runs past the window");
       }
       if (name === "firesnodata") {
         const fail = (m) => checks.failures.push("fires, no detections: " + m);

@@ -3527,12 +3527,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       validation_status: "GATE 2 NOT PASSED (2026-07-07) — two outcome designs (forecast-exceedance, "
         + "pooled-peak) were voided on their own pre-stated spot-validation rules before any PASS/FAIL "
         + "lift comparison was trusted; see research/experiments.md and datacore/gridvision/gate2_result.json",
-      note: "Descriptive-only reading for every US region: same-month demand percentile + day-ahead "
-        + "forecast strain per balancing authority/region aggregate (ERCOT additionally carries a NOAA "
-        + "weather-extremity ingredient — the only region with a per-region degree-day join today). The "
-        + "composite is a plain EQUAL-WEIGHTED mean of the available ingredients, deliberately NOT the "
-        + "voided gate-2 fitted weights. Percentiles are withheld (null) — shown as 'n/a — not enough "
-        + "history yet' — rather than guessed when fewer than 5 same-calendar-month peer days exist.",
+      note: "Descriptive-only reading for every US region: same-month demand percentile per balancing "
+        + "authority/region aggregate (ERCOT additionally carries a NOAA weather-extremity ingredient — the "
+        + "only region with a per-region degree-day join today). Day-ahead forecast strain is WITHHELD for "
+        + "every region (each reading's strain_withheld says why: the archive keeps the first forecast "
+        + "received, a partial sum for aggregates). The composite is a plain EQUAL-WEIGHTED mean of the "
+        + "available validated ingredients (composite_ingredients), deliberately NOT the voided gate-2 "
+        + "fitted weights, and needs two of them (composite_note says what is missing). Percentiles are "
+        + "withheld (null) — shown as 'n/a — not enough history yet' — rather than guessed when fewer than "
+        + "5 same-calendar-month peer days exist.",
       time: hit.at,
       history_depth_days: hit.history_depth_days,
       reading: hit.reading,   // ERCO, backward-compatible
