@@ -89,6 +89,8 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // W3 TIME SCRUBBER (console charter): lazy chunk, same zero-cost-when-off
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
+// OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
+import { subscribeOpenReplay } from "@/lib/replay/openReplay";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu } from "@/lib/deviceTier";
@@ -3348,6 +3350,8 @@ export default function DataMapPage() {
   // W3 TIME SCRUBBER panel — same "deliberate act, never a permanent overlay"
   // rule as the analyst pane; closed by default, no persistence.
   const [timescrubOpen, setTimescrubOpen] = useState(false);
+  // a replay asked for elsewhere opens the panel; the panel takes the request itself
+  useEffect(() => subscribeOpenReplay(() => setTimescrubOpen(true)), []);
   // v2.3 fullscreen map mode — nav hidden via a body class; remembered per
   // session; the map needs a resize after the container jumps.
   const [fullscreen, setFullscreen] = useState<boolean>(() => {
