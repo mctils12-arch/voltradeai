@@ -71,6 +71,8 @@ async function buildAll() {
   await cp("datacore/aircraft/nasr_airways.json", "dist/datacore/aircraft/nasr_airways.json");
   // [PRODUCT 2026-10-14] server/atcFrequencies.ts reads the NASR frequency table at runtime
   await cp("datacore/aircraft/nasr_atc.json", "dist/datacore/aircraft/nasr_atc.json");
+  // [REPAIR 2026-12-06] server/procCycleRollover.ts orders the plate pre-warm by FAA enplanement rank
+  await cp("datacore/aircraft/airport_rank_faa_cy2025.json", "dist/datacore/aircraft/airport_rank_faa_cy2025.json");
   // [PRODUCT 2026-10-19] server/clinicalTrialsTicker.ts loadSponsorIndex reads this via repoDataPath
   await cp("datacore/clinical_trials_sponsor_map.json", "dist/datacore/clinical_trials_sponsor_map.json");
   await cp("datacore/gem/ownership.json.gz", "dist/datacore/gem/ownership.json.gz");

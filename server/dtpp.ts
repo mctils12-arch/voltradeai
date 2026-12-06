@@ -177,8 +177,9 @@ export function chartsForProcedure(kind: ProcKind, id: string, charts: DtppChart
 
 // ── metafile store ──────────────────────────────────────────────────────────
 
-export interface DtppStoreDeps { fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number }
+export interface DtppStoreDeps { fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number; dir?: string }
 export const DTPP_FAILURE_BACKOFF_MS = 10 * 60_000;
+export const DTPP_METAFILE_NAME = "d-tpp_Metafile.xml";
 
 export class DtppStore {
   private idx: DtppIndex | null = null;
@@ -188,15 +189,80 @@ export class DtppStore {
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
   private readonly timeoutMs: number;
+  /** STAGING (2026-12-06, G.2b): a cycle's metafile is kept on the
+   *  container's disk (never the /data volume, never in memory) once fetched
+   *  and parsed, so the rollover reads it from disk instead of the FAA. */
+  readonly dir: string;
 
   constructor(deps: DtppStoreDeps = {}) {
     this.fetchImpl = deps.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.now = deps.now ?? (() => Date.now());
     this.timeoutMs = deps.timeoutMs ?? 90_000;
+    this.dir = deps.dir ?? path.join(os.tmpdir(), "voltrade_dtpp");
   }
 
   status() {
-    return { loaded: !!this.idx, cycle: this.idxCycle?.ident ?? null, from: this.idx?.from ?? null, to: this.idx?.to ?? null, lastError: this.lastError };
+    return {
+      loaded: !!this.idx, cycle: this.idxCycle?.ident ?? null, from: this.idx?.from ?? null, to: this.idx?.to ?? null, lastError: this.lastError,
+      staged: this.stagedIdents(),
+    };
+  }
+
+  /** true while the loaded index is the cycle in force */
+  isCurrent(): boolean { return !!this.idx && this.idxCycle?.ident === cycleAt(this.now()).ident; }
+  isLoaded(): boolean { return !!this.idx; }
+
+  private stagedFile(ident: string): string { return path.join(this.dir, ident, DTPP_METAFILE_NAME); }
+  /** cycles whose metafile is on disk, oldest first */
+  stagedIdents(): string[] {
+    try { return fs.readdirSync(this.dir).filter((n) => /^\d{4}$/.test(n) && fs.existsSync(this.stagedFile(n))).sort(); } catch { return []; }
+  }
+
+  private async fetchMetafile(c: AiracCycle): Promise<string> {
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), this.timeoutMs);
+    try {
+      const r = await this.fetchImpl(dtppMetafileUrl(c.ident), { signal: ac.signal, headers: UA });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return await r.text();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** Fetch a cycle's metafile ahead of its effective date and keep it on
+   *  disk once it parses to that cycle with airports. Never touches the index
+   *  being served; the index built here is dropped (no second copy held in
+   *  memory). Idempotent: a staged cycle is not fetched again. */
+  async stage(c: AiracCycle): Promise<{ ok: boolean; already?: boolean; airports?: number; bytes?: number; error?: string }> {
+    const file = this.stagedFile(c.ident);
+    if (fs.existsSync(file)) return { ok: true, already: true };
+    try {
+      const xml = await this.fetchMetafile(c);
+      const idx = parseDtppMetafile(xml);
+      if (idx.cycle !== c.ident) throw new Error(`metafile names cycle ${idx.cycle || "(none)"}, not ${c.ident}`);
+      if (!idx.airports.size) throw new Error("metafile parsed to zero airports");
+      await fs.promises.mkdir(path.dirname(file), { recursive: true });
+      await fs.promises.writeFile(`${file}.part`, xml);
+      await fs.promises.rename(`${file}.part`, file);
+      return { ok: true, airports: new Set(idx.airports.values()).size, bytes: Buffer.byteLength(xml) };
+    } catch (e: unknown) {
+      return { ok: false, error: `stage ${c.ident}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
+  /** The staged metafile's index for a cycle (built on demand, not kept). */
+  async readStaged(c: AiracCycle): Promise<DtppIndex | null> {
+    try { return parseDtppMetafile(await fs.promises.readFile(this.stagedFile(c.ident), "utf8")); } catch { return null; }
+  }
+
+  /** keep only the cycle being served and the next one on disk */
+  private pruneStaged(keep: AiracCycle): void {
+    const next = cycleAt(keep.effectiveMs, 1).ident;
+    for (const n of this.stagedIdents()) {
+      if (n === keep.ident || n === next) continue;
+      try { fs.rmSync(path.join(this.dir, n), { recursive: true, force: true }); } catch (e: unknown) { console.warn("[dtpp] prune:", e instanceof Error ? e.message : e); }
+    }
   }
 
   async get(): Promise<{ idx: DtppIndex; cycle: AiracCycle }> {
@@ -213,22 +279,21 @@ export class DtppStore {
   private async load(want: AiracCycle): Promise<DtppIndex> {
     const errors: string[] = [];
     for (const c of [want, cycleAt(want.effectiveMs, -1)]) {
-      const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), this.timeoutMs);
       try {
-        const r = await this.fetchImpl(dtppMetafileUrl(c.ident), { signal: ac.signal, headers: UA });
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        const idx = parseDtppMetafile(await r.text());
-        if (!idx.airports.size) throw new Error("metafile parsed to zero airports");
+        // a staged metafile is read from disk; otherwise the FAA. The index
+        // in service is replaced only once the new one has parsed.
+        const staged = fs.existsSync(this.stagedFile(c.ident));
+        const xml = staged ? await fs.promises.readFile(this.stagedFile(c.ident), "utf8") : await this.fetchMetafile(c);
+        const idx = parseDtppMetafile(xml);
+        if (!idx.airports.size) throw new Error(`${staged ? "staged " : ""}metafile parsed to zero airports`);
         this.idx = idx; this.idxCycle = c;
         // serving the PREVIOUS cycle: keep the current cycle's failure so the
         // backoff stops every request from re-hammering the FAA
         this.lastError = errors.length ? { at: this.now(), message: `serving ${c.ident}; ${errors.join("; ")}` } : null;
+        this.pruneStaged(c);
         return idx;
       } catch (e: unknown) {
         errors.push(`${c.ident}: ${e instanceof Error ? e.message : String(e)}`);
-      } finally {
-        clearTimeout(timer);
       }
     }
     this.lastError = { at: this.now(), message: errors.join("; ") };
@@ -293,6 +358,51 @@ export class PlateCache {
   }
 
   private tmpPath(cycle: string, pdf: string): string { return path.join(this.dir, `${cycle}_${pdf}`); }
+
+  /** PRE-WARM (2026-12-06, G.2b): make sure R2 holds a plate without
+   *  downloading it from R2. HEAD first; only a missing object is fetched
+   *  from the FAA and PUT. R2 only — the /tmp backend is a small LRU that a
+   *  pre-warm would just churn, so there it is a no-op ("skipped"). */
+  async warm(cycle: string, pdfRaw: string): Promise<{ state: "held" | "fetched" | "skipped"; bytes: number }> {
+    const pdf = pdfRaw.toUpperCase();
+    if (!PLATE_PDF_RE.test(pdf) || !/^\d{4}$/.test(cycle)) throw new Error("bad plate name");
+    if (!this.r2) return { state: "skipped", bytes: 0 };
+    const key = PlateCache.key(cycle, pdf);
+    const h = await this.r2.headObject(key);
+    if (h.ok && h.exists) return { state: "held", bytes: h.size ?? 0 };
+    if (!h.ok) throw new Error(`R2 HEAD ${key}: ${h.error || `HTTP ${h.status}`}`);
+    const body = await this.fetchUpstream(cycle, pdf);
+    const put = await this.r2.putObject(key, body, "application/pdf");
+    if (!put.ok) { this.counters.r2PutErrors++; throw new Error(`R2 PUT ${key}: ${put.error || `HTTP ${put.status}`}`); }
+    return { state: "fetched", bytes: body.length };
+  }
+
+  /** EXPIRY (2026-12-06, G.2b): delete R2's plates/<cycle>/ prefixes for
+   *  every cycle OLDER than `keepFrom` (so a cycle's plates stay one full
+   *  cycle after it stops being served). Only `plates/<4 digits>/` prefixes
+   *  are ever considered; at most `maxKeys` deletions per call. */
+  async expireBefore(keepFrom: string, maxKeys = 5000): Promise<{ cycles: string[]; deleted: number; errors: string[]; truncated: boolean }> {
+    const out = { cycles: [] as string[], deleted: 0, errors: [] as string[], truncated: false };
+    if (!this.r2 || !/^\d{4}$/.test(keepFrom)) return out;
+    const top = await this.r2.listObjects("plates/", { delimiter: "/", maxPages: 5 });
+    if (!top.ok) { out.errors.push(`R2 LIST plates/: ${top.error || `HTTP ${top.status}`}`); return out; }
+    const old = top.prefixes.map((p) => /^plates\/(\d{4})\/$/.exec(p)?.[1]).filter((c): c is string => !!c && c < keepFrom).sort();
+    for (const c of old) {
+      if (out.deleted >= maxKeys) { out.truncated = true; break; }
+      const l = await this.r2.listObjects(`plates/${c}/`, { maxPages: 5 });
+      if (!l.ok) { out.errors.push(`R2 LIST plates/${c}/: ${l.error || `HTTP ${l.status}`}`); continue; }
+      const keys = l.objects.map((o) => o.key).filter((k) => k.startsWith(`plates/${c}/`)).slice(0, maxKeys - out.deleted);
+      for (let i = 0; i < keys.length; i += 1000) {
+        const d = await this.r2.deleteObjects(keys.slice(i, i + 1000));
+        if (!d.ok) { out.errors.push(`R2 DELETE plates/${c}/: ${d.error || `HTTP ${d.status}`}`); break; }
+        out.deleted += d.requested - d.errors.length;
+        for (const e of d.errors.slice(0, 3)) out.errors.push(`${e.key}: ${e.code}`);
+      }
+      if (keys.length < l.objects.length || l.truncated) out.truncated = true;
+      out.cycles.push(c);
+    }
+    return out;
+  }
 
   private async load(cycle: string, pdf: string, key: string): Promise<PlateFetch> {
     if (this.r2) {
