@@ -122078,3 +122078,19 @@ TESTS: server/procedures.test.ts, 13 pass. Ratchets: counters OK (assertions pin
 - Changed to the new contract: three URL assertions now expect the cycle-pinned form; the legacy plate route asserts max-age=300.
 DOWNSTREAM (two steps): after deploy, the next procedures request hands out cycle-pinned URLs, so a browser's old 86,400 s entries for the cycle-less URLs are simply no longer asked for. On the 2026-12-24 rollover the new URLs change, and the immutable cache cannot serve a stale plate. Cost: one extra 302 for a client that still holds a previous cycle's URL. The plate cache in R2 was already keyed by cycle (plates/<cycle>/<pdf>), so nothing changes there; old-cycle R2 expiry is G.2b.
 STARVED: no (next: G.2b, a proactive 0901Z rollover + pre-warm of the top-200 airports + R2 old-cycle expiry).
+
+## 2026-12-05 (Saturday, deploy window open) [REPAIR] — T-DATACORE (server/datacoreArchive.ts rowInBbox + test) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — bbox-scoped archive reads matched zero raw position rows
+VERSION: v1.0.1601 (rebased onto main v1.0.1600; first written as v1.0.1593).
+FOUND (2026-12-05, probing chokepoint coverage for the World Replay program): GET /api/diag/archive?stream=vessels&day=2026-12-04&bbox=<strait> returned 0 rows for each of eight straits (Hormuz, Bab-el-Mandeb, Suez, Malacca/Singapore, Panama, Bosporus, Gibraltar, Dover). On vessels_tracks rollups, the same boxes held 3 / 2 / 6 / 1,284 / 129 / 17 / 399 / 272 vessels on 2026-11-27.
+- Cause: rowInBbox read `row.lat`/`row.lon` and the rollups' `bbox` array, but raw aircraft/vessel/train rows are written with the short keys `la`/`lo`. Every bbox-scoped read of a raw position stream through the "archive" diag probe matched nothing.
+- Fires and other point streams use lat/lon and were unaffected.
+PRIOR: the fix makes bbox reads of raw streams return the rows inside the box. Nothing else changes: the lat/lon path is kept byte-identical and checked first.
+FIX: after the lat/lon check, accept `la`/`lo` when both are finite numbers. A null or absent coordinate never reads as (0, 0), and a string is not a coordinate.
+TESTS: server/datacoreArchive.test.ts +2.
+- The predicate on vessel and aircraft rows, corners included. It refuses null and strings, and lat/lon still decide when both shapes are present.
+- A real bbox-scoped readArchiveDay over a raw vessel hour file, the diag probe's own path.
+- Both FAIL on the previous code (checked by running them against main's datacoreArchive.ts) and pass with the fix.
+- datacoreArchive + diag suites 87/87. tsc ratchet 6 ≤ 6; counter ratchet green.
+NO UI: a token-gated diag probe; pure plumbing.
+RESULT vs PRIOR: after deploy, /api/diag/archive?stream=vessels&day=<recent>&bbox=35.8,36.2,-5.9,-5.3 (Gibraltar) should return a few hundred rows, not 0. The chokepoint counter (next) builds on correct raw bbox reads.
+STARVED: no (next: the chokepoint counter as specified).
