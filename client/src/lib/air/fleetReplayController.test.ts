@@ -4,6 +4,7 @@ import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers } from "../../render/layerContract.ts";
 import { FleetReplayController, framingOffset, playRateSecPerSec, springEase, type ReplayState } from "./fleetReplayController.ts";
 import type { FleetReplayLayer } from "./fleetReplayLayer.ts";
+import { HEAD_STRIDE, LOD_FULL } from "./fleetModel.ts";
 import type { CloseApproachEntry } from "./closeApproachView.ts";
 import type maplibregl from "maplibre-gl";
 
@@ -360,4 +361,77 @@ test("WORLD REPLAY: a follower rides the leader's clock and never plays on its o
   follower.dispose();
   assert.ok(map.layers.has("fleet-replay-3d"), "disposing the follower leaves the leader's layer");
   leader.dispose();
+});
+
+// "Replay this flight" (replay agent, 2026-12-06): a single-track focus.
+test("focusTrack: one track highlighted, the rest dimmed, full detail kept, the camera flies to its head", async () => {
+  const map = fakeMap();
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  let last: ReplayState | null = null;
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "minimal", onState: (s) => { last = s; }, onPlayhead: () => {} });
+  const from = T0, to = T0 + 3600;
+  c.setQuery({ kind: "aircraft", fromSec: from, toSec: to, stepSec: 300 });
+  step(16);
+  f.respond(f.pending[0], windowPayload({ from, to, hexes: 30 }));
+  await flush();
+  step(16, 3);
+  c.setPlayheadTarget(from + 1800);
+  step(16, 40);
+  // upper-case on the way in: matched to the fleet's own spelling
+  c.focusTrack("H0001B");
+  assert.equal(c.getFocusedTrack(), "h0001b");
+  const layer = map.layers.get("fleet-replay-3d")! as unknown as { uni: { hlA: number; hlB: number } };
+  assert.ok(layer.uni.hlA >= 0, "the track's slot is highlighted");
+  assert.equal(layer.uni.hlB, -1, "one track, not a pair");
+  // the camera flies to the track's head at the playhead (track 0x1b: lat 40 + 27*0.05 + 6*0.01)
+  assert.equal(map.calls.easeTo.length, 1);
+  const e = map.calls.easeTo[0];
+  assert.ok(Math.abs(e.center[1] - (40 + 27 * 0.05 + 0.06)) < 0.011, `flew to lat ${e.center[1]}`);
+  assert.ok(e.zoom >= 9 && e.pitch >= 55);
+  step(16, 20);
+  await flush();
+  assert.equal(last!.focusKey, "track:h0001b");
+  // full detail on a minimal-tier budget: the focused track is never the one dropped
+  const idx = (c as unknown as { idIndex: Map<string, number> }).idIndex.get("h0001b")!;
+  const lods = (c as unknown as { lods: Uint8Array }).lods;
+  assert.equal(lods[idx], LOD_FULL, "full detail for the focused track");
+  // the other heads are dimmed
+  const heads = (c as unknown as { headInst: Float32Array }).headInst;
+  const counts = map.layers.get("fleet-replay-3d")!.getCounts();
+  let dimmed = 0, bright = 0;
+  for (let k = 0; k < counts.heads; k++) { const a = heads[k * HEAD_STRIDE + 7]; if (a >= 0.99) bright++; else dimmed++; }
+  assert.ok(bright >= 1 && dimmed >= 1, `bright ${bright}, dimmed ${dimmed}`);
+  // a pair focus replaces it, and clearing leaves nothing focused
+  const ca: CloseApproachEntry = { a: "h00000", b: "h00001", t: (T0 + 1500) * 1000, horizNm: 2.9, vertFt: 100, confidence: "high", basis: "x", lat: 40.1, lon: -99.8 };
+  c.focusApproach(ca);
+  assert.equal(c.getFocusedTrack(), null);
+  c.focusTrack("h00002", { fly: false });
+  assert.equal(map.calls.easeTo.length, 2, "no flight with fly: false");
+  assert.equal(c.getFocusedTrack(), "h00002");
+  c.focusTrack(null);
+  step(16);
+  await flush();
+  assert.equal(c.getFocusedTrack(), null);
+  assert.equal(layer.uni.hlA, -1);
+  assert.equal(last!.focusKey, null);
+  c.dispose();
+});
+
+test("focusTrack before the window lands: the flight and the highlight happen when the track arrives", async () => {
+  const map = fakeMap();
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: () => {}, onPlayhead: () => {} });
+  const from = T0, to = T0 + 3600;
+  c.setQuery({ kind: "aircraft", fromSec: from, toSec: to, stepSec: 300 });
+  c.focusTrack("h00001");
+  assert.equal(map.calls.easeTo.length, 0, "nothing to fly to yet");
+  step(16);
+  f.respond(f.pending[0], windowPayload({ from, to }));
+  await flush();
+  step(16, 2);
+  assert.equal(map.calls.easeTo.length, 1, "flew once the track arrived");
+  assert.ok((map.layers.get("fleet-replay-3d")! as unknown as { uni: { hlA: number } }).uni.hlA >= 0);
+  c.dispose();
 });
