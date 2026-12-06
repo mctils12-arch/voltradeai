@@ -3598,7 +3598,9 @@ function startServer() {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({
           kind: "raw", window: { from, to, defaulted: false, max_span_sec: 30 * 86400 }, bbox: [-180, -90, 180, 90], zoom: 4, step_sec: 300,
-          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "tfr"
+          layers: (params.get("layers") || "").split(",").filter(Boolean).map((l) => l === "grid"
+            ? { ...row(l, "Grid demand", { status: "full", holds: { from, to }, units: { past: Math.ceil(past / 24), held: Math.ceil(past / 24), local: Math.ceil(past / 24), r2: 0, missing: 0, expired: 0, future: 0 }, gaps: [] }), grain: "day" }
+            : l === "tfr"
             ? { ...row(l, "Flight restrictions", { status: "partial", holds: { from: to - 86400 * 13, to }, units: { past: Math.ceil(past / 24), held: Math.max(1, Math.ceil(past / 24) - 1), local: Math.max(1, Math.ceil(past / 24) - 1), r2: 0, missing: 1, expired: 0, future: 0 }, gaps: [{ from, to: from + 86400, reason: "missing" }] }), grain: "day" }
             : l === "gnss"
             ? row(l, "GPS integrity", { status: "partial", holds: { from, to }, units: { past, held: past - 3, local: past - 3, r2: 0, missing: 3, expired: 0, future: 0 }, gaps: [{ from: g0, to: g0 + 3 * H, reason: "missing" }] })
@@ -3614,6 +3616,20 @@ function startServer() {
       // FLIGHT RESTRICTIONS AS OF T (2026-12-05, server/replayTfr.ts shape):
       // three listed notices, two outlined (a security and a hazard), one
       // named only — the follower must draw two and say one has no outline.
+      // GRID DEMAND AS OF T (2026-12-05, server/replayGrid.ts shape): three
+      // regions, one reporting an earlier hour with no reading 24 h before it.
+      if (u === "/api/data/replay/grid") {
+        const params = new URLSearchParams(qs || "");
+        const at = parseInt(params.get("at") || "0", 10) || Math.floor(Date.now() / 1000);
+        const hourOf = (s) => new Date(s * 1000).toISOString().slice(0, 13);
+        const reg = (respondent, label, h, d, prev, status) => ({ respondent, label, status, hour: hourOf(h), demand_mwh: d, demand_24h_earlier_mwh: prev, change_24h_pct: prev ? Math.round(((d - prev) / prev) * 1000) / 10 : null, age_sec: at - h });
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(JSON.stringify({
+          kind: "raw", layer: "grid", predictive: false, at, hour: hourOf(at), status: "partial",
+          regions: [reg("US48", "United States (48)", at, 452310, 440000, "ok"), reg("ERCO", "Texas (ERCOT)", at, 55000, 50000, "ok"), reg("CISO", "California (CAISO)", at - 7200, 30000, null, "stale")],
+          note: "", basis: "fixture", generated_at: new Date().toISOString(),
+        }));
+      }
       if (u === "/api/data/replay/tfr") {
         const params = new URLSearchParams(qs || "");
         const at = parseInt(params.get("at") || "0", 10) || Math.floor(Date.now() / 1000);
@@ -6759,6 +6775,11 @@ async function main() {
             .catch(() => checks.failures.push("timescrub: flight restriction toggle missing in window mode"));
           await page.waitForFunction(() => /on the FAA's list/.test(document.querySelector("[data-vt-timescrub-tfr-status]")?.textContent || ""), null, { timeout: 8000 })
             .catch(() => checks.failures.push("timescrub: flight restriction status never stated what the list held (follower read not drawn)"));
+          // layer 4: grid demand, a panel reading on the same clock
+          await page.$eval("[data-vt-timescrub-grid]", (el) => el.click())
+            .catch(() => checks.failures.push("timescrub: grid demand toggle missing in window mode"));
+          await page.waitForFunction(() => /regions report this hour/.test(document.querySelector("[data-vt-timescrub-grid-status]")?.textContent || ""), null, { timeout: 8000 })
+            .catch(() => checks.failures.push("timescrub: grid demand status never stated its hour (follower read not shown)"));
           await page.waitForTimeout(250);
           const tsChecks = await page.evaluate(() => {
             const fails = [];
@@ -6798,6 +6819,15 @@ async function main() {
             if (!/before the playhead/.test(ts)) fails.push("timescrub: flight restriction line does not state the record's age at the playhead (Law V)");
             if (document.querySelectorAll("[data-vt-timescrub-tfr-legend] span").length !== 2) fails.push("timescrub: flight restriction legend should name the two kinds drawn");
             if (document.querySelector("[data-vt-timescrub-tfr]")?.getAttribute("aria-pressed") !== "true") fails.push("timescrub: flight restriction toggle does not report its pressed state");
+            const gl = Array.from(document.querySelectorAll("[data-vt-timescrub-grid-list] li")).map((li) => li.textContent || "");
+            if (gl.length !== 3) fails.push(`timescrub: grid demand should list 3 regions, listed ${gl.length}`);
+            else {
+              if (!/452k MW, \+2\.8% vs 24 h earlier · hour \d\d UTC/.test(gl[0])) fails.push(`timescrub: grid demand line not in plain words ("${gl[0].slice(0, 80)}")`);
+              if (!/no reading 24 h earlier · hour \d\d UTC, 2\.\d h before the playhead/.test(gl[2])) fails.push(`timescrub: an earlier hour's reading must state its age (Law V) ("${gl[2].slice(0, 90)}")`);
+            }
+            if (!/Descriptive, not a stress signal/.test(document.querySelector("[data-vt-timescrub-grid-status]")?.textContent || "")) fails.push("timescrub: grid demand must say it is descriptive, not a stress signal");
+            const covEl = document.querySelector("[data-vt-timescrub-coverage]");
+            if (covEl && !covEl.querySelector('[data-vt-timescrub-cov-row="grid"]')) fails.push("timescrub: no coverage strip for the grid demand overlay");
             try {
               const m = window.__vtMap;
               if (m && (!m.getLayer("replay-tfr-fill") || !m.getLayer("replay-tfr-line"))) fails.push("timescrub: flight restriction layers not on the map");
@@ -6810,7 +6840,7 @@ async function main() {
               if (m && !m.getLayer("replay-gnss-cells")) fails.push("timescrub: GPS integrity cells layer not on the map");
             } catch { /* map hook absent: covered elsewhere */ }
             if (document.querySelector("[data-vt-timescrub-gnss]")?.getAttribute("aria-pressed") !== "true") fails.push("timescrub: GPS integrity toggle does not report its pressed state");
-            for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"], ["GPS integrity toggle", "[data-vt-timescrub-gnss]"], ["flight restriction toggle", "[data-vt-timescrub-tfr]"]]) {
+            for (const [label, sel] of [["layer select", "[data-vt-timescrub-layer]"], ["slider", "[data-vt-timescrub-slider]"], ["play", "[data-vt-timescrub-play]"], ["GPS integrity toggle", "[data-vt-timescrub-gnss]"], ["flight restriction toggle", "[data-vt-timescrub-tfr]"], ["grid demand toggle", "[data-vt-timescrub-grid]"]]) {
               const el = document.querySelector(sel);
               if (!el) { fails.push(`timescrub: ${label} control missing`); continue; }
               const b = el.getBoundingClientRect();
@@ -6886,6 +6916,9 @@ async function main() {
             try { const m = window.__vtMap; return !!m && (!!m.getLayer("replay-gnss-cells") || !!m.getSource("replay-gnss")); } catch { return false; }
           });
           if (gnssLeft) checks.failures.push("timescrub: GPS integrity layer/source left on the map after toggling off (Law IV teardown)");
+          await page.$eval("[data-vt-timescrub-grid]", (el) => el.click()).catch(() => {});
+          await page.waitForTimeout(100);
+          if (await page.$("[data-vt-timescrub-grid-panel]")) checks.failures.push("timescrub: grid demand panel still shown after toggling off");
           await page.$eval("[data-vt-timescrub-tfr]", (el) => el.click()).catch(() => {});
           await page.waitForTimeout(150);
           const tfrLeft = await page.evaluate(() => {

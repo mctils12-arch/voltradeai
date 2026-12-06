@@ -46,7 +46,7 @@ import { parseBbox, type Bbox } from "./viewport";
 // ── layers ───────────────────────────────────────────────────────────────────
 /** The layers the Time Machine can replay today, each with the endpoint that
  *  already serves it. A name is added here only with a real endpoint. */
-export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss", "tfr"] as const;
+export const REPLAY_LAYERS = ["aircraft", "vessels", "trains", "fires", "alerts", "gauges", "gnss", "tfr", "grid"] as const;
 export type ReplayLayer = (typeof REPLAY_LAYERS)[number];
 
 interface LayerSpec {
@@ -93,6 +93,17 @@ const LAYER_SPECS: Record<ReplayLayer, LayerSpec> = {
       dir: "flightrestrictions", permanent: true,
       provenance: "our record of the FAA's public flight restriction list (tfr.faa.gov), read every 30 minutes",
       note: "the record began 2026-11-22; a day without a file was not recorded",
+    },
+  },
+  // layer 4: EIA-930 hourly demand and day-ahead forecast per balancing
+  // authority (server/gridDemand.ts day files, back to 2019), read as of T
+  // by server/replayGrid.ts; a panel reading, not a map layer
+  grid: {
+    label: "Grid demand", grain: "day", reads: "instant", coldTier: false,
+    derived: {
+      dir: "griddemand", permanent: true,
+      provenance: "EIA-930 hourly demand and day-ahead forecast as our archive first received them (US government public domain)",
+      note: "descriptive only (the stress index built on it failed validation); balancing authorities, not drawn on the map",
     },
   },
 };
@@ -321,6 +332,9 @@ function bboxParam(b: Bbox): string {
 
 function endpointFor(layer: ReplayLayer, q: ReplayWindowQuery): string {
   const bb = encodeURIComponent(bboxParam(q.bbox));
+  if (layer === "grid") {
+    return "/api/data/replay/grid?at={at}";
+  }
   if (layer === "tfr") {
     return `/api/data/replay/tfr?bbox=${bb}&at={at}`;
   }
@@ -356,7 +370,7 @@ export async function buildReplayManifest(q: ReplayWindowQuery, deps: BuildDeps 
   const layers: LayerManifest[] = [];
   for (const layer of q.layers) {
     const spec = LAYER_SPECS[layer];
-    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss" | "tfr">];
+    const src = spec.derived ?? LAYER_SOURCES[layer as Exclude<ReplayLayer, "gnss" | "tfr" | "grid">];
     const unitSec = spec.grain === "hour" ? 3600 : 86400;
     // served by /api/data/snapshot (bounded by its own 30-day window)
     const snapshotRead = spec.reads === "instant" && !spec.derived;
