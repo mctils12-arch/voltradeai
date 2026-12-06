@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  IMAGERY_PIN_MAXZOOM,
   MAX_TILE_CACHE_TILES,
   RASTER_FADE_MS,
   REFRESH_EXPIRED_TILES,
@@ -95,4 +96,19 @@ test("applyWheelZoomRate degrades safely when the handler is absent", () => {
   // throw during map init.
   assert.equal(applyWheelZoomRate({}), false);
   assert.equal(applyWheelZoomRate({ scrollZoom: {} }), false);
+});
+
+test("Law II.2: the pinned base is a handful of low-zoom tiles, and the page draws it under the main imagery", async () => {
+  // small enough that its own cache never churns, coarse enough to stay cheap
+  assert.ok(Number.isInteger(IMAGERY_PIN_MAXZOOM) && IMAGERY_PIN_MAXZOOM >= 3 && IMAGERY_PIN_MAXZOOM <= 6);
+  const { readFileSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const page = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "pages", "datamap.tsx"), "utf8");
+  assert.match(page, /"imagery-pin": \{ type: "raster", tiles: \[IMAGERY_TILES\], tileSize: 256, maxzoom: IMAGERY_PIN_MAXZOOM \}/);
+  const pinAt = page.indexOf('{ id: "imagery-pin", type: "raster", source: "imagery-pin"');
+  const mainAt = page.indexOf('{ id: "imagery", type: "raster", source: "imagery"');
+  assert.ok(pinAt > 0 && mainAt > pinAt, "the pin must be drawn BEFORE (under) the main imagery layer");
+  // it shows and hides with the Esri base (Daily, Night, Minimal hide both)
+  assert.match(page, /setLayoutProperty\("imagery-pin", "visibility", esriDrawn \? "visible" : "none"\)/);
 });

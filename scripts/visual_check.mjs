@@ -9346,6 +9346,7 @@ async function main() {
           return {
             label: el?.textContent?.trim() ?? null, title: el?.getAttribute("title") ?? null,
             layer: !!m.getLayer("dailytc"), esriVisible: m.getLayoutProperty("imagery", "visibility"),
+            pinVisible: m.getLayoutProperty("imagery-pin", "visibility"),
             tiles: m.getSource("dailytc")?.tiles?.[0] ?? null,
             bar: bar ? { left: bar.left, right: bar.right, top: bar.top, bottom: bar.bottom } : null, vw: window.innerWidth,
             // Standing UI Law: the longer date label must not cover the map's
@@ -9361,6 +9362,7 @@ async function main() {
         if (st.label !== `NASA ${yesterday}`) ibFailures.push(`imagerybase ${w}: status bar reads "${st.label}", expected "NASA ${yesterday}"`);
         if (!st.layer) ibFailures.push(`imagerybase ${w}: Daily picked but no dailytc layer`);
         if (st.esriVisible !== "none") ibFailures.push(`imagerybase ${w}: Esri imagery still drawn under Daily (${st.esriVisible})`);
+        if (st.pinVisible !== "none") ibFailures.push(`imagerybase ${w}: the pinned Esri base still drawn under Daily (${st.pinVisible})`);
         if (!st.tiles || !st.tiles.includes(`/default/${yesterday}/`)) ibFailures.push(`imagerybase ${w}: daily tiles are not for ${yesterday}: ${st.tiles}`);
         if (!gibsReqs.some((u) => u.includes(`/default/${yesterday}/`))) ibFailures.push(`imagerybase ${w}: no daily tile was requested for ${yesterday}`);
         if (st.covers) ibFailures.push(`imagerybase ${w}: the status bar covers the map attribution control`);
@@ -9399,11 +9401,11 @@ async function main() {
         await page.waitForTimeout(2500);
         const st = await page.evaluate(() => {
           const m = window.__vtMap;
-          return { esri: m.getLayoutProperty("imagery", "visibility"), daily: !!m.getLayer("dailytc"), night: !!m.getLayer("blackmarble"),
+          return { esri: m.getLayoutProperty("imagery", "visibility"), pin: m.getLayoutProperty("imagery-pin", "visibility"), daily: !!m.getLayer("dailytc"), night: !!m.getLayer("blackmarble"),
                    label: document.querySelector("[data-vt-imagery-base]")?.textContent?.trim() ?? null };
         });
         ibInfo[`saved ${saved}`] = st;
-        if (st.esri !== "none") ibFailures.push(`imagerybase: a saved '${saved}' preset boots with Esri imagery drawn over it (${st.esri})`);
+        if (st.esri !== "none" || st.pin !== "none") ibFailures.push(`imagerybase: a saved '${saved}' preset boots with Esri imagery drawn over it (main ${st.esri}, pinned base ${st.pin})`);
         if (saved === "daily" && (!st.daily || !st.label?.startsWith("NASA "))) ibFailures.push(`imagerybase: a saved Daily preset boots without its layer or date (${JSON.stringify(st)})`);
         if (saved === "night" && (!st.night || st.label !== "night lights 2016")) ibFailures.push(`imagerybase: a saved Night preset boots without Black Marble or its date (${JSON.stringify(st)})`);
       } catch (e) {
@@ -9431,7 +9433,8 @@ async function main() {
   // per-run numbers are reported; ZOOM_BLANK_GATE decides whether a blank
   // frame fails the build.
   if (!only || only === "data" || only === "zoomblank") {
-    const ZOOM_BLANK_GATE = false; // flips to true in the PR that makes the zoom blank-free
+    // ON since the pinned low-res base (Law II.2, A3 2026-12-05): 0 blank frames in all four cases
+    const ZOOM_BLANK_GATE = true;
     PAGE_FIXTURES = {};
     const zbFailures = [];
     const zbInfo = {};

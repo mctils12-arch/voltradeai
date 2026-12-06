@@ -85,6 +85,27 @@ export const SYMBOL_FADE_MS = 150;
 export const MAX_TILE_CACHE_TILES = 500;
 
 /**
+ * Law II.2, "the base level is pinned" (A3, 2026-12-05): the Earth base
+ * imagery is drawn twice — the full pyramid, and under it the SAME imagery
+ * capped at this zoom as a separate source. MapLibre keeps one tile cache
+ * per source, so the capped copy holds only a handful of low-zoom tiles
+ * (the whole world at z5 is 1,024; a view at z5+ needs 1-6) that the main
+ * layer's churn never evicts. Wherever the main layer has nothing ready yet
+ * the map is softer, never blank.
+ *
+ * MEASURED (harness `zoomblank` battery, fixture tiles with a 150-400 ms
+ * delay, a 6 s z4 → z15 zoom): before the pin, 30-33 of ~77 frames at
+ * 1440 px and 56-58 of ~87 at the S24 viewport showed bare background.
+ * Lifting MapLibre's cache limits instead (the eviction hypothesis) cut the
+ * S24 count to 6 but left 1440 at 29 of 69 — eviction is only part of it.
+ *
+ * 5, not lower: one z5 tile spans ~1,250 km, so the pin is a blurred but
+ * recognisable land/sea/terrain colour field even at street level; at z3
+ * the fallback would be little more than a continent-sized tint.
+ */
+export const IMAGERY_PIN_MAXZOOM = 5;
+
+/**
  * Never re-request a tile because its Cache-Control expired. Base imagery
  * is effectively immutable at our timescales, and an expiry-driven
  * re-fetch is indistinguishable to the user from the tile pipeline
