@@ -11,6 +11,7 @@ import { DtppStore, PlateCache, parseDtppMetafile } from "./dtpp";
 import {
   APPROACH_HONESTY, NOT_FOR_NAVIGATION, findFiledProcedures, parseMetarWind, registerProcedureRoutes, runwayHeadings,
   runwayWinds, suggestApproaches, summarize, type Wind,
+  plateUrl, plateCacheControl, cycleBoundedCacheControl, PLATE_IMMUTABLE,
 } from "./procedures";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -115,7 +116,7 @@ test("GET /api/data/procedures/:airport lists SIDs/STARs/approaches with charts,
     assert.deepEqual(j.sids.map((p: { id: string }) => p.id), ["AUS7"]);
     assert.equal(j.sids[0].name, "AUSTIN SEVEN");
     assert.equal(j.sids[0].charts.length, 2);
-    assert.equal(j.stars[0].charts[0].url, "/api/data/plates/KAUS/00556BLEWE.PDF");
+    assert.equal(j.stars[0].charts[0].url, "/api/data/plates/cycle/2609/KAUS/00556BLEWE.PDF", "every handed-out plate URL names its d-TPP cycle");
     assert.equal(j.approaches[0].id, "I18L");
     assert.equal(j.approaches[0].runway, "18L");
     assert.equal(j.charts.airportDiagram.pdf, "00556AD.PDF");
@@ -146,6 +147,7 @@ test("GET /api/data/plates/:airport/:pdf proxies only charts the d-TPP lists, th
     assert.equal(r.headers.get("content-type"), "application/pdf");
     assert.equal(r.headers.get("x-plate-cycle"), "2609");
     assert.equal(r.headers.get("x-plate-source"), "faa");
+    assert.equal(r.headers.get("cache-control"), "public, max-age=300", "the legacy cycle-less URL is never cached for long");
     assert.ok(Buffer.from(await r.arrayBuffer()).toString("latin1").startsWith("%PDF-"));
     const again = await fetch(`${base}/api/data/plates/KAUS/00556IL18L.PDF`);
     assert.equal(again.headers.get("x-plate-source"), "tmp");
@@ -163,7 +165,7 @@ test("GET …/georef reports an honest non-georeference for a chart without proc
     assert.equal(j.corners, null);
     assert.equal(j.proc, "I18L");
     assert.equal(j.cycle, "2609");
-    assert.equal(j.pdfUrl, "/api/data/plates/KAUS/00556IL18L.PDF");
+    assert.equal(j.pdfUrl, "/api/data/plates/cycle/2609/KAUS/00556IL18L.PDF");
     assert.equal((await fetch(`${base}/api/data/plates/KAUS/00556IL18L.PDF/georef`)).status, 400);
   });
 });
@@ -219,3 +221,92 @@ test("GET /api/data/procedures/runway: a fix on the 18L centreline at KAUS = lin
     assert.equal((await fetch(`${base}/api/data/procedures/runway?lat=abc&lon=1`)).status, 400);
   });
 });
+
+// ── REGRESSION 2026-12-06: "the approach plates were showing an old cycle" ───
+// Measured: the plate URL carried no cycle, was cached max-age=86400, and FAA
+// PDF names repeat across cycles (00375CIITY.PDF is in d-tpp/2611 AND 2612), so
+// a browser kept the previous cycle's plate for up to a day after each rollover.
+// (The server side was never the cause: DtppStore re-checks cycleAt(now) on every
+// get(); this test also pins that a long-running store loads the new cycle.)
+test("plate cache helpers: immutable only for the served cycle; JSON never cached past the cycle's expiry", () => {
+  assert.equal(plateUrl("KAUS", "00556IL18L.PDF", "2612"), "/api/data/plates/cycle/2612/KAUS/00556IL18L.PDF");
+  assert.equal(plateUrl("KAUS", "00556IL18L.PDF", null), "/api/data/plates/KAUS/00556IL18L.PDF");
+  assert.equal(plateCacheControl("2612", "2612"), PLATE_IMMUTABLE);
+  assert.equal(plateCacheControl("2611", "2612"), "public, max-age=300");
+  assert.equal(plateCacheControl(null, "2612"), "public, max-age=300");
+  const exp = "2026-12-24T09:01:00.000Z";
+  assert.equal(cycleBoundedCacheControl(exp, Date.parse(exp) - 600_000), "public, max-age=600", "10 min before rollover: 10 min, not an hour");
+  assert.equal(cycleBoundedCacheControl(exp, Date.parse(exp) - 86_400_000), "public, max-age=3600");
+  assert.equal(cycleBoundedCacheControl(exp, Date.parse(exp) + 1), "public, max-age=0");
+});
+
+test("cycle rolls while the process stays up: the URL handed out changes, the old pinned URL is redirected, never served the new bytes as immutable", async () => {
+  const cycA = cycleAt(Date.UTC(2026, 8, 30, 12));                 // 2609 in the fixture's terms
+  let t = Date.parse(cycA.expires) - 30 * 60_000;                   // 30 min before the rollover
+  const metaFor = (ident: string) => META.replace('cycle="2609"', `cycle="${ident}"`);
+  const metaCalls: string[] = [];
+  const d = new DtppStore({
+    now: () => t,
+    // the same metafile (same PDF names) for both cycles, as the FAA's really are
+    fetchImpl: (async (u: string | URL | Request) => {
+      const url = String(u);
+      metaCalls.push(url);
+      const m = /d-tpp\/(\d{4})\/xml_data/.exec(url);
+      return m ? new Response(metaFor(m[1]), { status: 200 }) : new Response("no", { status: 404 });
+    }) as typeof fetch,
+  });
+  d._setIndex(dtpp, cycA);
+  const cifp = new CifpStore({ now: () => Date.UTC(2026, 8, 30, 12), fetchImpl: (async () => { throw new Error("no network in tests"); }) as typeof fetch });
+  cifp._setIndex(idx, cycA);
+  const pdfCalls: string[] = [];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "proc-rollover-"));
+  const plates = new PlateCache({ r2: null, dir, fetchImpl: (async (u: string | URL | Request) => { pdfCalls.push(String(u)); return new Response(synthPdf(), { status: 200 }); }) as typeof fetch });
+  const app = express();
+  registerProcedureRoutes(app, { cifp, dtpp: d, plates, now: () => t, filedPlan: () => null, metar: async () => null });
+  const srv = app.listen(0);
+  await new Promise<void>((r) => srv.once("listening", () => r()));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  try {
+    // before the rollover: pinned to A, immutable, the JSON capped at the 30 min left
+    const r1 = await fetch(`${base}/api/data/procedures/KAUS`);
+    assert.equal(r1.headers.get("cache-control"), "public, max-age=1800");
+    const urlA = (await r1.json()).stars[0].charts[0].url as string;
+    assert.equal(urlA, `/api/data/plates/cycle/${cycA.ident}/KAUS/00556BLEWE.PDF`);
+    const pA = await fetch(base + urlA);
+    assert.equal(pA.status, 200);
+    assert.equal(pA.headers.get("cache-control"), PLATE_IMMUTABLE);
+    assert.equal(pA.headers.get("x-plate-cycle"), cycA.ident);
+
+    // the cycle rolls; the process stays up; the next request loads the new metafile
+    t = Date.parse(cycA.expires) + 60_000;
+    const cycB = cycleAt(t);
+    assert.notEqual(cycB.ident, cycA.ident);
+    const urlB = (await (await fetch(`${base}/api/data/procedures/KAUS`)).json()).stars[0].charts[0].url as string;
+    assert.equal(urlB, `/api/data/plates/cycle/${cycB.ident}/KAUS/00556BLEWE.PDF`, "the URL the client is given changes with the cycle");
+    assert.ok(metaCalls.some((u) => u.includes(`/d-tpp/${cycB.ident}/xml_data/`)), "a long-running store loaded the new cycle's metafile");
+
+    // the old pinned URL: redirected to B, no-store; never B's bytes under A's URL
+    const old = await fetch(base + urlA, { redirect: "manual" });
+    assert.equal(old.status, 302);
+    assert.equal(old.headers.get("location"), urlB);
+    assert.equal(old.headers.get("cache-control"), "no-store");
+    assert.notEqual(old.headers.get("content-type"), "application/pdf");
+    const oldGeo = await fetch(`${base}${urlA}/georef?proc=BLEWE5`, { redirect: "manual" });
+    assert.equal(oldGeo.status, 302);
+    assert.equal(oldGeo.headers.get("location"), `${urlB}/georef?proc=BLEWE5`);
+
+    // B's URL serves B, immutable; the PDF was fetched once per cycle from that cycle's FAA path
+    const pB = await fetch(base + urlB);
+    assert.equal(pB.headers.get("cache-control"), PLATE_IMMUTABLE);
+    assert.equal(pB.headers.get("x-plate-cycle"), cycB.ident);
+    assert.deepEqual(pdfCalls, [
+      `https://aeronav.faa.gov/d-tpp/${cycA.ident}/00556BLEWE.PDF`,
+      `https://aeronav.faa.gov/d-tpp/${cycB.ident}/00556BLEWE.PDF`,
+    ]);
+    assert.equal((await fetch(`${base}/api/data/plates/cycle/26x9/KAUS/00556BLEWE.PDF`)).status, 400);
+  } finally {
+    srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

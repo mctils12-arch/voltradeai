@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 284 | 5 | 1 | 27 | 11 |
+| HTTP routes | 286 | 5 | 1 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -125,7 +125,7 @@ layers are not listed one by one here.
 | probe | `price_panel` | price panel build |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (328)
+## Surfaced (330)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -196,7 +196,9 @@ layers are not listed one by one here.
 | route | `GET /api/data/procedures/flight/:callsign` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport/:procId/path` | `server/procedures.ts` | a page calls it |
+| route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf` | `server/procedures.ts` | the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06 |
 | route | `GET /api/data/plates/:airport/:pdf` | `server/procedures.ts` | a page calls it |
+| route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef` | `server/procedures.ts` | the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/replay/gnss` | `server/replayGnss.ts` | a page calls it |
 | route | `GET /api/data/replay/tfr` | `server/replayTfr.ts` | a page calls it |
