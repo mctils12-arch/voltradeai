@@ -5956,7 +5956,11 @@ export default function DataMapPage() {
   useEffect(() => {
     const map = mapRef.current;
     const esriOn = !!enabled.imagery && (mapPreset === "natural" || mapPreset === "terrain");
-    if (!map || !mapReady || !esriOn || !prefetchAllowed(navigator as never)) return;
+    // one-setting off switch (sessionStorage vt-prefetch-off=1): the protocol
+    // path stays, only the target prefetch stops — how the harness isolates the two
+    let killed = false;
+    try { killed = window.sessionStorage.getItem("vt-prefetch-off") === "1"; } catch { killed = false; }
+    if (!map || !mapReady || !esriOn || killed || !prefetchAllowed(navigator as never)) return;
     const tier = (window as unknown as { __vtDeviceTier?: { tier?: "full" | "reduced" | "minimal" } }).__vtDeviceTier?.tier;
     if (tier) IMAGERY_PIPE.cache.capBytes = prefetchBudgetBytes(tier);
     let last = -Infinity;
