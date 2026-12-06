@@ -12597,6 +12597,8 @@ export default function DataMapPage() {
         if (!r.ok) throw new Error(String(r.status));
         const d = await r.json();
         if (signal.aborted || !Array.isArray(d.violators)) throw new Error("no violators in response");
+        // a failed refresh names its reason (2026-12-05: EPA renumbered ECHO's columns and this read "warming up" for weeks)
+        if (d.warming_up && d.error) { setStatus("waterviolators", "error", undefined, `EPA ECHO refresh failed: ${d.error}`); return; }
         if (d.warming_up) { setStatus("waterviolators", "loading", undefined, "warming up — EPA ECHO fetch in progress"); return; }
         if (map.getSource("waterviolators")) return;
         map.addSource("waterviolators", {
