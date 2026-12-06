@@ -5106,3 +5106,13 @@ OPTIONS (the human picks; none is built):
 
 RECOMMENDATION: (A). It is the same mechanism that already runs the human's other routines, costs no build, and fixes the actual gap (nothing runs it). Revisit (B) only if the v3.1 composite-window gate needs a gap-free daily series.
 SPEND: $0 (CDSE free tier).
+
+## 2026-12-06 — SENTRY ON THE SERVER: what the owner supplies, and two limits only a build change removes (no spend proposed)
+
+WHAT: server/sentryServer.ts (v1.0.1601, draft PR) sends server errors, sampled request traces and warning/error logs to the Sentry project gridvision-server. It does nothing until `SENTRY_DSN_SERVER` is set in Railway.
+1. THE VARIABLE. `SENTRY_DSN_SERVER` (the project's DSN; Railway, after the close because a variable change restarts the bot). Optional: `SENTRY_TRACES_SAMPLE_RATE` (0 to 1; default 0.1; 0 turns tracing off).
+2. THE PLAN'S QUOTAS ARE NOT READ. At last week's traffic (26,510 requests in 7 days by Railway's count) the default sends about 2,650 spans a week; logs are capped at 120 lines a minute; errors are not capped (1,249 of last week's responses were 5xx, 977 of them inside one six-hour stretch). If the Sentry plan's error quota is small, a spike like that one would use it; Sentry's own per-project rate limit or spike protection is the control, set in Sentry, not in code. DECISION for the owner: check the plan's quotas once the first day of data is in.
+3. STACK TRACES ARE MINIFIED. The server ships as one minified bundle; readable traces need the source map uploaded at build time, which means a Sentry auth token and one build step inside the Dockerfile (a FROZEN PATH). Proposal, for the owner to apply or decline: add `SENTRY_AUTH_TOKEN` as a Railway build variable and an upload step after `npm run build`. Not built.
+4. AN UNCAUGHT EXCEPTION MAY NOT ARRIVE. The crash handler exits 250 ms after recording it (server/crashVisibility.ts), and the report has that long to leave. Lengthening the grace changes how fast a crashed process restarts, so it is not done here; the audit log stays the durable record.
+5. NODE VERSION. The SDK needs Node 20.19 or newer; the image is `node:20-slim` (whatever 20.x was current at build). On an older Node the SDK would fail to load, the server would log one line and run without it.
+BUILD-FIRST: nothing is bought here. The repo already has a free, durable crash record (the audit log, the exit recorder, /api/health); Sentry adds grouping, alerting by e-mail and traces, which would be weeks of work to rebuild and are free at this volume on the owner's existing Sentry account.

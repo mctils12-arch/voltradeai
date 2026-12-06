@@ -122078,3 +122078,28 @@ TESTS: server/procedures.test.ts, 13 pass. Ratchets: counters OK (assertions pin
 - Changed to the new contract: three URL assertions now expect the cycle-pinned form; the legacy plate route asserts max-age=300.
 DOWNSTREAM (two steps): after deploy, the next procedures request hands out cycle-pinned URLs, so a browser's old 86,400 s entries for the cycle-less URLs are simply no longer asked for. On the 2026-12-24 rollover the new URLs change, and the immutable cache cannot serve a stale plate. Cost: one extra 302 for a client that still holds a previous cycle's URL. The plate cache in R2 was already keyed by cycle (plates/<cycle>/<pdf>), so nothing changes there; old-cycle R2 expiry is G.2b.
 STARVED: no (next: G.2b, a proactive 0901Z rollover + pre-warm of the top-200 airports + R2 old-cycle expiry).
+
+
+## 2026-12-06 (Sun, ~22:20Z, deploy window open) [PIPELINE] — server monitoring (new server/sentryServer.ts, server/sentryScrub.ts + tests; server/crashVisibility.ts reporter hook; server/index.ts wiring) + shared (package.json + package-lock.json: one new dependency, ci/counter_baseline.txt, research/*) — SENTRY ON THE SERVER: errors, sampled request traces and warning/error logs, only when SENTRY_DSN_SERVER is set; scrubbed before sending (v1.0.1601)
+WHY: owner addendum 2026-12-06, relayed by the lead: "Wire errors + tracing (+ replay on errors in the browser, logs on the server). Release = package.json version. Alert owner by email on new production issues and post-deploy error spikes." "Keys go in Railway env vars." This is the server half (the lead's PR A). Not billing: an ordinary draft PR.
+VERSION: v1.0.1601 (main v1.0.1600; first built as 1.0.1600 on main v1.0.1599 and rebased).
+WHAT SHIPPED:
+- Off without the variable: the SDK is loaded by a dynamic import that never runs, no timer, no handler, nothing sent; the request middleware is one boolean test.
+- On: release = package.json version, environment production. Errors come from the two process-wide handlers (through a new reporter hook in crashVisibility.ts, told after the audit line, unable to change whether or when the process exits) and from Express's error handler for 5xx. One span per sampled /api request, named by its route pattern. console.warn / console.error lines as logs, capped at 120 a minute.
+- Every default integration is off: the SDK patches nothing, adds no header to outgoing requests, and installs no process handler. The bot, auth, billing and system routes and the health probe are never traced. bot.ts, auth.ts, billing.ts and routes.ts are not edited.
+- Scrubbed twice: the SDK is told to collect no user, cookie, header, body or query data; sentryScrub.ts then removes user and request data and replaces e-mail addresses, bearer/basic credentials, Stripe-shaped keys and token=...-style pairs in every string of every error, span and log.
+PRIOR: none was written down before the tests ran, so none is claimed. What I assumed going in, and was wrong about: that the installed SDK (11.23.0, a major version I had not used) collects little by default, and that a before-send scrubber sees everything that is sent.
+RESULT: both assumptions were false, and the tests are what showed it.
+- The SDK's defaults in this version collect user info, cookies, headers and bodies, and install module hooks at load: each had to be turned off by name (`dataCollection`, `enableRuntimeChannelInjection`).
+- The scrubber was NOT enough: the end-to-end test found the span's name repeated, unscrubbed, in the envelope's own header (`trace.transaction`), which no before-send callback sees. Fixed with a scrubbing wrapper around the transport; the test that found it holds it.
+MEASURED:
+- 30 tests in 3 files pass (9 scrubber, 10 off, 11 on with the real SDK and a recording transport; the on-file found the leak above). Mutation check: 21 single-rule breaks, each turns a test red. Three of them first passed unnoticed (span scrubbing, and two SDK settings whose effect no test could observe) and each got a test.
+- No-op proof in the shipped form: this module bundled alone with the server's esbuild settings (minified CJS, SDK external) leaves no SDK carrier object without the variable and starts with it.
+- Outgoing fetch and http requests carry no sentry-trace, baggage or traceparent header with Sentry on.
+- Cost: loading the SDK takes about 90 ms and about 31 MB of resident memory (measured in a bare Node process), paid only with the variable set and only after the port is open. Deploy gate smoke: /api/health 200 in 2.4 s with it off, 2.5 s with a DSN pointing at a closed local port.
+- Trace rate 0.1: Railway counted 26,510 requests in the 7 days to today, so about 2,650 spans a week.
+- tsc ratchet 6 <= 6. Counter ratchet OK, pins raised (tests 1013 -> 1016, assertions 46153 -> 46302, measured after the rebase).
+DOWNSTREAM (two steps): the lead sets SENTRY_DSN_SERVER -> on the next boot errors, spans and warning/error logs reach gridvision-server under the release number -> the lead creates the e-mail alert rules in Sentry against real events. Without the variable nothing changes.
+NOT VERIFIED: the full server bundle was not booted with a DSN by me beyond the deploy gate smoke (which does not print the server's log); no event has been sent to the real Sentry project; the Sentry plan's quotas; the production image's exact Node version.
+NEEDS THE HUMAN (wishlist.md, same date): the DSN in Railway; a look at quotas after a day; whether to add a source-map upload step to the frozen Dockerfile.
+STARVED: no (next: Sentry in the browser).
