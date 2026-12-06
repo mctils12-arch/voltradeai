@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  MOTION_MAX_CATCHUP_SEC, MOTION_MAX_CORR_FRAC, MOTION_MIN_FWD_FRAC,
+  MOTION_MAX_CATCHUP_SEC, MOTION_MAX_CORR_FRAC, MOTION_MAX_STEP_MS, MOTION_MIN_FWD_FRAC, MOTION_SNAP_GAP_MS,
   PLANE_ESTIMATED_AFTER_SEC, PLANE_HOLD_AFTER_SEC, PLANE_SLOW_MPS,
   createPlaneMotion, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, motionPhase,
   planeMotionNote, reckonLimitSec, retargetPlaneMotion, selectedPlaneCadenceMs, stepPlaneMotion,
@@ -313,4 +313,84 @@ test('wiring: every source of a fix is stamped with its own age, and a re-delive
   assert.match(page, /ingestSelectedLiveFix\(fid, fix, live, \{ ageMs: feedRowAgeMs\(meta, live, Date\.now\(\)\) \?\? 0 \}\)/);
   assert.match(page, /ingestSelectedLiveFix\(fid, fix, r, \{ ageMs: Math\.max\(0, Date\.now\(\) - f\.fixMs\)/);
   assert.match(page, /data-testid="plane-estimate"/);
+});
+
+// ── rule 2b (owner 2026-12-06: the page "backtracks" on return) ──────────────
+// The UI agent's harness repro: after a hidden tab with Follow on, the plane
+// started where it was left and slid the whole way in ~6 s (4.08 deg behind
+// after 30 min, 17.07 deg after 2 h, 103.65 deg after 12 h).
+
+/** where the model's own reckoning of `fix` (true at anchorMs) puts the plane at `t` */
+const truthAt = (fix: MotionFix, anchorMs: number, t: number): [number, number] => {
+  const ref = createPlaneMotion(fix, anchorMs, t);
+  return en(stepPlaneMotion(ref, t));
+};
+
+for (const [label, gapMs] of [['30 min', 30 * 60_000], ['2 h', 2 * 3_600_000], ['12 h', 12 * 3_600_000]] as const) {
+  test(`a hidden tab for ${label}: the first fix after return SNAPS the plane to it, with no intermediate position`, () => {
+    const m = createPlaneMotion(fixAt(0, 0), 0, 0);
+    run(m, 0, 10_000); // drawn normally for 10 s, then the tab is hidden: no frames at all
+    const back = 10_000 + gapMs;
+    // the plane really flew on: the first fix after return is far ahead
+    const fresh = fixAt(V * (back / 1000), 0);
+    const fixTrueAt = back - 400; // true 0.4 s before it arrived
+    // the gap check reads the drawn state's age, so the fix is applied first
+    // (a frame before it would be the old held point, as the page draws now)
+    const kind = retargetPlaneMotion(m, fresh, fixTrueAt, back);
+    assert.equal(kind, 'snapped');
+    // within one frame of the fix: zero displacement from where the fix says it is
+    const fr = run(m, back, back + 6_000);
+    const d0 = Math.hypot(fr[0][1] - truthAt(fresh, fixTrueAt, back)[0], fr[0][2] - truthAt(fresh, fixTrueAt, back)[1]);
+    assert.ok(d0 < 1e-6, `first frame ${d0} m from the fix`);
+    // no frame afterwards lies between the old point and the new one: each is
+    // exactly the new fix's own reckoning (no slide over the next 6 s)
+    for (const [t, e, n] of fr) {
+      const [te, tn] = truthAt(fresh, fixTrueAt, t);
+      assert.ok(Math.hypot(e - te, n - tn) < 1e-6, `at +${(t - back).toFixed(0)} ms the plane is ${Math.hypot(e - te, n - tn).toFixed(1)} m off its new fix`);
+    }
+    assert.equal(stepPlaneMotion(m, back + 6_000).correcting, false);
+  });
+}
+
+test('resumed frames before the fix lands do not hide the gap: the fix still snaps', () => {
+  const m = createPlaneMotion(fixAt(0, 0), 0, 0);
+  run(m, 0, 10_000);
+  const back = 10_000 + 30 * 60_000;
+  // frameCore resumes first and draws a few frames at the old held point
+  run(m, back - 300, back - 16);
+  const fresh = fixAt(V * (back / 1000), 0);
+  // the old fix is far past its limit (held), so this is the stalled case too
+  assert.equal(retargetPlaneMotion(m, fresh, back - 400, back), 'snapped');
+  const [e] = en(stepPlaneMotion(m, back));
+  assert.ok(Math.abs(e - truthAt(fresh, back - 400, back)[0]) < 1e-6);
+});
+
+test('a stalled feed: frames kept running but the model HELD; the next fix snaps instead of sliding', () => {
+  const m = createPlaneMotion(fixAt(0, 0), 0, 0);
+  run(m, 0, 10 * 60_000); // 10 min of frames, no new fix: held at the 120 s point
+  const back = 10 * 60_000;
+  const fresh = fixAt(V * 600, 0);
+  assert.equal(retargetPlaneMotion(m, fresh, back, back), 'snapped');
+  const [e, n] = en(stepPlaneMotion(m, back));
+  assert.ok(Math.hypot(e - V * 600, n) < 1e-6);
+});
+
+test('below the threshold the ease stands: an ordinary 15 s poll is closed smoothly, never jumped', () => {
+  const m = createPlaneMotion(fixAt(0, 0), 0, 0);
+  run(m, 0, 15_000);
+  // the new fix is 300 m off the reckoning: an ordinary correction
+  assert.equal(retargetPlaneMotion(m, fixAt(V * 15 + 300, 0), 15_000, 15_000), 'eased');
+  const fr = run(m, 15_000 + FRAME_MS, 20_000);
+  const biggest = Math.max(...fr.slice(1).map((f, i) => Math.abs(f[1] - fr[i][1])));
+  assert.ok(biggest < 300, `largest single-frame move ${biggest.toFixed(1)} m`);
+  // frames 1.9 s apart (under the threshold) still ease
+  const m2 = createPlaneMotion(fixAt(0, 0), 0, 0);
+  run(m2, 0, 5_000);
+  assert.equal(retargetPlaneMotion(m2, fixAt(V * 6.9, 0), 6_900, 6_900), 'eased');
+});
+
+test('the snap threshold is the long-step bound, and the saturation pace stays under it', () => {
+  assert.equal(MOTION_SNAP_GAP_MS, MOTION_MAX_STEP_MS);
+  // the slowest pacing the page uses for the selected plane (terrain saturation: 3 glide steps)
+  assert.ok(AIR_GLIDE_STEP_MS * 3 < MOTION_SNAP_GAP_MS);
 });
