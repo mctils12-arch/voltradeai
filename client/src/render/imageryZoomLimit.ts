@@ -17,6 +17,12 @@
 // applied on a later sample. Requests are abortable (a new key or dispose
 // aborts the one in flight) and bounded (ESRI_MAX_PROBES per lookup, results
 // cached per key).
+//
+// No overshoot where the answer is known: a cached spot's stop is applied at
+// ANY zoom (only a new lookup waits for z >= ESRI_PROBE_MIN_ZOOM), so zooming
+// back in at a spot already looked up meets a max zoom that already clamps the
+// zoom TARGET — wheel, ease and fly all stop there. Only a spot never looked
+// up can be overshot, and then the camera eases back once the answer lands.
 
 import {
   deepestEsriLevel, esriTileOf, esriTilemapUrl, esriZoomStop, ESRI_PROBE_MIN_ZOOM,
@@ -28,7 +34,7 @@ export const ZOOM_LIMIT = {
   /** Level whose tile names "this spot" (~1.2 km at the equator). */
   KEY_LEVEL: 15,
   /** How often the frame-loop sampler reads the camera. */
-  SAMPLE_MS: 200,
+  SAMPLE_MS: 100,
   /** Quiet period on one key before its lookup starts. */
   SETTLE_MS: 300,
   /** Cached lookups (spots), oldest dropped first. */
@@ -78,7 +84,6 @@ export class ImageryZoomLimiter {
 
   sample(lng: number, lat: number, zoom: number, nowMs: number): void {
     if (this.disposed) return;
-    if (zoom < ESRI_PROBE_MIN_ZOOM) { this.key = null; return; }
     const t = esriTileOf(lng, lat, ZOOM_LIMIT.KEY_LEVEL);
     const key = `${t.x}/${t.y}`;
     if (key !== this.key && this.inflightKey != null && this.inflightKey !== key) {
@@ -87,7 +92,9 @@ export class ImageryZoomLimiter {
       this.inflightKey = null;
     }
     this.key = key;
+    // a known spot's stop holds at any zoom (read through `stop`)
     if (this.cache.has(key) || this.inflightKey === key) return;
+    if (zoom < ESRI_PROBE_MIN_ZOOM) return; // continental zooms cost no request
     const failed = this.failedAt.get(key);
     if (failed != null && nowMs - failed < ZOOM_LIMIT.RETRY_MS) return;
     if (this.gate.sample(key, nowMs) == null) return;

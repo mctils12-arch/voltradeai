@@ -47,6 +47,22 @@ test("no lookup below the probe zoom; one lookup per spot once it settles", asyn
   assert.equal(lim.stop, esriZoomStop(13));
 });
 
+test("a spot already looked up clamps at ANY zoom: zooming back in never overshoots", async () => {
+  const tm = fakeTilemap(13);
+  const lim = new ImageryZoomLimiter(tm.fetchJson);
+  let t = await settleAndFlush(lim, -139.5, 2.0, 12, 0);
+  assert.equal(lim.stop, esriZoomStop(13));
+  // zoom out to a continental view and pan away: no stop there, no request
+  t = await settleAndFlush(lim, -100, 40, 5, t);
+  assert.equal(lim.stop, null);
+  const n = tm.calls.length;
+  // pan back to the spot while still zoomed out: its stop is in force BEFORE
+  // the camera zooms in (the map's max zoom then clamps the zoom target)
+  lim.sample(-139.5, 2.0, 5, t + 100);
+  assert.equal(lim.stop, esriZoomStop(13));
+  assert.equal(tm.calls.length, n, "no new request for a cached spot");
+});
+
 test("leaving a spot aborts its lookup; the new spot gets its own", async () => {
   const tm = fakeTilemap(13, { hold: true });
   const lim = new ImageryZoomLimiter(tm.fetchJson);
