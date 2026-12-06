@@ -122942,4 +122942,35 @@ BUILT: `isFreshnessTable(x)` in lib/freshnessView.ts (an object with a `counts` 
 TESTS: freshnessView.test.ts 4 pass (1 new): a real table, the same table off the wire and an empty table pass; a bare `{}`, null, undefined, a string, an array, a number, the route's own error body under a 200, and nine near misses do not.
 HARNESS: panelorder battery, 390 / S24 / 768 / 1440. On main (the control): 12 hard failures, 2 of 27 launchers reached. With this change: 0 hard failures, 27 of 27 reached at every width. The full `--page data` run on this branch finished after the commit; its result is in PR #1986's description, recorded before the merge.
 ROLLBACK TRIGGER: the freshness section reading "did not load" on production while /api/data/freshness answers the table.
+## 2026-12-06 [RULE-REVIEW] — T-CLIENT, agent 2 of the GridVision Map Overhaul (Workstreams A + B; territory: client/src/render/**, lib/orbital/**, lib/air/** layers, lib/elevation*, lib/baseImagery.ts, scripts/visual_check.mjs) — the 3D BASELINE, measurement only
+VERSION: v__TBD__ (set at the lead's call).
+Directive (owner, GridVision overhaul): measure before A or B starts — z3 → z15 WITH TILT, terrain ON, globe ON, five live layers, at 1440 and the S24 viewport.
+BUILT: `--page zoom3d` (scripts/visual_check.mjs, not part of `--page data`, gates nothing).
+- Fixtures: local fixture tiles (imagery, both DEMs, radar; 150-400 ms delay); globe + terrain on; aircraft (10,000-row fixture), ships (2,000-ship load fixture), satellites (678 real CelesTrak GP records, scripts/fixtures/gp_sample.json, via the prod-inert __vtOrbitalGpFixture seam), borders, weather.
+- Run 1: a 20 s ease z3 → z15, tilt 0 → 60°, onto one airborne fixture aircraft near Denver (TST4049, 10,017 m). Measures blank frames, flat-mesh frames, rAF p50/p95, long tasks, and heap through a CDP GC at boot, after the zoom, and after toggling all five layers off.
+- Run 2, the stops: 13 path stops, 4 stops inside the globe→mercator band (z11.2-11.8, tilt 20°) and the z8.0/8.1 hand-off pair. At each stop:
+  - a screenshot and the globe transition;
+  - the target's ground point;
+  - the pick model's drawn point (2D: its rendered, glided icon; 3D: the air layer's own buffer + matrix);
+  - where custom layers put the ground;
+  - a PIXEL TRUTH from an on/off screenshot diff of the 3D layer;
+  - a click on each of these points, after putting the camera back (a plane click frames and follows the plane).
+PRIOR: blank and flat frames 0 (the #1966 pin); the band lead real; picks wrong mid-band; the hand-off pops.
+RESULT (run 8, main v1.0.1599 build, SwiftShader — frame times RELATIVE only, never phone numbers):
+- Blank frames 0, flat-mesh frames 0 at both viewports.
+- rAF p50/p95: 1440 2750/4733 ms (10 frames, 11 long tasks); S24 800/3283 ms (21 frames, 20 long tasks). Across runs 3-8: 1440 p50 1683-2750 ms; S24 p50 750-1267 ms.
+- Heap after a forced GC, MB (boot → after zoom → all 5 layers off): 1440 26.4 → 40.2 → 31.1; S24 34.2 → 37.3 → 30.0. Across runs, "all off" lands 30-32 MB from a boot of 23-34 MB, so whether it is "within 5% of boot" depends on boot noise; the A.5 gate needs a fixed boot reading first.
+- CLICKS HIT WHAT IS DRAWN in 3D: clicks on the drawn silhouette open the target at z8.1, 9, 10, 11 and 11.2 at both viewports. The pick model is within 1-16 px of the pixel truth.
+- The 2D icon sits 0-19 px from its polled fix (glide); clicks on it hit at z4-7.
+- Dense z3-5 views open the nearest other plane; empty ground at z8-10 opens a "Starlink coverage" footprint card (expected).
+- z12-15 at tilt 45-60°: a plane at 10 km is above the camera's view (off screen), which is physically right.
+- B LEAD "CPU pick vs GPU draw in the band": NOT REAL on MapLibre 5.24. drawCustom passes custom layers GlobeTransform.getProjectionDataForCustomLayer, which returns the vertical-perspective data with projectionTransition 1 whenever globeness > 0, and mercator data at 0. Custom layers therefore never see a mid-band value: pick and draw both use the globe path, and the `> 0.999` gates in airLayer, flightTrackLayer, planCurtainLayer and glElev are inert.
+- WHAT IS REAL in the band: MapLibre's OWN layers (terrain, imagery, symbols) blend globe→mercator by globeness, while custom layers stay pure globe. The two disagree throughout the band and pop together to mercator at globeness 0 (z12 here).
+  - Custom-layer ground vs map.project of the same point: 23/40/58 px at z9/10/11 (globeness 1; this is the terrain height, 1,600 m × 1.3 under the fix).
+  - Then 133/150/171/194 px at z11.2/11.4/11.6/11.8 (globeness 0.8 → 0.2, tilt 20°). These include terrain and tilt; a same-camera A/B belongs to the fix PR.
+- B LEAD z8 hand-off POP: REAL. Same camera either side of 8.05: the 2D icon (z8.0) to the silhouette (z8.1) is 24 px (1440) and 18 px (S24); the icon sits at the glided ground point, the silhouette at altitude.
+- Code-read lead (not measured): with terrain ON the velocity whiskers refresh only on the 15 s poll (datamap draped-write guard), while icons glide up to 25 s. The whisker detaches from its icon by the glide distance (9-19 px measured at z7-8).
+- Harness finding: the 10,000-row aircraft fixture's LCG repeats (float precision). Only 7,200 positions are distinct; TST6167 is the target's exact twin.
+TESTS: harness only (measurement). Counter ratchet green. Screenshots for runs 3-8 are in the scratchpad (mapagent_zoom3d_shots/).
+NEXT (in the lead's order): A.3 background rendering (fold in the prefetch isolation), A.1/A.2 view-mode module (interface sent to the lead), A.4, A.5 gate; B PRs for the band (custom layers mirror MapLibre's blend: mix flat/globe with the fallback matrix) and the z8 crossfade.
 STARVED: no.
