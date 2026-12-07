@@ -9666,6 +9666,167 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
+  // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
+  // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real
+  // committed file: nothing fetched or drawn while off; switched on, one SYMBOL layer drawing the registry shapes;
+  // the legend lists the five structure types from the same icon registry and the four status colours; a platform in
+  // the Gulf of Mexico opens a card that says what it is, who operates it and that production volume is not in our
+  // sources, with no filler, inside the window at 1440, 768, 390 and S24 (412x915). Switched off, layer and source go.
+  // `--page platforms` runs this battery alone.
+  if (!only || only === "data" || only === "platforms") {
+    const opFailures = [];
+    const opInfo = {};
+    const fail = (m) => opFailures.push("offshore platforms: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const opErrors = [];
+    page.on("pageerror", (e) => opErrors.push(e.message));
+    // like the cables battery: the shared registry fixture leaves static-asset layers out, so this battery alone
+    // serves the fixture plus the REAL registry entry, then reloads
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "offshore_platforms");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/platforms/offshore_platforms.json")) fileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("offshore-platforms"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("offshore-platforms", "icon-image")) }; } catch {}
+      try { src = !!m.getSource("offshore-platforms"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickPlatform = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90.6, 28.3], zoom: 8, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["offshore-platforms"] })) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["offshore-platforms"] });
+                if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, s: hit[0].properties.s };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no platform symbol rendered in the Gulf view`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a platform opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      opInfo[`card${w}`] = { src: spot.s, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["What it is", "Status", "Operator", "Owners", "What it produces", "Production volume", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (c?.facts["Production volume"] !== "not in our sources") fail(`${w}: Production volume reads "${c?.facts["Production volume"]}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (!/drilling rigs are not shown/.test(c?.text || "")) fail(`${w}: the card does not say mobile rigs are not shown`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-platforms-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("offshore_platforms", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      opInfo.layer = st?.layer; opInfo.fileCalls = fileCalls.length;
+      if (st?.layer?.type !== "symbol" || !/vt-plat-fixed/.test(st?.layer?.icon || "")) fail(`the layer is ${JSON.stringify(st?.layer)} (a symbol layer drawing the vt-plat-* registry shapes)`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => ({
+        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-plat-"]')).map((el) => el.getAttribute("data-vt-icon")),
+        statuses: Array.from(document.querySelectorAll("[data-vt-platform-status]")).map((el) => el.getAttribute("data-vt-platform-status")),
+      }));
+      opInfo.legend = legend;
+      if (JSON.stringify(legend.icons) !== JSON.stringify(["vt-plat-fixed", "vt-plat-floating", "vt-plat-subsea", "vt-plat-loading", "vt-plat-unstated"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
+      if (JSON.stringify(legend.statuses) !== JSON.stringify(["in_service", "standing", "inactive", "planned"])) fail(`legend statuses ${JSON.stringify(legend.statuses)}`);
+      await page.screenshot({ path: path.join(OUT, "data-platforms-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      // declutter rule (Law IV): below z7 platforms collide and fewer are drawn than the view holds; at z8 every one is
+      const drawnAt = async (z) => {
+        await page.evaluate((zz) => window.__vtMap.jumpTo({ center: [-90.8, 28.0], zoom: zz, pitch: 0, bearing: 0 }), z);
+        for (let i = 0; i < 20; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+        await page.waitForTimeout(600);
+        return page.evaluate(() => {
+          const m = window.__vtMap; const b = m.getBounds();
+          const inView = m.querySourceFeatures("offshore-platforms").filter((f) => b.contains(f.geometry.coordinates));
+          return { drawn: m.queryRenderedFeatures({ layers: ["offshore-platforms"] }).length, inView: new Set(inView.map((f) => JSON.stringify(f.geometry.coordinates))).size };
+        });
+      };
+      opInfo.declutterZ5 = await drawnAt(5);
+      if (!(opInfo.declutterZ5.drawn < opInfo.declutterZ5.inView)) fail(`at z5 ${opInfo.declutterZ5.drawn} of ${opInfo.declutterZ5.inView} platforms drawn: the declutter rule is not in force`);
+      await clickPlatform(1440);
+      await page.screenshot({ path: path.join(OUT, "data-platforms-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickPlatform(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("offshore_platforms", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of opErrors) fail("pageerror: " + e);
+    console.log("\n[OFFSHORE PLATFORMS] " + JSON.stringify(opInfo) + (opFailures.length ? "\n  ✗ " + opFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-platforms", width: 1440, label: "offshore-platforms", screenshot: path.join(OUT, "data-platforms-1440.png"),
+                   tti: null, perf: {}, failures: opFailures, warnings: [], info: { offshorePlatforms: opInfo } });
+  }
+
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
   // Measured on production: a visit to pricing, to the AI Engine page or to
   // the landing page, left normally, put the NEXT visit's map in reduced mode
