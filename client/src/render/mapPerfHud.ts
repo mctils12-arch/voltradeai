@@ -13,6 +13,7 @@
 
 import { frameCore, type FrameLoop } from "./frameCore.ts";
 import { mountPerfHud, perfEnabledFromHost, type HudRow } from "./perfHud.ts";
+import { MAP_VIEW_KEY } from "../lib/mapViewMemory.ts";
 
 /** Long tasks are counted over this window (the HUD shows the last minute). */
 export const LONG_TASK_WINDOW_MS = 60_000;
@@ -26,6 +27,58 @@ export interface PerfMapLike {
   getCenter(): { lng: number; lat: number };
   getTerrain?(): unknown;
   getProjection?(): { type?: string } | undefined;
+  getCanvas?(): { width: number; height: number; getContext?(kind: string): unknown } | undefined;
+  getPixelRatio?(): number;
+  getStyle?(): { layers?: unknown[]; sources?: Record<string, unknown> } | undefined;
+}
+
+/** What the machine is and what the page has decided about it. Every field is
+ *  read, never guessed: an unreadable one is null and prints as "n/a". */
+export interface DeviceReading {
+  /** the WebGL renderer string (the GPU, or the software renderer's name) */
+  gpu: string | null;
+  /** the map canvas in device pixels: what is actually drawn each frame */
+  canvas: { width: number; height: number } | null;
+  /** the pixel ratio the map renders at (the governor may have lowered it) */
+  mapPixelRatio: number | null;
+  /** the page's own device class and its reasons (lib/deviceTier) */
+  tier: string | null;
+  tierReasons: string[];
+  /** the governor's overload flag, and the ratio it last applied (null: never stepped) */
+  overloaded: boolean | null;
+  governorRatio: number | null;
+  cores: number | null;
+  memoryGB: number | null;
+  /** registry ids of the layers that are on (the page's own view memory) */
+  layersOn: string[] | null;
+  styleLayers: number | null;
+  sources: number | null;
+}
+
+/** The layers the page remembers as on, from its own stored record (pure). */
+export function layersOnFromStored(raw: string | null): string[] | null {
+  if (!raw) return null;
+  try {
+    const rec = JSON.parse(raw) as { layers?: unknown };
+    if (!Array.isArray(rec.layers)) return null;
+    return rec.layers.filter((x): x is string => typeof x === "string");
+  } catch {
+    return null;
+  }
+}
+
+/** The device lines of the copied reading (pure). */
+export function deviceLines(d: DeviceReading): string[] {
+  const na = "n/a";
+  const megapixels = d.canvas ? (d.canvas.width * d.canvas.height) / 1e6 : null;
+  return [
+    `gpu: ${d.gpu ?? na}`,
+    `canvas: ${d.canvas ? `${d.canvas.width}x${d.canvas.height} (${megapixels!.toFixed(1)} MP drawn per frame)` : na} · map pixel ratio ${d.mapPixelRatio ?? na}`,
+    `device class: ${d.tier ?? na}${d.tierReasons.length ? ` (${d.tierReasons.join("; ")})` : ""} · overloaded ${d.overloaded == null ? na : d.overloaded ? "yes" : "no"} · governor ratio ${d.governorRatio ?? "not stepped"}`,
+    `cpu cores: ${d.cores ?? na} · device memory: ${d.memoryGB == null ? na : `${d.memoryGB} GB`}`,
+    `layers on (${d.layersOn ? d.layersOn.length : na}): ${d.layersOn ? d.layersOn.join(", ") || "none" : na}`,
+    `style layers: ${d.styleLayers ?? na} · sources: ${d.sources ?? na}`,
+  ];
 }
 
 /**
@@ -120,6 +173,7 @@ export function mapPerfRows(input: {
 export function perfReadingText(rows: HudRow[], meta: {
   atIso: string; url: string; userAgent: string; viewport: string; dpr: number;
   camera: { lng: number; lat: number; zoom: number; pitch: number } | null; terrain: boolean | null; projection: string | null;
+  device?: DeviceReading;
 }): string {
   const cam = meta.camera
     ? `${meta.camera.lat.toFixed(4)},${meta.camera.lng.toFixed(4)} z${meta.camera.zoom.toFixed(2)} pitch ${Math.round(meta.camera.pitch)}`
@@ -130,6 +184,7 @@ export function perfReadingText(rows: HudRow[], meta: {
     `device: ${meta.userAgent}`,
     `viewport: ${meta.viewport} @ DPR ${meta.dpr}`,
     `camera: ${cam} · projection ${meta.projection ?? "n/a"} · terrain ${meta.terrain == null ? "n/a" : meta.terrain ? "on" : "off"}`,
+    ...(meta.device ? deviceLines(meta.device) : []),
     ...rows.map((r) => `${r.label}: ${r.value}${r.level === "ok" ? "" : ` (${r.level})`}`),
   ].join("\n");
 }
@@ -139,6 +194,55 @@ export function perfReadingText(rows: HudRow[], meta: {
  *  the short list keeps the overlay clear of the map's controls (measured at
  *  768 with the layers panel open: the full list covered the nav cluster). */
 export const MAP_HUD_SHOWN = ["frame p50", "frame p95", "over budget", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"] as const;
+
+/** One guarded read: the value, or null when the browser or a lost context
+ *  refuses it. Each field of the reading goes through this on its own, so one
+ *  blocked API leaves the rest of the reading. */
+function attempt<T>(read: () => T | null | undefined): T | null {
+  try {
+    return read() ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Read the machine and the page's own decisions about it. */
+export function readDevice(map: PerfMapLike): DeviceReading {
+  const g = globalThis as unknown as {
+    navigator?: { hardwareConcurrency?: number; deviceMemory?: number };
+    localStorage?: { getItem(k: string): string | null };
+    __vtDeviceTier?: { tier?: string; reasons?: string[] }; __vtOverloaded?: boolean; __vtGovRatio?: number;
+  };
+  const num = (x: unknown): number | null => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  const canvas = attempt(() => map.getCanvas?.());
+  const gpu = attempt(() => {
+    // the map's own context: asking the same canvas again returns it, never a second one
+    const gl = (canvas?.getContext?.("webgl2") ?? canvas?.getContext?.("webgl")) as
+      | { getExtension(n: string): { UNMASKED_RENDERER_WEBGL: number } | null; getParameter(p: number): unknown; RENDERER: number }
+      | null | undefined;
+    if (!gl) return null;
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const r = gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+    return typeof r === "string" && r ? r : null;
+  });
+  const tier = attempt(() => g.__vtDeviceTier);
+  const style = attempt(() => map.getStyle?.());
+  return {
+    gpu,
+    canvas: canvas ? { width: canvas.width, height: canvas.height } : null,
+    mapPixelRatio: attempt(() => num(map.getPixelRatio?.())),
+    tier: typeof tier?.tier === "string" ? tier.tier : null,
+    tierReasons: Array.isArray(tier?.reasons) ? tier.reasons.filter((x) => typeof x === "string") : [],
+    // a classified device with no flag written yet has not been found overloaded
+    overloaded: typeof g.__vtOverloaded === "boolean" ? g.__vtOverloaded : tier ? false : null,
+    governorRatio: num(g.__vtGovRatio),
+    cores: attempt(() => num(g.navigator?.hardwareConcurrency)),
+    memoryGB: attempt(() => num(g.navigator?.deviceMemory)),
+    layersOn: attempt(() => layersOnFromStored(g.localStorage?.getItem(MAP_VIEW_KEY) ?? null)),
+    styleLayers: style && Array.isArray(style.layers) ? style.layers.length : null,
+    sources: style?.sources ? Object.keys(style.sources).length : null,
+  };
+}
 
 /** DEM source ids on /data, in the order the mesh may use them. */
 export const DEM_SOURCE_IDS = ["terrain-dem", "ocean-terrain-dem"] as const;
@@ -183,6 +287,7 @@ export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; ena
       return perfReadingText(rows, {
         atIso: new Date().toISOString(), url: g.location?.href ?? "", userAgent: g.navigator?.userAgent ?? "",
         viewport: `${g.innerWidth ?? 0}x${g.innerHeight ?? 0}`, dpr: g.devicePixelRatio ?? 1, camera, terrain, projection,
+        device: readDevice(map),
       });
     },
   });

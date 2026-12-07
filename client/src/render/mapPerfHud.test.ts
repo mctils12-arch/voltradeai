@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { FrameLoop, type FrameHost } from "./frameCore.ts";
 import { mountPerfHud, type HudRow } from "./perfHud.ts";
 import {
-  attachMapPerfHud, LongTaskMeter, LONG_TASK_WINDOW_MS, mapPerfRows, perfReadingText, sourceTileCounts,
+  attachMapPerfHud, deviceLines, layersOnFromStored, LongTaskMeter, LONG_TASK_WINDOW_MS, mapPerfRows, perfReadingText, readDevice, sourceTileCounts,
+  type DeviceReading,
 } from "./mapPerfHud.ts";
 
 function manualLoop(): { loop: FrameLoop; step: (ms: number, n?: number) => void } {
@@ -158,5 +159,105 @@ test("the HUD with page rows, a corner placement and a working copy button; tear
     g.document = prevDoc;
     if (prevNav) Object.defineProperty(globalThis, "navigator", prevNav);
     else Reflect.deleteProperty(globalThis, "navigator");
+  }
+});
+
+// ── the machine's lines (owner report 2026-12-07 12:01 ET, "the system is very
+// slow": the lab has no GPU, so the reading has to say what the owner's
+// machine is and what the page decided about it) ──
+
+const fullDevice: DeviceReading = {
+  gpu: "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  canvas: { width: 3840, height: 1958 }, mapPixelRatio: 2, tier: "full", tierReasons: [],
+  overloaded: false, governorRatio: null, cores: 8, memoryGB: 8,
+  layersOn: ["aircraft", "imagery", "powergrid", "terrain"], styleLayers: 24, sources: 12,
+};
+
+test("device lines: the GPU, the pixels drawn per frame, the page's device class and the layers that are on", () => {
+  const lines = deviceLines(fullDevice);
+  assert.equal(lines[0], "gpu: ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)");
+  assert.equal(lines[1], "canvas: 3840x1958 (7.5 MP drawn per frame) · map pixel ratio 2");
+  assert.equal(lines[2], "device class: full · overloaded no · governor ratio not stepped");
+  assert.equal(lines[3], "cpu cores: 8 · device memory: 8 GB");
+  assert.equal(lines[4], "layers on (4): aircraft, imagery, powergrid, terrain");
+  assert.equal(lines[5], "style layers: 24 · sources: 12");
+});
+
+test("device lines: a field the browser will not give reads n/a, never a guess; a lowered ratio and its reason are shown", () => {
+  const lines = deviceLines({
+    gpu: null, canvas: null, mapPixelRatio: null, tier: "reduced", tierReasons: ["integrated GPU", "4 GB memory"],
+    overloaded: true, governorRatio: 1.25, cores: null, memoryGB: null, layersOn: null, styleLayers: null, sources: null,
+  });
+  assert.equal(lines[0], "gpu: n/a");
+  assert.equal(lines[1], "canvas: n/a · map pixel ratio n/a");
+  assert.equal(lines[2], "device class: reduced (integrated GPU; 4 GB memory) · overloaded yes · governor ratio 1.25");
+  assert.equal(lines[3], "cpu cores: n/a · device memory: n/a");
+  assert.equal(lines[4], "layers on (n/a): n/a");
+  assert.equal(lines[5], "style layers: n/a · sources: n/a");
+  assert.equal(deviceLines({ ...fullDevice, layersOn: [] })[4], "layers on (0): none");
+});
+
+test("layers on come from the page's own stored record; anything else is null, not an empty list", () => {
+  assert.deepEqual(layersOnFromStored(JSON.stringify({ v: 1, layers: ["aircraft", "terrain"], camera: null })), ["aircraft", "terrain"]);
+  assert.deepEqual(layersOnFromStored(JSON.stringify({ v: 1, layers: ["a", 7, null] })), ["a"]);
+  assert.equal(layersOnFromStored(null), null);
+  assert.equal(layersOnFromStored("{not json"), null);
+  assert.equal(layersOnFromStored(JSON.stringify({ v: 1 })), null);
+});
+
+test("the copied reading carries the device lines between the camera and the rows", () => {
+  const txt = perfReadingText([{ label: "frame p95", value: "41.0 ms", level: "bad" }], {
+    atIso: "2026-12-07T17:01:00.000Z", url: "https://voltradeai.com/app?perf=1#/data", userAgent: "UA", viewport: "1920x979", dpr: 2,
+    camera: { lng: -74.02, lat: 40.42, zoom: 11.5, pitch: 60 }, terrain: true, projection: "globe", device: fullDevice,
+  });
+  const lines = txt.split("\n");
+  assert.equal(lines[4], "camera: 40.4200,-74.0200 z11.50 pitch 60 · projection globe · terrain on");
+  assert.equal(lines[5], "gpu: ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)");
+  assert.equal(lines[10], "style layers: 24 · sources: 12");
+  assert.equal(lines[11], "frame p95: 41.0 ms (bad)");
+  // without a device reading the text is exactly what it was before
+  const bare = perfReadingText([], { atIso: "t", url: "u", userAgent: "UA", viewport: "1x1", dpr: 1, camera: null, terrain: null, projection: null });
+  assert.equal(bare.split("\n").length, 5);
+});
+
+test("readDevice: reads the map's own context and canvas; each blocked read leaves the rest", () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const saved = { tier: g.__vtDeviceTier, over: g.__vtOverloaded, gov: g.__vtGovRatio };
+  try {
+    g.__vtDeviceTier = { tier: "full", reasons: [] };
+    delete g.__vtOverloaded;
+    g.__vtGovRatio = 1.5;
+    let contexts = 0;
+    const gl = { RENDERER: 0x1f01, getExtension: (n: string) => (n === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: 0x9246 } : null), getParameter: (p: number) => (p === 0x9246 ? "ANGLE (Test GPU)" : "masked") };
+    const map = {
+      getZoom: () => 11, getPitch: () => 60, getCenter: () => ({ lng: 0, lat: 0 }),
+      getCanvas: () => ({ width: 2560, height: 1300, getContext: (k: string) => { contexts++; return k === "webgl2" ? gl : null; } }),
+      getPixelRatio: () => 1.5,
+      getStyle: () => ({ layers: [1, 2, 3], sources: { a: {}, b: {} } }),
+    };
+    const d = readDevice(map);
+    assert.equal(d.gpu, "ANGLE (Test GPU)");
+    assert.deepEqual(d.canvas, { width: 2560, height: 1300 });
+    assert.equal(d.mapPixelRatio, 1.5);
+    assert.equal(d.tier, "full");
+    assert.equal(d.overloaded, false, "a classified device with no overload flag yet is not overloaded");
+    assert.equal(d.governorRatio, 1.5);
+    assert.equal(d.styleLayers, 3);
+    assert.equal(d.sources, 2);
+    assert.equal(contexts, 1, "one context lookup on the map's own canvas");
+    // a canvas that throws and a style that throws: the other fields survive
+    const broken = readDevice({
+      getZoom: () => 0, getPitch: () => 0, getCenter: () => ({ lng: 0, lat: 0 }),
+      getCanvas: () => { throw new Error("context lost"); }, getPixelRatio: () => 1, getStyle: () => { throw new Error("style gone"); },
+    });
+    assert.equal(broken.gpu, null);
+    assert.equal(broken.canvas, null);
+    assert.equal(broken.mapPixelRatio, 1);
+    assert.equal(broken.styleLayers, null);
+    assert.equal(broken.tier, "full");
+  } finally {
+    if (saved.tier === undefined) delete g.__vtDeviceTier; else g.__vtDeviceTier = saved.tier;
+    if (saved.over === undefined) delete g.__vtOverloaded; else g.__vtOverloaded = saved.over;
+    if (saved.gov === undefined) delete g.__vtGovRatio; else g.__vtGovRatio = saved.gov;
   }
 });
