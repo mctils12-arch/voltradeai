@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import {
   CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
   cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
@@ -74,6 +75,17 @@ test("layer defs: colour = type on all three, dash = status, solid layer exclude
   assert.equal(d.active.paint["line-dasharray"], undefined);
 });
 
+test("every layer def passes the MapLibre style spec (an invalid paint expression makes MapLibre drop the layer silently)", () => {
+  // found 2026-12-07 by the harness battery: a zoom curve nested inside "*" dropped the whole solid layer
+  const defs = cableLayerDefs();
+  const style = {
+    version: 8 as const, sources: { [CABLE_SOURCE_ID]: { type: "geojson" as const, data: { type: "FeatureCollection", features: [] } } },
+    layers: Object.values(defs),
+  };
+  const errors = validateStyleMin(style as never);
+  assert.deepEqual(errors.map((e: { message: string }) => e.message), []);
+});
+
 test("add then remove leaves no layer and no source behind (teardown on toggle-off)", () => {
   const layers = new Map<string, unknown>(); const sources = new Map<string, unknown>();
   const map = {
@@ -99,7 +111,8 @@ test("card: a power segment in a named system shows the system's facts with sour
   const c = cableDetail({ t: "power", tb: "power", id: 123, s: 0 }, DOC, "metric");
   assert.equal(c.title, "NorNed");
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
-  assert.equal(f.Type, "Power cable / interconnector (OSM tag power)");
+  assert.equal(f.Type, "Power cable / interconnector");
+  assert.equal(f["Type from"], "the power tag (OSM)");
   assert.equal(f.Operator, "TenneT; Statnett");
   assert.equal(f.Owners, "Statnett, TenneT (Wikidata)");
   assert.equal(f["In service since"], "2008 (Wikidata)");
@@ -107,6 +120,8 @@ test("card: a power segment in a named system shows the system's facts with sour
   assert.equal(f.Ends, "Feda to Eemshaven");
   assert.equal(f.Voltage, "450 kV");
   assert.equal(f.Rating, "700 MW");
+  const multi = cableDetail({ t: "power", id: 5, s: 0 }, { systems: [{ rel: 1, name: "X", rating: "250 MW;440 MW" }] }, "metric");
+  assert.equal(Object.fromEntries(multi.facts.map((x) => [x.label, x.value])).Rating, "250 MW / 440 MW");
   assert.equal(c.sourceUrl, "https://www.openstreetmap.org/way/123");
   assert.match(c.body, /relation\/99/);
   assert.match(c.body, /skewed to Europe/);
@@ -145,6 +160,8 @@ test("voltage and length tags parse only what they can read without guessing", (
 
 test("status note is built from the file's own counts", () => {
   const s = cableStatusNote(doc);
-  assert.match(s, /power cable/);
+  assert.match(s, /power/);
+  assert.match(s, /type not tagged/);
+  assert.ok(s.includes(`${doc.by_type.power.segments.toLocaleString("en-US")} power`));
   assert.match(s, /skewed to Europe/);
 });

@@ -149,6 +149,18 @@ const list = (xs: (string | null | undefined)[] | undefined): string | null => {
   return ys.length ? Array.from(new Set(ys)).join(", ") : null;
 };
 
+/** The tag that decided a type, in words (the build script's `tb`). */
+export const TYPE_BASIS_WORDS: Readonly<Record<string, string>> = {
+  "seamark:cable_submarine:category": "the nautical-chart category tag (OSM)",
+  power: "the power tag (OSM)",
+  "disused:power": "the disused power tag (OSM)",
+  "construction:power": "the construction power tag (OSM)",
+  "proposed:power": "the proposed power tag (OSM)",
+  "telecom:medium": "the telecom medium tag (OSM)",
+  communication: "the communication tag (OSM)",
+  "disused:communication": "the disused communication tag (OSM)",
+};
+
 export interface CableCard {
   title: string;
   subtitle: string;
@@ -176,7 +188,8 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
 
   const basis = str(p.tb);
-  add("Type", basis ? `${CABLE_TYPE_LABEL[t]} (OSM tag ${basis})` : CABLE_TYPE_LABEL[t]);
+  add("Type", CABLE_TYPE_LABEL[t]);
+  if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `OSM tag ${basis}`);
   if (sysName && sysName !== title) add("System", sysName);
   else if (!sysName && wd?.label && wd.label !== title) add("System", `${wd.label} (Wikidata)`);
   add("Reference", str(p.ref) || sys?.ref || null);
@@ -203,7 +216,9 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const volt = fmtVoltageTag(p.v) || fmtVoltageTag(sys?.voltage)
     || (wd?.voltage_v ? `${fmtVoltageTag(wd.voltage_v)} (Wikidata)` : null);
   add("Voltage", volt);
-  add("Rating", sys?.rating || (wd?.power_mw ? `${wd.power_mw.toLocaleString("en-US")} MW (Wikidata)` : null));
+  // a multi-circuit relation lists one value per circuit ("250 MW;250 MW;440 MW"): shown as a list, not summed
+  const rating = sys?.rating ? sys.rating.split(";").map((s) => s.trim()).filter(Boolean).join(" / ") : null;
+  add("Rating", rating || (wd?.power_mw ? `${wd.power_mw.toLocaleString("en-US")} MW (Wikidata)` : null));
   add("Capacity", str(p.cap));
   add("Circuits", str(p.ci) || sys?.circuits || null);
   add("Cables", str(p.cb));
@@ -236,8 +251,11 @@ export interface CableMap {
  *  (planned). Colour = type on all three, from cableColorExpression(). */
 export function cableLayerDefs(): Record<keyof typeof CABLE_LAYER_IDS, Record<string, unknown>> {
   const color = cableColorExpression();
-  const untaggedThin = ["match", ["get", "t"], "untagged", 0.75, "other", 0.75, 1] as unknown[];
-  const width = ["*", untaggedThin, ["interpolate", ["linear"], ["zoom"], 2, 0.7, 8, 1.5, 14, 2.4]];
+  // "zoom" may only drive a TOP-LEVEL interpolate (style-spec rule; a zoom
+  // curve nested inside "*" fails validation and MapLibre drops the layer), so
+  // the thinner untagged/other lines are a match inside each zoom stop.
+  const stop = (w: number) => ["match", ["get", "t"], ["untagged", "other"], Math.round(w * 0.75 * 100) / 100, w];
+  const width = ["interpolate", ["linear"], ["zoom"], 2, stop(0.7), 8, stop(1.5), 14, stop(2.4)];
   return {
     active: {
       id: CABLE_LAYER_IDS.active, type: "line", source: CABLE_SOURCE_ID,
@@ -285,6 +303,9 @@ export function removeCableLayers(map: CableMap): boolean {
 /** Status line for the layers panel, from the file's own counts. */
 export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number }> } | null): string {
   const bt = doc?.by_type;
-  const parts = bt ? CABLE_TYPE_ORDER.filter((t) => bt[t]?.segments).map((t) => `${CABLE_TYPE_LABEL[t].toLowerCase()} ${bt[t].segments.toLocaleString("en-US")}`) : [];
-  return `OSM seamark:type=cable_submarine, coloured by tagged type${parts.length ? ` (${parts.join(", ")})` : ""}. ${CABLE_COVERAGE_NOTE}`;
+  const power = bt?.power?.segments;
+  const untagged = bt?.untagged?.segments;
+  const counts = [power ? `${power.toLocaleString("en-US")} power` : null, untagged ? `${untagged.toLocaleString("en-US")} type not tagged` : null]
+    .filter(Boolean).join(", ");
+  return `OpenStreetMap (ODbL): colour = the cable's tagged type${counts ? ` (${counts})` : ""}. Coverage skewed to Europe / NE Atlantic.`;
 }
