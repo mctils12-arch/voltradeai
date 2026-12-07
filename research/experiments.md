@@ -122678,7 +122678,7 @@ STILL OPEN, in order of expected value (each its own PR):
 ROLLBACK TRIGGER: any report of a fill, line or raster that must draw over icons and no longer does, or the one-stack ratchet failing on main. Rollback is reverting this PR; the custom-float pass is independent of it.
 STARVED: yes (items 1-4 above).
 
-## 2026-12-07 — [PRODUCT] Submarine cables: type and colour, power interconnectors back as their own class, system names and Wikidata facts (version at the lead's call)
+## 2026-12-07 — [PRODUCT] Submarine cables: type and colour, power interconnectors back as their own class, system names and Wikidata facts (v1.0.1612)
 
 TERRITORY (this agent's first entry in the cables / rigs / pipelines program, owner's ask 2026-12-07: "the type and the color of the cables … add oil rigs and pipe lines and the info on them"): scripts/submarine_cables_build.py, client/public/cables/submarine_cables.json, client/src/lib/submarineCables.ts (+ test), its harness battery in scripts/visual_check.mjs; datamap.tsx wiring only, in its own commits. Shared files touched last: datacore/layers.json (the submarine_cables entry only, rewritten by the build script), datacore/LICENSING_AUDIT.md (4 rows), research/wishlist.md (one entry), client/src/lib/units.ts (KM_PER_MI exported, no behaviour change).
 
