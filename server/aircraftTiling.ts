@@ -322,6 +322,10 @@ export interface TiledFetchDeps {
    *  (providers/aircraft/licenceGate.ts): in commercial mode a provider that
    *  is not cleared for commercial use is passed over, with no request sent. */
   licence?: (providerKey: string) => boolean;
+  /** Called once per disc as it settles, centre disc first: true = it
+   *  answered. The route uses it to answer with first rows instead of waiting
+   *  for every disc (aircraftViewportFirst.ts). */
+  onDisc?: (ok: boolean) => void;
 }
 
 export interface TiledFetchResult {
@@ -357,6 +361,7 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
     governor = adsbLolGovernor,
     licence = (key: string) => licenceGate(key, "viewport", deps.env),
+    onDisc,
   } = deps;
   // adsb.lol's key goes to adsb.lol only
   const governedHeaders = { ...headers, ...adsbLolKeyHeader(deps.env) };
@@ -410,11 +415,17 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
   }
 
   const first = await oneDisc(plan.centers[0]);
+  onDisc?.(first != null);
   if (first == null) throw new Error(errs.join(" | ") || "all providers failed");
 
   const rest = await Promise.all(
     plan.centers.slice(1).map((c, i) =>
-      (async () => { await sleep(spacingMs * (i + 1)); return oneDisc(c); })()),
+      (async () => {
+        await sleep(spacingMs * (i + 1));
+        const rows = await oneDisc(c);
+        onDisc?.(rows != null);
+        return rows;
+      })()),
   );
   const ok = [first, ...rest].filter((x): x is any[] => x != null);
   return { aircraft: dedupeByHex(ok), sources: Array.from(sources), discsOk: ok.length, errs };

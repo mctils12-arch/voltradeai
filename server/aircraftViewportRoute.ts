@@ -11,16 +11,29 @@
 // slots, the provider chain, the refresh and the handler.
 //
 // The seams a test uses, all absent in production: `fetchImpl`, `governor`,
-// `env`, `gapFill`, `archiveAircraft`.
+// `env`, `gapFill`, `archiveAircraft`, `heldRows`.
+//
+// FIRST ROWS FIRST (2026-12-06, Law V; the rules are in
+// aircraftViewportFirst.ts). A view with no cached answer no longer waits for
+// every disc of its plan, and is never told 502 while the worldwide snapshot
+// holds aircraft for the same ground: it gets those rows at once, marked
+// `partial`, and the finished refresh on a later poll. A cache hit is
+// untouched.
 
 import type { Express } from "express";
 import { archiveAircraft as archiveAircraftToDisk, type AircraftPoint, type SitePoint } from "./datacoreArchive";
 import { applyViewport } from "./viewport";
 import { complianceAuditTick } from "./providerCompliance";
 import { raceDeadline, slotExpired, makeSlot, swrDecision, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
-import { planDiscs, fetchDiscs, tilingEnvelope, MAX_DISCS_PER_REFRESH, type DiscProvider } from "./aircraftTiling";
+import { planDiscs, fetchDiscs, tilingEnvelope, MAX_DISCS_PER_REFRESH, type DiscPlan, type DiscProvider } from "./aircraftTiling";
 import { gapFiller as sharedGapFiller, type GapFiller } from "./coverageGapFill";
 import { noteBackoff, noteRecovered, noteViewportOutage, noteViewportServed } from "./providers/aircraft/providerEvents";
+import { AIRCRAFT_PROVIDERS } from "./providers/aircraft/index";
+import { aircraftLiveLookup } from "./globalAircraft";
+import type { BBox, SnapRow } from "./globalSnapshot";
+import {
+  FillProgress, PARTIAL_RETRY_AFTER_MS, answerColdViewport, heldRowsForPlan, outageRetryAfterS, partialPayload, type ColdAnswer,
+} from "./aircraftViewportFirst";
 import { trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import type { UpstreamGovernor } from "./adsbGovernor";
@@ -41,6 +54,8 @@ export interface AircraftViewportDeps {
   gapFill?: GapFiller;
   /** where a refresh's rows are archived (default: the permanent archive on disk) */
   archiveAircraft?: (aircraft: AircraftPoint[], sites: SitePoint[]) => unknown;
+  /** what is already held for a box (default: the worldwide snapshot's rows, once its routes are registered) */
+  heldRows?: (bbox: BBox) => SnapRow[];
 }
 
 export interface AircraftViewportHandle {
@@ -63,11 +78,17 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   const ARCHIVE_SITES = deps.sites;
   const archiveAircraft = deps.archiveAircraft ?? archiveAircraftToDisk;
   const gapFiller = (): GapFiller => deps.gapFill ?? sharedGapFiller();
+  const heldRows = deps.heldRows ?? ((bbox: BBox): SnapRow[] => aircraftLiveLookup()?.inBbox(bbox) ?? []);
+  /** ms each registered provider's viewport backoff still has to run (0 or less = none) */
+  const backoffWaits = (): number[] => AIRCRAFT_PROVIDERS.map((p) => backoffUntil(p.key) - Date.now());
   // memory audit 2026-11-03 A3: entries unused for VOLTRADE_IDLE_TTL_MIN are
   // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
   const aircraftCache = idleTtlMap<string, { at: number; data: any }>("routes.aircraftCache");
   trackMap("routes.aircraftCache", aircraftCache, 20); // memory audit 2026-11-03 A0
   const aircraftInflight: Map<string, InflightSlot<any>> = new Map();
+  // how far each in-flight refresh has got (discs settled), by the same key:
+  // the cold path answers with first rows instead of waiting for every disc
+  const aircraftFills: Map<string, FillProgress> = new Map();
   // [SPEED WAVE 1 S-A1] fresh-serve window before a background refresh is
   // triggered; staleWarn is the outer bound past which the client is told
   // the payload may be outdated (a full missed refresh cycle, not routine
@@ -97,6 +118,9 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
       { key: "airplaneslive", label: "airplanes.live (ADS-B, community)", arr: "ac", url: (la, lo, r) => `https://api.airplanes.live/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}` },
       { key: "adsbfi", label: "adsb.fi (ADS-B, community)", arr: "aircraft", url: (la, lo, r) => `https://opendata.adsb.fi/api/v2/lat/${la.toFixed(3)}/lon/${lo.toFixed(3)}/dist/${r}` },
     ];
+    // this refresh's progress, when a request started it (the same key the
+    // handler builds; the archive tick's own calls have none)
+    const progress = aircraftFills.get(`${lamin},${lamax},${lomin},${lomax}|${tiled ? "t" : "1"}`);
     const fetched = await fetchDiscs(plan, {
       providers: PROVIDERS, headers: UA,
       backoffActive,
@@ -105,6 +129,7 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
       // not in routes.ts's helpers: those are shared with the trains and AIS feeds.
       backoffBump: (p, error) => { backoffBump(p); noteBackoff(p, "viewport", backoffUntil(p), error ?? null); },
       backoffClear: (p) => { noteRecovered(p, "viewport"); backoffClear(p); },
+      onDisc: (ok) => progress?.note(ok),
       // tests only (absent in production: fetchDiscs' own defaults apply)
       fetchImpl: deps.fetchImpl, governor: deps.governor, env: deps.env,
     });
@@ -132,8 +157,11 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
   function getOrStartAircraftFetch(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean): Promise<any> {
     let slot = aircraftInflight.get(key);
     if (slotExpired(slot, Date.now())) {
+      const progress = new FillProgress(planDiscs(lamin, lamax, lomin, lomax, tiled ? MAX_DISCS_PER_REFRESH : 1).centers.length);
+      aircraftFills.set(key, progress);
       slot = makeSlot(() => fetchAircraft(lamin, lamax, lomin, lomax, tiled), Date.now(), (self) => {
         if (aircraftInflight.get(key) === self) aircraftInflight.delete(key);
+        if (aircraftFills.get(key) === progress) aircraftFills.delete(key);
       });
       aircraftInflight.set(key, slot);
     }
@@ -156,6 +184,26 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
     getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled)
       .then((data) => { setAircraftCache(key, data); noteViewportServed(); })
       .catch((e) => noteViewportOutage(String(e?.message || e), "cached rows"));
+  }
+
+  // FIRST ROWS FIRST: what a view with no cached answer is told. The refresh
+  // is started (or joined) and is cached when it lands, whoever waited; the
+  // answer is the refresh if it has already settled, else what the worldwide
+  // snapshot holds for the plan's footprint, else the first disc. It throws
+  // only when the refresh failed AND nothing is held, or when nothing is held
+  // and no disc settled inside the deadline: the handler's 502.
+  async function coldViewportAnswer(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean): Promise<{ answer: ColdAnswer<AircraftViewportAnswer>; plan: DiscPlan }> {
+    const full: Promise<AircraftViewportAnswer> = getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled);
+    full.then((d) => { setAircraftCache(key, d); noteViewportServed(); }).catch(() => {});
+    const plan = planDiscs(lamin, lamax, lomin, lomax, tiled ? MAX_DISCS_PER_REFRESH : 1);
+    const answer = await answerColdViewport({
+      full,
+      progress: aircraftFills.get(key) ?? new FillProgress(plan.centers.length),
+      held: () => heldRowsForPlan(heldRows({ lamin, lamax, lomin, lomax }), plan, Date.now()),
+      deadlineMs: ROUTE_DEADLINE_MS,
+      sleep: (ms) => new Promise<void>((r) => { const tm = setTimeout(r, ms); tm.unref?.(); }),
+    });
+    return { answer, plan };
   }
 
   app.get("/api/data/aircraft", async (req, res) => {
@@ -208,28 +256,42 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
     }
     try {
       // No cache entry at all for this bbox key (first hit, or long since
-      // evicted) — this is the only path that still blocks on the
-      // upstream. In-flight dedup: concurrent visitors on the same bbox
+      // evicted): first rows first (coldViewportAnswer above).
+      // In-flight dedup: concurrent visitors on the same bbox
       // share ONE upstream request (rate-limit protection is server-wide,
       // not per-tab). Same stuck-slot defense as trains ([REPAIR
       // 2026-07-05]): a slot older than the expiry is abandoned, no
       // request waits past the route deadline (falls to the 502 below),
       // and a late-settling orphan can't clobber its replacement.
-      const data = await raceDeadline(getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled), ROUTE_DEADLINE_MS, "aircraft");
+      const { answer, plan } = await raceDeadline(coldViewportAnswer(key, lamin, lamax, lomin, lomax, tiled), ROUTE_DEADLINE_MS, "aircraft");
+      if (answer.kind === "partial") {
+        res.set("Cache-Control", "no-store"); // the next poll must reach the server: more rows are on their way
+        // how long to wait before asking again: the discs still loading, or
+        // (a refresh that could ask nobody) the first backoff that ends
+        const retryMs = answer.refreshError ? outageRetryAfterS(backoffWaits()) * 1000 : PARTIAL_RETRY_AFTER_MS;
+        res.set("Retry-After", String(Math.max(1, Math.ceil(retryMs / 1000))));
+        if (answer.refreshError) noteViewportOutage(answer.refreshError, "held rows");
+        return res.json(applyViewport(partialPayload(answer, plan, Date.now(), retryMs), req.query.bbox, "aircraft", (a: { lon: number; lat: number }) => [a.lon, a.lat]));
+      }
+      const data = answer.data;
       setAircraftCache(key, data);
-      noteViewportServed(); // ends an outage, if one was running: one audit line
       if (String(req.query.since || "") === String(data.time)) {
         return res.json({ unchanged: true, time: data.time, count: data.count });
       }
       res.json(applyViewport(data, req.query.bbox, "aircraft", (a: any) => [a.lon, a.lat]));
     } catch (e: any) {
       // No cache existed to fall back on (the SWR branch above already
-      // handles every case where one does) — an honest outage response.
+      // handles every case where one does) AND the worldwide snapshot holds
+      // no row for this footprint (coldViewportAnswer gives those first): an
+      // honest outage response, with how long to wait before asking again
+      // (2026-12-04: one browser asked every 2 s through a 90-minute outage).
       res.set("Cache-Control", "no-store"); // never let an edge cache an outage
+      const retryS = outageRetryAfterS(backoffWaits());
+      res.set("Retry-After", String(retryS));
       // recorded once when it starts, not once per refused request (2026-12-04:
       // 972 of these went to one browser and nothing wrote it down)
       noteViewportOutage(String(e?.message || e), "502");
-      res.status(502).json({ error: `aircraft feed unavailable: ${e?.message || e}`, aircraft: [] });
+      res.status(502).json({ error: `aircraft feed unavailable: ${e?.message || e}`, retry_after_s: retryS, aircraft: [] });
     }
   });
 
