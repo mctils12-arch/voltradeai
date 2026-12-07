@@ -11,7 +11,7 @@ import express from "express";
 import {
   summarizeHour, runGnssSummaryPass, readGnssSummaries, gnssOnsetEvents, straitDropEvents, faaProgramEvents,
   parseDisruptionsQuery, disruptionsAnswer, buildDisruptions, registerDisruptionsRoute, _resetDisruptionsForTests,
-  GNSS_ONSET, STRAIT_DROP, type GnssHourSummary, type SummaryCell,
+  GNSS_ONSET, STRAIT_DROP, disruptionUnreadableLines, type GnssHourSummary, type SummaryCell,
 } from "./disruptionEvents";
 import { chokepointDir, type GateHourRecord } from "./chokepointTransits";
 import { _clearGnssCaches } from "./replayGnss";
@@ -55,6 +55,11 @@ test("summary pass: writes each closed hour once, missing only after 3 h, reads 
   assert.equal(sums.get(T0)?.state, "missing");
   const again = await runGnssSummaryPass({ baseDir: base, nowMs: now * 1000, cold: null, maxHours: 48 });
   assert.equal(again.summarized, 0, "an hour is summarized once");
+  // a torn last line (a crash mid-append) is skipped and counted, and its hour is done again
+  const before = disruptionUnreadableLines();
+  fs.appendFileSync(path.join(base, "gnss_cells_hourly", `${new Date((T0 + 4 * H) * 1000).toISOString().slice(0, 10)}.jsonl`), '{"t":12');
+  assert.equal(readGnssSummaries(T0, T0 + 5 * H, base).get(T0 + 4 * H)?.total, 10);
+  assert.equal(disruptionUnreadableLines(), before + 1);
 });
 
 /** quiet baseline hours (same UTC hour, prior days) + the hour under test */

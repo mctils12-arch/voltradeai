@@ -133,6 +133,9 @@ export function summarizeHour(hourSec: number, hour: { n: number; t: Int32Array;
   return { total: all.size, cells: out };
 }
 
+/** lines that did not parse (a torn last line after a crash): skipped and counted */
+let unreadableLines = 0;
+export function disruptionUnreadableLines(): number { return unreadableLines; }
 function readJsonlFile(fp: string): unknown[] {
   let text: string;
   try {
@@ -144,7 +147,8 @@ function readJsonlFile(fp: string): unknown[] {
   const out: unknown[] = [];
   for (const line of text.split("\n")) {
     if (!line) continue;
-    try { out.push(JSON.parse(line)); } catch { /* a torn last line from a crash: skipped, the hour is re-summarized */ }
+    // a torn last line from a crash: skipped and counted; its hour is summarized again
+    try { out.push(JSON.parse(line)); } catch (e: unknown) { unreadableLines++; if (unreadableLines === 1) console.warn(`[disruptions] unreadable line in ${fp}:`, e instanceof Error ? e.message : e); }
   }
   return out;
 }
