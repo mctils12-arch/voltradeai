@@ -122811,7 +122811,7 @@ TESTS: server/r2ArchiveVerify.test.ts, 6.
 NEXT: after deploy, run `?prefix=archive/`, `?prefix=permanent/`, and `?key=` on the 12 hours read on 2026-12-06 (5 at a time), and record the result here. H.2 and H.3 stay gated until the listing and the hashes match.
 STARVED: no (next: G.2b, built locally, held by the PR cap).
 ## 2026-12-06 (Sun, ~22:25Z, built locally; held under the PR cap and the merge hold) [PIPELINE] — T-DATACORE (server/freshnessTable.ts + test, new; server/procedures.ts one registration) + its UI counterpart (client/src/pages/qualityDashboard.tsx Freshness section, client/src/lib/freshnessView.ts + test, new; scripts/visual_check.mjs one fixture) + shared (server/bot.ts one health block, server/routes.ts one route, UI_COVERAGE.md, package.json, research/experiments.md) — GridVision overhaul G.3: one freshness table on /api/health and in the Data quality panel (v1.0.1603)
-VERSION: v1.0.1603 (rebased onto main v1.0.1602; first committed as 1.0.1600 on main v1.0.1599; the lead renumbers).
+VERSION: v1.0.1616 (set at the lead's call; rebased onto main v1.0.1615; first committed as 1.0.1600 on main v1.0.1599).
 TERRITORY: T-DATACORE primary; the Data quality panel is its UI counterpart (#/data/quality, not datamap.tsx).
 WHY: until now freshness was spread across `feeds` (dead air), `jobs` (heartbeats), `charts` (#1943) and the streams inventory's keyword heuristic, which parses cadence prose. No single view said, per source: newest record, expected cadence, age, status.
 WHAT:
