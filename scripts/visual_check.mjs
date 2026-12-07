@@ -7709,6 +7709,48 @@ async function main() {
         if (drape.draped < 3) {
           checks.failures.push(`drape-order: only ${drape.draped} draped style layer(s) in the heavy-load battery — the one-stack ratchet is not exercising a real layer mix`);
         }
+        // ── BAKE-KEEPER RATCHET (2026-12-07, the cost left after the one-stack
+        // fix): MapLibre frees a terrain tile's bake on ANY source tile event
+        // under it, so each data tick of an icon-only layer (aircraft, vessels,
+        // trains…) re-baked imagery and every fill and line. lib/
+        // terrainBakeKeeper.ts stands in front of that callback. Probe, GL-free
+        // and deterministic: with terrain on, fire one tile event on the style
+        // for a source that feeds only icons and one for a source that feeds a
+        // draped layer, with MapLibre's freeRtt swapped for a recorder. The
+        // first must not reach freeRtt; the second must (the keeper may never
+        // hide a change that is in the bake).
+        const bake = await page.evaluate(() => {
+          const DRAPED = new Set(["background", "fill", "line", "raster", "hillshade", "color-relief"]);
+          const map = window.__vtMap; const keeper = window.__vtBakeKeeper;
+          const tm = map?.terrain?.tileManager;
+          if (!map?.style || !tm || typeof tm.freeRtt !== "function") return { skip: "no terrain tile manager" };
+          if (!keeper) return { skip: "no keeper on the page" };
+          const order = map.style._order || []; const layers = map.style._layers || {};
+          const feeds = new Set(order.map((id) => layers[id]).filter((l) => l?.source && DRAPED.has(l.type)).map((l) => l.source));
+          const used = [...new Set(order.map((id) => layers[id]?.source).filter(Boolean))];
+          const terrainSrc = map.getTerrain?.()?.source;
+          const iconOnly = used.find((id) => !feeds.has(id) && id !== terrainSrc && map.getSource(id)?.type !== "image");
+          const draped = used.find((id) => feeds.has(id) && id !== terrainSrc);
+          const freed = []; let cur = null; const real = tm.freeRtt;
+          tm.freeRtt = () => { freed.push(cur); };
+          try {
+            for (const [tag, id] of [["icon", iconOnly], ["draped", draped]]) {
+              if (!id) continue;
+              cur = tag;
+              map.style.fire("data", { dataType: "source", sourceId: id, tile: { tileID: { key: "probe" } }, source: { type: map.getSource(id)?.type } });
+            }
+          } finally { tm.freeRtt = real; }
+          return { wrapped: keeper.stats().wrapped, iconOnly: iconOnly || null, draped: draped || null, freed };
+        });
+        checks.info.terrainBakeKeeper = bake.skip ? `not exercised: ${bake.skip}` : `icon-only '${bake.iconOnly}' freed=${bake.freed.includes("icon")} · draped '${bake.draped}' freed=${bake.freed.includes("draped")}`;
+        if (bake.skip) {
+          checks.failures.push(`bake-keeper: probe not exercised with terrain on (${bake.skip})`);
+        } else {
+          if (!bake.wrapped) checks.failures.push("bake-keeper: the keeper is not standing in front of MapLibre's terrain data callback with terrain on (lib/terrainBakeKeeper.ts)");
+          if (!bake.iconOnly || !bake.draped) checks.failures.push(`bake-keeper: the heavy-load battery has no ${!bake.iconOnly ? "icon-only" : "draped"} source to probe with`);
+          if (bake.freed.includes("icon")) checks.failures.push(`bake-keeper: a tile event on icon-only source '${bake.iconOnly}' freed the terrain bake — one re-bake per data tick per live layer is back (lib/terrainBakeKeeper.ts)`);
+          if (bake.draped && !bake.freed.includes("draped")) checks.failures.push(`bake-keeper: a tile event on '${bake.draped}', which draws into the bake, did NOT free it — the keeper is hiding real changes`);
+        }
         // ── TRUE-ALTITUDE DATUM RATCHET (human 2026-07-21 round 16: "the
         // plane shoots way up visually in the sky i dont want that"): the
         // aircraft altScale is pinned to 1 in EVERY mesh state — the

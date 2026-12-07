@@ -299,6 +299,7 @@ import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
+import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
   aeroSourceSpec, aeroUnderlayFor, aeroViewReducer, beforeIdAbove,
@@ -3902,6 +3903,7 @@ export default function DataMapPage() {
     let cancelled = false;
     let offScaleUnits: (() => void) | null = null;
     let offDrapeGuard: (() => void) | null = null;
+    let bakeKeeper: TerrainBakeKeeper | null = null;
     (async () => {
       try {
         const maplibregl = (await import("maplibre-gl")).default;
@@ -4019,6 +4021,12 @@ export default function DataMapPage() {
         // mount in async order all over this file, so the guard re-floats
         // buried customs on every styledata instead of trusting add order.
         offDrapeGuard = installDrapeOrderGuard(map as any);
+        // TERRAIN BAKE KEEPER (2026-12-07): a data tick on a source that only
+        // feeds icons (aircraft, vessels, trains…) no longer frees MapLibre's
+        // terrain bake — only sources that draw into it do. One re-bake per
+        // tick per live layer was the cost left after the one-stack fix.
+        bakeKeeper = installTerrainBakeKeeper(map as any);
+        (window as any).__vtBakeKeeper = bakeKeeper; // harness seam (prod-inert, like __vtMap)
         let readyFired = false;
         const ready = () => {
           if (cancelled || readyFired) return;
@@ -4081,6 +4089,8 @@ export default function DataMapPage() {
       cancelled = true;
       try { offScaleUnits?.(); } catch {}
       try { offDrapeGuard?.(); } catch {}
+      bakeKeeper?.dispose();
+      (window as any).__vtBakeKeeper = undefined;
       try { delete (window as any).__vtMap; } catch {}
       try { mapRef.current?.remove(); mapRef.current = null; } catch {}
     };
