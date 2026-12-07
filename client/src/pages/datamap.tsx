@@ -8817,7 +8817,7 @@ export default function DataMapPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.submarine_cables) {
-      removeCableLayers(map as any);
+      removeCableLayers(map);
       setStatus("submarine_cables", "off");
       return;
     }
@@ -8830,7 +8830,7 @@ export default function DataMapPage() {
         const d = await r.json();
         if (signal.aborted) return;
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
-        addCableLayers(map as any, d, firstMarker?.id);
+        addCableLayers(map, d, firstMarker?.id);
         const doc: CableDoc = { systems: d?.systems, wikidata: d?.wikidata };
         cableDetach.push(attachLayerInteractions(map, Object.values(CABLE_LAYER_IDS), (e: any) => {
           const f = e.features?.[0]; if (!f) return;
