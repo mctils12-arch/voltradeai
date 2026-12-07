@@ -87,6 +87,13 @@ test("coverage: the grid demand row is short-labeled and says no reading is not 
   assert.equal(coverageLine(g), "Grid: no recorded data in this window. No grid reading here means no record, not a quiet grid.");
 });
 
+test("coverage: the strait crossings row is short-labeled and says no counts is not a closed strait", () => {
+  const c = layer({ layer: "chokepoints", label: "Strait crossings", grain: "day", status: "none", holds: null,
+    units: { past: 2, held: 0, local: 0, r2: 0, missing: 2, expired: 0, future: 0 } });
+  assert.equal(coverageRowLabel(c), "Straits");
+  assert.equal(coverageLine(c), "Straits: no recorded data in this window. No strait counts here means no record, not a closed strait.");
+});
+
 test("world replays planes and ships with aircraft leading the clock", () => {
   assert.deepEqual(replayKindsFor(WORLD_CHOICE), ["aircraft", "vessels"]);
   assert.deepEqual(replayKindsFor("aircraft"), ["aircraft"]);

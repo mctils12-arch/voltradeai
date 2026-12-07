@@ -122501,3 +122501,63 @@ FOUND, NOT FIXED HERE (next changes in Workstream D, each its own PR):
 - airplanes.live refuses production (403): it costs one refused request per backoff window and returns nothing.
 - server/satellites.ts archives nothing (CelesTrak unreachable from Railway, known as R17); the mirror runs about half as often as scheduled.
 STARVED: yes (next: serve viewport lanes from the snapshot where it is fresh, then one budget per provider).
+## 2026-12-06 (Sunday, market closed, deploy window open) [PRODUCT] — T-DATACORE (server/replayChokepoints.ts new + test, server/replayWindow.ts chokepoints row + REPLAY_MAX_LAYER_NAMES, server/apiProduct.ts docs lists) + its UI counterpart (client/src/lib/replay/straitsReplay.ts new + test, client/src/components/TimeScrubber.tsx, client/src/lib/replay/worldReplay.ts + test, the harness fixture) + shared (server/routes.ts, package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — STRAIT CROSSINGS ON THE TIME MACHINE CLOCK (World Replay Part B step 2, layer 3; chokepoints PR 2 of 2)
+VERSION: v1.0.1608 (rebased onto main v1.0.1607, after #1969 v1.0.1606 which carries the gate table's under_review flag; first written as v1.0.1597).
+
+The lead's GO (2026-12-06): a replay read "as of T" built on readChokepointRecords, a manifest row, a chip, a legend carrying the CC BY attribution, a coverage strip; a thin strait reads "no receiver coverage", its count shown only as "vessels seen".
+
+PRIOR (stated before building): the record (PR 1) holds one line per gate per hour. An as-of-T read is then a 7-day window through the one shared reader (last line wins): the hour T falls in, the 24 h to it, and coverage over the 7 days to it. I expected a cold read under 20 ms and an answer under 6 KB, and no new rule, because coverage classes and the thin rule already live in chokepointTransits.ts (coverageClass, filed before the first run).
+
+BUILT:
+- server/replayChokepoints.ts: GET /api/data/replay/chokepoints?at= (unix or ISO, 2026 onward, not in the future).
+  - Reads ONLY the record, through readChokepointRecords, for the 168 hours up to and including T's hour. A later hour is never read.
+  - Per gate: status ok / no_vessel_data (with the record's why) / not_recorded; the hour's crossings by sea and class, the vessels seen in the gate box, the carry flag; the 24 h sum with hours counted / no data / not recorded, and a floor flag when any hour is missing or carry is false; coverage = coverageClass over the 7 days; traffic_reading = covered or partial; age at the playhead.
+  - Every answer carries `source` = the S-23 CC BY attribution, `counts_source`, `left_out` (Panama, Suez Canal, Malacca north, with reasons) and the basis ("RAW derived counts, not an official transit count and not a signal").
+  - Cache by hour: 60 s for the last 3 h, 10 min older; ages re-stamped from the playhead.
+- Replay window manifest: a "chokepoints" row (day grain over the record's day files, permanent), provenance with the attribution, note "a strait with thin receiver coverage reads 'no coverage', never 'closed'". The whitelist outgrew `REPLAY_LAYERS.length * 2` as a layer-name cap; it is now a fixed REPLAY_MAX_LAYER_NAMES = 16 (the existing "too many layers" test still asserts the 400).
+- Client: lib/replay/straitsReplay.ts StraitsReplayFollower on the same clock. One read per playhead hour, one in flight, 96-answer cache; the six S-23 lines drawn by coverage: covered solid green (the GPS layer's green; DESIGN.md's accent is not restated as a literal), partial solid amber, thin / unknown dashed grey (two filtered layers, since line-dasharray cannot be data-driven). dispose() removes both layers and the source.
+  - Wording: covered "Strait of Dover: 14 crossed this hour (6 into North Sea, 8 into English Channel) · 336 in the 24 h to this hour · hour 16 UTC, 10 min before the playhead"; partial or carry-false says "at least"; thin "Strait of Hormuz: no receiver coverage. 2 vessels seen this hour · …" (never "crossed", never "closed").
+- Time Machine: a "Straits" chip in the On-the-clock row; a panel with the status line, one line per strait, a three-entry coverage legend, and the source note ending "Gate lines: IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0". Coverage strip row "Straits" ("no strait counts here means no record, not a closed strait").
+- No PortWatch number anywhere (wishlist terms question still open).
+
+TRACE (two steps):
+- Chip on → one GET per playhead hour → up to 8 day files of ~6 KB lines each (6 gates × 24 lines/day), parsed once per hour bucket and cached.
+- Map: 6 line features in two layers; nothing else redraws. No archive writes; no trading imports (test asserts the module imports only chokepointTransits).
+
+MEASURED:
+- Real record: NOT exercised. PR 1 (#1965) is not merged, so no record exists on the volume yet. Bench on a synthetic 31-day record in the record's own line format (6 gates, one day with every line written twice): answer 4.9 KB, cold read median 1.7 ms (max 14.8 ms, with the harness running alongside), cached 0.8 ms. PRIOR held on size and time.
+- Live check after both PRs deploy and the first passes run: /api/data/replay/chokepoints?at=<an hour 2+ h ago> should show Gibraltar, Dover and Singapore "covered" or "partial" with crossings, and Hormuz / Bab-el-Mandeb "thin" (PR 1's coverage ratios 0.03), reading "no receiver coverage".
+
+TESTS:
+- server/replayChokepoints.test.ts (6): parse; as of T (the later hour's 999 never read, 24 h sum, covered = traffic, GeoJSON order, attribution and basis on the answer); thin / no_vessel_data / not_recorded / floor; duplicates last-wins through the one reader; route 200/400 + wired once + the manifest row with CC BY provenance; no trading imports.
+- client/src/lib/replay/straitsReplay.test.ts (4): contract, guard (an answer without its attribution is refused), URL on the hour; features (thin dashed grey); wording for covered / partial / carry-false / 24 h floor / no data / not recorded / thin; the follower (one read per hour, RENDER swap, error clears, scrub-back from memory, teardown).
+- worldReplay.test.ts +1 (the Straits row). Targeted: 128 server + 34 replay client pass. tsc ratchet 6 ≤ 6; counter ratchet green, improved pins raised.
+
+HARNESS: node scripts/visual_check.mjs --page data, 0 hard failures at 390/768/1440.
+- New assertions: the Straits chip and its hit-test and pressed state; the covered line in plain words with its age (Law V); the thin line reads "no receiver coverage" with "vessels seen" and never "crossed"/"closed"; the three-entry legend; the CC BY attribution text; a "chokepoints" coverage strip row; both map layers present; toggling off removes both layers, the source and the panel. A scrolled-to screenshot of the straits panel per width.
+- One existing assertion corrected (mine, from #1961): the CAISO stale-hour age is 2.0-3.0 h by construction (the fixture's hour is 2 h before an hour-bucketed read), so a run in the last minutes of an hour printed "3.0 h" and failed; the regex now accepts 3.0 as well. The age statement is still required.
+- Screenshots reviewed: the straits panel reads cleanly at all three widths. Seen, not touched (not this PR's surface): at 390 the collapsed Legend chip sits over the bottom of the open Time Machine sheet (the overlap check runs only at >= 640 px); with the panel scrolled, the sticky close-approach header overlaps the counts line under it.
+
+RESULT vs PRIOR: held on the bench; the real-record check waits on PR 1's deploy.
+STARVED: yes (next: the B3 disruption-events rule design to the lead, then the bf1 forecast-archive repair with the composite_ingredients fix).
+
+ADDENDUM (2026-12-07, at the rebase behind #1969): FIRST REAL NUMBERS FROM THE RECORD, AND SINGAPORE UNDER REVIEW ON THE CLOCK.
+- The record went live with v1.0.1603 at 23:28Z on 12-06. The first pass ran at 23:30:19Z and took 9.6 s: 6 hours counted, 0 with no vessel data, 0 to retry, 147 crossings, carry rebuilt 1 / lost 0, 714 hours left. Later passes ran 6 hours each with 0 no-data and 0 lost joins; 684 hours were left at 00:08Z.
+- The first full day counted, 2026-11-07, read through diag `archive` with requests at least 10 s apart. Every gate had 24 of 24 hours with a line, no hours with no vessel data, and no carry false. The proxy column is the one filed before the build: distinct vessels a day in a ±0.3° box, from the vessels_tracks rollup.
+
+| Gate | Crossings | Mean vessels seen an hour | Hours with ≥ 2 vessels | Proxy, 11-07 |
+|---|---|---|---|---|
+| Dover | 223 | 65 | 24 | 337 |
+| Gibraltar | 166 | 158 | 24 | 382 |
+| Singapore | 62 | 92 | 24 | 650 |
+| Bosporus | 0 | 1.1 | 8 | 37 |
+| Hormuz | 0 | 0 | 0 | 2 |
+| Bab-el-Mandeb | 0 | 0 | 0 | 1 |
+
+- Reading:
+  - Hormuz, Bab-el-Mandeb and the Bosporus are thin, as filed: the panel says "no receiver coverage".
+  - Dover and Gibraltar run at about 1.3× the public daily averages. Ferries are counted. This stays internal: no outside number goes on any surface.
+  - Singapore is undercounted because our receivers see it almost only east of the line (#1969's addendum has the evidence). On the clock it now reads "count under review (…)", grey and dashed, and is never counted as covered.
+- Built here: the replay read passes the gate table's `under_review` through and forces `traffic_reading` false for that gate. The panel line names the reason. The legend gains an under-review entry when such a gate is in the answer. The status line counts it apart ("x of 6 straits have receiver coverage (1 under review)").
+- Tests: 1 new server test (a box that looks covered is still not traffic under review) and 1 new client test (wording, style, status). The harness fixture adds Singapore under review: the line must say "count under review" with its reason, must never say "crossed" or "covered", and the legend must show 4 entries.
+- Machine note: `server/eventStudy.test.ts`'s boot test fails locally ("expected 13, got 12"). Traced by another agent to this machine's shared heartbeat store under /data/voltrade sitting at its 12-run cap from local runs. CI's own test job passes on main, so it is machine state, not this change.
