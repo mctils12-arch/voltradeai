@@ -122562,7 +122562,7 @@ ADDENDUM (2026-12-07, at the rebase behind #1969): FIRST REAL NUMBERS FROM THE R
 - Tests: 1 new server test (a box that looks covered is still not traffic under review) and 1 new client test (wording, style, status). The harness fixture adds Singapore under review: the line must say "count under review" with its reason, must never say "crossed" or "covered", and the legend must show 4 entries.
 - Machine note: `server/eventStudy.test.ts`'s boot test fails locally ("expected 13, got 12"). Traced by another agent to this machine's shared heartbeat store under /data/voltrade sitting at its 12-run cap from local runs. CI's own test job passes on main, so it is machine state, not this change.
 ## 2026-12-07 [PRODUCT] — T-CLIENT (client/src/render/perfHud.ts, client/src/render/mapPerfHud.ts + test, a mount-only commit in client/src/pages/datamap.tsx, scripts/visual_check.mjs perfhud) + shared (research/experiments.md, ci/counter_baseline.txt)
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1609 (set at the lead's call).
 WHY: the GridVision A.5 gate (frame p95 < 16.7 ms on the S24) cannot be measured in the sandbox. Headless Chromium renders on the CPU (SwiftShader), and its frame times are relative only (the 3D baseline, #1977). The owner's phone is the instrument. Before this, `?perf=1` mounted nothing on /data (A2 finding).
 BUILT:
 - perfHud.ts: mountPerfHud gains page rows (extraRows), a corner placement, a shown-rows filter and a "copy numbers" button. Only the button takes the pointer. It uses the clipboard API, with an execCommand fallback, and says "copied" or "copy failed". Teardown also clears the button's timer.
