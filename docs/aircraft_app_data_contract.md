@@ -233,10 +233,12 @@ This endpoint contains no FAA flight-plan or SWIM field.
 
 `GET /api/data/aircraft/trips/:hex`
 
-The same flight objects as endpoint 4 for one hex, cached 5 minutes. Its times
-are the archive's stamps, which can be later than the fix times of endpoints 3
-and 4 by the feed's position age (under a minute). Prefer endpoint 4 when the
-result feeds endpoint 3.
+The same flight objects as endpoint 4 for one hex, cached 5 minutes. Since
+2026-12-06 its times are the FIXES' own times (the archive stamp minus the
+feed's position age), from the same de-duplicated series the plane card's
+`GET /api/data/track/aircraft/:hex` splits, so a trip's start_t / end_t / fixes
+match the flight that route returns for it (server/aircraftFlightTrack.ts).
+Before that they were the archive's receive stamps, up to about a minute later.
 
 ## 6. The server's tracked tail list (existing)
 

@@ -35,6 +35,7 @@ import {
   recentTrackCached, archiveStats, archiveBaseDir,
 } from "./datacoreArchive";
 import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
+import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { registerAircraftFindRoute } from "./aircraftFind";
@@ -1131,6 +1132,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const id = String(req.params.id || "").slice(0, 24);
     if (!id) return res.status(400).json({ error: "id required" });
     try {
+      // 2026-12-06 (owner report: the watched plane's logged section loses its
+      // start): an aircraft gets its WHOLE flight, evenly thinned, fix times,
+      // labelled altitude (server/aircraftFlightTrack.ts). Same path, same
+      // fields plus new ones; vessels and trains keep the read below.
+      if (kind === "aircraft") {
+        const hex = id.toLowerCase();
+        if (!/^[0-9a-f~]{6,7}$/.test(hex)) return res.status(400).json({ error: "icao24 hex required" });
+        return res.json(await aircraftFlightTrack(hex, req.query as Record<string, unknown>, { nearest: (la, lo) => nearestAirport(la, lo, 6, ["L", "M", "S", "W"]) }));
+      }
       // plane-tracking T2: ?from=&to= (unix sec) replays a SPECIFIC archived
       // trip over the whole raw window — the default path keeps the legacy
       // 48h/500-point recent read untouched.
@@ -1247,7 +1257,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const hit = tripsCache.get(hex);
     if (hit && Date.now() - hit.at < 300_000) return res.json(hit.data);
     try {
-      const fixes = await fullTrackAsync("aircraft", hex, archiveBaseDir(), {});
+      // 2026-12-06: the same fix-time-corrected, de-duplicated series the
+      // track route splits (aircraftFlightTrack.rangeRead), so a trip's
+      // start_t / end_t / fixes match the flight the track route returns
+      const fixes = await rangeRead(hex, archiveBaseDir());
       // QC-2: verify endpoints against the OurAirports catalog (fixed-wing
       // fields only — proximity to a heliport is not a landing)
       const trips = splitTrips(fixes, undefined, undefined, undefined,

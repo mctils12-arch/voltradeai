@@ -801,7 +801,10 @@ export class FleetReplayController {
     const from = Math.max(q.fromSec, tSec - FULLRES_PAD_SEC);
     const to = Math.min(q.toSec, tSec + FULLRES_PAD_SEC);
     const one = (hex: string, label: string | undefined) =>
-      this.fetchImpl(`/api/data/track/aircraft/${encodeURIComponent(hex)}?from=${from}&to=${to}`, { signal: ac.signal })
+      // time=receive: these fixes are spliced into the window tracks, which carry
+      // the archive's receive stamps; max=2000: the full-res hour is not thinned
+      // to the card's default (server/aircraftFlightTrack.ts, 2026-12-06)
+      this.fetchImpl(`/api/data/track/aircraft/${encodeURIComponent(hex)}?from=${from}&to=${to}&time=receive&max=2000`, { signal: ac.signal })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`track ${r.status}`))))
         .then((d: { points?: Array<{ t: number; la: number; lo: number; al?: number | null }> }) =>
           trackFromPoints(hex, label || hex, Array.isArray(d.points) ? d.points : []));
