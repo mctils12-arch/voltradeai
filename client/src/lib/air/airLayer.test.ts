@@ -27,6 +27,8 @@ import {
   AIR_MAX_PITCH_DISPLAY_DEG,
   airAttitudeFrame,
 } from './airLayer.js';
+import { readFileSync } from 'node:fs';
+import { MAX_AIR_GLIDE_SEC } from './airGlide.js';
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere } from '../orbital/occlusion.js';
 import { OCCLUSION_RADIUS } from '../orbital/occlusion.js';
@@ -497,4 +499,46 @@ test('fallback frame equals the old bearing rotation (straight-down views are un
       assert.ok(Math.abs(oldP[0] - newP[0]) < 1e-12 && Math.abs(oldP[1] - newP[1]) < 1e-12, `h${heading} b${bearing}`);
     }
   }
+});
+
+// Owner 2026-12-06: the page "backtracks" when they return to it. The SELECTED
+// plane slid (planeMotion rule 2b fixes it); these pin that every OTHER plane
+// already snaps: its drawn position is the instance + velocity x the layer's
+// glide seconds, the glide is capped while away (nothing replays the gap), and
+// the first payload after return re-anchors it at the new fix.
+for (const [label, gapMs] of [['30 min', 30 * 60_000], ['2 h', 2 * 3_600_000], ['12 h', 12 * 3_600_000]] as const) {
+  test(`non-selected planes after a ${label} hidden tab: held while away, ON the new fix at the first frame after it`, () => {
+    let t = 1000;
+    const layer = new AirLayer({ now: () => t });
+    const row = { lon: -97, lat: 36, altitude_m: 10_000, heading: 90, velocity_ms: 230 };
+    const a = buildAircraftInstances([row]).inst;
+    layer.setInstances(a);
+    layer.setTickTime();
+    // drawn = instance + velocity x glide seconds, exactly as the shader computes it
+    const drawn = (inst: Float32Array) => {
+      const dt = layer.getGlideDtSec();
+      return [inst[0] + inst[6] * dt, inst[1] + inst[7] * dt];
+    };
+    t += gapMs; // hidden: no payload
+    assert.equal(layer.getGlideDtSec(), MAX_AIR_GLIDE_SEC, 'capped while away: the gap is never replayed');
+    // the first payload after return: the plane flew on
+    const flownM = 230 * (gapMs / 1000);
+    const b = buildAircraftInstances([{ ...row, lon: row.lon + flownM / (111_320 * Math.cos((36 * Math.PI) / 180)) }]).inst;
+    layer.setInstances(b);
+    layer.setTickTime();
+    const [x, y] = drawn(b);
+    assert.equal(layer.getGlideDtSec(), 0);
+    assert.ok(Math.abs(x - b[0]) < 1e-12 && Math.abs(y - b[1]) < 1e-12, 'drawn exactly at the new fix: no slide from the old one');
+    // one frame later it is the new fix's own glide, never a point between old and new
+    t += 16;
+    const [x2] = drawn(b);
+    assert.ok(x2 > b[0] && x2 - b[0] < 1e-6, 'one frame of glide from the new fix, nothing more');
+  });
+}
+
+test('wiring: every fresh payload re-anchors the glide beside setInstances', () => {
+  const page = readFileSync(new URL('../../pages/datamap.tsx', import.meta.url), 'utf8');
+  assert.match(page, /rebuild\(rowsIn\);\s*\n\s*airLayer\.setTickTime\(\);/);
+  // the 2D icons: a fresh payload restarts their glide from truth too
+  assert.match(page, /glideAnchor = performance\.now\(\); \/\/ fresh REAL positions/);
 });

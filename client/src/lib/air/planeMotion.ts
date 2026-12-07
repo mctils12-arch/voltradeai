@@ -21,6 +21,15 @@
 //      speed is limited, and while the aircraft is moving the drawn position
 //      never travels backward along its track: when the reckoning over-ran,
 //      the plane slows and the real position catches up.
+//   2b. SNAP, NOT SLIDE, AFTER A GAP (owner 2026-12-06: the page "backtracks"
+//      when they return to it — after a hidden tab the plane started where it
+//      was left and slid the whole way in ~6 s, 4.08 deg after 30 min away,
+//      103.65 deg after 12 h). A new fix that arrives when the drawn state is
+//      stale — no frame drawn for MOTION_SNAP_GAP_MS (a hidden tab, a
+//      suspended device) or the model already HELD because the feed went
+//      quiet (a stalled feed) — re-anchors the plane at the new fix in one
+//      step: live layers show now, nothing replays the gap. Rule 2 governs
+//      every other new fix.
 //   3. HONESTY by age of the last real fix (the limits are the server
 //      estimate's own, shared/aircraftEstimate.ts, so the two cannot drift):
 //        up to 30 s    live: motion between fixes.
@@ -71,6 +80,14 @@ export const MOTION_HEADING_HALF_LIFE_MS = 150;
 export const MOTION_ALT_HALF_LIFE_MS = 300;
 /** A step longer than this (a resumed tab) ends any correction outright. */
 export const MOTION_MAX_STEP_MS = 2000;
+/** A new fix arriving after this long without a drawn frame (hidden tab,
+ *  suspended device) SNAPS the plane to it instead of easing (rule 2b). Same
+ *  bound as MOTION_MAX_STEP_MS: the slowest frame pacing anywhere in the map
+ *  (the terrain-saturation gate, ~1.1 Hz) stays under it. */
+export const MOTION_SNAP_GAP_MS = MOTION_MAX_STEP_MS;
+
+/** What a new fix did to the drawn plane: closed on it, or jumped to it. */
+export type MotionRetarget = 'eased' | 'snapped';
 
 const M_PER_DEG = 111_320;
 const OFF_EPS_M = 0.05;
@@ -219,10 +236,37 @@ export function createPlaneMotion(
 }
 
 /**
- * A newer REAL fix arrived. The drawn position and its velocity are kept; only
- * the target changes. Call stepPlaneMotion first if frames may have elapsed.
+ * Is the drawn state too stale to ease from (rule 2b)? True when no frame was
+ * drawn for MOTION_SNAP_GAP_MS, or when the model was already HELD (the last
+ * fix is past its reckoning limit and past the live window: the feed stalled).
  */
-export function retargetPlaneMotion(m: PlaneMotion, fix: MotionFix, anchorMs: number, nowMs: number): void {
+export function motionGapSnaps(m: PlaneMotion, nowMs: number): boolean {
+  if (nowMs - m.lastMs > MOTION_SNAP_GAP_MS) return true;
+  const age = ageSecOf(m.anchorMs, nowMs);
+  return age > PLANE_ESTIMATED_AFTER_SEC && age > m.limitSec;
+}
+
+/**
+ * A newer REAL fix arrived. Normally (rule 2) the drawn position and its
+ * velocity are kept and only the target changes; after a gap (rule 2b) the
+ * plane is re-anchored at the new fix with nothing left to close. Returns
+ * which, so the page can say the view was updated and move the Follow camera
+ * with the plane instead of riding a slide. Frames may have elapsed: the
+ * drawn position is brought up to nowMs first.
+ */
+export function retargetPlaneMotion(m: PlaneMotion, fix: MotionFix, anchorMs: number, nowMs: number): MotionRetarget {
+  if (motionGapSnaps(m, nowMs)) {
+    // judged BEFORE stepping: a step would advance lastMs and hide the gap
+    setTarget(m, fix, anchorMs, nowMs, false);
+    settle(m);
+    m.headingDeg = fix.headingDeg;
+    m.altM = fix.altM;
+    m.lastMs = Math.max(m.lastMs, nowMs);
+    const r = reckonAt(m, m.lastMs);
+    m.lon = r.lon;
+    m.lat = r.lat;
+    return 'snapped';
+  }
   stepPlaneMotion(m, nowMs); // bring the drawn position up to this instant
   const before = reckonAt(m, nowMs);
   const dVE = (before.moving ? m.vE : 0) + m.offVE; // drawn velocity, m/s
@@ -236,6 +280,7 @@ export function retargetPlaneMotion(m: PlaneMotion, fix: MotionFix, anchorMs: nu
   m.offVN = dVN - (after.moving ? m.vN : 0);
   if (m.headingDeg == null) m.headingDeg = fix.headingDeg;
   if (m.altM == null || fix.altM == null) m.altM = fix.altM;
+  return 'eased';
 }
 
 function settle(m: PlaneMotion): void {

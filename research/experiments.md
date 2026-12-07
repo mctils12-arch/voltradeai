@@ -122305,3 +122305,27 @@ TESTS:
 OTHER CHECKS: tsc 6 ≤ 6. Counter ratchet green (pins raised in the PR's last commit). Visual harness `--page data` at 390/768/1440 plus the batteries, including the S24 zoomblank cases: 0 hard failures.
 NOT DONE: the stop follows the view CENTRE; a wide view's edges over a shallower area show their own deepest parent (overzoomed, never the placeholder).
 STARVED: no (the baseline battery PR is next).
+
+## 2026-12-06 [REPAIR] — T-CLIENT, Workstream B "motion snaps" (client/src/lib/air/planeMotion.ts + test, client/src/lib/air/airLayer.test.ts) + shared (package.json, research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1605 (main v1.0.1604 after #1974).
+OWNER REPORT 2026-12-06: the page "backtracks" when they return to it. The UI agent reproduced it in the harness: after a hidden tab with Follow on, the data was current within 0.5 s, but the drawn plane started where it had been left and slid the whole distance in ~6 s, with the Follow camera riding it. Measured: 4.08° behind after 30 min, 17.07° after 2 h, 103.65° after 12 h.
+ROOT CAUSE (read, then measured on main's own model):
+- retargetPlaneMotion steps first. A step longer than MOTION_MAX_STEP_MS settles the drawn plane at the OLD fix's held point.
+- It then keeps that drawn position as the start of an ease onto the new fix. The ease's closing speed is gap / MOTION_MAX_CATCHUP_SEC, so ANY gap is crossed as a slide over ≥ 4 s.
+- On main's code (scratch script, 230 m/s eastbound, the fix 0.4 s old on arrival), behind at the first frame after return and the time until on the fix: 30 min 4.31°, 8.7 s; 2 h 18.08°, 9.2 s; 12 h 109.89°, 9.9 s.
+- The other planes do NOT do this. The 3D layer draws instance + velocity × glide seconds, the glide is capped at 25 s while away, and every fresh payload re-anchors it (setTickTime beside setInstances). The 2D icons restart their glide from each fresh payload. Both snap; only the selected-plane model slid.
+- frameCore's hidden-tab pause buffers nothing: the model integrates from absolute time, and a long step settles.
+PRIOR: snapping when the drawn state is stale removes the slide entirely without touching the ordinary ease. P 0.9.
+FIX: rule 2b in planeMotion.
+- motionGapSnaps(m, now) is true when no frame has been drawn for MOTION_SNAP_GAP_MS (= MOTION_MAX_STEP_MS, 2 s; a hidden tab or a suspended device), or when the model was already HELD (the last fix is past its reckoning limit and past the 30 s live window; a stalled feed).
+- In that case retargetPlaneMotion re-anchors at the new fix: no offset and no correction; heading and altitude are taken from the fix.
+- Otherwise the ease stands, unchanged.
+- It returns 'snapped' | 'eased', so the page can say "updated" and move the Follow camera with the plane.
+RESULT vs PRIOR: as expected. The same script on the fix: 0.000° at the first frame for all three gaps, on the fix at the first frame (17 ms).
+TESTS:
+- planeMotion.test.ts +7: 30 min, 2 h and 12 h hidden tabs, each asserting that the first frame is exactly on the new fix and that every frame for the next 6 s is that fix's own reckoning (no intermediate position); frames resuming before the fix lands still snap; a stalled feed snaps; an ordinary 15 s poll and a 1.9 s frame gap still ease; the threshold stays above the slowest page pacing.
+- airLayer.test.ts +4: the same three gaps for the non-selected planes (capped while away, exactly on the new fix at the first frame, then one frame of glide from it), and a wiring pin that every payload re-anchors the glide (3D and 2D).
+- All 21 earlier planeMotion tests pass unchanged; the new ones fail on main (no such export, and main's retarget slides).
+INTERFACE for the UI agent (datamap.tsx is theirs): retargetPlaneMotion(...) now returns 'snapped' | 'eased'. On 'snapped': show the "updated" note and jumpTo the Follow camera to the plane (no ease). motionGapSnaps(m, nowMs) answers the same question beforehand. MOTION_SNAP_GAP_MS is exported.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green.
+STARVED: no.
