@@ -471,6 +471,12 @@ export const DIAG_PROBES = [
   // group codes (balancing authority, ticker) only: no value; read-only; no
   // network; no Python. ?stream, ?day, ?to, ?days (at most 60), ?scan=all.
   "archive_day_counts",
+  // ADDED 2026-12-06 (owner addendum, GridVision overhaul H gate): an
+  // independent check of the R2 cold tier (server/r2ArchiveVerify.ts). LIST of
+  // archive/ or permanent/ diffed both ways against the ledgers; up to 5 keys
+  // GET + sha256 + gunzipped line count vs the ledger. Object keys, sizes,
+  // counts, 12-char sha prefixes and the bucket NAME; read-only.
+  "r2_archive",
   // ADDED 2026-11-21 ([PIPELINE]): read-only status of the nightly SEC XBRL
   // fundamentals read (server/xbrlFrames.ts xbrlFramesStatus) — the day
   // markers, the last night's per-frame counts and error text, free space.

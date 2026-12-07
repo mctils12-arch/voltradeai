@@ -82,6 +82,7 @@ import { filings13fClustersStatus } from "./filings13fClusters";
 import { dtccTrsPanelStatus } from "./dtccTrsPanel";
 import { dtccTrsGate2Status } from "./dtccTrsGate2";
 import { archiveDayCounts } from "./archiveDayCounts";
+import { r2ArchiveProbe } from "./r2ArchiveVerify";
 import { githubGate2Status } from "./githubGate2";
 import { form4CompletenessStatus } from "./edgarForm4Completeness";
 import { filings13fCompletenessStatus } from "./edgar13fCompleteness";
@@ -5242,6 +5243,15 @@ print(json.dumps(insider_cusum_probe.run_probe()))
           // — counts, days and public group codes; read-only, one file at a time.
           const q = req.query as Record<string, unknown>;
           return res.json(sanitizeDiag(await archiveDayCounts({ stream: q.stream, day: q.day, to: q.to, days: q.days, scan: q.scan })));
+        }
+        case "r2_archive": {
+          // ADDED 2026-12-06 (owner addendum: "confirm uploads to voltrade-archive
+          // are actually landing" before any storage-rule change): LISTs and reads
+          // R2 itself and compares it with the offload and permanent-tier ledgers
+          // (server/r2ArchiveVerify.ts). ?prefix= (archive/ or permanent/) or
+          // ?key= (at most 5). Read-only; the bucket NAME only, never a credential.
+          const q = req.query as Record<string, unknown>;
+          return res.json(sanitizeDiag(await r2ArchiveProbe({ prefix: q.prefix, key: q.key })));
         }
         case "github_gate2": {
           // ADDED 2026-11-12 ([PIPELINE]): read-only status of the weekly
