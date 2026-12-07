@@ -122306,8 +122306,8 @@ OTHER CHECKS: tsc 6 ≤ 6. Counter ratchet green (pins raised in the PR's last c
 NOT DONE: the stop follows the view CENTRE; a wide view's edges over a shallower area show their own deepest parent (overzoomed, never the placeholder).
 STARVED: no (the baseline battery PR is next).
 
-## 2026-12-06 [REPAIR] — T-CLIENT, Workstream B "motion snaps" (client/src/lib/air/planeMotion.ts + test, client/src/lib/air/airLayer.test.ts) + shared (research/experiments.md, ci/counter_baseline.txt)
-VERSION: v__TBD__ (set at the lead's call).
+## 2026-12-06 [REPAIR] — T-CLIENT, Workstream B "motion snaps" (client/src/lib/air/planeMotion.ts + test, client/src/lib/air/airLayer.test.ts) + shared (package.json, research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1605 (main v1.0.1604 after #1974).
 OWNER REPORT 2026-12-06: the page "backtracks" when they return to it. The UI agent reproduced it in the harness: after a hidden tab with Follow on, the data was current within 0.5 s, but the drawn plane started where it had been left and slid the whole distance in ~6 s, with the Follow camera riding it. Measured: 4.08° behind after 30 min, 17.07° after 2 h, 103.65° after 12 h.
 ROOT CAUSE (read, then measured on main's own model):
 - retargetPlaneMotion steps first. A step longer than MOTION_MAX_STEP_MS settles the drawn plane at the OLD fix's held point.
