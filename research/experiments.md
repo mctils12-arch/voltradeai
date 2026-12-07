@@ -122611,7 +122611,7 @@ ADDENDUM (2026-12-07, lead, before the PR opened): the reading now says what the
 - OTHER CHECKS: tsc 6 <= 6; counter ratchet green.
 
 ## 2026-12-06 [PRODUCT] — T-CLIENT (UI agent; owns client/src/pages/datamap.tsx from this entry on, with the map chrome in client/src/components/** and client/src/index.css; this PR: datamap.tsx, index.css, pages/layersPanelOrder.test.ts, scripts/visual_check.mjs) + shared (package.json, research/*) — LAYERS PANEL ORDER: THE LAYERS FIRST, THE PAGE LAUNCHERS IN ONE GROUP AT THE BOTTOM (GridVision Workstream C item 2)
-VERSION: v__SET_AT_MERGE__ (rebased onto main v1.0.1606 after #1974, #1978 and #1969; first cut as v1.0.1604 on main v1.0.1603).
+VERSION: v1.0.1610 (set at the lead's call; rebased onto main v1.0.1609; first cut as v1.0.1604 on main v1.0.1603).
 TERRITORY DECLARED (WORKSTREAM PARTITION): T-CLIENT, the UI agent of the GridVision overhaul. From this entry on `client/src/pages/datamap.tsx` has one editor (this agent); other agents hand over patches through the lead.
 OWNER, verbatim: "Today the panel top is a stack of page launchers … and you scroll past all of them to reach the actual map layers. Flip it: the PANEL_GROUPS layer groups … come first, starting with Live tracking and Base. Move all launchers into one collapsed 'Dashboards & data' group at the bottom."
 STATE BEFORE (main v1.0.1599, harness `--page data`, 1440x900): the panel opened on the unit switch and then 27 page launchers; the baseline screenshot shows 10 of them filling the panel and 0 layer rows in view. The harness warned "clipped control: Air quality at strategic sites" (the launcher that straddled the fold).
