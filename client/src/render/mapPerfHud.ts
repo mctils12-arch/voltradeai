@@ -1,0 +1,183 @@
+// mapPerfHud — the `?perf=1` HUD on /data (GridVision overhaul A.5).
+//
+// The A.5 gate (frame p95 < 16.7 ms on the S24) cannot be measured in the
+// sandbox: headless Chromium renders on the CPU (SwiftShader), so its frame
+// times are relative only. The owner's phone is the instrument. Opening
+// /data with `?perf=1` mounts the shared HUD (render/perfHud.ts) with the
+// map's own rows — imagery and DEM tiles loaded / pending, long tasks in the
+// last minute, JS heap — and a "copy numbers" button, so a reading from the
+// phone can be pasted back as text.
+//
+// Zero cost without the flag: datamap calls attachMapPerfHud only when
+// perfEnabledFromHost() is true; nothing here runs at import.
+
+import { frameCore, type FrameLoop } from "./frameCore.ts";
+import { mountPerfHud, perfEnabledFromHost, type HudRow } from "./perfHud.ts";
+
+/** Long tasks are counted over this window (the HUD shows the last minute). */
+export const LONG_TASK_WINDOW_MS = 60_000;
+
+export interface TileCounts { loaded: number; pending: number; errored: number }
+
+/** The slice of a MapLibre map the HUD reads (a test passes a shim). */
+export interface PerfMapLike {
+  getZoom(): number;
+  getPitch(): number;
+  getCenter(): { lng: number; lat: number };
+  getTerrain?(): unknown;
+  getProjection?(): { type?: string } | undefined;
+}
+
+/**
+ * One source's tiles by state. MapLibre v5 keeps them in style.tileManagers
+ * (sourceCaches before v5); both are private, so this reads defensively and
+ * answers null when the source is absent.
+ */
+export function sourceTileCounts(map: unknown, sourceId: string): TileCounts | null {
+  const style = (map as { style?: { tileManagers?: Record<string, unknown>; sourceCaches?: Record<string, unknown> } }).style;
+  const tm = (style?.tileManagers?.[sourceId] ?? style?.sourceCaches?.[sourceId]) as { _tiles?: Record<string, { state?: string }> } | undefined;
+  if (!tm || !tm._tiles) return null;
+  const c: TileCounts = { loaded: 0, pending: 0, errored: 0 };
+  for (const t of Object.values(tm._tiles)) {
+    if (t.state === "loaded") c.loaded++;
+    else if (t.state === "loading" || t.state === "reloading") c.pending++;
+    else if (t.state === "errored") c.errored++;
+  }
+  return c;
+}
+
+/** Long tasks seen in a sliding window. Fed by a PerformanceObserver where the
+ *  browser has one (Chrome, Android WebView); `record` is the testable seam. */
+export class LongTaskMeter {
+  private readonly entries: Array<{ at: number; ms: number }> = [];
+  private observer: { disconnect(): void } | null = null;
+  readonly supported: boolean;
+
+  constructor(private readonly windowMs = LONG_TASK_WINDOW_MS, observe = true) {
+    const PO = (globalThis as unknown as {
+      PerformanceObserver?: { new (cb: (l: { getEntries(): Array<{ startTime: number; duration: number }> }) => void): { observe(o: object): void; disconnect(): void }; supportedEntryTypes?: readonly string[] };
+    }).PerformanceObserver;
+    this.supported = !!PO && (PO.supportedEntryTypes ?? []).includes("longtask");
+    if (observe && this.supported && PO) {
+      const obs = new PO((list) => { for (const e of list.getEntries()) this.record(e.startTime + e.duration, e.duration); });
+      obs.observe({ type: "longtask", buffered: false });
+      this.observer = obs;
+    }
+  }
+
+  record(endMs: number, durationMs: number): void {
+    this.entries.push({ at: endMs, ms: durationMs });
+  }
+
+  /** count and summed duration within the window ending at nowMs */
+  read(nowMs: number): { count: number; totalMs: number; worstMs: number } {
+    while (this.entries.length && this.entries[0].at < nowMs - this.windowMs) this.entries.shift();
+    let total = 0, worst = 0;
+    for (const e of this.entries) { total += e.ms; if (e.ms > worst) worst = e.ms; }
+    return { count: this.entries.length, totalMs: total, worstMs: worst };
+  }
+
+  dispose(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    this.entries.length = 0;
+  }
+}
+
+/** JS heap in MB where the browser reports it (Chromium only), else null. */
+export function heapMB(): number | null {
+  const mem = (globalThis as unknown as { performance?: { memory?: { usedJSHeapSize?: number } } }).performance?.memory;
+  const used = mem?.usedJSHeapSize;
+  return typeof used === "number" && Number.isFinite(used) ? used / (1024 * 1024) : null;
+}
+
+const fmtTiles = (c: TileCounts | null): string =>
+  c == null ? "off" : `${c.loaded} / ${c.pending} pend${c.errored ? ` / ${c.errored} 404` : ""}`;
+
+/** The map's rows (pure). */
+export function mapPerfRows(input: {
+  imagery: TileCounts | null;
+  dem: TileCounts | null;
+  longTasks: { count: number; totalMs: number; worstMs: number } | null;
+  heapMB: number | null;
+}): HudRow[] {
+  const lt = input.longTasks;
+  return [
+    { label: "imagery tiles", value: fmtTiles(input.imagery), level: "ok" },
+    { label: "DEM tiles", value: fmtTiles(input.dem), level: input.dem && input.dem.pending > 0 && input.dem.loaded === 0 ? "warn" : "ok" },
+    {
+      label: "long tasks 60s",
+      value: lt == null ? "n/a (browser)" : `${lt.count} · ${Math.round(lt.totalMs)} ms · max ${Math.round(lt.worstMs)}`,
+      level: lt == null || lt.count === 0 ? "ok" : lt.worstMs > 200 ? "bad" : "warn",
+    },
+    { label: "JS heap", value: input.heapMB == null ? "n/a (browser)" : `${input.heapMB.toFixed(1)} MB`, level: "ok" },
+  ];
+}
+
+/** The text the "copy numbers" button puts on the clipboard (pure). */
+export function perfReadingText(rows: HudRow[], meta: {
+  atIso: string; url: string; userAgent: string; viewport: string; dpr: number;
+  camera: { lng: number; lat: number; zoom: number; pitch: number } | null; terrain: boolean | null; projection: string | null;
+}): string {
+  const cam = meta.camera
+    ? `${meta.camera.lat.toFixed(4)},${meta.camera.lng.toFixed(4)} z${meta.camera.zoom.toFixed(2)} pitch ${Math.round(meta.camera.pitch)}`
+    : "n/a";
+  return [
+    `voltrade /data perf reading · ${meta.atIso}`,
+    `page: ${meta.url}`,
+    `device: ${meta.userAgent}`,
+    `viewport: ${meta.viewport} @ DPR ${meta.dpr}`,
+    `camera: ${cam} · projection ${meta.projection ?? "n/a"} · terrain ${meta.terrain == null ? "n/a" : meta.terrain ? "on" : "off"}`,
+    ...rows.map((r) => `${r.label}: ${r.value}${r.level === "ok" ? "" : ` (${r.level})`}`),
+  ].join("\n");
+}
+
+/** DEM source ids on /data, in the order the mesh may use them. */
+export const DEM_SOURCE_IDS = ["terrain-dem", "ocean-terrain-dem"] as const;
+
+/**
+ * Mount the HUD on /data. Call only when perfEnabledFromHost() is true (the
+ * function also checks, so a stray call costs nothing). Returns the Law IV
+ * disposer: HUD element, frame callback and long-task observer all go.
+ */
+export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; enabled?: boolean } = {}): () => void {
+  if (!(opts.enabled ?? perfEnabledFromHost())) return () => {};
+  const loop = opts.loop ?? frameCore();
+  const meter = new LongTaskMeter();
+  const g = globalThis as unknown as {
+    location?: { href?: string }; navigator?: { userAgent?: string }; innerWidth?: number; innerHeight?: number;
+    devicePixelRatio?: number; performance?: { now(): number };
+  };
+  const now = () => g.performance?.now() ?? Date.now();
+  const hud = mountPerfHud(loop, {
+    enabled: true,
+    // top-left, right of the map's control rail and under the page header:
+    // the default bottom-right corner is the map's navigation cluster
+    placement: { top: "calc(64px + env(safe-area-inset-top, 0px))", left: "72px" },
+    extraRows: () => {
+      const dem = DEM_SOURCE_IDS.map((id) => sourceTileCounts(map, id)).find((c) => c != null) ?? null;
+      return mapPerfRows({
+        imagery: sourceTileCounts(map, "imagery"),
+        dem,
+        longTasks: meter.supported ? meter.read(now()) : null,
+        heapMB: heapMB(),
+      });
+    },
+    copyText: (rows) => {
+      let camera: { lng: number; lat: number; zoom: number; pitch: number } | null = null;
+      try { const c = map.getCenter(); camera = { lng: c.lng, lat: c.lat, zoom: map.getZoom(), pitch: map.getPitch() }; } catch { camera = null; }
+      let terrain: boolean | null = null;
+      try { terrain = map.getTerrain ? !!map.getTerrain() : null; } catch { terrain = null; }
+      let projection: string | null = null;
+      try { projection = map.getProjection?.()?.type ?? "mercator"; } catch { projection = null; }
+      return perfReadingText(rows, {
+        atIso: new Date().toISOString(), url: g.location?.href ?? "", userAgent: g.navigator?.userAgent ?? "",
+        viewport: `${g.innerWidth ?? 0}x${g.innerHeight ?? 0}`, dpr: g.devicePixelRatio ?? 1, camera, terrain, projection,
+      });
+    },
+  });
+  return () => {
+    hud.dispose();
+    meter.dispose();
+  };
+}
