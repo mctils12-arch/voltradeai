@@ -55,7 +55,7 @@ import type { Express } from "express";
 import { archiveBaseDir } from "./datacoreArchive";
 import { getColdHourSource, type ColdHourSource } from "./aircraftWindow";
 import { loadGnssHour } from "./replayGnss";
-import { GATES, coverageClass, readChokepointRecords, COVERAGE_WINDOW_HOURS, CHOKEPOINT_READ_MAX_DAYS, type GateHourRecord, inUsSession } from "./chokepointTransits";
+import { GATES, coverageClass, coverageValue, readChokepointRecords, COVERAGE_WINDOW_HOURS, CHOKEPOINT_READ_MAX_DAYS, type GateHourRecord, type Gate, inUsSession } from "./chokepointTransits";
 import { gzipDayFile } from "./gzipDayFile";
 import { beat } from "./jobHeartbeat";
 
@@ -385,7 +385,7 @@ export interface StraitGateStatus {
 interface DayAgg { day: number; crossings: number; boxMean: number; hoursCounted: number; covered: boolean }
 
 /** Rule 2 over the crossings record. */
-export function straitDropEvents(fromSec: number, toSec: number, read: (fromSec: number, toSec: number) => GateHourRecord[]): { events: DisruptionEvent[]; gates: StraitGateStatus[] } {
+export function straitDropEvents(fromSec: number, toSec: number, read: (fromSec: number, toSec: number) => GateHourRecord[], gateTable: readonly Gate[] = GATES): { events: DisruptionEvent[]; gates: StraitGateStatus[] } {
   const R = STRAIT_DROP;
   const firstDay = Math.floor(fromSec / DAY) * DAY;
   const lastDay = Math.floor(toSec / DAY) * DAY - DAY; // only closed UTC days
@@ -403,7 +403,7 @@ export function straitDropEvents(fromSec: number, toSec: number, read: (fromSec:
   }
   const events: DisruptionEvent[] = [];
   const gates: StraitGateStatus[] = [];
-  for (const g of GATES) {
+  for (const g of gateTable) {
     const m = byGate.get(g.id) ?? new Map<number, GateHourRecord>();
     const agg = (day: number): DayAgg => {
       let crossings = 0, box = 0, counted = 0, okHours = 0;
@@ -416,7 +416,7 @@ export function straitDropEvents(fromSec: number, toSec: number, read: (fromSec:
       const cov: Array<number | null> = [];
       for (let h = day + DAY - COVERAGE_WINDOW_HOURS * H; h < day + DAY; h += H) {
         const r = m.get(h);
-        cov.push(r && r.state === "ok" ? r.box_vessels : null);
+        cov.push(coverageValue(r)); // two-sided: the smaller side's vessels
       }
       return { day, crossings, boxMean: okHours ? box / okHours : 0, hoursCounted: counted, covered: coverageClass(cov).cls === "covered" };
     };

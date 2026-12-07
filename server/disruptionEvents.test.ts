@@ -13,7 +13,7 @@ import {
   parseDisruptionsQuery, disruptionsAnswer, buildDisruptions, registerDisruptionsRoute, _resetDisruptionsForTests,
   GNSS_ONSET, STRAIT_DROP, disruptionUnreadableLines, type GnssHourSummary, type SummaryCell,
 } from "./disruptionEvents";
-import { chokepointDir, type GateHourRecord } from "./chokepointTransits";
+import { chokepointDir, GATES, type GateHourRecord } from "./chokepointTransits";
 import { _clearGnssCaches } from "./replayGnss";
 import { hourName } from "./aircraftWindow";
 
@@ -103,7 +103,7 @@ test("rule 1 exclusions: a cell high every day, under 3 NIC-0 aircraft, a stale 
 // ── rule 2 ───────────────────────────────────────────────────────────────────
 const D0 = Date.UTC(2026, 10, 1) / 1000; // first recorded day
 function okLine(gate: string, t: number, crossings: number, box: number, carry = true): GateHourRecord {
-  return { gate, hour: "x", t, state: "ok", src: "local", carry, crossings, dir: {}, class: { cargo: crossings, tanker: 0, passenger: 0, other: 0 }, box_vessels: box, box_fixes: box * 5 } as unknown as GateHourRecord;
+  return { gate, hour: "x", t, state: "ok", src: "local", carry, crossings, dir: {}, class: { cargo: crossings, tanker: 0, passenger: 0, other: 0 }, box_vessels: box, box_fixes: box * 5, box_sides: { a: box, b: box } } as unknown as GateHourRecord;
 }
 /** `days` days of dover at 5 crossings/hour (120/day), box 20; then `last` overrides the final day */
 function doverDays(days: number, last?: { perHour: number; box: number; hours?: number; carry?: boolean }): GateHourRecord[] {
@@ -144,21 +144,30 @@ test("rule 2 exclusions: receiver control, incomplete day, uncovered gate, thin 
   assert.deepEqual([inc.events.length, inc.gates.find((g) => g.id === "dover")!.days_excluded.day_incomplete], [0, 1]);
   const carry = ex(doverDays(30, { perHour: 2, box: 20, carry: false }));
   assert.equal(carry.events.length, 0, "a day whose cross-hour join failed is not complete");
-  const thin: GateHourRecord[] = doverDays(30).map((r) => ({ ...r, box_vessels: 1 }) as GateHourRecord);
+  const thin: GateHourRecord[] = doverDays(30).map((r) => ({ ...r, box_vessels: 1, box_sides: { a: 1, b: 1 } }) as GateHourRecord);
   const t = ex(thin);
   assert.equal(t.gates.find((g) => g.id === "dover")!.days_excluded.not_covered, 1, "a thin strait is never evaluated");
   const quiet: GateHourRecord[] = doverDays(30, { perHour: 0, box: 20 }).map((r) => (r.state === "ok" && r.crossings === 5 ? { ...r, crossings: 0 } : r) as GateHourRecord);
   assert.equal(ex(quiet).gates.find((g) => g.id === "dover")!.days_excluded.baseline_below_minimum, 1);
 });
 
-test("rule 2 never reads a gate under review (Singapore, 2026-12-07): it says so instead", () => {
-  const recs = doverDays(30, { perHour: 2, box: 19 }).map((r) => ({ ...r, gate: "singapore" }) as GateHourRecord);
-  const { events, gates } = straitDropEvents(...lastDayRange(30), reader(recs));
+test("rule 2 never reads a gate under review: it says so instead (the mechanism stays, no gate carries it today)", () => {
+  const table = GATES.map((g) => (g.id === "dover" ? { ...g, under_review: { since: "2026-12-07", why: "a test gate under review" } } : g));
+  const { events, gates } = straitDropEvents(...lastDayRange(30), reader(doverDays(30, { perHour: 2, box: 19 })), table);
   assert.equal(events.length, 0);
-  const sg = gates.find((g) => g.id === "singapore")!;
-  assert.match(String(sg.under_review), /under review/);
-  assert.equal(sg.days_excluded.under_review, 1);
-  assert.equal(gates.find((g) => g.id === "dover")!.under_review, null);
+  const d = gates.find((g) => g.id === "dover")!;
+  assert.equal(d.under_review, "a test gate under review");
+  assert.equal(d.days_excluded.under_review, 1);
+  assert.ok(GATES.every((g) => !g.under_review), "two-sided coverage measured Singapore thin, so its flag is gone");
+});
+
+test("two-sided coverage: a busy box seen on ONE side only is not covered, so the rule does not evaluate it", () => {
+  const oneSided = doverDays(30, { perHour: 2, box: 19 }).map((r) => ({ ...r, box_sides: { a: 40, b: 0 } }) as GateHourRecord);
+  const { events, gates } = straitDropEvents(...lastDayRange(30), reader(oneSided));
+  assert.equal(events.length, 0);
+  assert.equal(gates.find((g) => g.id === "dover")!.days_excluded.not_covered, 1);
+  const legacy = doverDays(30, { perHour: 2, box: 19 }).map((r) => { const { box_sides: _s, ...rest } = r as GateHourRecord & { box_sides?: unknown }; return rest as GateHourRecord; });
+  assert.equal(straitDropEvents(...lastDayRange(30), reader(legacy)).gates.find((g) => g.id === "dover")!.days_excluded.not_covered, 1, "a line without sides is not counted as covered");
 });
 
 // ── rule 3' ──────────────────────────────────────────────────────────────────

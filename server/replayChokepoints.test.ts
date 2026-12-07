@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import express from "express";
 import { buildStraitsAt, straitsAtAnswer, parseStraitsAtQuery, registerReplayChokepointsRoute, _clearStraitsCache } from "./replayChokepoints";
-import { chokepointDir, GATE_SOURCE } from "./chokepointTransits";
+import { chokepointDir, GATE_SOURCE, GATES } from "./chokepointTransits";
 import { buildReplayManifest, _clearReplayWindowCache } from "./replayWindow";
 
 const H = 3600;
@@ -20,7 +20,7 @@ const tmpBase = () => fs.mkdtempSync(path.join(os.tmpdir(), "straits-"));
 type Line = Record<string, unknown>;
 const ok = (gate: string, t: number, crossings: number, box: number, over: Line = {}): Line => ({
   gate, hour: new Date(t * 1000).toISOString().slice(0, 13), t, state: "ok", src: "local", carry: true, crossings,
-  dir: { A: crossings, B: 0 }, class: { cargo: crossings, tanker: 0, passenger: 0, other: 0 }, box_vessels: box, box_fixes: box * 5, ...over,
+  dir: { A: crossings, B: 0 }, class: { cargo: crossings, tanker: 0, passenger: 0, other: 0 }, box_vessels: box, box_fixes: box * 5, box_sides: { A: box, B: box }, ...over,
 });
 function write(base: string, lines: Line[]) {
   const dir = chokepointDir(base);
@@ -85,17 +85,29 @@ test("a thin strait is not a traffic reading; a missing or no-data hour says so;
   assert.deepEqual([d.status, d.why_no_data, d.hour, d.age_sec], ["no_vessel_data", "fetch_failed", null, null]);
   const s = a.gates.find((x) => x.id === "singapore")!;
   assert.deepEqual([s.status, s.coverage.cls, s.traffic_reading], ["not_recorded", "unknown", false]);
-  assert.match(String(s.under_review), /under review/);
+  assert.equal(s.under_review, null, "no gate is under review since two-sided coverage");
   assert.equal(h.under_review, null);
 });
 
-test("a gate under review (Singapore) is never a traffic reading, even when its box looks covered", () => {
+test("two-sided coverage: a busy box seen on one side only reads thin (Singapore's case), never traffic", () => {
   _clearStraitsCache();
   const base = tmpBase();
-  write(base, week("singapore", 90, 3, T0));
+  write(base, week("singapore", 90, 3, T0).map((l) => ({ ...l, box_sides: { "Malacca Strait": 0, "Singapore Strait": 90 } })));
   const g = buildStraitsAt(T0, { baseDir: base, nowMs: NOW_MS }).gates.find((x) => x.id === "singapore")!;
-  assert.deepEqual([g.coverage.cls, g.traffic_reading], ["covered", false], "the box says covered; the gate table says under review");
-  assert.match(String(g.under_review), /receivers see this strait almost only east of the gate line/);
+  assert.deepEqual([g.coverage.cls, g.traffic_reading, g.under_review], ["thin", false, null]);
+  _clearStraitsCache();
+  const base2 = tmpBase();
+  write(base2, week("dover", 30, 4, T0).map((l) => { const { box_sides: _s, ...rest } = l; return rest; }));
+  assert.equal(buildStraitsAt(T0, { baseDir: base2, nowMs: NOW_MS }).gates.find((x) => x.id === "dover")!.coverage.cls, "unknown", "lines written before the change carry no sides: not counted");
+});
+
+test("a gate under review is never a traffic reading, even when covered on both sides (the mechanism stays)", () => {
+  _clearStraitsCache();
+  const base = tmpBase();
+  write(base, week("dover", 30, 4, T0));
+  const table = GATES.map((g) => (g.id === "dover" ? { ...g, under_review: { since: "2026-12-07", why: "a test gate under review" } } : g));
+  const g = buildStraitsAt(T0, { baseDir: base, nowMs: NOW_MS, gates: table }).gates.find((x) => x.id === "dover")!;
+  assert.deepEqual([g.coverage.cls, g.traffic_reading, g.under_review], ["covered", false, "a test gate under review"]);
 });
 
 test("duplicates go through the one reader: the last line for a gate-hour wins", () => {

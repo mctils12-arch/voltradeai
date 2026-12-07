@@ -109,15 +109,11 @@ export const GATES: readonly Gate[] = [
     s23: "Singapore Strait, western limit (shared with the Malacca Strait): a line joining Tanjong Piai (1°16'N, 103°31'E) and Little Karimun Island (1°10'N, 103°23'E)",
     a: [1.265, 103.517], b: [1.16528, 103.383],
     seas: [{ name: "Malacca Strait", ref: [2.5, 101.5] }, { name: "Singapore Strait", ref: [1.25, 104.0] }],
-    // 2026-12-07: the first full day counted (11-07) gave 62 crossings with
-    // 92 vessels an hour in the box. On 12-05, 1,628 of 1,629 box fixes lay
-    // east of the line (the receivers see the Singapore side, almost nothing
-    // on the Malacca side), so the box measure calls the gate "covered" while
-    // the line itself is barely seen. Two-sided coverage is the open fix.
-    under_review: {
-      since: "2026-12-07",
-      why: "our receivers see this strait almost only east of the gate line, so a vessel's crossing is rarely seen on both sides; the count is far below the traffic and is under review",
-    },
+    // 2026-12-07: under review from #1969 until two-sided coverage shipped.
+    // On 12-05, 1,628 of 1,629 box fixes lay east of the line (the receivers
+    // see the Singapore side, almost nothing on the Malacca side); measured
+    // two-sided on 12-01/03/05 it is THIN (0 of 72 hours with 2 vessels on
+    // each side), which the measure now says by itself, so the flag is gone.
   },
 ];
 
@@ -155,6 +151,23 @@ export const COVERAGE_WINDOW_HOURS = 7 * 24;
 export const COVERAGE_THIN_BELOW = 0.25;
 export const COVERAGE_COVERED_FROM = 0.9;
 export type CoverageClass = "thin" | "partial" | "covered" | "unknown";
+
+/**
+ * TWO-SIDED COVERAGE (measurement change, 2026-12-07; filed thresholds kept).
+ * An hour's coverage value is the SMALLER of the two per-side vessel counts
+ * in the gate box (`box_sides`), so an hour counts toward "covered" only when
+ * at least COVERAGE_MIN_VESSELS vessels were seen on EACH side of the line.
+ * The first measure (#1965) used the whole box, which a port approach on one
+ * side could fill alone: Singapore read "covered" with 1,628 of 1,629 fixes on
+ * one side. A line written before the change has no `box_sides` and gives
+ * null (not counted); the pass re-counts those hours while their raw hours
+ * still exist. The new value can only be lower than the old one, never higher.
+ */
+export function coverageValue(r: GateHourRecord | undefined): number | null {
+  if (!r || r.state !== "ok" || !r.box_sides) return null;
+  const v = Object.values(r.box_sides);
+  return v.length === 2 ? Math.min(v[0], v[1]) : null;
+}
 
 export function coverageClass(boxVessels: ReadonlyArray<number | null>): { cls: CoverageClass; share: number | null; hours: number } {
   const seen = boxVessels.filter((v): v is number => typeof v === "number");
@@ -226,6 +239,9 @@ export interface GateHourOk {
   class: Record<ShipClass, number>;
   box_vessels: number;
   box_fixes: number;
+  /** distinct vessels in the gate box on each side of the line, by sea name
+   *  (since 2026-12-07; absent on lines written before) */
+  box_sides?: Record<string, number>;
 }
 export interface GateHourNoData {
   gate: string; hour: string; t: number; state: "no_vessel_data";
@@ -245,7 +261,7 @@ const LALO_RE = /"la":(-?\d+(?:\.\d+)?),"lo":(-?\d+(?:\.\d+)?)/;
 export function countHour(hourSec: number, fixes: Fix[], carry: Carry, src: "local" | "r2", gates: readonly Gate[] = GATES, carryJoined = true): { records: GateHourOk[]; carry: Carry } {
   const boxes = gates.map((g) => gateBox(g));
   fixes.sort((x, y) => (x.i < y.i ? -1 : x.i > y.i ? 1 : x.t - y.t));
-  const per = gates.map(() => ({ crossed: new Map<string, { sea: string | null; cls: ShipClass }>(), seen: new Set<string>(), fixes: 0 }));
+  const per = gates.map(() => ({ crossed: new Map<string, { sea: string | null; cls: ShipClass }>(), seen: new Set<string>(), sides: new Map<string, Set<string>>(), fixes: 0 }));
   const next: Carry = new Map();
   for (let k = 0; k < fixes.length; k++) {
     const f = fixes[k];
@@ -254,6 +270,12 @@ export function countHour(hourSec: number, fixes: Fix[], carry: Carry, src: "loc
       if (!inBox(boxes[gi], f.la, f.lo)) return;
       per[gi].seen.add(f.i);
       per[gi].fixes++;
+      const sea = seaOf(g, f.la, f.lo);
+      if (sea) {
+        let s = per[gi].sides.get(sea);
+        if (!s) { s = new Set(); per[gi].sides.set(sea, s); }
+        s.add(f.i);
+      }
       if (prev && f.t - prev.t <= MAX_FIX_GAP_SEC && f.t >= prev.t && crossesGate(g, [prev.la, prev.lo], [f.la, f.lo])) {
         per[gi].crossed.set(f.i, { sea: seaOf(g, f.la, f.lo), cls: f.cls });
       }
@@ -270,6 +292,7 @@ export function countHour(hourSec: number, fixes: Fix[], carry: Carry, src: "loc
     return {
       gate: g.id, hour, t: hourSec, state: "ok", src, carry: carryJoined, crossings: per[gi].crossed.size, dir, class: cls,
       box_vessels: per[gi].seen.size, box_fixes: per[gi].fixes,
+      box_sides: { [g.seas[0].name]: per[gi].sides.get(g.seas[0].name)?.size ?? 0, [g.seas[1].name]: per[gi].sides.get(g.seas[1].name)?.size ?? 0 },
     };
   });
   return { records, carry: next };
@@ -409,7 +432,7 @@ export interface PassDeps {
   yieldFn?: () => Promise<void>;
 }
 
-export interface PassResult { processed: number; ok: number; noData: number; retrying: number; pending: number; crossings: number; carryRebuilt: number; carryLost: number; hoursThisPass: number }
+export interface PassResult { processed: number; ok: number; noData: number; retrying: number; pending: number; crossings: number; carryRebuilt: number; carryLost: number; hoursThisPass: number; recounted: number }
 
 let carry: Carry = new Map();
 let carryHour: number | null = null;
@@ -457,6 +480,13 @@ async function loadHour(h: number, vdir: string, cold: ColdHourSource | null, no
  *  hoursPerPass (one during the US session), each counted and appended, or
  *  written as no_vessel_data when final; a fetch or read failure is retried
  *  on later passes, up to CHOKEPOINT_MAX_ATTEMPTS, before it is. */
+/** is the raw vessel hour still on the volume or in R2 (not past its retention)? */
+function rawHourReadable(h: number, vdir: string, cold: ColdHourSource | null): boolean {
+  const nm = hourName(h);
+  if (fs.existsSync(path.join(vdir, `${nm}.jsonl`)) || fs.existsSync(path.join(vdir, `${nm}.jsonl.gz`))) return true;
+  return !!cold && cold.locate("vessels", h) === "available";
+}
+
 export async function runChokepointPass(deps: PassDeps = {}): Promise<PassResult> {
   const nowMs = deps.nowMs ?? Date.now();
   const nowSec = Math.floor(nowMs / 1000);
@@ -471,15 +501,33 @@ export async function runChokepointPass(deps: PassDeps = {}): Promise<PassResult
   const first = Math.floor((nowSec - CHOKEPOINT_LOOKBACK_DAYS * 86400) / 3600) * 3600;
   const todo: number[] = [];
   for (let h = first; h <= lastClosed; h += 3600) if (!done.has(h)) todo.push(h);
+  // TWO-SIDED COVERAGE: hours already counted without per-side box counts are
+  // counted again (newest first, ahead of the backfill) while their raw hours
+  // still exist; the reader keeps the last line per gate-hour, so the new line
+  // replaces the old one
+  const redo = new Set<number>();
+  for (const r of readChokepointRecords(first, lastClosed + 3600 - 1, { baseDir: base }).records) {
+    if (r.state === "ok" && !r.box_sides && done.has(r.t) && (attempts.get(r.t) ?? 0) < CHOKEPOINT_MAX_ATTEMPTS && rawHourReadable(r.t, vdir, cold)) redo.add(r.t);
+  }
+  todo.unshift(...Array.from(redo).sort((x, y) => y - x));
   const perPass = deps.hoursPerPass ?? (inUsSession(nowMs) ? CHOKEPOINT_HOURS_PER_PASS_IN_SESSION : CHOKEPOINT_HOURS_PER_TICK);
   const batch = todo.slice(0, perPass);
-  const res: PassResult = { processed: 0, ok: 0, noData: 0, retrying: 0, pending: todo.length - batch.length, crossings: 0, carryRebuilt: 0, carryLost: 0, hoursThisPass: perPass };
+  const res: PassResult = { processed: 0, ok: 0, noData: 0, retrying: 0, pending: todo.length - batch.length, crossings: 0, carryRebuilt: 0, carryLost: 0, hoursThisPass: perPass, recounted: 0 };
   const noData = (h: number, why: GateHourNoData["why"], n?: number) => {
     const hour = hourName(h).replace(/-(\d\d)$/, "T$1");
     appendRecords(dir, GATES.map((g): GateHourNoData => ({ gate: g.id, hour, t: h, state: "no_vessel_data", why, ...(n ? { attempts: n } : {}) })));
   };
   for (const h of batch) {
     const got = await loadHour(h, vdir, cold, nowSec);
+    // a recount never overwrites a counted hour with "no data": if its raw
+    // hour cannot be read now, the old line stays and the hour is tried again
+    if (redo.has(h) && got.state !== "ok") {
+      attempts.set(h, (attempts.get(h) ?? 0) + 1); // bounded: past the cap the old line simply stays
+      saveProgress(dir, done, attempts, first);
+      res.retrying++;
+      await yieldFn();
+      continue;
+    }
     if (got.state === "retry" || (got.state === "missing" && !got.final)) {
       const n = (attempts.get(h) ?? 0) + 1;
       carry = new Map(); carryHour = null;
@@ -509,6 +557,7 @@ export async function runChokepointPass(deps: PassDeps = {}): Promise<PassResult
       }
       const out = countHour(h, got.fixes, c, got.src, GATES, joined);
       appendRecords(dir, out.records);
+      if (redo.has(h)) res.recounted++;
       carry = out.carry; carryHour = h;
       res.ok++;
       res.crossings += out.records.reduce((a, r) => a + r.crossings, 0);
@@ -551,7 +600,7 @@ export function bootChokepointTransits(env: NodeJS.ProcessEnv = process.env): bo
       const r = await runChokepointPass();
       beat("chokepoint_transits", "finish", "ok",
         `${r.processed} hours (${r.ok} counted, ${r.noData} with no vessel data, ${r.retrying} to retry), ${r.crossings} crossings, ` +
-        `carry rebuilt ${r.carryRebuilt}/lost ${r.carryLost}, ${r.pending} still to backfill (${r.hoursThisPass} h a pass now)`);
+        `carry rebuilt ${r.carryRebuilt}/lost ${r.carryLost}, ${r.recounted} recounted for two-sided coverage, ${r.pending} still to do (${r.hoursThisPass} h a pass now)`);
     } catch (e: unknown) {
       beat("chokepoint_transits", "finish", "error", e instanceof Error ? e.message : String(e));
     } finally {
