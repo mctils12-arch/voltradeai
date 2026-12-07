@@ -486,8 +486,14 @@ LENGTH_UNIT_KM = {
     "Q253276": 1.609344,   # mile
     "Q93318": 1.852,       # nautical mile
 }
-VOLTAGE_UNIT_V = {"Q25250": 1.0, "Q3241121": 1000.0}          # volt, kilovolt
-POWER_UNIT_MW = {"Q25236": 1e-6, "Q6982035": 1.0, "Q3332095": 1e-3, "Q2789828": 1000.0}  # W, MW, kW, GW
+# Unit QIDs checked against Wikidata's own labels on 2026-12-07. v2 had
+# kilovolt as Q3241121, which is MILLIGRAM: five items stating voltage in kV
+# (unit Q2554092) were silently read as "no voltage". Only verified units here.
+VOLTAGE_UNIT_V = {"Q25250": 1.0, "Q2554092": 1000.0}          # volt, kilovolt
+POWER_UNIT_MW = {"Q6982035": 1.0}                             # megawatt
+# P2957 "throughput": on cable items it states a DESIGN capacity in bit/s
+# units (5 of 99 items on 2026-12-07); never a live traffic figure.
+THROUGHPUT_UNIT_GBPS = {"Q1084321": 1000.0, "Q2243141": 1.0, "Q7350781": 0.001}  # Tbit/s, Gbit/s, Mbit/s
 ITEM_PROPS = {"P137": "operators", "P127": "owners", "P2789": "connects", "P559": "ends"}
 
 
@@ -535,7 +541,8 @@ def wikidata_facts(ent):
         if km:
             facts["length_km"] = round(km, 1)
             break
-    for pid, key in (("P729", "service_year"), ("P730", "retired_year"), ("P571", "inception_year")):
+    for pid, key in (("P729", "service_year"), ("P1619", "opened_year"), ("P730", "retired_year"),
+                     ("P576", "demolished_year"), ("P571", "inception_year")):
         for v in _claims(ent, pid):
             y = _year(v)
             if y:
@@ -546,10 +553,22 @@ def wikidata_facts(ent):
         if volts:
             facts["voltage_v"] = volts
             break
-    for v in _claims(ent, "P2109"):
-        mw = _quantity(v, POWER_UNIT_MW)
-        if mw:
-            facts["power_mw"] = round(mw, 1)
+    for pid in ("P2109", "P2957"):  # nominal power; throughput stated in MW on power links
+        for v in _claims(ent, pid):
+            mw = _quantity(v, POWER_UNIT_MW)
+            if mw:
+                facts["power_mw"] = round(mw, 1)
+                break
+        if "power_mw" in facts:
+            break
+    for v in _claims(ent, "P2957"):
+        gbps = _quantity(v, THROUGHPUT_UNIT_GBPS)
+        if gbps:
+            facts["design_gbps"] = round(gbps, 3)
+            break
+    for v in _claims(ent, "P13628"):  # TeleGeography's page id: a LINK only, none of their data
+        if isinstance(v, str) and re.match(r"^[a-z0-9-]+$", v):
+            facts["tg_id"] = v
             break
     for pid, key in ITEM_PROPS.items():
         ids = [v.get("id") for v in _claims(ent, pid) if isinstance(v, dict) and v.get("id")]
@@ -570,6 +589,419 @@ def label_facts(facts, labels):
             else:
                 del out[key]
     return out
+
+
+# ── section ends and cable systems (2026-12-07, owner's bug report) ─────────
+# "i want more information on these if they just randonly end or what they are
+# and who onwer them where they go". Measured first: 436 of 8,764 ways end in
+# open water, and for the three ways checked against the OSM API the way itself
+# stops there (each cites a coastal state's chart notice as its source). So a
+# way's end is classified, never extended:
+#   land   — within LAND_KM of Natural Earth 10m land or minor islands, or inside
+#   joined — within JOIN_KM of another cable way (a section boundary)
+#   open   — neither: the SOURCE's mapped section stops in open water; the real
+#            cable continues along a route our source does not hold.
+# Natural Earth is public domain (naturalearthdata.com/about/terms-of-use, read
+# 2026-12-07). It is a build-time input only; nothing of it is shipped.
+NE_BASE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/"
+NE_FILES = {"land": "ne_10m_land.geojson", "islands": "ne_10m_minor_islands.geojson",
+            "countries": "ne_50m_admin_0_countries.geojson"}
+LAND_KM = 5.0
+JOIN_KM = 1.0
+COUNTRY_NEAR_KM = 25.0
+GRID_DEG = 0.25
+
+
+def km_between(a, b):
+    dx = math.radians(b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
+    dy = math.radians(b[1] - a[1])
+    return math.hypot(dx, dy) * 6371.0
+
+
+def _cell(p):
+    return (int(math.floor(p[0] / GRID_DEG)), int(math.floor(p[1] / GRID_DEG)))
+
+
+def _rings(geom):
+    polys = [geom["coordinates"]] if geom["type"] == "Polygon" else geom["coordinates"]
+    for poly in polys:
+        yield poly
+
+
+def _point_in_poly(p, poly):
+    """Even-odd over all rings of one polygon (holes subtract)."""
+    x, y = p
+    inside = False
+    for ring in poly:
+        j = len(ring) - 1
+        for i in range(len(ring)):
+            xi, yi = ring[i][0], ring[i][1]
+            xj, yj = ring[j][0], ring[j][1]
+            if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-15) + xi:
+                inside = not inside
+            j = i
+    return inside
+
+
+class LandIndex:
+    """Coast vertices (densified to <= 1 km) in a 0.25-degree grid, plus the
+    polygons for point-in-polygon; optional country polygons for naming the
+    country a landed end reaches. Pure: built from GeoJSON dicts."""
+
+    def __init__(self, land_collections, countries=None):
+        self.coast = {}
+        self.polys = []
+        for fc in land_collections:
+            for f in fc.get("features", []):
+                for poly in _rings(f["geometry"]):
+                    self._add_poly(poly, None)
+        self.cpolys = []
+        self.ccoast = {}
+        for f in (countries or {}).get("features", []):
+            name = (f.get("properties") or {}).get("NAME_EN") or (f.get("properties") or {}).get("NAME")
+            if not name:
+                continue
+            for poly in _rings(f["geometry"]):
+                self._add_poly(poly, name)
+
+    def _add_poly(self, poly, country):
+        xs = [p[0] for p in poly[0]]
+        ys = [p[1] for p in poly[0]]
+        bbox = (min(xs), min(ys), max(xs), max(ys))
+        target = self.ccoast if country else self.coast
+        (self.cpolys if country else self.polys).append((bbox, poly, country))
+        for ring in poly:
+            prev = None
+            for p in ring:
+                p = (p[0], p[1])
+                if prev is not None:
+                    n = int(km_between(prev, p) // 1.0)
+                    for k in range(1, n + 1):
+                        t = k / (n + 1)
+                        q = (prev[0] + (p[0] - prev[0]) * t, prev[1] + (p[1] - prev[1]) * t)
+                        target.setdefault(_cell(q), []).append((q, country))
+                target.setdefault(_cell(p), []).append((p, country))
+                prev = p
+
+    @staticmethod
+    def _nearest(grid, p, r):
+        cx, cy = _cell(p)
+        span = int(math.ceil(r / (111.0 * GRID_DEG * max(0.2, math.cos(math.radians(p[1])))))) + 1
+        best, who = None, None
+        for dx in range(-span, span + 1):
+            for dy in range(-span, span + 1):
+                for q, c in grid.get((cx + dx, cy + dy), ()):
+                    d = km_between(p, q)
+                    if d <= r and (best is None or d < best):
+                        best, who = d, c
+        return best, who
+
+    @staticmethod
+    def _inside(polys, p):
+        for (x0, y0, x1, y1), poly, country in polys:
+            if x0 <= p[0] <= x1 and y0 <= p[1] <= y1 and _point_in_poly(p, poly):
+                return True, country
+        return False, None
+
+    def is_land(self, p, r=LAND_KM):
+        d, _ = self._nearest(self.coast, p, r)
+        return d is not None or self._inside(self.polys, p)[0]
+
+    def country(self, p, r=COUNTRY_NEAR_KM):
+        ins, c = self._inside(self.cpolys, p)
+        if ins:
+            return c
+        _, c = self._nearest(self.ccoast, p, r)
+        return c
+
+
+def classify_ends(features, land, join_km=JOIN_KM, land_km=LAND_KM):
+    """[(kind_first, kind_last)] per compact feature; kind in land/joined/open."""
+    grid = {}
+    for f in features:
+        wid = f["properties"]["id"]
+        for p in f["geometry"]["coordinates"]:
+            grid.setdefault(_cell(p), []).append((p[0], p[1], wid))
+
+    def joined(p, wid):
+        cx, cy = _cell(p)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for q in grid.get((cx + dx, cy + dy), ()):
+                    if q[2] != wid and km_between(p, q[:2]) <= join_km:
+                        return True
+        return False
+
+    out = []
+    for f in features:
+        c = f["geometry"]["coordinates"]
+        kinds = []
+        for e in (c[0], c[-1]):
+            if land.is_land(e, land_km):
+                kinds.append("land")
+            elif joined(e, f["properties"]["id"]):
+                kinds.append("joined")
+            else:
+                kinds.append("open")
+        out.append(tuple(kinds))
+    return out
+
+
+def _endpoints_touch(a, b, join_km=JOIN_KM):
+    ca, cb = a["geometry"]["coordinates"], b["geometry"]["coordinates"]
+    return any(km_between(x, y) <= join_km for x in (ca[0], ca[-1]) for y in (cb[0], cb[-1]))
+
+
+def group_systems(features, systems):
+    """Union-find of compact features into cable systems. Two sections join
+    when they share an OSM system relation, the same Wikidata item, or the same
+    exact name AND touch end to end (a shared name alone never joins two cables
+    on opposite sides of the world). Returns a group index per feature."""
+    parent = list(range(len(features)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i, j):
+        ri, rj = find(i), find(j)
+        if ri != rj:
+            parent[max(ri, rj)] = min(ri, rj)
+
+    by_key = {}
+    for i, f in enumerate(features):
+        p = f["properties"]
+        keys = []
+        if p.get("s") is not None:
+            keys.append(("rel", p["s"]))
+            qs = systems[p["s"]].get("wikidata")
+            if qs:
+                keys.append(("wd", qs))
+        if p.get("wd"):
+            keys.append(("wd", p["wd"]))
+        for k in keys:
+            if k in by_key:
+                union(i, by_key[k])
+            else:
+                by_key[k] = i
+    by_name = {}
+    for i, f in enumerate(features):
+        n = f["properties"].get("n")
+        if n:
+            by_name.setdefault(n.strip(), []).append(i)
+    for idxs in by_name.values():
+        if len(idxs) < 2 or len(idxs) > 400:  # a generic label repeated hundreds of times is not a system name
+            continue
+        for a in range(len(idxs)):
+            for b in range(a + 1, len(idxs)):
+                if _endpoints_touch(features[idxs[a]], features[idxs[b]]):
+                    union(idxs[a], idxs[b])
+    return [find(i) for i in range(len(features))]
+
+
+def outward_bearing(prev, end):
+    """Bearing (0-359, clockwise from north) from the section's second-to-last
+    vertex to its end: the direction the cable leaves the mapped section."""
+    dx = math.radians(end[0] - prev[0]) * math.cos(math.radians((end[1] + prev[1]) / 2))
+    dy = math.radians(end[1] - prev[1])
+    return int(round(math.degrees(math.atan2(dx, dy)))) % 360
+
+
+def build_groups(features, systems, wikidata, ends, roots, land):
+    """Per-system summaries for groups of 2+ sections, and per-feature
+    additions: `km` mapped length, `oe` open-water ends, `lc` countries its
+    landed ends reach, `g` group index. Returns (groups, open_end_points)."""
+    members = {}
+    for i, r in enumerate(roots):
+        members.setdefault(r, []).append(i)
+    groups, open_points = [], []
+    for i, f in enumerate(features):
+        p = f["properties"]
+        c = f["geometry"]["coordinates"]
+        p["km"] = round(line_km(c), 1)
+        opens = [(e, prev) for e, prev, k in zip((c[0], c[-1]), (c[1], c[-2]), ends[i]) if k == "open"]
+        if opens:
+            p["oe"] = len(opens)
+            for e, prev in opens:
+                # [lon, lat, way id, outward bearing in degrees clockwise from north]: the symbol's
+                # dots point the way the cable goes on beyond the mapped section
+                open_points.append([e[0], e[1], p["id"], outward_bearing(prev, e)])
+        lc = sorted({land.country(e) for e, k in zip((c[0], c[-1]), ends[i]) if k == "land"} - {None})
+        if lc:
+            p["lc"] = lc
+    for root in sorted(members):
+        idxs = members[root]
+        if len(idxs) < 2:
+            continue
+        props = [features[i]["properties"] for i in idxs]
+        rels = sorted({systems[q["s"]]["rel"] for q in props if q.get("s") is not None})
+        qids = sorted({q.get("wd") for q in props if q.get("wd")} |
+                      {systems[q["s"]].get("wikidata") for q in props if q.get("s") is not None} - {None})
+        names = {}
+        for q in props:
+            nm = (systems[q["s"]].get("name") if q.get("s") is not None else None) or q.get("n")
+            if nm:
+                names[nm] = names.get(nm, 0) + 1
+        name = max(names, key=lambda k: (names[k], k)) if names else None
+        if not name and qids and wikidata.get(qids[0], {}).get("label"):
+            name = wikidata[qids[0]]["label"]
+        g = {"sec": len(idxs), "km": round(sum(q["km"] for q in props)),
+             "land": sum(1 for i in idxs for k in ends[i] if k == "land"),
+             "open": sum(1 for i in idxs for k in ends[i] if k == "open")}
+        cc = sorted({c for q in props for c in q.get("lc", [])})
+        if name:
+            g["n"] = name
+        if cc:
+            g["cc"] = cc
+        if rels:
+            g["rel"] = rels
+        if qids:
+            g["wd"] = qids[0]
+        gi = len(groups)
+        groups.append(g)
+        for q in props:
+            q["g"] = gi
+    return groups, open_points
+
+
+def load_natural_earth(cache_dir=None):
+    out = {}
+    for key, name in NE_FILES.items():
+        path = os.path.join(cache_dir, name) if cache_dir else None
+        if path and os.path.exists(path):
+            with open(path) as f:
+                out[key] = json.load(f)
+            continue
+        req = urllib.request.Request(NE_BASE + name, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            body = r.read().decode()
+        if path:
+            with open(path, "w") as f:
+                f.write(body)
+        out[key] = json.loads(body)
+    return out
+
+
+# What is at an open-water end? A wind-farm array cable really does end at a
+# turbine, and an export cable at an offshore substation: those are ends, not
+# "the source stops". The build asks OSM about each open end's own node: its
+# tags, the other ways it belongs to, and structures within STRUCTURE_M.
+STRUCTURE_M = 300
+STRUCTURE_VALUES = {
+    "power": {"generator", "substation", "transformer", "tower", "pole", "terminal", "portal", "plant",
+              "converter", "switch"},
+    "man_made": {"offshore_platform", "pumping_rig", "platform", "petroleum_well", "lighthouse"},
+    "seamark:type": {"platform", "light_vessel", "mooring", "pile"},
+}
+STRUCTURE_WORDS = {
+    "generator": "a wind turbine or generator", "substation": "an offshore substation",
+    "transformer": "an offshore substation", "converter": "a converter station", "plant": "a power plant",
+    "tower": "a power tower", "pole": "a power pole", "terminal": "a line terminal", "portal": "a line portal",
+    "switch": "a switch", "offshore_platform": "an offshore platform", "pumping_rig": "a pumping rig",
+    "platform": "a platform", "petroleum_well": "a well", "lighthouse": "a lighthouse",
+    "light_vessel": "a light vessel", "mooring": "a mooring", "pile": "a pile",
+}
+CONTINUATION_KEYS = ("power", "communication", "telecom")
+
+
+def structure_kind(tags):
+    """The structure word for a tagged OSM element, or None."""
+    tags = tags or {}
+    for key, values in STRUCTURE_VALUES.items():
+        v = tags.get(key)
+        if v in values:
+            return v
+    if tags.get("generator:source") == "wind":
+        return "generator"
+    return None
+
+
+def end_context_query(node_ids):
+    ids = ",".join(str(i) for i in sorted(node_ids))
+    return ("[out:json][timeout:250];"
+            f"node(id:{ids})->.e;.e out;"
+            "way(bn.e)->.w;.w out body;"
+            f"(nwr(around.e:{STRUCTURE_M})[power];nwr(around.e:{STRUCTURE_M})[man_made];"
+            f"nwr(around.e:{STRUCTURE_M})[\"seamark:type\"~\"^(platform|light_vessel|mooring|pile)$\"];)->.n;"
+            ".n out tags center;")
+
+
+def classify_open_end(node_id, lonlat, doc, cable_way_ids):
+    """('structure', word) | ('continues', word) | ('source_stops', None) for one
+    open end, from an end_context_query answer. Pure."""
+    els = doc.get("elements", [])
+    node = next((e for e in els if e.get("type") == "node" and e.get("id") == node_id and "lat" in e), None)
+    k = structure_kind((node or {}).get("tags"))
+    if k:
+        return "structure", k
+    for w in els:
+        if w.get("type") != "way" or w.get("id") in cable_way_ids or node_id not in (w.get("nodes") or ()):
+            continue
+        t = w.get("tags") or {}
+        k = structure_kind(t)
+        if k:
+            return "structure", k
+        for key in CONTINUATION_KEYS:
+            if key in t:
+                return "continues", f"{key}={t[key]}"
+    for e in els:
+        k = structure_kind(e.get("tags"))
+        if not k:
+            continue
+        c = e.get("center") or ({"lat": e["lat"], "lon": e["lon"]} if "lat" in e else None)
+        if c and km_between(lonlat, (c["lon"], c["lat"])) * 1000 <= STRUCTURE_M:
+            return "structure", k
+    return "source_stops", None
+
+
+def fetch_end_context(node_ids, cache_dir=None):
+    path = os.path.join(cache_dir, "end_context.json") if cache_dir else None
+    if path and os.path.exists(path):
+        with open(path) as f:
+            doc = json.load(f)
+        if set(doc.get("_node_ids", [])) == set(node_ids):
+            return doc
+    doc, url = overpass(end_context_query(node_ids))
+    doc["_node_ids"] = sorted(node_ids)
+    doc["_mirror"] = url
+    if path:
+        with open(path, "w") as f:
+            json.dump(doc, f)
+    return doc
+
+
+def open_end_nodes(features, ends, ways):
+    """{(feature index, 0|1): OSM node id} for every open end."""
+    out = {}
+    for i, (f, e) in enumerate(zip(features, ends)):
+        w = ways.get(f["properties"]["id"])
+        if not w or not w.get("nodes"):
+            continue
+        for j, k in enumerate(e):
+            if k == "open":
+                out[(i, j)] = w["nodes"][0 if j == 0 else -1]
+    return out
+
+
+def refine_open_ends(features, ends, ways, doc):
+    """Replace 'open' with 'structure' / 'continues' where OSM says what is
+    there; record the structure word on the feature (`se`). Pure on `doc`."""
+    cable_ids = {f["properties"]["id"] for f in features}
+    nodes = open_end_nodes(features, ends, ways)
+    ends = [list(e) for e in ends]
+    for (i, j), nid in nodes.items():
+        c = features[i]["geometry"]["coordinates"]
+        kind, word = classify_open_end(nid, c[0] if j == 0 else c[-1], doc, cable_ids)
+        if kind == "structure":
+            ends[i][j] = "structure"
+            se = features[i]["properties"].setdefault("se", [])
+            if word not in se:
+                se.append(word)
+        elif kind == "continues":
+            ends[i][j] = "continues"
+    return [tuple(e) for e in ends]
 
 
 # ── assemble ────────────────────────────────────────────────────────────────
@@ -697,6 +1129,29 @@ def summarize(features, systems, wikidata):
     }
 
 
+def end_stats(features, ends, groups):
+    """How many ways stop in open water, and how much mapped length they carry."""
+    kinds = {"land": 0, "joined": 0, "structure": 0, "continues": 0, "open": 0}
+    ways_open = km_open = 0
+    total_km = 0.0
+    for f, e in zip(features, ends):
+        for k in e:
+            kinds[k] += 1
+        L = line_km(f["geometry"]["coordinates"])
+        total_km += L
+        if "open" in e:
+            ways_open += 1
+            km_open += L
+    return {
+        "ends": kinds,
+        "ways_with_open_end": ways_open,
+        "km_with_open_end": round(km_open),
+        "share_km_with_open_end": round(km_open / total_km, 3) if total_km else 0,
+        "group_count": len(groups),
+        "segments_in_groups": sum(g["sec"] for g in groups),
+    }
+
+
 TYPE_WORDS = {
     "fibre": "fibre-optic telecom", "telephone": "telephone/telegraph telecom",
     "telecom": "telecom (medium not tagged)", "power": "power", "other": "mooring or ferry guide cable",
@@ -717,7 +1172,12 @@ def registry_description(stats):
         f"{stats['named_segments']:,} segments carry a name (their own or their OSM system relation's); "
         f"{stats['segments_with_wikidata_facts']:,} link to a Wikidata item through an explicit wikidata/"
         "wikipedia tag (CC0: length, in-service year, owners, ends where the item states them; never matched "
-        "by name). HONEST COVERAGE CAVEAT: OSM's cable mapping is heavily skewed to Europe/NE-Atlantic; "
+        "by name). "
+        + (f"SECTION ENDS: {stats['ways_with_open_end']:,} segments ({stats['share_km_with_open_end']:.0%} of "
+           "mapped km) stop in open water because the source maps only the charted section (often one coastal "
+           "state's notice); those ends carry a 'mapped section ends here, cable continues' symbol and no route "
+           "is drawn past them. " if "ways_with_open_end" in stats else "")
+        + "HONEST COVERAGE CAVEAT: OSM's cable mapping is heavily skewed to Europe/NE-Atlantic; "
         "sparse elsewhere is mapping completeness, not an absence of cables (TeleGeography's public map cites "
         "over 1.5 million km in service). RAW overlay, no predictive claim, no ladder gating."
     )
@@ -782,7 +1242,17 @@ def main(argv=None):
 
     ways, rels, osm_meta = fetch_tiles(args.cache)
     features, systems, wikidata, bmeta = build(ways, rels, osm_meta, args.cache, not args.no_wikidata)
+    ne = load_natural_earth(args.cache)
+    land = LandIndex([ne["land"], ne["islands"]], ne["countries"])
+    ends = classify_ends(features, land)
+    ctx_nodes = open_end_nodes(features, ends, ways)
+    if ctx_nodes:
+        ctx = fetch_end_context(set(ctx_nodes.values()), args.cache)
+        ends = refine_open_ends(features, ends, ways, ctx)
+    roots = group_systems(features, systems)
+    groups, open_points = build_groups(features, systems, wikidata, ends, roots, land)
     stats = summarize(features, systems, wikidata)
+    stats.update(end_stats(features, ends, groups))
     _, secondary_meta = build_secondary()
     doc = {
         "type": "FeatureCollection",
@@ -792,7 +1262,9 @@ def main(argv=None):
             "joined only through explicit wikidata/wikipedia tags. Feature keys: t cable type, tb the tag that "
             "decided it, st status, id OSM way id, n name, s index into `systems`, op operator, ow owner, v "
             "voltage, ci circuits, cb cables, hz frequency, cap capacity, len length tag, sd/ed "
-            "start/end date, wd Wikidata QID (key into `wikidata`), wp wikipedia tag. RAW overlay, no ladder "
+            "start/end date, wd Wikidata QID (key into `wikidata`), wp wikipedia tag, km mapped length, oe "
+            "number of ends where the mapped section stops in open water, lc countries its landed ends reach "
+            "(Natural Earth), g index into `groups` (a cable system of 2+ mapped sections). RAW overlay, no ladder "
             "gating. OSM mapping completeness is heavily skewed to Europe/NE-Atlantic. Compiled by "
             f"scripts/submarine_cables_build.py. Global reference for scale: {TELEGEOGRAPHY_TOTAL_KM_CITATION}."
         ),
@@ -808,7 +1280,17 @@ def main(argv=None):
             "secondary": secondary_meta,
             "wikidata": bmeta["wikidata"],
         },
+        "end_rule": {"land_km": LAND_KM, "join_km": JOIN_KM,
+                     "land_source": "Natural Earth 10m land + minor islands (public domain), build-time only",
+                     "structure_m": STRUCTURE_M,
+                     "meaning": ("an end at sea is first checked against OSM: an end on (or within "
+                                 f"{STRUCTURE_M} m of) a turbine, platform or offshore substation is a real end "
+                                 "('structure'); an end node shared with a non-charted OSM power/telecom way "
+                                 "'continues'; only what remains is 'open': the SOURCE's mapped section stops in "
+                                 "open water and the cable continues along a route our source does not hold")},
         "systems": systems,
+        "groups": groups,
+        "open_ends": open_points,
         "wikidata": wikidata,
         "features": features,
     }

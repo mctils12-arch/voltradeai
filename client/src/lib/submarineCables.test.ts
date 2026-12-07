@@ -9,8 +9,10 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import {
   CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
   cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
-  parseOsmLengthKm, cableStatusNote, type CableDoc,
+  parseOsmLengthKm, cableStatusNote, type CableDoc, CABLE_END_LAYER_ID, CABLE_END_SOURCE_ID, CABLE_END_ICON,
+  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
 } from "./submarineCables.ts";
+import { iconNames } from "./mapIcons.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.resolve(here, "../../public/cables/submarine_cables.json");
@@ -93,48 +95,111 @@ test("add then remove leaves no layer and no source behind (teardown on toggle-o
     removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
     addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
   };
-  addCableLayers(map, { type: "FeatureCollection", features: [] });
+  addCableLayers(map, { type: "FeatureCollection", features: [], open_ends: [[1, 2, 3, 90]] });
   addCableLayers(map, { type: "FeatureCollection", features: [] }); // idempotent
-  assert.equal(layers.size, 3);
-  assert.deepEqual([...layers.keys()].sort(), Object.values(CABLE_LAYER_IDS).sort());
+  assert.equal(layers.size, 4);
+  assert.deepEqual([...layers.keys()].sort(), [...Object.values(CABLE_LAYER_IDS), CABLE_END_LAYER_ID].sort());
+  assert.equal(sources.size, 2);
+  assert.equal((layers.get(CABLE_END_LAYER_ID) as { type: string }).type, "symbol");
   removeCableLayers(map);
   assert.equal(layers.size, 0);
   assert.equal(sources.size, 0);
 });
 
+test("the section-end symbol is a registry shape, rotated onward, and its layer passes the style spec", () => {
+  assert.ok(iconNames().includes(CABLE_END_ICON), "vt-cable-break is in the one icon registry the legend reads");
+  const def = cableEndLayerDef() as { layout: Record<string, unknown> };
+  assert.equal(def.layout["icon-image"], CABLE_END_ICON);
+  assert.deepEqual(def.layout["icon-rotate"], ["-", ["get", "b"], 90]);
+  const style = { version: 8 as const, sources: { [CABLE_END_SOURCE_ID]: { type: "geojson" as const, data: { type: "FeatureCollection", features: [] } } }, layers: [def] };
+  assert.deepEqual(validateStyleMin(style as never).map((e: { message: string }) => e.message), []);
+});
+
+test("end points come only from well-formed rows of the file's open_ends", () => {
+  const fc = cableEndPoints({ open_ends: [[120, 20, 9, 45], [1, 2], "x", [1, 2, 3, "y"]] });
+  assert.deepEqual(fc.features, [{ type: "Feature", properties: { id: 9, b: 45 }, geometry: { type: "Point", coordinates: [120, 20] } }]);
+  assert.deepEqual(cableEndPoints(null).features, []);
+  // the committed file: every open end is drawn, nothing more
+  assert.equal(cableEndPoints(doc).features.length, doc.ends.open);
+});
+
 const DOC: CableDoc = {
   systems: [{ rel: 99, name: "NorNed", operator: "TenneT; Statnett", voltage: "450000", from: "Feda", to: "Eemshaven", rating: "700 MW", wikidata: "Q1" }],
-  wikidata: { Q1: { qid: "Q1", label: "NorNed", length_km: 580, service_year: 2008, owners: ["Statnett", "TenneT"] } },
+  groups: [{ sec: 3, km: 560, land: 2, open: 0, n: "NorNed", cc: ["Netherlands", "Norway"], rel: [99], wd: "Q1" }],
+  wikidata: {
+    Q1: { qid: "Q1", label: "NorNed", length_km: 580, service_year: 2008, owners: ["Statnett", "TenneT"] },
+    Q2: { qid: "Q2", label: "FARICE-1", length_km: 1205, design_gbps: 11000, tg_id: "farice-1" },
+  },
 };
+const facts = (c: { facts: { label: string; value: string }[] }) => Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
 
-test("card: a power segment in a named system shows the system's facts with sources, length through the units formatter", () => {
-  const c = cableDetail({ t: "power", tb: "power", id: 123, s: 0 }, DOC, "metric");
+test("card: a power section describes its whole system, every value names its source, lengths through units", () => {
+  const c = cableDetail({ t: "power", tb: "power", id: 123, s: 0, g: 0, km: 120.4, n: "NorNed section 2" }, DOC, "metric");
   assert.equal(c.title, "NorNed");
-  const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
+  const f = facts(c);
   assert.equal(f.Type, "Power cable / interconnector");
   assert.equal(f["Type from"], "the power tag (OSM)");
+  assert.equal(f["This section"], "NorNed section 2");
+  assert.equal(f["Mapped in our source"], "3 sections, 560 km (OSM)");
   assert.equal(f.Operator, "TenneT; Statnett");
   assert.equal(f.Owners, "Statnett, TenneT (Wikidata)");
-  assert.equal(f["In service since"], "2008 (Wikidata)");
-  assert.equal(f["System length"], "580 km (Wikidata)");
-  assert.equal(f.Ends, "Feda to Eemshaven");
+  assert.equal(f["Ready for service"], "2008 (Wikidata)");
+  assert.equal(f.Length, "580 km (Wikidata, whole system)");
+  assert.equal(f["Landing points"], "Feda to Eemshaven (OSM)");
+  assert.equal(f["Mapped ends reach land in"], "Netherlands, Norway (Natural Earth coastlines)");
   assert.equal(f.Voltage, "450 kV");
-  assert.equal(f.Rating, "700 MW");
+  assert.equal(f["Rating (design)"], "700 MW");
+  assert.equal(f.Traffic, undefined, "no traffic line on a power cable");
   const multi = cableDetail({ t: "power", id: 5, s: 0 }, { systems: [{ rel: 1, name: "X", rating: "250 MW;440 MW" }] }, "metric");
-  assert.equal(Object.fromEntries(multi.facts.map((x) => [x.label, x.value])).Rating, "250 MW / 440 MW");
+  assert.equal(facts(multi)["Rating (design)"], "250 MW / 440 MW");
   assert.equal(c.sourceUrl, "https://www.openstreetmap.org/way/123");
   assert.match(c.body, /relation\/99/);
   assert.match(c.body, /skewed to Europe/);
-  const imp = cableDetail({ t: "power", id: 123, s: 0 }, DOC, "imperial");
-  assert.equal(Object.fromEntries(imp.facts.map((x) => [x.label, x.value]))["System length"], "360 mi (Wikidata)");
+  assert.match(c.body, /Natural Earth/);
+  const imp = cableDetail({ t: "power", id: 123, s: 0, g: 0 }, DOC, "imperial");
+  assert.equal(facts(imp).Length, "360 mi (Wikidata, whole system)");
+  assert.equal(facts(imp)["Mapped in our source"], "3 sections, 348 mi (OSM)");
 });
 
-test("card: a bare untagged segment shows only what it has, never 'unknown' filler", () => {
-  const c = cableDetail({ t: "untagged", id: 7 }, { systems: [], wikidata: {} }, "metric");
+test("card: the asked-for fields read 'not in our sources' when no source states them; never 'unknown'", () => {
+  const c = cableDetail({ t: "untagged", id: 7, km: 3.25 }, { systems: [], wikidata: {} }, "metric");
+  const f = facts(c);
   assert.equal(c.title, "Type not tagged");
-  assert.deepEqual(c.facts, [{ label: "Type", value: "Type not tagged" }]);
+  for (const k of ["Owners", "Ready for service", "Length", "Landing points"]) assert.equal(f[k], NOT_IN_SOURCES, k);
+  assert.equal(f["Mapped in our source"], "1 section, 3.3 km (OSM)");
+  assert.equal(f["Design capacity"], undefined, "no capacity line on a cable of unknown type");
   assert.ok(!/unknown/i.test(JSON.stringify(c)));
   assert.equal(c.sourceTag, "OSM");
+});
+
+test("card: a telecom section that stops at sea says so, shows design capacity as design capacity, and no traffic figure", () => {
+  const c = cableDetail({ t: "fibre", id: 8, wd: "Q2", oe: 1, lc: '["Iceland"]', wp: "en:FARICE-1" }, DOC, "metric");
+  const f = facts(c);
+  assert.equal(c.title, "FARICE-1");
+  assert.match(c.subtitle, /mapped section ends at sea/);
+  assert.equal(f["Where the map stops"], "One end stops where the source stops charting; the cable continues, its route is not in our source.");
+  assert.match(CABLE_END_LABEL, /continues/);
+  assert.equal(f["Design capacity"], "11 Tbit/s (Wikidata; design capacity, not traffic)");
+  assert.equal(f.Traffic, CABLE_TRAFFIC_NOTE);
+  assert.ok(!/\d/.test(f.Traffic), "the traffic line carries no number");
+  assert.equal(f["Mapped ends reach land in"], "Iceland (Natural Earth coastlines)");
+  assert.match(c.body, /en\.wikipedia\.org\/wiki\/FARICE-1/);
+  assert.match(c.body, /submarinecablemap\.com\/submarine-cable\/farice-1/);
+  assert.match(c.body, /a link only/);
+  const noCap = cableDetail({ t: "telecom", id: 9 }, null, "metric");
+  assert.equal(facts(noCap)["Design capacity"], NOT_IN_SOURCES);
+  const atTurbine = cableDetail({ t: "power", id: 10, se: '["generator"]' }, null, "metric");
+  assert.equal(facts(atTurbine)["Ends at"], "a wind turbine or generator at sea (OSM)");
+  assert.equal(facts(atTurbine)["Where the map stops"], undefined);
+});
+
+test("design capacity and Wikipedia links format without guessing", () => {
+  assert.equal(fmtDesignCapacity(12800), "12.8 Tbit/s");
+  assert.equal(fmtDesignCapacity(40), "40 Gbit/s");
+  assert.equal(fmtDesignCapacity(0.28), "280 Mbit/s");
+  assert.equal(fmtDesignCapacity(0), null);
+  assert.equal(wikipediaUrl("fr:IFA 2000"), "https://fr.wikipedia.org/wiki/IFA_2000");
+  assert.equal(wikipediaUrl("MAREA"), null);
 });
 
 test("card: status and an unexpected type value", () => {
@@ -165,4 +230,5 @@ test("status note is built from the file's own counts", () => {
   assert.ok(s.includes(`${doc.by_type.power.segments.toLocaleString("en-US")} power`));
   assert.ok(s.includes(`as of ${String(doc.osm_base).slice(0, 10)}`), "the layer says how old its data is (Law V)");
   assert.match(s, /skewed to Europe/);
+  assert.ok(s.includes(`${doc.ends.open.toLocaleString("en-US")} mapped sections stop at sea`), "the status line says how many ends are marked");
 });

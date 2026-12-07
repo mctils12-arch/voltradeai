@@ -295,7 +295,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions } from "@/lib/mapInteractions";
 import { formatPortDetail } from "@/lib/portDetail";
-import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc } from "@/lib/submarineCables";
+import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
@@ -1848,6 +1848,7 @@ const LegendPanel = memo(function LegendPanel({
                     ))}
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> Dashed: disused cable</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Dotted: planned cable</span>
+                    <LegendIcon icon={CABLE_END_ICON} color={CABLE_END_COLOR} label={CABLE_END_LABEL} />
                     <span className="vt-legend-note">Submarine cables: OpenStreetMap (ODbL) + Wikidata (CC0). Type from each cable's own OSM tags. {CABLE_COVERAGE_NOTE}</span>
                   </>
                 )}
@@ -8831,10 +8832,13 @@ export default function DataMapPage() {
         if (signal.aborted) return;
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
         addCableLayers(map, d, firstMarker?.id);
-        const doc: CableDoc = { systems: d?.systems, wikidata: d?.wikidata };
-        cableDetach.push(attachLayerInteractions(map, Object.values(CABLE_LAYER_IDS), (e: any) => {
+        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: d?.wikidata };
+        // a section-end symbol carries only its way id: the card reads that way's own properties
+        const byId = new Map<number, Record<string, unknown>>((d?.features || []).map((f: { properties: Record<string, unknown> }) => [Number(f.properties.id), f.properties]));
+        cableDetach.push(attachLayerInteractions(map, [...Object.values(CABLE_LAYER_IDS), CABLE_END_LAYER_ID], (e: any) => {
           const f = e.features?.[0]; if (!f) return;
-          setDetail({ kind: "cable", ...cableDetail(f.properties, doc) });
+          const props = f.layer?.id === CABLE_END_LAYER_ID ? byId.get(Number(f.properties.id)) : f.properties;
+          if (props) setDetail({ kind: "cable", ...cableDetail(props as CableProps, doc) });
         }));
         setStatus("submarine_cables", "active", d?.features?.length, cableStatusNote(d));
       },

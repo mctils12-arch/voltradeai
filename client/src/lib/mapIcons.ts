@@ -286,6 +286,18 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineTo(m - 4, s - 5); ctx.lineTo(m + 8, m - 2); ctx.lineTo(m + 1, m - 2);
     ctx.closePath(); ctx.fill();
   }),
+  // cable section end (submarine cables, 2026-12-07): a short cable stub that
+  // stops at a bar, then three dots — "the mapped section ends here; the cable
+  // continues, its route is not in our source". Deliberately not a terminus or
+  // landing glyph: nothing about it says the cable itself ends.
+  "vt-cable-break": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(4, m); ctx.lineTo(m - 4, m); ctx.stroke();       // the mapped stub
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
+    for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
+  }),
   // substation: bordered square (electrical facility) enclosing a small bolt —
   // reads distinctly from a bare plant bolt, matching the map convention of a
   // boxed switchyard/transformer station.
