@@ -122329,3 +122329,127 @@ TESTS:
 INTERFACE for the UI agent (datamap.tsx is theirs): retargetPlaneMotion(...) now returns 'snapped' | 'eased'. On 'snapped': show the "updated" note and jumpTo the Follow camera to the plane (no ease). motionGapSnaps(m, nowMs) answers the same question beforehand. MOTION_SNAP_GAP_MS is exported.
 OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green.
 STARVED: no.
+## 2026-12-06 (Sunday, market closed, deploy window open) [PIPELINE] — T-DATACORE / replay backend territory (server/disruptionEvents.ts new + test, datacore/manifests/gnss_cells_hourly.json new, the heartbeat registry row in server/jobHeartbeat.ts, the /api/v1 mirror's catalog/tool/schema/licence entries in server/apiProduct.ts, a ci/ui_coverage_notes.json row) + shared (server/routes.ts, package.json, UI_COVERAGE.md, research/experiments.md) — DISRUPTION EVENTS, B3 PR 1: three RAW detection rules, thresholds filed before the first run
+VERSION: v1.0.1606 (rebased onto main v1.0.1605; first written as v1.0.1598 stacked on #1965).
+
+The lead approved rules 1, 2 and 3′ after a one-page design with base rates; rules 3 and 4 were tested and rejected (below). Events are RAW detections, never a signal. Nothing here is read by a trading path.
+
+THRESHOLDS, FILED BEFORE THE FIRST RUN (server/disruptionEvents.ts constants; any change is a new rule_version):
+- gnss_onset (rule 1): a 2° cell-hour with
+  - ≥ 10 airborne aircraft broadcasting a GPS integrity reading;
+  - ≥ 3 of them at NIC 0 and a NIC-0 share ≥ 10%;
+  - the same cell's median share over the prior 7 days at the same UTC hour < 2%, from ≥ 5 baseline hours that each had ≥ 10 aircraft and a healthy feed.
+
+  Refractory: the same cell does not fire again within 24 h. Each further qualifying hour extends the episode.
+- Feed health, the stale-hour exclusion: an hour is evaluated only when its global aircraft total is 0.5–2.0× the median of the same UTC hour over the prior 7 days, with ≥ 5 of those hours present. A missing or expired aircraft hour is not evaluated. Only closed hours plus a 15-minute settle are summarized.
+- strait_drop (rule 2): a closed UTC day at an S-23 gate where
+  - crossings ≤ 50% of the median of the gate's prior 28 complete days (searched within 42), with that median ≥ 20;
+  - ≥ 22 of 24 hours have a crossings line with the cross-hour join held;
+  - the gate is "covered" over the 7 days to that day (coverageClass, filed in #1965), so thin and partial straits never fire;
+  - receiver control: the day's mean vessels seen near the line ≥ 80% of the baseline days' median.
+
+  It cannot fire before 28 complete days exist. The answer says "strait rule: N of 28 baseline days recorded; it cannot fire yet", never an empty list presented as "no events".
+- faa_program (rule 3′): a ground stop or ground delay program as the FAA declared it, read from the faastatus archive (nasstatus.faa.gov, public domain).
+  - One event per new (type, airport, reason); a repeat of the key within 6 h of its last vintage is the same program.
+  - Start = our first capture, labelled a lower bound (the poll runs every 15 min).
+  - End only as the FAA published it (`end_time`); never computed. Closures are left out.
+
+BASE RATES MEASURED BEFORE BUILDING (read-only, 2026-12-06; full method in the design note to the lead):
+- Rule 1: the public GPS replay read at 6 fixed UTC hours a day, 11-06..12-06.
+  - 191 hours sampled; 13 stale (the 11-12..11-14 feed surge at 2–30×, and a drop to 0.28–0.44× on 11-26 20Z..11-27 04Z); 30 with no baseline yet; 141 evaluated.
+  - 18 onset cell-hours, 17 episodes. Scaled to every hour: about 85 in 30 days, about 3 a day.
+  - Level-only (no onset condition): 134 cell-hours, mostly the same cells every day (26N 84W in 22 of 141 hours). That is state, not an event.
+- Rule 2, PROXY ONLY (the record is not live): distinct vessels a day in a ±0.3° box at each gate, from the vessels_tracks rollups, 10-30..11-28.
+
+  | Gate | Days at ≤ 50% of the 28-day median |
+  |---|---|
+  | Gibraltar | 0 |
+  | Dover | 0 |
+  | Singapore | 6 (10-30..11-05; the box count itself fell, which the receiver control excludes) |
+  | Bosporus | 3 |
+  | Hormuz, Bab-el-Mandeb | not evaluated (thin) |
+
+  The rollups for 11-29..12-05 do not exist yet (they are written when a day leaves the 8-day hot tier). A naive read shows every gate at 0 from 11-29: "not recorded", not zero. RE-MEASURE on the real record when it holds 28 complete days, and log it against these proxy numbers.
+- Rule 3′: the faastatus archive, 11-06..12-05, all 30 days with files.
+  - Ground stops: 212 lines, 118 events (all with a published end), 36 airports (top LGA, TEB, SFO, AUS, JFK, EWR). Reasons: thunderstorms, volume, ceilings, visibility, wind.
+  - Ground delay programs: 119 lines, 96 events (no published end).
+  - Closures: 89 lines, left out.
+
+TESTED AND REJECTED (recorded so nobody rebuilds them):
+- Rule 3, "flight drop" by 2° cell. Layer of death: GATE 1, data density.
+  - Rule as tested: ≤ 50% of the cell's 7-day same-hour median.
+
+  | Variant | Fires in 141 sampled hours | Per 30 days (scaled) |
+  |---|---|---|
+  | No ring control, baseline ≥ 20 | 457 cell-hours | ≈ 2,300 |
+  | 8-neighbour ring control (neighbours ≥ 80% of their baseline) | 19 | ≈ 97 |
+  | Ring control, baseline ≥ 50 | 1 | ≈ 5 |
+
+  - Without the ring control it fires on regional provider coverage swings (11-20 12Z, a whole Benelux block at 0–7 against 22–80; US Northeast blocks over Thanksgiving).
+  - With the ring control at baseline ≥ 20, the fires are small-count noise.
+  - Chance alone (Poisson, mean 50 falling to ≤ 25) predicts about 10 fires in 30 days at this archive's density of about 1k–5k such aircraft an hour. That is what fires.
+- Rule 4, a grid demand daily peak at or above the 99th percentile of the BA's same-month history (Nov/Dec 2019–2025, ≥ 150 days, first-received demand, days with ≥ 20 hours), window 11-06..12-05. Layer of death: GATE 1, the same-month history is not a stationary baseline.
+
+  | BA | Fires at p99 | Fires at p95 |
+  |---|---|---|
+  | CISO | 7 | 12 |
+  | SWPP | 5 | 12 |
+  | FPL | 3 (12-03..05) | 5 |
+  | ERCO, ISNE, MISO, NYIS, PJM, US48 | 0 | 0–5 |
+  | NW, SE, SW | no history | — |
+
+  - 15 fires in total. CISO and SWPP fire on load growth or footprint change against 2019–2025, not on events. The history is EIA-revised and the window first-received.
+  - A detrended variant would be a second look. Propose it only with a prior reason, not as a fix after seeing this table.
+
+BUILT:
+- server/disruptionEvents.ts: the three rules as pure functions over the archives, evaluated on read, so a rule change never rewrites stored data.
+- The one new stored stream, `gnss_cells_hourly` (manifest filed): one line per closed aircraft hour.
+  - Content: the hour's global total, and per 2° cell with ≥ 10 aircraft its distinct aircraft and NIC-0 aircraft. It uses replayGnss's row rules and hour loader (local, then R2).
+  - Measured on 184 sampled hours: median 41 cells and 0.8 KB a line; max 572 cells and 10 KB in the 11-12 surge. About 20 KB a day.
+  - Job (heartbeat "gnss_cells_hourly", off switch VOLTRADE_DISRUPTIONS=off): every 10 min, up to 6 hours a pass (1 during the US session), newest first, a 16-day backfill (7 baseline days, each with its own 7-day health baseline, plus the refractory). An hour with no file is written "missing" only 3 h after it closed; expired is written at once.
+- GET /api/data/disruptions?from&to: default the last 7 days, at most 31 days, cached 5 min. It returns:
+  - the events, each with observed values, baseline, exclusions passed and source;
+  - per-rule status: hours evaluated, stale, without a baseline, missing or not summarized; per strait gate, its baseline days and day exclusions; FAA capture-gap honesty;
+  - the rejected rules, by name.
+- GET /api/v1/disruptions (keyed, enveloped, metered) with its catalog row, agent tool, response schema and a "conditional" licence mark (mixed sources; each event names its own).
+- No UI in this PR (B3 PR 2 is the scrub-bar markers and a plain list for the search sheet); ci/ui_coverage_notes.json says so.
+
+OPEN, honest gaps:
+- FAA capture gaps cannot be marked: the faastatus archive writes changes, not polls, so a polling outage is invisible in it. The answer says so. Marking them needs a poll marker in faaStatus.ts, a separate small PR if wanted.
+- faaStatus's dedup key spans 10 days and includes the published numbers. A new program identical in every field to one already archived in that span would not be re-archived. This is rare, and found by reading the writer.
+
+TESTS: server/disruptionEvents.test.ts (12):
+- summarizeHour: hour bounds, distinct aircraft, the < 10 cut;
+- the summary pass: once per hour, missing only after 3 h, mlat not counted, last-line-wins;
+- rule 1 fires on an onset, and each exclusion holds: high all week, < 3 NIC-0 aircraft, a stale hour at 2.5×, no baseline, the 24 h refractory, missing and unsummarized hours;
+- rule 2: building with "N of 28"; fires with the receivers steady; receiver control, an incomplete day, carry lost, an uncovered (thin) gate, a baseline under 20;
+- rule 3′: one event per program, vintages within 6 h merged, closures out, the end as published, an already-running program not new in a later range;
+- parse; the read across all three archives; route 200/400; wiring for the route, boot and v1 (each once); the heartbeat row; no trading imports.
+
+Full server suite: 4,597 pass. apiProduct 81/81. manifests, jobHeartbeat and chokepointTransits suites pass. tsc ratchet 6 ≤ 6.
+
+RESULT vs PRIOR (to judge after deploy):
+- Rule 1 should fire about 3 times a day once the 16-day backfill completes (about 11 h of passes outside US market hours).
+- Rule 3′ about 4 ground stops and 3 ground delay programs a day.
+- Rule 2 reads "baseline_building" until the crossings record has 28 complete days.
+STARVED: no (next: B3 PR 2, the scrub-bar markers; then the open-replay entry point).
+
+ADDENDUM (2026-12-07, at the rebase to v1.0.1606): SINGAPORE IS UNDER REVIEW, and the strait rule never reads a gate under review.
+- WHY. The first full day the live record counted (11-07) had 62 crossings at Singapore against 92 vessels an hour in the box.
+- What the raw data shows: read-only, the diag archive probe over the box 0.915–1.515 N, 103.133–103.767 E.
+  - 12-05, raw vessel fixes (a day still on the volume): 1,629 fixes from 409 vessels.
+    - Position: 1,628 of the 1,629 lay east of the gate line. No fix lies west of 103.530 E, against a line at 103.383–103.517 E. By longitude: 103.55 E 12 fixes, 103.60 E 69, 103.65 E 183, 103.70 E 387, 103.75 E 978.
+    - Crossings: 1 vessel had fixes on both sides, and none of its moves crossed the gate segment.
+    - Speed: 98 of the 409 vessels have a median speed under 1 kn; 732 of the 1,629 fixes are under 1 kn.
+    - Gaps: moving vessels' consecutive-fix gap has a median of 12 min and a p90 of 58 min.
+  - 11-07, the vessel track rollup (raw hours are in R2 only): 759 tracks; 912 of 9,605 rollup points lie west of the line; 138 tracks have points on both sides.
+    - Of the 144 rollup moves that change side, 100 meet the gate segment. The other 44 meet its line north of Tanjong Piai, over land: an artifact of the simplified polylines (median 9 points a track).
+- READING. The gate line itself does span the passage between Tanjong Piai and Little Karimun, where the side changes met it on 11-07. The undercount comes from receiver coverage, which is lopsided and varies from day to day.
+  - What our receivers see: the Singapore side, where the anchorages and port approaches lie (many vessels under 1 kn). The Malacca side is seen partly (11-07) or not at all (12-05).
+  - Why the coverage measure misses it: the box-based measure (≥ 2 vessels in the box) reads "covered" because the box reaches 0.25° east of the line into the port approaches. It never asks whether vessels are seen on BOTH sides.
+- WHAT SHIPS HERE.
+  - Gate table: GATES carries an optional `under_review {since, why}`, and Singapore has it from 2026-12-07.
+  - The record keeps counting the gate, so its history is not lost.
+  - The strait rule excludes the gate, with a per-gate `under_review` reason and an `under_review` day count, and its `can_fire` stays false.
+  - #1967 will show the gate as "count under review", not "covered".
+- OPEN (filed for a decision, not done): two-sided coverage, meaning a gate counts as covered only when vessels are seen on each side of the line in enough hours. That changes the meaning of the coverage measure filed in #1965 and adds a per-side box count to the record's line, so it is its own PR.

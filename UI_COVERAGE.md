@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 287 | 5 | 1 | 27 | 11 |
+| HTTP routes | 288 | 5 | 2 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -26,11 +26,12 @@ Map layers: 258 in `datacore/layers.json` (255 live). The /data layers panel, th
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 
-## Missing: user-relevant, no UI yet (2)
+## Missing: user-relevant, no UI yet (3)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/bot/stream` | `server/bot.ts` | Live event stream (SSE) of the bot's actions. No page listens to it: the AI Engine page polls. Placement: feed the existing activity log on the AI Engine page from the stream so it updates without a refresh. |
+| route | `GET /api/data/disruptions` | `server/disruptionEvents.ts` | RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
 ## Partial (27)
@@ -125,7 +126,7 @@ layers are not listed one by one here.
 | probe | `price_panel` | price panel build |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (331)
+## Surfaced (332)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -337,6 +338,7 @@ layers are not listed one by one here.
 | route | `GET /api/v1/stats/shadow` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/stats/archive` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/replay/window` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
+| route | `GET /api/v1/disruptions` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/data/portdwell` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/gnss-integrity-signal` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-products` | `server/routes.ts` | a page calls it |

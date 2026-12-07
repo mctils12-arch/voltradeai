@@ -53,6 +53,7 @@ import { registerArchiveOffloadRoutes } from "./archiveOffload";
 import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { registerReplayGnssRoute } from "./replayGnss";
 import { bootChokepointTransits } from "./chokepointTransits";
+import { bootDisruptionEvents, registerDisruptionsRoute, disruptionsAnswer } from "./disruptionEvents";
 import { registerReplayTfrRoute } from "./replayTfr";
 import { registerReplayGridRoute } from "./replayGrid";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
@@ -1277,6 +1278,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerReplayWindowRoute(app); // GET /api/data/replay/window: per-layer source URL, held range and gaps for one window (server/replayWindow.ts)
   registerReplayGnssRoute(app); // GET /api/data/replay/gnss: GPS integrity cells as of the playhead, from the aircraft archive (server/replayGnss.ts)
   bootChokepointTransits(); // hourly strait gate-line crossings from the vessel archive -> <archive>/chokepoints (server/chokepointTransits.ts)
+  bootDisruptionEvents(); // hourly GPS integrity cell counts -> <archive>/gnss_cells_hourly, the disruption rules' baseline (server/disruptionEvents.ts)
+  registerDisruptionsRoute(app); // GET /api/data/disruptions: RAW disruption detections (GPS onset, strait drop, FAA programs) (server/disruptionEvents.ts)
   registerReplayTfrRoute(app); // GET /api/data/replay/tfr: the FAA flight restrictions our record held as of the playhead (server/replayTfr.ts)
   registerReplayGridRoute(app); // GET /api/data/replay/grid: EIA-930 demand and forecast per balancing authority as of the playhead (server/replayGrid.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)
@@ -4438,6 +4441,27 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (e: unknown) {
       res.status(500).json({ error: e instanceof Error ? e.message : "replay window manifest failed" });
       meterUsage({ key: auth.key, endpoint: "/api/v1/replay/window", status: 500, tier: auth.tier });
+    }
+  });
+
+  // Disruption events, keyed (World Replay B3, 2026-12-06): the same answer
+  // the public /api/data/disruptions gives (server/disruptionEvents.ts),
+  // behind the datacore API boundary. RAW detections, not a signal.
+  app.get("/api/v1/disruptions", (req, res) => {
+    const auth = requireApiKey(req, res);
+    if (!auth) return;
+    try {
+      const out = disruptionsAnswer(req.query as Record<string, unknown>);
+      if (out.status !== 200) {
+        res.status(out.status).json(out.body);
+        meterUsage({ key: auth.key, endpoint: "/api/v1/disruptions", status: out.status, tier: auth.tier });
+        return;
+      }
+      res.json(v1Envelope("disruptions", out.body, Date.parse(out.body.generated_at)));
+      meterUsage({ key: auth.key, endpoint: "/api/v1/disruptions", status: 200, tier: auth.tier });
+    } catch (e: unknown) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "disruption events read failed" });
+      meterUsage({ key: auth.key, endpoint: "/api/v1/disruptions", status: 500, tier: auth.tier });
     }
   });
 

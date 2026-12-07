@@ -343,6 +343,20 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_CHOKEPOINTS off",
   },
   {
+    // disruptionEvents.ts bootDisruptionEvents: first pass 4 min after boot,
+    // then every 10 min: up to 6 closed aircraft hours a pass (1 during the
+    // US session) summarized into 2-degree GPS integrity cell counts for the
+    // disruption rules' baselines (a 16-day backfill on first boot).
+    id: "gnss_cells_hourly", label: "Hourly GPS integrity cell counts for the disruption rules (every 10 min)",
+    source: "server/disruptionEvents.ts", kind: "interval", window: { kind: "always" },
+    cadenceMs: 10 * MIN, graceMs: 20 * MIN, maxRunMs: 15 * MIN,
+    enabledWhen: (env) => {
+      const v = String(env.VOLTRADE_DISRUPTIONS ?? "").trim().toLowerCase();
+      return !(v === "off" || v === "0" || v === "false" || v === "no");
+    },
+    disabledReason: "VOLTRADE_DISRUPTIONS off",
+  },
+  {
     // firesCompleteness.ts bootFiresCompleteness: first tick 2 min after boot,
     // then every 30 min; one pass per UTC day from 06:00 UTC (the day is kept
     // in the job's ledger, so a restart does not run it again). Asks NASA
