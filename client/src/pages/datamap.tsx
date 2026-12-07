@@ -300,6 +300,7 @@ import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, 
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
+type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
   aeroSourceSpec, aeroUnderlayFor, aeroViewReducer, beforeIdAbove,
@@ -4025,8 +4026,8 @@ export default function DataMapPage() {
         // feeds icons (aircraft, vessels, trains…) no longer frees MapLibre's
         // terrain bake — only sources that draw into it do. One re-bake per
         // tick per live layer was the cost left after the one-stack fix.
-        bakeKeeper = installTerrainBakeKeeper(map as any);
-        (window as any).__vtBakeKeeper = bakeKeeper; // harness seam (prod-inert, like __vtMap)
+        bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0]);
+        (window as unknown as BakeKeeperSeam).__vtBakeKeeper = bakeKeeper; // harness seam (prod-inert, like __vtMap)
         let readyFired = false;
         const ready = () => {
           if (cancelled || readyFired) return;
@@ -4090,7 +4091,7 @@ export default function DataMapPage() {
       try { offScaleUnits?.(); } catch {}
       try { offDrapeGuard?.(); } catch {}
       bakeKeeper?.dispose();
-      (window as any).__vtBakeKeeper = undefined;
+      (window as unknown as BakeKeeperSeam).__vtBakeKeeper = undefined;
       try { delete (window as any).__vtMap; } catch {}
       try { mapRef.current?.remove(); mapRef.current = null; } catch {}
     };

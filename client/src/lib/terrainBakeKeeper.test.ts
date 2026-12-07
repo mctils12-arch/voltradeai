@@ -54,7 +54,16 @@ function fakeMap(layers: Array<BakeLayer & { id: string }>) {
     off(_ev: string, fn: (e: BakeDataEvent) => void) { styleHandlers.delete(fn); },
     fire(e: BakeDataEvent) { [...styleHandlers].forEach((f) => f(e)); },
   };
-  const map: any = {
+  interface FakeMap {
+    style: typeof style;
+    terrain: null | { source: string };
+    _terrainDataCallback: undefined | ((e: BakeDataEvent) => void);
+    getTerrain(): null | { source: string };
+    on(ev: string, fn: () => void): void;
+    off(ev: string, fn: () => void): void;
+    setTerrain(options: { source: string } | null): void;
+  }
+  const map: FakeMap = {
     style,
     terrain: null as null | { source: string },
     _terrainDataCallback: undefined as undefined | ((e: BakeDataEvent) => void),
