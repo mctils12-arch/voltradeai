@@ -21,6 +21,7 @@ import type { GapFiller } from "./coverageGapFill";
 import { GlobalSnapshot } from "./globalSnapshot";
 import { publishFixes, subscribeFixes } from "./aircraftFixBus";
 import { PARTIAL_RETRY_AFTER_MS } from "./aircraftViewportFirst";
+import { ProviderBudget } from "./providers/aircraft/budget";
 
 /** one box per plan size (aircraftTiling.planDiscs) */
 export const BOX = {
@@ -58,7 +59,7 @@ export interface Mounted {
   base: string;
   handle: AircraftViewportHandle;
   /** every provider request, in order */
-  asked: { provider: ProviderKey; url: string }[];
+  asked: { provider: ProviderKey; url: string; at: number }[];
   /** the worldwide snapshot's stand-in: a real GlobalSnapshot on the real fix bus */
   snapshot: GlobalSnapshot;
   /** what was handed to the archive */
@@ -90,7 +91,7 @@ export async function mount(o: MountOptions = {}): Promise<Mounted> {
   const fetchImpl = (async (url: string) => {
     const u = String(url);
     const provider = hostOf(u);
-    asked.push({ provider, url: u });
+    asked.push({ provider, url: u, at: Date.now() });
     if (o.latencyMs) await new Promise((r) => setTimeout(r, o.latencyMs));
     const s = o.status?.[provider];
     const status = typeof s === "function" ? s(u) : s ?? 200;
@@ -486,5 +487,33 @@ test("2026-12-04 SHAPE, NOTHING HELD ANYWHERE: the honest 502, never cached, wit
     assert.equal(o.active, true);
     assert.equal(o.requests_without_live_answer, 3);
     assert.equal(o.outages_total, 1, "three refused requests, one outage");
+  } finally { await m.close(); }
+}));
+
+// ── one request budget per provider (providers/aircraft/budget.ts), seen from the route ──
+
+test("A PACED PROVIDER DOES NOT DELAY FIRST ROWS: the discs go out one budget turn apart, the first answer is built after the first of them", () => quiet(async () => {
+  // a provider that publishes 5 requests a second: one turn per 223 ms at 90%
+  const budget = new ProviderBudget({ perSecond: 5, perMinute: null, perHour: null, perDay: null });
+  // adsb.lol is in backoff, so every disc goes to airplanes.live, through its budget
+  const m = await mount({ latencyMs: 20, inBackoff: ["adsblol"], extra: { budgets: (key) => (key === "airplaneslive" ? budget : null) } });
+  try {
+    const url = `${m.base}/api/data/aircraft?${qs(BOX[4])}`;
+    const first = await get(url);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.partial, true);
+    assert.equal(first.body.pending_discs, 3, "built when one disc had answered: the budget's queue is not in front of first paint");
+    assert.equal(first.body.count, 3);
+    const polls = await pollUntilFinished(url, 25);
+    const last = polls[polls.length - 1];
+    assert.equal(last.body.count, 12);
+    assert.equal(last.body.source, "airplanes.live (ADS-B, community)");
+    assert.deepEqual(m.asked.map((a) => a.provider), ["airplaneslive", "airplaneslive", "airplaneslive", "airplaneslive"]);
+    const st = budget.stats(Date.now());
+    assert.deepEqual(st.granted, { viewport: 4 }, "each disc took one turn");
+    assert.equal(budget.gapMs, 223);
+    // the provider saw them one turn apart (timers may fire a few ms early), never as a burst
+    const gaps = m.asked.slice(1).map((a, i) => a.at - m.asked[i].at);
+    for (const g of gaps) assert.ok(g >= 223 - 10, `requests ${gaps.join(", ")} ms apart`);
   } finally { await m.close(); }
 }));

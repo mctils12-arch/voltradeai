@@ -11,7 +11,7 @@
 // slots, the provider chain, the refresh and the handler.
 //
 // The seams a test uses, all absent in production: `fetchImpl`, `governor`,
-// `env`, `gapFill`, `archiveAircraft`, `heldRows`.
+// `env`, `gapFill`, `archiveAircraft`, `heldRows`, `budgets`.
 //
 // FIRST ROWS FIRST (2026-12-06, Law V; the rules are in
 // aircraftViewportFirst.ts). A view with no cached answer no longer waits for
@@ -37,6 +37,7 @@ import {
 import { trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import type { UpstreamGovernor } from "./adsbGovernor";
+import type { ProviderBudget } from "./providers/aircraft/budget";
 
 export interface AircraftViewportDeps {
   /** the archive's strategic sites (adaptive thinning keeps more near them) */
@@ -56,6 +57,8 @@ export interface AircraftViewportDeps {
   archiveAircraft?: (aircraft: AircraftPoint[], sites: SitePoint[]) => unknown;
   /** what is already held for a box (default: the worldwide snapshot's rows, once its routes are registered) */
   heldRows?: (bbox: BBox) => SnapRow[];
+  /** a provider's request budget (default in production: the process-wide one, providers/aircraft/budget.ts) */
+  budgets?: (providerKey: string) => ProviderBudget | null;
 }
 
 export interface AircraftViewportHandle {
@@ -131,7 +134,7 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
       backoffClear: (p) => { noteRecovered(p, "viewport"); backoffClear(p); },
       onDisc: (ok) => progress?.note(ok),
       // tests only (absent in production: fetchDiscs' own defaults apply)
-      fetchImpl: deps.fetchImpl, governor: deps.governor, env: deps.env,
+      fetchImpl: deps.fetchImpl, governor: deps.governor, env: deps.env, budgets: deps.budgets,
     });
     const { sources, discsOk } = fetched;
     // COVERAGE GAP-FILL (2026-10-14): a zoomed-in view also gets the hexes

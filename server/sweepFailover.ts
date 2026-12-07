@@ -70,6 +70,7 @@ import { MAX_DISC_AGE_MS, SweepScheduler, UA, sweepEnabled, unrefTimer } from ".
 import { majorAirportPoints } from "./airportsIndex";
 import { billingActive } from "./providerCompliance";
 import { legacyCallAllowed } from "./providers/aircraft/index";
+import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
 import type { AircraftPoint } from "./datacoreArchive";
 
@@ -213,6 +214,8 @@ export interface FailoverStatus {
   /** seconds spent active since boot (the current stretch included) */
   active_s_total: number;
   rps_per_provider: number;
+  /** steps not taken because a provider's shared budget had no free turn */
+  budget_skips_total: number;
   requests_total: number;
   ok_total: number;
   failed_total: number;
@@ -291,6 +294,11 @@ export function createSweepFailover(deps: {
   lastDemandAt?: () => number | null;
   /** false = build it without starting the timer loop (tests drive tick()) */
   start?: boolean;
+  /** A provider's shared request budget (providers/aircraft/budget.ts), or
+   *  null when it has none. The failover is a BACKGROUND caller: it takes a
+   *  turn only when one is free and no viewer is queued, else it comes back.
+   *  Default: the process-wide budgets, EXCEPT when `fetchImpl` is injected. */
+  budgets?: (providerKey: string) => ProviderBudget | null;
 } = {}): SweepFailover {
   const env = deps.env ?? process.env;
   const governor = deps.governor ?? adsbLolGovernor;
@@ -298,6 +306,9 @@ export function createSweepFailover(deps: {
   const publish = deps.publish ?? publishFixes;
   const now = deps.now ?? Date.now;
   const demand = deps.demand ?? (() => true);
+  const budgets = deps.budgets ?? (deps.fetchImpl ? () => null : (key: string) => providerBudget(key));
+  /** steps not taken because the provider's shared budget had no free turn */
+  let budgetSkips = 0;
   const offReason = failoverOffReason(env);
   const rps = failoverRpsFromEnv(env);
   const gapMs = rps > 0 ? Math.ceil(1000 / rps) : Number.POSITIVE_INFINITY;
@@ -430,6 +441,16 @@ export function createSweepFailover(deps: {
     if (!s) return null;
     const job = scheduler.next(t);
     if (!job || job.kind !== "disc") return null;
+    // the provider's ONE budget, shared with the viewport chain, the gap-fill
+    // and the tracked backup. No free turn: nothing is sent, the disc stays
+    // first in the queue, and this provider is looked at again when a
+    // background turn can be free.
+    const budget = budgets(s.p.key);
+    if (budget && !budget.tryTake(t, "sweep-failover", "bg")) {
+      budgetSkips++;
+      s.nextAt = t + Math.max(50, budget.backgroundWaitMs(t));
+      return null;
+    }
     const d = job.state.disc;
     s.nextAt = t + gapMs;
     s.requests++;
@@ -540,6 +561,8 @@ export function createSweepFailover(deps: {
         activations_total: activations,
         active_s_total: Math.round((activeMsDone + (activeSince != null ? t - activeSince : 0)) / 1000),
         rps_per_provider: rps,
+        // steps not taken because a provider's shared budget had no free turn (viewers first)
+        budget_skips_total: budgetSkips,
         requests_total: provs.reduce((n, s) => n + s.requests, 0),
         ok_total: provs.reduce((n, s) => n + s.ok, 0),
         failed_total: provs.reduce((n, s) => n + s.failed, 0),

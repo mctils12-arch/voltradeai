@@ -22,6 +22,7 @@
 import { mapPointAircraft, type DiscPlan } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { licenceGate, type LicencePath } from "./providers/aircraft/licenceGate";
+import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 
 /** viewports wider than this (one disc) are not gap-filled */
 export const GAPFILL_MAX_RADIUS_NM = 60;
@@ -86,6 +87,11 @@ export function createGapFiller(deps: {
   /** May this path ask adsb.fi? Default: the registry's licence gate, read
    *  at every call (commercial mode: no, and no request is sent). */
   licence?: (path: LicencePath) => boolean;
+  /** adsb.fi's shared request budget (providers/aircraft/budget.ts): a fill
+   *  takes a turn only if one is free now, else it is skipped (counted as
+   *  skipped_rate). Default: the process-wide budget, EXCEPT when `fetchImpl`
+   *  is injected (tests), where the filler keeps its own 1,100 ms slot. */
+  budget?: ProviderBudget | null;
 } = {}): GapFiller {
   const enabled = deps.enabled ?? gapFillEnabled();
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -102,8 +108,15 @@ export function createGapFiller(deps: {
     return false;
   };
 
-  const takeSlot = (): boolean => {
+  const budget = deps.budget !== undefined ? deps.budget : (deps.fetchImpl ? null : providerBudget(GAPFILL_PROVIDER));
+  const takeSlot = (path: LicencePath): boolean => {
     const t = now();
+    // one budget for every path that asks adsb.fi; a viewer's fill does not wait for a turn, it is skipped
+    if (budget) {
+      if (budget.tryTake(t, path, "fg")) return true;
+      s.skipped_rate++;
+      return false;
+    }
     if (t - lastAt < GAPFILL_MIN_INTERVAL_MS) { s.skipped_rate++; return false; }
     lastAt = t;
     return true;
@@ -124,7 +137,7 @@ export function createGapFiller(deps: {
 
   return {
     async fillDisc(plan, primary, providersUsed) {
-      if (!enabled || !shouldGapFill(plan, providersUsed) || !allowed("gapfill") || !takeSlot()) return { aircraft: primary, added: 0 };
+      if (!enabled || !shouldGapFill(plan, providersUsed) || !allowed("gapfill") || !takeSlot("gapfill")) return { aircraft: primary, added: 0 };
       s.disc_requests++;
       const c = plan.centers[0];
       const raw = await get(adsbFiDiscUrl(c.lat, c.lon, plan.radiusNm));
@@ -145,7 +158,7 @@ export function createGapFiller(deps: {
       return { aircraft: merged, added };
     },
     async fetchHex(hex) {
-      if (!enabled || !allowed("selected") || !takeSlot()) return [];
+      if (!enabled || !allowed("selected") || !takeSlot("selected")) return [];
       s.hex_requests++;
       const raw = await get(adsbFiHexUrl(hex));
       if (!raw) return [];
