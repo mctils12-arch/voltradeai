@@ -122718,8 +122718,8 @@ TESTS: test_submarine_cables_build.py 44 pass (decode table per value, rule orde
 HARNESS: new battery `--page cables` (zero cost when off; 3 layers + 1 source on; one colour expression across the three; legend = the map's colours in the same order; dashed vs dotted; a power card at 1440, 768, 390 and S24 412x915 inside the window with no filler; teardown on off): PASS. Its first run caught a real defect the unit tests had missed: the line-width nested a zoom curve inside "*", which the style spec forbids, so MapLibre silently dropped the solid layer (only disused/planned drew). Fixed, and a style-spec validation test now guards it. Screenshots reviewed against DESIGN.md: legend rows read cleanly, the card's facts grid holds at 390 and S24; seen, not touched: the collapsed Legend chip overlaps the bottom of an open card at 1440 (existing layout, not this layer). The full `--page data` run: see the PR body.
 RESULT vs PRIOR: as expected on power (+1,300 segments incl. category-only power) and on untagged (64% of segments); Wikidata reached 3.4% of segments. File shrank instead of growing.
 STARVED: no (next: PR 2 oil and gas platforms, PR 3 pipelines, on the lead's call).
-## 2026-12-06 (Sun, ~22:50Z, deploy window open) [RESEARCH] — research/* only (wishlist.md entry, open_questions.md KNOWN BROKEN #65) + package.json — Lazy Prices gate 2 has never read: the "whole plan" rule waits on a tail the backfill cannot close in time; filed as the human's measurement decision, nothing changed (v1.0.1602)
-VERSION: v1.0.1602 (rebased onto main v1.0.1601; first committed as 1.0.1598 on main v1.0.1597). No code or constant changed.
+## 2026-12-06 (Sun, ~22:50Z, deploy window open) [RESEARCH] — research/* only (wishlist.md entry, open_questions.md KNOWN BROKEN #65) + package.json — Lazy Prices gate 2 has never read: the "whole plan" rule waits on a tail the backfill cannot close in time; filed as the human's measurement decision, nothing changed (v1.0.1613)
+VERSION: v1.0.1613 (rebased onto main v1.0.1601; first committed as 1.0.1598 on main v1.0.1597). No code or constant changed.
 TERRITORY: research/* (shared) + package.json. A5 health agent.
 QUESTION: why has the weekly pre-registered Lazy Prices test (`lazy_prices_weekly`) never produced a verdict? `/api/diag/lazy_prices` reads `latest: null` and `last_run: null`.
 PRIOR (stated at 20:33Z, before today's 21:00-23:00Z run): skip with "1 of 71,861 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03)". P ≈ 0.9.
@@ -122738,7 +122738,7 @@ FILED:
 - No code, constant or sample definition was touched: changing the pre-registered sample is the human's decision.
 STARVED: no.
 
-## 2026-12-06 (Sun, ~23:00Z) [RESEARCH] — research/* only (wishlist.md entry for the owner) — every deploy leaves the service unreachable for about 15 s: traced, costed, filed; nothing changed (v1.0.1602, same PR as the Lazy Prices filing)
+## 2026-12-06 (Sun, ~23:00Z) [RESEARCH] — research/* only (wishlist.md entry for the owner) — every deploy leaves the service unreachable for about 15 s: traced, costed, filed; nothing changed (v1.0.1613, same PR as the Lazy Prices filing)
 TERRITORY: research/*. A5 health agent (GridVision overhaul workstream G), read-only.
 QUESTION (from the lead): what were the 2026-12-05 16:58-17:34Z 502s with "connection dial timeout" across three instance ids?
 FINDING:
