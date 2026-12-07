@@ -9864,6 +9864,90 @@ async function main() {
                    tti: null, perf: {}, failures: zbFailures, warnings: [], info: { zoomBlank: zbInfo } });
   }
 
+  // ── PERF HUD ON /data (GridVision A.5, 2026-12-06; render/mapPerfHud.ts):
+  // `/app?perf=1#/data` mounts the frame/tile/heap HUD with a "copy numbers"
+  // button so the owner's phone can report a reading; without the flag
+  // nothing mounts. 390 / S24 / 768 / 1440; the HUD must not cover a control.
+  if (!only || only === "data" || only === "perfhud") {
+    const hudFailures = [];
+    const hudInfo = {};
+    const base = `http://127.0.0.1:${port}`;
+    for (const vp of [{ w: 390, h: 844, dpr: 2, tag: "390" }, { w: 412, h: 915, dpr: 2, tag: "s24" }, { w: 768, h: 1024, dpr: 1, tag: "768" }, { w: 1440, h: 900, dpr: 1, tag: "1440" }]) {
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr, isMobile: vp.w < 640, hasTouch: vp.w < 640 });
+      await ctx.route("**/*", (route) => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
+      await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base }).catch(() => {});
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      try {
+        await page.goto(`${base}/app?perf=1#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        const st = await page.evaluate(() => {
+          const hud = document.querySelector("[data-vt-perf-hud]");
+          if (!hud) return { mounted: false };
+          const r = hud.getBoundingClientRect();
+          // controls the HUD may not cover: the rail, the nav cluster, the layers button/panel, the status bar
+          const ctrls = [...document.querySelectorAll("[data-vt-rail-btn], .vt-map-nav, .vt-layers-toggle, .vt-map-status, button[aria-label]")]
+            .filter((e) => !hud.contains(e))
+            .map((e) => ({ e, b: e.getBoundingClientRect() }))
+            .filter(({ b }) => b.width > 0 && b.height > 0);
+          const covered = ctrls.filter(({ b }) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top)
+            .map(({ e }) => (e.getAttribute("aria-label") || e.className || e.tagName).toString().slice(0, 40));
+          const text = hud.textContent || "";
+          return { mounted: true, rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+                   inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+                   rows: ["frame p95", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"].filter((l) => text.includes(l)),
+                   copyButton: !!hud.querySelector("[data-vt-perf-copy]"), covered,
+                   // a row wider than the card spills past its edge
+                   overflowPx: Math.max(0, hud.scrollWidth - hud.clientWidth) };
+        });
+        if (st.copyButton) {
+          await page.click("[data-vt-perf-copy]");
+          await page.waitForTimeout(300);
+          st.copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => null));
+          st.copiedLines = st.copied ? st.copied.split("\n").length : 0;
+        }
+        await page.screenshot({ path: path.join(OUT, `data-perfhud-${vp.tag}.png`) });
+        hudInfo[vp.tag] = { ...st, copied: undefined };
+        if (!st.mounted) hudFailures.push(`perfhud ${vp.tag}: ?perf=1 mounted no HUD`);
+        else {
+          if (st.rows.length < 5) hudFailures.push(`perfhud ${vp.tag}: rows missing (${st.rows.join(", ")})`);
+          if (!st.copyButton) hudFailures.push(`perfhud ${vp.tag}: no copy button`);
+          if (!st.inViewport) hudFailures.push(`perfhud ${vp.tag}: HUD runs off the page (${JSON.stringify(st.rect)})`);
+          if (st.covered.length) hudFailures.push(`perfhud ${vp.tag}: HUD covers ${st.covered.join(" | ")}`);
+          if (st.overflowPx > 1) hudFailures.push(`perfhud ${vp.tag}: a row spills ${st.overflowPx}px past the card`);
+          if (st.copiedLines != null && st.copied != null && !/voltrade \/data perf reading/.test(st.copied)) hudFailures.push(`perfhud ${vp.tag}: copied text is not a reading`);
+        }
+        for (const e of errs) hudFailures.push(`perfhud ${vp.tag}: pageerror: ${e}`);
+      } catch (e) {
+        hudFailures.push(`perfhud ${vp.tag}: crashed: ` + String(e?.message || e).split("\n")[0]);
+      }
+      await ctx.close();
+    }
+    // without the flag: nothing mounts
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await ctx.route("**/*", (route) => (route.request().url().startsWith(base) ? route.continue() : route.abort()));
+      const page = await ctx.newPage();
+      await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 }).catch(() => {});
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton")).catch(() => false)) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(1000);
+      hudInfo.noFlag = await page.evaluate(() => !!document.querySelector("[data-vt-perf-hud]")).catch(() => null);
+      if (hudInfo.noFlag !== false) hudFailures.push(`perfhud: without ?perf=1 the HUD state is ${hudInfo.noFlag} (must be absent)`);
+      await ctx.close();
+    }
+    console.log("\n[PERF HUD] " + JSON.stringify(hudInfo));
+    results.push({ page: "data-perfhud", width: 1440, label: "perf-hud", screenshot: path.join(OUT, "data-perfhud-1440.png"),
+                   tti: null, perf: {}, failures: hudFailures, warnings: [], info: { perfHud: hudInfo } });
+  }
+
   // ── VIEW MEMORY (brief A1, 2026-12-05; lib/mapViewMemory.ts): the map opens
   // with the layers and camera this browser left it in; a first visit gets
   // aircraft, ships, satellite imagery and borders. Own browser contexts (fresh
