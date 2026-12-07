@@ -9393,8 +9393,10 @@ async function main() {
       const m = window.__vtMap;
       const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
       let src = false; try { src = !!m.getSource("submarine-cables"); } catch {}
+      const endHas = has("submarine-cable-ends");
       return {
         layers: ids.filter(has), source: src,
+        endLayer: endHas ? { type: m.getLayer("submarine-cable-ends").type, icon: m.getLayoutProperty("submarine-cable-ends", "icon-image") } : null,
         colors: ids.filter(has).map((id) => JSON.stringify(m.getPaintProperty(id, "line-color"))),
         dash: Object.fromEntries(ids.filter(has).map((id) => [id, m.getPaintProperty(id, "line-dasharray") ?? null])),
       };
@@ -9501,9 +9503,56 @@ async function main() {
       }
       const legendText = await page.evaluate(() => document.querySelector("[data-vt-legend-float]")?.textContent || "");
       if (!/Dashed: disused/.test(legendText) || !/Dotted: planned/.test(legendText)) fail("the legend does not say what dashed and dotted mean");
+      // 2026-12-07 owner report: the section-end symbol, from the same icon registry the map draws
+      if (!st.endLayer || st.endLayer.type !== "symbol" || st.endLayer.icon !== "vt-cable-break") fail(`the section-end layer is ${JSON.stringify(st.endLayer)} (a symbol drawing vt-cable-break)`);
+      const endLegend = await page.evaluate(() => document.querySelector('[data-vt-legend-float] [data-vt-icon="vt-cable-break"]')?.textContent || "");
+      if (!/continues/.test(endLegend) || !/not in our source/.test(endLegend)) fail(`the legend's section-end row reads "${endLegend}"`);
       await page.screenshot({ path: path.join(OUT, "data-cables-legend-1440.png") }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
       await page.click('[aria-label="Close layers"]', { timeout: 800 }).catch(() => {});
+      // an open-water section end in the owner's screenshot area (Hong Kong to Luzon) opens its cable's card, which
+      // says the mapped section stops where the source stops charting and the cable continues
+      const clickEnd = async (w) => {
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [118.5, 20.2], zoom: 5, pitch: 0, bearing: 0 }));
+        let spot = null;
+        for (let i = 0; i < 40 && !spot; i++) {
+          await page.waitForTimeout(400);
+          spot = await page.evaluate(() => {
+            try {
+              const m = window.__vtMap;
+              if (m.isMoving()) return null;
+              const rect = m.getContainer().getBoundingClientRect();
+              for (const f of m.queryRenderedFeatures({ layers: ["submarine-cable-ends"] })) {
+                const px = m.project(f.geometry.coordinates);
+                if (px.x > 60 && px.y > 60 && px.x < rect.width - 60 && px.y < rect.height - 60) {
+                  const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["submarine-cable-ends"] });
+                  if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, id: f.properties.id };
+                }
+              }
+              return null;
+            } catch { return null; }
+          });
+        }
+        if (!spot) { fail(`${w}: no section-end symbol rendered between Hong Kong and Luzon`); return; }
+        await page.mouse.click(spot.x, spot.y);
+        if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a section end opened no card`); return; }
+        let c = await readCard();
+        if (c && !c.open) {
+          await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(250);
+          c = await readCard();
+        }
+        scInfo[`end${w}`] = { id: spot.id, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+        if (!/mapped section ends at sea/.test(c?.cat || "")) fail(`${w}: the end card's second line reads "${c?.cat}"`);
+        if (!/continues, its route is not in our source/.test(c?.facts["Where the map stops"] || "")) fail(`${w}: "Where the map stops" reads "${c?.facts["Where the map stops"]}"`);
+        for (const k of ["Owners", "Ready for service", "Length", "Landing points"]) if (!c?.facts[k]) fail(`${w}: the end card has no ${k} row`);
+        if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the end card`);
+        if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the end card leaves the window`);
+        await page.waitForTimeout(700);
+        await page.screenshot({ path: path.join(OUT, `data-cables-end-${w}.png`) }).catch(() => {});
+      };
+      await clickEnd(1440);
       const spot = await clickCable();
       scInfo.clicked = spot;
       if (spot) {
@@ -9514,6 +9563,7 @@ async function main() {
           await page.waitForTimeout(1200);
           const s2 = await clickCable();
           if (s2) await checkCard(w === 412 ? "s24" : w, s2);
+          if (w === 390) await clickEnd(390);
         }
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.waitForTimeout(800);
@@ -9525,7 +9575,7 @@ async function main() {
       if (!(await flip("submarine_cables", false))) fail("the layer would not switch off");
       await page.waitForTimeout(800);
       const off = await mapState();
-      if (off.layers.length || off.source) fail(`switched off, the map still holds ${JSON.stringify(off.layers)} source ${off.source}`);
+      if (off.layers.length || off.source || off.endLayer) fail(`switched off, the map still holds ${JSON.stringify(off.layers)} source ${off.source} end layer ${JSON.stringify(off.endLayer)}`);
       if ((await readLegend()).length) fail("switched off, the legend still lists cable types");
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
