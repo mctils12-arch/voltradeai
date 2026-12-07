@@ -11,9 +11,22 @@
  *
  * Usage:
  *   npm run build              # produce dist/public first
- *   node scripts/visual_check.mjs [--soft] [--page data]
+ *   node scripts/visual_check.mjs [--soft] [--page data] [--late 150]
  *
  * --soft: report failures but exit 0 (baseline mode).
+ * --late <seconds>: the pages that state how old their data is run with their
+ *   clock that far ahead of the harness's (see REACHED LATE below). A run with
+ *   it must pass exactly as a run without it.
+ * --fixture-clock-check: no browser; proves no fixture reads the clock while
+ *   the harness starts (CI runs it: client/src/lib/harnessFixtureClock.test.ts).
+ *
+ * ONE HARNESS AT A TIME PER MACHINE (2026-12-07). The timing budgets here are
+ * measured on software GL; two harnesses on the same cores trip each other's
+ * budgets. When several sessions share a machine, each run takes its turn
+ * through one lock file they agree on: `flock <lock file> node
+ * scripts/visual_check.mjs ...` (build first; hold the lock for the harness
+ * only). The lock removes the load, not the defect: an assertion that fails
+ * only on a slow run is wrong about time, and is fixed as such (--late).
  * Per CLAUDE.md promotion rule 6, PRs touching client/ must include this
  * run and review the screenshots against DESIGN.md before opening.
  */
@@ -22,7 +35,14 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync } from 
 import path from "path";
 import { fileURLToPath } from "url";
 import pngjs from "pngjs";
+import { sealClock, textsOver, skewClock, jobAgoWords, feedAgeWords, restrictionAgoWords, panelAgeWords, panelEndsWords } from "./visualFixtureClock.mjs";
 const { PNG } = pngjs;
+
+// FIXTURE CLOCK (2026-12-07, scripts/visualFixtureClock.mjs): from here until the fixture tables below are built,
+// reading the clock throws. A fixture that says "4 minutes ago" must be 4 minutes old when the PAGE asks for it, so
+// it is a function answered at the request (or a page's `fixtures` thunk, made when the page is opened), never a
+// value frozen while the harness starts: frozen, its age grows by however long the run has taken so far.
+const unsealClock = sealClock("scripts/visual_check.mjs fixture tables");
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -1345,18 +1365,19 @@ const PAGES = {
   // production readings; audit times are relative to the run so the day
   // timeline draws them.
   // also at 1920 since the Today tile (2026-11-03): the one width where the KPI strip is a single row of seven
-  bot: { route: "/app#/bot", map: false, widths: WIDE, fixtures: botFixtures({ latched: true }) },
-  botidle: { route: "/app#/bot", map: false, fixtures: botFixtures({ latched: false }) },
+  // `fixtures` is a thunk on every page whose fixtures read the clock (2026-12-07): made when the page is opened
+  bot: { route: "/app#/bot", map: false, widths: WIDE, fixtures: () => botFixtures({ latched: true }) },
+  botidle: { route: "/app#/bot", map: false, fixtures: () => botFixtures({ latched: false }) },
   // BETWEEN SESSIONS ([REPAIR] 2026-11-06): the same idle page pre-market — the market closed, the Today tile naming
   // the last session ("Thu Nov 5 session"), close to close, SPY's final bar. Its own battery below (the Today tile).
-  botnight: { route: "/app#/bot", map: false, fixtures: botFixtures({ latched: false, between: true }) },
+  botnight: { route: "/app#/bot", map: false, fixtures: () => botFixtures({ latched: false, between: true }) },
   // POP-OUT PANE (slice D, 2026-10-21): one panel popped out into its own
   // browser window — the same app at /app#/bot/pane/<id>, rendered alone
   // (no shell), the window IS the panel. Same fixtures as `bot`.
-  botpane: { route: "/app#/bot/pane/chart", map: false, fixtures: botFixtures({ latched: true }) },
+  botpane: { route: "/app#/bot/pane/chart", map: false, fixtures: () => botFixtures({ latched: true }) },
   // Weekly forecast screen (2026-10-27, SHADOW) — owner tab; one open week +
   // six resolved weeks (fixture above), so every section renders.
-  forecast: { route: "/app#/forecast", map: false, widths: WIDE, fixtures: { "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }, "/api/forecast": forecastFixture() } },
+  forecast: { route: "/app#/forecast", map: false, widths: WIDE, fixtures: () => ({ "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }, "/api/forecast": forecastFixture() }) },
   // EXPIRED SESSION (field bug 2026-10-28): the owner's cached /api/auth/me
   // still says signed in, but the 24h session is gone — /api/forecast answers
   // 401 "Not authenticated" exactly as server/auth.ts does, and from then on
@@ -1370,12 +1391,12 @@ const PAGES = {
     "/api/forecast": { __status: 401, __setCookie: "vt_fx_expired=1; Path=/", __body: { error: "Not authenticated" } },
   } },
   // Brain page (2026-10-29) — owner tab; every status, panel kind and agreement flag (fixture above).
-  brain: { route: "/app#/brain", map: false, widths: WIDE, fixtures: { "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }, "/api/bot/brain": brainFixture() } },
+  brain: { route: "/app#/brain", map: false, widths: WIDE, fixtures: () => ({ "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }, "/api/bot/brain": brainFixture() }) },
   // Ticker dossier (2026-10-29, human-asked) — owner tab opened from the AI
   // Engine's look-up box; an RKLB-like space name with every layer live, plus
   // the look-up card folded into its stock layer (fixtures above).
-  dossier: { route: "/app#/dossier/RKLB", map: false, widths: WIDE, fixtures: { "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }, "/api/ticker-dossier": dossierFixture("RKLB", 27.42),
-    "/api/bot/lookup": { ...botFixtures({ latched: true })["/api/bot/lookup"], symbol: "RKLB", quick: { price: 27.42, change_pct: 1.2, volume: 21_000_000, dollar_volume: 575_820_000, quick_score: 31.2, above_open: true }, deep: { score: 58.2, side: "buy", action_label: "BUY", sector: "Unknown", reasons: ["Momentum 1m +16%", "Volume 1.4× average"], factors: { momentum: 22, mean_reversion: -6, vrp: 3, squeeze: 4, volume: 1.4, sentiment: 2 } } } } },
+  dossier: { route: "/app#/dossier/RKLB", map: false, widths: WIDE, fixtures: () => ({ "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }, "/api/ticker-dossier": dossierFixture("RKLB", 27.42),
+    "/api/bot/lookup": { ...botFixtures({ latched: true })["/api/bot/lookup"], symbol: "RKLB", quick: { price: 27.42, change_pct: 1.2, volume: 21_000_000, dollar_volume: 575_820_000, quick_score: 31.2, above_open: true }, deep: { score: 58.2, side: "buy", action_label: "BUY", sector: "Unknown", reasons: ["Momentum 1m +16%", "Volume 1.4× average"], factors: { momentum: 22, mean_reversion: -6, vrp: 3, squeeze: 4, volume: 1.4, sentiment: 2 } } } }) },
   // the empty state (no symbol yet) and a name whose options feed is down
   dossierempty: { route: "/app#/dossier", map: false, widths: WIDE, fixtures: { "/api/auth/me": { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } } } },
   landing: { route: "/", map: false },
@@ -1392,6 +1413,37 @@ const PAGES = {
 const only = process.argv.includes("--page")
   ? process.argv[process.argv.indexOf("--page") + 1]
   : null;
+
+// ── REACHED LATE (2026-12-07) ───────────────────────────────────────────────
+// `--late <seconds>`: every page that states how old its data is (CLOCKED_PAGES and the flight-restrictions battery)
+// runs with its clock that many seconds ahead of the harness's. That is what such a page sees when it is reached, or
+// read, that long after its fixtures were made, and nobody waits for it: the harness runs under a lock shared by every
+// agent on the machine. The age assertions must hold at every value up to LATE_MAX_S; each then requires the later
+// age, exactly ("read 7 min ago" for a list read 4 minutes before the answer, at --late 150).
+// A run with --late that fails where a run without it passes is an assertion that depends on the run's speed.
+const LATE_MS = process.argv.includes("--late") ? Math.max(0, Number(process.argv[process.argv.indexOf("--late") + 1]) || 0) * 1000 : 0;
+// Past this the page under test is a different page, not a late one: the streams fixture's receiving feed (last
+// message 2 s before the answer) is rightly "quiet" once 5 minutes pass without a message.
+const LATE_MAX_S = 240;
+if (LATE_MS > LATE_MAX_S * 1000) {
+  console.error(`--late takes at most ${LATE_MAX_S} seconds (a feed with no message for 5 minutes is "quiet", and the streams page would be right to say so)`);
+  process.exit(1);
+}
+const CLOCKED_PAGES = new Set(["streams", "pipelinehealth", "plantsunderalerts"]);
+const MIN = 60_000;
+// when each fixture route was first answered since the page under test was opened, by the harness's clock; taken
+// BEFORE the answer is built, so it is never later than the answer's own "now"
+const SERVED = new Map();
+/** every text the page may truthfully show for an age: `say(lateMs)` from the moment its fixture was served
+ *  (`servedAt`, plus --late) to this moment. One text on a prompt run; never a text the clocks do not allow. */
+function shownSince(servedAt, say) {
+  if (servedAt === undefined) return [];
+  return textsOver(LATE_MS, LATE_MS + (Date.now() - servedAt), say);
+}
+/** the texts as a failure message says them */
+const orTexts = (texts) => (texts.length ? texts.map((t) => `"${t}"`).join(" or ") : "nothing: its fixture was never served");
+/** a text as a regular-expression source that matches it literally */
+const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ── deterministic API fixtures ─────────────────────────────────────────────
 // Per-page fixture overrides (bot page v2, 2026-10-16): a PAGES entry may
@@ -2051,7 +2103,9 @@ const FIXTURES = {
   // Plants under NWS warnings: one warning with more plants than the list
   // opens on (the "show the other N" control), a plant with no stated
   // capacity (server writes 0), and one warning with no end time.
-  "/api/data/plants-under-alerts": {
+  // A function (2026-12-07): the warnings were read 4 minutes before the page asks, and the first one ends 95
+  // minutes after, at any point in the run.
+  "/api/data/plants-under-alerts": () => ({
     kind: "raw", as_of: Date.now() - 4 * 60000,
     alerts_checked: 10, zone_only_excluded: 421, plants_checked: 14428, alerts_with_plants: 2,
     alerts: [
@@ -2082,7 +2136,7 @@ const FIXTURES = {
     ],
     note: "RAW cross-tie (fixture)",
     source: "NWS api.weather.gov active warnings (public domain) × WRI Global Power Plant DB (CC BY 4.0) (fixture)",
-  },
+  }),
   // Rail carloads: a commodity with no prior week (the change is a dash).
   "/api/data/rail-traffic": {
     kind: "raw", predictive: false,
@@ -2521,7 +2575,8 @@ const FIXTURES = {
   // 24h timeline (mostly ok, a few degraded bars) plus non-zero per-check
   // degraded counts so both the uptime tiles and the "what's degrading"
   // bar-chart rendering paths are exercised at 390px.
-  "/api/data/pipeline-health-dashboard": {
+  // A function (2026-12-07): the jobs' and the pollers' times are counted back from the moment the page asks.
+  "/api/data/pipeline-health-dashboard": () => ({
     generated_at: "2026-07-31T00:00:00.000Z",
     warming_up: false,
     // Scheduled jobs ([PRODUCT] 2026-11-21, client/src/lib/jobsView.ts): one row per state the section can draw:
@@ -2576,13 +2631,14 @@ const FIXTURES = {
       degraded_counts: { database: 0, alpaca: 3, python: 0, scanner: 15, licensing: 0, bot_liveness_dark: 1 },
       timeline: Array.from({ length: 100 }, (_, i) => ({ t: 1783200000 - (99 - i) * 6048, status: i % 33 === 0 ? "degraded" : "ok" })),
     },
-  },
+  }),
   // Streams inventory (Phase 4) — one row per health state so the card
   // battery exercises every chip/peek/no-data rendering path at 390px.
   // FAA live feeds on the Streams inventory ([PRODUCT] 2026-11-20, client/src/lib/swimFeeds.ts): the shape production
   // answers with — flight plans receiving with drops, traffic management connected but silent for 20 minutes, notices
   // disconnected with an error, terminal data deliberately not read, terminal weather not set up (3 settings)
-  "/api/data/swim/products": (() => {
+  // A function (2026-12-07): each feed's last message is counted back from the moment the page asks.
+  "/api/data/swim/products": () => {
     const now = Date.now();
     const f = (over) => ({ env: { configured: true, missing: [] }, consumer: "x", connected: true, messagesReceived: 0, messagesProcessed: 0, processErrors: 0, droppedOverflow: 0, reconnects: 0, stallRestarts: 0, lastMessageAt: null, lastError: null, hourly: [], shapes: null, ...over });
     return { at: now, note: "fixture", products: {
@@ -2592,7 +2648,7 @@ const FIXTURES = {
       NOTAM: f({ consumer: "capture (shape profile + samples)", connected: false, messagesReceived: 32, messagesProcessed: 30, processErrors: 2, reconnects: 1, lastMessageAt: now - 2 * 3600_000, lastError: "broker closed the session" }),
       ITWS: f({ env: { configured: false, missing: ["SWIM_ITWS_URL", "SWIM_ITWS_VPN", "SWIM_ITWS_QUEUE"] }, consumer: "configured-only", connected: false }),
     } };
-  })(),
+  },
   "/api/data/streams": {
     time: 1, count: 4,
     streams: [
@@ -2867,7 +2923,8 @@ const FIXTURES = {
     kind: "raw", source: "FAA National Airspace System Status (fixture)", time: 1, update_time: "2026-07-25T00:00:00Z", count: 1,
     events: [{ airport: "ATL", type: "Ground Delay Program", reason: "Volume", avg: "31 minutes", max: "1 hour 5 minutes", min: "16 minutes", trend: "Increasing", direction: "Arrival", end_time: "18:00 UTC", reopen: null, update_time: "2026-07-25T00:00:00Z" }],
   },
-  "/api/data/swim/notam/tfrs": (() => {
+  // A function (2026-12-07): the notices' windows and the feed's last message are counted from the moment the page asks.
+  "/api/data/swim/notam/tfrs": () => {
     const now = Date.now(), H = 3600_000;
     const circle = (id, lat, lon, text, qcode, startIn) => ({
       id, series: null, number: null, year: "2026", type: "N", classification: qcode ? "INTL" : "FDC", location: id.split(":")[0], qcode,
@@ -2889,7 +2946,7 @@ const FIXTURES = {
           geometry: { kind: "polygon", rings: [[[39.2, -105.4], [39.2, -104.6], [39.8, -104.6], [39.8, -105.4], [39.2, -105.4]]] } },
       ],
     };
-  })(),
+  },
   "/api/data/border-waits": {
     kind: "raw", source: "CBP Border Wait Times (fixture)", time: 1, count: 1,
     waits: [{ port_number: "010401", border: "Canada", lane: "POV", status: "Open", delay_min: 15, lanes_open: 2, update_time: "2026-07-25T00:00:00Z" }],
@@ -3545,6 +3602,8 @@ FIXTURES["/api/data/aircraft/global"] = (() => {
   return { at, count: rows.length, full: true, scope: "world", fields, rows,
            coverage: { opensky: { enabled: false } }, honesty: "fixture worldwide snapshot for the visual harness" };
 })();
+// the fixture tables are built: the clock may be read again (see the top of the file)
+unsealClock();
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 
@@ -3844,6 +3903,7 @@ function startServer() {
         // a fixture may be a function of the request, or carry its own
         // status/cookie ({ __status, __setCookie, __body }) — the expired-
         // session page answers 401 the way server/auth.ts does
+        if (!SERVED.has(pfx)) SERVED.set(pfx, Date.now());
         let body = PAGE_FIXTURES[pfx];
         if (typeof body === "function") body = body(req);
         const head = { "content-type": "application/json" };
@@ -3867,7 +3927,9 @@ function startServer() {
         if (fx === "/api/data/aircraft" && (qs || "").includes("since=1")) {
           return res.end(JSON.stringify({ unchanged: true, time: 1, count: FIXTURES[fx].count }));
         }
-        return res.end(JSON.stringify(FIXTURES[fx]));
+        // a fixture that states an age is a function of the request: its "now" is the moment the page asked
+        if (!SERVED.has(fx)) SERVED.set(fx, Date.now());
+        return res.end(JSON.stringify(typeof FIXTURES[fx] === "function" ? FIXTURES[fx](req) : FIXTURES[fx]));
       }
       // BAKED TILESETS (2026-12-08, tileset contract): production answers /api/data/tilesets from the tiles bucket's
       // pointers and streams each archive at /tiles-r2/<file>. The harness blocks the network, so both come from
@@ -4154,8 +4216,10 @@ async function demandSample(page) {
   }, DEMAND_SAMPLE_MS);
 }
 
-async function bootDemandPage(browser, port, cpu) {
+async function bootDemandPage(browser, port, cpu, lateMs = 0) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  // --late (flight-restrictions battery only): the page's clock runs ahead of the harness's
+  if (lateMs) await ctx.addInitScript(skewClock, lateMs);
   const page = await ctx.newPage();
   await page.route("**/*", (route) => {
     const u = route.request().url();
@@ -4254,6 +4318,24 @@ async function runDemandMatrix(browser, port) {
 }
 
 async function main() {
+  // `--fixture-clock-check` (2026-12-07; client/src/lib/harnessFixtureClock.test.ts runs it in CI): no browser, no
+  // build. Reaching this line at all means the fixture tables were built with the clock sealed. It then makes every
+  // page's fixtures once, and requires each route that states an age to answer by the clock AT THE REQUEST: asked at
+  // two times an hour apart, its answer must differ.
+  if (process.argv.includes("--fixture-clock-check")) {
+    const realNow = Date.now;
+    const askedAt = (ms, fn) => { Date.now = () => ms; try { return JSON.stringify(fn({ url: "/", headers: {} })); } finally { Date.now = realNow; } };
+    const AGED = ["/api/data/plants-under-alerts", "/api/data/pipeline-health-dashboard", "/api/data/swim/products", "/api/data/swim/notam/tfrs"];
+    const frozen = AGED.filter((k) => typeof FIXTURES[k] !== "function" || askedAt(1.8e12, FIXTURES[k]) === askedAt(1.8e12 + 3600_000, FIXTURES[k]));
+    const thunks = Object.entries(PAGES).filter(([, c]) => typeof c.fixtures === "function");
+    for (const [, c] of thunks) c.fixtures();
+    if (frozen.length) {
+      console.error(`fixture clock: ${frozen.join(", ")} answer the same whenever they are asked; their ages would grow with the run`);
+      process.exit(1);
+    }
+    console.log(`fixture clock: tables built without reading the clock; ${thunks.length} pages make their fixtures when opened; ${AGED.length} age-stating routes answer by the clock at the request`);
+    return;
+  }
   if (!existsSync(DIST)) {
     console.error("dist/public missing — run `npm run build` first");
     process.exit(1);
@@ -4294,8 +4376,10 @@ async function main() {
   for (const [name, cfg] of Object.entries(PAGES)) {
     const route = cfg.route;
     if (only && only !== name) continue;
-    PAGE_FIXTURES = cfg.fixtures || {};
     for (const vp of (cfg.widths ? [...WIDTHS, ...cfg.widths] : WIDTHS)) {
+      // a page's fixtures are made when the page is opened, at each width (a `fixtures` thunk reads the clock then)
+      PAGE_FIXTURES = typeof cfg.fixtures === "function" ? cfg.fixtures() : cfg.fixtures || {};
+      SERVED.clear();
       const ctx = await browser.newContext({
         viewport: { width: vp.w, height: vp.h },
         hasTouch: vp.touch,
@@ -4306,6 +4390,10 @@ async function main() {
         // human's S24 (real GPU).
         deviceScaleFactor: 1,
       });
+      if (LATE_MS && CLOCKED_PAGES.has(name)) {
+        await ctx.addInitScript(skewClock, LATE_MS);
+        console.log(`  [late] ${name} ${vp.w}px: the page's clock runs ${LATE_MS / 1000} s ahead of the harness's`);
+      }
       const page = await ctx.newPage();
       // Full determinism: only the fixture server is reachable. External
       // requests (tile CDN, fonts) abort instantly — layouts and overlays are
@@ -4599,13 +4687,19 @@ async function main() {
         if ((await blocks.count()) !== 2) fail(`${await blocks.count()} warnings rendered, expected 2`);
         else {
           const age = await page.locator("[data-vt-pua-age]").innerText();
-          if (!/^warnings read [45] min ago$/.test(age)) fail(`age reads "${age}"`);
+          // AGES AGAINST THE FIXTURE'S OWN CLOCK (2026-12-07): the fixture's warnings were read 4 minutes before it was
+          // served and its first warning ends 95 minutes after. The page must say those, by its own clock: one text
+          // on a prompt run (it was `[45] min`, a number widened by hand for slow runs).
+          const puaServed = SERVED.get("/api/data/plants-under-alerts");
+          const wantAge = shownSince(puaServed, (late) => `warnings read ${panelAgeWords(4 * MIN + late)}`);
+          if (!wantAge.includes(age)) fail(`age reads "${age}" (warnings read 4 minutes before the fixture was served: ${orTexts(wantAge)})`);
           const scope = await page.locator("[data-vt-pua-scope]").innerText();
           if (!/10 warnings with a polygon checked against 14,428 US plants · 2 cover at least one plant · 421 alerts are issued for a forecast zone with no polygon and could not be checked/.test(scope)) fail(`scope line reads "${scope}"`);
           const sum = await blocks.nth(0).locator("[data-vt-pua-sum]").innerText();
           if (sum !== "10 plants inside the polygon · 3,341 MW nameplate · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
           const meta = await blocks.nth(0).locator(".vt-pua-alert-meta").innerText();
-          if (!/^Severe · ends in 1 h 3[45] min$/.test(meta)) fail(`first warning's end reads "${meta}"`);
+          const wantEnd = shownSince(puaServed, (late) => `Severe · ${panelEndsWords(95 * MIN - late)}`);
+          if (!wantEnd.includes(meta)) fail(`first warning's end reads "${meta}" (it ends 95 minutes after the fixture was served: ${orTexts(wantEnd)})`);
           const meta2 = await blocks.nth(1).locator(".vt-pua-alert-meta").innerText();
           if (meta2 !== "Severe · no end time stated") fail(`second warning's end reads "${meta2}"`);
           const rows = () => blocks.nth(0).locator("tbody tr").count();
@@ -4714,14 +4808,18 @@ async function main() {
           const chips = rows.map((r) => r.chip).join(" | ");
           if (chips !== "last run failed | late | on time | on time | running | not due now | switched off") fail(`order or states read "${chips}"`);
           if (rows[0].cause !== "The program exited with an error.") fail(`the failed job's cause reads "${rows[0].cause}"`);
-          if (!/^Last started 5 d ago; it failed\. Schedule: every 168h \(always\), grace 26h\.$/.test(rows[0].meta)) fail(`the failed job's last run reads "${rows[0].meta}"`);
+          // ages against the fixture's own clock (2026-12-07): the failed job started 7,200 minutes (5 days) before the answer
+          const wantFailed = shownSince(SERVED.get("/api/data/pipeline-health-dashboard"), (late) => `Last started ${jobAgoWords(7200 * MIN + late)}; it failed. Schedule: every 168h (always), grace 26h.`);
+          if (!wantFailed.includes(rows[0].meta)) fail(`the failed job's last run reads "${rows[0].meta}" (${orTexts(wantFailed)})`);
           if (rows[1].cause !== "The run has been going longer than this job is allowed.") fail(`the stuck job's cause reads "${rows[1].cause}"`);
           if (rows[6].meta !== "No run is recorded. Schedule: every 168h (always), grace 26h.") fail(`the switched-off job reads "${rows[6].meta}"`);
           if (rows.some((r) => r.cut)) fail("a state chip is cut or runs past its row");
           if (rows.slice(2).some((r) => r.cause)) fail("a job that is not failing shows a cause");
         }
         const sub = await page.locator("[data-vt-jobs] .vt-quality-section-sub").innerText().catch(() => "");
-        if (!/^7 jobs: 3 on time, 1 not due now, 1 switched off, 2 failing · read \d+ s ago$/.test(sub)) fail(`the summary reads "${sub}"`);
+        // the jobs were evaluated at the moment of the answer: the summary's age is the time since, by the page's clock
+        const wantJobsSub = shownSince(SERVED.get("/api/data/pipeline-health-dashboard"), (late) => `7 jobs: 3 on time, 1 not due now, 1 switched off, 2 failing · read ${jobAgoWords(late)}`);
+        if (!wantJobsSub.includes(sub)) fail(`the summary reads "${sub}" (${orTexts(wantJobsSub.slice(0, 3))}${wantJobsSub.length > 3 ? ` … "${wantJobsSub.at(-1)}"` : ""})`);
         const over = await page.$eval("[data-vt-jobs]", (el) => el.scrollWidth > el.clientWidth + 1).catch(() => true);
         if (over) fail("the section scrolls sideways");
         await page.locator("[data-vt-jobs]").scrollIntoViewIfNeeded().catch(() => {});
@@ -4748,14 +4846,25 @@ async function main() {
           if (rows[0].cause !== "The latest poll could not read 40 of 40 filings. First failure: index.json -> 404.") fail(`the failing poller's cause reads "${rows[0].cause}"`);
           if (rows[1].cause !== "The latest poll could not read 3 of 25 filings. First failure: submission text -> 404.") fail(`the part-read poller's cause reads "${rows[1].cause}"`);
           // [PIPELINE 2026-11-24, (ai2)] filings read from the submission text are said in the row's line
-          if (rows[1].meta !== "Latest poll 4 min ago: 25 filings asked for, 22 read (5 from the submission text: EDGAR had not yet published their listings). Last new filing archived 18 min ago. Since the server started 10 h ago: 38 polls read, 0 failed.") fail(`the part-read poller's line reads "${rows[1].meta}"`);
+          // AGES AGAINST THE FIXTURE'S OWN CLOCK (2026-12-07): each poll ran 4 minutes before the answer, the two
+          // reading pollers last archived a filing 18 minutes before it (the failing one 960 minutes, 16 hours), and
+          // the server started 570 minutes before it. Each line is required whole, with those ages as the page's
+          // clock has them: "4 min ago … 18 min ago … 10 h ago" on a prompt run, as before.
+          const edgarServed = SERVED.get("/api/data/pipeline-health-dashboard");
+          const wantPart = shownSince(edgarServed, (late) => `Latest poll ${jobAgoWords(4 * MIN + late)}: 25 filings asked for, 22 read (5 from the submission text: EDGAR had not yet published their listings). Last new filing archived ${jobAgoWords(18 * MIN + late)}. Since the server started ${jobAgoWords(570 * MIN + late)}: 38 polls read, 0 failed.`);
+          if (!wantPart.includes(rows[1].meta)) fail(`the part-read poller's line reads "${rows[1].meta}" (${orTexts(wantPart)})`);
           if (rows[2].cause) fail(`a poller that read everything shows a cause: "${rows[2].cause}"`);
-          if (rows[2].meta !== "Latest poll 4 min ago: 15 filings asked for, 9 read, 6 had no press-release exhibit. Last new filing archived 18 min ago. Since the server started 10 h ago: 38 polls read, 0 failed.") fail(`the reading poller's line reads "${rows[2].meta}"`);
-          if (!rows.every((r) => /^Latest poll 4 min ago: /.test(r.meta) && /Last new filing archived \d+ (min|h) ago\./.test(r.meta))) fail("a row does not say how old its poll and its last archived filing are");
+          const wantRead = shownSince(edgarServed, (late) => `Latest poll ${jobAgoWords(4 * MIN + late)}: 15 filings asked for, 9 read, 6 had no press-release exhibit. Last new filing archived ${jobAgoWords(18 * MIN + late)}. Since the server started ${jobAgoWords(570 * MIN + late)}: 38 polls read, 0 failed.`);
+          if (!wantRead.includes(rows[2].meta)) fail(`the reading poller's line reads "${rows[2].meta}" (${orTexts(wantRead)})`);
+          // every row says how old its poll is, and the failing poller how old its last archived filing is (16 hours)
+          const wantPoll = shownSince(edgarServed, (late) => `Latest poll ${jobAgoWords(4 * MIN + late)}: `);
+          const wantOldArchive = shownSince(edgarServed, (late) => `Last new filing archived ${jobAgoWords(960 * MIN + late)}.`);
+          if (!rows.every((r) => wantPoll.some((t) => r.meta.startsWith(t))) || !wantOldArchive.some((t) => rows[0].meta.includes(t))) fail(`a row does not say how old its poll and its last archived filing are (${orTexts(wantPoll)}; the failing poller ${orTexts(wantOldArchive)}): ${JSON.stringify(rows.map((r) => r.meta))}`);
           if (rows.some((r) => r.cut)) fail("a state chip is cut or runs past its row");
         }
         const sub = await page.locator("[data-vt-edgar] .vt-quality-section-sub").innerText().catch(() => "");
-        if (!/^3 pollers, every 15 min: 1 failing, 1 read in part, 1 reading · read \d+ s ago$/.test(sub)) fail(`the summary reads "${sub}"`);
+        const wantEdgarSub = shownSince(SERVED.get("/api/data/pipeline-health-dashboard"), (late) => `3 pollers, every 15 min: 1 failing, 1 read in part, 1 reading · read ${jobAgoWords(late)}`);
+        if (!wantEdgarSub.includes(sub)) fail(`the summary reads "${sub}" (${orTexts(wantEdgarSub.slice(0, 3))}${wantEdgarSub.length > 3 ? ` … "${wantEdgarSub.at(-1)}"` : ""})`);
         const over = await page.$eval("[data-vt-edgar]", (el) => el.scrollWidth > el.clientWidth + 1).catch(() => true);
         if (over) fail("the section scrolls sideways");
         await page.locator("[data-vt-edgar]").scrollIntoViewIfNeeded().catch(() => {});
@@ -4813,9 +4922,15 @@ async function main() {
           if (ff.say !== "1 of 3 FAA feeds the server reads are receiving · traffic management quiet, notices to airmen disconnected · 2 more not read") fail(`the line reads "${ff.say}"`);
           if (JSON.stringify(ff.cards.map((c) => [c.id, c.state, c.chip])) !== JSON.stringify([["SFDPS", "receiving", "receiving"], ["TFMS", "quiet", "quiet"], ["STDDS", "not_consumed", "not read"], ["NOTAM", "disconnected", "disconnected"], ["ITWS", "not_set_up", "not set up"]])) fail(`the cards read ${JSON.stringify(ff.cards.map((c) => [c.id, c.state, c.chip]))}`);
           const by = Object.fromEntries(ff.cards.map((c) => [c.id, c]));
-          if (by.SFDPS && (by.SFDPS.meta !== "18,113 messages since the server started · 17,506 handled · 607 dropped under load" || !/^last message \d+ (s|min) ago$/.test(by.SFDPS.age))) fail(`flight plans reads "${by.SFDPS.meta}" / "${by.SFDPS.age}"`);
-          // the fixture's clock is fixed when the harness starts: by a later width the ages have grown by the run's own minutes
-          if (by.TFMS && !/^last message 2\d min ago$/.test(by.TFMS.age)) fail(`a feed silent for 20 minutes reads "${by.TFMS.age}"`);
+          // AGES AGAINST THE FIXTURE'S OWN CLOCK (2026-12-07): flight plans' last message came 2 seconds before the
+          // answer and traffic management's 20 minutes before it. The fixture is answered at the request, so the page
+          // must say those ages by its own clock: "20 min ago" on a prompt run (it was `2\d min`, widened by hand
+          // because the fixture's clock was fixed when the harness started).
+          const swimServed = SERVED.get("/api/data/swim/products");
+          const wantSfdps = shownSince(swimServed, (late) => `last message ${feedAgeWords(2000 + late)}`);
+          if (by.SFDPS && (by.SFDPS.meta !== "18,113 messages since the server started · 17,506 handled · 607 dropped under load" || !wantSfdps.includes(by.SFDPS.age))) fail(`flight plans reads "${by.SFDPS.meta}" / "${by.SFDPS.age}" (${orTexts(wantSfdps.slice(0, 3))}${wantSfdps.length > 3 ? ` … "${wantSfdps.at(-1)}"` : ""})`);
+          const wantTfms = shownSince(swimServed, (late) => `last message ${feedAgeWords(20 * MIN + late)}`);
+          if (by.TFMS && !wantTfms.includes(by.TFMS.age)) fail(`a feed silent for 20 minutes reads "${by.TFMS.age}" (${orTexts(wantTfms)})`);
           if (by.NOTAM && (by.NOTAM.meta !== "32 messages since the server started · 30 handled · 2 failed to parse · 1 reconnect" || !by.NOTAM.attr.some((a) => a === "Last error: broker closed the session"))) fail(`the disconnected feed reads "${by.NOTAM.meta}" / ${JSON.stringify(by.NOTAM.attr)}`);
           if (by.ITWS && (by.ITWS.meta !== "3 settings missing on the server" || by.ITWS.age !== "")) fail(`the feed that is not set up reads "${by.ITWS.meta}" / "${by.ITWS.age}"`);
           if (/SWIM_ITWS_/.test(ff.text)) fail("a server setting's NAME is printed on the page (only the count may be)");
@@ -9358,9 +9473,12 @@ async function main() {
     const frFailures = [];
     const frInfo = {};
     const fail = (m) => frFailures.push("flight restrictions: " + m);
-    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1, LATE_MS);
     const frErrors = [];
     page.on("pageerror", (e) => frErrors.push(e.message));
+    // FR_NOW places the notices' own windows (hours wide). The AGES the page states (the FAA list's read, the feed's
+    // last notice, the answer's own time) are counted back from each request instead (2026-12-07): this battery runs
+    // for minutes, and "read 4 min ago" measured from FR_NOW was 5 minutes or more by the time the row was read.
     const FR_NOW = Date.now();
     const H = 3600_000;
     const base = { series: "A", number: "1", year: "2026", type: "N", issued: FR_NOW - H, scenario: null };
@@ -9392,13 +9510,17 @@ async function main() {
         { name: "Area B", lower: { value: 1700, uom: "FT", ref: "ALT" }, upper: { value: 14000, uom: "FT", ref: "ALT" }, scheduled: false }] } };
     const BROKEN = { ...base, id: "X:1", classification: "FDC", location: "KZNY", qcode: null, start: FR_NOW, end: FR_NOW + H, text: "TEMPORARY FLIGHT RESTRICTIONS", geometry: { kind: "circle", center: [40, -74], radiusNm: 0 } };
     const calls = [];
+    // when the layer's route first answered without the FAA's list, and first with it
+    const frServed = {};
     await page.route("**/api/data/swim/notam/tfrs", (route) => {
-      calls.push(Date.now());
+      const now = Date.now();
+      calls.push(now);
+      frServed[withList ? "list" : "feed"] ??= now;
       return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-        at: FR_NOW, tfrs: withList ? [ZAG, VIP, LEX_LIST, MAYPORT_LIST] : [ZAG, VIP, LEX, BROKEN], stats: { notams: 423, tfrs: 18, tfrs_without_shape: withList ? 0 : 7, byClassification: {}, parseErrors: 0 },
-        kept: { saved_every_s: 60, last_saved_at: FR_NOW - 30_000, last_save: "ok", restored: null },
-        feed: { connected: true, last_message_at: FR_NOW - 12_000 }, source: "FAA SWIM FNS NOTAM (fixture)",
-        ...(withList ? { faa_list: { status: "ok", read_at: FR_NOW - 4 * 60_000, last_attempt_at: FR_NOW - 4 * 60_000, last_cause: "ok", listed: 48, with_outline: 36, without_outline: 12, detail_pending: 0, also_in_feed: 1, not_drawn: [], restored: false, served: 2,
+        at: now, tfrs: withList ? [ZAG, VIP, LEX_LIST, MAYPORT_LIST] : [ZAG, VIP, LEX, BROKEN], stats: { notams: 423, tfrs: 18, tfrs_without_shape: withList ? 0 : 7, byClassification: {}, parseErrors: 0 },
+        kept: { saved_every_s: 60, last_saved_at: now - 30_000, last_save: "ok", restored: null },
+        feed: { connected: true, last_message_at: now - 12_000 }, source: "FAA SWIM FNS NOTAM (fixture)",
+        ...(withList ? { faa_list: { status: "ok", read_at: now - 4 * 60_000, last_attempt_at: now - 4 * 60_000, last_cause: "ok", listed: 48, with_outline: 36, without_outline: 12, detail_pending: 0, also_in_feed: 1, not_drawn: [], restored: false, served: 2,
           // 2026-11-23: the text reader's running check (server/faaTfrTextCheck.ts), said on the status line
           text_check: { since: FR_NOW - 26 * H, last_judged_at: FR_NOW - H, compared: 8, agree: 7, partial: 1, disagree: 0, not_read: 2, feed_sent_geometry: 0, worst_agree_nm: 0.031, tolerance: "fixture", not_agreeing: [], dropped: 0 } } } : {}) }) });
     });
@@ -9565,7 +9687,9 @@ async function main() {
       const row = await rowText();
       frInfo.row = row;
       if (!row.includes("3 restrictions")) fail(`the layer row does not count 3 restrictions: "${row}"`);
-      if (!/2 in force, 1 starting within 6 hours of 18 held · 1 could not be read · 7 restriction notices arrived without a shape and are not drawn · not the FAA's complete list · last notice received \d+ (s|min) ago/.test(row)) fail(`the layer row's status reads "${row}"`);
+      // the feed's last notice arrived 12 seconds before each answer: the row says that age by the page's clock
+      const wantRow = shownSince(frServed.feed, (late) => `2 in force, 1 starting within 6 hours of 18 held · 1 could not be read · 7 restriction notices arrived without a shape and are not drawn · not the FAA's complete list · last notice received ${restrictionAgoWords(12_000 + late)}`);
+      if (!wantRow.some((t) => row.includes(t))) fail(`the layer row's status reads "${row}" (${orTexts(wantRow.slice(0, 1))}${wantRow.length > 1 ? ` … "${wantRow.at(-1).slice(-36)}"` : ""})`);
       const legend = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-airspace"]')).map((el) => (el.textContent || "").trim()));
       frInfo.legend = legend.length;
       const outlineChips = await page.evaluate(() => Array.from(document.querySelectorAll(".vt-legend-chip")).map((el) => (el.textContent || "").trim()).filter((t) => /outline|encloses/i.test(t)));
@@ -9674,7 +9798,13 @@ async function main() {
       if (JSON.stringify(ls.pts) !== JSON.stringify(wantList)) fail(`list: the symbols carry ${JSON.stringify(ls.pts)} (expected ${JSON.stringify(wantList)})`);
       const lrow = await rowText();
       frInfo.listRow = lrow;
-      if (!/2 in force, 2 starting within 6 hours \(2 from the FAA's public list, 2 from the notice feed, which holds 18\) · FAA public list read 4 min ago: 48 US restrictions listed, 36 with a published outline, 12 with none \(not drawn\) · other countries: only what the notice feed has sent · our reading of notice text checked against the FAA's outline on 10 notices since [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}Z: 7 of 8 read match, 1 in part, 2 not read · last notice received \d+ (s|min) ago/.test(lrow)) fail(`list: the layer row's status reads "${lrow}"`);
+      // AGES AGAINST THE FIXTURE'S OWN CLOCK (2026-12-07): the FAA's list was read 4 minutes before each answer and
+      // the last notice arrived 12 seconds before it. The line is required whole with those ages as the page's clock
+      // has them: "read 4 min ago" on a prompt run, as before (then it was measured from the battery's start and
+      // read "5 min ago" once the first half of the battery had taken 30 seconds).
+      const wantListRow = shownSince(frServed.list, (late) => reEsc(`2 in force, 2 starting within 6 hours (2 from the FAA's public list, 2 from the notice feed, which holds 18) · FAA public list read ${restrictionAgoWords(4 * MIN + late)}: 48 US restrictions listed, 36 with a published outline, 12 with none (not drawn) · other countries: only what the notice feed has sent · our reading of notice text checked against the FAA's outline on 10 notices since `)
+        + "[A-Z][a-z]{2} \\d{1,2} \\d{2}:\\d{2}Z" + reEsc(`: 7 of 8 read match, 1 in part, 2 not read · last notice received ${restrictionAgoWords(12_000 + late)}`));
+      if (!wantListRow.some((src) => new RegExp(src).test(lrow))) fail(`list: the layer row's status reads "${lrow}" (the list read 4 minutes and the last notice 12 seconds before the answer: ${orTexts(shownSince(frServed.list, (late) => `FAA public list read ${restrictionAgoWords(4 * MIN + late)}`))})`);
       if (lrow.includes("not the FAA's complete list")) fail("list: the status line still says the list is not complete while the FAA's list is read and fresh");
       if (await openCard("FAA:6/9306", -79.87, 37.835)) {
         const on = await page.evaluate(() => {
@@ -9695,7 +9825,8 @@ async function main() {
         if (!/^[\d,.]+ (ft|m) above sea level$/.test(c?.facts["Upper limit"] || "")) fail(`list: Upper limit reads "${c?.facts["Upper limit"]}" (a height through the unit formatter, above sea level)`);
         if (!(c?.facts["Hours"] || "").startsWith("certain hours only")) fail(`list: the card does not say the restriction is scheduled for certain hours (${JSON.stringify(c?.facts["Hours"])})`);
         if (!c?.chips.some((x) => x.l === "Lower" && x.v === "surface") || !c?.chips.some((x) => x.l === "Upper" && x.v === "4000ft")) fail(`list: the chips read ${JSON.stringify(c?.chips.map((x) => [x.l, x.v]))}`);
-        if (!/FAA public list of flight restrictions \(tfr\.faa\.gov\), read \d+ min ago\. The outline and the limits are the FAA's own, copied as published\./.test(c?.body ?? "")) fail("list: the card body does not name the FAA's public list and when it was read");
+        const wantCardRead = shownSince(frServed.list, (late) => `FAA public list of flight restrictions (tfr.faa.gov), read ${restrictionAgoWords(4 * MIN + late)}. The outline and the limits are the FAA's own, copied as published.`);
+        if (!wantCardRead.some((t) => (c?.body ?? "").includes(t))) fail(`list: the card body does not name the FAA's public list and when it was read (${orTexts(wantCardRead)})`);
         if ((c?.body ?? "").includes("This is not the FAA's complete list") || (c?.body ?? "").includes("SWIM FNS NOTAM")) fail("list: a list row's card speaks as a feed row's");
         // since when the server's record of the list has held the notice: our read's time, said as ours
         if (!/^first seen there [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}Z, by this server's read of the list \(every 30 minutes\)$/.test(c?.facts["On the FAA's list"] || "")) fail(`list: "On the FAA's list" reads "${c?.facts["On the FAA's list"]}"`);
