@@ -124305,3 +124305,19 @@ REGRESSION TESTS (2 new, 18 in the file):
 BEFORE / AFTER on identical inputs: no metric changes; this is test isolation. In a clean process all ten bodies give the same results as before (the child runs them unchanged).
 LOOP HEALTH: this is another [REPAIR] in the last ten. It is the recurrence rule doing its job on one file, not a new subsystem breaking.
 STARVED: no.
+## 2026-12-07 [RESEARCH] — research/* only (research/spinout_api.md, this entry) + package.json — Workstream E of the GridVision Map Overhaul directive: the list of what the trading bot reads from the map/data side today, as the basis of the API between the two products
+VERSION: v__TBD__ (set at the lead's call). No code or constant changed.
+TERRITORY: research/* (shared, docs only). Lead session.
+WHY: the owner's directive (2026-12-06, Workstream E): "Do not start the split in this pass. Prepare it so it is cheap later", and item 2: write `research/spinout_api.md`, "the list of endpoints the trading bot reads from the map/data side today ... each with its request/response shape".
+PRIOR (stated before the scan): the bot would read a handful of data-side HTTP routes, with the diag probes as the main coupling.
+METHOD: a read-only scan of main at v1.0.1606 (grep and read; nothing built or run), then the key claims re-read by the lead in the code: dealer_gamma.py's path and docstring, squeezeGex.ts's summary type and writer, the calendar imports in bot.ts, test_spinout_boundary.py's two rules, the v1 key check and envelope in routes.ts.
+RESULT vs PRIOR: the prior was wrong on the first half.
+- The trading side makes NO HTTP call to /api/data or /api/v1. Every read is an in-process import or a file on the shared volume.
+- One live trading decision reads a file the data side writes: dealer_gamma.py reads `voltrade_squeeze_gex_summary.json`, written by server/squeezeGex.ts. The boundary test cannot see it (the path never contains "datacore", and dealer_gamma.py is not in its list).
+- One live order gate imports a data-side module (`optionsChainArchive.ts`) only for a parser of the bot's own market_calendar.py.
+- Everything else is an owner page (Form 4 window for the dossier; chain IV30 and Cboe VIX for the shadow forecast), a diag probe, a health check, or a data job scheduled from the bot's loop (port-dwell capture, CFTC COT).
+- None of the 64 existing /api/v1 routes serves what the bot reads.
+- An earlier note (2026-12-06) said dealer_gamma.py reads `datacore_archive/squeeze_gex/`. That stopped on 2026-11-06; the server deletes that archive at boot.
+FILED: research/spinout_api.md (contract candidates C1-C5 with shapes, what moves instead of becoming a route, shared modules to split, what the boundary test misses, order of work). Decision for the owner inside it: which product owns the dealer-gamma poll.
+NOT DONE HERE: extending test_spinout_boundary.py (recursive server scan landed with #1970 for server/providers; a client rule and a shrinking allowlist of bot.ts data imports are a follow-up PR with their own tests).
+STARVED: yes (the merge queue and the owner's slowness report are ahead of the follow-up).
