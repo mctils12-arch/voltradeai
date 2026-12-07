@@ -11571,6 +11571,292 @@ async function main() {
                      tti: null, perf: {}, failures: poFailures, warnings: [], info: { panelOrder: poInfo } });
     }
   }
+  // ── LIVE POLL BACKS OFF ([REPAIR] 2026-12-06; production 2026-12-04: one
+  // session asked GET /api/data/aircraft every ~2 s for hours while it
+  // answered 502, about 8,800 requests). The poll (datamap.tsx wireLivePoints)
+  // follows client/src/lib/pollBackoff.ts. A fixture feed and the page's own
+  // clock, PAUSED and stepped by hand, so every count below is a count of
+  // simulated time, not of how fast this machine is:
+  //   cursor    two views whose answers share one `time` (the server compares
+  //             `since` by time alone): the ask for the second view carries no
+  //             `since`, and its aircraft are drawn, not the first view's
+  //   partial   an answer with `partial: true` + `retry_after_ms` is drawn at
+  //             once and asked again soon; a full answer ends the fast re-ask
+  //   outage    502 for a simulated 10 minutes with a plane's card open (the
+  //             2 s cadence): a bounded number of asks, the last good aircraft
+  //             still drawn, the status line saying how old they are
+  //   recovery  the feed returns: one answer within one backoff interval, then
+  //             the normal cadence again
+  //   new view  a camera move to an area the last good answer does not cover,
+  //             made during a backoff, asks exactly once (a new question); a
+  //             second move inside 5 s asks nothing
+  //   retry     a 502 carrying Retry-After: no ask before it has passed, not
+  //             from the timer and not from a camera move, and the status line
+  //             says the feed asked us to wait
+  // `--page pollbackoff` runs this battery alone.
+  if (!only || only === "data" || only === "pollbackoff") {
+    PAGE_FIXTURES = {};
+    const pbFailures = [];
+    const pbInfo = {};
+    const shot = path.join(OUT, "data-pollbackoff-1440.png");
+    const PLANE = { hex: "abc001", lon: -97.0, lat: 36.0 };
+    const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    try {
+      await ctx.addInitScript(([lon, lat]) => {
+        try {
+          localStorage.setItem("vt-map-globe", "0");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft"], camera: { lng: lon, lat, zoom: 7, bearing: 0, pitch: 0 } }));
+        } catch {}
+      }, [PLANE.lon, PLANE.lat]);
+      const page = await ctx.newPage();
+      const pbErrors = [];
+      page.on("pageerror", (e) => pbErrors.push(e.message));
+      await page.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+        return route.abort();
+      });
+      await page.clock.install({ time: new Date() });
+      // the page's clock: free-running until the map is up, then paused and stepped
+      let vnow = Date.now();
+      let paused = false;
+      const now = () => (paused ? vnow : Date.now());
+      let mode = "ok";           // ok | partial | 502 | 502-retry
+      const asks = [];           // every GET /api/data/aircraft: { t, mode, since, west }
+      let frozenTime = null;     // phase "cursor": every answer carries this one `time`
+      // a plane 20 degrees east (the z7 view is about 16 degrees wide), served only to a view that holds it
+      const FAR = { hex: "abc0fa", lon: PLANE.lon + 20, lat: PLANE.lat };
+      const FIELDS = ["hex", "lon", "lat", "altFt", "gsKt", "trk", "callsign", "type", "seenAt", "cat", "gnd", "reg", "src"];
+      const feedRow = () => ({ icao24: PLANE.hex, callsign: "GLD1", registration: "N" + PLANE.hex, lon: PLANE.lon, lat: PLANE.lat, altitude_m: 10973,
+        on_ground: false, velocity_ms: 0, heading: 60, type: "GLF6", category: "A2", seen_pos: 4, provider: "adsblol" });
+      // a second plane, never selected: the selected one is drawn by its own track, so "the last good aircraft
+      // stay on the map" is read from this one
+      const OTHER = { hex: "abc002", lon: PLANE.lon + 0.35, lat: PLANE.lat + 0.2 };
+      const otherRow = () => ({ ...feedRow(), icao24: OTHER.hex, callsign: "GLD2", registration: "N" + OTHER.hex, lon: OTHER.lon, lat: OTHER.lat });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const t = now();
+        if (u.pathname.startsWith("/api/data/aircraft/live/")) {
+          return json(route, { at: t, fields: FIELDS, rows: [[PLANE.hex, PLANE.lon, PLANE.lat, 36000, 0, 60, "GLD1", "GLF6", t - 3000, "A2", 0, "N" + PLANE.hex, "adsblol"]], source: "upstream" });
+        }
+        if (u.pathname.startsWith("/api/data/aircraft/trips/")) return json(route, { hex: PLANE.hex, trips: [], trip_count: 0, coverage: { raw_days: 30, note: "fixture" } });
+        if (u.pathname !== "/api/data/aircraft") return route.continue();
+        const west = Number(u.searchParams.get("lomin")), east = Number(u.searchParams.get("lomax"));
+        asks.push({ t, mode, since: u.searchParams.get("since"), west });
+        if (mode === "502") return json(route, { error: "upstream unavailable (fixture)" }, { status: 502 });
+        if (mode === "502-retry") return json(route, { error: "upstream unavailable (fixture)", retry_after_s: 90 }, { status: 502, headers: { "Retry-After": "90" } });
+        const time = frozenTime ?? Math.floor(t / 8000) * 8;
+        if (frozenTime != null) {
+          // the server's rule as the feeds agent states it: `since` is compared by time only, whatever the view
+          if (u.searchParams.get("since") === String(time)) return json(route, { unchanged: true, time, count: 1 });
+          const inView = (p) => p.lon >= west && p.lon <= east;
+          const here = [inView(PLANE) ? feedRow() : null, inView(OTHER) ? otherRow() : null,
+            inView(FAR) ? { ...feedRow(), icao24: FAR.hex, callsign: "GLD9", registration: "N" + FAR.hex, lon: FAR.lon, lat: FAR.lat } : null].filter(Boolean);
+          return json(route, { source: "poll-backoff fixture", kind: "raw", time, count: here.length, aircraft: here });
+        }
+        if (mode === "partial") {
+          return json(route, { source: "poll-backoff fixture", kind: "raw", time, count: 2, aircraft: [{ ...feedRow(), stale: true }, { ...otherRow(), stale: true }],
+            partial: true, pending_discs: 3, discs_total: 8, retry_after_ms: 1000, coverage: "partial", coverage_note: "3 of 8 areas of this view still loading (fixture)" });
+        }
+        if (u.searchParams.get("since") === String(time)) return json(route, { unchanged: true, time, count: 2 });
+        return json(route, { source: "poll-backoff fixture", kind: "raw", time, count: 2, aircraft: [feedRow(), otherRow()] });
+      });
+      await page.route("**/api/data/track/aircraft/**", (route) => {
+        const t = Math.floor(now() / 1000);
+        const points = Array.from({ length: 12 }, (_, k) => ({ t: t - (12 - k) * 60, la: PLANE.lat - (12 - k) * 0.05, lo: PLANE.lon - (12 - k) * 0.08, al: 10973 }));
+        return json(route, { kind: "aircraft", id: PLANE.hex, points, count: points.length });
+      });
+      await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+        await page.waitForTimeout(250);
+      }
+      const drawn = (hex) => page.evaluate((h) => {
+        try { return window.__vtMap.querySourceFeatures("aircraft").some((f) => f.properties.icao24 === h); } catch { return false; }
+      }, hex);
+      const planeDrawn = () => drawn(PLANE.hex);
+      for (let i = 0; i < 60 && !(await planeDrawn()); i++) await page.waitForTimeout(500);
+      if (!(await planeDrawn())) throw new Error("the fixture plane never drew");
+      // from here the page's time moves only when this battery moves it
+      vnow = (await page.evaluate(() => Date.now())) + 1000;
+      await page.clock.pauseAt(vnow);
+      paused = true;
+      // vnow moves BEFORE the clock does: an ask fired inside the jump reaches the route handler while
+      // fastForward is still awaited, and must be stamped with the time it was made at
+      const step = async (ms, real = 30) => { vnow += ms; await page.clock.fastForward(ms); await page.waitForTimeout(real); };
+      const run = async (totalMs, stepMs, real) => { for (let t = 0; t < totalMs; t += stepMs) await step(stepMs, real); };
+      const asksBetween = (a, b) => asks.filter((x) => x.t > a && x.t <= b).length;
+      const statusText = () => page.evaluate(() => {
+        const row = document.querySelector('[data-vt-layer="aircraft"]');
+        return row ? (row.querySelector(".vt-layer-status")?.textContent || "").replace(/\s+/g, " ").trim() + " | " + (row.querySelector(".vt-layer-covnote")?.textContent || "").replace(/\s+/g, " ").trim() : null;
+      });
+      // the panel is open at 1440; make sure the aircraft row is rendered (its group is open by default)
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await run(20_000, 1000); // settle onto the normal 15 s cadence
+
+      // 0 ── the delta cursor belongs to one view
+      const moveTo = (dLon, dLat) => page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 7 }), [PLANE.lon + dLon, PLANE.lat + dLat]);
+      const inSource = (hex) => page.evaluate(async (h) => {
+        try { const d = await window.__vtMap.getSource("aircraft").getData(); return !!(d && d.features && d.features.some((f) => f.properties && f.properties.icao24 === h)); } catch { return false; }
+      }, hex);
+      frozenTime = Math.floor(vnow / 1000);
+      let t0 = vnow;
+      await run(34_000, 1000);           // two polls of the resting view: the second carries the cursor
+      const resting = asks.filter((x) => x.t > t0);
+      pbInfo.cursorAtRest = resting.map((x) => x.since);
+      if (!resting.some((x) => x.since === String(frozenTime))) pbFailures.push(`pollbackoff cursor: at rest no ask carried the cursor (since=${frozenTime}); the cheap "unchanged" poll is gone: ${JSON.stringify(pbInfo.cursorAtRest)}`);
+      t0 = vnow;
+      await moveTo(20, 0);               // another view, same `time`
+      await run(3_000, 500);
+      const moved = asks.filter((x) => x.t > t0);
+      pbInfo.cursorOnNewView = moved.map((x) => x.since);
+      pbInfo.farPlaneDrawn = await inSource(FAR.hex);
+      if (!moved.length) pbFailures.push("pollbackoff cursor: the camera move to another view asked nothing");
+      if (moved.some((x) => x.since != null)) pbFailures.push(`pollbackoff cursor: the ask for a new view carried the old view's cursor (since=${moved.find((x) => x.since != null).since})`);
+      if (!pbInfo.farPlaneDrawn) pbFailures.push("pollbackoff cursor: after the move the new view's aircraft are not drawn (the old view's answer is still on the map)");
+      if (await inSource(PLANE.hex)) pbFailures.push("pollbackoff cursor: the old view's aircraft are still in the source after the move");
+      await moveTo(0, 0);
+      await run(3_000, 500);
+      if (!(await inSource(PLANE.hex))) pbFailures.push("pollbackoff cursor: back on the first view its aircraft did not return");
+      frozenTime = null;
+      await run(16_000, 1000);
+
+      // 1 ── a partial answer: drawn at once, asked again soon; a full answer ends the fast re-ask
+      mode = "partial";
+      t0 = vnow;
+      await run(20_000, 500);            // at most one normal interval until the first partial answer
+      const firstPartial = asks.find((x) => x.t > t0 && x.mode === "partial");
+      if (!firstPartial) pbFailures.push("pollbackoff partial: no ask went out in 20 s of the normal cadence");
+      t0 = vnow;
+      await run(10_000, 500);
+      pbInfo.partialAsksIn10s = asksBetween(t0, vnow);
+      pbInfo.partialStatus = await statusText();
+      if (pbInfo.partialAsksIn10s < 5) pbFailures.push(`pollbackoff partial: ${pbInfo.partialAsksIn10s} asks in 10 s while the answers said retry_after_ms 1000 (the view must be asked again about every second)`);
+      if (pbInfo.partialAsksIn10s > 12) pbFailures.push(`pollbackoff partial: ${pbInfo.partialAsksIn10s} asks in 10 s (faster than the server's retry_after_ms)`);
+      if (!(await planeDrawn())) pbFailures.push("pollbackoff partial: the partial answer's aircraft are not drawn");
+      if (!/3 of 8 areas of this view still loading/.test(pbInfo.partialStatus || "")) pbFailures.push(`pollbackoff partial: the status line does not carry the coverage note: "${pbInfo.partialStatus}"`);
+      mode = "ok";
+      await run(3_000, 500);             // the next re-ask gets a full answer
+      t0 = vnow;
+      await run(30_000, 1000);
+      pbInfo.asksIn30sAfterPartial = asksBetween(t0, vnow);
+      if (pbInfo.asksIn30sAfterPartial > 3) pbFailures.push(`pollbackoff partial: ${pbInfo.asksIn30sAfterPartial} asks in the 30 s after a full answer (the fast re-ask must stop: 15 s cadence)`);
+      if (pbInfo.asksIn30sAfterPartial < 1) pbFailures.push("pollbackoff partial: the poll stopped after the full answer");
+
+      // 2 ── open the plane's card: the 2 s cadence
+      const spot = await page.evaluate((h) => {
+        const m = window.__vtMap;
+        const f = m.querySourceFeatures("aircraft").find((x) => x.properties.icao24 === h);
+        if (!f) return null;
+        const px = m.project(f.geometry.coordinates);
+        const r = m.getContainer().getBoundingClientRect();
+        return { x: r.left + px.x, y: r.top + px.y };
+      }, PLANE.hex);
+      if (!spot) throw new Error("the fixture plane is not on the map before selection");
+      await page.mouse.click(spot.x, spot.y);
+      await run(4_000, 100, 20);         // the click's ease
+      const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 5000 }).catch(() => null);
+      if (!card) pbFailures.push("pollbackoff: selecting the fixture plane opened no card (the 2 s cadence cannot be tested)");
+      t0 = vnow;
+      await run(20_000, 1000);
+      pbInfo.fastAsksIn20s = asksBetween(t0, vnow);
+      if (pbInfo.fastAsksIn20s < 6) pbFailures.push(`pollbackoff: ${pbInfo.fastAsksIn20s} asks in 20 s with a card open (the healthy cadence is 2 s)`);
+
+      // 3 ── outage: 502 for a simulated 10 minutes
+      mode = "502";
+      t0 = vnow;
+      await run(300_000, 2000);
+      pbInfo.outageMidStatus = await statusText();
+      // the camera sits at the selected plane's close zoom, where the 2D symbol layers are out of range and MapLibre
+      // loads no tiles for the source: read the source's own data and the 3D layer's instance count instead
+      pbInfo.outageMidOther = await page.evaluate(async (h) => {
+        try {
+          const src = window.__vtMap.getSource("aircraft");
+          const data = src && src.getData ? await src.getData() : null;
+          const inst = window.__vtAir && window.__vtAir.getInstances ? window.__vtAir.getInstances() : null;
+          return { inSource: !!(data && data.features && data.features.some((f) => f.properties && f.properties.icao24 === h)),
+            sourceFeatures: data && data.features ? data.features.length : null, instances3d: inst ? Math.floor(inst.length / 9) : null };
+        } catch (e) { return { err: String(e && e.message || e) }; }
+      }, OTHER.hex);
+      pbInfo.outageMidPlaneDrawn = !!pbInfo.outageMidOther.inSource && (pbInfo.outageMidOther.instances3d == null || pbInfo.outageMidOther.instances3d >= 1);
+      await page.evaluate(() => document.querySelector('[data-vt-layer="aircraft"]')?.scrollIntoView({ block: "center" }));
+      await page.screenshot({ path: shot });
+      await run(120_000, 2000);
+      // a camera move to a NEW area while the long waits are running. First let
+      // the next scheduled ask go by, so the window below holds no timer ask
+      // (the wait after it is at least 96 s).
+      const nBefore = asks.length;
+      for (let sec = 0; sec < 160 && asks.length === nBefore; sec++) await step(1000);
+      await run(3_000, 500);
+      let m0 = vnow;
+      await moveTo(6, 3);
+      await run(4_000, 500);
+      pbInfo.asksOnMoveDuringBackoff = asksBetween(m0, vnow);
+      if (pbInfo.asksOnMoveDuringBackoff !== 1) pbFailures.push(`pollbackoff new view: a camera move to an uncovered area during a backoff produced ${pbInfo.asksOnMoveDuringBackoff} ask(s) in the next 4 s (exactly 1: a new view is a new question)`);
+      m0 = vnow;
+      await moveTo(-6, -3);              // 4 s after the first move's ask: inside the 5 s limit
+      await run(700, 100);
+      pbInfo.asksOnSecondMoveInside5s = asksBetween(m0, vnow);
+      if (pbInfo.asksOnSecondMoveInside5s !== 0) pbFailures.push(`pollbackoff new view: a second move inside 5 s produced ${pbInfo.asksOnSecondMoveInside5s} ask(s) (0: one such ask per 5 s)`);
+      await run(Math.max(0, 600_000 - (vnow - t0)), 2000);
+      const outage = asks.filter((x) => x.t > t0 && x.t <= vnow);
+      pbInfo.outageAsksIn10min = outage.length;
+      pbInfo.outageGapsS = outage.map((x, i) => Math.round((x.t - (i ? outage[i - 1].t : t0)) / 1000));
+      // 5 + 10 + 20 + 40 + 80 s, then one per 120 s: 9 asks before jitter; 20% jitter, the one camera-move ask and the card's own reloads leave room
+      if (outage.length > 16) pbFailures.push(`pollbackoff outage: ${outage.length} asks in a simulated 10 minutes of 502 (bounded at 16; 300 at the 2 s cadence)`);
+      if (outage.length < 4) pbFailures.push(`pollbackoff outage: only ${outage.length} asks in 10 minutes (the poll must keep trying)`);
+      if (!pbInfo.outageMidPlaneDrawn) pbFailures.push(`pollbackoff outage: the last good aircraft left the map while the feed was down: ${JSON.stringify(pbInfo.outageMidOther)}`);
+      if (!/as of \d/.test(pbInfo.outageMidStatus || "")) pbFailures.push(`pollbackoff outage: the status line does not say how old the drawn aircraft are: "${pbInfo.outageMidStatus}"`);
+
+      // 4 ── recovery: one answer within one backoff interval, then the normal cadence
+      mode = "ok";
+      t0 = vnow;
+      let recoveredAt = null;
+      for (let s = 0; s < 160 && recoveredAt == null; s++) {
+        await step(1000);
+        if (asks.some((x) => x.t > t0 && x.mode === "ok")) recoveredAt = Math.round((vnow - t0) / 1000);
+      }
+      pbInfo.recoveredAfterS = recoveredAt;
+      if (recoveredAt == null || recoveredAt > 146) pbFailures.push(`pollbackoff recovery: no answer within one backoff interval of the feed returning (${recoveredAt == null ? "none in 160 s" : recoveredAt + " s"}; the ceiling is 120 s +20%)`);
+      await run(2_000, 500);
+      t0 = vnow;
+      await run(20_000, 1000);
+      pbInfo.asksIn20sAfterRecovery = asksBetween(t0, vnow);
+      pbInfo.recoveredStatus = await statusText();
+      if (pbInfo.asksIn20sAfterRecovery < 6) pbFailures.push(`pollbackoff recovery: ${pbInfo.asksIn20sAfterRecovery} asks in the 20 s after recovering (the 2 s cadence must return on the first success)`);
+      if (/as of|not answering|error/i.test(pbInfo.recoveredStatus || "")) pbFailures.push(`pollbackoff recovery: the status line still reports the outage: "${pbInfo.recoveredStatus}"`);
+
+      // 5 ── Retry-After: no ask before it has passed, whoever wants one
+      mode = "502-retry";
+      t0 = vnow;
+      let firstFail = null;
+      for (let s = 0; s < 10 && firstFail == null; s++) { await step(500); firstFail = asks.find((x) => x.t > t0 && x.mode === "502-retry") || null; }
+      if (!firstFail) pbFailures.push("pollbackoff retry-after: no ask reached the 502 in 5 s of the 2 s cadence");
+      else {
+        const f0 = firstFail.t;
+        await run(30_000, 1000);
+        // a camera move to an uncovered area: the server's own wait is obeyed even for a new view
+        await moveTo(12, 4);
+        await run(55_000, 1000);
+        pbInfo.asksInside85sOfRetryAfter90 = asks.filter((x) => x.t > f0 && x.t <= f0 + 85_000).length;
+        if (pbInfo.asksInside85sOfRetryAfter90 !== 0) pbFailures.push(`pollbackoff retry-after: ${pbInfo.asksInside85sOfRetryAfter90} ask(s) inside 85 s of a 502 that said Retry-After: 90 (a camera move included)`);
+        pbInfo.retryAfterStatus = await statusText();
+        if (!/asked us to wait/.test(pbInfo.retryAfterStatus || "") || !/as of \d/.test(pbInfo.retryAfterStatus || "")) pbFailures.push(`pollbackoff retry-after: the status line does not say the feed asked us to wait, with the age of what is drawn: "${pbInfo.retryAfterStatus}"`);
+        await run(25_000, 1000);
+        pbInfo.asksBetween85and110s = asks.filter((x) => x.t > f0 + 85_000 && x.t <= f0 + 110_000).length;
+        if (pbInfo.asksBetween85and110s < 1) pbFailures.push("pollbackoff retry-after: no ask once the Retry-After had passed (within 20 s of it)");
+      }
+      pbInfo.totalAsks = asks.length;
+      for (const e of pbErrors) pbFailures.push(`pollbackoff: pageerror: ${e}`);
+    } catch (e) {
+      pbFailures.push("pollbackoff: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    await ctx.close();
+    console.log("\n[POLL BACKOFF] " + JSON.stringify(pbInfo));
+    results.push({ page: "data-pollbackoff", width: 1440, label: "poll-backoff", screenshot: shot,
+                   tti: null, perf: {}, failures: pbFailures, warnings: [], info: { pollBackoff: pbInfo } });
+  }
 
   await browser.close();
   srv.close();
