@@ -114,6 +114,30 @@ export interface DeviceReading {
   layersOn: string[] | null;
   styleLayers: number | null;
   sources: number | null;
+  /** graphics-context losses this browser has recorded for the map (the page
+   *  keeps its last five under GL_LOSS_LOG_KEY); null when the record is unreadable */
+  glLosses: { count: number; lastAt: string | null; lastReason: string | null } | null;
+}
+
+/** The storage key datamap.tsx writes its context-loss snapshots to. */
+export const GL_LOSS_LOG_KEY = "vt-gl-loss-log";
+
+/** Summarize the page's stored context-loss record (pure). An absent record
+ *  is zero losses; a corrupt one is null, never a guess. */
+export function glLossesFromStored(raw: string | null): DeviceReading["glLosses"] {
+  if (raw == null) return { count: 0, lastAt: null, lastReason: null };
+  try {
+    const list = JSON.parse(raw) as unknown;
+    if (!Array.isArray(list)) return null;
+    const last = list.length ? (list[list.length - 1] as { at?: unknown; reason?: unknown } | null) : null;
+    return {
+      count: list.length,
+      lastAt: typeof last?.at === "string" ? last.at : null,
+      lastReason: typeof last?.reason === "string" ? last.reason : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** The layers the page remembers as on, from its own stored record (pure). */
@@ -139,6 +163,7 @@ export function deviceLines(d: DeviceReading): string[] {
     `cpu cores: ${d.cores ?? na} · device memory: ${d.memoryGB == null ? na : `${d.memoryGB} GB`}`,
     `layers on (${d.layersOn ? d.layersOn.length : na}): ${d.layersOn ? d.layersOn.join(", ") || "none" : na}`,
     `style layers: ${d.styleLayers ?? na} · sources: ${d.sources ?? na}`,
+    `graphics context losses recorded here: ${d.glLosses == null ? na : d.glLosses.count === 0 ? "none" : `${d.glLosses.count} of the last 5 kept (last ${d.glLosses.lastAt ?? "time n/a"}${d.glLosses.lastReason ? `, ${d.glLosses.lastReason}` : ""})`}`,
   ];
 }
 
@@ -320,6 +345,7 @@ export function readDevice(map: PerfMapLike): DeviceReading {
     layersOn: attempt(() => layersOnFromStored(g.localStorage?.getItem(MAP_VIEW_KEY) ?? null)),
     styleLayers: style && Array.isArray(style.layers) ? style.layers.length : null,
     sources: style?.sources ? Object.keys(style.sources).length : null,
+    glLosses: attempt(() => glLossesFromStored(g.localStorage?.getItem(GL_LOSS_LOG_KEY) ?? null)),
   };
 }
 

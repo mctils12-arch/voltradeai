@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { FrameLoop, type FrameHost } from "./frameCore.ts";
 import { mountPerfHud, type HudRow } from "./perfHud.ts";
 import {
-  attachMapPerfHud, deviceLines, FrameGapMeter, FRAME_GAP_PAUSE_MS, FRAME_GAP_SAMPLES, layersOnFromStored, MAP_HUD_SHOWN, RenderRateMeter, LongTaskMeter, LONG_TASK_WINDOW_MS, mapPerfRows, perfReadingText, readDevice, sourceTileCounts,
+  attachMapPerfHud, deviceLines, glLossesFromStored, FrameGapMeter, FRAME_GAP_PAUSE_MS, FRAME_GAP_SAMPLES, layersOnFromStored, MAP_HUD_SHOWN, RenderRateMeter, LongTaskMeter, LONG_TASK_WINDOW_MS, mapPerfRows, perfReadingText, readDevice, sourceTileCounts,
   type DeviceReading,
 } from "./mapPerfHud.ts";
 
@@ -171,6 +171,7 @@ const fullDevice: DeviceReading = {
   canvas: { width: 3840, height: 1958 }, mapPixelRatio: 2, tier: "full", tierReasons: [],
   overloaded: false, governorRatio: null, cores: 8, memoryGB: 8,
   layersOn: ["aircraft", "imagery", "powergrid", "terrain"], styleLayers: 24, sources: 12,
+  glLosses: { count: 0, lastAt: null, lastReason: null },
 };
 
 test("device lines: the GPU, the pixels drawn per frame, the page's device class and the layers that are on", () => {
@@ -187,6 +188,7 @@ test("device lines: a field the browser will not give reads n/a, never a guess; 
   const lines = deviceLines({
     gpu: null, canvas: null, mapPixelRatio: null, tier: "reduced", tierReasons: ["integrated GPU", "4 GB memory"],
     overloaded: true, governorRatio: 1.25, cores: null, memoryGB: null, layersOn: null, styleLayers: null, sources: null,
+    glLosses: null,
   });
   assert.equal(lines[0], "gpu: n/a");
   assert.equal(lines[1], "canvas: n/a · map pixel ratio n/a");
@@ -214,7 +216,8 @@ test("the copied reading carries the device lines between the camera and the row
   assert.equal(lines[4], "camera: 40.4200,-74.0200 z11.50 pitch 60 · projection globe · terrain on");
   assert.equal(lines[5], "gpu: ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)");
   assert.equal(lines[10], "style layers: 24 · sources: 12");
-  assert.equal(lines[11], "frame p95: 41.0 ms (bad)");
+  assert.equal(lines[11], "graphics context losses recorded here: none");
+  assert.equal(lines[12], "frame p95: 41.0 ms (bad)");
   // without a device reading the text is exactly what it was before
   const bare = perfReadingText([], { atIso: "t", url: "u", userAgent: "UA", viewport: "1x1", dpr: 1, camera: null, terrain: null, projection: null });
   assert.equal(bare.split("\n").length, 5);
@@ -339,4 +342,17 @@ test("the map HUD counts the map's repaints and frame gaps, and teardown removes
   dispose();
   assert.equal(handlers.get("render")?.size, 0, "the render listener is gone");
   assert.equal(loop.registrations().length, before, "every frame callback is gone");
+});
+
+test("graphics context losses: the page's own stored record, summarized; absent is none, corrupt is n/a", () => {
+  assert.deepEqual(glLossesFromStored(null), { count: 0, lastAt: null, lastReason: null });
+  assert.deepEqual(glLossesFromStored("[]"), { count: 0, lastAt: null, lastReason: null });
+  const two = JSON.stringify([{ at: "2026-07-22T14:00:00.000Z", reason: "webglcontextlost" }, { at: "2026-12-07T16:40:00.000Z", reason: "webglcontextlost", fatalFrameMs: 953 }]);
+  assert.deepEqual(glLossesFromStored(two), { count: 2, lastAt: "2026-12-07T16:40:00.000Z", lastReason: "webglcontextlost" });
+  assert.equal(glLossesFromStored("{not json"), null);
+  assert.equal(glLossesFromStored(JSON.stringify({ at: "x" })), null, "not a list: not ours");
+  assert.equal(deviceLines({ ...fullDevice, glLosses: glLossesFromStored(two) })[6],
+    "graphics context losses recorded here: 2 of the last 5 kept (last 2026-12-07T16:40:00.000Z, webglcontextlost)");
+  assert.equal(deviceLines({ ...fullDevice, glLosses: null })[6], "graphics context losses recorded here: n/a");
+  assert.equal(deviceLines(fullDevice)[6], "graphics context losses recorded here: none");
 });
