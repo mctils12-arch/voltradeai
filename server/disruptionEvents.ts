@@ -367,6 +367,8 @@ export function gnssOnsetEvents(fromSec: number, toSec: number, sums: Map<number
 
 export interface StraitGateStatus {
   id: string; name: string;
+  /** a gate whose counts are under review is never evaluated */
+  under_review: string | null;
   /** complete days available as baseline before the newest day evaluated */
   baseline_days_recorded: number;
   of: number;
@@ -414,7 +416,7 @@ export function straitDropEvents(fromSec: number, toSec: number, read: (fromSec:
       }
       return { day, crossings, boxMean: okHours ? box / okHours : 0, hoursCounted: counted, covered: coverageClass(cov).cls === "covered" };
     };
-    const st: StraitGateStatus = { id: g.id, name: g.name, baseline_days_recorded: 0, of: R.baselineDays, can_fire: false, days_evaluated: 0, days_excluded: {} };
+    const st: StraitGateStatus = { id: g.id, name: g.name, under_review: g.under_review?.why ?? null, baseline_days_recorded: 0, of: R.baselineDays, can_fire: false, days_evaluated: 0, days_excluded: {} };
     const excl = (k: string) => { st.days_excluded[k] = (st.days_excluded[k] ?? 0) + 1; };
     const cache = new Map<number, DayAgg>();
     const dayAgg = (d: number) => { let x = cache.get(d); if (!x) { x = agg(d); cache.set(d, x); } return x; };
@@ -427,6 +429,7 @@ export function straitDropEvents(fromSec: number, toSec: number, read: (fromSec:
       }
       st.baseline_days_recorded = base.length;
       if (base.length < R.baselineDays) { excl("baseline_building"); continue; }
+      if (g.under_review) { excl("under_review"); continue; }
       st.can_fire = true;
       const x = dayAgg(d);
       if (!usable(x)) { excl("day_incomplete"); continue; }

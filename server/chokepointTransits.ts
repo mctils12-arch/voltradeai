@@ -68,6 +68,9 @@ export interface Gate {
   b: LatLon;
   /** the two seas the line separates, each with a point well inside it */
   seas: [{ name: string; ref: LatLon }, { name: string; ref: LatLon }];
+  /** set while a gate's counts are under review: the record keeps counting,
+   *  but no surface presents them as traffic and no rule reads them */
+  under_review?: { since: string; why: string };
 }
 
 export const GATES: readonly Gate[] = [
@@ -106,6 +109,15 @@ export const GATES: readonly Gate[] = [
     s23: "Singapore Strait, western limit (shared with the Malacca Strait): a line joining Tanjong Piai (1°16'N, 103°31'E) and Little Karimun Island (1°10'N, 103°23'E)",
     a: [1.265, 103.517], b: [1.16528, 103.383],
     seas: [{ name: "Malacca Strait", ref: [2.5, 101.5] }, { name: "Singapore Strait", ref: [1.25, 104.0] }],
+    // 2026-12-07: the first full day counted (11-07) gave 62 crossings with
+    // 92 vessels an hour in the box. On 12-05, 1,628 of 1,629 box fixes lay
+    // east of the line (the receivers see the Singapore side, almost nothing
+    // on the Malacca side), so the box measure calls the gate "covered" while
+    // the line itself is barely seen. Two-sided coverage is the open fix.
+    under_review: {
+      since: "2026-12-07",
+      why: "our receivers see this strait almost only east of the gate line, so a vessel's crossing is rarely seen on both sides; the count is far below the traffic and is under review",
+    },
   },
 ];
 

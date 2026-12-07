@@ -146,6 +146,16 @@ test("rule 2 exclusions: receiver control, incomplete day, uncovered gate, thin 
   assert.equal(ex(quiet).gates.find((g) => g.id === "dover")!.days_excluded.baseline_below_minimum, 1);
 });
 
+test("rule 2 never reads a gate under review (Singapore, 2026-12-07): it says so instead", () => {
+  const recs = doverDays(30, { perHour: 2, box: 19 }).map((r) => ({ ...r, gate: "singapore" }) as GateHourRecord);
+  const { events, gates } = straitDropEvents(...lastDayRange(30), reader(recs));
+  assert.equal(events.length, 0);
+  const sg = gates.find((g) => g.id === "singapore")!;
+  assert.match(String(sg.under_review), /under review/);
+  assert.equal(sg.days_excluded.under_review, 1);
+  assert.equal(gates.find((g) => g.id === "dover")!.under_review, null);
+});
+
 // ── rule 3' ──────────────────────────────────────────────────────────────────
 test("rule 3': one event per new FAA program; vintages within 6 h are the same program; closures are left out", () => {
   const iso = (s: number) => new Date(s * 1000).toISOString();
