@@ -122634,7 +122634,7 @@ ALSO IN THIS PR: research/open_questions.md gains the 2026-12-06 item for the ow
 REPRODUCTIONS RUN THIS SESSION (no fix in this PR; details in open_questions.md): Watch vs Follow (partly reproduced: a 2D-symbol click never arms Follow; the watch-list chip re-arms it and re-frames the camera), the track under the card (reproduced on production data: the newest 500 points, 42% of a 5 h flight missing), the page backtracking (reproduced: 4 / 17 / 104 degrees of slide after 30 min / 2 h / 12 h away; the sign-in view removes the map).
 STARVED: yes (next: the aircraft poll backs off on errors, then the aircraft card's Watch / Follow model).
 ## 2026-12-07 [REPAIR] — T-CLIENT (client/src/lib/drapeOrder.ts + test, scripts/visual_check.mjs data battery) + shared (package.json, research/experiments.md) — TERRAIN BAKE RE-DONE EVERY FRAME WHEN MANY LAYERS ARE ON: the draw-order guard covered custom layers only; the rule covers every layer
-VERSION: v__TBD__
+VERSION: v1.0.1611
 RECURRENCE (HEALTH OF THE LOOP rule 4): "terrain very laggy" was marked fixed on 2026-07-20 (lib/drapeOrder.ts). It is back, so this entry is the root-cause analysis and not a second patch of the same kind.
 OWNER REPORTS, 2026-12-07 (all screenshots of production /data, v1.0.1608):
 - 12:01 ET, tilted 3D near Sandy Hook NJ: "the system is very slow can we work on this and see why".
