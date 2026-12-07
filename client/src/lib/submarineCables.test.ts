@@ -1,0 +1,150 @@
+// Submarine cables layer helpers (client/src/lib/submarineCables.ts). Run:
+// npx tsx --test client/src/lib/submarineCables.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import {
+  CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
+  cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
+  parseOsmLengthKm, cableStatusNote, type CableDoc,
+} from "./submarineCables.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const FILE = path.resolve(here, "../../public/cables/submarine_cables.json");
+const doc = JSON.parse(readFileSync(FILE, "utf8"));
+
+test("every type has one colour and one label, and the colours are distinct", () => {
+  for (const t of CABLE_TYPE_ORDER) {
+    assert.match(CABLE_TYPE_COLOR[t], /^#[0-9a-f]{6}$/i);
+    assert.ok(CABLE_TYPE_LABEL[t].length > 3);
+  }
+  assert.equal(new Set(CABLE_TYPE_ORDER.map((t) => CABLE_TYPE_COLOR[t])).size, CABLE_TYPE_ORDER.length);
+});
+
+test("the map's colour expression is built from the same table the legend renders", () => {
+  const e = cableColorExpression() as any[];
+  assert.equal(e[0], "match");
+  assert.deepEqual(e[1], ["get", "t"]);
+  for (const t of CABLE_TYPE_ORDER) {
+    const i = e.indexOf(t);
+    assert.ok(i > 1, `${t} missing from the expression`);
+    assert.equal(e[i + 1], CABLE_TYPE_COLOR[t]);
+  }
+  // an unexpected value falls back to the "type not tagged" colour, never a telecom colour
+  assert.equal(e[e.length - 1], CABLE_TYPE_COLOR.untagged);
+});
+
+test("the client type order equals the file's type_order (the build script's CABLE_TYPES)", () => {
+  assert.deepEqual(doc.type_order, [...CABLE_TYPE_ORDER]);
+});
+
+test("the committed file: under the declared feature cap, every feature typed, power no longer dropped", () => {
+  assert.ok(doc.features.length <= CABLE_MAX_FEATURES, `${doc.features.length} > cap ${CABLE_MAX_FEATURES}`);
+  assert.equal(doc.count, doc.features.length);
+  const seen: Record<string, number> = {};
+  for (const f of doc.features) {
+    assert.ok((CABLE_TYPE_ORDER as readonly string[]).includes(f.properties.t), `bad type ${f.properties.t}`);
+    seen[f.properties.t] = (seen[f.properties.t] || 0) + 1;
+    if (f.properties.st != null) assert.ok(["disused", "planned"].includes(f.properties.st));
+    if (f.properties.s != null) assert.ok(doc.systems[f.properties.s], "system index points at a system");
+    if (f.properties.wd != null) assert.match(f.properties.wd, /^Q\d+$/);
+  }
+  assert.ok((seen.power || 0) > 0, "power cables are shown as their own class");
+  assert.equal(doc.sources.primary.dropped_power_tagged, 0);
+  for (const t of CABLE_TYPE_ORDER) assert.equal(doc.by_type[t].segments, seen[t] || 0, `by_type.${t} matches the features`);
+});
+
+test("file size stays under the ~6 MB line where the layer must be tiled instead", () => {
+  assert.ok(statSync(FILE).size < 6 * 1024 * 1024, `file is ${statSync(FILE).size} bytes`);
+});
+
+test("layer defs: colour = type on all three, dash = status, solid layer excludes any status", () => {
+  const d = cableLayerDefs() as any;
+  assert.deepEqual(d.active.filter, ["!", ["has", "st"]]);
+  assert.deepEqual(d.disused.filter, ["==", ["get", "st"], "disused"]);
+  assert.deepEqual(d.planned.filter, ["==", ["get", "st"], "planned"]);
+  for (const k of ["active", "disused", "planned"]) {
+    assert.deepEqual(d[k].paint["line-color"], cableColorExpression());
+    assert.equal(d[k].source, CABLE_SOURCE_ID);
+  }
+  assert.ok(Array.isArray(d.disused.paint["line-dasharray"]));
+  assert.ok(Array.isArray(d.planned.paint["line-dasharray"]));
+  assert.equal(d.active.paint["line-dasharray"], undefined);
+});
+
+test("add then remove leaves no layer and no source behind (teardown on toggle-off)", () => {
+  const layers = new Map<string, unknown>(); const sources = new Map<string, unknown>();
+  const map = {
+    getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, s); },
+    removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
+    addLayer: (d: any) => { layers.set(d.id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+  };
+  addCableLayers(map, { type: "FeatureCollection", features: [] });
+  addCableLayers(map, { type: "FeatureCollection", features: [] }); // idempotent
+  assert.equal(layers.size, 3);
+  assert.deepEqual([...layers.keys()].sort(), Object.values(CABLE_LAYER_IDS).sort());
+  removeCableLayers(map);
+  assert.equal(layers.size, 0);
+  assert.equal(sources.size, 0);
+});
+
+const DOC: CableDoc = {
+  systems: [{ rel: 99, name: "NorNed", operator: "TenneT; Statnett", voltage: "450000", from: "Feda", to: "Eemshaven", rating: "700 MW", wikidata: "Q1" }],
+  wikidata: { Q1: { qid: "Q1", label: "NorNed", length_km: 580, service_year: 2008, owners: ["Statnett", "TenneT"] } },
+};
+
+test("card: a power segment in a named system shows the system's facts with sources, length through the units formatter", () => {
+  const c = cableDetail({ t: "power", tb: "power", id: 123, s: 0 }, DOC, "metric");
+  assert.equal(c.title, "NorNed");
+  const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
+  assert.equal(f.Type, "Power cable / interconnector (OSM tag power)");
+  assert.equal(f.Operator, "TenneT; Statnett");
+  assert.equal(f.Owners, "Statnett, TenneT (Wikidata)");
+  assert.equal(f["In service since"], "2008 (Wikidata)");
+  assert.equal(f["System length"], "580 km (Wikidata)");
+  assert.equal(f.Ends, "Feda to Eemshaven");
+  assert.equal(f.Voltage, "450 kV");
+  assert.equal(f.Rating, "700 MW");
+  assert.equal(c.sourceUrl, "https://www.openstreetmap.org/way/123");
+  assert.match(c.body, /relation\/99/);
+  assert.match(c.body, /skewed to Europe/);
+  const imp = cableDetail({ t: "power", id: 123, s: 0 }, DOC, "imperial");
+  assert.equal(Object.fromEntries(imp.facts.map((x) => [x.label, x.value]))["System length"], "360 mi (Wikidata)");
+});
+
+test("card: a bare untagged segment shows only what it has, never 'unknown' filler", () => {
+  const c = cableDetail({ t: "untagged", id: 7 }, { systems: [], wikidata: {} }, "metric");
+  assert.equal(c.title, "Type not tagged");
+  assert.deepEqual(c.facts, [{ label: "Type", value: "Type not tagged" }]);
+  assert.ok(!/unknown/i.test(JSON.stringify(c)));
+  assert.equal(c.sourceTag, "OSM");
+});
+
+test("card: status and an unexpected type value", () => {
+  const d = cableDetail({ t: "fibre", tb: "seamark:cable_submarine:category", st: "disused", n: "TAT-8", id: 1 }, null, "metric");
+  assert.equal(d.title, "TAT-8");
+  assert.match(d.subtitle, /disused/);
+  assert.ok(d.facts.some((x) => x.label === "Status" && /Disused/.test(x.value)));
+  const odd = cableDetail({ t: "banana", id: 2 }, null, "metric");
+  assert.ok(odd.facts[0].value.startsWith("Type not tagged"));
+});
+
+test("voltage and length tags parse only what they can read without guessing", () => {
+  assert.equal(fmtVoltageTag("400000"), "400 kV");
+  assert.equal(fmtVoltageTag("320000;320000"), "320 kV");
+  assert.equal(fmtVoltageTag("150000;33000"), "150 kV / 33 kV");
+  assert.equal(fmtVoltageTag("high"), null);
+  assert.equal(fmtVoltageTag(""), null);
+  assert.equal(parseOsmLengthKm("12000"), 12);
+  assert.equal(parseOsmLengthKm("12 km"), 12);
+  assert.equal(parseOsmLengthKm("about 5km"), null);
+  assert.equal(parseOsmLengthKm(undefined), null);
+});
+
+test("status note is built from the file's own counts", () => {
+  const s = cableStatusNote(doc);
+  assert.match(s, /power cable/);
+  assert.match(s, /skewed to Europe/);
+});
