@@ -9900,7 +9900,7 @@ async function main() {
           const text = hud.textContent || "";
           return { mounted: true, rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
                    inViewport: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-                   rows: ["frame p95", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"].filter((l) => text.includes(l)),
+                   rows: ["frame gap p50", "frame gap p95", "map repaints/s", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"].filter((l) => text.includes(l)),
                    copyButton: !!hud.querySelector("[data-vt-perf-copy]"), covered,
                    // a row wider than the card spills past its edge
                    overflowPx: Math.max(0, hud.scrollWidth - hud.clientWidth) };
@@ -9915,7 +9915,9 @@ async function main() {
         hudInfo[vp.tag] = { ...st, copied: undefined };
         if (!st.mounted) hudFailures.push(`perfhud ${vp.tag}: ?perf=1 mounted no HUD`);
         else {
-          if (st.rows.length < 5) hudFailures.push(`perfhud ${vp.tag}: rows missing (${st.rows.join(", ")})`);
+          if (st.rows.length < 7) hudFailures.push(`perfhud ${vp.tag}: rows missing (${st.rows.join(", ")})`);
+          if (st.copied != null && !/\ngpu: /.test(st.copied)) hudFailures.push(`perfhud ${vp.tag}: the copied reading has no device lines`);
+          if (st.copied != null && !/\nframe gap p95: /.test(st.copied)) hudFailures.push(`perfhud ${vp.tag}: the copied reading has no frame gap`);
           if (!st.copyButton) hudFailures.push(`perfhud ${vp.tag}: no copy button`);
           if (!st.inViewport) hudFailures.push(`perfhud ${vp.tag}: HUD runs off the page (${JSON.stringify(st.rect)})`);
           if (st.covered.length) hudFailures.push(`perfhud ${vp.tag}: HUD covers ${st.covered.join(" | ")}`);

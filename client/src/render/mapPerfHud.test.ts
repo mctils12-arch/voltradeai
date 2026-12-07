@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { FrameLoop, type FrameHost } from "./frameCore.ts";
 import { mountPerfHud, type HudRow } from "./perfHud.ts";
 import {
-  attachMapPerfHud, deviceLines, layersOnFromStored, LongTaskMeter, LONG_TASK_WINDOW_MS, mapPerfRows, perfReadingText, readDevice, sourceTileCounts,
+  attachMapPerfHud, deviceLines, FrameGapMeter, FRAME_GAP_PAUSE_MS, FRAME_GAP_SAMPLES, layersOnFromStored, MAP_HUD_SHOWN, RenderRateMeter, LongTaskMeter, LONG_TASK_WINDOW_MS, mapPerfRows, perfReadingText, readDevice, sourceTileCounts,
   type DeviceReading,
 } from "./mapPerfHud.ts";
 
@@ -260,4 +260,83 @@ test("readDevice: reads the map's own context and canvas; each blocked read leav
     if (saved.over === undefined) delete g.__vtOverloaded; else g.__vtOverloaded = saved.over;
     if (saved.gov === undefined) delete g.__vtGovRatio; else g.__vtGovRatio = saved.gov;
   }
+});
+
+// ── what a slow map feels like: the gap between frames, and how often the map repaints ──
+
+test("frame gaps: p50, p95 and worst over the last frames; a resumed tab is not a frame", () => {
+  const m = new FrameGapMeter();
+  assert.equal(m.read(), null, "nothing until two frames are in");
+  let t = 1000;
+  m.frame(t);
+  assert.equal(m.read(), null);
+  for (let i = 0; i < 90; i++) { t += 16; m.frame(t); }   // 90 frames at 16 ms
+  for (let i = 0; i < 10; i++) { t += 70; m.frame(t); }   // 10 frames at 70 ms
+  const r = m.read()!;
+  assert.equal(r.frames, 100);
+  assert.equal(r.p50, 16);
+  assert.equal(r.p95, 70);
+  assert.equal(r.worst, 70);
+  t += FRAME_GAP_PAUSE_MS; m.frame(t);                     // the tab was hidden: not a frame
+  t -= 5; m.frame(t);                                      // a clock that went backwards: ignored
+  assert.equal(m.read()!.frames, 100);
+  assert.equal(m.read()!.worst, 70);
+});
+
+test("frame gaps keep only the newest window", () => {
+  const m = new FrameGapMeter();
+  let t = 0; m.frame(t);
+  for (let i = 0; i < FRAME_GAP_SAMPLES; i++) { t += 100; m.frame(t); }
+  assert.equal(m.read()!.p50, 100);
+  for (let i = 0; i < FRAME_GAP_SAMPLES; i++) { t += 16; m.frame(t); }
+  const r = m.read()!;
+  assert.equal(r.frames, FRAME_GAP_SAMPLES);
+  assert.equal(r.worst, 16, "the slow frames have aged out");
+});
+
+test("map repaints per second over a sliding window", () => {
+  const r = new RenderRateMeter(5000);
+  assert.equal(r.read(10_000), 0);
+  for (let i = 0; i < 300; i++) r.mark(10_000 + i * 16.7);   // about 5 s of 60 fps
+  assert.equal(Math.round(r.read(15_010)), 60);
+  assert.equal(r.read(21_000), 0, "a map at rest reads zero once the window has passed");
+});
+
+test("map rows: the felt frame gap leads, with its rate; slow gaps are flagged; rows are absent for a caller that does not measure them", () => {
+  const base = { imagery: null, dem: null, longTasks: null, heapMB: null };
+  assert.deepEqual(mapPerfRows(base).map((r) => r.label), ["imagery tiles", "DEM tiles", "long tasks 60s", "long task total", "JS heap"]);
+  const rows = mapPerfRows({ ...base, frameGap: { frames: 300, p50: 66.7, p95: 120, worst: 410 }, rendersPerSec: 14.96 });
+  assert.deepEqual(rows.slice(0, 4), [
+    { label: "frame gap p50", value: "66.7 ms (15 fps)", level: "bad" },
+    { label: "frame gap p95", value: "120.0 ms", level: "bad" },
+    { label: "frame gap worst", value: "410 ms", level: "ok" },
+    { label: "map repaints/s", value: "15.0", level: "ok" },
+  ]);
+  const smooth = mapPerfRows({ ...base, frameGap: { frames: 300, p50: 16.7, p95: 25, worst: 40 }, rendersPerSec: 0 });
+  assert.equal(smooth[0].value, "16.7 ms (60 fps)");
+  assert.equal(smooth[0].level, "ok");
+  assert.equal(smooth[1].level, "warn", "25 ms at p95 is one late frame in twenty");
+  const waiting = mapPerfRows({ ...base, frameGap: null, rendersPerSec: null });
+  assert.equal(waiting[0].value, "measuring");
+  assert.equal(waiting[3].value, "n/a");
+  for (const label of MAP_HUD_SHOWN) assert.ok(rows.some((r) => r.label === label), `the overlay shows "${label}", so a row must carry that label`);
+});
+
+test("the map HUD counts the map's repaints and frame gaps, and teardown removes both hooks", () => {
+  const { loop, step } = manualLoop();
+  const handlers = new Map<string, Set<() => void>>();
+  const map = {
+    getZoom: () => 11, getPitch: () => 60, getCenter: () => ({ lng: 0, lat: 0 }),
+    on: (ev: string, fn: () => void) => { if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev)!.add(fn); },
+    off: (ev: string, fn: () => void) => { handlers.get(ev)?.delete(fn); },
+  };
+  const before = loop.registrations().length;
+  const dispose = attachMapPerfHud(map, { loop, enabled: true });
+  assert.equal(handlers.get("render")?.size, 1, "one render listener, for counting only");
+  assert.ok(loop.registrations().some((r) => r.label === "perf-hud-frame-gap"));
+  step(16, 5);
+  for (const fn of handlers.get("render") ?? []) fn();
+  dispose();
+  assert.equal(handlers.get("render")?.size, 0, "the render listener is gone");
+  assert.equal(loop.registrations().length, before, "every frame callback is gone");
 });

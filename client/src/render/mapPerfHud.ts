@@ -11,7 +11,7 @@
 // Zero cost without the flag: datamap calls attachMapPerfHud only when
 // perfEnabledFromHost() is true; nothing here runs at import.
 
-import { frameCore, type FrameLoop } from "./frameCore.ts";
+import { FRAME, frameCore, type FrameLoop } from "./frameCore.ts";
 import { mountPerfHud, perfEnabledFromHost, type HudRow } from "./perfHud.ts";
 import { MAP_VIEW_KEY } from "../lib/mapViewMemory.ts";
 
@@ -30,6 +30,67 @@ export interface PerfMapLike {
   getCanvas?(): { width: number; height: number; getContext?(kind: string): unknown } | undefined;
   getPixelRatio?(): number;
   getStyle?(): { layers?: unknown[]; sources?: Record<string, unknown> } | undefined;
+  on?(event: string, fn: () => void): unknown;
+  off?(event: string, fn: () => void): unknown;
+}
+
+/** Frame gaps are read over this many frames (5 s at 60 fps). */
+export const FRAME_GAP_SAMPLES = 300;
+/** A gap this long is the loop resuming after a hidden tab, not a frame. */
+export const FRAME_GAP_PAUSE_MS = 5_000;
+/** Map repaints are counted over this window. */
+export const RENDER_RATE_WINDOW_MS = 5_000;
+
+/**
+ * The time between one animation frame and the next: what a slow map FEELS
+ * like. The shared loop's own "frame p50/p95" rows are the script time spent
+ * inside its callbacks, which stays near zero while the GPU is the limit, so
+ * they cannot show a map that draws at 15 frames a second.
+ */
+export class FrameGapMeter {
+  private readonly gaps: number[] = [];
+  private head = 0;
+  private last: number | null = null;
+
+  constructor(private readonly cap = FRAME_GAP_SAMPLES) {}
+
+  /** call once per animation frame with the frame's timestamp */
+  frame(nowMs: number): void {
+    const prev = this.last;
+    this.last = nowMs;
+    if (prev == null) return;
+    const gap = nowMs - prev;
+    if (!(gap > 0) || gap >= FRAME_GAP_PAUSE_MS) return; // a resumed tab, or a clock that went backwards
+    if (this.gaps.length < this.cap) this.gaps.push(gap);
+    else { this.gaps[this.head] = gap; this.head = (this.head + 1) % this.cap; }
+  }
+
+  read(): { frames: number; p50: number; p95: number; worst: number } | null {
+    if (!this.gaps.length) return null;
+    const sorted = this.gaps.slice().sort((a, b) => a - b);
+    const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
+    return { frames: sorted.length, p50: at(50), p95: at(95), worst: sorted[sorted.length - 1] };
+  }
+}
+
+/** How often the map itself repaints: near zero at rest, the frame rate while
+ *  something animates. A map that repaints all the time while nothing moves
+ *  is a defect this row makes visible. */
+export class RenderRateMeter {
+  private readonly marks: number[] = [];
+
+  constructor(private readonly windowMs = RENDER_RATE_WINDOW_MS) {}
+
+  mark(nowMs: number): void {
+    this.marks.push(nowMs);
+    if (this.marks.length > 4096) this.marks.splice(0, 2048);
+  }
+
+  /** repaints per second over the window ending at nowMs */
+  read(nowMs: number): number {
+    while (this.marks.length && this.marks[0] < nowMs - this.windowMs) this.marks.shift();
+    return this.marks.length / (this.windowMs / 1000);
+  }
 }
 
 /** What the machine is and what the page has decided about it. Every field is
@@ -153,9 +214,26 @@ export function mapPerfRows(input: {
   dem: TileCounts | null;
   longTasks: { count: number; totalMs: number; worstMs: number } | null;
   heapMB: number | null;
+  /** omitted by callers that do not measure it; null until the first frames are in */
+  frameGap?: { frames: number; p50: number; p95: number; worst: number } | null;
+  rendersPerSec?: number | null;
 }): HudRow[] {
   const lt = input.longTasks;
+  const budget = FRAME.FRAME_BUDGET_MS;
+  // one frame late is felt as judder, two as a slow map
+  const gapLevel = (ms: number): HudRow["level"] => (ms <= budget * 1.25 ? "ok" : ms <= budget * 2 ? "warn" : "bad");
+  const gap = input.frameGap;
+  const felt: HudRow[] = input.frameGap === undefined ? [] : [
+    { label: "frame gap p50", value: gap == null ? "measuring" : `${gap.p50.toFixed(1)} ms (${(1000 / gap.p50).toFixed(0)} fps)`, level: gap == null ? "ok" : gapLevel(gap.p50) },
+    { label: "frame gap p95", value: gap == null ? "measuring" : `${gap.p95.toFixed(1)} ms`, level: gap == null ? "ok" : gapLevel(gap.p95) },
+    { label: "frame gap worst", value: gap == null ? "measuring" : `${gap.worst.toFixed(0)} ms`, level: "ok" },
+  ];
+  const renders: HudRow[] = input.rendersPerSec === undefined ? [] : [
+    { label: "map repaints/s", value: input.rendersPerSec == null ? "n/a" : input.rendersPerSec.toFixed(1), level: "ok" },
+  ];
   return [
+    ...felt,
+    ...renders,
     { label: "imagery tiles", value: fmtTiles(input.imagery), level: "ok" },
     { label: "DEM tiles", value: fmtTiles(input.dem), level: input.dem && input.dem.pending > 0 && input.dem.loaded === 0 ? "warn" : "ok" },
     {
@@ -189,11 +267,12 @@ export function perfReadingText(rows: HudRow[], meta: {
   ].join("\n");
 }
 
-/** The rows the /data overlay SHOWS: frame time, tiles, long tasks, heap. The
+/** The rows the /data overlay SHOWS: the gap between frames (what a slow map
+ *  feels like), how often the map repaints, tiles, long tasks, heap. The
  *  full set (draw calls, textures, springs, ...) is in the copied reading;
  *  the short list keeps the overlay clear of the map's controls (measured at
  *  768 with the layers panel open: the full list covered the nav cluster). */
-export const MAP_HUD_SHOWN = ["frame p50", "frame p95", "over budget", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"] as const;
+export const MAP_HUD_SHOWN = ["frame gap p50", "frame gap p95", "map repaints/s", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"] as const;
 
 /** One guarded read: the value, or null when the browser or a lost context
  *  refuses it. Each field of the reading goes through this on its own, so one
@@ -261,6 +340,13 @@ export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; ena
     devicePixelRatio?: number; performance?: { now(): number };
   };
   const now = () => g.performance?.now() ?? Date.now();
+  const gaps = new FrameGapMeter();
+  const renders = new RenderRateMeter();
+  // the frame's own timestamp, not the loop's clamped dt: a 200 ms frame must read as 200 ms
+  const offFrame = loop.register((_dt, nowMs) => { gaps.frame(nowMs); }, undefined, { label: "perf-hud-frame-gap" });
+  const onRender = () => { renders.mark(now()); };
+  const countsRenders = typeof map.on === "function" && typeof map.off === "function";
+  if (countsRenders) map.on!("render", onRender);
   const hud = mountPerfHud(loop, {
     enabled: true,
     // top-left, right of the map's control rail and under the page header:
@@ -275,6 +361,8 @@ export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; ena
         dem,
         longTasks: meter.supported ? meter.read(now()) : null,
         heapMB: heapMB(),
+        frameGap: gaps.read(),
+        rendersPerSec: countsRenders ? renders.read(now()) : null,
       });
     },
     copyText: (rows) => {
@@ -294,5 +382,7 @@ export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; ena
   return () => {
     hud.dispose();
     meter.dispose();
+    offFrame();
+    if (countsRenders) map.off!("render", onRender);
   };
 }
