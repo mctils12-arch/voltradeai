@@ -122755,7 +122755,7 @@ FILED: research/wishlist.md 2026-12-06 entry, for the owner.
 - The lead decided: no overlap setting and no change to gracefulShutdown in this program.
 STARVED: no.
 
-## 2026-12-07 — [PRODUCT] Submarine cables, owner's bug report: where the map stops, whole cable systems, owners / landing points / design capacity (v__TBD__)
+## 2026-12-07 — [PRODUCT] Submarine cables, owner's bug report: where the map stops, whole cable systems, owners / landing points / design capacity (v1.0.1614)
 
 TERRITORY: as in the cable entry above (build script, data file, lib/submarineCables.ts + test, its battery), plus one shape in client/src/lib/mapIcons.ts and the cable block of datamap.tsx (free per the lead).
 OWNER (16:07 ET, screenshot of production over the South China Sea): "i want more information on these if they just randonly end or what they are and who onwer them where they go what data they have flowing etc".
