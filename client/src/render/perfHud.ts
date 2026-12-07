@@ -193,7 +193,21 @@ const LEVEL_COLOR: Record<HudRow["level"], string> = {
  * A no-op handle is returned when the HUD is not requested or there is no
  * DOM, so callers can mount unconditionally.
  */
-export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?: HTMLElement } = {}): PerfHudHandle {
+export interface PerfHudOptions {
+  enabled?: boolean;
+  parent?: HTMLElement;
+  /** page-specific rows appended under the loop's own (tiles, heap, ...) */
+  extraRows?: () => HudRow[];
+  /** a "copy numbers" button: returns the text to put on the clipboard */
+  copyText?: (rows: HudRow[]) => string;
+  /** CSS overrides for the overlay's corner (Standing UI Law: clear of the page's controls) */
+  placement?: Partial<Record<"top" | "right" | "bottom" | "left" | "max-width", string>>;
+  /** only these row labels are SHOWN (a compact overlay that clears the page's
+   *  controls); the copied text still carries every row */
+  shownLabels?: readonly string[];
+}
+
+export function mountPerfHud(loop: FrameLoop, opts: PerfHudOptions = {}): PerfHudHandle {
   const enabled = opts.enabled ?? perfEnabledFromHost();
   const doc = (globalThis as unknown as { document?: Document }).document;
   if (!enabled || !doc || typeof doc.createElement !== "function") {
@@ -204,6 +218,43 @@ export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?
   el.setAttribute("data-vt-perf-hud", "1");
   el.setAttribute("aria-hidden", "true");
   el.style.cssText = HUD_STYLE;
+  if (opts.placement) {
+    // a corner override replaces the default bottom-right anchoring
+    el.style.right = el.style.bottom = "auto";
+    for (const [k, v] of Object.entries(opts.placement)) el.style.setProperty(k, v as string);
+  }
+  const content = doc.createElement("div");
+  el.appendChild(content);
+  let lastRows: HudRow[] = [];
+  let copyBtn: HTMLButtonElement | null = null;
+  let copyReset: ReturnType<typeof setTimeout> | null = null;
+  if (opts.copyText) {
+    const copyText = opts.copyText;
+    copyBtn = doc.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.textContent = "copy numbers";
+    copyBtn.setAttribute("data-vt-perf-copy", "1");
+    // the overlay ignores the pointer; only this button takes it
+    copyBtn.style.cssText = "pointer-events:auto;margin-top:6px;width:100%;min-height:32px;border-radius:6px;" +
+      "border:1px solid var(--border, rgba(120,165,220,0.16));background:var(--bg-elevated, rgba(20,40,70,0.8));" +
+      "color:var(--accent);font:inherit;cursor:pointer";
+    copyBtn.addEventListener("click", () => {
+      const text = copyText(lastRows);
+      const done = (ok: boolean) => {
+        if (!copyBtn) return;
+        copyBtn.textContent = ok ? "copied" : "copy failed: select the text";
+        if (copyReset) clearTimeout(copyReset);
+        copyReset = setTimeout(() => { if (copyBtn) copyBtn.textContent = "copy numbers"; }, 1500);
+      };
+      const nav = (globalThis as unknown as { navigator?: { clipboard?: { writeText(t: string): Promise<void> } } }).navigator;
+      if (nav?.clipboard?.writeText) {
+        nav.clipboard.writeText(text).then(() => done(true), () => done(copyFallback(doc, text)));
+      } else {
+        done(copyFallback(doc, text));
+      }
+    });
+    el.appendChild(copyBtn);
+  }
   (opts.parent ?? doc.body).appendChild(el);
 
   const recent: number[] = [];
@@ -223,7 +274,7 @@ export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?
       lastFrames = loop.frameCount;
 
       const st = loop.stats();
-      const rows = hudRows({
+      const base = hudRows({
         p50: st.p50,
         p95: st.p95,
         worst: st.worst,
@@ -235,6 +286,12 @@ export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?
         registrations: loop.registrationCount,
         paused: loop.isPaused,
       });
+      let extra: HudRow[] = [];
+      try { extra = opts.extraRows ? opts.extraRows() : []; } catch (e) {
+        extra = [{ label: "page rows", value: String((e as Error)?.message || e).slice(0, 24), level: "bad" }];
+      }
+      const rows = base.concat(extra);
+      lastRows = [{ label: "fps", value: fps.toFixed(0), level: "ok" }, ...rows];
 
       const head =
         `<div style="color:var(--accent,#4d9fff);letter-spacing:.06em;font-size:10px;margin-bottom:4px">` +
@@ -242,7 +299,8 @@ export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?
       const spark =
         `<div style="color:var(--text-tertiary,#6680a0);margin-bottom:4px;overflow:hidden">` +
         `${sparkline(recent)}</div>`;
-      const body = rows
+      const shown = opts.shownLabels ? rows.filter((r) => opts.shownLabels!.includes(r.label)) : rows;
+      const body = shown
         .map(
           (r) =>
             `<div style="display:flex;justify-content:space-between;gap:10px">` +
@@ -250,7 +308,7 @@ export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?
             `<span style="color:${LEVEL_COLOR[r.level]}">${r.value}</span></div>`,
         )
         .join("");
-      el.innerHTML = head + spark + body;
+      content.innerHTML = head + spark + body;
     },
     PRIORITY.RENDER,
     { label: "perfHud" },
@@ -263,10 +321,30 @@ export function mountPerfHud(loop: FrameLoop, opts: { enabled?: boolean; parent?
       if (disposed) return;
       disposed = true;
       unregister();
+      if (copyReset) clearTimeout(copyReset);
+      copyBtn = null;
       el.remove();
       recent.length = 0;
+      lastRows = [];
     },
   };
+}
+
+/** execCommand fallback for a clipboard the page may not write (http, old WebView). */
+function copyFallback(doc: Document, text: string): boolean {
+  try {
+    const ta = doc.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;left:-9999px;top:0";
+    doc.body.appendChild(ta);
+    ta.select();
+    const ok = typeof doc.execCommand === "function" && doc.execCommand("copy");
+    ta.remove();
+    return !!ok;
+  } catch {
+    return false;
+  }
 }
 
 /** Re-exported so consumers need one import for "is perf on". */

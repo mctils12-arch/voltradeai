@@ -122561,3 +122561,51 @@ ADDENDUM (2026-12-07, at the rebase behind #1969): FIRST REAL NUMBERS FROM THE R
 - Built here: the replay read passes the gate table's `under_review` through and forces `traffic_reading` false for that gate. The panel line names the reason. The legend gains an under-review entry when such a gate is in the answer. The status line counts it apart ("x of 6 straits have receiver coverage (1 under review)").
 - Tests: 1 new server test (a box that looks covered is still not traffic under review) and 1 new client test (wording, style, status). The harness fixture adds Singapore under review: the line must say "count under review" with its reason, must never say "crossed" or "covered", and the legend must show 4 entries.
 - Machine note: `server/eventStudy.test.ts`'s boot test fails locally ("expected 13, got 12"). Traced by another agent to this machine's shared heartbeat store under /data/voltrade sitting at its 12-run cap from local runs. CI's own test job passes on main, so it is machine state, not this change.
+## 2026-12-07 [PRODUCT] — T-CLIENT (client/src/render/perfHud.ts, client/src/render/mapPerfHud.ts + test, a mount-only commit in client/src/pages/datamap.tsx, scripts/visual_check.mjs perfhud) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1609 (set at the lead's call).
+WHY: the GridVision A.5 gate (frame p95 < 16.7 ms on the S24) cannot be measured in the sandbox. Headless Chromium renders on the CPU (SwiftShader), and its frame times are relative only (the 3D baseline, #1977). The owner's phone is the instrument. Before this, `?perf=1` mounted nothing on /data (A2 finding).
+BUILT:
+- perfHud.ts: mountPerfHud gains page rows (extraRows), a corner placement, a shown-rows filter and a "copy numbers" button. Only the button takes the pointer. It uses the clipboard API, with an execCommand fallback, and says "copied" or "copy failed". Teardown also clears the button's timer.
+- mapPerfHud.ts: /data's rows.
+  - Imagery and DEM tiles, loaded / pending / 404, read from MapLibre's tile managers.
+  - Long tasks over the last 60 s (count, worst, total), from a PerformanceObserver.
+  - JS heap where the browser reports it. Safari says "n/a (browser)", never 0.
+  - The copied reading: time, page, device UA, viewport @ DPR, camera, projection, terrain, then every row.
+  - Teardown disconnects the observer.
+- datamap.tsx: a separate mount-only commit (imports at lines 291-292, one effect at 5943-5950). Nothing at all runs without the flag.
+- Placement: top-left, right of the rail, under the header.
+  - The first build showed every row and covered the nav cluster's lock bar at 768 with the layers panel open; the overlay now shows 7 rows, and the copy carries all 24 lines.
+  - On a 390-px phone a long-task row spilled 10 px; the overlay cap is now min(100vw - 88px, 260px).
+- The flag form is `/app?perf=1#/data`. `#/data?perf=1` does not reach the page: the hash router redirects it to #/analyze/options (measured).
+HARNESS, perfhud battery (390 / S24 / 768 / 1440):
+- The HUD mounts with frame p95, imagery tiles, DEM tiles, long tasks and heap, plus the copy button.
+- It covers no control, stays inside the viewport, and spills no row.
+- The copy puts a 24-line reading on the clipboard.
+- Without the flag nothing mounts.
+- Result: 0 failures. Screenshots reviewed at 390 and S24: clear of the rail, the layers button and the nav cluster.
+TESTS:
+- mapPerfHud.test.ts (6): tile counts from v5 tile managers and v4 source caches; the long-task window; rows, levels and honest n/a; the copied reading's lines; zero cost without the flag; and, in a fake DOM, page rows, placement, shown rows vs a full copy, the button, and complete teardown.
+- The 14 existing perfHud tests pass unchanged.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green (ts_any, boundary_any and palette counters unchanged).
+NEXT: the owner opens /app?perf=1#/data on the S24, does the A.5 scenario (zoom with tilt, terrain + five layers), and pastes the reading.
+STARVED: no.
+
+ADDENDUM (2026-12-07, lead, before the PR opened): the reading now says what the machine is and what a slow map feels like.
+- WHY. Owner report 12:01 ET with a screenshot of /data, tilted 3D near Sandy Hook NJ: "the system is very slow". What was measured the same hour:
+  - Server: CPU averaged 0.5 of 24 cores over 6 h; HTTP p50 about 40 ms, p99 under 600 ms; the owner's own requests around 12:01 took 4-380 ms.
+  - The owner's layers at 12:01, from the request log: aircraft, vessels, trains, flight restrictions, the US power grid (plus 3D terrain in the screenshot).
+  - A fresh default page: 9 style layers, 38 MB heap, almost no script time.
+  - The owner's layer set in the lab: 0.4-0.8 map repaints a second at rest; heap flat at 27 MB over 20 minutes after forced GC (1,447 DOM nodes and about 388 listeners throughout). No runaway repaint and no leak at rest.
+  - NOT measured: the cost of a frame on the owner's GPU. The lab renders on the CPU.
+- A LAB ARTIFACT, recorded so it is not chased again: a profile showed 3.7-4 s of `typedArrayToBase64` during a 16 s pan. That was the profiler's own `page.evaluate(() => map.easeTo(...))` returning the map object, which Playwright then serialized. Not a page cost.
+- FOUND IN THE HUD ITSELF: its "frame p50 / p95" rows are the script time inside the shared loop's callbacks (0.0-0.5 ms in the harness). They stay near zero while the GPU is the limit, so they could never show a map drawing at 15 frames a second.
+- BUILT.
+  - Frame gap p50 (with its rate), p95 and worst: the time between animation frames over the last 300 frames, from the frame's own timestamp (not the loop's clamped dt). A gap of 5 s or more is a resumed tab and is not counted.
+  - Map repaints per second over 5 s: near zero at rest, the frame rate while something animates.
+  - The overlay now shows frame gap p50, frame gap p95, map repaints/s, imagery tiles, DEM tiles, long tasks, heap (still 7 rows). The copy carries every row.
+  - Seven device lines in the copied reading: the GPU (WebGL renderer string from the map's own context), the canvas in device pixels with megapixels drawn per frame and the map's pixel ratio, the page's device class with its reasons, the overload flag and the governor's last ratio, CPU cores and device memory, the layers that are on (from the page's own view memory), style-layer and source counts, and the graphics-context losses this browser has recorded for the map (the page already keeps its last five snapshots under vt-gl-loss-log; the count and the last one's time). Each field is read on its own; an unreadable one prints n/a.
+  - Counting only: one render listener and one frame callback, both removed on teardown. Nothing runs without the flag.
+- CODE FACT filed for the fix that follows the reading: the governor (lib/deviceTier.ts) acts only when the median frame is over 90 ms (GOV_OVERLOAD_MS, about 11 fps) and calls under 30 ms calm; between them nothing changes, and a "full" device renders at up to 2x pixel ratio. A machine drawing the 3D scene at 12-30 fps gets no help. Unconfirmed as the owner's cause until the reading is in.
+- TESTS: mapPerfHud.test.ts 17 pass (11 new: the stored context-loss record (absent = none, corrupt = n/a), device lines with and without data, the stored-layers reader, the reading's line order, readDevice against a shim and a throwing canvas, frame gaps incl. the resumed tab and the sliding window, the repaint rate, the rows and their levels, the two hooks and their teardown).
+- HARNESS, perfhud battery re-run on the rebased branch (390 / S24 / 768 / 1440): 7 rows shown, covers no control, no overflow, a 35-line reading with the device lines and the frame gap (both now asserted). 0 failures. Screenshots reviewed at 390, S24 and 1440.
+- OTHER CHECKS: tsc 6 <= 6; counter ratchet green.
