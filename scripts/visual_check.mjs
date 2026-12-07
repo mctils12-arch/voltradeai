@@ -7872,7 +7872,9 @@ async function main() {
     const page = await ctx.newPage();
     await page.addInitScript(() => sessionStorage.setItem("vt-layers-all-off", "1"));
     const disallowed = [];
-    const ALLOWED = new Set(["/api/data/layers", "/api/auth/me", "/api/health"]);
+    // /api/client-config (2026-12-06): the app shell's one run-time settings read, made after first paint on
+    // every page (client/src/lib/monitoring). Like /api/auth/me it is not layer data and no layer can turn it off.
+    const ALLOWED = new Set(["/api/data/layers", "/api/auth/me", "/api/health", "/api/client-config"]);
     page.on("request", (r) => {
       try {
         const u = new URL(r.url());

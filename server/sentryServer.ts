@@ -43,7 +43,7 @@
  */
 import { version as pkgVersion } from "../package.json";
 import { setCrashReporter, EXIT_GRACE_MS } from "./crashVisibility";
-import { scrubEvent, scrubLog, scrubSpan, scrubString } from "./sentryScrub";
+import { scrubEnvelope, scrubEvent, scrubLog, scrubSpan, scrubString } from "../shared/sentryScrub";
 
 type Env = Record<string, string | undefined>;
 
@@ -118,22 +118,17 @@ export interface SentryServerDeps {
 }
 
 /**
- * The last thing before the wire. An envelope's own header repeats the name of
- * the span that started the trace (`trace.transaction`), and no before-send
- * callback sees that header, so it is scrubbed here. Everything else in the
+ * The last thing before the wire: the envelope's own header is scrubbed here
+ * (shared/sentryScrub.ts scrubEnvelope says why). Everything else in the
  * envelope has already been through beforeSend / beforeSendSpan / beforeSendLog.
  */
 export function scrubbingTransport(inner: TransportLike): TransportLike {
   return {
     flush: (timeout) => inner.flush(timeout),
     send: (envelope) => {
-      const env = envelope as unknown as [Record<string, unknown>, unknown];
-      const trace = env[0] && typeof env[0] === "object" ? (env[0].trace as Record<string, unknown> | undefined) : undefined;
-      if (trace && typeof trace.transaction === "string") {
-        const header = { ...env[0], trace: { ...trace, transaction: scrubString(trace.transaction) } };
-        return inner.send([header, env[1]] as never);
-      }
-      return inner.send(envelope);
+      const clean = scrubEnvelope(envelope);
+      // null means it held something that could not be checked: nothing is sent
+      return clean === null ? Promise.resolve({}) : inner.send(clean);
     },
   };
 }

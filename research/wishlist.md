@@ -5116,3 +5116,20 @@ WHAT: server/sentryServer.ts (v1.0.1601, draft PR) sends server errors, sampled 
 4. AN UNCAUGHT EXCEPTION MAY NOT ARRIVE. The crash handler exits 250 ms after recording it (server/crashVisibility.ts), and the report has that long to leave. Lengthening the grace changes how fast a crashed process restarts, so it is not done here; the audit log stays the durable record.
 5. NODE VERSION. The SDK needs Node 20.19 or newer; the image is `node:20-slim` (whatever 20.x was current at build). On an older Node the SDK would fail to load, the server would log one line and run without it.
 BUILD-FIRST: nothing is bought here. The repo already has a free, durable crash record (the audit log, the exit recorder, /api/health); Sentry adds grouping, alerting by e-mail and traces, which would be weeks of work to rebuild and are free at this volume on the owner's existing Sentry account.
+
+## 2026-12-06 — SENTRY IN THE BROWSER: what the owner supplies and decides (no spend proposed)
+
+WHAT: client/src/lib/monitoring (v1.0.1602, draft PR, stacked on the server half) sends browser errors, page-load traces and an error-only, masked replay to the Sentry project gridvision-web. It does nothing until `SENTRY_DSN_WEB` is set in Railway.
+1. THE VARIABLE. `SENTRY_DSN_WEB` (the browser project's DSN). It is served to every visitor by GET /api/client-config, which is what a browser DSN is for. The route refuses to serve anything that is not shaped like a DSN, so a secret pasted there by mistake reads as "not configured".
+2. TWO SETTINGS IN SENTRY ITSELF, which code cannot make (project gridvision-web, Settings, Security & Privacy): "Prevent Storing of IP Addresses" ON, and "Data Scrubber" ON. The SDK is told to send no user and no IP, but Sentry's servers see the connection's address unless that first switch is on. NOT VERIFIED: what those two switches are set to today.
+3. WHAT A REPLAY SHOWS, so the owner can judge it: only sent when an error happens; every text node and every typed value masked; images, video and the map canvas blocked (the map is a blank box); the address without its query. ONE LIMIT: link targets written into the page's own HTML (`href` attributes) are recorded as written. A replay is uploaded uncompressed (about 0.8 MB for the pricing page, measured) because the recording has to be readable to be scrubbed.
+4. ERRORS BEFORE THE SDK LOADS ARE NOT REPORTED. The SDK loads after the first paint (about 0.3 s after it on the pricing page, measured locally; up to 5 s on a busy map). A page that fails to boot at all reports nothing. The alternative (the SDK in the entry bundle) adds about 149 kB gzipped to every first load; the owner asked for lazy loading, so that is what is built.
+5. THE CONSENT QUESTION (analytics and replay for signed-in users and EU visitors) is filed with the PostHog change, as one decision covering both.
+BUILD-FIRST: nothing is bought. The alternative we already have is the browser console of whoever hit the bug; a self-built error collector would be a route, a table and a UI for grouping, which Sentry's free tier already is.
+
+## 2026-12-06 — THE IMAGE RUNS NODE 20, WHICH IS PAST ITS END OF LIFE (a frozen-file fact for the owner; no change made)
+
+FACT: both stages of the Dockerfile are `FROM node:20-slim`. On Docker Hub that tag is the same image as `20.20.2-slim` (digest sha256:2cf067cfed83..., last updated 2026-04-22) and has not moved since: Node 20 stopped receiving releases in April 2026.
+WHY IT MATTERS: no security fix will arrive for the runtime the server and the trading loop run on. Nothing is broken today, and the Sentry SDK added this week needs 20.19 or newer, which 20.20.2 satisfies.
+PROPOSAL (the Dockerfile is a FROZEN PATH, so this is the owner's edit): change both lines to a supported line (Docker Hub lists `24.20.0-slim` today) in a PR of its own, after a session has run the full test suite and the deploy gate smoke on that version locally. `better-sqlite3` and `sharp` are native modules and are the two things most likely to need a rebuild or a version bump; that check is the work.
+NOT DONE: no test was run on Node 24 here (this session's own Node is 22.23).

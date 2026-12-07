@@ -1,11 +1,13 @@
 // What may not leave the server in an error report, a span or a log
-// (server/sentryScrub.ts). Every secret below is a synthetic string.
+// (shared/sentryScrub.ts, used by the server and the browser). Every secret below is a synthetic string.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { EMAIL_REDACTED, REDACTED, scrubDeep, scrubEvent, scrubLog, scrubSpan, scrubString, scrubUrlToPath } from "./sentryScrub";
+import {
+  EMAIL_REDACTED, REDACTED, dropUrlQuery, scrubDeep, scrubEnvelope, scrubEvent, scrubLog, scrubPageUrl, scrubReplayRecording, scrubSpan, scrubString, scrubUrlToPath,
+} from "../shared/sentryScrub";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -86,7 +88,11 @@ test("scrubString: each shape, and ordinary text left alone", () => {
   assert.equal(scrubString("Authorization: Bearer abcdef123456"), `Authorization: Bearer ${REDACTED}`);
   assert.equal(scrubString("basic dXNlcjpwYXNz in header"), `basic ${REDACTED} in header`);
   assert.equal(scrubString("key sk_live_ABCDEF123456 and rk_test_ABCDEF123456"), `key ${REDACTED} and ${REDACTED}`);
-  assert.equal(scrubString("/api/diag/book?x-diag-token=abcdef&days=7"), `/api/diag/book?x-diag-token=${REDACTED}&days=7`);
+  // inside a sentence, a credential-named pair is replaced and the rest of the query stays readable
+  assert.equal(scrubString("GET /api/diag/book?x-diag-token=abcdef&days=7 failed"), `GET /api/diag/book?x-diag-token=${REDACTED}&days=7 failed`);
+  // a string that is nothing but a URL loses its whole query (2026-12-06: a real browser run found a search
+  // term and a token riding in page addresses; before that the pair above was all that was replaced)
+  assert.equal(scrubString("/api/diag/book?x-diag-token=abcdef&days=7"), "/api/diag/book");
   assert.equal(scrubString("?session_id=cs_test_1&plan=annual"), `?session_id=${REDACTED}&plan=annual`);
   assert.equal(scrubString("password=hunter2 api_key=K apiKey=K2 access_token=T"), `password=${REDACTED} api_key=${REDACTED} apiKey=${REDACTED} access_token=${REDACTED}`);
   // not secrets: left exactly as written
@@ -100,6 +106,71 @@ test("scrubUrlToPath: the path only, never the host, the query or the fragment",
   assert.equal(scrubUrlToPath("/api/x?token=abc"), "/api/x");
   assert.equal(scrubUrlToPath("/api/admin/users/a@b.example/tier"), `/api/admin/users/${EMAIL_REDACTED}/tier`);
   assert.equal(scrubUrlToPath(""), "/");
+});
+
+test("an address loses its query whatever the parameters are called; text that is not an address is untouched", () => {
+  assert.equal(dropUrlQuery("https://app.example/app?find=N560QS&session_id=abc#/data?tail=N560QS&zoom=9"), "https://app.example/app#/data");
+  assert.equal(dropUrlQuery("/api/data/aircraft?bbox=1,2,3,4"), "/api/data/aircraft");
+  assert.equal(dropUrlQuery("/app#/data"), "/app#/data");
+  for (const text of ["is this a question?", "why? because /x?y=1 failed", "?plan=annual", "a/b?c=d"]) assert.equal(dropUrlQuery(text), text);
+  assert.equal(scrubPageUrl("https://app.example/app?token=abc#/data/air-quality?site=7"), "/app#/data/air-quality");
+  assert.equal(scrubPageUrl("https://app.example/pricing#plans"), "/pricing", "an anchor that is not a route is dropped");
+  assert.equal(scrubPageUrl("/app"), "/app");
+});
+
+test("the browser may keep one request header by name; a credential-named header is never kept, even if asked for", () => {
+  const event = { request: { url: "https://app.example/app?x=1#/bot?ticker=SPY", headers: { "User-Agent": "Mozilla/5.0", Cookie: "session=abc123sessiontoken", Referer: "https://app.example/login" } } };
+  assert.deepEqual(scrubEvent(event, { keepHeaders: ["user-agent"], pageUrl: true }).request, { url: "/app#/bot", headers: { "User-Agent": "Mozilla/5.0" } });
+  assert.deepEqual(scrubEvent(event, { keepHeaders: ["user-agent", "cookie", "authorization"], pageUrl: true }).request, { url: "/app#/bot", headers: { "User-Agent": "Mozilla/5.0" } });
+  assert.deepEqual(scrubEvent(event).request, { url: "/app" }, "the server keeps no header and no route");
+});
+
+test("at the transport: the envelope header's span name, a replay's list of pages and the recording's own address are scrubbed", () => {
+  // a recording as the SDK sends it uncompressed: a header line, then the entries
+  const dom = { type: 2, data: { node: { id: 1, textContent: "*** ***" } }, timestamp: 2 };
+  const entries = [
+    { type: 4, data: { href: "https://app.example/app?token=reset-token-zzz999#/data?find=N560QS", width: 1440, height: 900 }, timestamp: 1 },
+    dom,
+    { type: 5, data: { tag: "performanceSpan", payload: { op: "navigation.push", description: "https://app.example/app?session_id=abc123sessiontoken#/bot" } }, timestamp: 3 },
+  ];
+  const recording = `{"segment_id":0}\n${JSON.stringify(entries)}`;
+  const envelope = [
+    { sent_at: "t", trace: { trace_id: "abc", transaction: "job for jane.doe@corp.example" } },
+    [
+      [{ type: "replay_event" }, { type: "replay_event", replay_id: "r1", urls: ["https://app.example/app?token=reset-token-zzz999#/data?find=N560QS", "https://app.example/pricing"], user: { email: "jane.doe@corp.example" }, request: { url: "https://app.example/app?token=reset-token-zzz999", headers: { Cookie: "session=abc123sessiontoken" } } }],
+      [{ type: "replay_recording", length: new TextEncoder().encode(recording).length }, recording],
+      [{ type: "event" }, { message: "already scrubbed by beforeSend" }],
+    ],
+  ];
+  const out = scrubEnvelope(envelope) as unknown as [Record<string, unknown>, Array<[Record<string, unknown>, unknown]>];
+  assert.ok(out !== null);
+  assert.deepEqual(leaks(out), []);
+  assert.ok(!JSON.stringify(out).includes("N560QS"));
+  assert.equal((out[0].trace as { transaction: string }).transaction, `job for ${EMAIL_REDACTED}`);
+  assert.deepEqual(out[1][0][1], { type: "replay_event", replay_id: "r1", urls: ["https://app.example/app#/data", "https://app.example/pricing"], request: { url: "/app" } });
+  // the recording: same header line, addresses without their queries, the DOM entry untouched
+  const sentRecording = String(out[1][1][1]);
+  const [segment, body] = [sentRecording.slice(0, sentRecording.indexOf("\n")), JSON.parse(sentRecording.slice(sentRecording.indexOf("\n") + 1)) as typeof entries];
+  assert.equal(segment, '{"segment_id":0}');
+  assert.equal(body[0].data.href, "https://app.example/app#/data");
+  assert.deepEqual(body[1], dom);
+  assert.equal((body[2].data as { payload: { description: string } }).payload.description, "https://app.example/app#/bot");
+  // the item header states the payload's size; it must follow the new text or the envelope cannot be parsed
+  assert.equal(out[1][1][0].length, new TextEncoder().encode(sentRecording).length);
+  assert.ok(Number(out[1][1][0].length) < new TextEncoder().encode(recording).length);
+  assert.deepEqual(out[1][2][1], { message: "already scrubbed by beforeSend" });
+  const plain = [{ sent_at: "t" }, [[{ type: "event" }, { message: "x" }]]];
+  assert.equal(scrubEnvelope(plain), plain, "nothing to do: the same envelope");
+  for (const odd of [null, undefined, "x", {}, []]) assert.doesNotThrow(() => scrubEnvelope(odd));
+});
+
+test("a recording that cannot be read is not sent at all: compressed bytes or an unknown format fail closed", () => {
+  assert.equal(scrubReplayRecording(new Uint8Array([120, 156, 1, 2])), null, "compressed bytes");
+  assert.equal(scrubReplayRecording('{"segment_id":0}'), null, "no entries after the header line");
+  assert.equal(scrubReplayRecording('{"segment_id":0}\nnot json'), null);
+  assert.equal(scrubReplayRecording('{"segment_id":0}\n{"not":"an array"}'), null);
+  const withBinary = [{ sent_at: "t" }, [[{ type: "replay_event" }, { urls: [] }], [{ type: "replay_recording", length: 4 }, new Uint8Array([120, 156, 1, 2])]]];
+  assert.equal(scrubEnvelope(withBinary), null, "the whole envelope is withheld");
 });
 
 test("scrubDeep: keys that name a credential are blanked whatever they hold; booleans and nulls are left", () => {
@@ -140,7 +211,7 @@ test("a log line and a span are scrubbed the same way", () => {
 });
 
 test("the scrubber is pure: it imports nothing and touches no I/O", () => {
-  const src = fs.readFileSync(path.join(here, "sentryScrub.ts"), "utf8");
+  const src = fs.readFileSync(path.join(here, "..", "shared", "sentryScrub.ts"), "utf8");
   assert.ok(!/^import /m.test(src));
   assert.ok(!/\bfetch\(|require\(|process\.|console\./.test(src));
 });

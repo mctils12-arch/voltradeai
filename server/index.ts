@@ -18,6 +18,7 @@ import { registerTerms } from "./terms";
 import { preloadLazyAssets, describePreload } from "./lazyAssets";
 import { markBootStage } from "./exitRecorder";
 import { reportRequestError, sentryRequestSpans, startSentryServer } from "./sentryServer";
+import { registerClientConfig } from "./clientConfig";
 
 const app = express();
 app.set("trust proxy", true); // Bug 36: Railway runs behind a reverse proxy
@@ -46,6 +47,8 @@ registerRobots(app);
 registerHoneypots(app);
 registerAdminStats(app);
 registerTerms(app);
+// The browser's run-time settings: exactly four public keys (server/clientConfig.ts).
+registerClientConfig(app);
 // [REPAIR 2026-07-05, /data load perf] Response compression. Railway's edge
 // does NOT gzip for us — an aircraft snapshot was ~0.8MB raw (~120KB
 // gzipped) and the powerplants static JSON 800KB (~200KB), refetched by
