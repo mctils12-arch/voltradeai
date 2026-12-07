@@ -295,6 +295,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions } from "@/lib/mapInteractions";
 import { formatPortDetail } from "@/lib/portDetail";
+import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
@@ -1821,7 +1822,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -1842,9 +1843,12 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.submarine_cables && (
                   <>
-                    <span className="vt-legend-chip"><i style={{ background: "rgba(232,121,249,0.85)" }} /> Submarine cable</span>
-                    <span className="vt-legend-chip"><i style={{ background: "rgba(168,120,168,0.6)" }} /> Disused cable</span>
-                    <span className="vt-legend-note">OpenStreetMap (ODbL) — coverage skewed to Europe/NE-Atlantic (OSM mapping completeness, not an absence of cables elsewhere)</span>
+                    {CABLE_TYPE_ORDER.map((t) => (
+                      <span key={t} className="vt-legend-chip" data-vt-cable-type={t}><i style={{ background: CABLE_TYPE_COLOR[t] }} /> {CABLE_TYPE_LABEL[t]}</span>
+                    ))}
+                    <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> Dashed: disused cable</span>
+                    <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Dotted: planned cable</span>
+                    <span className="vt-legend-note">Submarine cables: OpenStreetMap (ODbL) + Wikidata (CC0). Type from each cable's own OSM tags. {CABLE_COVERAGE_NOTE}</span>
                   </>
                 )}
                 {enabled.plant_operations && (
@@ -8803,26 +8807,17 @@ export default function DataMapPage() {
     return () => { gridDetach.forEach((d) => d()); };
   }, [powerGridKey, mapReady, setStatus]);
 
-  // ── submarine telecom cables (RAW; OpenStreetMap seamark:type=cable_submarine,
-  // © OpenStreetMap contributors, ODbL — compiled by scripts/submarine_cables_build.py.
-  // Static reference geography, session-refreshed (not live-polled), 3.7MB committed
-  // GeoJSON fetched only when the layer is on — zero cost when off, same pattern as
-  // the boundaries/timezone-lines layers above. Power-tagged ways already excluded at
-  // build time (the seamark cable_submarine tag also covers power interconnectors).
-  // DISUSED HONESTY: retired systems (disused=yes) render dashed, never hidden — same
-  // "never hide, distinctly style" convention as the power grid's voltage-unknown
-  // class. COVERAGE HONESTY: OSM's cable mapping is heavily skewed to Europe/NE-
-  // Atlantic; sparse elsewhere reflects OSM completeness, not an absence of cables
-  // (status note + registry description both carry the caveat). ──
+  // ── submarine cables (RAW; OpenStreetMap seamark:type=cable_submarine + parent
+  // relations, © OpenStreetMap contributors, ODbL; Wikidata facts, CC0, joined by
+  // explicit tag only — compiled by scripts/submarine_cables_build.py). Static
+  // committed GeoJSON fetched only when the layer is on (zero cost when off).
+  // Colour = cable type decoded from catalogued tags, dash = lifecycle status;
+  // layer defs, legend table and card live in lib/submarineCables.ts. ──
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.submarine_cables) {
-      try {
-        if (map.getLayer("submarine-cables-disused")) map.removeLayer("submarine-cables-disused");
-        if (map.getLayer("submarine-cables-active")) map.removeLayer("submarine-cables-active");
-        if (map.getSource("submarine-cables")) map.removeSource("submarine-cables");
-      } catch {}
+      removeCableLayers(map);
       setStatus("submarine_cables", "off");
       return;
     }
@@ -8834,45 +8829,14 @@ export default function DataMapPage() {
         if (!r.ok) throw new Error(String(r.status));
         const d = await r.json();
         if (signal.aborted) return;
-        if (!map.getSource("submarine-cables")) {
-          map.addSource("submarine-cables", { type: "geojson", data: d as any } as any);
-        }
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
-        if (!map.getLayer("submarine-cables-active")) {
-          map.addLayer({
-            id: "submarine-cables-active", type: "line", source: "submarine-cables",
-            filter: ["!=", ["get", "disused"], true],
-            paint: {
-              "line-color": "rgba(232,121,249,0.75)",
-              "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.6, 8, 1.4, 14, 2.2],
-            },
-          } as any, firstMarker?.id);
-        }
-        if (!map.getLayer("submarine-cables-disused")) {
-          map.addLayer({
-            id: "submarine-cables-disused", type: "line", source: "submarine-cables",
-            filter: ["==", ["get", "disused"], true],
-            paint: {
-              "line-color": "rgba(168,120,168,0.5)",
-              "line-width": 0.9,
-              "line-dasharray": [2, 2],
-            },
-          } as any, firstMarker?.id);
-        }
-        cableDetach.push(attachLayerInteractions(map, ["submarine-cables-active", "submarine-cables-disused"], (e: any) => {
-          const f = e.features?.[0]; if (!f) return; const p = f.properties;
-          setDetail({
-            kind: "cable",
-            title: p.name || "Submarine cable",
-            subtitle: [p.category, p.disused ? "disused" : null].filter(Boolean).join(" · ") || "Submarine telecom cable",
-            body: `${p.operator ? `Operator: ${p.operator}\n` : ""}` +
-                  `${p.start_date ? `In service: ${p.start_date}\n` : ""}` +
-                  `\n© OpenStreetMap contributors (ODbL).`,
-            sourceUrl: p.source_url || undefined,
-          });
+        addCableLayers(map, d, firstMarker?.id);
+        const doc: CableDoc = { systems: d?.systems, wikidata: d?.wikidata };
+        cableDetach.push(attachLayerInteractions(map, Object.values(CABLE_LAYER_IDS), (e: any) => {
+          const f = e.features?.[0]; if (!f) return;
+          setDetail({ kind: "cable", ...cableDetail(f.properties, doc) });
         }));
-        setStatus("submarine_cables", "active", d?.features?.length,
-          "OSM seamark:type=cable_submarine, power-tagged ways excluded — coverage skewed to Europe/NE-Atlantic (OSM mapping completeness, not an absence of cables)");
+        setStatus("submarine_cables", "active", d?.features?.length, cableStatusNote(d));
       },
       (failures) => setStatus("submarine_cables", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),

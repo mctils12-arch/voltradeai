@@ -9343,6 +9343,200 @@ async function main() {
                    tti: null, perf: {}, failures: frFailures, warnings: [], info: { flightRestrictions: frInfo } });
   }
 
+  // ── SUBMARINE CABLES battery ([PRODUCT] 2026-12-07; the /data map's submarine_cables layer,
+  // client/public/cables/submarine_cables.json via lib/submarineCables.ts) ───────────────────────
+  // Owner 2026-12-07: "the type and the color of the cables". Driven through the real map with the real committed
+  // file: nothing is fetched or drawn while the layer is off; switched on, the three line layers (solid / dashed
+  // disused / dotted planned) and one source exist, every layer's colour expression is the one the legend's chips are
+  // rendered from (same colours, same order), and the legend lists the six types plus the two dash meanings. A
+  // power segment in the North Sea opens a card that says its type and the tag that decided it, with no
+  // "unknown" / NaN / undefined filler, inside the window at 1440, 768, 390 and the S24 viewport (412x915).
+  // Switched off, the layers and the source are gone.
+  // `--page cables` runs this battery alone.
+  if (!only || only === "data" || only === "cables") {
+    const scFailures = [];
+    const scInfo = {};
+    const fail = (m) => scFailures.push("submarine cables: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const scErrors = [];
+    page.on("pageerror", (e) => scErrors.push(e.message));
+    // The shared registry fixture leaves submarine_cables out on purpose (it is a static asset, not an /api/data
+    // route: see the note after that array). This battery alone serves the fixture plus the REAL registry entry
+    // from datacore/layers.json, then reloads, so the row exists without changing what every other battery sees.
+    const realCable = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "submarine_cables");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realCable] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/cables/submarine_cables.json")) fileCalls.push(r.url()); });
+    const IDS = ["submarine-cables-active", "submarine-cables-disused", "submarine-cables-planned"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
+      let src = false; try { src = !!m.getSource("submarine-cables"); } catch {}
+      return {
+        layers: ids.filter(has), source: src,
+        colors: ids.filter(has).map((id) => JSON.stringify(m.getPaintProperty(id, "line-color"))),
+        dash: Object.fromEntries(ids.filter(has).map((id) => [id, m.getPaintProperty(id, "line-dasharray") ?? null])),
+      };
+    }, IDS);
+    const readLegend = () => page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-cable-type]")).map((el) => ({
+      t: el.getAttribute("data-vt-cable-type"), color: getComputedStyle(el.querySelector("i")).backgroundColor, text: (el.textContent || "").trim(),
+    })));
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    // click a rendered power segment that belongs to a named OSM system (falls back to any rendered segment)
+    const clickCable = async () => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [5.5, 55.5], zoom: 5.2, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const fs = m.queryRenderedFeatures({ layers: ["submarine-cables-active"] });
+            const pick = fs.find((f) => f.properties.t === "power" && f.properties.s != null) || fs.find((f) => f.properties.t === "power") || fs[0];
+            if (!pick) return null;
+            const g = pick.geometry;
+            const line = g.type === "LineString" ? g.coordinates : g.coordinates[0];
+            const rect = m.getContainer().getBoundingClientRect();
+            for (let k = 0; k < line.length - 1; k++) {
+              const a = m.project(line[k]), b = m.project(line[k + 1]);
+              const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+              if (x > 40 && y > 40 && x < rect.width - 40 && y < rect.height - 40) {
+                const hit = m.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], { layers: ["submarine-cables-active"] });
+                if (hit.some((h) => h.properties.id === pick.properties.id)) return { x: rect.left + x, y: rect.top + y, t: pick.properties.t, id: pick.properties.id };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail("no rendered cable segment could be clicked in the North Sea view"); return null; }
+      await page.mouse.click(spot.x, spot.y);
+      const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null);
+      if (!card) { fail(`clicking way ${spot.id} opened no card`); return null; }
+      return spot;
+    };
+    const checkCard = async (w, spot) => {
+      let c = await readCard();
+      if (!c) { fail(`${w}: the card is gone`); return; }
+      if (!c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      scInfo[`card${w}`] = { title: c.title, cat: c.cat, facts: Object.keys(c.facts) };
+      if (!c.facts.Type) fail(`${w}: the card has no Type fact (${JSON.stringify(c.facts)})`);
+      if (spot.t === "power" && !/^Power cable/.test(c.facts.Type || "")) fail(`${w}: a power segment's Type reads "${c.facts.Type}"`);
+      if (spot.t === "power" && !/Power cable/.test(c.cat)) fail(`${w}: a power segment's second line reads "${c.cat}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b|Infinity/i.test(c.text)) fail(`${w}: filler or a bare NaN / undefined / null / unknown on the card`);
+      if (!/OpenStreetMap/.test(c.text)) fail(`${w}: the card does not credit OpenStreetMap`);
+      if (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1) fail(`${w}: the card leaves the window (left ${c.left}, right +${c.right}, top ${c.top}, bottom +${c.bottom}, page overflow ${c.pageOver}px)`);
+      await page.waitForTimeout(700); // let the card's open transition finish before the screenshot
+      await page.screenshot({ path: path.join(OUT, `data-cables-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.source) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("submarine_cables", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) {
+        await page.waitForTimeout(300);
+        st = await mapState();
+        if (st.layers.length === 3 && st.source) break;
+      }
+      scInfo.layers = st.layers; scInfo.fileCalls = fileCalls.length;
+      if (st.layers.length !== 3 || !st.source) fail(`layers ${JSON.stringify(st.layers)} / source ${st.source} (3 layers, 1 source)`);
+      if (new Set(st.colors).size !== 1) fail(`the three layers do not share one colour expression: ${JSON.stringify(st.colors)}`);
+      if (st.dash["submarine-cables-active"] !== null) fail(`the solid layer is dashed: ${JSON.stringify(st.dash)}`);
+      if (!Array.isArray(st.dash["submarine-cables-disused"]) || !Array.isArray(st.dash["submarine-cables-planned"]) ||
+          JSON.stringify(st.dash["submarine-cables-disused"]) === JSON.stringify(st.dash["submarine-cables-planned"])) fail(`disused and planned need two different dashes: ${JSON.stringify(st.dash)}`);
+      // the legend: open it if collapsed, then the six type chips in the expression's order and colours
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await readLegend();
+      scInfo.legend = legend.map((x) => x.t);
+      const expr = JSON.parse(st.colors[0] || "[]");
+      const exprPairs = [];
+      for (let i = 2; i + 1 < expr.length; i += 2) exprPairs.push([expr[i], expr[i + 1]]);
+      const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+      if (legend.length !== 6) fail(`the legend shows ${legend.length} cable types (6)`);
+      if (JSON.stringify(legend.map((x) => x.t)) !== JSON.stringify(exprPairs.map((p) => p[0]))) fail(`legend order ${JSON.stringify(legend.map((x) => x.t))} differs from the map's ${JSON.stringify(exprPairs.map((p) => p[0]))}`);
+      for (const [t, hex] of exprPairs) {
+        const chip = legend.find((x) => x.t === t);
+        if (chip && chip.color !== hexToRgb(hex)) fail(`legend chip ${t} is ${chip.color}, the map draws ${hex}`);
+      }
+      const legendText = await page.evaluate(() => document.querySelector("[data-vt-legend-float]")?.textContent || "");
+      if (!/Dashed: disused/.test(legendText) || !/Dotted: planned/.test(legendText)) fail("the legend does not say what dashed and dotted mean");
+      await page.screenshot({ path: path.join(OUT, "data-cables-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await page.click('[aria-label="Close layers"]', { timeout: 800 }).catch(() => {});
+      const spot = await clickCable();
+      scInfo.clicked = spot;
+      if (spot) {
+        await page.screenshot({ path: path.join(OUT, "data-cables-1440.png") }).catch(() => {});
+        await checkCard(1440, spot);
+        for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForTimeout(1200);
+          const s2 = await clickCable();
+          if (s2) await checkCard(w === 412 ? "s24" : w, s2);
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.waitForTimeout(800);
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("submarine_cables", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.source) fail(`switched off, the map still holds ${JSON.stringify(off.layers)} source ${off.source}`);
+      if ((await readLegend()).length) fail("switched off, the legend still lists cable types");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of scErrors) fail("pageerror: " + e);
+    console.log("\n[SUBMARINE CABLES] " + JSON.stringify(scInfo) + (scFailures.length ? "\n  ✗ " + scFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-cables", width: 1440, label: "submarine-cables", screenshot: path.join(OUT, "data-cables-1440.png"),
+                   tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
+  }
+
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
   // Measured on production: a visit to pricing, to the AI Engine page or to
   // the landing page, left normally, put the NEXT visit's map in reduced mode
