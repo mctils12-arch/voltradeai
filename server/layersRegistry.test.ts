@@ -311,7 +311,7 @@ test("LICENSE RATCHET: no layer ships with a declared non-commercial license (mo
 // PR consciously updates the pin — silent drift in either direction fails.
 test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration gap is pinned, not silent", () => {
   const missing = registry.layers.filter((l) => !("renderKind" in l) || !("lod" in l));
-  const PINNED_GAP = 257; // lower this in the SAME PR that migrates a layer; a rise means a new/edited layer shipped without the v2 fields it should now carry
+  const PINNED_GAP = 258; // lower this in the SAME PR that migrates a layer; a rise means a new/edited layer shipped without the v2 fields it should now carry
   // 248 -> 249: new "grid_generation" layer, a non-rendered RAW tabular
   // root (respondent leaderboard, no map geometry) — same class as its own
   // sibling "grid_demand" and "treasury_dts", both of which also carry
@@ -364,6 +364,11 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // altitudeRef, time and provenance, and no `lod`: at most 2,000 areas
   // drawn at every zoom, and nothing in the page reads an lod block for a
   // GeoJSON layer, so a declared envelope would gate nothing.
+  // 257 -> 258: new "offshore_platforms" layer (a MapLibre symbol layer,
+  // renderKind "point-symbol", altitudeRef, time, provenance). No `lod`:
+  // a fixed ~5,400-point static file whose density rule is zoom-based symbol
+  // collision (icon-allow-overlap off below z7, lib/offshorePlatforms.ts),
+  // and nothing in the page reads an lod block for a GeoJSON layer.
   assert.equal(
     missing.length,
     PINNED_GAP,
