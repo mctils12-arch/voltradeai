@@ -298,6 +298,52 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
     for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
   }),
+  // offshore oil and gas installations (2026-12-07, lib/offshorePlatforms.ts):
+  // one silhouette per STRUCTURE TYPE as the source codes it; colour carries status.
+  // fixed platform: a deck on splayed jacket legs with a cross-brace
+  "vt-plat-fixed": () => draw(S, (ctx, s) => {
+    ctx.fillRect(7, 8, s - 14, 6);                               // deck
+    ctx.fillRect(s / 2 - 2, 3, 4, 6);                            // derrick / flare stub
+    ctx.lineWidth = 3.2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(12, 14); ctx.lineTo(7, s - 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s - 12, 14); ctx.lineTo(s - 7, s - 4); ctx.stroke();
+    ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.moveTo(11, 20); ctx.lineTo(s - 9, s - 9); ctx.moveTo(s - 11, 20); ctx.lineTo(9, s - 9); ctx.stroke();
+  }),
+  // floating production unit: a hull riding a wave line, with a deckhouse
+  "vt-plat-floating": () => draw(S, (ctx, s) => {
+    ctx.beginPath(); ctx.moveTo(4, 17); ctx.lineTo(s - 4, 17); ctx.lineTo(s - 9, 27); ctx.lineTo(9, 27); ctx.closePath(); ctx.fill();
+    ctx.fillRect(s / 2 - 6, 8, 12, 8);                           // topsides
+    ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    ctx.beginPath();                                             // the sea surface
+    for (let x = 3; x <= s - 3; x += 1) { const y = s - 7 + Math.sin(x / 3.2) * 2.2; if (x === 3) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+    ctx.stroke();
+  }),
+  // subsea template: a frame on the seabed line, two wellheads standing up from it
+  "vt-plat-subsea": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(3, s - 6); ctx.lineTo(s - 3, s - 6); ctx.stroke();   // seabed
+    ctx.strokeRect(9, s - 19, s - 18, 13);                       // template frame
+    ctx.fillRect(14, s - 27, 4, 9); ctx.fillRect(s - 18, s - 27, 4, 9);              // wellheads
+    ctx.beginPath(); ctx.arc(16, s - 28, 3.5, 0, Math.PI * 2); ctx.arc(s - 16, s - 28, 3.5, 0, Math.PI * 2); ctx.fill();
+  }),
+  // loading buoy: a round buoy with a mast, on a wave line
+  "vt-plat-loading": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.arc(m, 22, 9, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(m - 1.5, 5, 3, 10);
+    ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    ctx.beginPath();
+    for (let x = 3; x <= s - 3; x += 1) { const y = s - 6 + Math.sin(x / 3.2) * 2.2; if (x === 3) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
+    ctx.stroke();
+  }),
+  // platform, structure type not stated: an outlined deck on one column (no legs, no hull claimed)
+  "vt-plat-unstated": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.strokeRect(7, 8, s - 14, 9);
+    ctx.beginPath(); ctx.moveTo(s / 2, 17); ctx.lineTo(s / 2, s - 4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(s / 2 - 7, s - 4); ctx.lineTo(s / 2 + 7, s - 4); ctx.stroke();
+  }),
   // substation: bordered square (electrical facility) enclosing a small bolt —
   // reads distinctly from a bare plant bolt, matching the map convention of a
   // boxed switchyard/transformer station.
