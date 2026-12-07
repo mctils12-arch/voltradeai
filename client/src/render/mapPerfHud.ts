@@ -106,10 +106,12 @@ export function mapPerfRows(input: {
     { label: "imagery tiles", value: fmtTiles(input.imagery), level: "ok" },
     { label: "DEM tiles", value: fmtTiles(input.dem), level: input.dem && input.dem.pending > 0 && input.dem.loaded === 0 ? "warn" : "ok" },
     {
+      // short enough for the 214-px overlay on a 412-px phone (the total is its own row)
       label: "long tasks 60s",
-      value: lt == null ? "n/a (browser)" : `${lt.count} · ${Math.round(lt.totalMs)} ms · max ${Math.round(lt.worstMs)}`,
+      value: lt == null ? "n/a (browser)" : `${lt.count} · max ${Math.round(lt.worstMs)} ms`,
       level: lt == null || lt.count === 0 ? "ok" : lt.worstMs > 200 ? "bad" : "warn",
     },
+    { label: "long task total", value: lt == null ? "n/a (browser)" : `${Math.round(lt.totalMs)} ms`, level: "ok" },
     { label: "JS heap", value: input.heapMB == null ? "n/a (browser)" : `${input.heapMB.toFixed(1)} MB`, level: "ok" },
   ];
 }
@@ -132,6 +134,12 @@ export function perfReadingText(rows: HudRow[], meta: {
   ].join("\n");
 }
 
+/** The rows the /data overlay SHOWS: frame time, tiles, long tasks, heap. The
+ *  full set (draw calls, textures, springs, ...) is in the copied reading;
+ *  the short list keeps the overlay clear of the map's controls (measured at
+ *  768 with the layers panel open: the full list covered the nav cluster). */
+export const MAP_HUD_SHOWN = ["frame p50", "frame p95", "over budget", "imagery tiles", "DEM tiles", "long tasks 60s", "JS heap"] as const;
+
 /** DEM source ids on /data, in the order the mesh may use them. */
 export const DEM_SOURCE_IDS = ["terrain-dem", "ocean-terrain-dem"] as const;
 
@@ -153,7 +161,9 @@ export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; ena
     enabled: true,
     // top-left, right of the map's control rail and under the page header:
     // the default bottom-right corner is the map's navigation cluster
-    placement: { top: "calc(64px + env(safe-area-inset-top, 0px))", left: "72px" },
+    // 72 px clears the rail; on a 390-px phone 52vw left a row 10 px too wide
+    placement: { top: "calc(64px + env(safe-area-inset-top, 0px))", left: "72px", "max-width": "min(calc(100vw - 88px), 260px)" },
+    shownLabels: MAP_HUD_SHOWN,
     extraRows: () => {
       const dem = DEM_SOURCE_IDS.map((id) => sourceTileCounts(map, id)).find((c) => c != null) ?? null;
       return mapPerfRows({

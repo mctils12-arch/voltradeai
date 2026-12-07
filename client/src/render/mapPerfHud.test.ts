@@ -46,7 +46,8 @@ test("map rows: tile counts, long tasks and heap, honest when the browser cannot
   const by = (l: string) => rows.find((r) => r.label === l)!;
   assert.equal(by("imagery tiles").value, "40 / 3 pend / 2 404");
   assert.equal(by("DEM tiles").level, "warn", "a mesh with nothing loaded yet is flagged");
-  assert.equal(by("long tasks 60s").value, "3 · 410 ms · max 260");
+  assert.equal(by("long tasks 60s").value, "3 · max 260 ms");
+  assert.equal(by("long task total").value, "410 ms");
   assert.equal(by("long tasks 60s").level, "bad", "a task over 200 ms is red");
   assert.equal(by("JS heap").value, "52.3 MB");
   const none = mapPerfRows({ imagery: null, dem: null, longTasks: null, heapMB: null });
@@ -127,6 +128,7 @@ test("the HUD with page rows, a corner placement and a working copy button; tear
       enabled: true,
       placement: { top: "64px", left: "72px" },
       extraRows: () => [{ label: "imagery tiles", value: "12 / 0 pend", level: "ok" }],
+      shownLabels: ["frame p95", "imagery tiles"],
       copyText: (rows) => rows.map((r) => `${r.label}=${r.value}`).join(";"),
     });
     const el = hud.element as unknown as FakeEl;
@@ -136,6 +138,7 @@ test("the HUD with page rows, a corner placement and a working copy button; tear
     const content = el.children[0];
     assert.match(content.innerHTML, /imagery tiles/);
     assert.match(content.innerHTML, /frame p95/);
+    assert.doesNotMatch(content.innerHTML, /draw calls/, "only the shown rows are drawn");
     const btn = el.children.find((c) => c.attrs["data-vt-perf-copy"] === "1");
     assert.ok(btn, "a copy button");
     assert.match(btn.style.cssText, /pointer-events:auto/, "only the button takes the pointer");
@@ -143,6 +146,7 @@ test("the HUD with page rows, a corner placement and a working copy button; tear
     await new Promise((r) => setTimeout(r, 0));
     assert.match(clipboard, /^fps=\d+;frame p50=/);
     assert.match(clipboard, /imagery tiles=12 \/ 0 pend/);
+    assert.match(clipboard, /draw calls=/, "the copy carries every row");
     assert.equal(btn.textContent, "copied");
     const regs = loop.registrationCount;
     hud.dispose();

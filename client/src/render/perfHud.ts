@@ -201,7 +201,10 @@ export interface PerfHudOptions {
   /** a "copy numbers" button: returns the text to put on the clipboard */
   copyText?: (rows: HudRow[]) => string;
   /** CSS overrides for the overlay's corner (Standing UI Law: clear of the page's controls) */
-  placement?: Partial<Record<"top" | "right" | "bottom" | "left", string>>;
+  placement?: Partial<Record<"top" | "right" | "bottom" | "left" | "max-width", string>>;
+  /** only these row labels are SHOWN (a compact overlay that clears the page's
+   *  controls); the copied text still carries every row */
+  shownLabels?: readonly string[];
 }
 
 export function mountPerfHud(loop: FrameLoop, opts: PerfHudOptions = {}): PerfHudHandle {
@@ -296,7 +299,8 @@ export function mountPerfHud(loop: FrameLoop, opts: PerfHudOptions = {}): PerfHu
       const spark =
         `<div style="color:var(--text-tertiary,#6680a0);margin-bottom:4px;overflow:hidden">` +
         `${sparkline(recent)}</div>`;
-      const body = rows
+      const shown = opts.shownLabels ? rows.filter((r) => opts.shownLabels!.includes(r.label)) : rows;
+      const body = shown
         .map(
           (r) =>
             `<div style="display:flex;justify-content:space-between;gap:10px">` +
