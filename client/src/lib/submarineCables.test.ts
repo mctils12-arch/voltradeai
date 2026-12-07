@@ -163,5 +163,6 @@ test("status note is built from the file's own counts", () => {
   assert.match(s, /power/);
   assert.match(s, /type not tagged/);
   assert.ok(s.includes(`${doc.by_type.power.segments.toLocaleString("en-US")} power`));
+  assert.ok(s.includes(`as of ${String(doc.osm_base).slice(0, 10)}`), "the layer says how old its data is (Law V)");
   assert.match(s, /skewed to Europe/);
 });

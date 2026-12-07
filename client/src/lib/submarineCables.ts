@@ -301,11 +301,13 @@ export function removeCableLayers(map: CableMap): boolean {
 }
 
 /** Status line for the layers panel, from the file's own counts. */
-export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number }> } | null): string {
+export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number }>; osm_base?: string | null; retrieved_date?: string } | null): string {
   const bt = doc?.by_type;
   const power = bt?.power?.segments;
   const untagged = bt?.untagged?.segments;
   const counts = [power ? `${power.toLocaleString("en-US")} power` : null, untagged ? `${untagged.toLocaleString("en-US")} type not tagged` : null]
     .filter(Boolean).join(", ");
-  return `OpenStreetMap (ODbL): colour = the cable's tagged type${counts ? ` (${counts})` : ""}. Coverage skewed to Europe / NE Atlantic.`;
+  // data age (RENDERING & MOTION LAW V): the OSM snapshot the file was built from
+  const asOf = (doc?.osm_base || doc?.retrieved_date || "").slice(0, 10);
+  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}. Coverage skewed to Europe / NE Atlantic.`;
 }
