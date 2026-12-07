@@ -24,7 +24,7 @@
 // Hermetic (no React, no maplibre import): unit-testable with
 // `npx tsx --test client/src/lib/submarineCables.test.ts`.
 
-import { fmtKm, type UnitSystem, getUnits } from "./units.ts";
+import { fmtKm, type UnitSystem, getUnits, KM_PER_MI } from "./units.ts";
 
 export type CableType = "fibre" | "telephone" | "telecom" | "power" | "other" | "untagged";
 export type CableStatus = "disused" | "planned";
@@ -136,7 +136,7 @@ export function parseOsmLengthKm(v: unknown): number | null {
   const n = Number(m[1]);
   if (!(n > 0)) return null;
   const unit = (m[2] || "m").toLowerCase();
-  return unit === "km" ? n : unit === "mi" ? n * 1.609344 : unit === "nmi" ? n * 1.852 : n / 1000;
+  return unit === "km" ? n : unit === "mi" ? n * KM_PER_MI : unit === "nmi" ? n * 1.852 : n / 1000;
 }
 
 const str = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
@@ -268,11 +268,18 @@ export function addCableLayers(map: CableMap, data: unknown, beforeId?: string):
 }
 
 /** Teardown on toggle-off: every layer, then the source. */
-export function removeCableLayers(map: CableMap): void {
-  for (const id of [CABLE_LAYER_IDS.planned, CABLE_LAYER_IDS.disused, CABLE_LAYER_IDS.active]) {
-    try { if (map.getLayer(id)) map.removeLayer(id); } catch { /* already gone */ }
+export function removeCableLayers(map: CableMap): boolean {
+  // A map whose style is already torn down (page leaving) throws on getLayer:
+  // nothing is left to remove then, which the false return says.
+  try {
+    for (const id of [CABLE_LAYER_IDS.planned, CABLE_LAYER_IDS.disused, CABLE_LAYER_IDS.active]) {
+      if (map.getLayer(id)) map.removeLayer(id);
+    }
+    if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID);
+    return true;
+  } catch {
+    return false;
   }
-  try { if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID); } catch { /* already gone */ }
 }
 
 /** Status line for the layers panel, from the file's own counts. */

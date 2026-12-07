@@ -54,7 +54,7 @@ export function subscribeUnits(fn: () => void): () => void {
 }
 
 // ── conversions (exact factors) ──────────────────────────────────────────────
-const KM_PER_MI = 1.609344;
+export const KM_PER_MI = 1.609344;
 const M_PER_FT = 0.3048;
 const KG_PER_SHORT_TON = 907.18474;
 

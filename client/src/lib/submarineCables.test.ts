@@ -24,7 +24,7 @@ test("every type has one colour and one label, and the colours are distinct", ()
 });
 
 test("the map's colour expression is built from the same table the legend renders", () => {
-  const e = cableColorExpression() as any[];
+  const e = cableColorExpression();
   assert.equal(e[0], "match");
   assert.deepEqual(e[1], ["get", "t"]);
   for (const t of CABLE_TYPE_ORDER) {
@@ -60,8 +60,8 @@ test("file size stays under the ~6 MB line where the layer must be tiled instead
   assert.ok(statSync(FILE).size < 6 * 1024 * 1024, `file is ${statSync(FILE).size} bytes`);
 });
 
-test("layer defs: colour = type on all three, dash = status, solid layer excludes any status", () => {
-  const d = cableLayerDefs() as any;
+test("layer defs: colour = type on all three, dash = status, solid layer excludes every status", () => {
+  const d = cableLayerDefs() as Record<string, { id: string; source: string; filter: unknown; paint: Record<string, unknown> }>;
   assert.deepEqual(d.active.filter, ["!", ["has", "st"]]);
   assert.deepEqual(d.disused.filter, ["==", ["get", "st"], "disused"]);
   assert.deepEqual(d.planned.filter, ["==", ["get", "st"], "planned"]);
@@ -79,7 +79,7 @@ test("add then remove leaves no layer and no source behind (teardown on toggle-o
   const map = {
     getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, s); },
     removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
-    addLayer: (d: any) => { layers.set(d.id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+    addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
   };
   addCableLayers(map, { type: "FeatureCollection", features: [] });
   addCableLayers(map, { type: "FeatureCollection", features: [] }); // idempotent
