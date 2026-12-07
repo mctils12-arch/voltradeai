@@ -122677,3 +122677,44 @@ STILL OPEN, in order of expected value (each its own PR):
 4. The owner wants future line layers and the aircraft curtain to follow the terrain the way the power lines do. Draped line layers already do, and now cost one bake at rest. The curtain is a custom 3D layer with its own ground datum (lib/air/groundDatum.ts); filed for the next slice, not changed here.
 ROLLBACK TRIGGER: any report of a fill, line or raster that must draw over icons and no longer does, or the one-stack ratchet failing on main. Rollback is reverting this PR; the custom-float pass is independent of it.
 STARVED: yes (items 1-4 above).
+
+## 2026-12-07 — [PRODUCT] Submarine cables: type and colour, power interconnectors back as their own class, system names and Wikidata facts (version at the lead's call)
+
+TERRITORY (this agent's first entry in the cables / rigs / pipelines program, owner's ask 2026-12-07: "the type and the color of the cables … add oil rigs and pipe lines and the info on them"): scripts/submarine_cables_build.py, client/public/cables/submarine_cables.json, client/src/lib/submarineCables.ts (+ test), its harness battery in scripts/visual_check.mjs; datamap.tsx wiring only, in its own commits. Shared files touched last: datacore/layers.json (the submarine_cables entry only, rewritten by the build script), datacore/LICENSING_AUDIT.md (4 rows), research/wishlist.md (one entry), client/src/lib/units.ts (KM_PER_MI exported, no behaviour change).
+
+PRIOR (stated before the rebuild): the 1,224 power-tagged ways v1 dropped come back; the S-57 category tag decides most typed segments; well over half of all segments carry no type tag at all and must be drawn as "type not tagged"; Wikidata reaches under 5% of segments, because few OSM cable ways carry a wikidata/wikipedia tag; the compact keys keep the file under the v1 size.
+
+CHANGE:
+- Decode table (catalogued tags only, documented in the build script and tested): seamark:cable_submarine:category optical/fibre_optic/fiber_optic → fibre; telephone/telegraph/telefon → telephone; power/transmission → power (the OSM wiki defines "transmission" as an electric transmission line, read 2026-12-07); mooring/ferry → other (kept as a muted class, not dropped: real charted objects, 35 segments, the class says it is not telecom or power); communication → telecom; then a power key → power, telecom:medium fibre → fibre, a communication key → telecom (medium not tagged); otherwise "type not tagged", drawn pale grey, never hidden or guessed. Status from lifecycle tags only: disused (dashed) or planned (dotted); no tag = no claim.
+- Systems: only route / power-circuit relations name a segment's system (two area multipolygons, a cable no-anchoring zone and a fairway, would otherwise have been shown as cable names). Wikidata joined only through an explicit wikidata tag or a wikipedia tag resolved by Wikidata's own exact sitelink lookup; never by name (a test asserts a name-only way triggers no lookup).
+- Card: name or system, type with the deciding tag, reference, status, operator, owners, in service since, retired, system length (lib/units.ts), ends / landing points, voltage, rating, capacity, circuits, cables, Wikidata id; each only when the file has it; source link to the OSM way; coverage caveat kept.
+- Legend: six type rows plus "Dashed: disused" and "Dotted: planned", rendered from the same table as the map's colour expression. The Facilities legend section now also opens when only the cable layer is on (before this it stayed hidden unless another facilities layer was on).
+
+MEASURED (OSM base 2026-12-07T18:18:46Z via maps.mail.ru, 72 tiles; overpass-api.de reset every TLS handshake from this network and kumi.systems / private.coffee answered "no database"):
+
+| | v1 (2026-08-13) | v2 (2026-12-07) |
+|---|---|---|
+| segments | 7,464 (power dropped: 1,224) | 8,764 (power dropped: 0) |
+| fibre-optic telecom | (one colour for all) | 428 segments, ~184,145 km |
+| telephone / telegraph | | 751, ~546 km |
+| telecom, medium not tagged | | 230, ~50,285 km |
+| power | | 1,679, ~20,738 km |
+| mooring / ferry guide cable | | 35, ~8 km |
+| type not tagged | | 5,641, ~34,629 km |
+| total mapped length | ~267,658 km | ~290,351 km |
+| segments with a name (own or system) | 467 | 1,128 |
+| segments in a named OSM system relation | 0 | 97 (74 systems) |
+| segments with Wikidata facts | 0 | 295 (99 items: length 52, inception 52, owners 29, operators 19, voltage 19, connected ends 16, service entry 13) |
+| disused / planned segments | 51 disused (v1 rule, telecom only) | 64 disused / 15 planned |
+| file size | 3,772,160 B | 3,356,774 B |
+
+Decode facts worth keeping: 1,477 of 1,679 power segments are typed by the category tag alone (no power key), so v1's "drop power-tagged ways" rule was also drawing ~1,250 category=power ways as telecom cables. One way carries category=telegraph and power=minor_line: category wins (rule order, tested). Unknown category values seen: sensor 8, disused 6 (now a status), tunnel 3, power;optical 1 (multi-valued: no type claim), communication 1.
+Data-quality note, shown as-is and labelled Wikidata: CANTAT-3's item states a length of 270 km (the real system is far longer); the card says "(Wikidata)" so the provenance is visible.
+
+LICENCES (read at the source this session, recorded in datacore/LICENSING_AUDIT.md): OSM ODbL (openstreetmap.org/copyright); Wikidata CC0 (Wikidata:Licensing); EMODnet cables: schematic telecom routes are TeleGeography's property (NO), actual routes CC BY 4.0 at record level with a commercial originator named (CONDITIONAL, not ingested, filed); TeleGeography: data only by annual licence, price by request (NO; wishlist entry filed).
+
+TESTS: test_submarine_cables_build.py 44 pass (decode table per value, rule order, untagged never guessed from a name, status rules, relation filtering, compact keys, explicit-identifier-only Wikidata join, a build that never asks Wikidata about a name-only way, Wikidata unit normalisation, the registry rewrite touching only this entry, the committed description equal to the one generated from the committed file). client/src/lib/submarineCables.test.ts 13 pass (colour table, expression = legend table, every layer def valid under the MapLibre style spec, file type order and counts, feature cap 12,000, size under 6 MB, layer filters and dashes, add/remove teardown, card fields with units in both systems, no "unknown" filler, tag parsing). One existing assertion changed by design: v1's "power-tagged way is dropped" now asserts the way is the power class and never a telecom class (the owner asked for interconnectors to be shown).
+
+HARNESS: new battery `--page cables` (zero cost when off; 3 layers + 1 source on; one colour expression across the three; legend = the map's colours in the same order; dashed vs dotted; a power card at 1440, 768, 390 and S24 412x915 inside the window with no filler; teardown on off): PASS. Its first run caught a real defect the unit tests had missed: the line-width nested a zoom curve inside "*", which the style spec forbids, so MapLibre silently dropped the solid layer (only disused/planned drew). Fixed, and a style-spec validation test now guards it. Screenshots reviewed against DESIGN.md: legend rows read cleanly, the card's facts grid holds at 390 and S24; seen, not touched: the collapsed Legend chip overlaps the bottom of an open card at 1440 (existing layout, not this layer). The full `--page data` run: see the PR body.
+RESULT vs PRIOR: as expected on power (+1,300 segments incl. category-only power) and on untagged (64% of segments); Wikidata reached 3.4% of segments. File shrank instead of growing.
+STARVED: no (next: PR 2 oil and gas platforms, PR 3 pipelines, on the lead's call).

@@ -5199,3 +5199,19 @@ HONESTY CLAUSE: one receiver does not make the map worldwide by itself, and a pa
 
 THE ASK: (1) send the adhoc key form (Option A), today, free; (2) say yes or no to one receiver and where it will sit (Option B); (3) nothing to buy from Option C now. A second receiver adds a second region and a spare for the feeder keys; decide after the first has run a month.
 SPEND PROPOSED: about USD 200-250 once (Option B). USD 0 recurring.
+
+## 2026-12-07 — SUBMARINE CABLES: landing stations, owners and capacity for most cables are only in TeleGeography's paid data (map agent, owner's ask "the type and the color of the cables … the info on them")
+
+WHAT WE BUILT FREE (PR on branch claude/loving-gauss-fvz23c-cable-types): every OSM submarine cable segment now carries a cable TYPE decoded from its own tags (fibre-optic / telephone-telegraph / telecom medium-not-tagged / power / mooring-ferry / type not tagged), power interconnectors are back as their own class, segments inherit their OSM system relation's name, ends (from/to), voltage and rating, and Wikidata (CC0) adds length, in-service year, owners and connected ends wherever an OSM way or relation carries an explicit `wikidata` / `wikipedia` tag. Counts are in research/experiments.md 2026-12-07.
+
+WHAT IS STILL MISSING, AND WHERE IT EXISTS:
+- Landing stations, owners, ready-for-service date and length for MOST telecom systems (most OSM cable segments carry no name and no wikidata tag), plus capacity.
+- TeleGeography's Submarine Cable Map data has all of it (system name, country, planning status, RFS date, length, ownership, landing points). Read at the source 2026-12-07 (www2.telegeography.com/submarine-cable-faqs-frequently-asked-questions, /license-geocoded-map-data): "We no longer maintain or update a GitHub repository for our data … The raw, geocoded data underlying TeleGeography's interactive maps is available via an annual license"; delivered as a JSON API over S3; PRICE: by request (form / sales@telegeography.com), not published. The old public mirror was CC BY-NC-SA 3.0, non-commercial, so it cannot be used free on a site that will sell data.
+
+BUILD-FIRST ANALYSIS:
+1. Raw material: partly. OSM carries cable geometry (skewed to Europe/NE Atlantic) and, for some systems, names and Wikidata links; Wikidata carries facts for the better-known systems. Done in this PR.
+2. Accumulation: no. Ownership and landing points are not something we observe; time does not record them for us.
+3. Inference: rejected. Joining TeleGeography-style facts by matching cable NAMES to Wikidata items, or guessing a cable's type from its name, would make up data; the layer joins by explicit identifier only.
+4. A further FREE step exists and is filed, not built: EMODnet Human Activities "Cables, Telecommunication / Power, Actual Routes" (record-level CC BY 4.0; read 2026-12-07) for European waters. It is a second geometry source over OSM (needs a dedupe rule) and its telecom record names a commercial originator ("France - SIGCables - Orange ©") whose own terms EMODnet tells users to check, so it is CONDITIONAL in datacore/LICENSING_AUDIT.md. Its "schematic routes" telecom set is TeleGeography's property: NO.
+HONESTY CLAUSE: the free layer will stay thin on landing points and owners outside Europe and outside the systems famous enough to have a Wikidata item. If the owner wants those for every cable, the TeleGeography annual licence is the only lawful complete source we found.
+THE ASK: none required. Optional: request a TeleGeography map-data quote if landing stations/owners for every cable are wanted (price unknown until asked).
