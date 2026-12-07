@@ -2304,6 +2304,15 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 @media (max-width: 639px) {
   .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
 }
+/* 2026-12-06: the analyst-pane case above DID reproduce once the panel grew
+   one more block at its bottom (the "Dashboards & data" group head, 44px):
+   at 768 the last layer row's switch moved up into the FAB's footprint and
+   the self-see x analyst combo check failed, the ratchet doing its job. Same
+   repair as the phone rule, scoped to where that FAB is shown beside an open
+   panel (the analyst pane open, 640-1279px). */
+@media (min-width: 640px) and (max-width: 1279px) {
+  .vt-map-page[data-vt-analyst-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
+}
 .vt-layer-panel-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 10px 8px 14px;
@@ -4133,6 +4142,24 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   min-height: 36px;
 }
 .vt-streams-launch:hover { border-color: rgba(77, 159, 255, 0.35); }
+.vt-streams-launch:active { background: var(--bg-card-hover); }
+.vt-streams-launch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* "Dashboards & data" (GridVision Workstream C item 2, 2026-12-06): the page
+   launchers' list inside the layers panel's last group. Inset like the layer
+   rows instead of running edge to edge, one 6px rhythm, and every launcher a
+   44px target at every width (they were 36px: under the phone minimum). A
+   label that wraps stays left-aligned with the ones that do not. */
+.vt-dash-list { display: flex; flex-direction: column; gap: 6px; padding: 2px 10px 10px; }
+.vt-dash-list .vt-streams-launch {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; row-gap: 2px;
+  align-items: center; align-content: center;
+  margin: 0; min-height: 44px; text-align: left;
+}
+/* icon | label on the first line, the one-line description under the label
+   (it used to share the label's row, so both wrapped into a cramped two-column
+   block and the icon was squeezed to a few px): two readable lines at the
+   panel's 320px, and a long label wraps beside its icon, not under it. */
+.vt-dash-list .vt-streams-launch-sub { grid-column: 2; margin-left: 0; text-align: left; }
 .vt-streams-launch-sub { margin-left: auto; color: var(--text-tertiary); font-size: 10.5px; text-align: right; }
 @media (max-width: 480px) {
   .vt-streams-launch-sub { display: none; }
