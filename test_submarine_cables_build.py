@@ -203,12 +203,15 @@ def test_compact_feature_drops_nulls_and_derivable_url():
 
 
 def test_relation_system_and_way_index():
-    rel = {"type": "relation", "id": 50, "tags": {"name": "NorNed", "voltage": "450000", "from": "Feda",
-                                                  "to": "Eemshaven", "wikidata": "Q1"},
+    rel = {"type": "relation", "id": 50, "tags": {"type": "route", "route": "power", "name": "NorNed", "voltage": "450000",
+                                                  "from": "Feda", "to": "Eemshaven", "wikidata": "Q1"},
            "members": [{"type": "way", "ref": 9, "role": ""}, {"type": "node", "ref": 1, "role": ""}]}
     s = cables.relation_system(rel)
     assert s == {"rel": 50, "name": "NorNed", "voltage": "450000", "from": "Feda", "to": "Eemshaven", "wikidata": "Q1"}
     assert cables.relation_system({"id": 51, "tags": {"type": "power", "voltage": "60000"}}) is None
+    # a charted cable AREA a way sits in is not its system: its name never becomes the cable's
+    assert cables.relation_system({"id": 52, "tags": {"type": "multipolygon", "name": "Anker- und Angelverbot",
+                                                      "seamark:type": "cable_area"}}) is None
     assert cables.way_relations({50: rel}) == {9: [50]}
 
 

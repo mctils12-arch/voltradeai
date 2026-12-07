@@ -289,6 +289,7 @@ def line_km(coords):
 
 
 # ── relations (systems) ─────────────────────────────────────────────────────
+SYSTEM_RELATION_TYPES = ("route", "power", "circuit")
 SYSTEM_TAGS = ("name", "ref", "operator", "owner", "voltage", "rating", "circuits", "frequency",
                "from", "to", "wikidata", "wikipedia", "start_date")
 
@@ -297,6 +298,11 @@ def relation_system(rel):
     """The system-level facts an OSM relation carries, or None if it names
     nothing (an unnamed circuit relation adds no information to a card)."""
     tags = rel.get("tags") or {}
+    # only cable-system relations (route / power circuit); a way can also sit
+    # in an area multipolygon (a charted cable area or fairway) whose name is
+    # NOT the cable's system name (2 such relations on 2026-12-07)
+    if tags.get("type") not in SYSTEM_RELATION_TYPES:
+        return None
     name = tags.get("name") or tags.get("name:en")
     if not name and not tags.get("ref") and not tags.get("wikidata") and not tags.get("wikipedia"):
         return None
