@@ -122589,3 +122589,23 @@ TESTS:
 OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green (ts_any, boundary_any and palette counters unchanged).
 NEXT: the owner opens /app?perf=1#/data on the S24, does the A.5 scenario (zoom with tilt, terrain + five layers), and pastes the reading.
 STARVED: no.
+
+ADDENDUM (2026-12-07, lead, before the PR opened): the reading now says what the machine is and what a slow map feels like.
+- WHY. Owner report 12:01 ET with a screenshot of /data, tilted 3D near Sandy Hook NJ: "the system is very slow". What was measured the same hour:
+  - Server: CPU averaged 0.5 of 24 cores over 6 h; HTTP p50 about 40 ms, p99 under 600 ms; the owner's own requests around 12:01 took 4-380 ms.
+  - The owner's layers at 12:01, from the request log: aircraft, vessels, trains, flight restrictions, the US power grid (plus 3D terrain in the screenshot).
+  - A fresh default page: 9 style layers, 38 MB heap, almost no script time.
+  - The owner's layer set in the lab: 0.4-0.8 map repaints a second at rest; heap flat at 27 MB over 20 minutes after forced GC (1,447 DOM nodes and about 388 listeners throughout). No runaway repaint and no leak at rest.
+  - NOT measured: the cost of a frame on the owner's GPU. The lab renders on the CPU.
+- A LAB ARTIFACT, recorded so it is not chased again: a profile showed 3.7-4 s of `typedArrayToBase64` during a 16 s pan. That was the profiler's own `page.evaluate(() => map.easeTo(...))` returning the map object, which Playwright then serialized. Not a page cost.
+- FOUND IN THE HUD ITSELF: its "frame p50 / p95" rows are the script time inside the shared loop's callbacks (0.0-0.5 ms in the harness). They stay near zero while the GPU is the limit, so they could never show a map drawing at 15 frames a second.
+- BUILT.
+  - Frame gap p50 (with its rate), p95 and worst: the time between animation frames over the last 300 frames, from the frame's own timestamp (not the loop's clamped dt). A gap of 5 s or more is a resumed tab and is not counted.
+  - Map repaints per second over 5 s: near zero at rest, the frame rate while something animates.
+  - The overlay now shows frame gap p50, frame gap p95, map repaints/s, imagery tiles, DEM tiles, long tasks, heap (still 7 rows). The copy carries every row.
+  - Six device lines in the copied reading: the GPU (WebGL renderer string from the map's own context), the canvas in device pixels with megapixels drawn per frame and the map's pixel ratio, the page's device class with its reasons, the overload flag and the governor's last ratio, CPU cores and device memory, the layers that are on (from the page's own view memory), style-layer and source counts. Each field is read on its own; an unreadable one prints n/a.
+  - Counting only: one render listener and one frame callback, both removed on teardown. Nothing runs without the flag.
+- CODE FACT filed for the fix that follows the reading: the governor (lib/deviceTier.ts) acts only when the median frame is over 90 ms (GOV_OVERLOAD_MS, about 11 fps) and calls under 30 ms calm; between them nothing changes, and a "full" device renders at up to 2x pixel ratio. A machine drawing the 3D scene at 12-30 fps gets no help. Unconfirmed as the owner's cause until the reading is in.
+- TESTS: mapPerfHud.test.ts 16 pass (10 new: device lines with and without data, the stored-layers reader, the reading's line order, readDevice against a shim and a throwing canvas, frame gaps incl. the resumed tab and the sliding window, the repaint rate, the rows and their levels, the two hooks and their teardown).
+- HARNESS, perfhud battery re-run on the rebased branch (390 / S24 / 768 / 1440): 7 rows shown, covers no control, no overflow, a 34-line reading with the device lines and the frame gap (both now asserted). 0 failures. Screenshots reviewed at 390, S24 and 1440.
+- OTHER CHECKS: tsc 6 <= 6; counter ratchet green.
