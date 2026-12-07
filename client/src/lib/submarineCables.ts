@@ -102,11 +102,13 @@ export interface CableSystem {
 }
 export interface CableWikidata {
   qid: string; label?: string; length_km?: number; service_year?: number; retired_year?: number;
-  inception_year?: number; voltage_v?: number; power_mw?: number;
+  inception_year?: number; opened_year?: number; demolished_year?: number; voltage_v?: number; power_mw?: number;
+  design_gbps?: number; tg_id?: string;
   operators?: string[]; owners?: string[]; connects?: string[]; ends?: string[];
 }
 export interface CableDoc {
   systems?: CableSystem[];
+  groups?: CableGroup[];
   wikidata?: Record<string, CableWikidata>;
 }
 /** Feature properties as MapLibre hands them back on click (primitives). */
@@ -170,19 +172,69 @@ export interface CableCard {
   sourceUrl: string;
 }
 
-/** The click card for one cable segment. Each fact appears only when the
- *  file has it, and says which source it came from when that is not OSM. */
+/** A cable system of 2+ mapped sections (the build's `groups`). */
+export interface CableGroup {
+  sec: number; km: number; land: number; open: number; n?: string; cc?: string[]; rel?: number[]; wd?: string;
+}
+
+export const NOT_IN_SOURCES = "not in our sources";
+/** What the end symbol means, said the same way on the map legend and the card. */
+export const CABLE_END_LABEL = "Mapped section ends at sea; the cable continues (route not in our source)";
+export const CABLE_END_ICON = "vt-cable-break";
+export const CABLE_END_COLOR = "#e2e8f0";
+export const CABLE_TRAFFIC_NOTE = "Not public: no source publishes live traffic on any submarine cable.";
+const TELECOM_TYPES: readonly CableType[] = ["fibre", "telephone", "telecom"];
+
+/** Design capacity in Gbit/s -> "12.8 Tbit/s" | "280 Mbit/s". */
+export function fmtDesignCapacity(gbps: number | null | undefined): string | null {
+  if (gbps == null || !(gbps > 0)) return null;
+  if (gbps >= 1000) return `${(gbps / 1000).toLocaleString("en-US", { maximumFractionDigits: 1 })} Tbit/s`;
+  if (gbps >= 1) return `${gbps.toLocaleString("en-US", { maximumFractionDigits: 1 })} Gbit/s`;
+  return `${(gbps * 1000).toLocaleString("en-US", { maximumFractionDigits: 0 })} Mbit/s`;
+}
+
+const STRUCTURE_WORDS: Readonly<Record<string, string>> = {
+  generator: "a wind turbine or generator", substation: "an offshore substation", transformer: "an offshore substation",
+  converter: "a converter station", plant: "a power plant", tower: "a power tower", pole: "a power pole",
+  terminal: "a line terminal", portal: "a line portal", switch: "a switch", offshore_platform: "an offshore platform",
+  pumping_rig: "a pumping rig", platform: "a platform", petroleum_well: "a well", lighthouse: "a lighthouse",
+  light_vessel: "a light vessel", mooring: "a mooring", pile: "a pile",
+};
+
+/** MapLibre hands array properties back as JSON strings. */
+function arr(v: unknown): string[] {
+  if (Array.isArray(v)) return v.map(String);
+  if (typeof v === "string" && v.startsWith("[")) { try { const a = JSON.parse(v); return Array.isArray(a) ? a.map(String) : []; } catch { return []; } }
+  return typeof v === "string" && v ? [v] : [];
+}
+const num = (v: unknown): number | null => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? n : null; };
+
+/** Wikipedia tag "en:Title" -> article URL (linked, never copied: CC BY-SA). */
+export function wikipediaUrl(tag: unknown): string | null {
+  const m = str(tag)?.match(/^([a-z][a-z-]{1,11}):(.+)$/);
+  return m ? `https://${m[1]}.wikipedia.org/wiki/${encodeURIComponent(m[2].trim().replace(/ /g, "_"))}` : null;
+}
+
+/** The click card for one cable section, describing its whole cable system
+ *  where the build joined sections into one. The asked-for fields (owners,
+ *  ready for service, length, landing points, design capacity) always show,
+ *  reading "not in our sources" when no source we hold states them; every
+ *  other field appears only when the file has it. Each value names its source
+ *  when that is not OSM. */
 export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, units: UnitSystem = getUnits()): CableCard {
   const t: CableType = isCableType(p.t) ? p.t : "untagged";
-  const sysIdx = typeof p.s === "number" ? p.s : (p.s != null && p.s !== "" ? Number(p.s) : NaN);
-  const sys: CableSystem | undefined = Number.isInteger(sysIdx) ? doc?.systems?.[sysIdx] : undefined;
-  const qid = str(p.wd) || sys?.wikidata || null;
+  const sysIdx = num(p.s);
+  const sys: CableSystem | undefined = sysIdx != null && Number.isInteger(sysIdx) ? doc?.systems?.[sysIdx] : undefined;
+  const gIdx = num(p.g);
+  const grp: CableGroup | undefined = gIdx != null && Number.isInteger(gIdx) ? doc?.groups?.[gIdx] : undefined;
+  const qid = str(p.wd) || sys?.wikidata || grp?.wd || null;
   const wd: CableWikidata | undefined = qid ? doc?.wikidata?.[qid] : undefined;
   const status = p.st === "disused" || p.st === "planned" ? (p.st as CableStatus) : null;
+  const telecom = TELECOM_TYPES.includes(t);
 
   const segName = str(p.n);
-  const sysName = sys?.name || null;
-  const title = segName || sysName || wd?.label || CABLE_TYPE_LABEL[t];
+  const sysName = grp?.n || sys?.name || wd?.label || null;
+  const title = sysName || segName || CABLE_TYPE_LABEL[t];
 
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
@@ -190,51 +242,81 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const basis = str(p.tb);
   add("Type", CABLE_TYPE_LABEL[t]);
   if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `OSM tag ${basis}`);
-  if (sysName && sysName !== title) add("System", sysName);
-  else if (!sysName && wd?.label && wd.label !== title) add("System", `${wd.label} (Wikidata)`);
+  if (segName && segName !== title) add("This section", segName);
+  const segKm = num(p.km);
+  if (grp) add("Mapped in our source", `${grp.sec} sections, ${fmtKm(grp.km, 0, units)} (OSM)`);
+  else if (segKm != null) add("Mapped in our source", `1 section, ${fmtKm(segKm, segKm < 10 ? 1 : 0, units)} (OSM)`);
   add("Reference", str(p.ref) || sys?.ref || null);
   if (status) add("Status", CABLE_STATUS_LABEL[status]);
 
+  const owner = str(p.ow) || sys?.owner || null;
+  add("Owners", owner || (wd?.owners ? `${list(wd.owners)} (Wikidata)` : NOT_IN_SOURCES));
   const op = str(p.op) || sys?.operator || null;
   add("Operator", op || (wd?.operators ? `${list(wd.operators)} (Wikidata)` : null));
-  const owner = str(p.ow) || sys?.owner || null;
-  add("Owners", owner || (wd?.owners ? `${list(wd.owners)} (Wikidata)` : null));
 
   const osmStart = yearOf(p.sd) || yearOf(sys?.start_date);
-  add("In service since", osmStart || (wd?.service_year ? `${wd.service_year} (Wikidata)` : null));
-  const retired = yearOf(p.ed) || (wd?.retired_year ? `${wd.retired_year} (Wikidata)` : null);
+  const wdStart = wd?.service_year || wd?.opened_year;
+  add("Ready for service", osmStart || (wdStart ? `${wdStart} (Wikidata)` : NOT_IN_SOURCES));
+  if (!osmStart && !wdStart && wd?.inception_year) add("Inception", `${wd.inception_year} (Wikidata)`);
+  const retired = yearOf(p.ed) || ((wd?.retired_year || wd?.demolished_year) ? `${wd.retired_year || wd.demolished_year} (Wikidata)` : null);
   add("Retired", retired);
-  if (!osmStart && !wd?.service_year && wd?.inception_year) add("Inception", `${wd.inception_year} (Wikidata)`);
 
-  if (wd?.length_km) add("System length", `${fmtKm(wd.length_km, 0, units)} (Wikidata)`);
+  add("Length", wd?.length_km ? `${fmtKm(wd.length_km, 0, units)} (Wikidata, whole system)` : NOT_IN_SOURCES);
   const segLen = parseOsmLengthKm(p.len);
   if (segLen != null) add("Length (OSM tag)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
 
-  if (sys?.from && sys?.to) add("Ends", `${sys.from} to ${sys.to}`);
-  else if (wd?.connects || wd?.ends) add("Ends / landing points", `${list([...(wd.connects || []), ...(wd.ends || [])])} (Wikidata)`);
+  const named = sys?.from && sys?.to ? `${sys.from} to ${sys.to} (OSM)`
+    : (wd?.connects || wd?.ends) ? `${list([...(wd.connects || []), ...(wd.ends || [])])} (Wikidata)` : null;
+  add("Landing points", named || NOT_IN_SOURCES);
+  const reach = grp?.cc?.length ? grp.cc : arr(p.lc);
+  if (reach.length) add("Mapped ends reach land in", `${reach.join(", ")} (Natural Earth coastlines)`);
+  const oe = num(p.oe) || 0;
+  const groupOpen = grp?.open || 0;
+  if (oe > 0) add("Where the map stops", `${oe === 1 ? "One end stops" : "Both ends stop"} where the source stops charting; the cable continues, its route is not in our source.`);
+  else if (groupOpen > 0) add("Where the map stops", `${groupOpen} end${groupOpen === 1 ? "" : "s"} of this system's mapped sections stop at sea: the cable continues there, route not in our source.`);
+  const se = arr(p.se).map((w) => STRUCTURE_WORDS[w] || w);
+  if (se.length) add("Ends at", `${list(se)} at sea (OSM)`);
 
+  if (telecom) {
+    add("Design capacity", fmtDesignCapacity(wd?.design_gbps) ? `${fmtDesignCapacity(wd?.design_gbps)} (Wikidata; design capacity, not traffic)` : NOT_IN_SOURCES);
+    add("Traffic", CABLE_TRAFFIC_NOTE);
+  }
   const volt = fmtVoltageTag(p.v) || fmtVoltageTag(sys?.voltage)
     || (wd?.voltage_v ? `${fmtVoltageTag(wd.voltage_v)} (Wikidata)` : null);
   add("Voltage", volt);
   // a multi-circuit relation lists one value per circuit ("250 MW;250 MW;440 MW"): shown as a list, not summed
   const rating = sys?.rating ? sys.rating.split(";").map((s) => s.trim()).filter(Boolean).join(" / ") : null;
-  add("Rating", rating || (wd?.power_mw ? `${wd.power_mw.toLocaleString("en-US")} MW (Wikidata)` : null));
-  add("Capacity", str(p.cap));
+  const ratingVal = rating || (wd?.power_mw ? `${wd.power_mw.toLocaleString("en-US")} MW (Wikidata)` : null);
+  if (t === "power") add("Rating (design)", ratingVal || NOT_IN_SOURCES);
+  else add("Rating", ratingVal);
+  add("Capacity (OSM tag)", str(p.cap));
   add("Circuits", str(p.ci) || sys?.circuits || null);
   add("Cables", str(p.cb));
   if (qid && wd) add("Wikidata", qid);
 
   const id = str(p.id);
   const sourceUrl = id ? `https://www.openstreetmap.org/way/${id}` : "https://www.openstreetmap.org/copyright";
-  const subtitle = [CABLE_TYPE_SHORT[t], status === "disused" ? "disused" : status === "planned" ? "planned" : null]
-    .filter(Boolean).join(" · ");
+  const subtitle = [CABLE_TYPE_SHORT[t], status === "disused" ? "disused" : status === "planned" ? "planned" : null,
+    oe > 0 ? "mapped section ends at sea" : null].filter(Boolean).join(" · ");
+  const wp = wikipediaUrl(p.wp) || wikipediaUrl(sys?.wikipedia);
   const body = [
     sys ? `Part of OSM relation ${sys.rel}: https://www.openstreetmap.org/relation/${sys.rel}` : null,
     qid && wd ? `Wikidata item: https://www.wikidata.org/wiki/${qid}` : null,
+    wp ? `Wikipedia article (linked, not copied; CC BY-SA): ${wp}` : null,
+    wd?.tg_id ? `TeleGeography's page for this system (a link only; their data is licensed and not used here): https://www.submarinecablemap.com/submarine-cable/${wd.tg_id}` : null,
     CABLE_COVERAGE_NOTE,
-    `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}.`,
+    `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
   ].filter(Boolean).join("\n\n");
   return { title, subtitle, body, facts, sourceTag: wd ? "OSM · WIKIDATA" : "OSM", sourceUrl };
+}
+
+/** The open-water section ends as a point collection for the symbol layer
+ *  (`b` = the bearing the cable leaves the mapped section on). */
+export function cableEndPoints(doc: { open_ends?: unknown } | null | undefined): { type: "FeatureCollection"; features: unknown[] } {
+  const rows = Array.isArray(doc?.open_ends) ? (doc!.open_ends as unknown[]) : [];
+  const features = rows.filter((r): r is number[] => Array.isArray(r) && r.length >= 4 && r.every((x) => Number.isFinite(Number(x))))
+    .map((r) => ({ type: "Feature", properties: { id: Number(r[2]), b: Number(r[3]) }, geometry: { type: "Point", coordinates: [Number(r[0]), Number(r[1])] } }));
+  return { type: "FeatureCollection", features };
 }
 
 // ── map wiring (structural map type: no maplibre import) ────────────────────
@@ -275,6 +357,27 @@ export function cableLayerDefs(): Record<keyof typeof CABLE_LAYER_IDS, Record<st
   };
 }
 
+export const CABLE_END_SOURCE_ID = "submarine-cable-ends";
+export const CABLE_END_LAYER_ID = "submarine-cable-ends";
+
+/** The open-water section-end symbol (SYMBOLS NOT DOTS: a registry SDF shape,
+ *  rotated so its dots point the way the cable goes on). A symbol layer, so
+ *  it draws above every line (lib/drapeOrder.ts keeps lines beneath symbols). */
+export function cableEndLayerDef(): Record<string, unknown> {
+  return {
+    id: CABLE_END_LAYER_ID, type: "symbol", source: CABLE_END_SOURCE_ID,
+    layout: {
+      "icon-image": CABLE_END_ICON,
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.32, 6, 0.45, 10, 0.6],
+      "icon-rotate": ["-", ["get", "b"], 90],
+      "icon-rotation-alignment": "map",
+      "icon-allow-overlap": true,
+      "icon-ignore-placement": true,
+    },
+    paint: { "icon-color": CABLE_END_COLOR, "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
+  };
+}
+
 export function addCableLayers(map: CableMap, data: unknown, beforeId?: string): void {
   if (!map.getSource(CABLE_SOURCE_ID)) {
     map.addSource(CABLE_SOURCE_ID, { type: "geojson", data, attribution: CABLE_ATTRIBUTION });
@@ -283,6 +386,10 @@ export function addCableLayers(map: CableMap, data: unknown, beforeId?: string):
   for (const k of ["active", "disused", "planned"] as const) {
     if (!map.getLayer(defs[k].id as string)) map.addLayer(defs[k], beforeId);
   }
+  if (!map.getSource(CABLE_END_SOURCE_ID)) {
+    map.addSource(CABLE_END_SOURCE_ID, { type: "geojson", data: cableEndPoints(data as { open_ends?: unknown }) });
+  }
+  if (!map.getLayer(CABLE_END_LAYER_ID)) map.addLayer(cableEndLayerDef());
 }
 
 /** Teardown on toggle-off: every layer, then the source. */
@@ -290,9 +397,10 @@ export function removeCableLayers(map: CableMap): boolean {
   // A map whose style is already torn down (page leaving) throws on getLayer:
   // nothing is left to remove then, which the false return says.
   try {
-    for (const id of [CABLE_LAYER_IDS.planned, CABLE_LAYER_IDS.disused, CABLE_LAYER_IDS.active]) {
+    for (const id of [CABLE_END_LAYER_ID, CABLE_LAYER_IDS.planned, CABLE_LAYER_IDS.disused, CABLE_LAYER_IDS.active]) {
       if (map.getLayer(id)) map.removeLayer(id);
     }
+    if (map.getSource(CABLE_END_SOURCE_ID)) map.removeSource(CABLE_END_SOURCE_ID);
     if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID);
     return true;
   } catch {
@@ -301,7 +409,7 @@ export function removeCableLayers(map: CableMap): boolean {
 }
 
 /** Status line for the layers panel, from the file's own counts. */
-export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number }>; osm_base?: string | null; retrieved_date?: string } | null): string {
+export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number }>; osm_base?: string | null; retrieved_date?: string; ends?: { open?: number } } | null): string {
   const bt = doc?.by_type;
   const power = bt?.power?.segments;
   const untagged = bt?.untagged?.segments;
@@ -309,5 +417,7 @@ export function cableStatusNote(doc: { count?: number; by_type?: Record<string, 
     .filter(Boolean).join(", ");
   // data age (RENDERING & MOTION LAW V): the OSM snapshot the file was built from
   const asOf = (doc?.osm_base || doc?.retrieved_date || "").slice(0, 10);
-  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}. Coverage skewed to Europe / NE Atlantic.`;
+  const open = doc?.ends?.open;
+  const ends = open ? ` ${open.toLocaleString("en-US")} mapped sections stop at sea where the source stops charting (marked; the cables continue).` : "";
+  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends} Coverage skewed to Europe / NE Atlantic.`;
 }
