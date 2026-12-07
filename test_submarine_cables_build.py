@@ -249,7 +249,7 @@ def test_wikidata_facts_units_and_items():
     ent = _ent("Q631037", {
         "P2043": [{"amount": "+200", "unit": "http://www.wikidata.org/entity/Q828224"}],
         "P729": [{"time": "+2010-04-00T00:00:00Z"}],
-        "P2436": [{"amount": "+150", "unit": "http://www.wikidata.org/entity/Q3241121"}],
+        "P2436": [{"amount": "+150", "unit": "http://www.wikidata.org/entity/Q2554092"}],  # kilovolt (v2 read Q3241121, which is milligram)
         "P137": [{"id": "Q1662830"}],
         "P2789": [{"id": "Q823183"}],
     }, "BorWin1")
@@ -288,8 +288,127 @@ def test_committed_registry_counts_match_the_committed_file():
     with open(cables.LAYERS_JSON) as f:
         entry = next(e for e in json.load(f)["layers"] if e.get("id") == "submarine_cables")
     stats = {k: doc[k] for k in ("count", "approx_total_km", "by_type", "named_segments",
-                                 "segments_with_wikidata_facts")}
+                                 "segments_with_wikidata_facts", "ways_with_open_end", "share_km_with_open_end")}
     assert entry["description"] == cables.registry_description(stats)
     assert doc["count"] == len(doc["features"]) <= cables.MAX_FEATURES
     assert doc["type_order"] == list(cables.CABLE_TYPES)
     assert sum(b["segments"] for b in doc["by_type"].values()) == doc["count"]
+
+
+# ── section ends and cable systems (2026-12-07, owner's bug report) ─────────
+
+def _island(x0=0.0, y0=0.0, size=1.0, name=None):
+    ring = [[x0, y0], [x0 + size, y0], [x0 + size, y0 + size], [x0, y0 + size], [x0, y0]]
+    return {"type": "Feature", "properties": {"NAME_EN": name} if name else {},
+            "geometry": {"type": "Polygon", "coordinates": [ring]}}
+
+
+def _fc(*feats):
+    return {"type": "FeatureCollection", "features": list(feats)}
+
+
+def _cfeat(fid, coords, **props):
+    return {"type": "Feature", "properties": {"t": "fibre", "id": fid, **props},
+            "geometry": {"type": "LineString", "coordinates": [list(c) for c in coords]}}
+
+
+def test_land_index_inside_near_and_far():
+    land = cables.LandIndex([_fc(_island())], _fc(_island(name="Testland")))
+    assert land.is_land((0.5, 0.5))                 # inside
+    assert land.is_land((1.03, 0.5))                # ~3.3 km off the east coast
+    assert not land.is_land((1.3, 0.5))             # ~33 km out
+    assert land.country((0.5, 0.5)) == "Testland"
+    assert land.country((1.1, 0.5)) == "Testland"   # landed end just offshore: nearest country within 25 km
+    assert land.country((3.0, 3.0)) is None
+
+
+def test_classify_ends_land_joined_open():
+    land = cables.LandIndex([_fc(_island())])
+    a = _cfeat(1, [(0.9, 0.5), (3.0, 0.5)])         # leaves the island, stops at (3, 0.5)
+    b = _cfeat(2, [(3.0, 0.5), (5.0, 0.5)])         # picks up there, stops at sea at (5, 0.5)
+    ends = cables.classify_ends([a, b], land)
+    assert ends == [("land", "joined"), ("joined", "open")]
+
+
+def test_open_end_at_a_turbine_is_a_real_end_not_a_source_gap():
+    doc = {"elements": [{"type": "node", "id": 10, "lat": 0.5, "lon": 5.0, "tags": {"power": "generator"}}]}
+    assert cables.classify_open_end(10, (5.0, 0.5), doc, {1, 2}) == ("structure", "generator")
+
+
+def test_open_end_shared_with_a_non_charted_power_cable_continues():
+    doc = {"elements": [{"type": "node", "id": 10, "lat": 0.5, "lon": 5.0},
+                        {"type": "way", "id": 99, "nodes": [10, 11], "tags": {"power": "cable"}},
+                        {"type": "way", "id": 2, "nodes": [9, 10], "tags": {"seamark:type": "cable_submarine"}}]}
+    assert cables.classify_open_end(10, (5.0, 0.5), doc, {1, 2}) == ("continues", "power=cable")
+
+
+def test_open_end_near_a_platform_and_a_bare_end():
+    near = {"elements": [{"type": "node", "id": 10, "lat": 0.5, "lon": 5.0},
+                         {"type": "way", "id": 7, "center": {"lat": 0.5015, "lon": 5.0}, "tags": {"man_made": "offshore_platform"}}]}
+    assert cables.classify_open_end(10, (5.0, 0.5), near, set()) == ("structure", "offshore_platform")
+    far = {"elements": [{"type": "node", "id": 10, "lat": 0.5, "lon": 5.0},
+                        {"type": "way", "id": 7, "center": {"lat": 0.52, "lon": 5.0}, "tags": {"man_made": "offshore_platform"}}]}
+    assert cables.classify_open_end(10, (5.0, 0.5), far, set()) == ("source_stops", None)
+    bare = {"elements": [{"type": "node", "id": 10, "lat": 0.5, "lon": 5.0}]}
+    assert cables.classify_open_end(10, (5.0, 0.5), bare, set()) == ("source_stops", None)
+
+
+def test_refine_open_ends_records_the_structure_and_keeps_true_gaps():
+    a = _cfeat(1, [(0.9, 0.5), (3.0, 0.5)])
+    b = _cfeat(2, [(7.0, 0.5), (9.0, 0.5)])
+    ways = {1: {"nodes": [100, 101]}, 2: {"nodes": [200, 201]}}
+    doc = {"elements": [{"type": "node", "id": 101, "lat": 0.5, "lon": 3.0, "tags": {"power": "generator"}},
+                        {"type": "node", "id": 201, "lat": 0.5, "lon": 9.0}]}
+    ends = cables.refine_open_ends([a, b], [("land", "open"), ("open", "open")], ways, doc)
+    assert ends == [("land", "structure"), ("open", "open")]
+    assert a["properties"]["se"] == ["generator"]
+    assert cables.open_end_nodes([a, b], ends, ways) == {(1, 0): 200, (1, 1): 201}
+
+
+def test_group_systems_by_relation_wikidata_or_touching_name():
+    systems = [{"rel": 5, "name": "NorNed"}]
+    f = [_cfeat(1, [(0, 0), (1, 0)], s=0), _cfeat(2, [(5, 5), (6, 5)], s=0),            # same relation, apart
+         _cfeat(3, [(10, 0), (11, 0)], wd="Q9"), _cfeat(4, [(20, 0), (21, 0)], wd="Q9"),  # same item, apart
+         _cfeat(5, [(30, 0), (31, 0)], n="AAE-1"), _cfeat(6, [(31.005, 0), (32, 0)], n="AAE-1"),  # same name, touching
+         _cfeat(7, [(50, 0), (51, 0)], n="AAE-1"),                                        # same name, far away
+         _cfeat(8, [(60, 0), (61, 0)])]
+    g = cables.group_systems(f, systems)
+    assert g[0] == g[1] and g[2] == g[3] and g[4] == g[5]
+    assert g[6] != g[4]          # a shared name alone never joins two distant cables
+    assert len({g[0], g[2], g[4], g[6], g[7]}) == 5
+
+
+def test_outward_bearing():
+    assert cables.outward_bearing((0, 0), (1, 0)) == 90
+    assert cables.outward_bearing((0, 0), (0, 1)) == 0
+    assert cables.outward_bearing((0, 1), (0, 0)) == 180
+
+
+def test_build_groups_marks_open_ends_and_summarises_systems():
+    land = cables.LandIndex([_fc(_island())], _fc(_island(name="Testland")))
+    a = _cfeat(1, [(0.9, 0.5), (3.0, 0.5)], n="X")
+    b = _cfeat(2, [(3.0, 0.5), (5.0, 0.5)], n="X")
+    feats = [a, b]
+    ends = cables.classify_ends(feats, land)
+    roots = cables.group_systems(feats, [])
+    groups, pts = cables.build_groups(feats, [], {}, ends, roots, land)
+    assert groups == [{"sec": 2, "km": round(a["properties"]["km"] + b["properties"]["km"]), "land": 1,
+                       "open": 1, "n": "X", "cc": ["Testland"]}]
+    assert a["properties"]["g"] == b["properties"]["g"] == 0
+    assert b["properties"]["oe"] == 1 and "oe" not in a["properties"]
+    assert pts == [[5.0, 0.5, 2, 90]]   # the dots point onward, east
+    st = cables.end_stats(feats, ends, groups)
+    assert st["ways_with_open_end"] == 1 and st["ends"]["open"] == 1 and st["group_count"] == 1
+
+
+def test_committed_file_open_ends_point_at_real_open_ends():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    by_id = {f["properties"]["id"]: f for f in doc["features"]}
+    assert len(doc["open_ends"]) == doc["ends"]["open"]
+    for lon, lat, wid, bearing in doc["open_ends"]:
+        c = by_id[wid]["geometry"]["coordinates"]
+        assert [lon, lat] in (c[0], c[-1])
+        assert by_id[wid]["properties"]["oe"] >= 1
+        assert 0 <= bearing < 360
+    assert doc["ways_with_open_end"] == sum(1 for f in doc["features"] if f["properties"].get("oe"))
