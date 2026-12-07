@@ -165,6 +165,7 @@ test("every path reports its backoff changes, and the audit writer is wired wher
   assert.doesNotMatch(routes, /noteBackoff|noteRecovered/);
   assert.ok(routes.includes('backoffBump("digitraffic")') && routes.includes('backoffBump("entur")'), "other feeds still use the plain helpers");
   assert.ok(route.includes('noteViewportOutage(String(e?.message || e), "502");'));
+  assert.ok(route.includes('if (answer.refreshError) noteViewportOutage(answer.refreshError, "held rows");'), "a cold view answered from the snapshot through a failed refresh is an outage too");
   assert.ok(route.includes('.catch((e) => noteViewportOutage(String(e?.message || e), "cached rows"));'), "a warm view whose refresh fails is an outage too");
   assert.equal(src("sweepFailover.ts").split('noteBackoff(s.p.key, "sweep-failover"').length - 1, 2, "both failure branches");
   assert.ok(src("sweepFailover.ts").includes('noteRecovered(s.p.key, "sweep-failover", at);'));

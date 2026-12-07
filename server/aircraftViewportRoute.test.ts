@@ -5,6 +5,10 @@
 // handler, cache, in-flight slots, provider chain (fetchDiscs), row mapper and
 // envelope, with stand-in providers answering in place of the three networks
 // and a recorder in place of the archive. Nothing here reaches a network.
+//
+// What the route holds for a view comes from a real GlobalSnapshot fed by the
+// real fix bus, exactly as in production: every disc a stand-in provider
+// answers is published by fetchDiscs and lands in it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import express from "express";
@@ -14,6 +18,9 @@ import { UpstreamGovernor } from "./adsbGovernor";
 import { mapPointAircraft, planDiscs, tilingEnvelope } from "./aircraftTiling";
 import { resetProviderEvents, setProviderAuditWriter, viewportOutageState } from "./providers/aircraft/providerEvents";
 import type { GapFiller } from "./coverageGapFill";
+import { GlobalSnapshot } from "./globalSnapshot";
+import { publishFixes, subscribeFixes } from "./aircraftFixBus";
+import { PARTIAL_RETRY_AFTER_MS } from "./aircraftViewportFirst";
 
 /** one box per plan size (aircraftTiling.planDiscs) */
 export const BOX = {
@@ -52,6 +59,8 @@ export interface Mounted {
   handle: AircraftViewportHandle;
   /** every provider request, in order */
   asked: { provider: ProviderKey; url: string }[];
+  /** the worldwide snapshot's stand-in: a real GlobalSnapshot on the real fix bus */
+  snapshot: GlobalSnapshot;
   /** what was handed to the archive */
   archived: unknown[][];
   /** the route's backoff table (as routes.ts keeps it) */
@@ -74,6 +83,8 @@ export interface MountOptions {
 export async function mount(o: MountOptions = {}): Promise<Mounted> {
   const asked: Mounted["asked"] = [];
   const archived: unknown[][] = [];
+  const snapshot = new GlobalSnapshot();
+  const unsubscribe = subscribeFixes((b) => snapshot.ingest(b, Date.now()));
   const backoff: Mounted["backoff"] = {};
   for (const p of o.inBackoff ?? []) backoff[p] = { failures: 1, until: Date.now() + 600_000 };
   const fetchImpl = (async (url: string) => {
@@ -107,12 +118,48 @@ export async function mount(o: MountOptions = {}): Promise<Mounted> {
     env: {} as NodeJS.ProcessEnv,
     gapFill: noGapFill,
     archiveAircraft: (aircraft) => { archived.push(aircraft); },
+    heldRows: (bbox) => snapshot.rows({ bbox }),
     ...(o.extra ?? {}),
   });
   const server = app.listen(0);
   await new Promise<void>((r) => server.once("listening", () => r()));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { base, handle, asked, archived, backoff, close: () => new Promise<void>((r) => server.close(() => r())) };
+  return {
+    base, handle, asked, snapshot, archived, backoff,
+    close: () => new Promise<void>((r) => { unsubscribe(); server.close(() => r()); }),
+  };
+}
+
+/** Put `ages.length` aircraft into the snapshot through the fix bus, the way
+ *  the worldwide sweep does: one per age (seconds), at the box's centre. */
+export function hold(box: { lamin: number; lamax: number; lomin: number; lomax: number }, agesS: number[], provider = "adsbfi"): string[] {
+  const lat = (box.lamin + box.lamax) / 2;
+  const lon = (box.lomin + box.lomax) / 2;
+  const now = Date.now();
+  const aircraft = agesS.map((age, i) => ({
+    icao24: `5e${i.toString(16).padStart(4, "0")}`, callsign: `HLD${i}`, registration: `N5E${i}`, lat: lat + i * 0.02, lon,
+    altitude_m: 10_000, on_ground: false, velocity_ms: 230, heading: 270, type: "A320", category: "A3", seen_pos: age,
+  }));
+  publishFixes({ provider, origin: "sweep-failover", aircraft, fetchedAt: now, upstreamNowMs: now });
+  return aircraft.map((a) => a.icao24);
+}
+
+interface Polled { status: number; text: string; body: Record<string, any>; cacheControl: string | null; retryAfter: string | null }
+async function get(url: string): Promise<Polled> {
+  const r = await fetch(url);
+  const text = await r.text();
+  return { status: r.status, text, body: JSON.parse(text), cacheControl: r.headers.get("cache-control"), retryAfter: r.headers.get("retry-after") };
+}
+/** poll as a map does until the answer is no longer partial; every answer on the way is returned */
+async function pollUntilFinished(url: string, everyMs = 40, maxMs = 6_000): Promise<Polled[]> {
+  const seen: Polled[] = [];
+  for (const t0 = Date.now(); Date.now() - t0 < maxMs;) {
+    const r = await get(url);
+    seen.push(r);
+    if (r.status !== 200 || !r.body.partial) return seen;
+    await new Promise((res) => setTimeout(res, everyMs));
+  }
+  throw new Error(`still partial after ${maxMs} ms`);
 }
 
 /** silence the module's console lines and start from clean provider-event state */
@@ -162,19 +209,28 @@ test("a finished refresh: 200, the envelope and rows exactly as the handler has 
   } finally { await m.close(); }
 }));
 
-test("a cache HIT is byte for byte the finished refresh plus `cached: true`, with no provider asked again", () => quiet(async () => {
+// BACKWARD COMPATIBILITY. `finishedBody` builds, key for key, the body main's
+// handler sends for a finished refresh; the commit that moved the handler here
+// unchanged proved it against that handler byte for byte (cold answer and
+// cache hit). The same builder is the expectation below, so a cache hit is
+// still exactly what main returns today.
+test("a cache HIT is byte for byte what main returns: the finished refresh plus `cached: true`, with no provider asked again", () => quiet(async () => {
   const m = await mount();
   try {
-    const first = await (await fetch(`${m.base}/api/data/aircraft?${qs(BOX[4])}`)).text();
-    const cold = JSON.parse(first);
-    assert.equal(first, JSON.stringify(finishedBody(BOX[4], cold.time, "adsb.lol (ADS-B, community)", "ac", "adsblol", lolUrl, NOW)));
+    const polls = await pollUntilFinished(`${m.base}/api/data/aircraft?${qs(BOX[4])}`);
+    const cold = { ...polls[polls.length - 1].body };
+    assert.equal(cold.cached, true, "the refresh landed in the cache while nobody waited for it");
+    delete cold.cached;
+    assert.equal(JSON.stringify(cold), JSON.stringify(finishedBody(BOX[4], cold.time, "adsb.lol (ADS-B, community)", "ac", "adsblol", lolUrl, NOW)));
     const askedBefore = m.asked.length;
-    assert.equal(askedBefore, 4);
+    assert.equal(askedBefore, 4, "one request per disc, however many polls arrived meanwhile");
     const r = await fetch(`${m.base}/api/data/aircraft?${qs(BOX[4])}`);
     assert.equal(r.status, 200);
     assert.equal(r.headers.get("cache-control"), "public, max-age=10");
     const hit = await r.text();
-    assert.equal(hit, JSON.stringify({ ...cold, cached: true }), "the hit is the cached refresh with `cached: true` appended, nothing else");
+    assert.equal(hit, JSON.stringify({ ...finishedBody(BOX[4], cold.time, "adsb.lol (ADS-B, community)", "ac", "adsblol", lolUrl, NOW), cached: true }),
+      "the hit is the finished refresh with `cached: true` appended, nothing else: no partial marker, no new key");
+    assert.equal(r.headers.get("retry-after"), null);
     assert.equal(m.asked.length, askedBefore, "a hit inside the 30 s window asks nobody");
     // the delta shortcut: a client that already holds this snapshot gets three fields
     const same = await (await fetch(`${m.base}/api/data/aircraft?${qs(BOX[4])}&since=${cold.time}`)).text();
@@ -206,8 +262,11 @@ test("no bbox = the legacy single disc around the view centre (backward compatib
     assert.equal(m.asked.length, 1, "one point query, not a tiled plan");
     assert.equal(legacy.coverage, "partial");
     assert.match(legacy.coverage_note, /feed covers ~250nm around view center/);
-    const tiled = await (await fetch(`${m.base}/api/data/aircraft?lamin=-85&lamax=85&lomin=-180&lomax=180`)).json();
+    const world = `${m.base}/api/data/aircraft?lamin=-85&lamax=85&lomin=-180&lomax=180`;
+    const tiled = (await get(world)).body;
     assert.equal(tiled.cached, undefined, "the tiled world view is a different cache entry");
+    assert.equal(tiled.discs_total, 8);
+    await pollUntilFinished(world);
     assert.equal(m.asked.length, 1 + 8);
   } finally { await m.close(); }
 }));
@@ -223,34 +282,204 @@ test("the eager archive tick's entry point (fetchAircraft) runs the same chain a
   } finally { await m.close(); }
 }));
 
-// ── what a view with NO cached answer gets (this is what the next change alters) ──
+// ── what a view with NO cached answer gets: first rows first (aircraftViewportFirst.ts) ──
 
-test("a cold view waits for every disc of its plan before it answers", () => quiet(async () => {
-  const m = await mount({ latencyMs: 30 });
+test("COLD VIEW, ROWS HELD: 200 at once with the held rows, their ages, `partial`, and `Cache-Control: no-store`; the next poll after the discs land is the finished refresh", () => quiet(async () => {
+  const m = await mount({ latencyMs: 250 });
   try {
-    const body = await (await fetch(`${m.base}/api/data/aircraft?${qs(BOX[4])}`)).json();
-    assert.equal(m.asked.length, 4, "all four discs had been asked when the answer went out");
-    assert.equal(body.tiling.discs, 4);
-    assert.equal(body.count, 12);
-    assert.equal(body.partial, undefined);
+    const hexes = hold(BOX[4], [20, 300]);
+    const url = `${m.base}/api/data/aircraft?${qs(BOX[4])}`;
+    const first = await get(url);
+    assert.equal(first.status, 200);
+    assert.equal(first.cacheControl, "no-store", "a cache must not keep a partial answer");
+    assert.equal(first.retryAfter, String(Math.ceil(PARTIAL_RETRY_AFTER_MS / 1000)));
+    const b = first.body;
+    assert.equal(b.partial, true);
+    assert.equal(b.coarse, true);
+    assert.equal(b.pending_discs, 4);
+    assert.equal(b.discs_total, 4);
+    assert.equal(b.held_rows, 2);
+    assert.equal(b.held_fresh_rows, 1);
+    assert.equal(b.retry_after_ms, PARTIAL_RETRY_AFTER_MS);
+    assert.equal(b.refresh_error, undefined);
+    assert.equal(b.source, "held positions (adsbfi)");
+    assert.equal(b.kind, "raw");
+    assert.equal(b.coverage, "partial");
+    assert.deepEqual(b.tiling, { discs: 0, needed: 4, cappedAt: 8, bboxCovered: false }, "built before any provider had answered (each takes 250 ms here)");
+    assert.equal(b.count, 2);
+    assert.ok(!Number.isInteger(b.time), "a partial answer's time is never a whole second: `since=` cannot mistake it for a finished refresh");
+    // the rows: freshest first, each with its own age, the old one flagged
+    assert.deepEqual(b.aircraft.map((a: { icao24: string }) => a.icao24), hexes);
+    const [fresh, old] = b.aircraft;
+    assert.ok(fresh.seen_pos >= 20 && fresh.seen_pos < 22, `a fix about 20 s old (${fresh.seen_pos})`);
+    assert.equal(fresh.stale, false);
+    assert.ok(old.seen_pos >= 300 && old.seen_pos < 302, `a fix about 300 s old (${old.seen_pos})`);
+    assert.equal(old.stale, true, "over 2 minutes: flagged, and the map dims it");
+    assert.ok(b.oldest_row_age_s >= 300 && b.oldest_row_age_s < 302);
+    assert.equal(fresh.provider, "adsbfi");
+    assert.deepEqual([fresh.callsign, fresh.registration, fresh.type, fresh.altitude_m, fresh.on_ground], ["HLD0", "N5E0", "A320", 10000, false]);
+    // the keys the map already reads on a finished refresh are all on the partial one
+    for (const k of ["source", "kind", "time", "coverage", "coverage_note", "tiling", "count", "aircraft"]) assert.ok(k in b, k);
+    // `since=` is not honoured on a partial answer, and the viewport filter is
+    const again = await get(`${url}&since=${b.time}`);
+    assert.equal(again.body.unchanged, undefined);
+    assert.equal(again.body.partial, true);
+
+    // ... and the map's next polls: partial until the discs land, then the finished refresh
+    const polls = await pollUntilFinished(url);
+    const last = polls[polls.length - 1];
+    for (const p of polls.slice(0, -1)) {
+      assert.equal(p.status, 200);
+      assert.equal(p.cacheControl, "no-store");
+      assert.ok(p.body.held_rows >= 2, "held rows only grow while discs land");
+    }
+    assert.equal(last.status, 200);
+    assert.equal(last.body.partial, undefined, "no partial marker once the refresh has landed");
+    assert.equal(last.body.coarse, undefined);
+    assert.equal(last.cacheControl, "public, max-age=10");
+    assert.equal(last.retryAfter, null);
+    assert.equal(last.text, JSON.stringify({ ...finishedBody(BOX[4], last.body.time, "adsb.lol (ADS-B, community)", "ac", "adsblol", lolUrl, NOW), cached: true }));
+    assert.equal(last.body.count, 12);
+    assert.deepEqual(last.body.tiling, { discs: 4, needed: 4, cappedAt: 8, bboxCovered: true });
+    assert.equal(m.asked.length, 4, "every poll on the way joined the one refresh: four discs, four requests");
+    assert.equal(m.archived.length, 1, "the finished refresh was archived once; held rows are never archived again");
   } finally { await m.close(); }
 }));
 
-test("when no provider can be asked a cold view gets 502 `aircraft feed unavailable`, never cached, and the outage is recorded once", () => quiet(async () => {
-  // the 2026-12-04 shape: adsb.lol held by its daily quota, both others in backoff
+test("COLD VIEW, NOTHING HELD: the answer waits for the first disc only (the view's centre), not for every disc", () => quiet(async () => {
+  const m = await mount({ latencyMs: 40 });
+  try {
+    const url = `${m.base}/api/data/aircraft?${qs(BOX[4])}`;
+    const first = await get(url);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.partial, true);
+    assert.equal(first.body.pending_discs, 3, "one disc had answered when the answer was built (the rest start 175 ms apart)");
+    assert.equal(first.body.count, 3, "the centre disc's three aircraft, read back from the snapshot");
+    assert.deepEqual(first.body.tiling, { discs: 1, needed: 4, cappedAt: 8, bboxCovered: false });
+    assert.equal(first.body.source, "held positions (adsblol)");
+    for (const a of first.body.aircraft) assert.equal(a.stale, false);
+    // the centre disc is the first asked
+    const plan = planDiscs(BOX[4].lamin, BOX[4].lamax, BOX[4].lomin, BOX[4].lomax);
+    assert.ok(m.asked[0].url.includes(`/point/${plan.centers[0].lat.toFixed(3)}/${plan.centers[0].lon.toFixed(3)}/`));
+    // THE CLIENT'S RE-ASK (no `since`: it does not advance its cursor on a
+    // partial answer) is each time the whole view as far as it has got: never
+    // fewer aircraft than the answer before, and in the end all of them
+    const polls = await pollUntilFinished(url);
+    const counts = [first.body.count, ...polls.map((p) => p.body.count)];
+    for (let i = 1; i < counts.length; i++) assert.ok(counts[i] >= counts[i - 1], `each re-ask is at least as full as the last: ${counts.join(", ")}`);
+    for (const p of polls) {
+      assert.equal(p.body.unchanged, undefined);
+      assert.equal(p.body.aircraft.length, p.body.count, "the whole view, not a delta");
+      if (p.body.partial) assert.equal(p.body.count, p.body.held_rows);
+    }
+    const last = polls[polls.length - 1];
+    assert.equal(last.body.partial, undefined);
+    assert.equal(last.body.count, 12, "the fuller answer: all four discs, against the first answer's one");
+    assert.ok(last.body.count > first.body.count);
+    assert.equal(m.asked.length, 4);
+  } finally { await m.close(); }
+}));
+
+test("`since` AND A PARTIAL ANSWER NEVER MEET: a `since` request to a view still loading gets the whole partial answer, never `unchanged`; `unchanged` is only ever said about a finished refresh", () => quiet(async () => {
+  const m = await mount({ latencyMs: 40 });
+  try {
+    // the client holds a finished answer for the view it is leaving
+    const a = await pollUntilFinished(`${m.base}/api/data/aircraft?${qs(BOX[1])}`);
+    const timeA = a[a.length - 1].body.time;
+    assert.ok(Number.isInteger(timeA));
+    // it moves to a view with no cached answer and (worst case) sends the cursor it has
+    const url = `${m.base}/api/data/aircraft?${qs(BOX[4])}`;
+    const first = await get(`${url}&since=${timeA}`);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.partial, true);
+    assert.equal(first.body.unchanged, undefined, "a partial answer has no `unchanged` shortcut");
+    assert.ok(Array.isArray(first.body.aircraft) && first.body.aircraft.length === first.body.count);
+    assert.notEqual(String(first.body.time), String(timeA));
+    // a client that DID advance its cursor on a partial answer (the map does
+    // not) still gets the whole view on every re-ask: a partial `time` is
+    // never a whole second, a finished refresh's always is
+    let since = String(first.body.time);
+    let finished: Polled | null = null;
+    for (let i = 0; i < 200 && !finished; i++) {
+      const r = await get(`${url}&since=${since}`);
+      assert.equal(r.status, 200);
+      assert.equal(r.body.unchanged, undefined, `since=${since} is a partial answer's time: it can never read as "you already have this"`);
+      assert.equal(r.body.aircraft.length, r.body.count);
+      if (r.body.partial) {
+        assert.ok(!Number.isInteger(r.body.time));
+        since = String(r.body.time);
+        await new Promise((res) => setTimeout(res, 30));
+      } else finished = r;
+    }
+    assert.ok(finished, "the refresh landed");
+    assert.equal(finished!.body.count, 12);
+    assert.ok(Number.isInteger(finished!.body.time));
+    // only now, holding the FINISHED answer, does the shortcut apply; and it is never partial
+    const same = await get(`${url}&since=${finished!.body.time}`);
+    assert.deepEqual(same.body, { unchanged: true, time: finished!.body.time, count: 12 });
+    assert.equal(same.body.partial, undefined);
+    assert.equal(same.cacheControl, "public, max-age=10");
+  } finally { await m.close(); }
+}));
+
+/** adsb.lol as production has it on 2026-12-04: 500 a day, the rest kept for the watched planes */
+function quotaHeldGovernor(): UpstreamGovernor {
   const g = new UpstreamGovernor({ bgRps: 0.4, ceilingRps: 1 });
   const h: Record<string, string> = { "x-ratelimit-limit": "500", "x-ratelimit-remaining": "239", "x-ratelimit-reset": "3600" };
   g.noteQuota({ get: (n: string) => h[n] ?? null }, Date.now(), 200);
-  const m = await mount({ governor: g, inBackoff: ["airplaneslive", "adsbfi"] });
+  return g;
+}
+const DAY_1204 = "adsblol held by its daily quota | airplaneslive in backoff | adsbfi in backoff";
+
+test("2026-12-04 SHAPE, SNAPSHOT HOLDS THE VIEW: 200 from the snapshot with `refresh_error` and Retry-After, not a 502; one outage recorded; live again when a provider is", () => quiet(async () => {
+  const m = await mount({ governor: quotaHeldGovernor(), inBackoff: ["airplaneslive", "adsbfi"] });
   try {
+    // the two backoffs end in 20 s and in 10 min
+    m.backoff.airplaneslive.until = Date.now() + 20_000;
+    hold(BOX[1], [15, 16, 17]);
+    const url = `${m.base}/api/data/aircraft?${qs(BOX[1])}`;
     for (let i = 0; i < 3; i++) {
-      const r = await fetch(`${m.base}/api/data/aircraft?${qs(BOX[1])}`);
+      const r = await get(url);
+      assert.equal(r.status, 200, "the aircraft are held: this is not an outage for the viewer");
+      assert.equal(r.cacheControl, "no-store");
+      assert.ok(r.retryAfter === "20" || r.retryAfter === "19", `ask again when the first backoff ends, not in 2 s (${r.retryAfter})`);
+      assert.equal(r.body.partial, true);
+      assert.equal(r.body.coarse, true);
+      assert.equal(r.body.refresh_error, DAY_1204, "the day's own message, now a field of a 200");
+      assert.equal(r.body.pending_discs, 0, "nothing is pretended to be loading");
+      assert.equal(r.body.retry_after_ms, Number(r.retryAfter) * 1000);
+      assert.equal(r.body.count, 3);
+      assert.match(r.body.coverage_note, /last-known positions only: the live refresh failed/);
+      for (const a of r.body.aircraft) { assert.equal(a.stale, false); assert.ok(a.seen_pos >= 15 && a.seen_pos < 19); }
+    }
+    assert.equal(m.asked.length, 0, "nobody could be asked");
+    const o = viewportOutageState();
+    assert.equal(o.active, true, "it is still an outage for the feed, and recorded as one");
+    assert.equal(o.outages_total, 1, "three answers, one outage");
+    assert.equal(o.requests_without_live_answer, 3);
+    assert.equal(o.last_detail, DAY_1204);
+    // adsb.fi's backoff ends: the next poll's refresh reaches it, and the outage is over
+    m.backoff.adsbfi.until = 0;
+    const polls = await pollUntilFinished(url);
+    const last = polls[polls.length - 1];
+    assert.equal(last.body.partial, undefined);
+    assert.equal(last.body.source, "adsb.fi (ADS-B, community)");
+    assert.equal(viewportOutageState().active, false);
+    assert.equal(viewportOutageState().outages_total, 1);
+  } finally { await m.close(); }
+}));
+
+test("2026-12-04 SHAPE, NOTHING HELD ANYWHERE: the honest 502, never cached, with Retry-After, and the outage recorded once", () => quiet(async () => {
+  const m = await mount({ governor: quotaHeldGovernor(), inBackoff: ["airplaneslive", "adsbfi"] });
+  try {
+    // aircraft held for ANOTHER part of the world do not count
+    hold({ lamin: -34.5, lamax: -33.5, lomin: 150.5, lomax: 151.5 }, [5]);
+    for (let i = 0; i < 3; i++) {
+      const r = await get(`${m.base}/api/data/aircraft?${qs(BOX[1])}`);
       assert.equal(r.status, 502);
-      assert.equal(r.headers.get("cache-control"), "no-store");
-      assert.deepEqual(await r.json(), {
-        error: "aircraft feed unavailable: adsblol held by its daily quota | airplaneslive in backoff | adsbfi in backoff",
-        aircraft: [],
-      });
+      assert.equal(r.cacheControl, "no-store");
+      assert.equal(r.retryAfter, "60", "both backoffs run for 10 more minutes: the hint is capped at a minute");
+      assert.deepEqual(r.body, { error: `aircraft feed unavailable: ${DAY_1204}`, retry_after_s: 60, aircraft: [] });
     }
     assert.equal(m.asked.length, 0, "nobody could be asked");
     const o = viewportOutageState();
