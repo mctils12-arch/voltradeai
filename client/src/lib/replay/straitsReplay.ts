@@ -44,6 +44,8 @@ export interface StraitReading {
   last24h: { crossings: number; hours_counted: number; hours_no_data: number; hours_not_recorded: number; floor: boolean };
   coverage: { cls: CoverageClass; share: number | null; hours: number };
   traffic_reading: boolean;
+  /** why this gate's count is under review (the gate table), or null */
+  under_review?: string | null;
   age_sec: number | null;
 }
 export interface StraitsAtAnswer {
@@ -73,6 +75,9 @@ export const COVERAGE_COLOR: Record<CoverageClass, string> = {
   // the GPS layer's palette: green = receivers see the strait, amber = partly, grey = they do not
   covered: "#2f9e6a", partial: "#e0a526", thin: "#8a8f98", unknown: "#8a8f98",
 };
+/** a gate under review is drawn like a thin one: grey and dashed, never as a counted lane */
+export const UNDER_REVIEW_COLOR = "#8a8f98";
+export const UNDER_REVIEW_LABEL = "count under review: not shown as traffic";
 export const COVERAGE_LABEL: Record<CoverageClass, string> = {
   covered: "receiver coverage: counts are traffic",
   partial: "partial coverage: counts are a floor",
@@ -86,7 +91,9 @@ export function straitsFeatures(a: StraitsAtAnswer | null): GeoJSON.FeatureColle
     features: (a?.gates ?? []).slice(0, maxFeatures).map((g) => ({
       type: "Feature",
       geometry: { type: "LineString", coordinates: g.line },
-      properties: { id: g.id, cls: g.coverage.cls, color: COVERAGE_COLOR[g.coverage.cls], dashed: g.traffic_reading ? 0 : 1 },
+      properties: g.under_review
+        ? { id: g.id, cls: "review", color: UNDER_REVIEW_COLOR, dashed: 1 }
+        : { id: g.id, cls: g.coverage.cls, color: COVERAGE_COLOR[g.coverage.cls], dashed: g.traffic_reading ? 0 : 1 },
     })),
   };
 }
@@ -100,6 +107,9 @@ export function straitLine(g: StraitReading, playheadSec: number, answerAt: numb
   const h = g.hour!;
   const hourStart = Math.floor(answerAt / 3600) * 3600;
   const age = ` · hour ${new Date(hourStart * 1000).toISOString().slice(11, 13)} UTC, ${ageWords(playheadSec - hourStart)} before the playhead`;
+  if (g.under_review) {
+    return `${g.name}: count under review (${g.under_review}). ${h.vessels_seen} vessel${h.vessels_seen === 1 ? "" : "s"} seen this hour${age}.`;
+  }
   if (!g.traffic_reading) {
     return `${g.name}: no receiver coverage. ${h.vessels_seen} vessel${h.vessels_seen === 1 ? "" : "s"} seen this hour${age}.`;
   }
@@ -112,7 +122,8 @@ export function straitLine(g: StraitReading, playheadSec: number, answerAt: numb
 export function straitsStatusLine(a: StraitsAtAnswer | null, loading: boolean): string {
   if (!a) return loading ? "Strait crossings: reading the record…" : "Strait crossings: no read yet.";
   const traffic = a.gates.filter((g) => g.traffic_reading).length;
-  return `Strait crossings, hour ${a.hour.slice(11)} UTC: ${traffic} of ${a.gates.length} straits have receiver coverage. Raw counts from our AIS archive, not official transits.`;
+  const review = a.gates.filter((g) => g.under_review).length;
+  return `Strait crossings, hour ${a.hour.slice(11)} UTC: ${traffic} of ${a.gates.length} straits have receiver coverage${review ? ` (${review} under review)` : ""}. Raw counts from our AIS archive, not official transits.`;
 }
 
 export interface StraitsFollowerState { data: StraitsAtAnswer | null; loading: boolean; error: string | null; playheadSec: number }

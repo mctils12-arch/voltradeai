@@ -22,7 +22,7 @@ import {
 import { TfrReplayFollower, tfrStatusLine, tfrKind, type TfrFollowerState } from "@/lib/replay/tfrReplay";
 import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerState } from "@/lib/replay/gridReplay";
 import {
-  StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, type StraitsFollowerState,
+  StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, UNDER_REVIEW_COLOR, UNDER_REVIEW_LABEL, type StraitsFollowerState,
 } from "@/lib/replay/straitsReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
@@ -634,6 +634,9 @@ export default function TimeScrubber({ map, onClose }: {
             {(["covered", "partial", "thin"] as const).map((c) => (
               <span key={c}><i style={{ background: COVERAGE_COLOR[c] }} />{COVERAGE_LABEL[c]}</span>
             ))}
+            {straits?.data?.gates.some((g) => g.under_review) && (
+              <span key="review"><i style={{ background: UNDER_REVIEW_COLOR }} />{UNDER_REVIEW_LABEL}</span>
+            )}
           </div>
           <div className="vt-timescrub-cov-note" data-vt-timescrub-straits-source>
             Distinct vessels crossing each line in our terrestrial AIS archive, per hour; raw counts, not official transits. Coverage is the share of the last 7 days with vessels seen near the line. Gate lines: {straits?.data?.source ?? "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0"}.

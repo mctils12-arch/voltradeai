@@ -13,6 +13,10 @@
  *   - receiver coverage over the 7 days up to that hour (coverageClass): a
  *     THIN gate's count is not traffic. The answer says so on the gate
  *     (`traffic_reading: false`), and the panel shows "no receiver coverage"
+ *     with the count only as vessels seen;
+ *   - a gate the gate table marks `under_review` (Singapore since 2026-12-07:
+ *     our receivers see it almost only on one side of the line) is never a
+ *     traffic reading either, whatever its coverage class, and says why
  *     with the count only as vessels seen.
  * The hour's crossings are counted after the hour ends (~25 min); what is
  * shown at T is what crossed during the hour T falls in, from the record.
@@ -73,6 +77,8 @@ export interface StraitReading {
   coverage: { cls: CoverageClass; share: number | null; hours: number };
   /** false for a thin (or unknown) gate: its count is not a traffic reading */
   traffic_reading: boolean;
+  /** why this gate's count is under review (the gate table), or null */
+  under_review: string | null;
   /** T minus the start of the hour shown */
   age_sec: number | null;
 }
@@ -143,7 +149,8 @@ export function buildStraitsAt(atSec: number, deps: StraitsDeps = {}): StraitsAt
       why_no_data: cur && cur.state === "no_vessel_data" ? cur.why : null,
       last24h: { crossings, hours_counted: counted, hours_no_data: noData, hours_not_recorded: missing, floor: floor || noData > 0 || missing > 0 },
       coverage,
-      traffic_reading: coverage.cls === "covered" || coverage.cls === "partial",
+      traffic_reading: !g.under_review && (coverage.cls === "covered" || coverage.cls === "partial"),
+      under_review: g.under_review?.why ?? null,
       age_sec: okRec ? atSec - hourSec : null,
     };
   });

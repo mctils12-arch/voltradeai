@@ -85,6 +85,17 @@ test("a thin strait is not a traffic reading; a missing or no-data hour says so;
   assert.deepEqual([d.status, d.why_no_data, d.hour, d.age_sec], ["no_vessel_data", "fetch_failed", null, null]);
   const s = a.gates.find((x) => x.id === "singapore")!;
   assert.deepEqual([s.status, s.coverage.cls, s.traffic_reading], ["not_recorded", "unknown", false]);
+  assert.match(String(s.under_review), /under review/);
+  assert.equal(h.under_review, null);
+});
+
+test("a gate under review (Singapore) is never a traffic reading, even when its box looks covered", () => {
+  _clearStraitsCache();
+  const base = tmpBase();
+  write(base, week("singapore", 90, 3, T0));
+  const g = buildStraitsAt(T0, { baseDir: base, nowMs: NOW_MS }).gates.find((x) => x.id === "singapore")!;
+  assert.deepEqual([g.coverage.cls, g.traffic_reading], ["covered", false], "the box says covered; the gate table says under review");
+  assert.match(String(g.under_review), /receivers see this strait almost only east of the gate line/);
 });
 
 test("duplicates go through the one reader: the last line for a gate-hour wins", () => {

@@ -5,7 +5,7 @@ import { liveLayers, verifyLayerContract } from "../../render/layerContract.ts";
 import * as straitsModule from "./straitsReplay.ts";
 import {
   StraitsReplayFollower, asStraitsAnswer, straitsUrl, straitsFeatures, straitLine, straitsStatusLine,
-  COVERAGE_COLOR, STRAITS_LINE_ID, STRAITS_DASH_ID, STRAITS_SOURCE_ID, type StraitsAtAnswer, type StraitReading,
+  COVERAGE_COLOR, UNDER_REVIEW_COLOR, STRAITS_LINE_ID, STRAITS_DASH_ID, STRAITS_SOURCE_ID, type StraitsAtAnswer, type StraitReading,
 } from "./straitsReplay.ts";
 import type maplibregl from "maplibre-gl";
 
@@ -44,6 +44,15 @@ test("features: one line per strait; a thin strait is dashed grey, never a solid
   assert.deepEqual(fc.features[0].properties, { id: "dover", cls: "covered", color: COVERAGE_COLOR.covered, dashed: 0 });
   assert.deepEqual(fc.features[1].properties, { id: "hormuz", cls: "thin", color: COVERAGE_COLOR.thin, dashed: 1 });
   assert.equal(straitsFeatures(null).features.length, 0);
+});
+
+test("a gate under review reads 'count under review' with its reason, grey and dashed; never crossed, never covered", () => {
+  const sg = gate({ id: "singapore", name: "Singapore Strait (western entrance)", under_review: "our receivers see this strait almost only east of the gate line", traffic_reading: false });
+  const line = straitLine(sg, T0 + 600, T0);
+  assert.equal(line, "Singapore Strait (western entrance): count under review (our receivers see this strait almost only east of the gate line). 40 vessels seen this hour · hour 16 UTC, 10 min before the playhead.");
+  assert.doesNotMatch(line, /crossed|closed|covered/);
+  assert.deepEqual(straitsFeatures(answer({ gates: [sg] })).features[0].properties, { id: "singapore", cls: "review", color: UNDER_REVIEW_COLOR, dashed: 1 });
+  assert.match(straitsStatusLine(answer({ gates: [gate(), sg] }), false), /1 of 2 straits have receiver coverage \(1 under review\)/);
 });
 
 test("wording: thin = no receiver coverage with the count only as vessels seen; partial and floors say 'at least'", () => {

@@ -3641,6 +3641,10 @@ function startServer() {
               { crossings: 14, dir: { "North Sea": 6, "English Channel": 8 }, class: { cargo: 9, tanker: 3, passenger: 1, other: 1 }, vessels_seen: 52, carry: true }, "covered", 1),
             g("hormuz", "Strait of Hormuz", [[56.43, 26.6], [56.27, 26.08]], ["Persian Gulf", "Gulf of Oman"],
               { crossings: 1, dir: { "Persian Gulf": 1, "Gulf of Oman": 0 }, class: { cargo: 1, tanker: 0, passenger: 0, other: 0 }, vessels_seen: 2, carry: true }, "thin", 0.03),
+            // a gate the gate table holds under review (Singapore, 2026-12-07): its box looks covered, it is not traffic
+            { ...g("singapore", "Singapore Strait (western entrance)", [[103.517, 1.265], [103.383, 1.16528]], ["Malacca Strait", "Singapore Strait"],
+              { crossings: 3, dir: { "Malacca Strait": 1, "Singapore Strait": 2 }, class: { cargo: 3, tanker: 0, passenger: 0, other: 0 }, vessels_seen: 90, carry: true }, "covered", 1),
+              traffic_reading: false, under_review: "our receivers see this strait almost only east of the gate line, so a vessel's crossing is rarely seen on both sides; the count is far below the traffic and is under review" },
           ],
           left_out: [], source: src, counts_source: "fixture", basis: "fixture", generated_at: new Date().toISOString(),
         }));
@@ -6867,7 +6871,9 @@ async function main() {
             const sThin = document.querySelector('[data-vt-timescrub-straits-list] [data-vt-strait="hormuz"]')?.textContent || "";
             if (!/14 crossed this hour \(6 into North Sea, 8 into English Channel\) · 336 in the 24 h to this hour · hour \d\d UTC, \d+ min before the playhead/.test(sCovered)) fails.push(`timescrub: a covered strait's line not in plain words with its age (Law V) ("${sCovered.slice(0, 100)}")`);
             if (!/no receiver coverage\. 2 vessels seen this hour/.test(sThin) || /crossed|closed/.test(sThin)) fails.push(`timescrub: a receiver-thin strait must read "no receiver coverage" with vessels seen, never crossings ("${sThin.slice(0, 100)}")`);
-            if (document.querySelectorAll("[data-vt-timescrub-straits-legend] span").length !== 3) fails.push("timescrub: strait crossings legend should name its three coverage styles");
+            if (document.querySelectorAll("[data-vt-timescrub-straits-legend] span").length !== 4) fails.push("timescrub: strait crossings legend should name its three coverage styles and, with a gate under review in view, the under-review style");
+            const sReview = document.querySelector('[data-vt-timescrub-straits-list] [data-vt-strait="singapore"]')?.textContent || "";
+            if (!/count under review \(our receivers see this strait almost only east of the gate line/.test(sReview) || /crossed|covered/.test(sReview)) fails.push(`timescrub: a gate under review must read "count under review" with its reason, never a crossing count ("${sReview.slice(0, 100)}")`);
             if (!/IHO S-23 \(1953\); digitized by Sieger 2012, doi:10\.1594\/PANGAEA\.777975, CC BY 3\.0/.test(document.querySelector("[data-vt-timescrub-straits-source]")?.textContent || "")) fails.push("timescrub: the strait gate lines' CC BY attribution is not shown");
             if (covEl && !covEl.querySelector('[data-vt-timescrub-cov-row="chokepoints"]')) fails.push("timescrub: no coverage strip for the strait crossings overlay");
             if (document.querySelector("[data-vt-timescrub-straits]")?.getAttribute("aria-pressed") !== "true") fails.push("timescrub: strait crossings toggle does not report its pressed state");
