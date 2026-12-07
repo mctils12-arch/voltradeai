@@ -7647,6 +7647,37 @@ async function main() {
         if (buried.length) {
           checks.failures.push(`drape-order: custom layer(s) buried under draped layers with terrain on: ${buried.join(", ")} — RTT stack split regresses the 2026-07-20 terrain-lag fix (lib/drapeOrder.ts)`);
         }
+        // ── ONE-STACK RATCHET (2026-12-07, owner: "the system is slow in
+        // general with many layer on"): the 2026-07-20 rule was too narrow.
+        // MapLibre opens a new terrain texture stack at ANY non-draped layer
+        // (symbol, circle, custom…) that sits between draped ones, and two
+        // stacks already defeat the cross-frame cache — production v1.0.1608,
+        // 25 layers, only the order changed: 3 stacks ~1,490 ms/frame with
+        // 421 draws into terrain textures every frame, 1 stack ~112 ms with
+        // 0. This battery has ~35 layers and terrain on: the draped layers
+        // must form ONE run at the bottom, whatever order they mounted in.
+        const drape = await page.evaluate(() => {
+          const DRAPED = new Set(["background", "fill", "line", "raster", "hillshade", "color-relief"]);
+          const map = window.__vtMap;
+          const order = map?.style?._order || [];
+          const layers = map?.style?._layers || {};
+          let stacks = 0, prev = false, firstOther = null; const strays = [];
+          for (const id of order) {
+            const d = DRAPED.has(layers[id]?.type);
+            if (d && !prev) stacks++;
+            if (!d && firstOther == null) firstOther = id;
+            if (d && firstOther != null) strays.push(id);
+            prev = d;
+          }
+          return { stacks, strays, firstOther, layers: order.length, draped: order.filter((id) => DRAPED.has(layers[id]?.type)).length };
+        });
+        checks.info.drapeStacks = `${drape.stacks} stack(s), ${drape.draped} draped of ${drape.layers} style layers`;
+        if (drape.stacks > 1) {
+          checks.failures.push(`drape-order: ${drape.stacks} terrain texture stacks with terrain on (must be 1): draped layer(s) above '${drape.firstOther}': ${drape.strays.slice(0, 8).join(", ")}${drape.strays.length > 8 ? ` +${drape.strays.length - 8} more` : ""} — every frame re-bakes every draped layer into every terrain tile (lib/drapeOrder.ts)`);
+        }
+        if (drape.draped < 3) {
+          checks.failures.push(`drape-order: only ${drape.draped} draped style layer(s) in the heavy-load battery — the one-stack ratchet is not exercising a real layer mix`);
+        }
         // ── TRUE-ALTITUDE DATUM RATCHET (human 2026-07-21 round 16: "the
         // plane shoots way up visually in the sky i dont want that"): the
         // aircraft altScale is pinned to 1 in EVERY mesh state — the

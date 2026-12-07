@@ -9,6 +9,9 @@ import {
   floatBuriedCustomLayers,
   fullLayerOrder,
   installDrapeOrderGuard,
+  drapeStackCount,
+  drapeSinkPlan,
+  sinkDrapedLayers,
   DRAPED_TYPES,
   type OrderedLayer,
 } from './drapeOrder.js';
@@ -54,10 +57,13 @@ function fakeMap(layers: OrderedLayer[]) {
   };
   const map = {
     style: { get _order() { return state.order; }, _layers: state.layers },
-    moveLayer(id: string) {
+    moveLayer(id: string, beforeId?: string) {
       state.moved.push(id);
       state.order = state.order.filter((x) => x !== id);
-      state.order.push(id);
+      // MapLibre's contract: no beforeId = to the top; else just beneath it
+      const at = beforeId == null ? -1 : state.order.indexOf(beforeId);
+      if (beforeId != null && at < 0) throw new Error(`no layer ${beforeId}`);
+      if (at < 0) state.order.push(id); else state.order.splice(at, 0, id);
       // real maplibre fires styledata on the NEXT update; emulate the echo
       queueMicrotask(() => (state.handlers.styledata ?? []).forEach((f) => f()));
     },
@@ -110,4 +116,95 @@ test('installDrapeOrderGuard: fixes current state, reacts to styledata, terminat
   state.order.push('more');
   (map as any).emit('styledata');
   assert.equal(state.order[state.order.length - 1], 'more', 'uninstalled guard no longer reorders');
+});
+
+// ── 2026-12-07: the rule is wider than custom layers ────────────────────
+// Owner: "the system is slow in general with many layer on". MapLibre opens
+// a new terrain texture stack at ANY non-draped layer, and two stacks
+// already defeat the cross-frame cache (each stack frees the texture pool
+// and the next one re-stamps the same textures). Production v1.0.1608, 25
+// layers, only the order changed: 3 stacks ~1,490 ms/frame with 421 draws
+// into terrain textures every frame; 1 stack ~112 ms with 0.
+
+test('drapeStackCount: one stack per run of consecutive draped layers', () => {
+  assert.equal(drapeStackCount([]), 0);
+  assert.equal(drapeStackCount([L('sym', 'symbol'), L('c', 'custom')]), 0, 'nothing draped');
+  assert.equal(drapeStackCount([L('bg', 'background'), L('img', 'raster'), L('ln', 'line'), L('sym', 'symbol')]), 1);
+  // every non-draped type splits — not only custom
+  for (const t of ['symbol', 'circle', 'heatmap', 'fill-extrusion', 'custom']) {
+    assert.equal(drapeStackCount([L('img', 'raster'), L('x', t), L('ln', 'line')]), 2, `${t} between two draped layers splits the stack`);
+  }
+  // the production order measured on 2026-12-07 (D = draped, s = not):
+  // DDDDDDDDDDDDDDsssssssssDDDDsssDDsssssssDDs
+  const measured = 'DDDDDDDDDDDDDDsssssssssDDDDsssDDsssssssDDs'.split('').map((c, i) => L(`l${i}`, c === 'D' ? 'line' : 'symbol'));
+  assert.equal(drapeStackCount(measured), 4);
+});
+
+test('drapeSinkPlan: names every draped layer above a non-draped one, in order, and the anchor', () => {
+  assert.equal(drapeSinkPlan([]), null);
+  assert.equal(drapeSinkPlan([L('bg', 'background'), L('img', 'raster')]), null, 'all draped');
+  assert.equal(drapeSinkPlan([L('sym', 'symbol'), L('pts', 'circle')]), null, 'nothing draped');
+  assert.equal(drapeSinkPlan([L('bg', 'background'), L('ln', 'line'), L('sym', 'symbol'), L('c', 'custom')]), null, 'already one run at the bottom');
+  // the owner's 12:01 set in miniature: icons mounted first, then a layer with fills and lines
+  assert.deepEqual(
+    drapeSinkPlan([L('bg', 'background'), L('imagery', 'raster'), L('aircraft-sym', 'symbol'), L('vessels-sym', 'symbol'),
+      L('tfr-fill', 'fill'), L('tfr-line', 'line'), L('tfr-sym', 'symbol'), L('grid-hv', 'line')]),
+    { ids: ['tfr-fill', 'tfr-line', 'grid-hv'], beforeId: 'aircraft-sym' },
+  );
+  // a style that starts with a non-draped layer: everything draped sinks beneath it
+  assert.deepEqual(drapeSinkPlan([L('sym', 'symbol'), L('bg', 'background'), L('ln', 'line')]), { ids: ['bg', 'ln'], beforeId: 'sym' });
+});
+
+test('sinkDrapedLayers: one stack afterwards, order kept on both sides, idempotent, survives a vanished layer', () => {
+  const { map, state } = fakeMap([
+    L('bg', 'background'), L('imagery', 'raster'), L('aircraft-sym', 'symbol'), L('vessels-sym', 'symbol'),
+    L('tfr-fill', 'fill'), L('tfr-line', 'line'), L('tfr-sym', 'symbol'), L('grid-hv', 'line'), L('places', 'circle'),
+  ]);
+  assert.equal(drapeStackCount(fullLayerOrder(map as any)), 3, 'before: three stacks');
+  assert.equal(sinkDrapedLayers(map as any), 3);
+  assert.deepEqual(state.order,
+    ['bg', 'imagery', 'tfr-fill', 'tfr-line', 'grid-hv', 'aircraft-sym', 'vessels-sym', 'tfr-sym', 'places'],
+    'draped run keeps its order (tfr-fill < tfr-line < grid-hv); the rest keeps its order');
+  assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1, 'after: one stack');
+  assert.equal(sinkDrapedLayers(map as any), 0, 'second pass is a no-op');
+
+  // a layer listed in the order but gone from the style when moved: skipped, the rest still sink
+  const gone = fakeMap([L('img', 'raster'), L('sym', 'symbol'), L('a', 'fill'), L('b', 'line')]);
+  const realMove = gone.map.moveLayer.bind(gone.map);
+  gone.map.moveLayer = (id: string, beforeId?: string) => { if (id === 'a') throw new Error('vanished'); realMove(id, beforeId); };
+  assert.equal(sinkDrapedLayers(gone.map as any), 1);
+  assert.deepEqual(gone.state.order, ['img', 'b', 'sym', 'a']);
+});
+
+test('installDrapeOrderGuard: a draped layer added above icons sinks; customs still float; no move storm', async () => {
+  const { map, state } = fakeMap([
+    L('bg', 'background'), L('imagery', 'raster'), L('aircraft-sym', 'symbol'), L('a3d', 'custom'),
+  ]);
+  const off = installDrapeOrderGuard(map as any);
+  assert.deepEqual(state.moved, [], 'clean order: install moves nothing');
+
+  // the user switches on a layer with a fill, a line and an icon — appended on top, as datamap does
+  for (const l of [L('alerts-fill', 'fill'), L('alerts-line', 'line'), L('alerts-sym', 'symbol')]) {
+    state.layers[l.id] = { ...l };
+    state.order.push(l.id);
+  }
+  (map as any).emit('styledata');
+  assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1, 'one stack again');
+  assert.deepEqual(state.order, ['bg', 'imagery', 'alerts-fill', 'alerts-line', 'aircraft-sym', 'alerts-sym', 'a3d'],
+    'pass 1 floated the custom above the new draped layers; pass 2 sank those beneath the first icon layer');
+  const moves = state.moved.length;
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(state.moved.length, moves, 'echoed styledata caused no further moves');
+
+  // fifty more layers of every kind, in the worst order: still one stack — the cost of a draped
+  // layer at rest does not grow with how many there are
+  for (let i = 0; i < 50; i++) {
+    const t = ['symbol', 'fill', 'circle', 'line', 'raster'][i % 5];
+    state.layers[`x${i}`] = { id: `x${i}`, type: t };
+    state.order.push(`x${i}`);
+    (map as any).emit('styledata');
+  }
+  assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1, 'one stack with 57 layers');
+  assert.deepEqual(buriedCustomIds(fullLayerOrder(map as any)), [], 'no custom layer under a draped one');
+  off();
 });
