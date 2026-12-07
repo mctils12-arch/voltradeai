@@ -122561,3 +122561,31 @@ ADDENDUM (2026-12-07, at the rebase behind #1969): FIRST REAL NUMBERS FROM THE R
 - Built here: the replay read passes the gate table's `under_review` through and forces `traffic_reading` false for that gate. The panel line names the reason. The legend gains an under-review entry when such a gate is in the answer. The status line counts it apart ("x of 6 straits have receiver coverage (1 under review)").
 - Tests: 1 new server test (a box that looks covered is still not traffic under review) and 1 new client test (wording, style, status). The harness fixture adds Singapore under review: the line must say "count under review" with its reason, must never say "crossed" or "covered", and the legend must show 4 entries.
 - Machine note: `server/eventStudy.test.ts`'s boot test fails locally ("expected 13, got 12"). Traced by another agent to this machine's shared heartbeat store under /data/voltrade sitting at its 12-run cap from local runs. CI's own test job passes on main, so it is machine state, not this change.
+## 2026-12-07 [PRODUCT] — T-CLIENT (client/src/render/perfHud.ts, client/src/render/mapPerfHud.ts + test, a mount-only commit in client/src/pages/datamap.tsx, scripts/visual_check.mjs perfhud) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v__TBD__ (set at the lead's call).
+WHY: the GridVision A.5 gate (frame p95 < 16.7 ms on the S24) cannot be measured in the sandbox. Headless Chromium renders on the CPU (SwiftShader), and its frame times are relative only (the 3D baseline, #1977). The owner's phone is the instrument. Before this, `?perf=1` mounted nothing on /data (A2 finding).
+BUILT:
+- perfHud.ts: mountPerfHud gains page rows (extraRows), a corner placement, a shown-rows filter and a "copy numbers" button. Only the button takes the pointer. It uses the clipboard API, with an execCommand fallback, and says "copied" or "copy failed". Teardown also clears the button's timer.
+- mapPerfHud.ts: /data's rows.
+  - Imagery and DEM tiles, loaded / pending / 404, read from MapLibre's tile managers.
+  - Long tasks over the last 60 s (count, worst, total), from a PerformanceObserver.
+  - JS heap where the browser reports it. Safari says "n/a (browser)", never 0.
+  - The copied reading: time, page, device UA, viewport @ DPR, camera, projection, terrain, then every row.
+  - Teardown disconnects the observer.
+- datamap.tsx: a separate mount-only commit (imports at lines 291-292, one effect at 5943-5950). Nothing at all runs without the flag.
+- Placement: top-left, right of the rail, under the header.
+  - The first build showed every row and covered the nav cluster's lock bar at 768 with the layers panel open; the overlay now shows 7 rows, and the copy carries all 24 lines.
+  - On a 390-px phone a long-task row spilled 10 px; the overlay cap is now min(100vw - 88px, 260px).
+- The flag form is `/app?perf=1#/data`. `#/data?perf=1` does not reach the page: the hash router redirects it to #/analyze/options (measured).
+HARNESS, perfhud battery (390 / S24 / 768 / 1440):
+- The HUD mounts with frame p95, imagery tiles, DEM tiles, long tasks and heap, plus the copy button.
+- It covers no control, stays inside the viewport, and spills no row.
+- The copy puts a 24-line reading on the clipboard.
+- Without the flag nothing mounts.
+- Result: 0 failures. Screenshots reviewed at 390 and S24: clear of the rail, the layers button and the nav cluster.
+TESTS:
+- mapPerfHud.test.ts (6): tile counts from v5 tile managers and v4 source caches; the long-task window; rows, levels and honest n/a; the copied reading's lines; zero cost without the flag; and, in a fake DOM, page rows, placement, shown rows vs a full copy, the button, and complete teardown.
+- The 14 existing perfHud tests pass unchanged.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green (ts_any, boundary_any and palette counters unchanged).
+NEXT: the owner opens /app?perf=1#/data on the S24, does the A.5 scenario (zoom with tilt, terrain + five layers), and pastes the reading.
+STARVED: no.
