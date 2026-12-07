@@ -8502,6 +8502,29 @@
     one line; a restart stays silent; the next transition is written; one write
     site in bot.ts).
 
+65. **[FOUND 2026-12-06, A5 health agent (prediction filed before the run,
+    confirmed by it). NOT FIXED: a measurement decision, the human's —
+    wishlist.md 2026-12-06 Lazy Prices entry.]**
+    LAZY PRICES GATE 2 HAS NEVER READ. `lazy_prices_weekly` skips every
+    Sunday on "backfill incomplete". `/api/diag/lazy_prices` reads `latest`
+    null. Skips seen: 11-15 (first pass, legitimate), 11-29 (11 of 65,630, all
+    on the plan's last day), 12-06 (1 of 65,645, the one filing dated 12-03 on the plan's last day; run 21:17:40Z).
+    ROOT CAUSE (read from lazy_prices_backfill.py, not assumed): a day may
+    close only before the plan's listing day − CLOSE_LAG_DAYS (2). The run
+    stops at the first open day. `coverage()` counts every filing on a later
+    day as pending. So each listing's last 2-3 days hold the test, and the
+    weekly relisting (about every 8 days) brings a fresh tail. A Sunday reads
+    only when the listing landed Saturday-Monday UTC. The 2026-11-15 design
+    expected the tail to be scored the same night; the close lag prevents that
+    by construction.
+    NOT A RECURRENCE of any item.
+    WHAT WOULD CLOSE IT: the human's choice in wishlist.md (B: a pre-registered
+    frozen end date, recommended; or A: completeness over the closeable window
+    plus the verdict-of-record pin). Then one [RULE-REVIEW] PR with a
+    regression test at production's shape (open cursor 2026-12-02, 1 filing on
+    12-03). CLOSES WHEN `/api/diag/lazy_prices` shows a `latest` read under the
+    chosen rule.
+
 ## PRODUCT queue (2026-09-30): expand SFDPS `nasRouteText` airways into placed route fixes
 ~52% of live SFDPS plans (noExpanded 141,933 vs 129,965 expandedNoPoints, 2026-09-30 sample) carry only route text like `KBOS..HTO.J150.OOD..KATL`. #1213-successor (v1.0.1007) places named fixes from NASR FIX/NAV; airways (J/V/Q/T ids) need NASR AWY_SEG (free, same CSV bundle) to expand between entry/exit fixes. Ladder: gate 1 = expanded polyline vs ADS-B cross-track median (target few nm) on N>=200 flights, split by airline/airway type; gate 2 not applicable (no predictive claim). Standalone-product potential: a queryable "filed route + deviation" API over our own archive.
 
