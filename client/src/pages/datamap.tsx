@@ -288,6 +288,8 @@ import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibs
 import { useGibsDateClamp } from "@/lib/gibsLatest";
 import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, drawnEsriZoom, ESRI_IMAGERY_TILES, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
 import { attachImageryZoomLimit, imageryZoomStop } from "@/render/imageryZoomLimit";
+import { attachMapPerfHud } from "@/render/mapPerfHud";
+import { perfEnabledFromHost } from "@/render/perfHud";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
@@ -5937,6 +5939,14 @@ export default function DataMapPage() {
     // the camera stops where Esri's imagery stops (owner report 2026-12-06)
     if (esriDrawn) return attachImageryZoomLimit(map);
   }, [enabled.imagery, mapReady, setStatus, mapPreset]);
+
+  // `?perf=1`: frame times, tiles, long tasks and heap, with "copy numbers",
+  // for a reading from a real device (A.5); nothing at all without the flag
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !perfEnabledFromHost()) return;
+    return attachMapPerfHud(map);
+  }, [mapReady]);
 
   // ── Phase 3a: live viewport capture-date readout (2026-07-07) ──
   // Esri World_Imagery identify at the VIEW CENTRE on every settle
