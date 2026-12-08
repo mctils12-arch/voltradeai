@@ -156,7 +156,7 @@ import { satelliteIdentityLines, nameStemForOperator, buildNoradIndex } from "@/
 import { followTarget } from "@/lib/orbital/follow";
 // EARTH TWIN E3 (true-altitude aircraft): 3D heading-oriented silhouettes at
 // real baro altitude take over from the 2D icons at AIR_3D_MIN_ZOOM.
-import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio } from "@/lib/air/airLayer";
+import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, AIR_HANDOFF_FADE_END, airIconOpacityExpression, shapeForCategory, climbRatio } from "@/lib/air/airLayer";
 // DEAD-RECKONING GLIDE (2026-07-18 "planes stopped moving"): between-poll
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
@@ -7930,7 +7930,9 @@ export default function DataMapPage() {
           const val = Math.round(op * cfg.baseOpacity * 1000) / 1000;
           if (applied.get(lid) === val) continue;
           applied.set(lid, val);
-          try { map.setPaintProperty(lid, "icon-opacity", val); } catch {}
+          // aircraft icons crossfade into the 3D silhouettes over the hand-off zooms (B2): the LOD value is
+          // the expression's base, MapLibre evaluates the zoom ramp itself (no per-frame style writes)
+          try { map.setPaintProperty(lid, "icon-opacity", id === "aircraft" ? airIconOpacityExpression(val) : val); } catch {}
         }
         // panel honesty on the 0-crossing, preserving whatever the tick
         // last reported (count, status) — only the note changes here
@@ -9901,8 +9903,9 @@ export default function DataMapPage() {
       fastIntervalMs: 2_000,
       rearmRef: airPollRearmRef,
       lowZoom: { splitZoom: 4.5, keepFraction: AIR_LOW_ZOOM_KEEP },
-      // E3: icons cap at the hand-off zoom; the 3D silhouettes take over
-      iconMaxZoom: AIR_3D_MIN_ZOOM,
+      // E3: icons run to the end of the hand-off crossfade (B2), fading out
+      // while the 3D silhouettes fade in
+      iconMaxZoom: AIR_HANDOFF_FADE_END,
       // O6-4: operator filter — one pass feeds symbols, vectors AND the 3D
       // layer; the note discloses exactly what the filter dropped.
       transformData: (d: any) => applyAirlineFilter(d, airFilter),
@@ -10028,7 +10031,7 @@ export default function DataMapPage() {
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
       },
-      iconPaint: { "icon-color": ["case", ["==", ["get", "stale"], true], STALE_ALT_COLOR, ALT_COLOR], "icon-opacity": 0.95 },
+      iconPaint: { "icon-color": ["case", ["==", ["get", "stale"], true], STALE_ALT_COLOR, ALT_COLOR], "icon-opacity": airIconOpacityExpression(0.95) },
       onClick: (p: any, lngLat: any) => { void onAircraftClickProps(p, lngLat); },
     });
     // one card handler for BOTH renderers (2D symbol clicks + 3D picks)
