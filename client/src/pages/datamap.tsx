@@ -300,7 +300,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions } from "@/lib/mapInteractions";
 import { formatPortDetail } from "@/lib/portDetail";
-import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, PIPE_STATUS_LABEL, type PipeProps } from "@/lib/pipelines";
+import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
@@ -1882,9 +1882,10 @@ const LegendPanel = memo(function LegendPanel({
                     {PIPE_SUBSTANCE_ORDER.map((c) => (
                       <span key={c} className="vt-legend-chip" data-vt-pipe-substance={c}><i style={{ background: PIPE_SUBSTANCE_COLOR[c] }} /> {PIPE_SUBSTANCE_LABEL[c]}</span>
                     ))}
-                    <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> {PIPE_STATUS_LABEL.inactive}</span>
-                    <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> {PIPE_STATUS_LABEL.planned}</span>
-                    <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = what the source says it carries. Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
+                    {pipeStatusLegendRows().map((r) => (
+                      <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><i style={{ borderRadius: 2, border: `1.5px ${r.border} #cbd5e1`, opacity: r.opacity }} /> {r.label}</span>
+                    ))}
+                    <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = what the source says it carries; line style = status as the source states it. Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
                   </>
                 )}
                 {enabled.plant_operations && (
