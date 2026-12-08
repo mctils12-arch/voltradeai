@@ -123919,3 +123919,38 @@ VERSION: v__TBD__.
   - /tiles-r2 was actually read.
 - Registry gap pin 259 -> 260: "wells" has renderKind but no camera `lod`; its detail rule is baked into the tileset.
 EXPECTED FAILURE (lead's ruling): test_dataset_manifest.py::test_every_repo_dataset_has_a_manifest_matching_its_committed_bytes (offshore_platforms). The rebuilt platforms file sits on the manifest branch until the guard step at #2005's slot. Nothing else fails.
+## 2026-12-08 [PIPELINE] — scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 5, EVENTS ON ASSETS): scripts/asset_events_build.py + test_asset_events_build.py (new), client/src/lib/assetEvents.ts + test (new), three registry symbols in client/src/lib/mapIcons.ts + shared (research/experiments.md, research/wishlist.md). Stacked on the wells branch. Page wiring waits for the lead's tileset reader.
+VERSION: v__TBD__ (set by the lead at the merge slot).
+READING CONFIRMED AGAINST THE REPO: the existing event machinery is server/disruptionEvents.ts (World Replay B3). It holds RAW detections that rules compute over our own archives at read time (GNSS onset, strait drop, FAA programs), served by /api/data/disruptions on the Time Machine clock. Regulator-published incident reports are not detections, and they are static monthly files, so they are a baked tileset of RAW records following the same convention: a dated record, its source, what was observed, kind RAW, never read by trading. Nothing interpreted is produced. A "likely outage" reading would be a SIGNAL under the ROOT VALIDATION LADDER and stays unbuilt.
+PRIOR: PHMSA publishes located operator reports since 2010. The phmsa.dot.gov CDN refuses scripted downloads, but the DOT data portal mirrors the same files (Rights: public). Serious incidents are a small share. BSEE does not publish located incident records.
+MEASURED (2026-12-08):
+- 7,846 incidents: hazardous liquid 5,850 and gas transmission & gathering 1,996. 0 rows without a position or a date.
+- 77 report a death or an in-patient injury.
+- Bake (lead's tileset_bake.py): asset_events_20261208t212557z_91535226.pmtiles, 6,066,458 B, z0-10. z0-z3: the 77 serious incidents, under 9 KB per tile. z4: all 7,846, largest tile 247,067 B.
+- Status changes between builds: the code and tests are in. 0 events today, because no previous contract build exists; the first comes with the second monthly build (`--previous LAYER PREV.geojsonl NEW.geojsonl PREV_DATE`).
+PRIVACY: the PHMSA forms carry preparer, contact and authorizer names. The builder reads only a fixed column list, and a test asserts that names in other columns never reach a feature.
+NOT DONE:
+- BSEE offshore incidents and shut-ins: BSEE publishes incident investigations as PDFs and hurricane shut-ins as press statistics, with no located records. Filed.
+- Gas distribution incidents (local gas in towns): out of this layer's scope.
+- Time Machine markers for these events: a later step through openReplay, not a parallel machine.
+- Page wiring, as for wells.
+TESTS: test_asset_events_build.py 4 (raw record without personal names, the serious-at-z0 rule and counted bad rows, status changes added/removed/changed, spec and files). assetEvents.test.ts 4 (registry symbols, style-spec valid layers, Legend, teardown, incident card as-is with units and the raw note, change card dated by builds). CONTROL: without the change, the modules do not exist (import fails).
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/events_contract/.
+RESULT vs PRIOR: as expected.
+STARVED: no.
+
+## 2026-12-08 [PRODUCT] — ASSET EVENTS WIRING (Map Master Prompt Agent C, Part 5): the `asset_events` layer on /data over the served tileset. Stacked on the wells wiring branch.
+VERSION: v__TBD__.
+- lib/assetEvents.ts: the status line now goes through lib/tileset.ts (tilesetFeatureCount, tilesetStatusWords). The layer adds the status-change layer only when the served tileset carries that sublayer.
+- Fixture: scripts/fixtures/tiles/asset_events_20261208t220128z_bd83299c.pmtiles (0.93 MB; 1,839 incidents in two boxes), added to tilesets.json by make_fixture.py.
+- Also in this branch: the layers.json row (RAW, PHMSA public domain), registry gap pin 260 -> 261 (no camera `lod`; the detail rule is in the tileset), UI_COVERAGE.md, and the datamap.tsx call site as the last commit.
+- Battery `assetevents` asserts:
+  - the source is /tiles-r2/<fixture file>;
+  - incidents draw over the Texas Gulf box at z7;
+  - the status line says "source data as of <date>";
+  - the Legend rows (liquid, gas, serious, change) come from lib/assetEvents;
+  - an incident card names PHMSA and carries the raw-record note, with no inference words;
+  - toggling off leaves no source and no layer;
+  - /tiles-r2 was read.
+EXPECTED FAILURE (lead's ruling): the offshore_platforms case of test_every_repo_dataset_has_a_manifest_matching_its_committed_bytes, as on the wells wiring branch. Nothing else fails.
+STARVED: no.

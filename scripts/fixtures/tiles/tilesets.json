@@ -1,5 +1,83 @@
 {
  "tilesets": {
+  "asset_events": {
+   "manifest": {
+    "schema": "voltrade.dataset_manifest/1",
+    "dataset_id": "asset_events",
+    "version": "20261208T220128Z-bd83299c",
+    "status": "published",
+    "built_at": "2026-12-08T22:01:28Z",
+    "builder": {
+     "script": "scripts/asset_events_build.py",
+     "git_sha": null,
+     "git_dirty": false
+    },
+    "sources": [
+     {
+      "name": "US PHMSA pipeline accident and incident reports (via the DOT data portal, dataset 27nc-rsge)",
+      "as_of": "2026-12-08",
+      "licence": "US government work, public domain",
+      "id": "phmsa",
+      "url": "https://data.transportation.gov/d/27nc-rsge",
+      "licence_url": "https://data.transportation.gov/d/27nc-rsge",
+      "licence_clause": "Rights: public (DOT data portal metadata); a U.S. government work is not subject to copyright.",
+      "commercial_use": true,
+      "share_alike": false,
+      "retrieved": "2026-12-08T21:25:56Z",
+      "feature_count": 1839
+     }
+    ],
+    "source_date": "2026-12-08",
+    "licence": "US government work, public domain",
+    "attribution": "US PHMSA pipeline incident reports (public domain)",
+    "feature_count": 1839,
+    "coverage": {
+     "features.pipeline_incidents": 1839
+    },
+    "artifacts": [
+     {
+      "path": "scripts/fixtures/tiles/asset_events_20261208t220128z_bd83299c.pmtiles",
+      "bytes": 926646,
+      "sha256": "bd83299c4d1b7625aee93d138637a6d6fa2c0a9861526ca2d3f6ee47c513fe5e"
+     }
+    ],
+    "bytes": 926646,
+    "content_hash": "sha256:b9a58a2a2c7d50a65c9bfdf495cae4a37743527c4da4306c0abe6e72f4b4e027",
+    "previous_version": null,
+    "guard": {
+     "verdict": "first",
+     "checks": [],
+     "override_reason": null,
+     "reason": "harness fixture"
+    },
+    "tileset": {
+     "contract": 1,
+     "file": "asset_events_20261208t220128z_bd83299c.pmtiles",
+     "minzoom": 0,
+     "maxzoom": 10,
+     "bounds": [
+      -103.9908319,
+      28.5048999,
+      -93.0136899,
+      32.9959099
+     ],
+     "sublayers": [
+      {
+       "id": "pipeline_incidents",
+       "geometry": "point",
+       "feature_count": 1839,
+       "by_confidence": {
+        "source": 1839,
+        "derived": 0,
+        "approximate": 0
+       }
+      }
+     ]
+    }
+   },
+   "read_at": 1796760000000,
+   "held": null
+  },
   "wells": {
    "manifest": {
     "schema": "voltrade.dataset_manifest/1",

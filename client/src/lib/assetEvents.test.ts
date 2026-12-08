@@ -85,11 +85,12 @@ test("Law IV exports, module dispose(), status line from the tileset entry and t
   mod.dispose();
   assert.equal(layers.size + sources.size, 0);
   const now = Date.parse("2026-12-10T12:00:00Z");
-  const e = { held: null, manifest: { built_at: "2026-12-08T21:25:57Z", source_date: "2026-12-08",
-    tileset: { sublayers: [{ id: "pipeline_incidents", feature_count: 7846 }] } } };
+  const e = { read_at: 0, held: null, manifest: { dataset_id: "asset_events", version: "20261208T220128Z-b9a58a2a", built_at: "2026-12-08T21:25:57Z",
+    source_date: "2026-12-08", tileset: { file: "asset_events_x.pmtiles", minzoom: 0, maxzoom: 10, bounds: [-180, -85, 180, 85] as [number, number, number, number],
+      sublayers: [{ id: "pipeline_incidents", geometry: "point" as const, feature_count: 7846 }] } } };
   const line = mod.assetEventStatusLine(e, now);
   assert.match(line, /7,846 PHMSA reports since 2010/);
-  assert.match(line, /reports as of 2026-12-08 \(2 days ago\)/);
+  assert.match(line, /source data as of 2026-12-08 \(2 days ago\)/);
   assert.doesNotMatch(line, /status changes/);
   assert.match(mod.assetEventStatusLine(null, now, "pointer not readable"), /not published yet \(pointer not readable\)/);
 });

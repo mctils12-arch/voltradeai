@@ -10100,6 +10100,134 @@ async function main() {
                    tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
+  // ── ASSET EVENTS battery ([PIPELINE] 2026-12-08, Map Master Prompt Part 5; lib/assetEvents.ts over the
+  // `asset_events` tileset). RAW records: the build fails unless the layer draws from the served archive, the
+  // status line says the data's date, the Legend rows are the registry's, a card shows a report as filed with the
+  // raw-record note, and switching off removes every source and layer. `--page assetevents` runs it alone.
+  if (!only || only === "data" || only === "assetevents") {
+    const evFailures = [];
+    const evInfo = {};
+    const fail = (m) => evFailures.push("assetevents: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const evErrors = [];
+    page.on("pageerror", (e) => evErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "asset_events");
+    const fixtureSets = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "tiles", "tilesets.json"), "utf8"));
+    const fixtureFile = fixtureSets.tilesets.asset_events.manifest.tileset.file;
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const archiveCalls = [];
+    page.on("request", (r) => { if (/\/tiles-r2\//.test(r.url())) archiveCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const layers = ["asset-events-incidents", "asset-events-changes"].filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = null;
+      try { const s = m.getSource("asset-events"); if (s) src = { type: s.type, url: s.url || (s.serialize && s.serialize().url) || null }; } catch {}
+      return { layers, src };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(900);
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (!(await flip("asset_events", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length && st.src) break; }
+      evInfo.layers = st?.layers; evInfo.src = st?.src;
+      if (!st?.layers?.includes("asset-events-incidents")) fail(`layers ${JSON.stringify(st?.layers)} (the incidents symbol layer)`);
+      if (st?.src?.type !== "vector" || !String(st?.src?.url || "").endsWith(`/tiles-r2/${fixtureFile}`)) fail(`source ${JSON.stringify(st?.src)} is not the served tileset's archive ${fixtureFile}`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-95.0, 29.8], zoom: 7, pitch: 0, bearing: 0 }));
+      await settle();
+      evInfo.drawnZ7 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["asset-events-incidents"] }).length);
+      if (!(evInfo.drawnZ7 > 0)) fail("no incident drawn over the Texas Gulf coast fixture box at z7");
+      await page.screenshot({ path: path.join(OUT, "data-assetevents-1440.png") }).catch(() => {});
+      evInfo.status = await page.evaluate(() => {
+        const row = document.querySelector('[data-vt-layer="asset_events"]');
+        return row ? (row.textContent || "").replace(/\s+/g, " ").trim() : null;
+      });
+      if (!/source data as of \d{4}-\d{2}-\d{2}/.test(evInfo.status || "")) fail(`the status line does not say the data's date: ${evInfo.status}`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      evInfo.legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-event-row]")).map((el) => [el.getAttribute("data-vt-event-row"), el.getAttribute("data-vt-icon")]));
+      const keys = evInfo.legend.map((x) => x[0]);
+      if (JSON.stringify(keys) !== JSON.stringify(["hl", "gt", "serious", "change"])) fail(`legend rows ${JSON.stringify(keys)}`);
+      if (JSON.stringify(evInfo.legend.slice(0, 2).map((x) => x[1])) !== JSON.stringify(["vt-incident-liquid", "vt-incident-gas"])) fail(`legend icons ${JSON.stringify(evInfo.legend)}`);
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await page.keyboard.press("Escape").catch(() => {});
+      const spot = await page.evaluate(() => {
+        const m = window.__vtMap; const rect = m.getContainer().getBoundingClientRect();
+        for (let y = 140; y < rect.height - 140; y += 6) for (let x = 120; x < rect.width - 120; x += 6) {
+          const el = document.elementFromPoint(rect.left + x, rect.top + y);
+          if (!el || el.tagName !== "CANVAS") continue;
+          if (m.queryRenderedFeatures([x, y], { layers: ["asset-events-incidents"] }).length) return { x: rect.left + x, y: rect.top + y };
+        }
+        return null;
+      });
+      if (!spot) fail("no clickable incident under the canvas");
+      else {
+        await page.mouse.click(spot.x, spot.y);
+        const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
+        if (!card) fail("clicking an incident opened no card");
+        else {
+          const c = await page.evaluate(() => {
+            const el = document.querySelector('.vt-site-card[role="dialog"]'); const r = el.getBoundingClientRect();
+            return { text: el.textContent || "", left: r.left, right: r.right - window.innerWidth, top: r.top, bottom: r.bottom - window.innerHeight };
+          });
+          evInfo.card = c.text.slice(0, 160);
+          if (!/PHMSA/.test(c.text)) fail("the incident card does not name PHMSA");
+          if (!/Raw record as reported/.test(c.text)) { /* the note sits in the expandable body; open it */
+            await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+            await page.waitForTimeout(250);
+            const t2 = await page.evaluate(() => document.querySelector('.vt-site-card[role="dialog"]')?.textContent || "");
+            if (!/Raw record as reported/.test(t2)) fail("the incident card does not carry the raw-record note");
+          }
+          if (/NaN|undefined|\bnull\b|likely|outage/i.test(c.text)) fail("filler or an inference on the incident card");
+          if (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1) fail("the incident card leaves the window");
+          await page.screenshot({ path: path.join(OUT, "data-assetevents-card-1440.png") }).catch(() => {});
+        }
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("asset_events", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+      evInfo.archiveCalls = archiveCalls.length;
+      if (!archiveCalls.length) fail("no request reached /tiles-r2/ (the archive was never read)");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of evErrors) fail("pageerror: " + e);
+    console.log("\n[ASSETEVENTS] " + JSON.stringify(evInfo) + (evFailures.length ? "\n  ✗ " + evFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-assetevents", width: 1440, label: "assetevents", screenshot: path.join(OUT, "data-assetevents-1440.png"),
+                   tti: null, perf: {}, failures: evFailures, warnings: [], info: { assetevents: evInfo } });
+  }
+
   // ── WELLS battery ([PIPELINE] 2026-12-08, Map Master Prompt Part 4; lib/wells.ts over the `wells` tileset) ─────
   // The page asks /api/data/tilesets which version to load (the harness answers from scripts/fixtures/tiles/
   // tilesets.json) and reads the archive at /tiles-r2/<file> (the fixture bake). The build fails unless:

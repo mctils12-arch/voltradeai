@@ -22,7 +22,7 @@ page requests it, not that the page shows every field.
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 13 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 261 in `datacore/layers.json` (258 live). The /data layers panel, the legend and
+Map layers: 262 in `datacore/layers.json` (259 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 

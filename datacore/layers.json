@@ -2375,6 +2375,28 @@
    }
   },
   {
+   "id": "asset_events",
+   "name": "Pipeline incidents (PHMSA)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "US PHMSA pipeline accident and incident reports since 2010, hazardous liquid and gas transmission & gathering (DOT data portal dataset 27nc-rsge; public domain), compiled by scripts/asset_events_build.py into the `asset_events` tileset (R2)",
+   "description": "7,846 pipeline accidents and incidents that US operators reported to PHMSA since 2010: 5,850 hazardous liquid and 1,996 gas transmission or gathering. Each shows date and time, place, operator, commodity, cause, the amount released, deaths and injuries, and reported property damage, exactly as filed. Symbol = liquid (drop) or gas (flame). Colour = whether a death or an in-patient injury was reported (77). Personal names on the forms are not read. Raw records, not an interpretation: no outage or impact is inferred. Status changes between two of our builds of the asset layers join this layer from the second monthly build. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US government work, public domain",
+    "commercialOk": true,
+    "coverage": "US federally and state-regulated pipelines that file PHMSA reports; offshore incidents outside PHMSA's remit (BSEE) are not included",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "insider",
    "name": "Insider transactions (Form 4)",
    "kind": "raw",

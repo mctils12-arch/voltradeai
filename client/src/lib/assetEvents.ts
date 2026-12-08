@@ -13,6 +13,7 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/assetEvents.test.ts`.
 
 import { tokenColor } from "./designTokens.ts";
+import { tilesetFeatureCount, tilesetStatusWords, type TilesetEntryView } from "./tileset.ts";
 import { WELL_STATUS_COLOR, WELL_STATUS_LABEL, isWellStatus } from "./assetStatus.ts";
 
 export const ASSET_EVENT_MAX_FEATURES = 100000;   // = MAX_FEATURES in scripts/asset_events_build.py
@@ -74,31 +75,16 @@ export function dispose(): void {
   attached = null;
 }
 
-/** The served tileset entry, as lib/tileset.ts's TilesetEntryView gives it (only the fields read here). */
-export interface EventTilesetEntry {
-  manifest: { built_at: string; source_date?: string | null; tileset: { sublayers: Array<{ id: string; feature_count: number }> } };
-  held: { since: number; reason: string } | null;
-}
-const DAY_MS = 86_400_000;
-const ago = (iso: string | null | undefined, nowMs: number): string | null => {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return null;
-  const d = Math.max(0, Math.floor((nowMs - t) / DAY_MS));
-  return d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
-};
-/** Status line (Law V) from the served tileset entry and the clock. */
-export function assetEventStatusLine(e: EventTilesetEntry | null | undefined, nowMs: number, unavailable?: string): string {
+/** Status line (Law V) from the served tileset entry (lib/tileset.ts) and the clock: counts, then the reader's own
+ *  words for the data's date, the build's date and a held version. With no entry the tileset is not published. */
+export function assetEventStatusLine(e: TilesetEntryView | null | undefined, nowMs: number, unavailable?: string): string {
   if (!e) return `Pipeline incidents: the tileset is not published yet${unavailable ? ` (${unavailable})` : ""}.`;
-  const count = (id: string) => e.manifest.tileset.sublayers.filter((s) => s.id === id).reduce((n, s) => n + (s.feature_count || 0), 0);
-  const inc = count("pipeline_incidents"), ch = count("status_changes");
-  const src = ago(e.manifest.source_date, nowMs), built = ago(e.manifest.built_at, nowMs);
+  const inc = tilesetFeatureCount(e, "pipeline_incidents"), ch = tilesetFeatureCount(e, "status_changes");
   return [
     `Pipeline incidents: ${inc.toLocaleString("en-US")} PHMSA reports since 2010${ch ? `; ${ch.toLocaleString("en-US")} status changes between our builds` : ""}`,
-    src ? `reports as of ${String(e.manifest.source_date).slice(0, 10)} (${src})` : "the reports' date is not stated",
-    built ? `built ${built}` : null,
-    e.held ? "the server could not re-read the published version; this is the last one it read" : null,
+    tilesetStatusWords(e, nowMs),
     "raw records as filed; nothing inferred",
-  ].filter(Boolean).join(" · ");
+  ].join(" · ");
 }
 
 export function addAssetEventLayers(map: EventMap, source: Record<string, unknown>, withChanges = false): void {
