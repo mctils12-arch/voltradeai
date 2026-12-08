@@ -47,12 +47,19 @@ KIND (structure type), from the source's own code only:
   loading  Sodir LOADING SYSTEM; OSM seamark:platform:category=mooring
   unstated everything else (most OSM platforms: their tags say what they do,
            not how they stand)
-STATUS (colour): in_service (Sodir IN SERVICE), standing (BOEM no removal
-date; OSM with no lifecycle tag: no status claim beyond "it is mapped"),
-inactive (Sodir SHUT DOWN / ABANDONED IN PLACE / DECOMMISSIONED / PARTLY
-REMOVED; OSM disused/abandoned), planned (Sodir INSTALLATION / FUTURE /
-FABRICATION; OSM construction / proposed). Removed structures are left out
-and counted.
+STATUS (colour): the shared six-class decode of client/src/lib/assetStatus.ts
+(Map Master Prompt Part 4, 2026-12-08), from the source's own field only:
+  operating     Sodir IN SERVICE
+  construction  Sodir INSTALLATION / FABRICATION; OSM construction=yes|
+                offshore_platform or construction:man_made
+  proposed      Sodir FUTURE; OSM proposed:man_made or proposed=yes;
+                seamark:status=preliminary (charted as not yet established)
+  shut_in       Sodir SHUT DOWN; OSM disused=yes or disused:man_made
+  abandoned     Sodir ABANDONED IN PLACE / DECOMMISSIONED / PARTLY REMOVED;
+                OSM abandoned=yes or abandoned:man_made
+  unknown       BOEM (no removal date; the register has no producing / idle
+                field), OSM with no lifecycle tag, any Sodir phase not listed.
+Removed structures are left out and counted.
 """
 import argparse
 import csv
@@ -64,7 +71,7 @@ import time
 import urllib.parse
 import urllib.request
 import zipfile
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -85,7 +92,7 @@ MAX_FEATURES = 15000          # mirrored by PLATFORM_MAX_FEATURES in client/src/
 FT_TO_M = 0.3048
 
 KINDS = ("fixed", "floating", "subsea", "loading", "unstated")
-STATUSES = ("in_service", "standing", "inactive", "planned")
+STATUSES = ("operating", "construction", "proposed", "shut_in", "abandoned", "unknown")  # = ASSET_STATUS_ORDER, client/src/lib/assetStatus.ts
 
 BOEM_KIND = {
     "FIXED": "fixed", "CAIS": "fixed", "WP": "fixed", "CT": "fixed",
@@ -102,9 +109,9 @@ BOEM_TYPE_WORDS = {
     "UCOMP": "Underwater completion or subsea caisson", "WP": "Well protector",
 }
 SODIR_STATUS = {
-    "IN SERVICE": "in_service", "SHUT DOWN": "inactive", "ABANDONED IN PLACE": "inactive",
-    "DECOMMISSIONED": "inactive", "PARTLY REMOVED": "inactive",
-    "INSTALLATION": "planned", "FUTURE": "planned", "FABRICATION": "planned",
+    "IN SERVICE": "operating", "SHUT DOWN": "shut_in", "ABANDONED IN PLACE": "abandoned",
+    "DECOMMISSIONED": "abandoned", "PARTLY REMOVED": "abandoned",
+    "INSTALLATION": "construction", "FUTURE": "proposed", "FABRICATION": "construction",
 }
 SODIR_DROP_PHASE = {"REMOVED", "DISPOSAL COMPLETED"}
 SODIR_DROP_KIND = {"ONSHORE FACILITY", "LANDFALL", "OFFSHORE WIND TURBINE"}
@@ -145,13 +152,16 @@ def osm_is_oil_gas_candidate(tags):
 
 
 def osm_status(tags):
-    if tags.get("disused") == "yes" or tags.get("abandoned") == "yes" or "abandoned:man_made" in tags \
-            or "disused:man_made" in tags:
-        return "inactive"
-    if tags.get("construction") in ("yes", "offshore_platform") or "proposed:man_made" in tags \
-            or tags.get("seamark:status") == "preliminary":
-        return "planned"
-    return "standing"
+    """OSM lifecycle tags -> status class (docstring table). Abandoned wins over disused when both are tagged."""
+    if tags.get("abandoned") == "yes" or "abandoned:man_made" in tags:
+        return "abandoned"
+    if tags.get("disused") == "yes" or "disused:man_made" in tags:
+        return "shut_in"
+    if tags.get("construction") in ("yes", "offshore_platform") or "construction:man_made" in tags:
+        return "construction"
+    if tags.get("proposed") == "yes" or "proposed:man_made" in tags or tags.get("seamark:status") == "preliminary":
+        return "proposed"
+    return "unknown"
 
 
 def osm_product(tags):
@@ -276,7 +286,7 @@ def boem_complexes(zip_bytes):
         installs = sorted(d for d in installs if d)
         depth = (r.get("WATER_DEPTH") or "").strip()
         rec = {
-            "src": "boem", "kind": kind, "status": "standing",
+            "src": "boem", "kind": kind, "status": "unknown",
             "lon": round(main[2], 5), "lat": round(main[1], 5),
             "name": " ".join(x for x in [(r.get("AREA_CODE") or "").strip(), (r.get("BLOCK_NUMBER") or "").strip(),
                                          (r.get("STRUCTURE_NAME") or "").strip()] if x),
@@ -320,7 +330,7 @@ def sodir_facilities(csv_text):
             lat, lon = ed50_to_wgs84(lat, lon)
         depth = (r.get("fclWaterDepth") or "").strip()
         rec = {
-            "src": "sodir", "kind": sodir_kind(kind), "status": SODIR_STATUS.get(phase, "standing"),
+            "src": "sodir", "kind": sodir_kind(kind), "status": SODIR_STATUS.get(phase, "unknown"),
             "lon": round(lon, 5), "lat": round(lat, 5), "name": (r.get("fclName") or "").strip() or None,
             "op": (r.get("fclCurrentOperatorName") or "").strip() or None,
             "types": [kind.title()] if kind else [],
@@ -500,6 +510,12 @@ def write_committed_manifest(override_reason=None):
     if changed:
         dm.record(m)
     return m, changed
+def fetched_date(cache_dir, name):
+    """Date the named source file was fetched: the cache file's mtime when it came from the cache, else today."""
+    path = os.path.join(cache_dir, name) if cache_dir else None
+    if path and os.path.exists(path):
+        return datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc).date().isoformat()
+    return date.today().isoformat()
 
 
 def main(argv=None):
@@ -546,8 +562,9 @@ def main(argv=None):
                  "sf surface facility, u source page, rf source reference, ph phase, ca OSM platform category, wd "
                  "Wikidata id, o OSM element, on OSM name. Built by scripts/offshore_platforms_build.py."),
         "built": date.today().isoformat(),
-        "as_of": {"osm": (osm_raw.get("osm3s") or {}).get("timestamp_osm_base"), "boem": date.today().isoformat(),
-                  "sodir": date.today().isoformat()},
+        # a register read from the cache is as old as the cached file, not today (Law V: say the data's real age)
+        "as_of": {"osm": (osm_raw.get("osm3s") or {}).get("timestamp_osm_base"),
+                  "boem": fetched_date(args.cache, "boem_plat.zip"), "sodir": fetched_date(args.cache, "sodir_fixed.csv")},
         "attribution": ("BOEM Data Center (public information); Norwegian Offshore Directorate FactPages (NLOD 2.0); "
                         "© OpenStreetMap contributors (ODbL)"),
         "kind_order": list(KINDS), "status_order": list(STATUSES),

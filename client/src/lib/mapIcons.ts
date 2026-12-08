@@ -12,6 +12,7 @@
  *  - vessels: AIS ship-type code ranges (60s passenger, 70s cargo,
  *    80s tanker, 30 fishing, 31/32/52 tug/pilot).
  */
+import { tokenColor } from "./designTokens.ts";
 
 export type AircraftClass = "jet" | "turboprop" | "piston" | "helicopter" | "unknown";
 export type VesselClass = "tanker" | "cargo" | "passenger" | "fishing" | "tug" | "other";
@@ -1095,7 +1096,7 @@ export const POWER_FUEL_ICON: Record<string, string> = {
   other: "vt-power",
 };
 export const POWER_FUEL_COLOR: Record<string, string> = {
-  nuclear: "#c084fc", coal: "#94a3b8", gas: "#fbb24c", oil: "#ff8a5c",
+  nuclear: tokenColor("--accent-purple"), coal: "#94a3b8", gas: tokenColor("--accent-orange"), oil: "#ff8a5c",
   hydro: "#4d9fff", wind: "#7cc4ff", solar: "#fde047", biomass: "#4ade80",
   other: "#6680a0",
 };
@@ -1298,7 +1299,7 @@ export const COAL_TERMINAL_TYPE_LABEL: Record<string, string> = {
 // across the release) -> tint. A FACT about the catalogued terminal's
 // lifecycle stage, never a throughput or output claim.
 export const COAL_TERMINAL_STATUS_COLOR: Record<string, string> = {
-  Operating: "#4ade80",    // green — active
+  Operating: tokenColor("--accent-green"),    // green — active
   Construction: "#38bdf8", // sky — being built
   Proposed: "#a78bfa",     // violet — not yet committed
   Shelved: "#fbbf24",      // amber — paused, not abandoned
@@ -1319,7 +1320,7 @@ export function coalTerminalStatusColor(status?: string | null): string {
 // COAL_TERMINAL_STATUS_COLOR above — a FACT about the catalogued mine's
 // lifecycle stage, never a production or output claim.
 export const IRON_ORE_STATUS_COLOR: Record<string, string> = {
-  operating: "#4ade80",  // green — active
+  operating: tokenColor("--accent-green"),  // green — active
   proposed: "#a78bfa",   // violet — not yet committed
   mothballed: "#78716c", // stone — dormant but still exists
   retired: "#64748b",    // slate — permanently closed
@@ -1553,8 +1554,8 @@ export function camdUtilizationColor(pct: number | null | undefined): string {
  *  power, amber = reduced, red = outage, gray = no reading reported today
  *  (never guessed as either full or down). */
 export function nrcReactorStatusColor(status: string | null | undefined): string {
-  if (status === "full") return "#4ade80";
-  if (status === "reduced") return "#fbb24c";
+  if (status === "full") return tokenColor("--accent-green");
+  if (status === "reduced") return tokenColor("--accent-orange");
   if (status === "outage") return "#ff3b3b";
   return "#94a3b8"; // "unknown" or unrecognized
 }

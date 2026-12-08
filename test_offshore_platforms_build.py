@@ -47,8 +47,14 @@ def test_osm_kind_never_claims_a_structure_the_tags_do_not_state():
 
 
 @pytest.mark.parametrize("tags,expected", [
-    ({}, "standing"), ({"disused": "yes"}, "inactive"), ({"abandoned:man_made": "offshore_platform"}, "inactive"),
-    ({"construction": "yes"}, "planned"), ({"seamark:status": "preliminary"}, "planned"),
+    # 2026-12-08 (Map Master Prompt Part 4): the four legacy codes split into the shared six-class decode.
+    # Each former case is kept and now asserts the finer class its tag decodes to.
+    ({}, "unknown"), ({"disused": "yes"}, "shut_in"), ({"abandoned:man_made": "offshore_platform"}, "abandoned"),
+    ({"construction": "yes"}, "construction"), ({"seamark:status": "preliminary"}, "proposed"),
+    ({"disused:man_made": "offshore_platform"}, "shut_in"), ({"abandoned": "yes"}, "abandoned"),
+    ({"abandoned": "yes", "disused": "yes"}, "abandoned"), ({"construction:man_made": "offshore_platform"}, "construction"),
+    ({"proposed:man_made": "offshore_platform"}, "proposed"), ({"proposed": "yes"}, "proposed"),
+    ({"construction": "bridge"}, "unknown"),
 ])
 def test_osm_status(tags, expected):
     assert plat.osm_status(tags) == expected
@@ -97,7 +103,7 @@ def test_boem_one_feature_per_standing_complex_removed_left_out():
     recs, meta = plat.boem_complexes(z)
     assert meta["removed_dropped"] == 1 and meta["complexes"] == 1
     r = recs[0]
-    assert r["kind"] == "fixed" and r["status"] == "standing" and r["n_struct"] == 2
+    assert r["kind"] == "fixed" and r["status"] == "unknown" and r["n_struct"] == 2
     assert r["types"] == ["Fixed leg platform", "Caisson"]
     assert r["installed"] == "1985-01-01"          # the complex's earliest install
     assert r["depth_m"] == 30                       # 100 ft
@@ -133,3 +139,26 @@ def test_committed_file_and_registry_agree():
         entry = next(e for e in json.load(f)["layers"] if e["id"] == "offshore_platforms")
     assert entry["description"] == plat.registry_description(doc)
     assert entry["kind"] == "raw"
+
+
+def test_sodir_phase_decode_and_status_order_match_the_shared_client_table():
+    """The builder's status classes and Sodir phase table are the ones the map draws
+    (client/src/lib/assetStatus.ts ASSET_STATUS_ORDER and SODIR_PHASE_STATUS)."""
+    import re
+    with open(os.path.join(plat.ROOT, "client", "src", "lib", "assetStatus.ts")) as f:
+        ts = f.read()
+    order = re.search(r"ASSET_STATUS_ORDER: readonly AssetStatus\[\] = \[([^\]]+)\]", ts).group(1)
+    assert list(plat.STATUSES) == re.findall(r'"([a-z_]+)"', order)
+    block = re.search(r"SODIR_PHASE_STATUS: Readonly<Record<string, AssetStatus>> = \{([^}]+)\}", ts).group(1)
+    ts_table = {k.strip('"'): v for k, v in re.findall(r'("[A-Z ]+"|[A-Z]+): "([a-z_]+)"', block)}
+    assert ts_table == plat.SODIR_STATUS
+    assert plat.SODIR_STATUS["SHUT DOWN"] == "shut_in" and plat.SODIR_STATUS["FUTURE"] == "proposed"
+
+
+def test_committed_file_carries_only_the_six_status_classes():
+    with open(plat.OUT) as f:
+        doc = json.load(f)
+    assert {f["properties"]["st"] for f in doc["features"]} <= set(plat.STATUSES)
+    assert sum(doc["counts"]["by_status"].values()) == doc["count"]
+    # BOEM's register has no producing / idle field: every BOEM complex is "unknown", never "operating"
+    assert {f["properties"]["st"] for f in doc["features"] if f["properties"]["s"] == "boem"} == {"unknown"}

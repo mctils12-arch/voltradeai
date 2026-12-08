@@ -4,9 +4,9 @@
   "offshore_platforms": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "offshore_platforms",
-   "version": "20261207-c31033e4",
+   "version": "20261208-440f6617",
    "status": "published",
-   "built_at": "2026-12-07",
+   "built_at": "2026-12-08",
    "builder": {
     "script": "scripts/offshore_platforms_build.py",
     "git_sha": "1a9bf3fb2e17d9168ded9021bf9a40a6166214d4",
@@ -54,18 +54,51 @@
    "artifacts": [
     {
      "path": "client/public/platforms/offshore_platforms.json",
-     "bytes": 1373893,
-     "sha256": "380133bf279ee54f9669744aac441036122131cd69026d15060bcf9d91a0c55b"
+     "bytes": 1369174,
+     "sha256": "e481757d16970a7d3afbaf51d92ddd497572c8abc7d520f44e156d2edebc55c6"
     }
    ],
-   "bytes": 1373893,
-   "content_hash": "sha256:c31033e48471d39325f52c176736a0f927ce25e91209f28a2d4cdf27697c8c51",
-   "previous_version": null,
+   "bytes": 1369174,
+   "content_hash": "sha256:440f66171658f9aa4ba338e8a0345c6e7979387cca5aa062fc8d29de374f96bb",
+   "previous_version": "20261207-c31033e4",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 5381,
+      "new": 5381,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_source.boem",
+      "previous": 1050,
+      "new": 1050,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_source.osm",
+      "previous": 3598,
+      "new": 3598,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "by_source.sodir",
+      "previous": 733,
+      "new": 733,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   },
   "pipelines": {
