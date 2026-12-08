@@ -68,7 +68,10 @@ export const ASSET_STATUS_DASH: Readonly<Record<AssetStatus, number[]>> = {
   proposed: [2, 2],
   shut_in: [4, 1.5, 1, 1.5],
   abandoned: [0.6, 1.8],
-  unknown: [1, 0],
+  // not stated: near-solid with a short periodic break, so it never reads the same as an operating
+  // line (lead's rule 2026-12-08: two classes in one layer differ by 3:1 contrast or by shape; on
+  // lines colour is commodity, so the dash is the shape). Gaps are sub-pixel on thin low-zoom lines.
+  unknown: [10, 0.8],
 };
 export const ASSET_STATUS_LINE_OPACITY: Readonly<Record<AssetStatus, number>> = {
   operating: 0.9,
@@ -90,6 +93,39 @@ export const ASSET_STATUS_LEGEND_BORDER: Readonly<Record<AssetStatus, string>> =
   abandoned: "dotted",
   unknown: "solid",
 };
+
+/** Legend swatch for a line status: an SVG data URL drawing the same dash the map draws (dash in line widths). */
+export function dashSwatch(dash: readonly number[], color = "#cbd5e1", opacity = 1, width = 26, stroke = 2.5): string {
+  const solid = dash.length === 2 && dash[1] === 0;
+  const da = solid ? "" : ` stroke-dasharray="${dash.map((d) => +(d * stroke).toFixed(2)).join(" ")}"`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="8"><line x1="0" y1="4" x2="${width}" y2="4" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${stroke}"${da}/></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
+// ── status marks on POINT symbols (SYMBOLS NOT DOTS, lead's rule 2026-12-08) ──
+// The token colours cannot all differ by 3:1 from each other (pairwise table in
+// assetStatus.test.ts), so every status also carries its own small mark on the
+// symbol: a status is told apart by shape as well as colour. "Not stated" carries
+// no mark (it is most points, and a mark would claim something). The icon registry
+// (lib/mapIcons.ts) draws "<kind icon>--<status>" for every point kind.
+export type StatusMark = "none" | "disc" | "ring" | "triangle" | "plus" | "bar" | "cross";
+export const STATUS_MARK: Readonly<Record<AssetStatus | "completed", StatusMark>> = {
+  operating: "disc",
+  completed: "ring",
+  construction: "triangle",
+  proposed: "plus",
+  shut_in: "bar",
+  abandoned: "cross",
+  unknown: "none",
+};
+/** Icon name for a point kind icon carrying a status mark. */
+export function statusIconName(kindIcon: string, status: string): string {
+  return `${kindIcon}--${status}`;
+}
+/** Expression: "<kind icon expression>--<status>", a status outside the given order drawn as "unknown". */
+export function statusIconExpression(kindIconExpr: unknown[], order: readonly string[], prop = "status"): unknown[] {
+  return ["concat", kindIconExpr, "--", ["match", ["get", prop], [...order.filter((s) => s !== "unknown")], ["get", prop], "unknown"]];
+}
 
 export function isAssetStatus(v: unknown): v is AssetStatus {
   return typeof v === "string" && (ASSET_STATUS_ORDER as readonly string[]).includes(v);

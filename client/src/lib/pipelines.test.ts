@@ -194,3 +194,11 @@ test("BC Energy Regulator segments: commodity 'not stated' is its own class and 
   assert.equal(facts(pipelineDetail({ source: "bc", c: "unstated", status: "operating", ph: "Active" }, "metric")).Status, "BC Energy Regulator status: Active");
   assert.ok(!/NaN|undefined|\bnull\b/i.test(JSON.stringify(b)));
 });
+
+test("every two line statuses differ in dash (on lines colour is commodity, so the dash is the shape), unknown included", () => {
+  const dashes = PIPE_STATUS_CLASS_ORDER.map((s) => JSON.stringify(PIPE_STATUS_CLASS_DASH[s]));
+  assert.equal(new Set(dashes).size, PIPE_STATUS_CLASS_ORDER.length, dashes.join(" "));
+  assert.notEqual(JSON.stringify(PIPE_STATUS_CLASS_DASH.unknown), JSON.stringify(PIPE_STATUS_CLASS_DASH.operating));
+  assert.notEqual(JSON.stringify(PIPE_STATUS_CLASS_DASH.unknown), JSON.stringify([1, 1]), "not the approximate-route dash");
+  for (const r of pipeStatusLegendRows(true)) assert.match(r.swatch, /^data:image\/svg\+xml/);
+});

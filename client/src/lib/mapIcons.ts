@@ -13,6 +13,7 @@
  *    80s tanker, 30 fishing, 31/32/52 tug/pilot).
  */
 import { tokenColor } from "./designTokens.ts";
+import { STATUS_MARK, statusIconName, type StatusMark } from "./assetStatus.ts";
 
 export type AircraftClass = "jet" | "turboprop" | "piston" | "helicopter" | "unknown";
 export type VesselClass = "tanker" | "cargo" | "passenger" | "fishing" | "tug" | "other";
@@ -344,6 +345,14 @@ const shapes: Record<string, () => ImageData> = {
     ctx.strokeRect(7, 8, s - 14, 9);
     ctx.beginPath(); ctx.moveTo(s / 2, 17); ctx.lineTo(s / 2, s - 4); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(s / 2 - 7, s - 4); ctx.lineTo(s / 2 + 7, s - 4); ctx.stroke();
+  }),
+  // an AGGREGATE of many points in one grid cell (2026-12-08, wells z0-z5): a dashed square,
+  // so it reads as "an area holding N", never as a site; the count is drawn as text over it
+  "vt-agg-cell": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3; ctx.setLineDash([5, 3]);
+    ctx.strokeRect(5, 5, s - 10, s - 10);
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.35; ctx.fillRect(8, 8, s - 16, s - 16); ctx.globalAlpha = 1;
   }),
   // oil and gas wells (2026-12-08, lib/wells.ts): one mark per PURPOSE as the register
   // codes it, after the usual well-map convention (round marks); colour carries status.
@@ -1065,6 +1074,41 @@ function rasterOf(name: string): ImageData | null {
 }
 
 /** Names of every registry shape (tests; the legend/map parity checks). */
+// ── status-marked variants of the asset point symbols (lib/assetStatus.ts STATUS_MARK) ──
+// "<kind icon>--<status>": the kind's silhouette with a small mark in its top-right corner,
+// cut free of the silhouette so it reads on every shape. One mark per status, so two
+// statuses whose colours are close are still told apart by shape (lead's rule 2026-12-08).
+function paintMark(ctx: CanvasRenderingContext2D, s: number, mark: StatusMark): void {
+  if (mark === "none") return;
+  const cx = s - 8, cy = 8, r = 6;
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";            // clear a halo so the mark stands apart
+  ctx.beginPath(); ctx.arc(cx, cy, r + 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.lineWidth = 2.6; ctx.lineCap = "round";
+  ctx.beginPath();
+  if (mark === "disc") { ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); }
+  else if (mark === "ring") { ctx.arc(cx, cy, r - 1.2, 0, Math.PI * 2); ctx.stroke(); }
+  else if (mark === "triangle") { ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy + r - 1); ctx.lineTo(cx - r, cy + r - 1); ctx.closePath(); ctx.fill(); }
+  else if (mark === "plus") { ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r); ctx.stroke(); }
+  else if (mark === "bar") { ctx.lineWidth = 3.4; ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy); ctx.stroke(); }
+  else if (mark === "cross") { ctx.moveTo(cx - r + 1, cy - r + 1); ctx.lineTo(cx + r - 1, cy + r - 1); ctx.moveTo(cx + r - 1, cy - r + 1); ctx.lineTo(cx - r + 1, cy + r - 1); ctx.stroke(); }
+}
+for (const base of Object.keys(shapes).filter((n) => n.startsWith("vt-plat-") || n.startsWith("vt-well-"))) {
+  for (const [status, mark] of Object.entries(STATUS_MARK)) {
+    shapes[statusIconName(base, status)] = () => {
+      const img = rasterOf(base)!;
+      const c = document.createElement("canvas");
+      c.width = c.height = img.width;
+      const ctx = c.getContext("2d", ICON_CANVAS_2D)!;
+      ctx.putImageData(img, 0, 0);
+      ctx.fillStyle = "#fff"; ctx.strokeStyle = "#fff";
+      paintMark(ctx, img.width, mark);
+      return ctx.getImageData(0, 0, img.width, img.height);
+    };
+  }
+}
+
 export function iconNames(): string[] {
   return Object.keys(shapes);
 }

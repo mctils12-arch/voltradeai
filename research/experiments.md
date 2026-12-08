@@ -123840,3 +123840,32 @@ NOT DONE:
 FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/wells_contract/ (spec.json, wells.geojsonl, the trial archive).
 RESULT vs PRIOR: as expected. 55% of wells are abandoned. Live rigs are not free, so the free version is the registers' active drilling (filed).
 STARVED: no (next: events).
+
+## 2026-12-08 [PRODUCT] — same wells branch, follow-up (lead's two asks): statuses told apart by SHAPE as well as colour; the z0-z5 wells aggregate
+VERSION: v__TBD__.
+1. DISTINGUISHABLE STATUSES. Lead's rule: any two status colours in one layer differ by at least 3:1 against each other, or the two classes differ in shape.
+PRIOR: the token colours cannot all differ by 3:1, because they are all light colours on a dark map, so shape must carry status.
+MEASURED (pairwise contrast between the status tokens):
+| | operating | construction | proposed | shut_in | abandoned | unknown | completed |
+| operating #4ade80 | 1 | 1.56 | 1.52 | 1.04 | 2.34 | 1.04 | 1.08 |
+| construction #4d9fff | | 1 | 1.03 | 1.50 | 1.50 | 1.51 | 1.45 |
+| proposed #c084fc | | | 1 | 1.46 | 1.54 | 1.46 | 1.41 |
+| shut_in #fbb24c | | | | 1 | 2.24 | 1.00 | 1.03 |
+| abandoned #6680a0 | | | | | 1 | 2.25 | 2.17 |
+| unknown #b3c2d8 | | | | | | 1 | 1.04 |
+No pair reaches 3:1, and no other token set would: --text-primary against abandoned is the best pair at 3.65.
+FIX:
+- Points (platforms and wells): every status carries its own mark on the symbol, in the top-right corner, cut free of the silhouette. The marks are: operating disc, completed ring, construction triangle, proposed plus, shut_in bar, abandoned cross, unknown none (most points; a mark would claim something). The registry draws "<kind icon>--<status>" for the 5 platform and 5 well kinds. The map's icon-image is concat(kind, "--", status), and the Legend shows each status on the neutral silhouette with its mark. Colours stay the tokens.
+- Lines (pipelines): colour is commodity, so the dash is the shape. Every class must have its own dash. Today operating and unknown were both solid; unknown is now [10, 0.8] (near-solid with a short break; sub-pixel on thin low-zoom lines). The Legend draws each line status as an SVG swatch of the same dash (dashSwatch), replacing the CSS border approximation.
+TEST: assetStatus.test.ts adds the pairwise rule. The colour-only control inside the test reports completed/construction 1.45 (among others), and the rule passes with the marks for platforms (6) and wells (7). pipelines.test.ts adds: all 8 line classes have distinct dashes, unknown included. wells.test.ts adds: every (purpose, status) icon the expression can name is in the registry. CONTROL (old assetStatus.ts): "does not provide an export named 'STATUS_MARK'".
+2. WELLS AGGREGATE. Sublayer `wells_agg` in the same tileset; no bake change was needed.
+- Levels (first zoom served, cell size): (0, 10°), (2, 5°), (4, 2°), (5, 1°).
+- Each feature is a point at the CELL CENTRE (not a well). It carries point_count, a count per status class, `zl`, `cell_deg` and confidence "derived".
+- It counts only wells not drawn individually at that zoom. The page draws level zl from its zoom to the next level's (four symbol layers with a zl filter): a dashed-square aggregate symbol with its count.
+- Card: "1,204 wells in this area; zoom in for each well".
+VERIFIED on the real build: at every zoom 0-5, aggregate point_count (79,470) + wells individually present (98) = 79,568, all wells. Cells per level: z0-1 30, z2-3 58, z4 166, z5 347 (601 features).
+RE-BAKE: wells_20261208t213720z_c70c64a5.pmtiles, 16,531,821 B, z0-10, 80,169 features.
+- wells_agg: z0 7,657 B / 30; z2 4,533 B / 88; z4 3,673 B / 254; z5 4,171 B / 601 (tile sizes include both sublayers).
+- wells: unchanged from z6 (z8 largest 491,223 B).
+- Aggregate features stop at z5 (sublayer maxzoom).
+RESULT vs PRIOR: as expected on both.

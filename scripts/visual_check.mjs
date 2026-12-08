@@ -9873,18 +9873,23 @@ async function main() {
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);
       const legend = await page.evaluate(() => ({
-        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-plat-"]')).map((el) => el.getAttribute("data-vt-icon")),
+        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-plat-"]')).map((el) => el.getAttribute("data-vt-icon")).filter((n) => !n.includes("--")),
+        markIcons: Array.from(document.querySelectorAll('[data-vt-platform-status]')).map((el) => el.getAttribute("data-vt-icon")),
         statuses: Array.from(document.querySelectorAll("[data-vt-platform-status]")).map((el) => el.getAttribute("data-vt-platform-status")),
-        chips: Array.from(document.querySelectorAll("[data-vt-platform-status]")).map((el) => [el.getAttribute("data-vt-platform-status"), getComputedStyle(el.querySelector("i")).backgroundColor]),
+        chips: Array.from(document.querySelectorAll("[data-vt-platform-status]")).map((el) => [el.getAttribute("data-vt-platform-status"), el.getAttribute("data-vt-status-color")]),
       }));
       opInfo.legend = legend;
       if (JSON.stringify(legend.icons) !== JSON.stringify(["vt-plat-fixed", "vt-plat-floating", "vt-plat-subsea", "vt-plat-loading", "vt-plat-unstated"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
       // the shared six status classes (lib/assetStatus.ts), each chip the colour the map draws (one source of truth)
       if (JSON.stringify(legend.statuses) !== JSON.stringify(["operating", "construction", "proposed", "shut_in", "abandoned", "unknown"])) fail(`legend statuses ${JSON.stringify(legend.statuses)}`);
+      // status is also a MARK on the symbol (lead's rule: two statuses differ by 3:1 or by shape): the Legend shows each mark,
+      // and the map's icon-image is "<kind icon>--<status>"
+      if (JSON.stringify(legend.markIcons) !== JSON.stringify(legend.statuses.map((s) => `vt-plat-unstated--${s}`))) fail(`legend status marks ${JSON.stringify(legend.markIcons)}`);
+      if (!/"concat"/.test(st?.layer?.icon || "") || !/"--"/.test(st?.layer?.icon || "")) fail(`the map's icon-image carries no status mark: ${st?.layer?.icon}`);
       {
         const ce = JSON.parse(st?.layer?.iconColor || "[]");
         const rgb = (h) => { const n = parseInt(String(h).slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
-        for (const [s, col] of legend.chips) { const i = ce.indexOf(s); if (i < 0 || rgb(ce[i + 1]) !== col) fail(`legend chip ${s} is ${col}, the map draws ${i < 0 ? "nothing" : ce[i + 1]}`); }
+        for (const [s, col] of legend.chips) { const i = ce.indexOf(s); if (i < 0 || String(ce[i + 1]).toLowerCase() !== String(col).toLowerCase()) fail(`legend chip ${s} is ${col}, the map draws ${i < 0 ? "nothing" : ce[i + 1]}`); }
       }
       await page.screenshot({ path: path.join(OUT, "data-platforms-legend-1440.png") }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
