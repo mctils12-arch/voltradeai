@@ -202,12 +202,14 @@ function put(el: HTMLElement, k: Prop, v: string): void {
 }
 
 /** shift a panel by the visual delta: right whatever its anchor, transform
- *  origin or scale; its size is frozen first (un-anchoring a panel held by
- *  both edges — the full-height nav column — would collapse it) */
-function shiftBy(el: HTMLElement, dx: number, dy: number): void {
+ *  origin or scale. Its width is frozen first (a panel held by both side
+ *  edges — the phone Legend — would otherwise collapse); its height only for
+ *  a panel held by top and bottom (the full-height nav column): a panel sized
+ *  by its content must keep growing with it. */
+function shiftBy(el: HTMLElement, dx: number, dy: number, freezeHeight: boolean): void {
   const ol = el.offsetLeft, ot = el.offsetTop, ow = el.offsetWidth, oh = el.offsetHeight;
   put(el, "width", `${ow}px`);
-  put(el, "height", `${oh}px`);
+  if (freezeHeight) put(el, "height", `${oh}px`);
   put(el, "left", `${ol + dx}px`);
   put(el, "top", `${ot + dy}px`);
   put(el, "right", "auto");
@@ -300,7 +302,7 @@ export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPa
     if (p.move) {
       const spot = placeClear(box, placed, bounds);
       if (spot) {
-        shiftBy(el, spot.left - box.left, spot.top - box.top);
+        shiftBy(el, spot.left - box.left, spot.top - box.top, !!p.partsSelector);
         placed.push({ ...box, left: spot.left, top: spot.top });
         acted++;
         return;
@@ -312,7 +314,7 @@ export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPa
       const at = spot ? { ...box, left: spot.left, top: spot.top } : null;
       const h = at ? shrinkToClear(at, placed, bounds) : null;
       if (at && h != null) {
-        shiftBy(el, at.left - box.left, at.top - box.top);
+        shiftBy(el, at.left - box.left, at.top - box.top, !!p.partsSelector);
         const nb = shrinkTo(el, at, h);
         if (!placed.some((o) => boxesIntersect(nb, o))) { placed.push(nb); acted++; return; }
         restoreHome(el);
@@ -339,7 +341,8 @@ export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[
     if (!el) return "-";
     // the drawn box (a sheet sliding in moves by transform, not by offset)
     const r = el.getBoundingClientRect();
-    let sig = `${el.className}|${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    // + its content size: a panel held at a size still says when its content changed
+    let sig = `${el.className}|${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}|${el.scrollWidth}x${el.scrollHeight}|${el.childElementCount}`;
     if (p.partsSelector) el.querySelectorAll<HTMLElement>(p.partsSelector).forEach((c) => { sig += `|${c.offsetWidth}x${c.offsetHeight}`; });
     return sig;
   }).join(";") + `;${window.innerWidth}x${window.innerHeight}`;
