@@ -10380,7 +10380,7 @@ async function main() {
         out.layers = one(".vt-layer-panel");
         out.profile = one("[data-vt-flight-profile]");
         const nav = vis(document.querySelector("[data-vt-nav]"));
-        out.nav = nav ? box([...nav.querySelectorAll(".vt-nav-card")].filter((e) => vis(e))) : null;
+        out.nav = nav ? box([...nav.querySelectorAll(":scope > *")].filter((e) => vis(e))) : null;
         // the fixed buttons: the phone compass / fly-home and the layers button
         out.navButton = box([...document.querySelectorAll("[data-vt-nav-fab]")].filter((e) => vis(e)));
         out.layersButton = one(".vt-map-fab");
@@ -10452,7 +10452,11 @@ async function main() {
           await sw.click({ timeout: 3000 }).catch(() => {});
           await page.waitForTimeout(600);
         }
+        await legendOpen(true);
+        if (w >= 768) await check("layers panel + legend open");
         await layersOpen(false);
+        await check("legend open");
+        await legendOpen(false); // the open Legend lies over the map's middle on a phone
         // open the plane's card
         await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 7, pitch: 0, bearing: 0 }), [PLANE.lon, PLANE.lat]);
         let spot = null;
