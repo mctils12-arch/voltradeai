@@ -304,6 +304,7 @@ import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNo
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
+import { watchPanels } from "@/lib/panelArbiter";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
@@ -2864,6 +2865,15 @@ export default function DataMapPage() {
     });
   }, []);
   const legendFloatRef = useRef<HTMLDivElement | null>(null);
+  // PANELS APART (2026-12-08, Standing UI Law): the floating panels never
+  // cover each other or leave the window — the arbiter shortens, moves or
+  // steps aside the lower-ranked one while a collision lasts, and gives it
+  // back its own spot after (lib/panelArbiter.ts). DOM-driven, no map events.
+  const mapPageRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const root = mapPageRef.current;
+    return root ? watchPanels(root) : undefined;
+  }, []);
   const legendDrag = useMemo(
     () => panelDragProps("legend-float", () => legendFloatRef.current, () => false,
       { defaultOrigin: "bottom left" }),
@@ -15407,6 +15417,7 @@ export default function DataMapPage() {
 
   return (
     <div
+      ref={mapPageRef}
       className={`vt-map-page${detail?.kind === "aircraft" && flightProfile && !spaceActive ? " vt-profile-open" : ""}`}
       data-vt-map
       data-vt-panel-open={panelOpen ? "true" : "false"}

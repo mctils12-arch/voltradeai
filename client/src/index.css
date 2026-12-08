@@ -2432,6 +2432,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   border-radius: 10px; backdrop-filter: blur(6px);
   display: flex; flex-direction: column; max-height: 46vh;
 }
+/* a panel the arbiter stepped aside (lib/panelArbiter.ts): no room that
+   covers nothing, so it is not drawn until there is */
+.vt-map-page [data-vt-crowded="true"] { visibility: hidden !important; pointer-events: none !important; }
 .vt-legend-float-bar {
   display: flex; align-items: center; justify-content: center;
   padding: 3px 0 1px; cursor: grab; touch-action: none; flex: none;
