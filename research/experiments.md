@@ -123053,7 +123053,7 @@ RESULT vs PRIOR: held; no controller change was needed.
 STARVED: no (next: B3 PR 2, the scrub-bar markers, on the same stack; then bf1).
 
 ## 2026-12-07 (Monday, before the open; local branch, pushed only on the lead's call) [RULE-REVIEW] — replay backend territory (server/chokepointTransits.ts coverage + record line + recount, server/replayChokepoints.ts and server/disruptionEvents.ts consumers + tests, datacore/manifests/chokepoints.json, one sentence in client/src/components/TimeScrubber.tsx) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — STRAIT COVERAGE IS TWO-SIDED (a measurement change to the measure filed with #1965)
-VERSION: placeholder, set when the lead calls the slot.
+VERSION: v1.0.1624 (set at the lead's call; rebased onto main v1.0.1623).
 
 MEASUREMENT CHANGE, stated as the constitution asks (MEASUREMENT INTEGRITY):
 - WHAT CHANGES. An hour's coverage value used to be the distinct vessels in the gate box. It is now the SMALLER of the two per-side counts (`box_sides`, a new field on the record's line). The filed thresholds are unchanged: an hour counts when its value is ≥ 2; over 7 days the gate is thin under a 0.25 share, covered at 0.9 or more, partial between.
