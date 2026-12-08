@@ -123187,7 +123187,7 @@ REGRESSION TESTS (HEALTH OF THE LOOP rule 3): server/aircraftProviderEvents.test
 OTHER CHECKS: full server suite 4,623 pass, 0 fail (428 files). tsc ratchet 6 <= 6. Build + deploy-gate smoke PASS (/api/health 200 in 2.5 s on the built bundle). Counter ratchet 28 OK; pins raised: tests 1015 -> 1016, assertions 46457 -> 46525.
 STARVED: yes (next: first rows and the fallback before 502, then the budget).
 ## 2026-12-08 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts + fleetReplayLayer.ts, client/src/lib/replay/flightReplay.ts, client/src/components/TimeScrubber.tsx, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1629 (set at the lead's call).
 ASK (the lead): make "Replay this flight" real end to end: the plane card opens the Time Machine on the flight's range with that plane's track focused, and the replayed plane must be present and highlighted for the whole range; never a button that opens a replay without the flight.
 PRIOR: the fleet window read would hold a long flight only in part. Expected: a 2 h+ flight framed on its route is in the fleet (decimated); once the camera flies to the head at zoom 9 the window re-reads a small box and holds only the stretch near the camera.
 MEASURED (production, read-only GETs, N252QS = a2605b, its newest flight Port Angeles → Las Vegas, 406 fixes over 2.3 h):
