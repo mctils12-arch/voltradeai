@@ -58,10 +58,29 @@ test("rows: repo manifests judged; a missing one is dead; an r2 tileset waits fo
     ["dataset:wells", "dataset", "stale", 720], ["dataset:gone", "dataset", "dead", 720], ["dataset:rigs", "dataset", "idle", 720]]);
   assert.match(rows[0].note!, /^20261208T001206Z-3f2a9c1b, 55,123 features; data as of 2026-12-01, 100 d old; STALE/);
   assert.equal(rows[0].newest, "2026-12-01T00:00:00.000Z");
-  assert.match(rows[2].note!, /pointer has not been read yet/);
-  const withPtr = datasetRows([r2], {}, {}, { rigs: { ...M, dataset_id: "rigs" } }, SRC + 24 * H);
-  assert.equal(withPtr[0].status, "fresh");
-  assert.equal(datasetRows([r2], {}, {}, {}, SRC)[0].status, "dead"); // pointer read, no manifest for it
+  assert.match(rows[2].note!, /pointers have not been read yet/);
+});
+
+test("an r2 tileset's row says in words whether its pointer was read, is held, or was never published", () => {
+  const r2: DatasetDecl = { ...DECL, id: "rigs", label: "Rigs", storage: "r2" };
+  const rigs = { ...M, dataset_id: "rigs" };
+  const snap = (t: Record<string, unknown>, unavailable: Record<string, string> = {}) =>
+    ({ tilesets: t, unavailable } as unknown as Parameters<typeof datasetRows>[3]);
+  // read: judged by age, the read time shown
+  const read = datasetRows([r2], {}, {}, snap({ rigs: { manifest: rigs, read_at: "2026-12-02T00:05:00Z", held: null } }), SRC + 24 * H)[0];
+  assert.equal(read.status, "fresh");
+  assert.match(read.note!, /1 d old; stale after 90 d; pointer read 2026-12-02 00:05 UTC$/);
+  // held: the last version read is served; an alarm (late) even while its data is young; stale wins when old
+  const held = { rigs: { manifest: rigs, read_at: "2026-12-02T00:05:00Z", held: { since: "2026-12-02T06:00:00Z", reason: "R2 GET 503" } } };
+  const h = datasetRows([r2], {}, {}, snap(held), SRC + 24 * H)[0];
+  assert.equal(h.status, "late");
+  assert.match(h.note!, /HELD: the pointer could not be re-read since 2026-12-02 06:00 UTC \(R2 GET 503\), so the version last read 2026-12-02 00:05 UTC is served$/);
+  assert.equal(datasetRows([r2], {}, {}, snap(held), SRC + 100 * 24 * H)[0].status, "stale");
+  // unavailable: declared, never published
+  const u = datasetRows([r2], {}, {}, snap({}, { rigs: "no tiles/rigs.current.json in the bucket" }), SRC)[0];
+  assert.equal(u.status, "dead");
+  assert.equal(u.note, "declared but not published: no tiles/rigs.current.json in the bucket");
+  assert.equal(datasetRows([r2], {}, {}, snap({}), SRC)[0].note, "declared but not published: no pointer in the bucket for this tileset");
 });
 
 test("a stale dataset degrades the freshness block and never changes the HTTP code", () => {
