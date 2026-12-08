@@ -1,0 +1,372 @@
+// PANEL ARBITER — floating panels on /data never cover each other and never
+// leave the window (Standing UI Law, CLAUDE.md Rendering & Motion Law
+// checklist: "no popup covers another element; draggable; never off-page;
+// screen-size aware"). 2026-12-08, seen in the harness at 1440: the floating
+// Legend lay over the open Time Machine panel and over an open detail card;
+// at 768 the compass and pan pad floated over an open card.
+//
+// More, measured on main by the PANELS APART harness battery: the flight's
+// altitude profile (a bottom dock) under the card, the Time Machine, the nav
+// cluster and the Legend at 1440 and 768; on phones the card sheet's last
+// 51 px under the profile bar and the Legend chip on the folded card's pill.
+//
+// HOW: panels are ranked (DATA_PANELS). A higher-ranked panel is never
+// touched for a lower one; each lower panel that intersects one above it (or
+// leaves the window), for as long as the collision lasts, is first made
+// shorter in place when it scrolls inside (shrinkToClear, pure), else moved
+// to the NEAREST spot that touches nothing above it (placeClear, pure). Its
+// home is what it had before
+// — the user's own dragged position (panelLayout prefs) or the stylesheet
+// anchor — and every pass starts from home, so the panel goes back the moment
+// the obstacle closes. The displacement is never saved: the user's own
+// position stays the user's. A panel with nowhere to go and `hide` set (the
+// Legend) steps aside (data-vt-crowded, CSS hides it) instead of covering.
+// Below the drag width (phones) the sheets are pinned and only the Legend
+// gives way, as it already did for the layers panel.
+//
+// WHEN: on a DOM change of the map page (a panel opening, closing, growing)
+// and on window resize, at most once per animation frame, with the observer
+// disconnected while it writes (its own writes never re-trigger it); never
+// during a panel drag (the hand wins until release). No map events (Law I).
+
+import { PANEL_DRAG_MIN_W, isPanelDragging } from "./panelLayout.ts";
+
+export interface Box { left: number; top: number; width: number; height: number }
+
+/** the space kept between two panels, px */
+export const PANEL_GAP = 8;
+
+export function boxesIntersect(a: Box, b: Box, gap = 0): boolean {
+  return a.left < b.left + b.width + gap && b.left < a.left + a.width + gap &&
+    a.top < b.top + b.height + gap && b.top < a.top + a.height + gap;
+}
+
+export function boxInside(a: Box, bounds: Box): boolean {
+  return a.left >= bounds.left - 0.5 && a.top >= bounds.top - 0.5 &&
+    a.left + a.width <= bounds.left + bounds.width + 0.5 && a.top + a.height <= bounds.top + bounds.height + 0.5;
+}
+
+/**
+ * The nearest top-left for `r` (same size) inside `bounds` that keeps `gap`
+ * from every obstacle, or null when there is none. Candidates: where it is,
+ * the bounds' edges, and flush against each obstacle's sides — the nearest
+ * clear spot is always one of them. Pure.
+ */
+export function placeClear(r: Box, obstacles: readonly Box[], bounds: Box, gap = PANEL_GAP): { left: number; top: number } | null {
+  if (r.width > bounds.width || r.height > bounds.height) return null;
+  const minX = bounds.left, maxX = bounds.left + bounds.width - r.width;
+  const minY = bounds.top, maxY = bounds.top + bounds.height - r.height;
+  const clampX = (x: number) => Math.min(maxX, Math.max(minX, x));
+  const clampY = (y: number) => Math.min(maxY, Math.max(minY, y));
+  const xs = new Set<number>([clampX(r.left), minX, maxX]);
+  const ys = new Set<number>([clampY(r.top), minY, maxY]);
+  for (const o of obstacles) {
+    xs.add(o.left - r.width - gap); xs.add(o.left + o.width + gap);
+    ys.add(o.top - r.height - gap); ys.add(o.top + o.height + gap);
+  }
+  let best: { left: number; top: number } | null = null;
+  let bestD = Infinity;
+  for (const x of xs) {
+    if (x < minX - 0.5 || x > maxX + 0.5) continue;
+    for (const y of ys) {
+      if (y < minY - 0.5 || y > maxY + 0.5) continue;
+      const c = { left: x, top: y, width: r.width, height: r.height };
+      if (obstacles.some((o) => boxesIntersect(c, o))) continue;
+      const d = (x - r.left) ** 2 + (y - r.top) ** 2;
+      if (d < bestD) { bestD = d; best = { left: x, top: y }; }
+    }
+  }
+  return best;
+}
+
+export interface ArbitratedPanel {
+  /** a CSS selector under the map page (the first match is the panel) */
+  selector: string;
+  /** may be moved out of the way (else it keeps its place) */
+  move?: boolean;
+  /** may be made shorter (it scrolls inside) so it ends above what is under it */
+  shrink?: boolean;
+  /** with nowhere to go, step aside (hidden) instead of covering */
+  hide?: boolean;
+  /** children whose union is the panel's visible box (a transparent
+   *  full-height wrapper such as the nav cluster) */
+  partsSelector?: string;
+  /** every match together is one fixed obstacle (the left rail's buttons);
+   *  never moved, and with `hide` all step aside under a sheet */
+  group?: boolean;
+  /** moved / shrunk / hidden on phones too (else pinned below the drag width,
+   *  where panels are bottom sheets) */
+  phone?: boolean;
+}
+
+/** a shrunk panel keeps at least this much height (else it moves or stays) */
+export const SHRINK_MIN_PX = 160;
+
+/**
+ * Highest rank first. The flight's altitude profile is a dock along the
+ * bottom; the open card is what the user is reading (it only ever gets
+ * shorter); the layers button and the phone compass stay where they are,
+ * and are not drawn while a card sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
+ * or moves; a folded card's pill moves; the map controls and the Legend
+ * move, or step aside when there is no room.
+ */
+export const DATA_PANELS: ArbitratedPanel[] = [
+  { selector: "[data-vt-flight-profile]" },
+  { selector: ".vt-site-card:not(.vt-site-card-min)", shrink: true, phone: true },
+  { selector: ".vt-map-fab", hide: true, phone: true },
+  { selector: "[data-vt-nav-fab]", hide: true, phone: true },
+  { selector: "[data-vt-rail-btn]", group: true, hide: true, phone: true },
+  { selector: ".vt-layer-panel" },
+  { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true },
+  { selector: ".vt-site-card-min", move: true, phone: true },
+  { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ".vt-nav-card" },
+  { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
+];
+
+const DISPLACED = "data-vt-displaced";
+const CROWDED = "data-vt-crowded";
+
+function visibleBox(el: HTMLElement, partsSelector?: string): Box | null {
+  if (el.getAttribute(CROWDED) === "true") return null;
+  const cs = getComputedStyle(el);
+  if (cs.display === "none" || cs.visibility === "hidden") return null;
+  const boxes: DOMRect[] = [];
+  if (partsSelector) {
+    el.querySelectorAll<HTMLElement>(partsSelector).forEach((c) => {
+      const r = c.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && getComputedStyle(c).display !== "none") boxes.push(r);
+    });
+  } else {
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) boxes.push(r);
+  }
+  if (!boxes.length) return null;
+  const l = Math.min(...boxes.map((b) => b.left)), t = Math.min(...boxes.map((b) => b.top));
+  const rr = Math.max(...boxes.map((b) => b.right)), bb = Math.max(...boxes.map((b) => b.bottom));
+  return { left: l, top: t, width: rr - l, height: bb - t };
+}
+
+/** the inline properties the arbiter may write (CSS names) */
+const STYLE_KEYS = ["left", "top", "right", "bottom", "width", "height", "max-height"] as const;
+type Prop = (typeof STYLE_KEYS)[number];
+/** per property: what the panel had (value + priority) and what we wrote */
+type Saved = Partial<Record<Prop, { v: string; p: string; ours?: string }>>;
+
+function readSaved(el: HTMLElement): Saved | null {
+  const raw = el.getAttribute(DISPLACED);
+  return raw == null ? null : (JSON.parse(raw) as Saved);
+}
+
+/**
+ * Back home: each property the arbiter wrote gets its earlier value back —
+ * unless something else (the page restoring a saved spot, a drag) has
+ * written it since, which then stands.
+ */
+function restoreHome(el: HTMLElement): void {
+  const saved = readSaved(el);
+  if (saved) {
+    for (const k of STYLE_KEYS) {
+      const e = saved[k];
+      if (!e || e.ours == null || el.style.getPropertyValue(k) !== e.ours) continue;
+      if (e.v) el.style.setProperty(k, e.v, e.p);
+      else el.style.removeProperty(k);
+    }
+    el.removeAttribute(DISPLACED);
+  }
+  el.removeAttribute(CROWDED);
+}
+
+/** a hand grabs a moved panel: its place stays where it is now (no longer
+ *  forced), everything else the arbiter wrote goes back */
+function handOver(el: HTMLElement): void {
+  const saved = readSaved(el);
+  if (!saved) return;
+  for (const k of STYLE_KEYS) {
+    const e = saved[k];
+    if (!e || e.ours == null || el.style.getPropertyValue(k) !== e.ours) continue;
+    if (k === "left" || k === "top" || k === "right" || k === "bottom") el.style.setProperty(k, e.ours, "");
+    else if (e.v) el.style.setProperty(k, e.v, e.p);
+    else el.style.removeProperty(k);
+  }
+  el.removeAttribute(DISPLACED);
+}
+
+/** write one inline property, ahead of any stylesheet rule (the page's
+ *  docking rules carry !important), remembering what was there */
+function put(el: HTMLElement, k: Prop, v: string): void {
+  const saved = readSaved(el) ?? {};
+  if (!saved[k]) saved[k] = { v: el.style.getPropertyValue(k), p: el.style.getPropertyPriority(k) };
+  el.style.setProperty(k, v, "important");
+  saved[k]!.ours = el.style.getPropertyValue(k);
+  el.setAttribute(DISPLACED, JSON.stringify(saved));
+}
+
+/** shift a panel by the visual delta: right whatever its anchor, transform
+ *  origin or scale; its size is frozen first (un-anchoring a panel held by
+ *  both edges — the full-height nav column — would collapse it) */
+function shiftBy(el: HTMLElement, dx: number, dy: number): void {
+  const ol = el.offsetLeft, ot = el.offsetTop, ow = el.offsetWidth, oh = el.offsetHeight;
+  put(el, "width", `${ow}px`);
+  put(el, "height", `${oh}px`);
+  put(el, "left", `${ol + dx}px`);
+  put(el, "top", `${ot + dy}px`);
+  put(el, "right", "auto");
+  put(el, "bottom", "auto");
+}
+
+/**
+ * The height `box` may keep at its top so it ends `gap` above everything
+ * placed that it overlaps BELOW it (and inside the bounds), or null when an
+ * overlap is not below it (shrinking cannot clear that). Pure.
+ */
+export function shrinkToClear(box: Box, placed: readonly Box[], bounds: Box, gap = PANEL_GAP): number | null {
+  let bottom = Math.min(box.top + box.height, bounds.top + bounds.height);
+  for (const o of placed) {
+    if (!boxesIntersect(box, o)) continue;
+    if (o.top <= box.top + SHRINK_MIN_PX) return null;
+    bottom = Math.min(bottom, o.top - gap);
+  }
+  const h = bottom - box.top;
+  return h >= SHRINK_MIN_PX ? h : null;
+}
+
+/** make the panel end at `box.top + h`, keeping its top (a bottom-anchored
+ *  sheet is lifted by what it would still overhang) */
+function shrinkTo(el: HTMLElement, box: Box, h: number): Box {
+  put(el, "max-height", `${Math.floor(h)}px`);
+  const r = el.getBoundingClientRect();
+  const over = r.top - box.top;
+  if (over > 0.5) {
+    // bottom-anchored: it kept its bottom; put its top back where it was
+    const ot = el.offsetTop;
+    put(el, "top", `${ot - over}px`);
+    put(el, "bottom", "auto");
+  }
+  const f = el.getBoundingClientRect();
+  return { left: f.left, top: f.top, width: f.width, height: f.height };
+}
+
+/** one pass over the page's panels; returns how many were moved, shrunk or hidden */
+export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPanel[] = DATA_PANELS): number {
+  if (isPanelDragging()) return 0;
+  const phone = window.innerWidth < PANEL_DRAG_MIN_W;
+  const rootBox = root.getBoundingClientRect();
+  // the part of the map page inside the window
+  const left = Math.max(0, rootBox.left), top = Math.max(0, rootBox.top);
+  const bounds: Box = {
+    left, top,
+    width: Math.min(window.innerWidth, rootBox.right) - left,
+    height: Math.min(window.innerHeight, rootBox.bottom) - top,
+  };
+  if (!(bounds.width > 0 && bounds.height > 0)) return 0;
+  const els = panels.map((p) => root.querySelector<HTMLElement>(p.selector));
+  const groups = panels.map((p) => (p.group ? [...root.querySelectorAll<HTMLElement>(p.selector)] : []));
+  // every pass starts from home
+  els.forEach((el) => { if (el) restoreHome(el); });
+  groups.forEach((g) => g.forEach(restoreHome));
+  const placed: Box[] = [];
+  let acted = 0;
+  panels.forEach((p, i) => {
+    if (p.group) {
+      const bs = groups[i].map((e) => visibleBox(e)).filter((b): b is Box => !!b);
+      if (!bs.length) return;
+      const l = Math.min(...bs.map((b) => b.left)), t = Math.min(...bs.map((b) => b.top));
+      const u = { left: l, top: t, width: Math.max(...bs.map((b) => b.left + b.width)) - l, height: Math.max(...bs.map((b) => b.top + b.height)) - t };
+      if (p.hide && (!phone || !!p.phone) && placed.some((o) => boxesIntersect(u, o))) {
+        groups[i].forEach((e) => e.setAttribute(CROWDED, "true"));
+        acted++;
+        return;
+      }
+      placed.push(u);
+      return;
+    }
+    const el = els[i];
+    if (!el) return;
+    const box = visibleBox(el, p.partsSelector);
+    if (!box) return;
+    const clash = placed.some((o) => boxesIntersect(box, o)) || !boxInside(box, bounds);
+    const free = !phone || !!p.phone;
+    if (!clash || !free) { placed.push(box); return; }
+    // 1. shorter, in place (it scrolls inside)
+    if (p.shrink) {
+      const h = shrinkToClear(box, placed, bounds);
+      if (h != null) {
+        const nb = shrinkTo(el, box, h);
+        if (!placed.some((o) => boxesIntersect(nb, o))) { placed.push(nb); acted++; return; }
+        restoreHome(el);
+      }
+    }
+    // 2. the nearest clear spot
+    if (p.move) {
+      const spot = placeClear(box, placed, bounds);
+      if (spot) {
+        shiftBy(el, spot.left - box.left, spot.top - box.top);
+        placed.push({ ...box, left: spot.left, top: spot.top });
+        acted++;
+        return;
+      }
+    }
+    // 3. the nearest spot with room for it shorter, then as tall as that spot allows
+    if (p.move && p.shrink && box.height > SHRINK_MIN_PX) {
+      const spot = placeClear({ ...box, height: SHRINK_MIN_PX }, placed, bounds);
+      const at = spot ? { ...box, left: spot.left, top: spot.top } : null;
+      const h = at ? shrinkToClear(at, placed, bounds) : null;
+      if (at && h != null) {
+        shiftBy(el, at.left - box.left, at.top - box.top);
+        const nb = shrinkTo(el, at, h);
+        if (!placed.some((o) => boxesIntersect(nb, o))) { placed.push(nb); acted++; return; }
+        restoreHome(el);
+      }
+    }
+    // 4. step aside
+    if (p.hide) { el.setAttribute(CROWDED, "true"); acted++; return; }
+    placed.push(box);
+  });
+  return acted;
+}
+/**
+ * Keep the map page's panels apart: re-arbitrate on DOM changes and window
+ * resizes, once per frame at most. Returns the teardown.
+ */
+export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[] = DATA_PANELS): () => void {
+  let raf = 0;
+  let last = "";
+  const opts: MutationObserverInit = { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "open", "aria-expanded"] };
+  // the page mutates every frame (labels, the compass): a pass runs only when
+  // a panel appeared, went, or changed place or size since the last one
+  const signature = () => panels.map((p) => {
+    const el = root.querySelector<HTMLElement>(p.selector);
+    if (!el) return "-";
+    // the drawn box (a sheet sliding in moves by transform, not by offset)
+    const r = el.getBoundingClientRect();
+    let sig = `${el.className}|${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}`;
+    if (p.partsSelector) el.querySelectorAll<HTMLElement>(p.partsSelector).forEach((c) => { sig += `|${c.offsetWidth}x${c.offsetHeight}`; });
+    return sig;
+  }).join(";") + `;${window.innerWidth}x${window.innerHeight}`;
+  const run = () => {
+    raf = 0;
+    if (signature() === last) return;
+    mo.disconnect();
+    try { arbitratePanels(root, panels); } finally { last = signature(); mo.observe(root, opts); }
+  };
+  const schedule = () => { if (!raf) raf = requestAnimationFrame(run); };
+  const mo = new MutationObserver(schedule);
+  mo.observe(root, opts);
+  window.addEventListener("resize", schedule);
+  window.addEventListener("pointerup", schedule);
+  // a hand on a moved panel takes it from where it is now
+  const grab = (e: PointerEvent) => {
+    const el = (e.target as Element | null)?.closest?.(`[${DISPLACED}]`) as HTMLElement | null;
+    if (el && root.contains(el)) handOver(el);
+  };
+  root.addEventListener("pointerdown", grab, true);
+  schedule();
+  return () => {
+    mo.disconnect();
+    window.removeEventListener("resize", schedule);
+    window.removeEventListener("pointerup", schedule);
+    root.removeEventListener("pointerdown", grab, true);
+    if (raf) cancelAnimationFrame(raf);
+    root.querySelectorAll<HTMLElement>(`[${DISPLACED}], [${CROWDED}]`).forEach(restoreHome);
+  };
+}
