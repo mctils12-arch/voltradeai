@@ -123338,3 +123338,36 @@ DOWNSTREAM: three more draped line/symbol layers can now be on at once; they joi
 LEAD'S MISS, CAUGHT BY CI (2026-12-08 16:14 ET): server/gridTilesCoverage.test.ts pinned the private helper's text inside datamap.tsx, and I had run the client tests and the visual harness but not the server tests that read the map page. Its assertion now follows the rule to lib/tilePath.ts and also requires datamap.tsx to import it, carry no second copy, and name no `/tiles/power_` path. Before pushing again, all 35 test files that read datamap.tsx, tilePath or /tiles-r2/ were run: 0 failures. Process rule added: a change to datamap.tsx runs every test file that reads it, in both server/ and client/.
 ROLLBACK TRIGGER: none expected; the change only makes three dead layers draw. If the bucket proxy is unhealthy they fail the way the other 163 grid layers do.
 STARVED: yes (items 1-3 above; the Map Master Prompt's parts have not arrived in full).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/sourceWrite.ts new + test, client/src/lib/air/flightRestrictions.ts + test) + shared (package.json, research/experiments.md) — THE FLIGHT-RESTRICTION LAYER REWROTE AN IDENTICAL 2.9 MB PAYLOAD EVERY MINUTE, and each rewrite re-baked the 3D terrain
+VERSION: v1.0.1635
+OWNER REPORT: 2026-12-07 "the system is slow in general with many layer on"; 2026-12-08 "i dont what to reduce data but find better ways to fix the issue ... future proof the system". Third fix on that report, after the one-stack order (#1981, v1.0.1611) and the bake keeper (#1984, v1.0.1617). This is the remaining re-bake named in #1984's entry: a draped source that is rewritten on a timer.
+THE FAULT: source.setData is never free, even with the same data. MapLibre sends the whole collection to its worker, re-tiles it and reloads every tile of the source; with terrain on, each reload frees the terrain texture under it and every draped layer is baked again. drawRestrictions called setData on both of its sources on every 60 s read. The feed's answer changes a few times an hour (its `at`, `stats` and `feed` fields change on every read, which is why the response's ETag is new each time and could not be used; the restrictions themselves do not).
+PRIOR, stated before measuring: P 0.7 that most of this layer's writes carry identical data; P 0.5 that an identical write still costs a full re-bake (the keeper passes events of sources that feed the bake, and this one does).
+MEASURED ON PRODUCTION (v1.0.1632, software GL, counts only; 4 layers on: imagery, terrain, boundaries, flight restrictions; tilted view over Washington; 200 s, nothing moving):
+| | writes to the two sources | identical to the one before | terrain-bake draw calls | of them after the first write | frames rendered |
+|---|---|---|---|---|---|
+| as it is | 6 | 4 | 578 | 385 (192-193 per refresh) | 17 |
+| the same page with an identical write skipped in the page | 6 asked, 2 made | 4 skipped | 223 | 0 | 7 |
+The 223 left in the second row is the first refresh after the layer was added: the page-side emulation could not know what addSource was given. The shipped code records it (noteSourceData), so that one is skipped too.
+SURVEY, which sources rewrite what (production, the 25-layer set, flat US view, 300 s):
+| source | writes | identical | payload |
+|---|---|---|---|
+| aircraft | 33 | 0 | 2,628 KB |
+| flight-restrictions-areas | 4 | 3 | 2,881 KB |
+| vessels | 7 | 0 | 575 KB |
+| flight-restrictions-pts | 4 | 3 | 213 KB |
+| trains | 9 | 3 | 42 KB |
+| earthquakes | 2 | 0 | 14 KB |
+| daynight | 4 | 0 | 4 KB |
+BUILT:
+- lib/sourceWrite.ts: `writeSourceData(src, data)` writes only when the JSON text differs from what that source last received; `noteSourceData(src, data)` records what addSource was given. Memory is keyed on the source object, so a removed source is forgotten. Both outcomes are counted (`source.write`, `source.write.skipped`) for the ?perf=1 readout. Nothing is thinned or delayed: one changed character is written at once.
+- flightRestrictions.ts drawRestrictions uses it for both sources.
+COST OF ASKING: one JSON.stringify of the payload per read (12.5 ms each for the 2.9 MB areas in the survey page: 50 ms over 4 writes) and that text held in memory. Against it: the worker re-tile of 1,122 polygons and a full terrain re-bake, each minute.
+TESTS: sourceWrite.test.ts, 4 (equal payload skipped, any difference written, memory per source object, a failed write is not remembered). flightRestrictions.test.ts +1 (a refresh with the same restrictions writes nothing, a removed restriction or one coming into force is written, off-and-on draws from scratch). CONTROL: with the old `areas.setData(...)` line restored that test fails ("the first refresh after the layer was added is skipped too").
+NOT FIXED HERE, and what the survey says about it:
+1. aircraft is the large one: 33 full rewrites of 2.6 MB in 5 minutes, none identical because the positions move. Skipping cannot help it; it needs a path that sends only the rows that changed (MapLibre's updateData, or positions held in the custom layer alone). That is the live-layer delta path in the owner's Map Master Prompt, Part 1.
+2. trains: 3 of 9 writes identical, 42 KB. It goes through the shared live-layer writer with aircraft and vessels; adding a 2.6 MB stringify to every aircraft write to save a 42 KB one would be a loss. Left for the delta path.
+3. vessels (575 KB, 7 writes, none identical): same as 1.
+DOWNSTREAM: fewer `data` events from the restriction sources, so the status line's refresh and the click layers are untouched (they read the rows, not the source). A restriction whose drawn properties change (kind, in force, outline) changes the JSON and is written.
+ROLLBACK TRIGGER: a restriction on the status line's count that is not on the map after a refresh. Revert this PR.
+STARVED: yes (items 1-3).

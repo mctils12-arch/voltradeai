@@ -273,6 +273,33 @@ test("drawing: two sources and five layers once, data replaced after that, every
   assert.equal(removeRestrictions(m), false);
 });
 
+test("drawing: a refresh that brought the same restrictions writes nothing to the map; a changed one is written (2026-12-08)", () => {
+  const m = fakeMap();
+  const v = parseFlightRestrictions(answer([ZAGREB, VIP]))!;
+  drawRestrictions(m, v.rows);
+  const calls: string[] = [];
+  for (const id of RESTRICTION_SOURCES) {
+    const src = m.sources.get(id)!, orig = src.setData.bind(src);
+    src.setData = (d: unknown) => { calls.push(id); orig(d); };
+  }
+  // the next minute's answer, parsed afresh: the same restrictions as new objects
+  drawRestrictions(m, parseFlightRestrictions(answer([ZAGREB, VIP]))!.rows);
+  drawRestrictions(m, parseFlightRestrictions(answer([ZAGREB, VIP]))!.rows);
+  assert.deepEqual(calls, [], "the first refresh after the layer was added is skipped too");
+  // one restriction left the list: both sources are written, once
+  drawRestrictions(m, [v.rows[0]]);
+  assert.deepEqual(calls, [...RESTRICTION_SOURCES]);
+  assert.equal((m.sources.get("flight-restrictions-pts")!.data as { features: unknown[] }).features.length, 1);
+  // a restriction coming into force changes how it is drawn, so it is written
+  calls.length = 0;
+  drawRestrictions(m, [{ ...v.rows[0], inForce: !v.rows[0].inForce }]);
+  assert.deepEqual(calls, [...RESTRICTION_SOURCES]);
+  // switched off and on again: new sources, drawn from scratch
+  removeRestrictions(m);
+  assert.equal(drawRestrictions(m, [v.rows[0]]), true);
+  assert.equal((m.sources.get("flight-restrictions-areas")!.data as { features: unknown[] }).features.length, 1);
+});
+
 // The production notice of 2026-11-21 23:27Z, FDC 6/9306, as server/swimNotam.ts
 // now serves it: no index point, no index limits, no Q-code, the outline read
 // from its words (server/swimNotam.test.ts parses the real message to this).
