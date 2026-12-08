@@ -20,6 +20,10 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/pipelines.test.ts`.
 
 import { fmtKm, fmtMillimeters, getUnits, type UnitSystem } from "./units.ts";
+import {
+  ASSET_STATUS_DASH, ASSET_STATUS_LABEL, ASSET_STATUS_LEGEND_BORDER, ASSET_STATUS_LINE_OPACITY, ASSET_STATUS_ORDER, APPROXIMATE_DASH,
+  isAssetStatus, sodirPhaseExpression, sodirPhaseStatus, type AssetStatus,
+} from "./assetStatus.ts";
 
 export type PipeSubstance = "crude" | "oil" | "products" | "gas" | "ngl" | "oil_gas" | "co2" | "hydrogen";
 export type PipeStatus = "operating" | "inactive" | "planned";
@@ -48,15 +52,48 @@ export const PIPE_SUBSTANCE_COLOR: Readonly<Record<PipeSubstance, string>> = {
   co2: "#94a3b8",      // slate
   hydrogen: "#34d399", // green
 };
+/** The current tile build's own status codes (pipelines.meta.json status_order). Decoded to a
+ *  drawn status class by pipeStatusClass / pipeStatusClassExpression. */
 export const PIPE_STATUS_LABEL: Readonly<Record<PipeStatus, string>> = {
-  operating: "Operating or no lifecycle tag (solid)",
-  inactive: "Disused, decommissioned or abandoned (dashed)",
-  planned: "Planned or under construction (dotted)",
+  operating: "No lifecycle tag in the source (EIA, OSM) or in service (Sodir)",
+  inactive: "Inactive (shut in or abandoned; this build does not say which)",
+  planned: "Planned (proposed or under construction; this build does not say which)",
+};
+/** A drawn status class: the six shared classes (lib/assetStatus.ts), used wherever the source field
+ *  decodes to one, plus the two merged codes of the current tile build, kept as their own honest
+ *  classes until the rebuilt tileset (which carries `status`) is served. Never split by a guess. */
+export type PipeStatusClass = AssetStatus | "inactive_unsplit" | "planned_unsplit";
+export const PIPE_STATUS_CLASS_ORDER: readonly PipeStatusClass[] = [...ASSET_STATUS_ORDER, "inactive_unsplit", "planned_unsplit"];
+export const PIPE_STATUS_CLASS_LABEL: Readonly<Record<PipeStatusClass, string>> = {
+  ...ASSET_STATUS_LABEL,
+  inactive_unsplit: PIPE_STATUS_LABEL.inactive,
+  planned_unsplit: PIPE_STATUS_LABEL.planned,
+};
+export const PIPE_STATUS_CLASS_DASH: Readonly<Record<PipeStatusClass, number[]>> = {
+  ...ASSET_STATUS_DASH,
+  inactive_unsplit: [3, 1.5, 0.6, 1.5, 0.6, 1.5],
+  planned_unsplit: [3, 3],
+};
+export const PIPE_STATUS_CLASS_OPACITY: Readonly<Record<PipeStatusClass, number>> = {
+  ...ASSET_STATUS_LINE_OPACITY,
+  inactive_unsplit: 0.55,
+  planned_unsplit: 0.8,
+};
+export const PIPE_STATUS_CLASS_BORDER: Readonly<Record<PipeStatusClass, string>> = {
+  ...ASSET_STATUS_LEGEND_BORDER,
+  inactive_unsplit: "dashed",
+  planned_unsplit: "dashed",
+};
+/** Legacy code -> drawn class when the source is not Sodir (Sodir decodes from its own phase). */
+export const PIPE_LEGACY_STATUS_CLASS: Readonly<Record<PipeStatus, PipeStatusClass>> = {
+  operating: "unknown",          // EIA publishes no per-line status; OSM had no lifecycle tag
+  inactive: "inactive_unsplit",
+  planned: "planned_unsplit",
 };
 export const PIPE_STATUS_DASH: Readonly<Record<PipeStatus, number[]>> = {
-  operating: [1, 0],
-  inactive: [2, 2],
-  planned: [0.6, 1.8],
+  operating: PIPE_STATUS_CLASS_DASH[PIPE_LEGACY_STATUS_CLASS.operating],
+  inactive: PIPE_STATUS_CLASS_DASH[PIPE_LEGACY_STATUS_CLASS.inactive],
+  planned: PIPE_STATUS_CLASS_DASH[PIPE_LEGACY_STATUS_CLASS.planned],
 };
 export const PIPE_SOURCE_LABEL: Readonly<Record<PipeSource, string>> = {
   eia: "US EIA pipeline layers (public domain)",
@@ -93,9 +130,39 @@ export function isStatus(v: unknown): v is PipeStatus {
 export function pipeColorExpression(): unknown[] {
   return ["match", ["get", "c"], ...PIPE_SUBSTANCE_ORDER.flatMap((s) => [s, PIPE_SUBSTANCE_COLOR[s]]), PIPE_SUBSTANCE_COLOR.oil_gas];
 }
+/** Status class of a tile feature, as an expression. A tile built to the tileset contract carries
+ *  `status` (a shared class); the current tiles carry the build's code `st`, and Sodir lines their
+ *  phase `ph`. Mirrors pipeStatusClass(). */
+export function pipeStatusClassExpression(): unknown[] {
+  return ["case",
+    ["has", "status"], ["get", "status"],
+    ["==", ["get", "s"], "sodir"], sodirPhaseExpression("ph"),
+    ["==", ["get", "st"], "inactive"], PIPE_LEGACY_STATUS_CLASS.inactive,
+    ["==", ["get", "st"], "planned"], PIPE_LEGACY_STATUS_CLASS.planned,
+    PIPE_LEGACY_STATUS_CLASS.operating];
+}
+export function pipeStatusClass(p: Record<string, unknown>): PipeStatusClass {
+  if (p.status !== undefined && p.status !== null) return isAssetStatus(p.status) ? p.status : "unknown";
+  if (p.s === "sodir") return sodirPhaseStatus(p.ph);
+  return isStatus(p.st) ? PIPE_LEGACY_STATUS_CLASS[p.st] : "unknown";
+}
+function classMatch<T>(table: Readonly<Record<PipeStatusClass, T>>, wrap: (v: T) => unknown): unknown[] {
+  return ["match", pipeStatusClassExpression(),
+    ...PIPE_STATUS_CLASS_ORDER.filter((s) => s !== "unknown").flatMap((s) => [s, wrap(table[s])]), wrap(table.unknown)];
+}
+/** Dash = status; approximate geometry (contract confidence "approximate") is fine-dashed whatever its status. */
 export function pipeDashExpression(): unknown[] {
-  return ["match", ["get", "st"], "inactive", ["literal", PIPE_STATUS_DASH.inactive], "planned", ["literal", PIPE_STATUS_DASH.planned],
-    ["literal", PIPE_STATUS_DASH.operating]];
+  return ["case", ["==", ["get", "confidence"], "approximate"], ["literal", [...APPROXIMATE_DASH]],
+    classMatch(PIPE_STATUS_CLASS_DASH, (d) => ["literal", d])];
+}
+export function pipeOpacityExpression(): unknown[] {
+  return classMatch(PIPE_STATUS_CLASS_OPACITY, (v) => v);
+}
+/** Legend rows for the status dimension, from the same tables as the map (CLAUDE.md SYMBOLS NOT DOTS).
+ *  The two merged codes of the current build are listed only while such tiles are served. */
+export function pipeStatusLegendRows(legacyTiles = true): { status: PipeStatusClass; label: string; border: string; opacity: number }[] {
+  return PIPE_STATUS_CLASS_ORDER.filter((s) => legacyTiles || (s !== "inactive_unsplit" && s !== "planned_unsplit"))
+    .map((st) => ({ status: st, label: PIPE_STATUS_CLASS_LABEL[st], border: PIPE_STATUS_CLASS_BORDER[st], opacity: PIPE_STATUS_CLASS_OPACITY[st] }));
 }
 
 export function pipelineLayerDef(): Record<string, unknown> {
@@ -107,7 +174,7 @@ export function pipelineLayerDef(): Record<string, unknown> {
     paint: {
       "line-color": pipeColorExpression(),
       "line-width": ["interpolate", ["linear"], ["zoom"], 2, stop(1.1, 0.7, 0.4), 7, stop(2.2, 1.6, 0.9), 12, stop(3.4, 2.8, 1.8)],
-      "line-opacity": 0.85,
+      "line-opacity": pipeOpacityExpression(),
       "line-dasharray": pipeDashExpression(),
     },
   };
@@ -166,10 +233,15 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
   add("Diameter", Number.isFinite(d) && d > 0 ? `${fmtMillimeters(d, units)}${src === "sodir" ? " (Sodir, published in inches)" : ""}` : NOT_IN_SOURCES);
   add("Design capacity", str(p.cap) ? `${str(p.cap)} (as tagged in OSM; design, not flow)` : NOT_IN_SOURCES);
   add("Flow", PIPELINE_FLOW_NOTE);
+  const cls = pipeStatusClass(p);
   const statusWords = src === "sodir" && str(p.ph) ? `${str(p.ph)} (Sodir)`
-    : src === "eia" ? "In EIA's operating set (EIA publishes operating lines only)"
-    : st === "operating" ? "No lifecycle tag (OSM)" : `${PIPE_STATUS_LABEL[st].split(" (")[0]} (OSM tag)`;
+    : src === "eia" ? `${PIPE_STATUS_CLASS_LABEL[cls]}: EIA's layers list existing pipelines and publish no per-line status`
+    : p.status != null ? `${PIPE_STATUS_CLASS_LABEL[cls]} (OSM lifecycle tag)`
+    : st === "operating" ? `${PIPE_STATUS_CLASS_LABEL[cls]}: mapped in OSM with no lifecycle tag`
+    : `${PIPE_STATUS_CLASS_LABEL[cls]} (OSM tag)`;
   add("Status", statusWords);
+  add("Status since", str(p.since) ? `${str(p.since)} (as the source states)` : null);
+  if (p.confidence === "approximate") add("Route", "Approximate (drawn fine-dashed): the source does not give this route exactly");
   add("Use", str(p.us) ? `${str(p.us)} (OSM usage tag)` : null);
   add("Interstate / intrastate", str(p.ty));
   const km = Number(p.km);
@@ -181,7 +253,7 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
     : src === "sodir" ? (str(p.u) || "https://factpages.sodir.no/")
     : "https://atlas.eia.gov/";
   const title = str(p.n) || `${PIPE_SUBSTANCE_LABEL[c]} pipeline`;
-  const subtitle = [PIPE_SUBSTANCE_LABEL[c], PIPE_STATUS_LABEL[st].split(" (")[0]].join(" · ");
+  const subtitle = [PIPE_SUBSTANCE_LABEL[c], PIPE_STATUS_CLASS_LABEL[cls].split(" (")[0]].join(" · ");
   const body = [
     src === "eia" ? "Source: U.S. Energy Information Administration pipeline layers (public domain), via DOE NETL's federal copy. EIA's layers are generalised trunk routes." : null,
     src === "sodir" ? "Contains data under the Norwegian licence for Open Government data (NLOD) distributed by the Norwegian Offshore Directorate." : null,
@@ -200,5 +272,5 @@ export function pipelineStatusNote(meta: { summary?: { count?: number; total_km?
   const osmAsOf = (meta?.as_of?.osm || "").slice(0, 10);
   const builtAsOf = (meta?.as_of?.eia || "").slice(0, 10);
   const km = s?.total_km ? `, ${fmtKm(s.total_km, 0, units)} mapped` : "";
-  return `Oil and gas pipelines (${parts}${km}); EIA/Sodir read ${builtAsOf || "n/a"}, OSM as of ${osmAsOf || "n/a"}. Colour = what it carries; major lines at every zoom, other trunk from z${PIPELINE_ZOOMS.trunk}, local from z${PIPELINE_ZOOMS.local}. No live flow shown.`;
+  return `Oil and gas pipelines (${parts}${km}); EIA/Sodir read ${builtAsOf || "n/a"}, OSM as of ${osmAsOf || "n/a"}. Colour = what it carries, line style = status; major lines at every zoom, other trunk from z${PIPELINE_ZOOMS.trunk}, local from z${PIPELINE_ZOOMS.local}. No live flow shown.`;
 }

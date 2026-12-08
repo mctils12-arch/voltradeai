@@ -9747,7 +9747,7 @@ async function main() {
     const mapState = () => page.evaluate(() => {
       const m = window.__vtMap;
       let layer = null, src = false;
-      try { const l = m.getLayer("offshore-platforms"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("offshore-platforms", "icon-image")) }; } catch {}
+      try { const l = m.getLayer("offshore-platforms"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("offshore-platforms", "icon-image")), iconColor: JSON.stringify(m.getPaintProperty("offshore-platforms", "icon-color")) }; } catch {}
       try { src = !!m.getSource("offshore-platforms"); } catch {}
       return { layer, src };
     });
@@ -9817,10 +9817,17 @@ async function main() {
       const legend = await page.evaluate(() => ({
         icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-plat-"]')).map((el) => el.getAttribute("data-vt-icon")),
         statuses: Array.from(document.querySelectorAll("[data-vt-platform-status]")).map((el) => el.getAttribute("data-vt-platform-status")),
+        chips: Array.from(document.querySelectorAll("[data-vt-platform-status]")).map((el) => [el.getAttribute("data-vt-platform-status"), getComputedStyle(el.querySelector("i")).backgroundColor]),
       }));
       opInfo.legend = legend;
       if (JSON.stringify(legend.icons) !== JSON.stringify(["vt-plat-fixed", "vt-plat-floating", "vt-plat-subsea", "vt-plat-loading", "vt-plat-unstated"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
-      if (JSON.stringify(legend.statuses) !== JSON.stringify(["in_service", "standing", "inactive", "planned"])) fail(`legend statuses ${JSON.stringify(legend.statuses)}`);
+      // the shared six status classes (lib/assetStatus.ts), each chip the colour the map draws (one source of truth)
+      if (JSON.stringify(legend.statuses) !== JSON.stringify(["operating", "construction", "proposed", "shut_in", "abandoned", "unknown"])) fail(`legend statuses ${JSON.stringify(legend.statuses)}`);
+      {
+        const ce = JSON.parse(st?.layer?.iconColor || "[]");
+        const rgb = (h) => { const n = parseInt(String(h).slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+        for (const [s, col] of legend.chips) { const i = ce.indexOf(s); if (i < 0 || rgb(ce[i + 1]) !== col) fail(`legend chip ${s} is ${col}, the map draws ${i < 0 ? "nothing" : ce[i + 1]}`); }
+      }
       await page.screenshot({ path: path.join(OUT, "data-platforms-legend-1440.png") }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
       // declutter rule (Law IV): below z7 platforms collide and fewer are drawn than the view holds; at z8 every one is
@@ -9906,7 +9913,7 @@ async function main() {
     const mapState = () => page.evaluate(() => {
       const m = window.__vtMap;
       let layer = null, src = null;
-      try { const l = m.getLayer("pipelines-line"); if (l) layer = { type: l.type, color: JSON.stringify(m.getPaintProperty("pipelines-line", "line-color")) }; } catch {}
+      try { const l = m.getLayer("pipelines-line"); if (l) layer = { type: l.type, color: JSON.stringify(m.getPaintProperty("pipelines-line", "line-color")), dash: JSON.stringify(m.getPaintProperty("pipelines-line", "line-dasharray")) }; } catch {}
       try { const s = m.getSource("pipelines"); if (s) src = s.type; } catch {}
       return { layer, src };
     });
@@ -9992,6 +9999,15 @@ async function main() {
       const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
       if (JSON.stringify(legend.map((x) => x.c)) !== JSON.stringify(pairs.map((p) => p[0]))) fail(`legend order ${JSON.stringify(plInfo.legend)} differs from the map's`);
       for (const [c, hex] of pairs) { const chip = legend.find((x) => x.c === c); if (chip && chip.color !== hexToRgb(hex)) fail(`legend chip ${c} is ${chip.color}, the map draws ${hex}`); }
+      // status = line style: a Legend row for every status class the map's dash expression draws, same order
+      {
+        const rows = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-pipe-status]")).map((el) => el.getAttribute("data-vt-pipe-status")));
+        plInfo.statusLegend = rows;
+        const d = st?.layer?.dash || "";
+        const want = ["operating", "construction", "proposed", "shut_in", "abandoned", "unknown", "inactive_unsplit", "planned_unsplit"];
+        if (JSON.stringify(rows) !== JSON.stringify(want)) fail(`status legend rows ${JSON.stringify(rows)}`);
+        for (const s of want.filter((x) => x !== "unknown")) if (!d.includes(`"${s}"`)) fail(`the map's dash expression has no ${s} branch`);
+      }
       await page.screenshot({ path: path.join(OUT, "data-pipelines-legend-1440.png") }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
       await clickLine(1440);

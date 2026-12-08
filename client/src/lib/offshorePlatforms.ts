@@ -18,13 +18,15 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/offshorePlatforms.test.ts`.
 
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, type AssetStatus } from "./assetStatus.ts";
 
 export type PlatformKind = "fixed" | "floating" | "subsea" | "loading" | "unstated";
-export type PlatformStatus = "in_service" | "standing" | "inactive" | "planned";
+/** Status = the shared six-class decode (lib/assetStatus.ts), written by the builder as `st`. */
+export type PlatformStatus = AssetStatus;
 export type PlatformSource = "boem" | "sodir" | "osm";
 
 export const PLATFORM_KIND_ORDER: readonly PlatformKind[] = ["fixed", "floating", "subsea", "loading", "unstated"];
-export const PLATFORM_STATUS_ORDER: readonly PlatformStatus[] = ["in_service", "standing", "inactive", "planned"];
+export const PLATFORM_STATUS_ORDER: readonly PlatformStatus[] = ASSET_STATUS_ORDER;
 
 export const PLATFORM_KIND_LABEL: Readonly<Record<PlatformKind, string>> = {
   fixed: "Fixed platform (jacket, caisson, concrete)",
@@ -37,18 +39,9 @@ export const PLATFORM_KIND_ICON: Readonly<Record<PlatformKind, string>> = {
   fixed: "vt-plat-fixed", floating: "vt-plat-floating", subsea: "vt-plat-subsea",
   loading: "vt-plat-loading", unstated: "vt-plat-unstated",
 };
-export const PLATFORM_STATUS_LABEL: Readonly<Record<PlatformStatus, string>> = {
-  in_service: "In service (as the source states)",
-  standing: "Standing, no status stated",
-  inactive: "Shut down, decommissioned or abandoned",
-  planned: "Planned or being installed",
-};
-export const PLATFORM_STATUS_COLOR: Readonly<Record<PlatformStatus, string>> = {
-  in_service: "#34d399", // emerald: a data colour of this layer, deliberately not the UI's --accent-green token value
-  standing: "#e2e8f0",
-  inactive: "#f59e0b",
-  planned: "#60a5fa",
-};
+export const PLATFORM_STATUS_LABEL: Readonly<Record<PlatformStatus, string>> = ASSET_STATUS_LABEL;
+/** DESIGN.md theme tokens, one per status (lib/assetStatus.ts ASSET_STATUS_TOKEN). */
+export const PLATFORM_STATUS_COLOR: Readonly<Record<PlatformStatus, string>> = ASSET_STATUS_COLOR;
 export const PLATFORM_SOURCE_LABEL: Readonly<Record<PlatformSource, string>> = {
   boem: "BOEM platform register (US Gulf; public information)",
   sodir: "Norwegian Offshore Directorate FactPages (NLOD 2.0)",
@@ -78,7 +71,7 @@ export function platformIconExpression(): unknown[] {
   return ["match", ["get", "k"], ...PLATFORM_KIND_ORDER.flatMap((k) => [k, PLATFORM_KIND_ICON[k]]), PLATFORM_KIND_ICON.unstated];
 }
 export function platformColorExpression(): unknown[] {
-  return ["match", ["get", "st"], ...PLATFORM_STATUS_ORDER.flatMap((s) => [s, PLATFORM_STATUS_COLOR[s]]), PLATFORM_STATUS_COLOR.standing];
+  return ["match", ["get", "st"], ...PLATFORM_STATUS_ORDER.flatMap((s) => [s, PLATFORM_STATUS_COLOR[s]]), PLATFORM_STATUS_COLOR.unknown];
 }
 
 export function platformLayerDef(): Record<string, unknown> {
@@ -134,7 +127,7 @@ export interface PlatformCard {
 
 export function platformDetail(p: PlatformProps, units: UnitSystem = getUnits()): PlatformCard {
   const kind: PlatformKind = isKind(p.k) ? p.k : "unstated";
-  const status: PlatformStatus = isStatus(p.st) ? p.st : "standing";
+  const status: PlatformStatus = isStatus(p.st) ? p.st : "unknown";
   const src: PlatformSource = p.s === "boem" || p.s === "sodir" ? p.s : "osm";
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
@@ -145,7 +138,7 @@ export function platformDetail(p: PlatformProps, units: UnitSystem = getUnits())
   add("OSM category", str(p.ca));
   const statusWords = src === "sodir" && str(p.ph) ? `${str(p.ph)} (Sodir)`
     : src === "boem" ? "Standing: no removal recorded (BOEM); BOEM's register does not state whether it is producing"
-    : status === "standing" ? "Mapped; no status tagged (OSM)" : `${PLATFORM_STATUS_LABEL[status]} (OSM tag)`;
+    : status === "unknown" ? "Mapped; no lifecycle tag in OSM, so its status is not stated" : `${PLATFORM_STATUS_LABEL[status]} (OSM tag)`;
   add("Status", statusWords);
   add("Operator", str(p.op) ? `${str(p.op)}${src === "osm" ? " (OSM)" : src === "boem" ? " (BOEM)" : " (Sodir)"}` : NOT_IN_SOURCES);
   add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : NOT_IN_SOURCES);

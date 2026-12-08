@@ -10,6 +10,7 @@ import {
   PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, PIPE_STATUS_ORDER, PIPE_STATUS_DASH, PIPELINE_MAX_FEATURES,
   PIPELINE_LAYER_ID, PIPELINE_SOURCE_ID, PIPELINE_SOURCE_LAYER, PIPELINE_ZOOMS, NOT_IN_SOURCES, PIPELINE_FLOW_NOTE,
   pipelineLayerDef, pipeColorExpression, addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote,
+  pipeStatusClass, pipeStatusClassExpression, pipeStatusLegendRows, PIPE_STATUS_CLASS_DASH, PIPE_STATUS_CLASS_ORDER,
 } from "./pipelines.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -100,4 +101,32 @@ test("status line: counts by source, km through units, and data age (Law V)", ()
   assert.match(n, /OSM as of \d{4}-\d{2}-\d{2}/);
   assert.match(n, /km mapped/);
   assert.match(n, /No live flow shown/);
+});
+
+test("status decode: Sodir from its phase, contract tiles from `status`, the current build's merged codes kept as their own classes", () => {
+  // EIA and untagged OSM lines are "status not stated", never "operating" (that was an inference)
+  assert.equal(pipeStatusClass({ s: "eia", st: "operating" }), "unknown");
+  assert.equal(pipeStatusClass({ s: "osm", st: "operating" }), "unknown");
+  // the current tiles merge disused/abandoned and construction/proposed: no split by guess
+  assert.equal(pipeStatusClass({ s: "osm", st: "inactive" }), "inactive_unsplit");
+  assert.equal(pipeStatusClass({ s: "osm", st: "planned" }), "planned_unsplit");
+  // Sodir decodes exactly from its own phase
+  assert.equal(pipeStatusClass({ s: "sodir", st: "operating", ph: "In Service" }), "operating");
+  assert.equal(pipeStatusClass({ s: "sodir", st: "inactive", ph: "Decommissioned" }), "abandoned");
+  assert.equal(pipeStatusClass({ s: "sodir", st: "planned", ph: "Installation" }), "construction");
+  // a contract-built tile carries the class itself
+  assert.equal(pipeStatusClass({ s: "osm", status: "shut_in" }), "shut_in");
+  assert.equal(pipeStatusClass({ s: "osm", status: "bogus" }), "unknown");
+  assert.ok(JSON.stringify(pipeStatusClassExpression()).startsWith('["case",["has","status"]'), "contract `status` wins");
+  // every drawn class has its own dash and a Legend row; the merged classes leave the Legend once tiles carry `status`
+  assert.equal(new Set(PIPE_STATUS_CLASS_ORDER.filter((s) => s !== "unknown").map((s) => JSON.stringify(PIPE_STATUS_CLASS_DASH[s]))).size,
+    PIPE_STATUS_CLASS_ORDER.length - 1);
+  assert.equal(pipeStatusLegendRows(true).length, 8);
+  assert.deepEqual(pipeStatusLegendRows(false).map((r) => r.status), ["operating", "construction", "proposed", "shut_in", "abandoned", "unknown"]);
+  assert.match(facts(pipelineDetail({ s: "osm", c: "gas", st: "inactive", sub: "gas", id: 1 }, "metric")).Status, /shut in or abandoned; this build does not say which/);
+  assert.match(facts(pipelineDetail({ s: "eia", c: "gas", st: "operating", el: 3 }, "metric")).Status, /publish no per-line status/);
+  // opacity and dash are status-driven expressions on the one line layer
+  const paint = (pipelineLayerDef() as { paint: Record<string, unknown> }).paint;
+  assert.ok(JSON.stringify(paint["line-opacity"]).includes("inactive_unsplit"));
+  assert.ok(JSON.stringify(paint["line-dasharray"]).includes('"approximate"'));
 });
