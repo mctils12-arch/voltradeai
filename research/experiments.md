@@ -123303,7 +123303,7 @@ STARVED: no (next: Sentry in the browser).
 
 
 ## 2026-12-08 (05:25Z; Tuesday 00:25 ET, market closed, deploy window open) [RESEARCH] — research/* only (wishlist.md entry for the owner, open_questions.md KNOWN BROKEN #66) + package.json — airplanes.live refuses every request from production; found by the provider-events readout; filed, nothing changed
-VERSION: v__TBD__ (set at the lead's call). No code or constant changed.
+VERSION: v1.0.1633 (set at the lead's call). No code or constant changed.
 HOW IT WAS FOUND: checking v1.0.1630 (first rows) live, two requests for uncached views (a box over France/Germany and one over Texas/Arkansas) each left `/api/health` checks.aircraft_providers.backoff showing airplaneslive "403" and adsbfi "429". The 429 is the four-callers overlap that v1.0.1631 (the provider budget) addresses. The 403 is a refusal. The production deploy log, filtered on "airplaneslive 403", shows it on every attempt it retains, from 2026-12-04 21:21Z to 2026-12-08 05:15Z (28 lines read), with no success between them.
 PRIOR: none stated before looking; this was a read of a log, not a test. Prior for (cf1), stated before any answer exists: P 0.5 that the refusals began within a week of 2026-11-17.
 READING: the live aircraft chain has two working providers, and from about 14:00Z each day (adsb.lol's keyless quota spent) one. The archive's provider tags since 2026-11-15 agree (no airplanes.live line in any sampled day).
