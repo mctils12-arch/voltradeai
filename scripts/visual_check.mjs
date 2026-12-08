@@ -10912,8 +10912,11 @@ async function main() {
                    tti: null, perf: {}, failures: hudFailures, warnings: [], info: { perfHud: hudInfo } });
   }
   // ── 3D BASELINE (GridVision overhaul, Workstreams A + B, 2026-12-06): the
-  // measurement the directive requires before any A/B change. MEASUREMENT
-  // ONLY — every number is reported, nothing gates. `--page zoom3d`.
+  // measurement the directive requires before any A/B change. `--page zoom3d`.
+  // Every number is reported; one gates (B1, 2026-12-08): through the
+  // globe→mercator band the air layer must draw where MapLibre's own layers
+  // draw (the band A/B below: nine screen points on the terrain at 20°, 45°
+  // and 60° tilt, within 1 px).
   //  · Local fixture tiles (imagery, both DEM pyramids, the nowCOAST radar)
   //    with a deterministic 150-400 ms delay, as in `zoomblank`.
   //  · Globe ON, terrain ON, five live layers: aircraft (the 10,000-row
@@ -11295,6 +11298,18 @@ async function main() {
               // GROUND under the plane (vs map.project, where MapLibre's own
               // layers put it; they differ only while the projection blends)
               gpt = proj(G, Math.sin(sx) * len, Math.sin(sy), Math.cos(sx) * len);
+            } else if (Mm && Mm.main) {
+              // the globe→mercator band (B1): the layer hands its whole frame, drawn as the blend of
+              // the globe (meters on the sphere) and the mercator fallback (mercator-unit z)
+              const sx = x * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - y * Math.PI * 2)) - Math.PI * 0.5;
+              const len = Math.cos(sy), h = alt * (L.getAltScale ? L.getAltScale() : 1), r = 1 + h / R, t = Mm.t;
+              const g = Mm.main, f = Mm.fallback, gx = Math.sin(sx) * len * r, gy = Math.sin(sy) * r, gz = Math.cos(sx) * len * r;
+              const fz = h / (2 * Math.PI * R * Math.max(1e-6, Math.cos(sy)));
+              const cg = [g[0] * gx + g[4] * gy + g[8] * gz + g[12], g[1] * gx + g[5] * gy + g[9] * gz + g[13], g[3] * gx + g[7] * gy + g[11] * gz + g[15]];
+              const cf = [f[0] * x + f[4] * y + f[8] * fz + f[12], f[1] * x + f[5] * y + f[9] * fz + f[13], f[3] * x + f[7] * y + f[11] * fz + f[15]];
+              const cw = cf[2] + (cg[2] - cf[2]) * t;
+              if (cw > 0) pt = [(((cf[0] + (cg[0] - cf[0]) * t) / cw + 1) / 2) * W, ((1 - (cf[1] + (cg[1] - cf[1]) * t) / cw) / 2) * H];
+              mode = "band";
             } else if (Mm) {
               const sy = 2 * Math.atan(Math.exp(Math.PI - y * Math.PI * 2)) - Math.PI * 0.5;
               const pz = (alt * (L.getAltScale ? L.getAltScale() : 1)) / (2 * Math.PI * R * Math.max(1e-6, Math.cos(sy)));
@@ -11307,6 +11322,102 @@ async function main() {
           }, { lon: target.lon, lat: target.lat, calls: targetCalls });
           const drawn = await measureDrawn();
           st.drawn = drawn;
+          // THE BAND, SAME-CAMERA A/B (B1, 2026-12-08): where MapLibre itself draws a point vs where a
+          // globe-only custom layer draws it, from MapLibre's OWN frame data (transform
+          // .getProjectionDataForCustomLayer: the globe matrix and its mercator fallback; the style
+          // projection's transitionState: the globeness its tiles blend by — _projection_globe.vertex.glsl
+          // interpolateProjectionFor3D mixes fallback and globe clip positions by it). At the target:
+          //   · mapGround     MapLibre's ground under the plane: blend(terrain elevation) — where the terrain draws it
+          //   · globeGround   a globe-only layer's ground: globe(terrain elevation)
+          //   · projMismatchPx |globeGround − mapGround|: the projection mismatch alone
+          //   · terrainPx     |globe(0) − globe(terrain)|: the terrain height part of the old metric
+          //   · mapProjectVsMapGroundPx |map.project − mapGround|: map.project is the globe transform's (CPU) answer
+          //   · planeMapPx    MapLibre's plane at altitude: blend(alt × altScale); planeGlobePx its globe-only twin
+          st.ab = await page.evaluate((tgt) => {
+            const m = window.__vtMap, T = m.transform;
+            let pd = null;
+            try { pd = T.getProjectionDataForCustomLayer(true); } catch { pd = null; }
+            if (!pd) return { why: "no custom-layer projection data" };
+            let t = null;
+            try { t = m.style.projection.transitionState; } catch { t = null; }
+            const globe = !!(T.isGlobeRendering);
+            const R = 6371008.8, c = m.getCanvas(), W = c.clientWidth, H = c.clientHeight, rr = c.getBoundingClientRect();
+            const mx = (tgt.lon + 180) / 360, la = tgt.lat * Math.PI / 180;
+            const my = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2;
+            const clip = (M, x, y, z) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[3] * x + M[7] * y + M[11] * z + M[15]];
+            const scr = (q) => (q[2] > 0 ? [rr.left + ((q[0] / q[2] + 1) / 2) * W, rr.top + ((1 - q[1] / q[2]) / 2) * H] : null);
+            const sph = (h) => { const sx = mx * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - my * Math.PI * 2)) - Math.PI * 0.5, len = Math.cos(sy), k = 1 + h / R; return [Math.sin(sx) * len * k, Math.sin(sy) * k, Math.cos(sx) * len * k]; };
+            const mz = (h) => h / (2 * Math.PI * R * Math.cos(la));
+            const gClip = (h) => { const p = sph(h); return clip(pd.mainMatrix, p[0], p[1], p[2]); };
+            const fClip = (h) => clip(globe ? pd.fallbackMatrix : pd.mainMatrix, mx, my, mz(h));
+            const blend = (h) => { if (!globe) return scr(fClip(h)); const g = gClip(h), f = fClip(h), k = t == null ? 1 : t; return scr([f[0] + (g[0] - f[0]) * k, f[1] + (g[1] - f[1]) * k, f[2] + (g[2] - f[2]) * k]); };
+            const glob = (h) => (globe ? scr(gClip(h)) : scr(fClip(h)));
+            const d = (a, b) => (a && b ? Math.round(Math.hypot(a[0] - b[0], a[1] - b[1])) : null);
+            let elev = 0;
+            try { elev = m.queryTerrainElevation([tgt.lon, tgt.lat]) || 0; } catch { elev = 0; }
+            const L = window.__vtAir, alt = tgt.alt == null ? null : tgt.alt * (L && L.getAltScale ? L.getAltScale() : 1);
+            const pp = m.project([tgt.lon, tgt.lat]), mp = [rr.left + pp.x, rr.top + pp.y];
+            // THE FIELD: the band blends whole views, not one point — at the view centre globe and flat agree by
+            // construction (both cameras look at it), so the slide shows away from it. Nine points of the screen
+            // (10/50/90 % across and down), each on the terrain, projected (a) the way MapLibre's tiles draw it
+            // (blend by globeness) and (b) the way the AIR LAYER draws: with the transition it actually used
+            // last frame (getDrawTransition; main has no getter and draws with MapLibre's custom-layer value, 1
+            // through the band)
+            const layerT = L && L.getDrawTransition ? L.getDrawTransition() : (globe ? 1 : 0);
+            const at = (h, mxx, myy, la2, k) => {
+              const sx = mxx * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - myy * Math.PI * 2)) - Math.PI * 0.5, len = Math.cos(sy), r = 1 + h / R;
+              const g = globe ? clip(pd.mainMatrix, Math.sin(sx) * len * r, Math.sin(sy) * r, Math.cos(sx) * len * r) : null;
+              const f = clip(globe ? pd.fallbackMatrix : pd.mainMatrix, mxx, myy, h / (2 * Math.PI * R * Math.cos(la2)));
+              if (!g) return scr(f);
+              return scr([f[0] + (g[0] - f[0]) * k, f[1] + (g[1] - f[1]) * k, f[2] + (g[2] - f[2]) * k]);
+            };
+            let fieldGapPx = 0, fieldN = 0;
+            const pitch0 = m.getPitch();
+            const fieldPitch = {};
+            // the same view at steeper tilts too (the camera is put back before anything renders)
+            for (const pt of [pitch0, 45, 60]) {
+            if (pt !== pitch0) { m.jumpTo({ pitch: pt }); pd = T.getProjectionDataForCustomLayer(true); }
+            let gapHere = 0;
+            for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+              let ll = null;
+              try { ll = m.unproject([W * fx, H * fy]); } catch { ll = null; }
+              if (!ll || !Number.isFinite(ll.lat)) continue;
+              let e2 = 0;
+              try { e2 = m.queryTerrainElevation(ll) || 0; } catch { e2 = 0; }
+              const la2 = ll.lat * Math.PI / 180, mxx = (ll.lng + 180) / 360, myy = (1 - Math.log(Math.tan(la2) + 1 / Math.cos(la2)) / Math.PI) / 2;
+              const a1 = at(e2, mxx, myy, la2, t == null ? 1 : t), a2 = at(e2, mxx, myy, la2, layerT);
+              const dd = d(a1, a2);
+              if (dd != null) { fieldGapPx = Math.max(fieldGapPx, dd); gapHere = Math.max(gapHere, dd); fieldN++; }
+            }
+            fieldPitch[Math.round(pt)] = gapHere;
+            }
+            m.jumpTo({ pitch: pitch0 });
+            pd = T.getProjectionDataForCustomLayer(true);
+            const mapGround = blend(elev), globeGround = glob(elev);
+            const planeMap = alt == null ? null : blend(alt), planeGlobe = alt == null ? null : glob(alt);
+            // the plane where it is DRAWN (glided since the poll: dead reckoning) by MapLibre's blend — vs the
+            // layer's own model: separates the glide from any projection difference
+            let glidedMapPx = null;
+            try {
+              const inst = L && L.getInstances && L.getInstances();
+              if (inst && tgt.drawnX != null && alt != null) {
+                let best = -1, bd = Infinity;
+                for (let i = 0; i + 8 < inst.length; i += 9) { const dd2 = Math.hypot(inst[i] - mx, inst[i + 1] - my); if (dd2 < bd) { bd = dd2; best = i; } }
+                if (best >= 0 && bd < 1e-4) {
+                  const dt = L.getGlideDtSec ? L.getGlideDtSec() : 0;
+                  const gx = (((inst[best] + inst[best + 6] * dt) % 1) + 1) % 1, gy = Math.min(1, Math.max(0, inst[best + 1] + inst[best + 7] * dt));
+                  const la3 = Math.atan(Math.sinh(Math.PI * (1 - 2 * gy)));
+                  const q = at(alt, gx, gy, la3, t == null ? 1 : t);
+                  if (q) glidedMapPx = Math.round(Math.hypot(q[0] - tgt.drawnX, q[1] - tgt.drawnY));
+                }
+              }
+            } catch { glidedMapPx = null; }
+            return { t: t == null ? null : Math.round(t * 1000) / 1000, globe, elevM: Math.round(elev), layerT: Math.round(layerT * 1000) / 1000, fieldGapPx, fieldN, fieldPitch, glidedMapPx,
+                     projMismatchPx: d(globeGround, mapGround), terrainPx: d(glob(0), globeGround),
+                     mapProjectVsMapGroundPx: d(mp, mapGround), planeMismatchPx: d(planeGlobe, planeMap),
+                     mapGround: mapGround && mapGround.map(Math.round), planeMap: planeMap && planeMap.map(Math.round), planeGlobe: planeGlobe && planeGlobe.map(Math.round) };
+          }, { lon: target.lon, lat: target.lat, alt: drawn && drawn.altM != null ? drawn.altM : null,
+               drawnX: drawn && drawn.mode !== "2d" && drawn.x != null ? drawn.x : null, drawnY: drawn && drawn.y != null ? drawn.y : null });
           if (drawn && drawn.x != null) st.groundToDrawnPx = Math.round(Math.hypot(drawn.x - st.x, drawn.y - st.y));
           if (drawn && drawn.groundX != null) st.customVsMapGroundPx = Math.round(Math.hypot(drawn.groundX - st.x, drawn.groundY - st.y));
           // PIXEL TRUTH for the 3D silhouettes: screenshot with the 3D aircraft
@@ -11326,6 +11437,12 @@ async function main() {
               st.truth = z3DrawnTruth(shotOn, shotOff, vp.w, st.x, st.y, st.drawn.x, st.drawn.y);
               if (st.truth && st.truth.cx != null && st.drawn.x != null) st.modelToTruthPx = Math.round(Math.hypot(st.truth.cx - st.drawn.x, st.truth.cy - st.drawn.y));
             } catch (e) { st.truth = { why: String(e?.message || e).slice(0, 80) }; }
+          }
+          // where the plane is drawn (pixel truth, and the pick's model) vs where MapLibre would draw a point
+          // at its altitude: the B1 gap (globe-only custom layers drift from MapLibre's own layers in the band)
+          if (st.ab && st.ab.planeMap) {
+            if (st.truth && st.truth.cx != null) st.truthVsMapPx = Math.round(Math.hypot(st.truth.cx - st.ab.planeMap[0], st.truth.cy - st.ab.planeMap[1]));
+            if (st.drawn && st.drawn.mode !== "2d" && st.drawn.x != null) st.modelVsMapPx = Math.round(Math.hypot(st.drawn.x - st.ab.planeMap[0], st.drawn.y - st.ab.planeMap[1]));
           }
           await page.screenshot({ path: path.join(OUT, `data-zoom3d-${vp.tag}-${tag}.png`) });
           // CLICKS, each one independent of the last: after closing a card the
@@ -11401,6 +11518,20 @@ async function main() {
         const h0 = stops.find((x) => x.tag === "handoff80"), h1 = stops.find((x) => x.tag === "handoff81");
         const p1 = h1 && (h1.truth && h1.truth.cx != null ? { x: h1.truth.cx, y: h1.truth.cy } : h1.drawn);
         if (h0 && h0.drawn && h0.drawn.x != null && p1 && p1.x != null) out.handoffJumpPx = Math.round(Math.hypot(p1.x - h0.drawn.x, p1.y - h0.drawn.y));
+        out.bandAB = stops.filter((x) => /^band|^stop/.test(x.tag) && x.ab && x.ab.t != null).map((x) => ({ tag: x.tag, zoom: x.zoom, t: x.ab.t, elevM: x.ab.elevM,
+          layerT: x.ab.layerT, fieldGapPx: x.ab.fieldGapPx, fieldN: x.ab.fieldN, fieldPitch: x.ab.fieldPitch, glidedMapPx: x.ab.glidedMapPx, glideDt: x.drawn && x.drawn.glideDt,
+          projMismatchPx: x.ab.projMismatchPx, terrainPx: x.ab.terrainPx, planeMismatchPx: x.ab.planeMismatchPx, mapProjectVsMapGroundPx: x.ab.mapProjectVsMapGroundPx,
+          oldCustomVsMapGroundPx: x.customVsMapGroundPx ?? null, truthVsMapPx: x.truthVsMapPx ?? null, modelVsMapPx: x.modelVsMapPx ?? null }));
+        console.log(`[zoom3d ${vp.tag}] band A/B ` + JSON.stringify(out.bandAB));
+        // B1 GATE (2026-12-08): through the globe→mercator band the air layer draws where MapLibre's own layers
+        // draw. Measured on main (v1.0.1632): up to 147 px (1440) / 141 px (S24) at z11.8 and 60° tilt, 0 at 20°
+        // (globe and flat agree near the view centre at a low tilt); with the custom layers following MapLibre's
+        // transition: 0 at every band stop and tilt. Tolerance 1 px: both sides are MapLibre's own matrices,
+        // so anything above a rounding pixel is a projection disagreement.
+        for (const b of out.bandAB.filter((x) => /^band/.test(x.tag))) {
+          if (!(b.fieldN > 0)) z3Failures.push(`zoom3d ${vp.tag} ${b.tag}: the band's view could not be sampled`);
+          else if (b.fieldGapPx > 1) z3Failures.push(`zoom3d ${vp.tag} ${b.tag} (globeness ${b.t}): the air layer draws up to ${b.fieldGapPx} px from where MapLibre's own layers draw (by tilt ${JSON.stringify(b.fieldPitch)}; layer transition ${b.layerT}) — tolerance 1 px`);
+        }
         out.stepPageErrors = errs.slice(0, 5);
         await ctx.close();
       } catch (e) {
@@ -11410,7 +11541,7 @@ async function main() {
     }
     writeFileSync(path.join(OUT, "zoom3d_baseline.json"), JSON.stringify(z3Info, null, 1));
     console.log("\n[ZOOM 3D BASELINE] " + JSON.stringify(z3Info));
-    results.push({ page: "data-zoom3d", width: 1440, label: "3d-baseline (measurement only)", screenshot: path.join(OUT, "data-zoom3d-1440-end.png"),
+    results.push({ page: "data-zoom3d", width: 1440, label: "3d-baseline (B1 band gate)", screenshot: path.join(OUT, "data-zoom3d-1440-end.png"),
                    tti: null, perf: {}, failures: z3Failures, warnings: [], info: { zoom3d: z3Info } });
   }
 
