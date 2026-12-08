@@ -425,8 +425,16 @@ def test_publish_repo_build_refusal_keeps_the_served_file_and_the_candidate(tmp_
 
 def test_registry_declares_age_and_cadence_for_every_dataset():
     for d in dm.load_registry()["datasets"]:
-        assert isinstance(d["max_age_h"], (int, float)) and isinstance(d["rebuild_every_h"], (int, float)), d["id"]
-        assert 0 < d["rebuild_every_h"] < d["max_age_h"], f"{d['id']}: stale must come after the rebuild is due"
+        assert "max_age_h" in d and "rebuild_every_h" in d and "builder" in d, d["id"]
+        # an unknown is stated with its reason, never left blank
+        if d["max_age_h"] is None:
+            assert d.get("max_age_note"), f"{d['id']}: not aged needs a max_age_note"
+        if d["rebuild_every_h"] is None or d["builder"] is None:
+            assert d.get("builder_note"), f"{d['id']}: not scheduled / no builder needs a builder_note"
+        if d["builder"] is None:
+            assert d["rebuild_every_h"] is None, f"{d['id']}: nothing can rebuild it on a cadence"
+        if d["max_age_h"] is not None and d["rebuild_every_h"] is not None:
+            assert 0 < d["rebuild_every_h"] < d["max_age_h"], f"{d['id']}: stale must come after the rebuild is due"
 
 
 # ── the committed datasets ───────────────────────────────────────────────────
@@ -442,19 +450,21 @@ def test_registry_and_builders_agree():
     for d in reg["datasets"]:
         assert dm.ID_RE.match(d["id"]) and d["storage"] in ("repo", "r2")
         assert d["layer"] in layers, d
-        assert os.path.exists(os.path.join(HERE, d["builder"])), d
+        if d["builder"] is not None:
+            assert os.path.exists(os.path.join(HERE, d["builder"])), d
         if d["storage"] == "repo":
             for a in d["artifacts"]:
                 assert os.path.exists(os.path.join(HERE, a)), a
-            mod = _load(os.path.basename(d["builder"])[:-3])
-            assert mod.DATASET_ID == d["id"]
+            if "manifest" not in d:  # a builder that records its own manifest names its dataset
+                mod = _load(os.path.basename(d["builder"])[:-3])
+                assert mod.DATASET_ID == d["id"]
 
 
 def test_served_manifests_are_read_from_the_files_not_typed():
     """Each served manifest's counts equal what the builder's manifest_inputs reads from the committed file."""
     idx = dm.load_index()["datasets"]
     for d in dm.load_registry()["datasets"]:
-        if d["storage"] != "repo":
+        if d["storage"] != "repo" or "manifest" in d:
             continue
         mod = _load(os.path.basename(d["builder"])[:-3])
         src = os.path.join(HERE, d["artifacts"][0] if d["id"] != "pipelines" else "client/public/tiles/pipelines.meta.json")
@@ -487,3 +497,49 @@ def test_build_scripts_publish_only_through_the_guard(script):
     assert "dm.publish_repo_build(" in src and "--allow-shrink" in src
     assert not re.search(r"open\(OUT(_META|_TILES)?, \"w\"\)", src)
     assert '"-o", OUT_TILES' not in src
+
+
+def test_declared_readers_reproduce_every_served_manifest():
+    """A row with a `manifest` reader: the served manifest's counts, sources and dates are what the reader gets
+    from the committed files now (never typed); a prose date is copied with where it came from."""
+    idx = dm.load_index()["datasets"]
+    rows = [d for d in dm.load_registry()["datasets"] if d["storage"] == "repo" and "manifest" in d]
+    assert len(rows) >= 20
+    for d in rows:
+        inputs, built_at = dm.inputs_from_decl(d)
+        m = idx[d["id"]]
+        assert m["feature_count"] == inputs["feature_count"] > 0, d["id"]
+        assert m["coverage"] == dict(sorted(inputs["coverage"].items())), d["id"]
+        assert [(s["name"], s["as_of"]) for s in m["sources"]] == [(s["name"], s["as_of"]) for s in inputs["sources"]]
+        assert m["builder"]["script"] == d["builder"]
+        if built_at is None:
+            assert m["built_at_from"] == "commit", d["id"]
+        else:
+            assert m["built_at"] == built_at, d["id"]
+        for s in m["sources"]:
+            if s.get("as_of_from"):
+                assert dm.parse_when(s["as_of"]) is not None
+
+
+def test_a_shallow_boundary_commit_is_never_claimed_as_the_writer(tmp_path, monkeypatch):
+    sha = dm.artifact_commit("client/public/cables/submarine_cables.json")
+    if sha is None:
+        pytest.skip("not a git checkout")
+    monkeypatch.setattr(dm, "_shallow_roots", lambda cwd=dm.ROOT: {sha})
+    assert dm.artifact_commit("client/public/cables/submarine_cables.json") is None
+    assert dm.artifact_commit("client/public/cables/submarine_cables.json", with_time=True) == (None, None)
+
+
+def test_reader_expressions(tmp_path):
+    docs = [{"a": {"b": [1, 2, 3]}, "n": 7, "c": {"x": [1], "y": [1, 2]}}]
+    assert dm.eval_expr("len:a.b", docs, [None]) == 3
+    assert dm.eval_expr("value:n", docs, [None]) == 7
+    assert dm.eval_expr("sumlen:c.x,c.y", docs, [None]) == 3
+    assert dm.eval_expr("@0:value:n", docs, [None]) == 7
+    pm = os.path.join(HERE, "client", "public", "tiles", "pipelines.pmtiles")
+    assert dm.eval_expr("pmtiles:layer.pipelines", [None], [pm]) == 145793
+    assert dm.eval_expr("pmtiles:addressed_tiles", [None], [pm]) > 0
+    with pytest.raises(KeyError):
+        dm.eval_expr("value:missing", docs, [None])
+    with pytest.raises(ValueError):
+        dm.eval_expr("guess:n", docs, [None])

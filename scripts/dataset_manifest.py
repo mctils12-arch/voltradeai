@@ -222,6 +222,97 @@ def pmtiles_header(path):
     return {"minzoom": h[100], "maxzoom": h[101], "bounds": [i32(102), i32(106), i32(110), i32(114)]}
 
 
+def pmtiles_counts(path):
+    """What a PMTiles v3 archive says about itself: addressed tile count (header) and, for a tippecanoe
+    vector archive, each layer's feature count from the metadata's tilestats. Raster archives have no
+    tilestats: `layers` is empty, never estimated."""
+    import gzip as _gz
+    import struct
+    with open(path, "rb") as f:
+        h = f.read(127)
+        if len(h) < 127 or h[:7] != b"PMTiles" or h[7] != 3:
+            raise ValueError(f"{path}: not a PMTiles v3 archive")
+        mo, ml = struct.unpack("<QQ", h[24:40])
+        f.seek(mo)
+        raw = f.read(ml)
+    meta = json.loads(_gz.decompress(raw) if h[97] == 2 else raw) if ml else {}
+    ts = meta.get("tilestats") or {}
+    return {"addressed_tiles": struct.unpack("<Q", h[72:80])[0],
+            "layers": {l["layer"]: l["count"] for l in ts.get("layers", []) if "layer" in l and "count" in l}}
+
+
+def read_doc(path):
+    import gzip as _gz
+    if path.endswith(".gz"):
+        with _gz.open(path, "rt") as f:
+            return json.load(f)
+    with open(path) as f:
+        return json.load(f)
+
+
+def _dig(doc, path):
+    cur = doc
+    for part in path.split(".") if path else []:
+        if not isinstance(cur, dict) or part not in cur:
+            raise KeyError(f"no {path!r} in the file")
+        cur = cur[part]
+    return cur
+
+
+def eval_expr(expr, docs, files):
+    """The registry's small reader language (datacore/datasets.json `manifest`), so a count is always READ
+    from the committed file, never typed:  len:<path>  value:<path>  sumlen:<path>,<path>,...
+    pmtiles:addressed_tiles  pmtiles:layer.<name>   — docs/files are per-artifact; "@N:" picks artifact N."""
+    i = 0
+    if expr.startswith("@"):
+        i, expr = int(expr[1:expr.index(":")]), expr[expr.index(":") + 1:]
+    kind, _, arg = expr.partition(":")
+    if kind == "len":
+        return len(_dig(docs[i], arg))
+    if kind == "value":
+        return _dig(docs[i], arg)
+    if kind == "sumlen":
+        return sum(len(_dig(docs[i], p)) for p in arg.split(","))
+    if kind == "pmtiles":
+        c = pmtiles_counts(files[i])
+        return c["addressed_tiles"] if arg == "addressed_tiles" else c["layers"][arg.split(".", 1)[1]]
+    raise ValueError(f"unknown reader expression {expr!r}")
+
+
+def inputs_from_decl(decl, root=ROOT):
+    """build_manifest inputs for a declared dataset, read from its committed files by the row's `manifest`
+    reader spec. Returns (inputs, built_at_or_None): None = take the commit time (the caller's job)."""
+    spec = decl["manifest"]
+    files = [os.path.join(root, a) for a in decl["artifacts"]]
+    docs = [read_doc(f) if f.endswith((".json", ".json.gz", ".geojson.gz")) else None for f in files]
+    srcs = []
+    for s in spec["sources"]:
+        s = dict(s)
+        a = s.get("as_of")
+        if _is_expr(a):
+            s["as_of"] = eval_expr(a, docs, files)
+        elif isinstance(a, dict):  # a date the file states only in prose: copied with where it came from
+            s["as_of"], s["as_of_from"] = a["value"], a["from"]
+        srcs.append(s)
+    attr = spec.get("attribution")
+    if _is_expr(attr):
+        attr = eval_expr(attr, docs, files)
+    inputs = {"sources": srcs, "licence": spec["licence"], "attribution": attr,
+              "feature_count": int(eval_expr(spec["count"], docs, files)),
+              "coverage": {k: eval_expr(v, docs, files) for k, v in (spec.get("coverage") or {}).items()}}
+    if spec.get("count_unit"):
+        inputs["count_unit"] = spec["count_unit"]
+    b = spec.get("built_at", "commit")
+    return inputs, (None if b == "commit" else str(eval_expr(b, docs, files)))
+
+
+_EXPR_RE = re.compile(r"^(@\d+:)?(len|value|sumlen|pmtiles):")
+
+
+def _is_expr(x):
+    return isinstance(x, str) and bool(_EXPR_RE.match(x))
+
+
 # ── the manifest ─────────────────────────────────────────────────────────────
 def _given_version(version, built_at):
     """A version the caller named (a tileset: its archive file name holds the version, and the artifact's
@@ -317,7 +408,8 @@ def validate_manifest(m):
     if parse_when(m["built_at"]) is None:
         p.append("built_at is not an ISO date/datetime")
     b = m["builder"]
-    if not isinstance(b, dict) or not isinstance(b.get("script"), str) or "git_sha" not in b or "git_dirty" not in b:
+    if not isinstance(b, dict) or not (b.get("script") is None or isinstance(b.get("script"), str)) \
+            or "script" not in b or "git_sha" not in b or "git_dirty" not in b:
         p.append("builder must be {script, git_sha, git_dirty}")
     if not isinstance(m["sources"], list) or not m["sources"]:
         p.append("sources must be a non-empty list")
@@ -502,9 +594,42 @@ def git_state(cwd=ROOT):
     return sha, (bool(st) if st is not None else None)
 
 
-def artifact_commit(path, cwd=ROOT):
-    """The commit that last wrote a committed artifact (its builder's state at build time), or None."""
-    return _git(["log", "-1", "--format=%H", "--", path], cwd) or None
+def _shallow_roots(cwd=ROOT):
+    p = _git(["rev-parse", "--git-path", "shallow"], cwd)
+    if not p:
+        return set()
+    p = p if os.path.isabs(p) else os.path.join(cwd, p)
+    try:
+        with open(p) as f:
+            return {x.strip() for x in f if x.strip()}
+    except OSError:
+        return set()
+
+
+def artifact_commit(path, cwd=ROOT, with_time=False):
+    """The commit that last wrote a committed artifact (its builder's state at build time), or None.
+    In a shallow clone the boundary commit looks as if it wrote every older file: it is NOT reported
+    (None = unknown here; record-committed then asks the remote, see remote_commit)."""
+    out = _git(["log", "-1", "--format=%H %cI", "--", path], cwd)
+    if not out:
+        return (None, None) if with_time else None
+    sha, when = out.split(" ", 1)
+    if sha in _shallow_roots(cwd):
+        return (None, None) if with_time else None
+    return (sha, when) if with_time else sha
+
+
+def remote_commit(path, repo="mctils12-arch/voltradeai", ref="main"):
+    """(sha, committed-at) of the last commit on the remote that touched `path`, through the GitHub API
+    (gh). For a file older than this clone's shallow boundary. (None, None) when it cannot be asked."""
+    try:
+        r = subprocess.run(["gh", "api", f"repos/{repo}/commits?path={path}&sha={ref}&per_page=1",
+                            "--jq", ".[0] | [.sha, .commit.committer.date] | @tsv"],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None, None
+    parts = r.stdout.strip().split("\t")
+    return (parts[0], parts[1]) if r.returncode == 0 and len(parts) == 2 and parts[0] else (None, None)
 
 
 # ── the repo's records ───────────────────────────────────────────────────────
@@ -571,14 +696,14 @@ def shrink_limits(dataset_id, registry=None):
 
 
 def manifest_for_committed(dataset_id, rel_paths, *, built_at, builder_script, root=ROOT, index_path=INDEX_PATH,
-                           limits=None, override_reason=None, **inputs):
+                           limits=None, override_reason=None, git_sha=None, **inputs):
     """The manifest of a dataset's files AS COMMITTED (no fetch): builder.git_sha is the commit that last
     wrote the first artifact, git_dirty False (None outside git). Returns (manifest, changed): changed False
     when the served manifest already describes these exact bytes. Files that differ from the served version
     go through the shrink guard like a build; a refusal raises ValueError with the reason and records
     nothing (the bytes are already in the tree: revert them, or pass override_reason for a real shrink)."""
     prev = load_index(index_path)["datasets"].get(dataset_id)
-    sha = artifact_commit(rel_paths[0], root)
+    sha = git_sha or artifact_commit(rel_paths[0], root)
     m = build_manifest(dataset_id, [(p, os.path.join(root, p)) for p in rel_paths], built_at=built_at,
                        builder_script=builder_script, git_sha=sha, git_dirty=False if sha else None,
                        previous=prev, **inputs)
@@ -630,6 +755,37 @@ def publish_repo_build(dataset_id, candidates, *, built_at, builder_script, root
     return m
 
 
+def _iso_z(when):
+    d = parse_when(when)
+    return d.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") if d else None
+
+
+def record_committed(only=None, root=ROOT, index_path=INDEX_PATH, log_path=LOG_PATH, registry=None, ask_remote=True):
+    """Record the manifest of every repo dataset whose row declares a `manifest` reader, from its files AS
+    COMMITTED (no fetch, no data change). built_at "commit" = the commit that last wrote the first artifact
+    (asked of the remote when this clone is too shallow to know); the manifest says so (built_at_from).
+    Returns [(id, version, recorded?)]."""
+    reg = registry if registry is not None else load_registry()
+    out = []
+    for d in reg["datasets"]:
+        if d.get("storage") != "repo" or "manifest" not in d or (only and d["id"] not in only):
+            continue
+        inputs, built_at = inputs_from_decl(d, root)
+        sha, when = artifact_commit(d["artifacts"][0], root, with_time=True)
+        if sha is None and ask_remote:
+            sha, when = remote_commit(d["artifacts"][0])
+        if built_at is None:
+            if when is None:
+                raise ValueError(f"{d['id']}: built_at is 'commit' and the commit that wrote it is unknown")
+            built_at, inputs["built_at_from"] = _iso_z(when), "commit"
+        m, changed = manifest_for_committed(d["id"], d["artifacts"], built_at=built_at, builder_script=d.get("builder"),
+                                            root=root, index_path=index_path, git_sha=sha, **inputs)
+        if changed:
+            record(m, index_path, log_path)
+        out.append((d["id"], m["version"], changed))
+    return out
+
+
 def check_repo(index_path=INDEX_PATH, registry_path=REGISTRY_PATH, root=ROOT):
     """Every repo-stored dataset in the registry has a served manifest that matches the committed bytes."""
     problems = []
@@ -657,7 +813,13 @@ def main(argv=None):
     v.add_argument("manifest")
     v.add_argument("--file", action="append", default=[], help="PATH_LABEL=LOCAL_FILE (default: repo path)")
     sub.add_parser("check-repo", help="every repo dataset's served manifest against its committed bytes")
+    rc = sub.add_parser("record-committed", help="record manifests for declared datasets from their committed files")
+    rc.add_argument("--only", action="append", default=[])
     a = ap.parse_args(argv)
+    if a.cmd == "record-committed":
+        for row in record_committed(only=a.only or None):
+            print(json.dumps({"id": row[0], "version": row[1], "recorded": row[2]}))
+        return 0
     if a.cmd == "verify":
         with open(a.manifest) as f:
             m = json.load(f)

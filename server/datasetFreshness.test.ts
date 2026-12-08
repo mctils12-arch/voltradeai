@@ -105,12 +105,22 @@ test("live rows: every declared dataset has a row; every repo dataset has a serv
   for (const d of repo) {
     const m = idx.datasets[d.id];
     assert.ok(m, `${d.id}: no served manifest`);
-    const src = whenMs(m.source_date)!;
-    const fresh = liveDatasetRows(src + 24 * H).find((r) => r.id === `dataset:${d.id}`)!;
+    // the age runs from the oldest stated source date, else from the build ("built")
+    const src = whenMs(m.source_date) ?? whenMs(m.built_at)!;
+    const row = (t: number) => liveDatasetRows(t).find((r) => r.id === `dataset:${d.id}`)!;
+    const fresh = row(src + 24 * H);
+    assert.equal(fresh.newest, new Date(src).toISOString(), d.id);
+    if (m.source_date == null) assert.match(fresh.note!, / built \d{4}-\d{2}-\d{2}, /, d.id);
+    if (d.builder == null) assert.match(fresh.note!, /cannot be rebuilt: no build script in the repo/, d.id);
+    if (d.max_age_h == null) {
+      // not aged: shown with its date, never judged, however old
+      assert.equal(fresh.status, "session", d.id);
+      assert.equal(row(src + 50 * 8760 * H).status, "session", d.id);
+      assert.match(fresh.note!, new RegExp(`not aged: ${d.max_age_note!.slice(0, 20).replace(/[()]/g, ".")}`), d.id);
+      continue;
+    }
     assert.equal(fresh.status, "fresh", d.id);
-    assert.equal(fresh.newest, new Date(src).toISOString());
-    const stale = liveDatasetRows(src + (d.max_age_h + 1) * H).find((r) => r.id === `dataset:${d.id}`)!;
-    assert.equal(stale.status, "stale", d.id);
+    assert.equal(row(src + (d.max_age_h + 1) * H).status, "stale", d.id);
   }
   assert.equal(liveDatasetRows().length, DATASET_DECLS.length);
 });

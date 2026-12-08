@@ -1,5 +1,5 @@
 {
- "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn). `budget_s`: the longest one rebuild may run before scripts/dataset_scheduler.py kills it; `builder_args`: the flags the scheduler adds (--registry keeps the layers.json description's counts in step with the file).",
+ "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn). `budget_s`: the longest one rebuild may run before scripts/dataset_scheduler.py kills it; `builder_args`: the flags the scheduler adds (--registry keeps the layers.json description's counts in step with the file). `builder: null` + `builder_note`: no build script in the repo (the dataset cannot be rebuilt until one exists; research/open_questions.md lists them). `rebuild_every_h: null`: the scheduler never runs it. `max_age_h: null` + `max_age_note`: not aged (a closed historical catalogue, a hand-curated list, a rarely-released reference): shown, not judged. `manifest`: how scripts/dataset_manifest.py READS the counts, dates and sources from the committed files (record-committed); a date the file states only in prose is copied with `from`.",
  "datasets": [
   {
    "id": "submarine_cables",
@@ -66,6 +66,792 @@
     "by_source.eia": 0.05,
     "by_source.sodir": 0.05,
     "by_source.osm": 0.1
+   }
+  },
+  {
+   "id": "places",
+   "label": "Places and labels",
+   "layer": "places",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "GeoNames extract tiled with tippecanoe 2.49.0; the build script was never committed. A rebuild from the archive's own deepest zoom (scripts/places_rebake.py) is on the lead's branch and becomes the builder when it lands",
+   "artifacts": [
+    "client/public/tiles/places.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "pmtiles:layer.places",
+    "coverage": {
+     "addressed_tiles": "pmtiles:addressed_tiles"
+    },
+    "built_at": "commit",
+    "licence": "CC BY 4.0 (GeoNames)",
+    "attribution": "GeoNames (CC BY 4.0)",
+    "sources": [
+     {
+      "id": "geonames",
+      "name": "GeoNames",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "seafloor_gebco_mariana",
+   "label": "Seafloor (GEBCO, Mariana region) and its confidence grid",
+   "layer": "seafloor",
+   "storage": "repo",
+   "builder": "scripts/gebco_seafloor_tiles.py",
+   "artifacts": [
+    "client/public/tiles/seafloor_gebco_mariana.pmtiles",
+    "client/public/tiles/seafloor_tid_mariana.pmtiles",
+    "client/public/tiles/seafloor_gebco_mariana.provenance.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05,
+    "tid_addressed_tiles": 0.05
+   },
+   "manifest": {
+    "count": "pmtiles:addressed_tiles",
+    "count_unit": "raster tiles (bathymetry archive)",
+    "coverage": {
+     "tid_addressed_tiles": "@1:pmtiles:addressed_tiles"
+    },
+    "built_at": "@2:value:generated",
+    "licence": "GEBCO Grid terms (public domain, attribution required)",
+    "attribution": "@2:value:attribution",
+    "sources": [
+     {
+      "id": "gebco",
+      "name": "GEBCO_2026 Grid (bathymetry + TID), download.gebco.net subset",
+      "as_of": "@2:value:generated",
+      "licence": "public domain (GEBCO terms of use)",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   },
+   "builder_note": "its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders"
+  },
+  {
+   "id": "timezones",
+   "label": "Time zone lines",
+   "layer": "timezones",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "no build script in the repo and no source or date in the file (a bare FeatureCollection of 129 lines)",
+   "artifacts": [
+    "client/public/tz/timezone_lines.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:features",
+    "built_at": "commit",
+    "licence": "unknown (not stated in the file)",
+    "attribution": null,
+    "sources": [
+     {
+      "name": "unknown: the file names no source",
+      "as_of": null,
+      "licence": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "powerplants",
+   "label": "US power plants",
+   "layer": "powerplants",
+   "storage": "repo",
+   "builder": "scripts/build_powerplants.py",
+   "builder_note": "scripts/eia860m_refresh_registry.py and eia860m_add_brand_new_plants.py also edit this file in place; its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders",
+   "artifacts": [
+    "datacore/powerplants/us_power_plants.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 2160,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:plants",
+    "coverage": {
+     "verified": "value:verified_count"
+    },
+    "built_at": "commit",
+    "licence": "CC BY 4.0 (WRI GPPD); public domain (EIA-860)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "gppd",
+      "name": "WRI Global Power Plant Database v1.3.0",
+      "as_of": null,
+      "licence": "CC BY 4.0"
+     },
+     {
+      "id": "eia860",
+      "name": "EIA-860 / EIA-860M",
+      "as_of": null,
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "military_installations",
+   "label": "Military installations",
+   "layer": "military_installations",
+   "storage": "repo",
+   "builder": "scripts/military_installations_build.py",
+   "artifacts": [
+    "datacore/military_installations.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:installations",
+    "built_at": "value:provenance.retrieved_date",
+    "licence": "ODbL 1.0 (OpenStreetMap); public domain (US DoD)",
+    "attribution": "value:provenance.attribution",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap + US DoD open data",
+      "as_of": "value:provenance.retrieved_date",
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   },
+   "builder_note": "its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders"
+  },
+  {
+   "id": "quakehistory",
+   "label": "Historical earthquakes M6+ since 1900",
+   "layer": "quakehistory",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session (USGS ComCat query + the data-quality gate); no build script in the repo",
+   "artifacts": [
+    "datacore/quake_history.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "a historical catalogue to its compile date; the live earthquakes layer covers the present",
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:quakes",
+    "built_at": "commit",
+    "licence": "public domain (USGS)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "usgs",
+      "name": "USGS ANSS ComCat",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "nucleartests",
+   "label": "Nuclear explosions 1945-1998",
+   "layer": "nucleartests",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from the SIPRI/Johnston catalogue (tidytuesday mirror); no build script in the repo (scripts/nuclear_tests_site_check.py only checks it)",
+   "artifacts": [
+    "datacore/nuclear_tests.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "a closed historical catalogue (1945-1998)",
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:tests",
+    "built_at": "commit",
+    "licence": "public factual data",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "sipri",
+      "name": "SIPRI / Johnston archive nuclear explosions catalogue",
+      "as_of": {
+       "value": "2026-07-11",
+       "from": "_doc text"
+      },
+      "licence": "public factual data"
+     }
+    ]
+   }
+  },
+  {
+   "id": "nukefacilities",
+   "label": "Nuclear fuel-cycle facilities",
+   "layer": "nukefacilities",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from a Wikidata query; no build script in the repo",
+   "artifacts": [
+    "datacore/nuclear_facilities.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:facilities",
+    "built_at": "commit",
+    "licence": "CC0 1.0 (Wikidata)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "wikidata",
+      "name": "Wikidata",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "CC0 1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "nukeaccidents",
+   "label": "Nuclear accidents",
+   "layer": "nukeaccidents",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from a Wikidata query; no build script in the repo",
+   "artifacts": [
+    "datacore/nuclear_accidents.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:events",
+    "built_at": "commit",
+    "licence": "CC0 1.0 (Wikidata)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "wikidata",
+      "name": "Wikidata",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "CC0 1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "radnet_stations",
+   "label": "EPA RadNet monitor locations (city centroids)",
+   "layer": "radiation",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session (RadNet city list joined to Census Gazetteer centroids); no build script in the repo",
+   "artifacts": [
+    "datacore/radnet_stations.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:stations",
+    "built_at": "commit",
+    "licence": "public domain (EPA, US Census)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "radnet",
+      "name": "EPA RadNet city list",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     },
+     {
+      "id": "gazetteer",
+      "name": "US Census 2023 Places Gazetteer",
+      "as_of": null,
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "boundaries",
+   "label": "Country borders (Natural Earth 1:110m)",
+   "layer": "boundaries",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from nvkelso/natural-earth-vector; no build script in the repo",
+   "artifacts": [
+    "datacore/boundaries/ne_110m_admin0.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "Natural Earth releases rarely; borders are judged by release, not by age",
+   "shrink": {
+    "feature_count": 0.02
+   },
+   "manifest": {
+    "count": "len:features",
+    "built_at": "commit",
+    "licence": "public domain (Natural Earth)",
+    "attribution": "Natural Earth",
+    "sources": [
+     {
+      "id": "ne",
+      "name": "Natural Earth 1:110m admin-0",
+      "as_of": {
+       "value": "2026-07-04",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "boundaries_admin1",
+   "label": "State and province lines (Natural Earth 1:50m)",
+   "layer": "boundaries_admin1",
+   "storage": "repo",
+   "builder": "scripts/boundaries_admin1_build.py",
+   "artifacts": [
+    "datacore/boundaries/ne_50m_admin1_lines.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "Natural Earth releases rarely; borders are judged by release, not by age",
+   "shrink": {
+    "feature_count": 0.02
+   },
+   "manifest": {
+    "count": "len:features",
+    "built_at": "commit",
+    "licence": "public domain (Natural Earth)",
+    "attribution": "Natural Earth",
+    "sources": [
+     {
+      "id": "ne",
+      "name": "Natural Earth 1:50m admin-1 lines",
+      "as_of": {
+       "value": "2026-07-18",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     }
+    ]
+   },
+   "builder_note": "Natural Earth releases rarely; rebuilt by hand on a new release, not on a cadence"
+  },
+  {
+   "id": "pfas",
+   "label": "PFAS detections (EPA UCMR 5)",
+   "layer": "pfas",
+   "storage": "repo",
+   "builder": "scripts/pfas_ucmr5.py",
+   "artifacts": [
+    "datacore/pfas/ucmr5_detections.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4320,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:systems",
+    "coverage": {
+     "detection_rows": "value:totals.detection_rows"
+    },
+    "built_at": "value:built_at",
+    "licence": "public domain (US EPA)",
+    "attribution": "value:attribution",
+    "sources": [
+     {
+      "id": "ucmr5",
+      "name": "EPA UCMR 5 occurrence data",
+      "as_of": "value:built_at",
+      "licence": "public domain"
+     }
+    ]
+   },
+   "builder_note": "its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders"
+  },
+  {
+   "id": "cancerrates",
+   "label": "County cancer rates (NCI State Cancer Profiles)",
+   "layer": "cancerrates",
+   "storage": "repo",
+   "builder": "scripts/cdc_cancer_rates.py",
+   "builder_note": "the county geometry (counties-10m.topo.json, US Census via us-atlas) is not written by any script in the repo; its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders",
+   "artifacts": [
+    "datacore/cdc_cancer/county_rates.json",
+    "datacore/cdc_cancer/counties-10m.topo.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:counties",
+    "built_at": "value:built_at",
+    "licence": "public domain (NCI / US Census)",
+    "attribution": "value:attribution",
+    "sources": [
+     {
+      "id": "nci",
+      "name": "NCI State Cancer Profiles",
+      "as_of": "value:built_at",
+      "licence": "public domain"
+     },
+     {
+      "id": "census",
+      "name": "US Census county boundaries (us-atlas counties-10m)",
+      "as_of": null,
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_coal_terminals",
+   "label": "Coal terminals (GEM)",
+   "layer": "coal_terminals",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/coal_terminals.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:terminals",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_iron_ore_mines",
+   "label": "Iron ore mines (GEM)",
+   "layer": "iron_ore_mines",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/iron_ore_mines.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:mines",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_iron_steel_plants",
+   "label": "Iron and steel plants (GEM)",
+   "layer": "iron_steel_plants",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/iron_steel_plants.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:plants",
+    "coverage": {
+     "capacities": "len:capacities",
+     "production": "len:production"
+    },
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_chemicals",
+   "label": "Chemical plants (GEM)",
+   "layer": "chemicals",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/chemicals.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:plants",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_steel_raw_materials",
+   "label": "Steel raw-material balances (GEM)",
+   "layer": "steel_raw_materials",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/steel_raw_materials.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:country_balance",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_lng_carriers",
+   "label": "LNG carriers and shipyards (GEM)",
+   "layer": "lng_shipyards",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/lng_carriers.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:carriers",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_methane_emitters",
+   "label": "Methane emitters and plumes (GEM GMET)",
+   "layer": "methane_plumes",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/methane_emitters.json.gz"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "sumlen:pipelines,lng_terminals,coal_mines,plumes,extraction_areas,reserves",
+    "coverage": {
+     "plumes": "len:plumes",
+     "coal_mines": "len:coal_mines",
+     "extraction_areas": "len:extraction_areas"
+    },
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_coal_mine_features",
+   "label": "Coal mine boundaries and methane sources (GEM)",
+   "layer": "coal_mine_features",
+   "storage": "repo",
+   "builder": "scripts/gem_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/coal_mine_features.geojson.gz"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:features",
+    "coverage": {},
+    "built_at": "commit",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, Coal Mine Boundaries and Methane Sources v1.0.2",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "strategic_sites",
+   "label": "Strategic sites",
+   "layer": "sites",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "hand-curated reference list (16 sites, coordinates imagery-checked); several scripts read it, none writes it",
+   "artifacts": [
+    "datacore/sites/strategic_sites.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "hand-curated: changed by a reviewed edit, not by a rebuild",
+   "shrink": {
+    "feature_count": 0.01
+   },
+   "manifest": {
+    "count": "len:sites",
+    "built_at": "commit",
+    "licence": "our own compilation",
+    "attribution": null,
+    "sources": [
+     {
+      "name": "hand-curated (see the file's _doc)",
+      "as_of": null,
+      "licence": "our own compilation"
+     }
+    ]
    }
   }
  ]

@@ -71,9 +71,9 @@ function tilesetSnapshotNow(): TilesetSnapshotLite | null {
 function judged(d: DatasetDecl, m: DatasetManifestLite | null | undefined, refused: RefusedBuild | undefined, nowMs: number, lastRun?: LastRun) {
   const a = datasetAge(d, m ?? null, nowMs);
   return {
-    newest: a.as_of, age_h: a.age_h, status: a.status,
+    newest: a.as_of, age_h: a.age_h, status: (a.status === "unjudged" ? "session" : a.status) as FreshRow["status"],
     // a bucket pointer is only checked for what the tile reader needs, so a count may be absent: then none is stated
-    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} features` : ""}; ` : ""}${datasetAgeSentence(d, a, refused, lastRun)}`,
+    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} ${m.count_unit ?? "features"}` : ""}; ` : ""}${datasetAgeSentence(d, a, refused, lastRun)}`,
   };
 }
 
@@ -100,7 +100,7 @@ export function datasetRows(
     const j = judged(d, t.manifest, refused[d.id], nowMs, lastRuns[d.id]);
     if (!t.held) return { ...base, ...j, note: `${j.note}; pointer read ${t.read_at.slice(0, 16).replace("T", " ")} UTC` };
     return {
-      ...base, ...j, status: j.status === "fresh" ? "late" : j.status,
+      ...base, ...j, status: j.status === "stale" ? "stale" : "late",
       note: `${j.note}; HELD: the pointer could not be re-read since ${t.held.since.slice(0, 16).replace("T", " ")} UTC (${t.held.reason}), so the version last read ${t.read_at.slice(0, 16).replace("T", " ")} UTC is served`,
     };
   });
