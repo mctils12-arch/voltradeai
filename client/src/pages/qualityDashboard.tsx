@@ -14,7 +14,7 @@ import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
 import { archiveRows, fmtBytes, offsiteLines, type ArchiveStats, type OffloadStatus } from "@/lib/archiveView";
 import {
-  FRESH_COLOR, FRESH_LABEL, FRESH_GROUP_LABEL, fmtCadence, fmtHours, fmtUtc, freshnessSummary, shownFreshRows, type FreshnessTable,
+  FRESH_COLOR, FRESH_LABEL, FRESH_GROUP_LABEL, fmtCadence, fmtHours, fmtUtc, freshnessSummary, isFreshnessTable, shownFreshRows, type FreshnessTable,
 } from "@/lib/freshnessView";
 
 interface StreamHealthSummary {
@@ -77,7 +77,10 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
     try {
       const r = await fetch("/api/data/freshness");
       if (!r.ok) throw new Error(String(r.status));
-      setFresh(await r.json());
+      const body: unknown = await r.json();
+      // a 200 that is not the table (a bare {} did this, 2026-12-07) is "did not load", never a crash
+      if (!isFreshnessTable(body)) throw new Error("not a freshness table");
+      setFresh(body);
       setFreshError(false);
     } catch {
       setFreshError(true);

@@ -23,6 +23,20 @@ export interface FreshnessTable {
   rules: string;
 }
 
+/** Is this answer the freshness table? A 200 is not proof: any JSON object can
+ *  arrive under that status (a proxy's `{}`, another build's shape), and the
+ *  panel reads `counts` and `rows` straight off it. Found 2026-12-07: a bare
+ *  `{}` took the whole app to its error screen ("Cannot read properties of
+ *  undefined (reading 'dead')"). Anything that is not the table is treated as
+ *  "did not load". */
+export function isFreshnessTable(x: unknown): x is FreshnessTable {
+  if (typeof x !== "object" || x === null) return false;
+  const t = x as { counts?: unknown; rows?: unknown; missing_inputs?: unknown };
+  if (typeof t.counts !== "object" || t.counts === null || Array.isArray(t.counts)) return false;
+  if (!Array.isArray(t.rows) || !Array.isArray(t.missing_inputs)) return false;
+  return t.rows.every((r) => typeof r === "object" && r !== null && typeof (r as { id?: unknown }).id === "string" && typeof (r as { status?: unknown }).status === "string");
+}
+
 export const FRESH_ALARM: readonly FreshStatus[] = ["dead", "stale", "late"];
 /** summary order: the alarms first, then the rest */
 export const FRESH_ORDER: readonly FreshStatus[] = ["dead", "stale", "late", "idle", "fresh", "off", "event", "session"];
