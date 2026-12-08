@@ -197,6 +197,19 @@ def test_the_size_rule_fails_the_bake_and_says_to_change_the_lod():
     assert ok["wells"][8]["tiles"] == 0
 
 
+def test_version_and_file_name_are_the_manifest_library_s_one_implementation():
+    import sys
+    sys.path.insert(0, os.path.join(HERE, "scripts"))
+    import dataset_manifest as dm
+    sha = "87353fb2" + "0" * 56
+    v = tb.version_for("2026-12-08T20:14:00Z", sha)
+    assert v == "20261208T201400Z-87353fb2" == dm.make_version("2026-12-08T20:14:00Z", sha)
+    assert dm.VERSION_RE.match(v)
+    assert tb.archive_file_name("wells", v) == dm.archive_file_name("wells", v) == "wells_20261208t201400z_87353fb2.pmtiles"
+    with pytest.raises(ValueError):
+        tb.version_for("yesterday", sha)
+
+
 def test_cli_prints_refusal_and_returns_1(tmp_path, capsys):
     p = write_inputs(str(tmp_path), {**spec(), "contract": 3}, [feat(1)])
     assert tb.main([p]) == 1

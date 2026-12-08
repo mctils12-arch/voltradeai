@@ -335,15 +335,24 @@ def sha256_file(path):
 
 
 def archive_file_name(tileset_id, version):
-    """`<id>_<version>.pmtiles` in the only alphabet the /tiles-r2/ proxy passes ([a-z0-9_])."""
-    v = re.sub(r"[^a-z0-9]+", "_", version.lower()).strip("_")
-    return f"{tileset_id}_{v}.pmtiles"
+    """`<id>_<version>.pmtiles`, in the only alphabet the /tiles-r2/ proxy passes ([a-z0-9_]).
+    One implementation, the manifest library's (scripts/dataset_manifest.py)."""
+    return _manifest_lib().archive_file_name(tileset_id, version)
 
 
 def version_for(built_at, sha256_hex):
-    """`<built_at compact>-<first 8 hex of the content hash>`, the dataset manifest's version format."""
-    t = datetime.fromisoformat(built_at.replace("Z", "+00:00")).astimezone(timezone.utc)
-    return f"{t.strftime('%Y%m%dT%H%M%SZ')}-{sha256_hex[:8]}"
+    """`<built_at compact>-<first 8 hex of the ARCHIVE's sha256>`: the dataset manifest's version format.
+    A tileset's version comes from the archive's own hash (not the manifest's content hash), because the
+    archive's file name contains the version and the manifest's content hash covers the file name."""
+    return _manifest_lib().make_version(built_at, sha256_hex)
+
+
+def _manifest_lib():
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import dataset_manifest  # noqa: PLC0415
+    return dataset_manifest
 
 
 # ── the bake ────────────────────────────────────────────────────────────────
