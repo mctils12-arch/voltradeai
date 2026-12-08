@@ -237,6 +237,34 @@ test("card: DETAILS lists the answers in the owner's order of questions", () => 
   assert.deepEqual([...pidx].sort((a, b) => a - b), pidx);
 });
 
+test("card (Part 3 item 2): Wikipedia infobox facts fill what OSM and Wikidata lack, each labelled with its source", () => {
+  const d: CableDoc = {
+    wikidata: {
+      Q5: { qid: "Q5", label: "FARICE-1", wp: { title: "FARICE-1", revid: 1317395716, owners: ["Farice"],
+        landing: [{ name: "Seyðisfjörður, Iceland" }, { name: "Funningsfjørður, Faroe Islands" }, { name: "Dunnet Bay, Scotland" }],
+        design_gbps: 720, length_km: 1205, rfs_year: 2004 } },
+    },
+  };
+  const c = cableDetail({ t: "fibre", id: 1, wd: "Q5" }, d, "metric");
+  const f = facts(c);
+  assert.equal(f.Owners, "Farice (Wikipedia)");
+  assert.equal(f["Landing points"], "Seyðisfjörður, Iceland; Funningsfjørður, Faroe Islands; Dunnet Bay, Scotland (Wikipedia)");
+  assert.equal(f["Ready for service"], "2004 (Wikipedia)");
+  assert.equal(f["Design capacity"], "720 Gbit/s (Wikipedia; design capacity, not traffic)");
+  assert.equal(f.Length, "1205 km (Wikipedia, whole system)");
+  assert.match(c.body, /article "FARICE-1" \(revision 1317395716, CC BY-SA 4\.0\)/);
+  assert.deepEqual(c.stats.map((s) => s.label), ["Owners", "Since", "Length"]);
+  // Wikidata wins where both state a value
+  const both = cableDetail({ t: "fibre", id: 1, wd: "Q5" }, { wikidata: { Q5: { qid: "Q5", owners: ["X"], wp: { title: "T", revid: 1, owners: ["Y"] } } } }, "metric");
+  assert.equal(facts(both).Owners, "X (Wikidata)");
+});
+
+test("card (Part 3 item 2): FCC landing countries carry the report and the name-match rule", () => {
+  const d: CableDoc = { wikidata: { Q9: { qid: "Q9", label: "MAREA", fcc: { name: "MAREA", report: "FCC DA 25-1072 (circuit capacity data, 31 Dec 2024)", join: "name", foreign_landing: ["Spain"] } } } };
+  const f = facts(cableDetail({ t: "fibre", id: 2, wd: "Q9" }, d, "metric"));
+  assert.equal(f["US cable, lands abroad in"], "Spain (FCC DA 25-1072 (circuit capacity data, 31 Dec 2024); matched by name)");
+});
+
 test("design capacity and Wikipedia links format without guessing", () => {
   assert.equal(fmtDesignCapacity(12800), "12.8 Tbit/s");
   assert.equal(fmtDesignCapacity(40), "40 Gbit/s");

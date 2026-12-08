@@ -1275,7 +1275,18 @@ def manifest_inputs(doc):
         sources.append({"id": "wikidata", "name": "Wikidata (explicit wikidata/wikipedia tags only)",
                         "as_of": doc.get("retrieved_date"), "licence": "CC0 1.0", "commercial_use": True,
                         "share_alike": False, "feature_count": wd.get("items")})
-    return {"sources": sources, "licence": "ODbL 1.0 (OpenStreetMap); CC0 (Wikidata)",
+    facts = ((doc.get("sources") or {}).get("enrichment") or {}).get("facts")
+    if facts:
+        sources.append({"id": "wikipedia", "name": "English Wikipedia cable infoboxes (facts only, through each item's sitelink)",
+                        "as_of": facts.get("retrieved"), "licence": "CC BY-SA 4.0", "commercial_use": True,
+                        "share_alike": True, "feature_count": facts.get("wikipedia_facts")})
+        sources.append({"id": "fcc", "name": "FCC DA 25-1072, circuit capacity data at 31 Dec 2024",
+                        "as_of": "2025-12-17", "licence": "US government work (public domain)", "commercial_use": True,
+                        "share_alike": False, "feature_count": facts.get("fcc")})
+        coverage["wikipedia_facts"] = facts.get("wikipedia_facts") or 0
+        coverage["fcc_joins"] = facts.get("fcc") or 0
+    return {"sources": sources,
+            "licence": "ODbL 1.0 (OpenStreetMap); CC0 (Wikidata)" + ("; CC BY-SA 4.0 (Wikipedia facts); public domain (FCC)" if facts else ""),
             "attribution": doc.get("attribution"), "feature_count": len(doc.get("features") or []),
             "coverage": coverage}
 
@@ -1320,7 +1331,45 @@ def apply_chart_sources(doc, way_tags):
     return n
 
 
-def enrich_existing(path=OUT, cache_dir=None):
+FEATURE_SOURCE = {"osm": "OpenStreetMap way (seamark:type=cable_submarine)"}
+
+
+def stamp_provenance(doc):
+    """Tileset contract v1 section 3: every feature carries `source` (an id of
+    doc["source_ids"]) and `confidence` (source | derived | approximate). An OSM
+    way is drawn as the source states it: source "osm", confidence "source"."""
+    for f in doc["features"]:
+        p = f["properties"]
+        p.setdefault("source", "osm")
+        p.setdefault("confidence", "source")
+    doc["source_ids"] = dict(FEATURE_SOURCE)
+
+
+def enrich_facts(doc, cache_dir=None):
+    """Stage 2 (Part 3 item 2): Wikipedia infobox facts and FCC records joined
+    to the file's Wikidata items (scripts/submarine_cables_enrich.py)."""
+    sys.path.insert(0, HERE)
+    import submarine_cables_enrich as E
+    sl = E.fetch_sitelinks(set(doc.get("wikidata", {})), lambda params, key: _wd_get(params, cache_dir, key))
+    wt = E.fetch_wikitext([v.get("enwiki") for v in sl.values()], USER_AGENT, cache_dir)
+    fcc = E.parse_fcc_report(E.fetch_fcc_text(USER_AGENT, cache_dir))
+    counts = E.enrich(doc, sl, wt, fcc)
+    counts.update({"fcc_rows_in_report": len(fcc), "retrieved": RETRIEVED,
+                   "wikipedia_source": "English Wikipedia infobox facts (CC BY-SA 4.0), through each item's own sitelink",
+                   "fcc_source": E.FCC_REPORT_ID + " " + E.FCC_REPORT_URL + " (US government work, public domain)",
+                   "fcc_join": "exact normalised name: the FCC cable name equals one item's label/alias/enwiki title, "
+                               "and no other FCC row claims that item (confidence: derived)"})
+    return counts
+
+
+ATTRIBUTION = ("© OpenStreetMap contributors, ODbL; Wikidata (CC0); Wikipedia infobox facts (CC BY-SA 4.0); "
+               "FCC records (public domain)")
+
+
+def enrich_existing(path=OUT, cache_dir=None, facts=True, publish=None):
+    """Add facts to the committed file. With `publish` (the CLI path) the result is written as a
+    candidate and handed to the shrink guard, exactly like a full build; without it (tests) the
+    file at `path` is rewritten in place."""
     with open(path) as f:
         doc = json.load(f)
     ids = {f["properties"]["id"] for f in doc["features"] if f["properties"].get("oe")}
@@ -1335,14 +1384,22 @@ def enrich_existing(path=OUT, cache_dir=None):
                 json.dump(res, f)
     way_tags = {el["id"]: el.get("tags") or {} for el in res.get("elements", []) if el.get("type") == "way"}
     n = apply_chart_sources(doc, way_tags)
-    doc.setdefault("sources", {})["enrichment"] = {
+    enr = doc.setdefault("sources", {}).setdefault("enrichment", {})
+    if facts:
+        enr["facts"] = enrich_facts(doc, cache_dir)
+        doc["attribution"] = ATTRIBUTION
+    stamp_provenance(doc)
+    enr.update({
         "chart_sources": {"ways_with_open_end": len(ids), "ways_naming_a_source": n,
                           "fetched_osm_base": (res.get("osm3s") or {}).get("timestamp_osm_base"),
                           "retrieved": RETRIEVED,
                           "meaning": "src = the way's own OSM source tag (the chart or notice it was drawn from), "
-                                     "only on ways whose mapped section stops at sea"}}
-    with open(path, "w") as f:
+                                     "only on ways whose mapped section stops at sea"}})
+    target = path + ".candidate" if publish else path
+    with open(target, "w") as f:
         json.dump(doc, f, separators=(",", ":"), ensure_ascii=False)
+    if publish:
+        publish(doc, target)
     return n, len(ids)
 
 
@@ -1365,8 +1422,11 @@ def main(argv=None):
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
     if args.enrich_existing:
-        n, total = enrich_existing(OUT, args.cache)
-        print(json.dumps({"written": OUT, "artifact_bytes": os.path.getsize(OUT), "ways_with_open_end": total,
+        published = {}
+        n, total = enrich_existing(OUT, args.cache, publish=lambda d, tmp: published.update(m=publish_build(d, tmp, args)))
+        m = published["m"]
+        print(json.dumps({"written": OUT, "version": m["version"], "guard": m["guard"],
+                          "artifact_bytes": os.path.getsize(OUT), "ways_with_open_end": total,
                           "ways_naming_a_chart_source": n}, indent=2))
         return
 
@@ -1426,6 +1486,10 @@ def main(argv=None):
         "wikidata": wikidata,
         "features": features,
     }
+    if not args.no_wikidata:
+        doc["sources"]["enrichment"] = {"facts": enrich_facts(doc, args.cache)}
+        doc["attribution"] = ATTRIBUTION
+    stamp_provenance(doc)
     # the candidate is written beside the served file and replaces it only once the shrink guard passes
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".candidate"
