@@ -303,7 +303,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 import { attachLayerInteractions } from "@/lib/mapInteractions";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
-import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
+import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
 import { addCableLayers, addCableApproxLayer, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
@@ -1880,7 +1880,7 @@ const LegendPanel = memo(function LegendPanel({
                       <LegendIcon key={k} icon={PLATFORM_KIND_ICON[k]} color="#e2e8f0" label={PLATFORM_KIND_LABEL[k]} />
                     ))}
                     {PLATFORM_STATUS_ORDER.map((st) => (
-                      <span key={st} className="vt-legend-chip" data-vt-platform-status={st}><i style={{ background: PLATFORM_STATUS_COLOR[st] }} /> {PLATFORM_STATUS_LABEL[st]}</span>
+                      <span key={st} className="vt-legend-item" data-vt-platform-status={st} data-vt-icon={PLATFORM_STATUS_ICON[st]} data-vt-status-color={PLATFORM_STATUS_COLOR[st]}><img src={iconDataURL(PLATFORM_STATUS_ICON[st], PLATFORM_STATUS_COLOR[st])} width={15} height={15} alt="" aria-hidden /> {PLATFORM_STATUS_LABEL[st]}</span>
                     ))}
                     <span className="vt-legend-note">Offshore platforms: BOEM (US Gulf), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Symbol = structure type, colour = status. {PLATFORM_NOT_SHOWN_NOTE}</span>
                   </>
@@ -1891,7 +1891,7 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={r.c} className="vt-legend-chip" data-vt-pipe-substance={r.c}><i style={{ background: r.color }} /> {r.label}</span>
                     ))}
                     {pipeStatusLegendRows().map((r) => (
-                      <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><i style={{ borderRadius: 2, border: `1.5px ${r.border} #cbd5e1`, opacity: r.opacity }} /> {r.label}</span>
+                      <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><img src={r.swatch} width={26} height={8} alt="" aria-hidden /> {r.label}</span>
                     ))}
                     <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = what the source says it carries; line style = status as the source states it. Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
                   </>
