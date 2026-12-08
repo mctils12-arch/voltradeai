@@ -119,7 +119,7 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: ".vt-layer-panel" },
   { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true },
   { selector: ".vt-site-card-min", move: true, phone: true },
-  { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ".vt-nav-card" },
+  { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
   { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
 ];
 
