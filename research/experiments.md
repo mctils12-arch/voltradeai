@@ -123639,3 +123639,49 @@ ROLLBACK: revert the three B2 commits. The only setting is the fade band (AIR_HA
 B3 (the whiskers) is not started; it has to be measured first.
 
 STARVED: no.
+ADDENDUM (2026-12-08, after the lead's B2 review). This addendum covers what the crossfade does to clicks, to the selected plane and to the glide writes. It uses the new zoom3d hand-off interactions battery: one isolated fixture plane, nothing within 0.12°, 25° tilt.
+
+CLICKS. Clicks at z8.15, where both the icon and the silhouette are drawn:
+- on the silhouette;
+- on the faded icon;
+- halfway between them;
+- 4 px from the icon, inside both hit areas.
+
+Plus one click at z7.9 on the icon. Each of these clicks ran the plane click exactly once (entity 1, track 1, dossier 1) and opened one card for the plane under the pointer. This held on this branch (pre-router click path) and on a local merge with the pick router (origin/fix/pick-router-3d). On the pre-router path there was no double fire because of registration order:
+- the 3D pick's map-wide click registers synchronously;
+- the icon layer's click registers after the first feed fetch;
+- so the pick always ran first, and its claim stopped the icon handler.
+
+A click guard that made the icons unclickable from z8.05 was built, then dropped. The router is the single click authority, and on it the guard would swallow a click whose nearest candidate is the fading icon. B2 changes no click code.
+
+SELECTED PLANE. At z7.9, z8.0 and z8.15 (1440 and S24, also with origin/fix/aircraft-glide-smooth merged):
+- feed icons 0 and feed silhouettes 0, because the tracked hex is filtered out of both at every zoom;
+- the track layer's marker is the only drawing, so it reads as one plane (crops data-zoom3d-*-sel*-crop.png).
+
+GLIDE WRITES. Aircraft and whisker source writes at z8.15 over 30 s, 1440 / S24:
+
+| build | writes | size |
+|---|---|---|
+| B1 | 2 / 0 | 4.3 MB / 0 |
+| crossfade, stepper running to z8.3 | 68-70 / 75-97 | 2.7 MB / 0.8-5.4 MB |
+| stepper capped at AIR_3D_MIN_ZOOM (glideMaxZoom) | 0-2 / 0-2 | polls only |
+
+- Gate: ≤ 4 writes in 30 s.
+- Downstream chain: each glide write re-tiles the geojson source and forces a repaint. With the cap, z8.05-8.3 costs what B1 cost there.
+- What it looks like: the fading icon (≤ 48 % opacity) moves only on the 15 s poll, lagging the gliding silhouette by up to one poll of motion, about 9 px at 450 kt and z8.15.
+
+FINDINGS FOR WHOEVER MERGES THE OTHER SESSION'S BRANCHES (not changed here):
+1. Pick router (origin/fix/pick-router-3d):
+   - Its aircraft picker returns null below AIR_3D_MIN_ZOOM (8.05).
+   - With this crossfade, a silhouette is drawn from z7.8 at 0-50 % opacity.
+   - So a click on a silhouette at z7.8-8.05 counts as empty ground and opens the Starlink coverage fallback (measured at z7.9 at both widths).
+   - The fix belongs in the router: let the aircraft picker report from AIR_HANDOFF_FADE_START, and let nearest-wins arbitrate it against the icon.
+2. The router branch raises the counters by itself; its parent passes:
+   - ts_any 1184→1195 (+11);
+   - boundary_any 229→232 (+3).
+   It will fail the counter ratchet in CI.
+3. origin/fix/aircraft-glide-smooth (356f510) commits a `node_modules` symlink to /home/claude/vt-speed/node_modules. `.gitignore`'s `node_modules/` does not match a symlink. Checking it out replaces a checkout's node_modules, and `npm run build` fails with "tsx: not found". It needs `git rm --cached node_modules` before it merges.
+
+A local merge of the router onto B1 compiles (tsc 6 ≤ 6) and passes both branches' tests. B1 widened the screen-mercator pickers to take a FrameProjection, and the router calls them unchanged.
+
+B2 merges after the router.
