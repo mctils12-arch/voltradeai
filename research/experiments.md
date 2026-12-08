@@ -123016,7 +123016,7 @@ HARNESS: `--page pipelines` (new): see the PR body. Its first run drew nothing: 
 RESULT vs PRIOR: size as feared until the gate fix (20.7 MB at z9 with nothing dropped); overlap as expected (11,252 OSM ways repeat EIA lines). The first, smaller build (8.4 MB) was small because it had dropped the network at low zoom: caught by the battery's "trunk lines over the US at z3" check.
 STARVED: no.
 ## 2026-12-06 (Sunday, market closed) [PRODUCT] — replay backend territory (client/src/lib/replay/openReplay.ts new + test, client/src/components/TimeScrubber.tsx, the harness's timescrub battery) + one SEPARATE commit for the UI agent (client/src/pages/datamap.tsx, 3 lines) + shared (package.json, research/experiments.md) — OPEN REPLAY: one entry point that opens the Time Machine on a range
-VERSION: v1.0.1609 placeholder (rebased onto main v1.0.1608 after #1967; local, not pushed: renumbered when the lead calls its slot).
+VERSION: v1.0.1623 (set at the lead's call; rebased onto main v1.0.1622).
 
 Why: GridVision Map Overhaul (owner directive 2026-12-06). The Time Machine's rail button leaves the main view. Replay is reached from a plane's or ship's card ("Replay this flight") and from a "Replay" entry in the search sheet. The UI agent (agent 3, owner of datamap.tsx) needs one function to call.
 
