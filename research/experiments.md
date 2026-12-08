@@ -123315,3 +123315,17 @@ THE SAME CHECK, FOR THE RECORD (production, before and after v1.0.1630, same two
 NOT DONE, ON PURPOSE: nothing was changed to get a request through to airplanes.live (the owner's rule against limit evasion), and no further test requests were made once the pattern was clear: each cold test asks the providers.
 FILED: research/wishlist.md 2026-12-08 (the owner's options a, b, c); research/open_questions.md KNOWN BROKEN #66 with its close condition, (cf1), (cf2).
 STARVED: yes ((cf2), the health wording; the merge queue).
+
+## 2026-12-08 [REPAIR] T-CLIENT — one click router for every map layer, resolved against the 3D scene as drawn (v1.0.1634)
+
+Human report (Screenshot_157): a click just beside a fiber cable with the satellite layer on opened "Starlink coverage". Root cause: every layer did its own hit test. MapLibre's layer-scoped click tests the EXACT pixel, so a click 3 px off a 1–2 px cable was treated as "empty ground", and the satellite handler's coverage fallback took it. 45 `attachLayerInteractions` layers + 6 map-wide handlers settled conflicts with claim flags.
+
+Human directive: picking must use the real altitude and position in space through the current camera; a side view and a top-down view resolve the same screen spot differently.
+
+Change: `client/src/lib/pickRouter.ts`. One router per map:
+- vector layers are queried in an 8 px box (14 px on touch), and each feature's distance is measured in screen px against its geometry projected through the live camera;
+- satellites and 3D aircraft register PICKERS that reuse their existing frame-matrix screen picks (real altitude, far-side occlusion); the true distance comes from bisecting the picker's own tolerance, so each layer's projection stays the single source of truth (and #2002's band fix flows through untouched);
+- arbitration: anything under the cursor (≤4 px) → whatever is drawn in front (an elevated, non-occluded object beats the ground), then point > line > area; otherwise the nearest wins;
+- exactly one handler runs, the coverage report is the fallback only when nothing is in range, and the router stamps the existing claim flags so click-off/tap-away are unchanged.
+
+`attachLayerInteractions` routes through it automatically, so all 45 call sites are covered with no edits. Prior: the cable case and "sat steals a nearby click" both go away; tilt views change the winner exactly as the drawing does. Tests: `pickRouter.test.ts` (13, including the Screenshot_157 case and side vs top view). Counters improved: ts_any 1185→1184, empty_ts_catch 477→476, boundary_any 230→229. Not STARVED: the plane-card staleness and plane display/speed reported the same day are queued.

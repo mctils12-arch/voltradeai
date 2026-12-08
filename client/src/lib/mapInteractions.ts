@@ -9,6 +9,8 @@
 // teardown; this generalizes that discipline. Callers MUST invoke the returned
 // detach() in their effect cleanup.
 
+import { getPickRouter, isRoutableMap } from "./pickRouter.js";
+
 // Structural type so this is unit-testable with a fake map (no maplibre needed).
 export interface InteractiveMap {
   on(type: string, layerId: string, handler: (e: any) => void): void;
@@ -22,6 +24,32 @@ export function attachLayerInteractions(
   onClick: (e: any) => void,
 ): () => void {
   const ids = Array.isArray(layerIds) ? layerIds : [layerIds];
+  // PICK ROUTER (2026-12-08): on a real map, clicks are arbitrated by the
+  // one router (lib/pickRouter.ts) — a padded screen-space query against
+  // geometry projected through the live 3D camera, competing with the
+  // satellite/aircraft pickers — instead of MapLibre's exact-pixel
+  // layer-scoped hit test, which missed thin lines (cables) and let the
+  // satellite coverage fallback take the click. Hover cursor stays on the
+  // layer-scoped enter/leave events. Maps without query/project (the unit
+  // fakes) keep the legacy layer-scoped binding below.
+  if (isRoutableMap(map)) {
+    const unregister = getPickRouter(map).registerLayers(ids, onClick);
+    const onEnterR = () => { map.getCanvas().style.cursor = "pointer"; };
+    const onLeaveR = () => { map.getCanvas().style.cursor = ""; };
+    for (const id of ids) {
+      map.on("mouseenter", id, onEnterR);
+      map.on("mouseleave", id, onLeaveR);
+    }
+    return () => {
+      unregister();
+      // map.off for a layer id is a listener-list removal (no layer lookup),
+      // so it is safe after the layer was removed
+      for (const id of ids) {
+        map.off("mouseenter", id, onEnterR);
+        map.off("mouseleave", id, onLeaveR);
+      }
+    };
+  }
   // AIRCRAFT CLICK CLAIM (2026-07-21): the 3D plane picker stamps
   // __vtAirClaim on the shared originalEvent when a plane is genuinely
   // under the cursor — a plane parked next to a mapped site must win the

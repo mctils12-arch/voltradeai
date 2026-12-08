@@ -299,6 +299,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions } from "@/lib/mapInteractions";
+import { getPickRouter, bisectHitDistance, RANK, type RoutableMap, type ClickEvent } from "@/lib/pickRouter";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, PIPE_STATUS_LABEL, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
@@ -8012,6 +8013,44 @@ export default function DataMapPage() {
     const PICK_TOLERANCE_PX = 12; // touch-friendly; was 8
     const ORBIT_CLASS_NAME = ["LEO", "MEO", "GEO"];
 
+    // PICK ROUTER (2026-12-08, human: "it needs to be at the altitude and
+    // the location in space … a side view of the world and a sat, the click
+    // changes vs a top-down view"): this effect no longer owns a map-wide
+    // click. It registers (a) a PICKER that reports the nearest satellite AS
+    // DRAWN — real altitude, the frame's own globe/mercator matrix, far-side
+    // occlusion — with its true screen distance, so the router weighs it
+    // against cables, ports and planes under the same camera; and (b) the
+    // Starlink coverage report as the router's FALLBACK, which only runs
+    // when nothing at all is in range (the Screenshot_157 bug: a click 3 px
+    // off a cable used to land here).
+    const satPick = (e: ClickEvent, tolPx: number) => {
+      const layer = satLayerRef.current;
+      const gp = orbitalGpRef.current;
+      if (!layer || !gp || !gp.length) return null;
+      if (layer.getGlobalOpacity() <= 0) return null;
+      const positions = layer.getPositions();
+      if (!positions) return null;
+      const clickLL = map.unproject(e.point);
+      const clickMerc = lonLatToMercator(clickLL.lng, clickLL.lat);
+      const globeMatrix = layer.getGlobeProjection();
+      const mercMatrix = layer.getMercatorProjection();
+      const canvas = map.getCanvas();
+      return globeMatrix
+        ? pickNearestSatelliteScreen(
+            positions, layer.getStride(), gp, globeMatrix,
+            e.point.x, e.point.y, canvas.clientWidth || 1, canvas.clientHeight || 1,
+            tolPx, layer.getGlobeCamera())
+        : mercMatrix
+        ? pickNearestSatelliteScreenMercator(
+            positions, layer.getStride(), gp, mercMatrix,
+            e.point.x, e.point.y, canvas.clientWidth || 1, canvas.clientHeight || 1,
+            tolPx, layer.getGlobeCamera())
+        : pickNearestSatellite(
+            positions, layer.getStride(), gp, clickMerc.x, clickMerc.y,
+            pixelToleranceToMercUnits(tolPx, map.getZoom()),
+            layer.getGlobeCamera());
+    };
+
     const onClick = (e: any) => {
       // aircraft click claim (2026-07-21): a picked 3D plane owns the click
       if (e?.originalEvent?.__vtAirClaim) return;
@@ -8298,8 +8337,28 @@ export default function DataMapPage() {
     };
     focusSatByIndexRef.current = focusSat; // SatFinder's entrance
 
-    map.on("click", onClick);
-    return () => { map.off("click", onClick); focusSatByIndexRef.current = null; };
+    const router = getPickRouter(map as unknown as RoutableMap);
+    const offPicker = router.registerPicker("orbital_sats", ({ e, touch }) => {
+      const tol = touch ? 16 : PICK_TOLERANCE_PX;
+      const hit = satPick(e, tol);
+      if (!hit) return null;
+      const distPx = bisectHitDistance((t) => !!satPick(e, t), tol) ?? tol;
+      return {
+        source: "orbital_sats",
+        distPx,
+        // drawn above the ground at its real altitude and not occluded (the
+        // pickers drop far-side objects) → in front of any ground feature
+        // under the same pixel
+        depth: 1,
+        rank: RANK.elevated,
+        claim: "feat",
+        activate: (ev: ClickEvent) => focusSat(hit.index, ev),
+      };
+    });
+    // empty ground → the coverage report (onClick only reaches it on a miss
+    // now: the router calls fallbacks only when no candidate was in range)
+    const offFallback = router.registerFallback("starlink-coverage", (e: ClickEvent) => { onClick(e); return true; }, 10);
+    return () => { offPicker(); offFallback(); focusSatByIndexRef.current = null; };
   }, [enabled["orbital_sats"], mapReady, setDetail]);
 
   // ── country borders (RAW; Natural Earth 1:110m admin-0, PUBLIC DOMAIN —
@@ -9437,6 +9496,7 @@ export default function DataMapPage() {
     // by layerId string and SURVIVE layer removal; without off(), each
     // toggle cycle stacked another set (N clicks -> N detail cards + N
     // trail fetches). ([REPAIR 2026-07-05] map perf/correctness.)
+    let unrouteClick: (() => void) | null = null;
     const onClickLayer = (e: any) => {
       // aircraft click claim (2026-07-21): a picked 3D plane owns the click
       if (e?.originalEvent?.__vtAirClaim) return;
@@ -9460,8 +9520,9 @@ export default function DataMapPage() {
       // caught by the toggle-consistency battery).
       delete sinceRef.current[id];
       try {
+        unrouteClick?.();
+        unrouteClick = null;
         for (const l of [layerId, loLayerId]) {
-          map.off("click", l, onClickLayer);
           map.off("mouseenter", l, onEnter);
           map.off("mouseleave", l, onLeave);
         }
@@ -9641,8 +9702,12 @@ export default function DataMapPage() {
               layout: opts.iconLayout, paint: opts.iconPaint,
             });
           }
+          // PICK ROUTER (2026-12-08): clicks are arbitrated by the one
+          // router (padded, 3D-projected, competes with sat/air pickers)
+          unrouteClick?.();
+          unrouteClick = getPickRouter(map as unknown as RoutableMap)
+            .registerLayers(lz ? [layerId, loLayerId] : [layerId], onClickLayer);
           for (const l of lz ? [layerId, loLayerId] : [layerId]) {
-            map.on("click", l, onClickLayer);
             map.on("mouseenter", l, onEnter);
             map.on("mouseleave", l, onLeave);
           }
@@ -10155,56 +10220,58 @@ export default function DataMapPage() {
       const merc = lonLatToMercator(ll.lng, ll.lat);
       return pickNearestAircraft(airLayer.getInstances(), merc.x, merc.y, pixelToleranceToMercUnits(tolPx, map.getZoom()), dtSec);
     };
-    const onAir3dClick = (e: any) => {
+    // PICK ROUTER (2026-12-08): the 3D aircraft are a PICKER on the one
+    // click router — the plane as DRAWN (glided position, real altitude ×
+    // exaggeration, the frame's own projection) reports its true screen
+    // distance and competes with every other layer under the same camera.
+    // Replaces the private map-wide click + __vtAirClaim stamping: the
+    // router stamps the claim for the winner, so the deferred click-off
+    // handler reads the same flags as before.
+    const offAirPicker = getPickRouter(map as unknown as RoutableMap).registerPicker("aircraft-3d", ({ e, touch }) => {
       // the selected plane is the track layer's marker, not an instance of
       // this buffer: a click ON it claims the click (the selection stays)
       // instead of falling through to the click-off deselect
-      // (guarded like the other click claims: this must never break a click)
       try {
         const te = liveTailEndRef.current, ft = flightTrackRef.current;
         if (te && ft && airFollowLiveRef.current && flightClockRef.current.live) {
           const mm = lonLatToMercator(te.lon, te.lat);
           const cv = map.getCanvas();
           const sp = ft.projectToScreen(mm.x, mm.y, te.altDisp, cv.clientWidth || 1, cv.clientHeight || 1);
-          if (sp && Math.hypot(sp.x - e.point.x, sp.y - e.point.y) <= 16) {
-            if (e.originalEvent) (e.originalEvent as any).__vtAirClaim = true;
-            return;
+          const d = sp ? Math.hypot(sp.x - e.point.x, sp.y - e.point.y) : Infinity;
+          if (d <= 16) {
+            return { source: "aircraft-selected", distPx: d, depth: 1, rank: RANK.elevated, claim: "air", activate: () => {} };
           }
         }
       } catch {}
-      if (map.getZoom() < AIR_3D_MIN_ZOOM) return;
-      // NO feature-precedence guard (live report 2026-07-20 round 2: "at
-      // extreme angles you try to click on a plane and it will not
-      // recognize it") — at tilt the horizon compresses labels, borders and
-      // site markers under half the sky, so queryRenderedFeatures almost
-      // always found SOMETHING and the guard dropped the plane click. The
-      // pick tolerance (±12px around the RENDERED silhouette) is the
-      // plane's whole claim; a click outside it falls through to the
-      // feature layers' own handlers exactly as before, and a click ON a
-      // plane overlapping a marker goes to the plane — the thing drawn on
-      // top is the thing you clicked.
-      const ll = map.unproject(e.point);
-      const idx = pickAir(e, 14);
-      if (idx < 0) return;
+      if (map.getZoom() < AIR_3D_MIN_ZOOM) return null;
+      // tolerance = the plane's whole claim, around the RENDERED silhouette
+      // (no feature-precedence guard: at tilt the horizon compresses labels
+      // and markers under half the sky — the router's distance + draw-order
+      // arbitration decides, never "any feature present")
+      const tol = touch ? 18 : 14;
+      const idx = pickAir(e, tol);
+      if (idx < 0) return null;
       const a = airRows[idx];
-      if (!a) return;
-      // CLICK CLAIM (2026-07-21 "near a ground object … it thinks i am
-      // clicking on the ground object"): a successful plane pick stamps
-      // the shared originalEvent so every ground-feature handler on the
-      // same click stands down (attachLayerInteractions, wireLivePoints,
-      // the satellite picker all check it). Handlers that already ran
-      // before this one are simply overwritten by the plane card below —
-      // either dispatch order ends with the plane winning.
-      try { if (e.originalEvent) (e.originalEvent as any).__vtAirClaim = true; } catch {}
-      void onAircraftClickProps({
-        cls: classifyAircraft(a.type, a.category),
-        callsign: a.callsign || a.icao24, icao24: a.icao24,
-        reg: a.registration, type: a.type || "",
-        alt: a.altitude_m, ground: !!a.on_ground, heading: a.heading ?? 0,
-        kts: a.velocity_ms == null ? null : Math.round(a.velocity_ms * 1.944),
-      }, ll);
-    };
-    map.on("click", onAir3dClick);
+      if (!a) return null;
+      const distPx = bisectHitDistance((t) => pickAir(e, t) >= 0, tol) ?? tol;
+      return {
+        source: "aircraft-3d",
+        distPx,
+        depth: 1, // airborne, drawn in front of the ground under it
+        rank: RANK.elevated,
+        claim: "air",
+        activate: (ev: ClickEvent) => {
+          const ll = map.unproject([ev.point.x, ev.point.y]);
+          void onAircraftClickProps({
+            cls: classifyAircraft(a.type, a.category),
+            callsign: a.callsign || a.icao24, icao24: a.icao24,
+            reg: a.registration, type: a.type || "",
+            alt: a.altitude_m, ground: !!a.on_ground, heading: a.heading ?? 0,
+            kts: a.velocity_ms == null ? null : Math.round(a.velocity_ms * 1.944),
+          }, ll);
+        },
+      };
+    });
     // altitude-on-hover (E3 follow-up, deferred from the original polish
     // slice): same CPU-nearest pick + precedence rule as the click handler
     // above, rAF-throttled so a fast mousemove stream never re-picks more
@@ -10273,7 +10340,7 @@ export default function DataMapPage() {
       window.clearInterval(glideRepaintIv);
       offPlaneFrame();
       airDrawnGlideSecRef.current = () => 0;
-      try { map.off("click", onAir3dClick); } catch {}
+      try { offAirPicker(); } catch {}
       try { map.off("mousemove", onAir3dMove); } catch {}
       try { map.off("mouseout", hideHoverTip); } catch {}
       if (hoverFrame != null) cancelAnimationFrame(hoverFrame);
