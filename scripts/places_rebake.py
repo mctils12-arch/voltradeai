@@ -32,10 +32,11 @@ import sys
 KINDS = ("country", "state", "city", "island", "water")
 SOURCE_ZOOM = 10
 MAX_ZOOM = 10
-# A tile at zoom z holds every place whose rank is <= z + GATE_MARGIN. The style draws a place when its
-# rank <= the camera's zoom; a tilted view draws distant ground from tiles one level shallower than the
-# camera's zoom, so one level of margin keeps those places in the distance.
-GATE_MARGIN = 1
+# A tile at zoom z holds every place whose rank is <= z + GATE_MARGIN; the style draws a place when its
+# rank <= the camera's zoom. MEASURED on the live page 2026-12-08 (six views, two of them tilted 60 and 75
+# degrees, labels and dots drawn): a margin of 0 and a margin of 1 draw exactly the same places, and a
+# margin of 1 costs 518 KB against 40 KB on a US view at zoom 4. So the gate is the rank itself.
+GATE_MARGIN = 0
 # what the served archive's metadata says it was built from (feature_count_desired)
 EXPECTED_PLACES = 372_788
 # indistinguishable repeats the decode cannot separate (same name, kind, country, population, rank and grid point)
@@ -116,9 +117,8 @@ def spec(as_of):
                 "cc": {"type": "string"},
                 "pop": {"type": "number"},
             },
-            "lod": [{"minzoom": z, "rule": f"places of rank {z + GATE_MARGIN} or better (the style draws rank <= zoom; "
-                                           f"one level of margin for tilted views)"} for z in range(0, MAX_ZOOM)]
-                   + [{"minzoom": MAX_ZOOM, "rule": "all"}],
+            "lod": [{"minzoom": z, "rule": f"places of rank {z + GATE_MARGIN} or better (the style draws rank <= zoom)"}
+                    for z in range(0, MAX_ZOOM)] + [{"minzoom": MAX_ZOOM, "rule": "all"}],
             "max_age_h": 24 * 365, "rebuild_every_h": 24 * 180, "shrink": {"feature_count": 0.01},
         }],
     }

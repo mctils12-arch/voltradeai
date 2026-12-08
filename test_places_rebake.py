@@ -30,9 +30,10 @@ def doc(*tiles):
             {"type": "FeatureCollection", "properties": {"layer": "places"}, "features": list(feats)}]} for feats in tiles]}
 
 
-def test_zoom_gate_is_the_rank_less_one_level_of_margin_and_never_outside_the_archive():
-    assert [pr.zoom_gate(r) for r in (0, 1, 2, 3, 7, 9, 11, 15)] == [0, 0, 1, 2, 6, 8, 10, 10]
-    assert pr.zoom_gate(5, margin=0) == 5
+def test_zoom_gate_is_the_rank_itself_and_never_outside_the_archive():
+    assert pr.GATE_MARGIN == 0, "measured 2026-12-08: a margin draws nothing more and costs 13x the bytes at zoom 4"
+    assert [pr.zoom_gate(r) for r in (-1, 0, 2, 3, 7, 9, 10, 11, 15)] == [0, 0, 2, 3, 7, 9, 10, 10, 10]
+    assert pr.zoom_gate(5, margin=1) == 4
 
 
 def test_every_place_once_with_its_stored_facts_and_an_unknown_value_absent():
@@ -48,7 +49,7 @@ def test_every_place_once_with_its_stored_facts_and_an_unknown_value_absent():
     assert sorted(by) == ["Austin", "Lake Travis", "Padre Island", "Wrangel Island"]
     assert skipped == {"outside_world": 1, "edge_repeats": 1, "unknown_kind": 1, "no_name": 1, "no_rank": 1}
     a = by["Austin"]
-    assert a["properties"] == {"source": "geonames", "confidence": "source", "zg": 4, "name": "Austin", "kind": "city", "r": 5, "cc": "US", "pop": 961855}
+    assert a["properties"] == {"source": "geonames", "confidence": "source", "zg": 5, "name": "Austin", "kind": "city", "r": 5, "cc": "US", "pop": 961855}
     assert a["geometry"] == {"type": "Point", "coordinates": [-97.7431, 30.2672]}, "coordinates are the archive's own"
     # GeoNames' 0 population means "no figure"; an empty country code likewise: both absent, never a made-up value
     assert "pop" not in by["Padre Island"]["properties"] and "cc" not in by["Lake Travis"]["properties"]
