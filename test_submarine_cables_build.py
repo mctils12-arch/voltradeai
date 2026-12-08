@@ -4,6 +4,7 @@ geometry math on small inline Overpass-shaped fixtures. Deterministic.
 """
 import importlib.util
 import json
+import re
 import os
 
 import pytest
@@ -462,3 +463,39 @@ def test_committed_file_chart_sources_sit_only_on_open_end_ways():
     assert all(len(p["src"]) <= cables.SRC_MAX_CHARS + 1 for p in with_src)
     e = doc["sources"]["enrichment"]["chart_sources"]
     assert e["ways_naming_a_source"] == len(with_src) and e["ways_with_open_end"] == doc["ways_with_open_end"]
+
+
+# ── enrichment join (2026-12-08, Part 3 item 2) ─────────────────────────────
+
+def test_stamp_provenance_marks_osm_ways_and_never_overwrites():
+    doc = {"features": [{"properties": {"id": 1}}, {"properties": {"id": 2, "source": "x", "confidence": "derived"}}]}
+    cables.stamp_provenance(doc)
+    assert doc["features"][0]["properties"]["source"] == "osm" and doc["features"][0]["properties"]["confidence"] == "source"
+    assert doc["features"][1]["properties"]["source"] == "x" and doc["features"][1]["properties"]["confidence"] == "derived"
+    assert doc["source_ids"]["osm"]
+
+
+def test_committed_file_every_feature_carries_source_and_confidence():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    for ft in doc["features"]:
+        p = ft["properties"]
+        assert p["source"] in doc["source_ids"], p
+        assert p["confidence"] in ("source", "derived", "approximate"), p
+    assert "Wikipedia" in doc["attribution"] and "FCC" in doc["attribution"]
+
+
+def test_committed_file_joined_facts_keep_where_they_came_from():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    facts = doc["sources"]["enrichment"]["facts"]
+    wp = [i for i in doc["wikidata"].values() if "wp" in i]
+    fcc = [i for i in doc["wikidata"].values() if "fcc" in i]
+    assert len(wp) == facts["wikipedia_facts"] > 0 and len(fcc) == facts["fcc"] > 0
+    for i in wp:
+        assert isinstance(i["wp"]["revid"], int) and i["wp"]["title"]
+        assert len(i["wp"]) > 2, "an article that states nothing joins nothing"
+        for o in i["wp"].get("owners", []):
+            assert not re.fullmatch(r"(?i)consortium|\d+ companies", o)
+    for i in fcc:
+        assert i["fcc"]["report"].startswith("FCC DA 25-1072") and i["fcc"]["join"] == "name"

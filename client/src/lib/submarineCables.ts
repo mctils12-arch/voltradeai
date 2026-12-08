@@ -81,7 +81,7 @@ export const CABLE_LAYER_IDS = {
   disused: "submarine-cables-disused",
   planned: "submarine-cables-planned",
 } as const;
-export const CABLE_ATTRIBUTION = "© OpenStreetMap contributors, ODbL · Wikidata (CC0)";
+export const CABLE_ATTRIBUTION = "© OpenStreetMap contributors, ODbL · Wikidata (CC0) · Wikipedia infobox facts (CC BY-SA 4.0) · FCC (public domain)";
 export const CABLE_COVERAGE_NOTE =
   "OpenStreetMap coverage is skewed to Europe and the NE Atlantic: sparse elsewhere is OSM mapping completeness, not an absence of cables.";
 
@@ -105,6 +105,13 @@ export interface CableWikidata {
   inception_year?: number; opened_year?: number; demolished_year?: number; voltage_v?: number; power_mw?: number;
   design_gbps?: number; tg_id?: string;
   operators?: string[]; owners?: string[]; connects?: string[]; ends?: string[];
+  /** Facts from the item's English Wikipedia article infobox (CC BY-SA; facts only,
+   *  reached through the item's own sitelink; `revid` = the revision read). */
+  wp?: { title: string; revid: number; owners?: string[]; landing?: { name: string; coord?: number[] }[];
+    design_gbps?: number; length_km?: number; rfs_year?: number };
+  /** FCC records (US public domain), joined by the build's exact-name rule. */
+  fcc?: { name: string; report: string; join: string; region?: string; foreign_landing?: string[];
+    available_gbps?: number | null; planned_gbps?: number | null; withheld?: boolean };
 }
 export interface CableDoc {
   systems?: CableSystem[];
@@ -284,30 +291,36 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
 
   // 2. who owns it
   const owner = str(p.ow) || sys?.owner || null;
-  const owners = owner ? owner.split(";").map((s) => s.trim()) : (wd?.owners || []);
-  add("Owners", owner || (wd?.owners ? `${list(wd.owners)} (Wikidata)` : NOT_IN_SOURCES));
+  const owners = owner ? owner.split(";").map((s) => s.trim()) : (wd?.owners || wd?.wp?.owners || []);
+  add("Owners", owner || (wd?.owners ? `${list(wd.owners)} (Wikidata)`
+    : wd?.wp?.owners ? `${list(wd.wp.owners)} (Wikipedia)` : NOT_IN_SOURCES));
   const op = str(p.op) || sys?.operator || null;
   add("Operator", op || (wd?.operators ? `${list(wd.operators)} (Wikidata)` : null));
 
   // 3. where it lands: every named landing point, then the countries its mapped ends reach
   const osmEnds = [sys?.from, sys?.to].filter((x): x is string => !!x);
   const wdEnds = [...(wd?.connects || []), ...(wd?.ends || [])];
-  const landing = osmEnds.length === 2 ? `${osmEnds[0]} to ${osmEnds[1]} (OSM)` : wdEnds.length ? `${list(wdEnds)} (Wikidata)` : null;
+  const wpEnds = (wd?.wp?.landing || []).map((x) => x.name).filter(Boolean);
+  const landing = osmEnds.length === 2 ? `${osmEnds[0]} to ${osmEnds[1]} (OSM)` : wdEnds.length ? `${list(wdEnds)} (Wikidata)`
+    : wpEnds.length ? `${wpEnds.join("; ")} (Wikipedia)` : null;
   add("Landing points", landing || NOT_IN_SOURCES);
+  if (wd?.fcc?.foreign_landing?.length) add("US cable, lands abroad in", `${wd.fcc.foreign_landing.join(", ")} (${wd.fcc.report}; matched by name)`);
   const reach = grp?.cc?.length ? grp.cc : arr(p.lc);
   if (reach.length) add("Mapped ends reach land in", `${reach.join(", ")} (Natural Earth coastlines)`);
 
   // 4. when it entered service
   const osmStart = yearOf(p.sd) || yearOf(sys?.start_date);
   const wdStart = wd?.service_year || wd?.opened_year;
-  add("Ready for service", osmStart || (wdStart ? `${wdStart} (Wikidata)` : NOT_IN_SOURCES));
-  if (!osmStart && !wdStart && wd?.inception_year) add("Inception", `${wd.inception_year} (Wikidata)`);
+  const wpStart = wd?.wp?.rfs_year;
+  add("Ready for service", osmStart || (wdStart ? `${wdStart} (Wikidata)` : wpStart ? `${wpStart} (Wikipedia)` : NOT_IN_SOURCES));
+  if (!osmStart && !wdStart && !wpStart && wd?.inception_year) add("Inception", `${wd.inception_year} (Wikidata)`);
   const retired = yearOf(p.ed) || ((wd?.retired_year || wd?.demolished_year) ? `${wd.retired_year || wd.demolished_year} (Wikidata)` : null);
   add("Retired", retired);
 
   // 5. design capacity (telecom) / rating (power); traffic is never published
   if (telecom) {
-    add("Design capacity", fmtDesignCapacity(wd?.design_gbps) ? `${fmtDesignCapacity(wd?.design_gbps)} (Wikidata; design capacity, not traffic)` : NOT_IN_SOURCES);
+    add("Design capacity", fmtDesignCapacity(wd?.design_gbps) ? `${fmtDesignCapacity(wd?.design_gbps)} (Wikidata; design capacity, not traffic)`
+      : fmtDesignCapacity(wd?.wp?.design_gbps) ? `${fmtDesignCapacity(wd?.wp?.design_gbps)} (Wikipedia; design capacity, not traffic)` : NOT_IN_SOURCES);
     add("Traffic", CABLE_TRAFFIC_NOTE);
   }
   const volt = fmtVoltageTag(p.v) || fmtVoltageTag(sys?.voltage)
@@ -336,7 +349,8 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const segKm = num(p.km);
   if (grp) add("Mapped in our source", `${grp.sec} sections, ${fmtKm(grp.km, 0, units)} (OSM)`);
   else if (segKm != null) add("Mapped in our source", `1 section, ${fmtKm(segKm, segKm < 10 ? 1 : 0, units)} (OSM)`);
-  add("Length", wd?.length_km ? `${fmtKm(wd.length_km, 0, units)} (Wikidata, whole system)` : NOT_IN_SOURCES);
+  add("Length", wd?.length_km ? `${fmtKm(wd.length_km, 0, units)} (Wikidata, whole system)`
+    : wd?.wp?.length_km ? `${fmtKm(wd.wp.length_km, 0, units)} (Wikipedia, whole system)` : NOT_IN_SOURCES);
   const segLen = parseOsmLengthKm(p.len);
   if (segLen != null) add("Length (OSM tag)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
   add("Capacity (OSM tag)", str(p.cap));
@@ -346,13 +360,14 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
 
   // compact chips: short answers to the first questions (full answers in DETAILS)
   const mappedKm = grp ? grp.km : segKm;
-  const year = osmStart || (wdStart ? String(wdStart) : null);
+  const year = osmStart || (wdStart ? String(wdStart) : null) || (wpStart ? String(wpStart) : null);
   const stats: { label: string; value: string }[] = [];
   const ownerN = new Set(owners.filter(Boolean)).size;
   if (ownerN) stats.push({ label: "Owners", value: String(ownerN) });
   if (year) stats.push({ label: "Since", value: year });
   if (reach.length) stats.push({ label: "Countries", value: String(reach.length) });
-  if (wd?.length_km) stats.push({ label: "Length", value: chipLength(wd.length_km, units) });
+  const sysKm = wd?.length_km || wd?.wp?.length_km;
+  if (sysKm) stats.push({ label: "Length", value: chipLength(sysKm, units) });
   else if (mappedKm != null) stats.push({ label: "Mapped", value: chipLength(mappedKm, units) });
 
   const id = str(p.id);
@@ -366,7 +381,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     wp ? `Wikipedia article (linked, not copied; CC BY-SA): ${wp}` : null,
     wd?.tg_id ? `TeleGeography's page for this system (a link only; their data is licensed and not used here): https://www.submarinecablemap.com/submarine-cable/${wd.tg_id}` : null,
     CABLE_COVERAGE_NOTE,
-    `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
+    `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${wd?.wp ? `; facts marked Wikipedia from the article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}${wd?.fcc ? "; facts marked FCC from US government records (public domain)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
   ].filter(Boolean).join("\n\n");
   return { title, subtitle, body, stats, facts, sourceTag: wd ? "OSM · WIKIDATA" : "OSM", sourceUrl };
 }

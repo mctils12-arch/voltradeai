@@ -123419,3 +123419,52 @@ HARNESS: `--page cables` extended: the card opens compact; its chips are drawn f
 MANIFEST (dataset manifest v1 + shrink guard, on main since v1.0.1636/1637): `python3 scripts/submarine_cables_build.py --manifest-only` -> {"version": "20261207-0f105dd8", "recorded": true}; guard verdict passed, 17 checks, every drop 0.0 (feature_count 8,764 -> 8,764; approx_total_km 290,351 -> 290,351; systems 74 -> 74).
 DOWNSTREAM (two steps): the card's chip row now shows for cables -> the card opens compact (the existing "chips mean compact" rule in datamap.tsx) -> the expanded body is one tap away and still scrolls inside the card.
 STARVED: no (next: enrichment from Wikidata + Wikipedia infobox facts + FCC records; missing cables as dashed approximate paths).
+
+## 2026-12-08 — [PIPELINE] Submarine cables enrichment join: Wikipedia infobox facts and FCC records on the cables we hold, every feature stamped with source and confidence (v__TBD__)
+VERSION: v__TBD__ (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 2.
+- New: scripts/submarine_cables_enrich.py and test_submarine_cables_enrich.py.
+- Changed: scripts/submarine_cables_build.py (stage 2 in --enrich-existing and in the full build); client/public/cables/submarine_cables.json (the stage's output); client/src/lib/submarineCables.ts (+ test); datacore/LICENSING_AUDIT.md (2 rows).
+- Stacked on the card branch.
+PRIOR: no prior was written down before the first exploratory run, which found Wikipedia facts for 18 of the file's 99 items and FCC matches for 9. The prior for the committed run is that it reproduces those counts, and that no joined value contradicts a Wikidata value: where both state one, Wikidata wins and Wikipedia is not shown.
+SOURCES AND LICENCES (read at the source 2026-12-08):
+- English Wikipedia, CC BY-SA 4.0. FACTS only, from the "Infobox submarine communications cable": owners, landing points, design capacity, length, first use date. Prose is never read.
+  - Reached only through the Wikidata item's own enwiki sitelink. Each item keeps the revision id it was read from.
+  - Attribution is on the layer and on the card. The derived file is treated like the existing ODbL work: it is not offered for download.
+- FCC DA 25-1072 (2024 circuit capacity data, released 17 Dec 2025), a US government work in the public domain (17 U.S.C. 105). Read with `pdftotext -layout`.
+  - Table 3: region, available capacity at 31 Dec 2024, planned capacity at 31 Dec 2026, and "*" where the filer asked for confidentiality.
+  - Attachment A: foreign landing countries.
+  - JOIN RULE (confidence derived): the FCC name, normalised, equals exactly one item's label, alias or enwiki title, and no other FCC row claims that item. Example: Wikidata's AC-2 has the alias "Yellow", which is the FCC's name for it.
+  - This PR shows the landing countries. The capacity fields are stored now and shown by the proxies PR (item 5), labelled there.
+- Not used: TeleGeography (P13628 stays an identifier for a link, never followed).
+PARSING RULES THAT REFUSE TO GUESS (each tested):
+- A length like "12.935 km" is absent: the dot could be a thousands separator or a decimal point. This is the TGN Atlantic article.
+- Two different bitrates in one field means no design capacity.
+- An owner value that names nobody ("Consortium", "18 companies", "Carrier consortium of 25") is dropped.
+- A {{Coord}} without a hemisphere is not read.
+- A list heading inside a landing-point list ("ULYSSES-1:") is not a place.
+CONTRACT (tileset contract v1, section 3): every OSM feature now carries source "osm" and confidence "source". The file's `source_ids` names each source id.
+RESULT (committed run, 2026-12-08):
+- Of the file's 99 Wikidata items: 82 have an enwiki article, 18 have a cable infobox, and 18 gained Wikipedia facts.
+  - Examples: CANTAT-3 (owner and 7 landing points); FARICE-1 (3 landing points, 720 Gbit/s design, 2004); Apollo (owner, 4 landing points, 2 with stated coordinates, 3.2 Tbit/s); Atlantis-2 (6 landing points).
+- 9 items matched the FCC report (67 rows): AC-2 as Yellow, Americas II, Maya-1, SAm-1, SMPR-1, Seabras-1, Southern Cross, TGN Atlantic, Apollo.
+- Prior held: 18 and 9, as in the exploratory run. No Wikipedia value is shown where Wikidata states one (tested).
+- File: 3,612,614 -> 3,944,147 B. Of the +331 KB, about 300 KB is source/confidence on 8,764 features. It stays under the 6 MB line (test-guarded); a tileset is not needed yet.
+- Coverage gained, measured with the audit's per-cable counting, Wikipedia facts included:
+
+| telecom cables (of 1,101) | before | after |
+|---|---|---|
+| owner | 20 | 27 |
+| named landing points | 1 | 17 |
+| length | 35 | 37 |
+| RFS year | 65 | 67 |
+| design capacity | 6 | 7 |
+
+  Small by design: the gap that remains is the cables OSM does not hold at all (item 3).
+TESTS:
+- test_submarine_cables_enrich.py: 8 (new). Infobox fields and facts-only; three landing-list formats; coordinates need a hemisphere or a decimal pair; numbers read only when unambiguous; owner words that name nobody dropped; FCC Table 3 + Attachment A (and Attachment B is never read as cables); the FCC join is exact and unique; enrich attaches separately sourced facts and a re-run clears stale joins.
+- test_submarine_cables_build.py: 59 -> 62 (stamp_provenance; committed file: every feature carries source and confidence; joined facts keep revid and report).
+- submarineCables.test.ts: 22 -> 24 (Wikipedia facts labelled "(Wikipedia)", Wikidata wins where both state a value; FCC landing countries carry the report and the name-match rule).
+SHRINK GUARD (main v1.0.1637; --enrich-existing now writes a candidate and publishes through it, like a full build): verdict passed, 19 checks, version 20261208T222909Z-693984ee (builder git_dirty true: run mid-rebase). feature_count 8,764 -> 8,764, approx_total_km 290,351 -> 290,351, systems 74 -> 74, every by_type count unchanged; new coverage metrics wikipedia_facts 18 and fcc_joins 9 (no previous value). The manifest now names Wikipedia (CC BY-SA 4.0) and FCC (public domain) as sources.
+CONTROL (the card branch's build script, file and lib with the new tests): `FAILED test_submarine_cables_build.py::test_stamp_provenance_marks_osm_ways_and_never_overwrites` (+2 more), and `not ok 17 - card (Part 3 item 2): Wikipedia infobox facts fill what OSM and Wikidata lack, each labelled with its source` (+1). Without the new module, test_submarine_cables_enrich.py fails to import.
+STARVED: no (next: missing cables as approximate paths, item 3; then the proxies, item 5).
