@@ -1098,6 +1098,11 @@ const PAGES = {
         r("archive:cropconditions", "archive", "cropconditions", 957.7, 168, "off", "USDA crop progress runs April-November"),
         r("archive:fdicfailures", "archive", "fdicfailures", 2445.8, null, "event", "bank failures as they occur"),
         r("archive:sentinel2", "archive", "sentinel2", null, null, "session", "revisit- and cloud-dependent"),
+        // built map datasets (Part 2 stale alarm, 2026-12-08): one past its declared age, one fresh
+        r("dataset:offshore_platforms", "dataset", "Offshore oil and gas platforms", 2184, 720, "stale",
+          "20261207-c31033e4, 5,381 features; data as of 2026-12-07, 91 d old; STALE: past its 90 d limit; rebuild due (every 30 d)"),
+        r("dataset:submarine_cables", "dataset", "Submarine cables", 26.4, 720, "fresh",
+          "20261207-e50e840f, 8,764 features; data as of 2026-12-07, 1 d old; stale after 90 d"),
       ];
       const counts = { fresh: 0, late: 0, stale: 0, dead: 0, idle: 0, event: 0, session: 0, off: 0 };
       for (const x of rows) counts[x.status]++;
