@@ -5,13 +5,13 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isBucketTile, tilePath } from "./tilePath";
+import { BUCKET_ONLY_TILES, isBucketTile, tilePath } from "./tilePath";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SRC = join(here, "..");
 const PUBLIC_TILES = join(here, "..", "..", "public", "tiles");
 
-test("power-grid archives come from the bucket proxy; everything else from the repo's /tiles/", () => {
+test("power-grid archives and the place names come from the bucket proxy; the rest from the repo's /tiles/", () => {
   assert.equal(tilePath("power_us.pmtiles"), "/tiles-r2/power_us.pmtiles");
   assert.equal(tilePath("power_as_cn.pmtiles"), "/tiles-r2/power_as_cn.pmtiles");
   // the three that were missed for four months (2026-07-31 to 2026-12-08)
@@ -19,10 +19,21 @@ test("power-grid archives come from the bucket proxy; everything else from the r
     assert.equal(tilePath(f), `/tiles-r2/${f}`);
     assert.equal(isBucketTile(f), true);
   }
-  assert.equal(tilePath("places.pmtiles"), "/tiles/places.pmtiles");
+  // 2026-12-08: the place names followed (61 MB out of the repo; the bucket held the same bytes)
+  assert.equal(tilePath("places.pmtiles"), "/tiles-r2/places.pmtiles");
+  assert.equal(isBucketTile("places.pmtiles"), true);
   assert.equal(tilePath("pipelines.pmtiles"), "/tiles/pipelines.pmtiles");
   assert.equal(tilePath("pipelines.meta.json"), "/tiles/pipelines.meta.json");
-  assert.equal(isBucketTile("places.pmtiles"), false);
+  assert.equal(isBucketTile("pipelines.pmtiles"), false);
+});
+
+test("an archive served from the bucket is not also kept in the repo, and every name the bucket rule covers is one the proxy passes", () => {
+  // two copies drift: the page would read one while a rebuild replaced the other
+  for (const f of BUCKET_ONLY_TILES) {
+    assert.ok(!existsSync(join(PUBLIC_TILES, f)), `${f} is served from the bucket but still committed under client/public/tiles`);
+    assert.match(f, /^[a-z0-9_]+\.pmtiles$/, "the /tiles-r2/ proxy passes only this alphabet");
+  }
+  for (const f of readdirSync(PUBLIC_TILES)) assert.ok(!f.startsWith("power"), `${f}: power-grid archives are not committed`);
 });
 
 /** every non-test source file under client/src */

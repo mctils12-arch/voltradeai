@@ -1579,7 +1579,7 @@ const FIXTURES = {
   //     the same external-domain rule; no JSON shape to fixture.
   //   - places, submarine_cables, timezones, seafloor_confidence: served
   //     from REAL static assets committed to the repo (client/public/
-  //     tiles/places.pmtiles, client/public/cables/submarine_cables.json,
+  //     cables/submarine_cables.json (places.pmtiles is now a /tiles-r2/ fixture, see the server below),
   //     client/public/tz/timezone_lines.json, client/public/tiles/
   //     seafloor_*_mariana.pmtiles) via non-/api paths. This harness's own
   //     local server (below) serves any non-"/api/" path from the real
@@ -3859,7 +3859,12 @@ function startServer() {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end("{}");
       }
-      let fp = path.join(DIST, u === "/" || u === "/app" ? "index.html" : u);
+      // /tiles-r2/<name>: production streams these archives from the tiles bucket. A fixture of that name in
+      // scripts/fixtures/tiles stands in for it here (2026-12-08: the place names left the repo); a name with no
+      // fixture is answered as before.
+      const r2Name = /^\/tiles-r2\/([a-z0-9_]+\.pmtiles)(?:\?|$)/.exec(u);
+      const r2Fixture = r2Name ? path.join(ROOT, "scripts", "fixtures", "tiles", r2Name[1]) : null;
+      let fp = r2Fixture && existsSync(r2Fixture) ? r2Fixture : path.join(DIST, u === "/" || u === "/app" ? "index.html" : u);
       if (!existsSync(fp)) fp = path.join(DIST, "index.html"); // SPA fallback
       try {
         const body = readFileSync(fp);

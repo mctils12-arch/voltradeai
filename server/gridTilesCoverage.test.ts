@@ -39,7 +39,7 @@ test("tilePath() routes every power_*.pmtiles reference through the R2 proxy, ne
   const lib = fs.readFileSync(path.join(ROOT, "client", "src", "lib", "tilePath.ts"), "utf8");
   assert.match(
     lib,
-    /export function tilePath\(file: string\): string \{\s*\n\s*return file\.startsWith\("power"\) \? `\/tiles-r2\/\$\{file\}` : `\/tiles\/\$\{file\}`;/,
+    /export function tilePath\(file: string\): string \{\s*\n\s*return file\.startsWith\("power"\) \|\| BUCKET_ONLY_TILES\.has\(file\) \? `\/tiles-r2\/\$\{file\}` : `\/tiles\/\$\{file\}`;/,
     "tilePath()'s power-vs-local routing split not found in its expected shape — if the R2 serving design changed, re-verify " +
     "the corpus still isn't meant to be committed under client/public/tiles before updating this scrape",
   );
