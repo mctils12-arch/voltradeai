@@ -181,12 +181,12 @@
   "submarine_cables": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "submarine_cables",
-   "version": "20261207-e50e840f",
+   "version": "20261207-0f105dd8",
    "status": "published",
    "built_at": "2026-12-07",
    "builder": {
     "script": "scripts/submarine_cables_build.py",
-    "git_sha": "8606998fbdbb5483dfc11da679a5ab4f011d39a9",
+    "git_sha": "b8a4d02561706fb08b029bb69320d6f0a8afa942",
     "git_dirty": false
    },
    "sources": [
@@ -233,18 +233,155 @@
    "artifacts": [
     {
      "path": "client/public/cables/submarine_cables.json",
-     "bytes": 3606509,
-     "sha256": "8801bc542e89e97c638008fc67c8676dcb423a5b7e53e7d030ccd73f9b69f46b"
+     "bytes": 3612614,
+     "sha256": "d264e21c93215c0ad4a33e27041d69e2eec1304688ba80409c51df327ea6a476"
     }
    ],
-   "bytes": 3606509,
-   "content_hash": "sha256:e50e840f0adc29c47e04acb050ff343f8973aaa20046e3678aa9421a108fbcf4",
-   "previous_version": null,
+   "bytes": 3612614,
+   "content_hash": "sha256:0f105dd8dc99928563e4b153ca46eded8e19056d1c81ef01a0f4be7aaffff2a8",
+   "previous_version": "20261207-e50e840f",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 8764,
+      "new": 8764,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "approx_total_km",
+      "previous": 290351,
+      "new": 290351,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_type.fibre.km",
+      "previous": 184145,
+      "new": 184145,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.fibre.segments",
+      "previous": 428,
+      "new": 428,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.other.km",
+      "previous": 8,
+      "new": 8,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.other.segments",
+      "previous": 35,
+      "new": 35,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.power.km",
+      "previous": 20738,
+      "new": 20738,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.power.segments",
+      "previous": 1679,
+      "new": 1679,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.telecom.km",
+      "previous": 50285,
+      "new": 50285,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.telecom.segments",
+      "previous": 230,
+      "new": 230,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.telephone.km",
+      "previous": 546,
+      "new": 546,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.telephone.segments",
+      "previous": 751,
+      "new": 751,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.untagged.km",
+      "previous": 34629,
+      "new": 34629,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_type.untagged.segments",
+      "previous": 5641,
+      "new": 5641,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "named_segments",
+      "previous": 1128,
+      "new": 1128,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "systems",
+      "previous": 74,
+      "new": 74,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "wikidata_items",
+      "previous": 99,
+      "new": 99,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   }
  }
