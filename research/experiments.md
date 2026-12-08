@@ -123015,3 +123015,39 @@ TESTS: test_pipelines_build.py 47 pass (substance decode per value incl. mixes a
 HARNESS: `--page pipelines` (new): see the PR body. Its first run drew nothing: the harness's static server answered PMTiles range requests with a 200 full body, which the PMTiles reader refuses; Range support added to the harness (production's express static already serves 206).
 RESULT vs PRIOR: size as feared until the gate fix (20.7 MB at z9 with nothing dropped); overlap as expected (11,252 OSM ways repeat EIA lines). The first, smaller build (8.4 MB) was small because it had dropped the network at low zoom: caught by the battery's "trunk lines over the US at z3" check.
 STARVED: no.
+## 2026-12-06 (Sunday, market closed) [PRODUCT] — replay backend territory (client/src/lib/replay/openReplay.ts new + test, client/src/components/TimeScrubber.tsx, the harness's timescrub battery) + one SEPARATE commit for the UI agent (client/src/pages/datamap.tsx, 3 lines) + shared (package.json, research/experiments.md) — OPEN REPLAY: one entry point that opens the Time Machine on a range
+VERSION: v1.0.1623 (set at the lead's call; rebased onto main v1.0.1622).
+
+Why: GridVision Map Overhaul (owner directive 2026-12-06). The Time Machine's rail button leaves the main view. Replay is reached from a plane's or ship's card ("Replay this flight") and from a "Replay" entry in the search sheet. The UI agent (agent 3, owner of datamap.tsx) needs one function to call.
+
+PRIOR: the panel's window always ended "now" (nowRef), so a past range needed a fixed END, not only a span. I expected no controller change, because FleetReplayController.setQuery already takes from/to.
+
+BUILT:
+- lib/replay/openReplay.ts: `openReplay({kind, id?, from, to, bbox?})`.
+  - It checks the request: kind aircraft, vessels or world; an id is an icao24 hex or an MMSI, never with world; at most 30 days; not before the 30-day raw retention; not in the future (a few seconds ahead is clamped to now); a valid bbox.
+  - It keeps the request pending and tells subscribers. `takePendingReplay()` hands it over exactly once, so a request made before the lazy panel loads is not lost.
+  - A window event `vt:open-replay` with the same detail is the same request.
+- TimeScrubber.tsx: on mount it takes the pending request, and while open it applies later ones.
+  - It sets the kind, a fixed window END, the step that suits the span (≤ 6 h: 1 min, ≤ 24 h: 5 min, ≤ 7 d: 15 min, else 1 h) and the playhead at the range's start.
+  - It frames the bbox once per request (a camera command, not a map-event handler: Law I).
+  - It shows a "Replaying aircraft ABC123, <from> to <to> UTC" line with "Back to now".
+  - The window select shows the custom span. Changing the layer or window by hand returns to the ordinary window ending now.
+- NOT done, and not my territory: highlighting the replayed id's own track. The fleet controller (lib/air/**, agent 2) has a pair focus for close approaches but no single-track focus. Until it has one, the id is named in the line, not drawn differently.
+- datamap.tsx (separate commit `04416f3`, for the lead to sequence with the UI agent):
+  - imports subscribeOpenReplay and adds one effect that opens the panel on each accepted request;
+  - importing the module there also hooks the window event, so a request opens a closed panel.
+
+TESTS:
+- client/src/lib/replay/openReplay.test.ts (3):
+  - normalization, with 10 refusals and the clamp;
+  - the handoff: once only, the page notified but never taking, a re-ask is a new request, a refusal notifies no one, unsubscribe;
+  - the window event and the panel's line.
+- Replay suite: 37 pass. tsc ratchet 6 ≤ 6.
+
+HARNESS (`--page data`):
+- A new check dispatches `vt:open-replay` at the open panel. The "Replaying" line must appear, the slider must span exactly the asked from..to, and "Back to now" must clear it.
+- It runs LAST in the timescrub battery. Run first, before the fleet checks, it switched the panel to aircraft-only on a fixed range, and at 768 px the fleet's heads check then read 0 while the new window loaded.
+- The build the harness ran did not include the 3-line datamap patch, so a request reaching a CLOSED panel is tested in the unit test, not in the browser.
+
+RESULT vs PRIOR: held; no controller change was needed.
+STARVED: no (next: B3 PR 2, the scrub-bar markers, on the same stack; then bf1).
