@@ -83,14 +83,77 @@ def test_built_manifest_is_valid_and_complete(tmp_path):
     assert m["sources"][0]["commercial_use"] is True and m["sources"][0]["id"] == "osm"
 
 
-def test_unknown_optional_keys_and_tileset_key_are_kept(tmp_path):
-    ts = {"contract": 1, "file": "x.pmtiles", "sublayers": [
+def _tileset_manifest(tmp_path, built_at="2026-12-08T00:12:06Z", **kw):
+    """A tileset: the archive's name holds its version, and the version comes from the archive's own sha256."""
+    body = b"PMTiles\x03" + b"\1" * 300
+    sha, _ = dm.file_digest(str(_write(tmp_path / "arch.bin", body)))
+    version = f"{dm.compact_time(built_at)}-{sha[:8]}"
+    file = dm.archive_file_name("wells", version)
+    ts = {"contract": 1, "file": file, "sublayers": [
         {"id": "lines", "feature_count": 120, "by_confidence": {"source": 100, "derived": 0, "approximate": 20}}]}
-    m = _manifest(tmp_path, tileset=ts, served_from="r2")
-    assert m["tileset"] == ts and m["served_from"] == "r2"
+    args = dict(built_at=built_at, builder_script="scripts/wells_build.py", git_sha="a" * 40, git_dirty=False,
+                sources=SOURCES, licence="ODbL 1.0", attribution="x", feature_count=120,
+                coverage={"sublayer.lines": 120}, tileset=ts, version=version)
+    args.update(kw)
+    return dm.build_manifest("wells", [(f"r2:voltrade-tiles/tiles/{file}", str(tmp_path / "arch.bin"))], **args)
+
+
+def _write(p, body):
+    p.write_bytes(body)
+    return p
+
+
+def test_unknown_optional_keys_and_tileset_key_are_kept(tmp_path):
+    m = _tileset_manifest(tmp_path, served_from="r2")
+    assert m["served_from"] == "r2" and m["tileset"]["sublayers"][0]["id"] == "lines"
     assert dm.validate_manifest(m) == []
     with pytest.raises(ValueError):
-        _manifest(tmp_path, version="x")  # an extra key may never overwrite a schema key
+        _manifest(tmp_path, schema="x")  # an extra key may never overwrite a schema key
+
+
+def test_a_tileset_carries_the_version_its_archive_is_named_by(tmp_path):
+    m = _tileset_manifest(tmp_path)
+    sha = m["artifacts"][0]["sha256"]
+    assert m["version"] == f"20261208T001206Z-{sha[:8]}"
+    assert m["tileset"]["file"] == f"wells_20261208t001206z_{sha[:8]}.pmtiles"
+    assert m["content_hash"] == dm.content_hash(m["artifacts"])  # still computed and recorded
+    assert dm.validate_manifest(m) == []
+    # a named version must be well formed and carry built_at's own time
+    with pytest.raises(ValueError, match="not <YYYYMMDD"):
+        _tileset_manifest(tmp_path, version="v20261208a")
+    with pytest.raises(ValueError, match="does not carry built_at"):
+        _tileset_manifest(tmp_path, version=f"20261209T001206Z-{sha[:8]}")
+    # a repo dataset never takes a named version: its version comes from its content_hash
+    with pytest.raises(ValueError, match="named version is for a tileset"):
+        _manifest(tmp_path, version=f"20261208T001206Z-{sha[:8]}")
+
+
+@pytest.mark.parametrize("breakit,needle", [
+    (lambda m: m["tileset"].update(file="wells_other.pmtiles"), "tileset.file"),
+    (lambda m: m["artifacts"][0].update(sha256="f" * 64) or m.update(content_hash=dm.content_hash(m["artifacts"])),
+     "archive's sha256"),
+    (lambda m: m.update(built_at="2026-12-09T00:00:00Z"), "time part is not built_at"),
+    (lambda m: m["artifacts"].append({"path": "r2:voltrade-tiles/tiles/" + m["tileset"]["file"], "bytes": 1,
+                                      "sha256": "0" * 64}) or m.update(bytes=m["bytes"] + 1,
+                                                                       content_hash=dm.content_hash(m["artifacts"])),
+     "exactly one artifact"),
+])
+def test_tileset_version_rule_faults_are_named(tmp_path, breakit, needle):
+    m = _tileset_manifest(tmp_path)
+    assert dm.validate_manifest(m) == []  # control
+    bad = copy.deepcopy(m)
+    breakit(bad)
+    problems = dm.validate_manifest(bad)
+    assert any(needle in p for p in problems), problems
+
+
+def test_a_repo_dataset_keeps_the_content_hash_rule(tmp_path):
+    m = _manifest(tmp_path)
+    assert m["version"].endswith(m["content_hash"][7:15])
+    # the archive rule does not apply without a tileset block: a version from one artifact's sha is refused
+    bad = copy.deepcopy(m)
+    bad["version"] = f"20261208T001206Z-{m['artifacts'][0]['sha256'][:8]}"
+    assert any("content hash" in p for p in dm.validate_manifest(bad))
 
 
 @pytest.mark.parametrize("breakit,needle", [
