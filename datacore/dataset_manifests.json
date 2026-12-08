@@ -1,6 +1,63 @@
 {
  "_doc": "The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped in the repo. Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.",
  "datasets": {
+  "cable_faults": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_faults",
+   "version": "20261208-0ccff52f",
+   "status": "published",
+   "built_at": "2026-12-08",
+   "builder": {
+    "script": "scripts/cable_faults_build.py",
+    "git_sha": "84ea844cbd0c6b56a549116701c97fb965e87625",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Publicly reported cable faults, each row naming its source and the page it was read at",
+     "as_of": "2026-12-08",
+     "licence": "facts only (each row cites its source)",
+     "id": "reports",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 9
+    },
+    {
+     "name": "Wikidata coordinates (P625) of the place a report names (marker anchor)",
+     "as_of": "2026-12-08",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 4
+    }
+   ],
+   "source_date": "2026-12-08",
+   "licence": "facts only (reports cited per row); CC0 (Wikidata anchors)",
+   "attribution": "Reported by the source named on each fault; Wikidata (CC0)",
+   "feature_count": 9,
+   "coverage": {
+    "faults": 9,
+    "open": 5,
+    "with_marker": 4
+   },
+   "artifacts": [
+    {
+     "path": "client/public/cables/cable_faults.json",
+     "bytes": 5805,
+     "sha256": "3f372ace25af54c0924e8b68e0b41621b5dbfb92ec9c2987d2d548b658317ea2"
+    }
+   ],
+   "bytes": 5805,
+   "content_hash": "sha256:0ccff52f022318124c9aa7b1b31b20c9ac0424c17936ffa7668671d151df437b",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "offshore_platforms": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "offshore_platforms",
