@@ -284,6 +284,8 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
+// when a live poll may ask again after a failure, a Retry-After or a partial answer
+import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
 // (night lights) is the first consumer; G2b-h reuse this same helper.
 import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime, GIBS_NIGHTLIGHTS, GIBS_VEGETATION } from "@/lib/gibs";
@@ -2362,6 +2364,8 @@ export default function DataMapPage() {
   const mapRef = useRef<any>(null);
   const glRef = useRef<any>(null);
   const sinceRef = useRef<Record<string, string>>({});
+  // the view (the ask's bbox string) each cursor above was issued for
+  const sinceViewRef = useRef<Record<string, string>>({});
   // EARTH TWIN E3 follow-up: hover tooltip for the 3D aircraft silhouettes
   // (altitude label on hover — deferred from the E3 polish slice). Updated
   // imperatively (direct style/text writes, no setState) so cursor movement
@@ -9496,21 +9500,51 @@ export default function DataMapPage() {
       vectorsCurrent = true;
     };
 
-    const load = async () => {
+    // [REPAIR 2026-12-06] WHEN THE POLL MAY ASK AGAIN (lib/pollBackoff.ts).
+    // Production 2026-12-04: one session asked this feed every ~2 s for hours
+    // while it answered 502 (about 8,800 requests): the catch below said
+    // "backing off" and the next timer was armed at the same interval. Now
+    // load() reports how the ask ended and cycle() below arms the next one:
+    // longer after each failure, never inside a Retry-After, soon after a
+    // partial answer, the normal cadence again on the first success.
+    const backoff = createPollBackoff();
+    const SKIPPED: PollOutcome = { kind: "skipped" };
+    // the newest answer that drew: its wall time and count, for the status
+    // line while the feed is down (Law V: say how old the drawn data is)
+    let lastGoodAt = 0;
+    let lastGoodCount = 0;
+    // set by an answer that carried rows AND a refresh error (see load)
+    let failedWithRows: { count: number; note: string } | null = null;
+    /** `newView`: the camera settled on a view the last good answer does not
+     *  cover (the camera-settle reload). That is a new question: during a plain
+     *  backoff it may ask once at once (at most one per 5 s); during a wait the
+     *  server named (Retry-After) it may not. */
+    const load = async (newView = false): Promise<PollOutcome> => {
       // Hidden-tab gate ([REPAIR 2026-07-05] map perf): a backgrounded /data
       // tab kept polling aircraft 4x/min. Skip while hidden; the
       // visibilitychange listener below refreshes immediately on return
       // (stale-with-timestamp already covers the gap honestly).
-      if (document.hidden) return;
+      if (document.hidden) return SKIPPED;
       // PERF session #2: never rebuild mid-gesture — a tick landing during a
       // drag stacked a full parse+setData onto the busiest frames; the
       // moveend debounce below already reloads at settle.
-      try { if (map.isMoving()) return; } catch {}
+      try { if (map.isMoving()) return SKIPPED; } catch {}
+      // a backoff or Retry-After wait is running: the timer and a tab coming
+      // back ask nothing; a camera move to an uncovered view asks under its
+      // own rule (above). Everyone passes through here.
+      if (!(newView ? mayAskForNewView(backoff, Date.now()) : mayPollNow(backoff, Date.now()))) return SKIPPED;
       try {
         const b = map.getBounds();
-        const since = sinceRef.current[id] || "";
+        // the requested view; the delta cursor is sent only with an ask for
+        // the view it was issued for (lib/pollBackoff sinceForView: the
+        // server compares `since` by time alone, so a cursor carried into
+        // another view could be answered "unchanged" and leave the old
+        // view's aircraft drawn)
+        const view = `lamin=${b.getSouth().toFixed(2)}&lamax=${b.getNorth().toFixed(2)}&lomin=${b.getWest().toFixed(2)}&lomax=${b.getEast().toFixed(2)}`;
+        const cur = sinceRef.current[id];
+        const since = sinceForView(cur ? { view: sinceViewRef.current[id] ?? "", since: cur } : null, view);
         const fresh = opts.fastWhen?.() === true ? "&fresh=1" : "";
-        const q = `lamin=${b.getSouth().toFixed(2)}&lamax=${b.getNorth().toFixed(2)}&lomin=${b.getWest().toFixed(2)}&lomax=${b.getEast().toFixed(2)}${since ? `&since=${since}` : ""}${fresh}`;
+        const q = `${view}${since ? `&since=${since}` : ""}${fresh}`;
         const bnd = { north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() };
         let d;
         if (airFeed?.shouldUseGlobal(bnd, map.getZoom())) {
@@ -9525,19 +9559,33 @@ export default function DataMapPage() {
             signal: timeoutSignal(LIVE_FETCH_TIMEOUT_MS),
           });
           firstFetch = false;
-          if (!r.ok) throw new Error(String(r.status));
+          if (!r.ok) {
+            // the wait the server asked for rides on the error: the Retry-After
+            // header, or retry_after_s in the body
+            let body: unknown = null;
+            try { body = await r.json(); } catch { body = null; } // a 502 from a proxy has no JSON body
+            throw new PollHttpError(r.status, retryAfterMs(r.headers.get("retry-after"), body, Date.now()));
+          }
           d = await r.json();
         }
-        if (stop) return;
-        if (d.enabled === false) { setStatus(id, "awaiting_key"); return; }
+        if (stop) return SKIPPED;
+        if (d.enabled === false) { setStatus(id, "awaiting_key"); return { kind: "ok" }; }
         if (d.unchanged) {
           // delta says nothing new — but if the layer isn't mounted yet the
           // cursor is stale (fresh mount): drop it so the next tick fetches
           // the full snapshot instead of staying invisible forever.
           if (!map.getSource(srcId)) delete sinceRef.current[id];
-          return;
+          return { kind: "ok" };
         }
-        if (d.time != null) sinceRef.current[id] = String(d.time);
+        // PARTIAL ANSWER (server contract 2026-12-06): `partial: true` means the
+        // view is still being filled. Its rows are drawn now (they carry
+        // `stale` and the builder dims them) and the poll asks again after the
+        // server's retry_after_ms. The delta cursor is NOT advanced on a
+        // partial answer: the re-ask must get the whole view, never
+        // "unchanged" against a half-filled one.
+        const outcome = outcomeOfAnswer(d, Date.now());
+        if (outcome.kind === "ok") { if (d.time != null) { sinceRef.current[id] = String(d.time); sinceViewRef.current[id] = view; } }
+        else delete sinceRef.current[id];
         // O6-4: display-side transform (operator filter) — after the delta
         // cursor, before every renderer reads the payload.
         const dd = opts.transformData ? opts.transformData(d) : d;
@@ -9553,7 +9601,8 @@ export default function DataMapPage() {
 
         // Honest feed states (DESIGN.md): partial coverage + staleness shown.
         let note: string | undefined;
-        if (dd.coverage === "partial" && dd.coverage_note) note = dd.coverage_note;
+        if ((dd.coverage === "partial" || d.partial === true) && dd.coverage_note) note = dd.coverage_note;
+        else if (d.partial === true) note = partialProgressNote(d) ?? undefined;
         if (dd.filter_note) note = dd.filter_note; // O6-4 operator filter disclosure
         if (dd.stale) note = `stale — data as of ${new Date(dd.stale_at || Date.now()).toLocaleTimeString()}`;
         // B1 fade-by-relevance: while the LOD envelope holds the layer at
@@ -9599,35 +9648,84 @@ export default function DataMapPage() {
         // Quantized count (nearest-25 above 500, display-only): the exact
         // count jiggled ±dozens per tick, defeating setStatus's no-op bail
         // and re-rendering the entire page component every fresh snapshot.
-        setStatus(id, "active", quantizeLiveCount(dd.count ?? features.length), note);
-      } catch {
-        if (!stop) setStatus(id, "error", undefined, "feed error — backing off, retrying");
+        const shown = quantizeLiveCount(dd.count ?? features.length);
+        if (outcome.kind === "failed") {
+          // rows, but the server could not refresh them (partial + refresh_error):
+          // they are drawn dimmed; cycle() writes the status line with the next try
+          failedWithRows = { count: shown, note: note ?? "the feed could not refresh this view — showing its last positions, dimmed" };
+          return outcome;
+        }
+        failedWithRows = null;
+        lastGoodAt = Date.now();
+        lastGoodCount = shown;
+        setStatus(id, "active", shown, note);
+        return outcome;
+      } catch (err) {
+        if (stop) return SKIPPED;
+        failedWithRows = null;
+        return { kind: "failed", retryAfterMs: err instanceof PollHttpError ? err.retryAfterMs : null };
       }
     };
-    load();
     // ADAPTIVE POLL (round 17 "the adsb data is laggy … the update speed is
     // slow"): a fixed interval left a followed plane up to pollMs + server
     // TTL stale. While fastWhen() holds (a craft card open), poll at
     // fastIntervalMs — each request also carries fresh=1 so the server
     // tightens its own refresh window for that stream.
     let pollTimer: number | undefined;
-    const schedulePoll = () => {
-      const fast = opts.fastWhen?.() === true;
-      pollTimer = window.setTimeout(async () => {
-        await load();
-        if (!stop) schedulePoll();
-      }, fast ? (opts.fastIntervalMs ?? opts.intervalMs) : (airFeed?.pollMs() ?? opts.intervalMs));
+    // true while no timer is armed because the tab is hidden: a hidden tab
+    // asks nothing and schedules nothing; the resume handler starts it again
+    let parked = false;
+    const normalMs = () => (opts.fastWhen?.() === true
+      ? (opts.fastIntervalMs ?? opts.intervalMs)
+      : (airFeed?.pollMs() ?? opts.intervalMs));
+    const arm = (ms: number) => {
+      window.clearTimeout(pollTimer);
+      parked = false;
+      pollTimer = window.setTimeout(() => { void cycle(true); }, ms);
     };
-    schedulePoll();
+    /** One ask and what follows from how it ended. `own` = this call owns the
+     *  schedule (the timer, the first load, a resume). `!own` = the camera-settle
+     *  reload: it asks as a new view, and leaves a pending timer alone when it
+     *  asked nothing. */
+    const cycle = async (own: boolean) => {
+      const out = await load(!own);
+      if (stop) return;
+      if (out.kind === "skipped") {
+        if (!own) return;
+        if (document.hidden) { window.clearTimeout(pollTimer); parked = true; return; }
+        arm(nextPollDelayMs(backoff, out, normalMs(), Date.now()));
+        return;
+      }
+      const wait = nextPollDelayMs(backoff, out, normalMs(), Date.now());
+      if (out.kind === "failed") {
+        // Law V: the last good rows stay drawn (the source is untouched) and
+        // the status line says how old they are and when the next try is.
+        const unit = id === "aircraft" ? "aircraft" : "vessels";
+        const at = (ms: number) => new Date(ms).toLocaleTimeString();
+        if (failedWithRows) {
+          // the server answered with what it has: its own note, plus the next try
+          setStatus(id, "active", failedWithRows.count,
+            `${failedWithRows.note}; ${retryAfterInForce(backoff, Date.now()) ? "the feed asked us to wait, " : ""}next try ${at(Date.now() + wait)}`);
+        } else {
+          // a wait the server itself named is obeyed even for a new view, and the line says so
+          const why = retryAfterInForce(backoff, Date.now()) ? "feed not answering and asked us to wait" : "feed not answering";
+          setStatus(id, "error", undefined, lastGoodAt
+            ? `${why} — showing ${lastGoodCount.toLocaleString()} ${unit} as of ${at(lastGoodAt)}; next try ${at(Date.now() + wait)}`
+            : `${why} — next try ${at(Date.now() + wait)}`);
+        }
+      }
+      arm(wait);
+    };
+    void cycle(true);
     // re-arm hook (repair 2026-08-05): fastWhen is only consulted when a
     // timer is SCHEDULED — a card opening right after a slow timer armed
     // waited out the whole slow period before its first fast poll. The
     // consumer calls this to reschedule at the now-current cadence.
     if (opts.rearmRef) {
       opts.rearmRef.current = () => {
-        if (stop) return;
-        window.clearTimeout(pollTimer);
-        schedulePoll();
+        if (stop || parked) return;
+        // the now-current cadence, but never inside a running wait
+        arm(nextPollDelayMs(backoff, SKIPPED, normalMs(), Date.now()));
       };
     }
     // GLIDE stepper (~3.3Hz): dead-reckoned setData between polls. Skips
@@ -9715,7 +9813,7 @@ export default function DataMapPage() {
           const next = fetchFootprint(c.lat, c.lng, map.getZoom(), nb.getNorth(), nb.getSouth(), nb.getEast(), nb.getWest());
           if (!needsRefetch(lastFetch, next)) return;
         } catch {}
-        void load();
+        void cycle(false);
       }, 400);
     };
     map.on("moveend", onMove);
@@ -9729,7 +9827,8 @@ export default function DataMapPage() {
     map.on("zoomend", onZoomEnd);
     // tab return, wake from sleep, network back (lib/tabResume.ts) — the
     // old visibilitychange-only listener missed the last two
-    const offResume = onTabResume(() => { if (!document.hidden) load(); });
+    // (2026-12-06: the resume also restarts a schedule parked by a hidden tab)
+    const offResume = onTabResume(() => { if (!document.hidden) void cycle(true); });
     return () => {
       teardown();
       airFeed?.dispose(); // abort any in-flight global fetch
