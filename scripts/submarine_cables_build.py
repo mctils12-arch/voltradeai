@@ -326,7 +326,14 @@ def way_relations(rels):
 
 # ── per-way feature ─────────────────────────────────────────────────────────
 WAY_FACT_TAGS = ("operator", "owner", "ref", "voltage", "circuits", "cables", "frequency",
-                 "capacity", "length", "location", "start_date", "end_date", "wikidata", "wikipedia")
+                 "capacity", "length", "location", "start_date", "end_date", "wikidata", "wikipedia",
+                 "source", "seamark:source")
+# The way's own `source` tag names the chart or notice the mapper drew it from.
+# It is shipped (as `src`) only on a way whose mapped section stops at sea: there
+# it is the answer to "why does it end here" (the audit of 2026-12-08 found every
+# such way with a source tag citing a coastal chart or notice, whose coverage
+# ends where the line ends). Trimmed, never rewritten.
+SRC_MAX_CHARS = 160
 
 
 def way_to_feature(el):
@@ -388,7 +395,21 @@ def compact_feature(feat, system_index=None):
             out[short] = v
     if system_index is not None:
         out["s"] = system_index
+    src = p["tags"].get("source") or p["tags"].get("seamark:source")
+    if src:
+        out["_src"] = src  # kept by build_groups only on a way with an open-water end, else dropped
     return {"type": "Feature", "properties": out, "geometry": feat["geometry"]}
+
+
+def chart_source(v):
+    """The way's source tag as shown on the card: whitespace collapsed, trimmed
+    to SRC_MAX_CHARS at a word boundary; None when empty."""
+    s = re.sub(r"\s+", " ", str(v or "")).strip()
+    if not s:
+        return None
+    if len(s) > SRC_MAX_CHARS:
+        s = s[:SRC_MAX_CHARS].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return s
 
 
 # ── Wikidata (explicit-tag join only) ──────────────────────────────────────
@@ -822,8 +843,11 @@ def build_groups(features, systems, wikidata, ends, roots, land):
         c = f["geometry"]["coordinates"]
         p["km"] = round(line_km(c), 1)
         opens = [(e, prev) for e, prev, k in zip((c[0], c[-1]), (c[1], c[-2]), ends[i]) if k == "open"]
+        src = chart_source(p.pop("_src", None))
         if opens:
             p["oe"] = len(opens)
+            if src:
+                p["src"] = src
             for e, prev in opens:
                 # [lon, lat, way id, outward bearing in degrees clockwise from north]: the symbol's
                 # dots point the way the cable goes on beyond the mapped section
@@ -1268,10 +1292,64 @@ def write_committed_manifest(override_reason=None):
     if changed:
         dm.record(m)
     return m, changed
+# ── enrich the committed file in place (no 72-tile refetch) ────────────────
+# A full rebuild refetches every Overpass tile (hours when the one working
+# mirror is busy, 2026-12-08). Stages that only ADD facts to ways already in the
+# file run against the committed file instead: `--enrich-existing`. The OSM
+# snapshot (osm_base) and every geometry stay as they are; the stage records
+# itself in `sources.enrichment`, so a reader can see what was added and when.
+def chart_source_query(way_ids):
+    return "[out:json][timeout:300];way(id:" + ",".join(str(int(w)) for w in sorted(way_ids)) + ");out tags;"
+
+
+def apply_chart_sources(doc, way_tags):
+    """Set `src` on every way with an open-water end from that way's own OSM
+    source tag (chart_source); remove a stale `src` anywhere else. Returns the
+    number of ways that carry one."""
+    n = 0
+    for f in doc["features"]:
+        p = f["properties"]
+        p.pop("src", None)
+        if not p.get("oe"):
+            continue
+        tags = way_tags.get(p["id"]) or {}
+        src = chart_source(tags.get("source") or tags.get("seamark:source"))
+        if src:
+            p["src"] = src
+            n += 1
+    return n
+
+
+def enrich_existing(path=OUT, cache_dir=None):
+    with open(path) as f:
+        doc = json.load(f)
+    ids = {f["properties"]["id"] for f in doc["features"] if f["properties"].get("oe")}
+    cache = os.path.join(cache_dir, "way_source_tags.json") if cache_dir else None
+    if cache and os.path.exists(cache):
+        with open(cache) as f:
+            res = json.load(f)
+    else:
+        res, _ = overpass(chart_source_query(ids))
+        if cache:
+            with open(cache, "w") as f:
+                json.dump(res, f)
+    way_tags = {el["id"]: el.get("tags") or {} for el in res.get("elements", []) if el.get("type") == "way"}
+    n = apply_chart_sources(doc, way_tags)
+    doc.setdefault("sources", {})["enrichment"] = {
+        "chart_sources": {"ways_with_open_end": len(ids), "ways_naming_a_source": n,
+                          "fetched_osm_base": (res.get("osm3s") or {}).get("timestamp_osm_base"),
+                          "retrieved": RETRIEVED,
+                          "meaning": "src = the way's own OSM source tag (the chart or notice it was drawn from), "
+                                     "only on ways whose mapped section stops at sea"}}
+    with open(path, "w") as f:
+        json.dump(doc, f, separators=(",", ":"), ensure_ascii=False)
+    return n, len(ids)
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
+    ap.add_argument("--enrich-existing", action="store_true",
+                    help="add facts to the committed file's ways (chart sources) without refetching the tiles")
     ap.add_argument("--cache", help="directory for Overpass tile / Wikidata batch caches (resumable)")
     ap.add_argument("--registry", action="store_true", help="rewrite the layers.json description from the counts")
     ap.add_argument("--no-wikidata", action="store_true")
@@ -1286,6 +1364,11 @@ def main(argv=None):
         return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
+    if args.enrich_existing:
+        n, total = enrich_existing(OUT, args.cache)
+        print(json.dumps({"written": OUT, "artifact_bytes": os.path.getsize(OUT), "ways_with_open_end": total,
+                          "ways_naming_a_chart_source": n}, indent=2))
+        return
 
     ways, rels, osm_meta = fetch_tiles(args.cache)
     features, systems, wikidata, bmeta = build(ways, rels, osm_meta, args.cache, not args.no_wikidata)
@@ -1311,7 +1394,9 @@ def main(argv=None):
             "voltage, ci circuits, cb cables, hz frequency, cap capacity, len length tag, sd/ed "
             "start/end date, wd Wikidata QID (key into `wikidata`), wp wikipedia tag, km mapped length, oe "
             "number of ends where the mapped section stops in open water, lc countries its landed ends reach "
-            "(Natural Earth), g index into `groups` (a cable system of 2+ mapped sections). RAW overlay, no ladder "
+            "(Natural Earth), g index into `groups` (a cable system of 2+ mapped sections), src the way's own OSM "
+            "source tag (the chart or notice it was drawn from; only on a way whose mapped section stops at sea). "
+            "RAW overlay, no ladder "
             "gating. OSM mapping completeness is heavily skewed to Europe/NE-Atlantic. Compiled by "
             f"scripts/submarine_cables_build.py. Global reference for scale: {TELEGEOGRAPHY_TOTAL_KM_CITATION}."
         ),

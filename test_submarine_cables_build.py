@@ -412,3 +412,53 @@ def test_committed_file_open_ends_point_at_real_open_ends():
         assert by_id[wid]["properties"]["oe"] >= 1
         assert 0 <= bearing < 360
     assert doc["ways_with_open_end"] == sum(1 for f in doc["features"] if f["properties"].get("oe"))
+
+
+# ── chart sources on open-water ends (2026-12-08, Part 3 audit) ─────────────
+
+def test_chart_source_is_trimmed_at_a_word_and_never_invented():
+    assert cables.chart_source("  China MSA Notice\nNo. 931/2021 ") == "China MSA Notice No. 931/2021"
+    long = "Kingfisher Information Service, February 2021, " + "word " * 60
+    s = cables.chart_source(long)
+    assert len(s) <= cables.SRC_MAX_CHARS + 1 and s.endswith("…") and not s.endswith(" …")
+    assert cables.chart_source("") is None and cables.chart_source(None) is None
+
+
+def test_build_groups_keeps_the_way_source_only_where_the_section_stops_at_sea():
+    land = cables.LandIndex([_fc(_island())], _fc(_island(name="Testland")))
+    a = _cfeat(1, [(0.9, 0.5), (3.0, 0.5)], n="X")
+    b = _cfeat(2, [(3.0, 0.5), (5.0, 0.5)], n="X")
+    a["properties"]["_src"] = "Bing aerial"
+    b["properties"]["_src"] = "LINZ;Tonga Chart"
+    feats = [a, b]
+    cables.build_groups(feats, [], {}, cables.classify_ends(feats, land), cables.group_systems(feats, []), land)
+    assert "src" not in a["properties"] and "_src" not in a["properties"]   # landed + joined: no claim
+    assert b["properties"]["src"] == "LINZ;Tonga Chart" and "_src" not in b["properties"]
+
+
+def test_compact_feature_carries_the_source_tag_for_the_end_stage_only():
+    feat, _ = cables.way_to_feature(_way(9, tags={"seamark:type": "cable_submarine", "source": "China MSA Notice No. 1"}))
+    assert cables.compact_feature(feat)["properties"]["_src"] == "China MSA Notice No. 1"
+    feat2, _ = cables.way_to_feature(_way(10, tags={"seamark:type": "cable_submarine", "seamark:source": "Admiralty NtM"}))
+    assert cables.compact_feature(feat2)["properties"]["_src"] == "Admiralty NtM"
+
+
+def test_apply_chart_sources_only_on_open_end_ways_and_clears_stale_ones():
+    doc = {"features": [{"properties": {"id": 1, "oe": 1}}, {"properties": {"id": 2, "src": "stale"}},
+                        {"properties": {"id": 3, "oe": 2}}]}
+    n = cables.apply_chart_sources(doc, {1: {"source": "China MSA Notice No. 931/2021"}, 2: {"source": "x"}, 3: {}})
+    assert n == 1
+    assert [f["properties"].get("src") for f in doc["features"]] == ["China MSA Notice No. 931/2021", None, None]
+    assert "way(id:3,5);out tags;" in cables.chart_source_query({5, 3})
+
+
+def test_committed_file_chart_sources_sit_only_on_open_end_ways():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    with_src = [f["properties"] for f in doc["features"] if "src" in f["properties"]]
+    assert with_src, "the committed file names the chart for its open-water sections"
+    assert all(p.get("oe") for p in with_src)
+    assert not any("_src" in f["properties"] for f in doc["features"])
+    assert all(len(p["src"]) <= cables.SRC_MAX_CHARS + 1 for p in with_src)
+    e = doc["sources"]["enrichment"]["chart_sources"]
+    assert e["ways_naming_a_source"] == len(with_src) and e["ways_with_open_end"] == doc["ways_with_open_end"]
