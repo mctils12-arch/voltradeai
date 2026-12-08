@@ -63,7 +63,7 @@ import {
 } from './trackModel.js';
 import { AIR_MESHES, AIR_MESH_STRIDE, AIR_SHAPE, AIR_DIR_STEP_M, AIR_WORLD_GLSL, seedMetresPerDevicePixel } from './airLayer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
-import { VT_PROJ_ELEV_GLSL } from '../glElev.js';
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { setGauge } from '../../render/perfMetrics.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -384,6 +384,7 @@ export const FT_VERT_SRC = (prelude: string, define: string): string => `#versio
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec3 a_pos;
 in vec3 a_other;
 in vec3 a_ext;    // x: side (-1|0|+1; 0 = world-space wall vertex), y: dirSign, z: widthPx
@@ -412,8 +413,8 @@ void main() {
     }
   }
 #endif
-  vec4 self = projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y));
-  vec4 other = projectTileFor3D(a_other.xy, vtProjElev(a_other.z, a_other.y));
+  vec4 self = vtProject3D(a_pos.xy, a_pos.z);
+  vec4 other = vtProject3D(a_other.xy, a_other.z);
   vec2 ndcSelf = self.xy / max(abs(self.w), 1e-9);
   vec2 ndcOther = other.xy / max(abs(other.w), 1e-9);
   vec2 dirPx = (ndcOther - ndcSelf) * a_ext.y * u_viewport;
@@ -450,6 +451,7 @@ export const FT_MARKER_VERT_SRC = (prelude: string, define: string): string => `
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 ${AIR_WORLD_GLSL}
 in vec4 a_local;           // glyph: AIR_MESHES vertex (x, y, z, shade); dot: px (x, y) [z=0, w=1 defaults]
 in float a_altFrac;
@@ -488,7 +490,7 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = projectTileFor3D(u_anchor, vtProjElev(mix(u_groundZ, u_altZ, a_altFrac), u_anchor.y));
+  vec4 anchor = vtProject3D(u_anchor, mix(u_groundZ, u_altZ, a_altFrac));
   // PATH-FOLLOWING NOSE — the same fix and reasoning as airLayer's shader
   // (2026-10-13): point the glyph along the SCREEN PROJECTION of its 3D
   // path (heading + climb), not a bearing-only screen rotation that drifts
@@ -498,12 +500,12 @@ void main() {
   float baseZ = mix(u_groundZ, u_altZ, a_altFrac);
   float stepZ = ${AIR_DIR_STEP_M.toFixed(1)} * u_climbZ * a_altFrac;
   vec2 aNdc = anchor.xy / anchor.w;
-  vec4 ahead = projectTileFor3D(u_anchor + stepXY, vtProjElev(baseZ + stepZ, u_anchor.y + stepXY.y));
+  vec4 ahead = vtProject3D(u_anchor + stepXY, baseZ + stepZ);
   vec2 dScr = vec2(0.0);
   if (ahead.w > 0.0) {
     dScr = ahead.xy / ahead.w - aNdc;
   } else {
-    vec4 behind = projectTileFor3D(u_anchor - stepXY, vtProjElev(baseZ - stepZ, u_anchor.y - stepXY.y));
+    vec4 behind = vtProject3D(u_anchor - stepXY, baseZ - stepZ);
     if (behind.w > 0.0) dScr = aNdc - behind.xy / behind.w;
   }
   dScr.x *= u_aspect;
@@ -618,6 +620,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
   // — the pickNearestAircraftScreen precedent, extended to mercator via the
   // prelude's own formula: matrix × [mercX, mercY, elevationMeters, 1])
   private lastMainMatrix: Float32Array | null = null;
+  /** this frame's projection as drawn (band-blended), for the tag */
+  private readonly frame = new FrameProjection();
   private lastTransition = 0;
 
   constructor(opts: { id?: string } = {}) {
@@ -749,6 +753,13 @@ export class FlightTrackLayer implements CustomLayerInterface {
     const m = this.lastMainMatrix;
     if (!m) return null;
     const z = Number.isNaN(altM) ? 0 : altM * this.altScale;
+    if (this.lastTransition > 0 && this.lastTransition <= 0.999 && this.frame.valid) {
+      // the globe→mercator band: the shader's own blend (glElev vtProject3D)
+      const q = projectFrameToScreen(this.frame, mercX, mercY, z, widthPx, heightPx);
+      if (!q) return null;
+      const qx = (q.x / widthPx) * 2 - 1, qy = 1 - (q.y / heightPx) * 2;
+      return qx < -1.3 || qx > 1.3 || qy < -1.3 || qy > 1.3 ? null : q;
+    }
     let p: [number, number, number];
     if (this.lastTransition > 0.999) {
       p = mercatorToSphere(mercX, mercY, z) as [number, number, number];
@@ -803,7 +814,9 @@ export class FlightTrackLayer implements CustomLayerInterface {
     const pd0 = args.defaultProjectionData;
     if (!this.lastMainMatrix) this.lastMainMatrix = new Float32Array(16);
     this.lastMainMatrix.set(pd0.mainMatrix as ArrayLike<number>);
-    this.lastTransition = pd0.projectionTransition;
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    this.lastTransition = customLayerTransition(this.map, pd0);
+    this.frame.capture(pd0, this.lastTransition);
 
     // THE CRITICAL FIX (c), amended 2026-07-20 (probe-bisected): WITHOUT
     // terrain the depth buffer is the normal cleared-far one — depth-test
@@ -979,7 +992,7 @@ export class FlightTrackLayer implements CustomLayerInterface {
       gl.uniform4f(u.clip, pd.clippingPlane[0], pd.clippingPlane[1],
         pd.clippingPlane[2], pd.clippingPlane[3]);
     }
-    if (u.trans) gl.uniform1f(u.trans, pd.projectionTransition);
+    if (u.trans) gl.uniform1f(u.trans, this.lastTransition);
     if (u.fallback) gl.uniformMatrix4fv(u.fallback, false, pd.fallbackMatrix);
   }
 

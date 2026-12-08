@@ -29,7 +29,7 @@
 // the class implements dispose().
 
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
-import { VT_PROJ_ELEV_GLSL } from "../glElev.js";
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from "../glElev.js";
 import { mercatorToSphere, mercatorZFromAltitude } from "../orbital/occlusion.js";
 import { setGauge } from "../../render/perfMetrics.js";
 import { buildQuadIndices } from "./flightTrackLayer.js";
@@ -71,6 +71,7 @@ export const FLEET_VERT_SRC = (prelude: string, define: string): string => `#ver
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec3 a_pos;
 in vec3 a_other;
 in vec3 a_ext;
@@ -101,8 +102,8 @@ void main() {
     }
   }
 #endif
-  vec4 self = projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y));
-  vec4 other = projectTileFor3D(a_other.xy, vtProjElev(a_other.z, a_other.y));
+  vec4 self = vtProject3D(a_pos.xy, a_pos.z);
+  vec4 other = vtProject3D(a_other.xy, a_other.z);
   vec2 ndcSelf = self.xy / max(abs(self.w), 1e-9);
   vec2 ndcOther = other.xy / max(abs(other.w), 1e-9);
   vec2 dirPx = (ndcOther - ndcSelf) * a_ext.y * u_viewport;
@@ -147,6 +148,7 @@ export const FLEET_HEAD_VERT_SRC = (prelude: string, define: string): string => 
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec2 a_local;
 in vec4 a_inst;
 in vec4 a_icolor;
@@ -171,7 +173,7 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = projectTileFor3D(a_inst.xy, vtProjElev(a_inst.z, a_inst.y));
+  vec4 anchor = vtProject3D(a_inst.xy, a_inst.z);
   float rot = a_inst.w - u_bearing;
   float c = cos(rot);
   float s = sin(rot);
@@ -247,6 +249,8 @@ export class FleetReplayLayer implements CustomLayerInterface {
   private deleteErrors = 0;
   private static readonly MAX_FAIL_STREAK = 5;
   private lastMainMatrix: Float32Array | null = null;
+  /** this frame's projection as drawn (band-blended), for labels */
+  private readonly frame = new FrameProjection();
   private lastTransition = 0;
   private altScale = 1;
 
@@ -364,6 +368,13 @@ export class FleetReplayLayer implements CustomLayerInterface {
     const m = this.lastMainMatrix;
     if (!m) return null;
     const z = Number.isNaN(altM) ? 0 : altM * this.altScale;
+    if (this.lastTransition > 0 && this.lastTransition <= 0.999 && this.frame.valid) {
+      // the globe→mercator band: the shader's own blend (glElev vtProject3D)
+      const q = projectFrameToScreen(this.frame, mx, my, z, widthPx, heightPx);
+      if (!q) return null;
+      const qx = (q.x / widthPx) * 2 - 1, qy = 1 - (q.y / heightPx) * 2;
+      return qx < -1.2 || qx > 1.2 || qy < -1.2 || qy > 1.2 ? null : q;
+    }
     const p: [number, number, number] = this.lastTransition > 0.999
       ? (mercatorToSphere(mx, my, z) as [number, number, number])
       : [mx, my, mercatorZFromAltitude(z, my)];
@@ -400,7 +411,9 @@ export class FleetReplayLayer implements CustomLayerInterface {
     const pd = args.defaultProjectionData;
     if (!this.lastMainMatrix) this.lastMainMatrix = new Float32Array(16);
     this.lastMainMatrix.set(pd.mainMatrix as ArrayLike<number>);
-    this.lastTransition = pd.projectionTransition;
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    this.lastTransition = customLayerTransition(this.map, pd);
+    this.frame.capture(pd, this.lastTransition);
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -519,7 +532,7 @@ export class FleetReplayLayer implements CustomLayerInterface {
     if (u.matrix) gl.uniformMatrix4fv(u.matrix, false, pd.mainMatrix);
     if (u.tile) gl.uniform4f(u.tile, pd.tileMercatorCoords[0], pd.tileMercatorCoords[1], pd.tileMercatorCoords[2], pd.tileMercatorCoords[3]);
     if (u.clip) gl.uniform4f(u.clip, pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
-    if (u.trans) gl.uniform1f(u.trans, pd.projectionTransition);
+    if (u.trans) gl.uniform1f(u.trans, this.lastTransition);
     if (u.fallback) gl.uniformMatrix4fv(u.fallback, false, pd.fallbackMatrix);
   }
 

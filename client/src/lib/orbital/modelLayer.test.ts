@@ -31,7 +31,7 @@ test('far-side cull: identical formulas to satLayer/occlusion, guarded to GLOBE'
 });
 
 test('anchor projects through projectTileFor3D and offsets scale by anchor.w (constant pixel size)', () => {
-  assert.ok(src.includes('projectTileFor3D(u_anchor.xy, vtProjElev(u_anchor.z, u_anchor.y))'),
+  assert.ok(src.includes('vtProject3D(u_anchor.xy, u_anchor.z)'),
     'the model rides the SAME altitude-aware projection as the point field');
   assert.ok(/\* anchor\.w/.test(src),
     'clip-space offsets multiply by anchor.w — the constant-screen-size contract');
