@@ -16,8 +16,15 @@
 // LOD SPLIT (charter E3): below AIR_3D_MIN_ZOOM the existing 2D class-icon
 // symbol layer covers the map (altitude is sub-pixel at continent zooms and
 // the icon system carries CLASS — symbols-not-dots preserved); at/above the
-// split the icons hand off to these 3D silhouettes. One representation at a
-// time, never both.
+// split the icons hand off to these 3D silhouettes.
+// THE HAND-OFF CROSSFADES (B2, 2026-12-08): the icon sits at the plane's
+// ground point and the silhouette at its altitude, 17-28 px apart on screen
+// at the split with tilt (zoom3d baseline), so a hard switch made the plane
+// jump. Across AIR_HANDOFF_FADE_START..END the icon fades out and the
+// silhouette (with its drop-line to that same ground point) fades in, so what
+// the eye follows moves continuously. Both are drawn at their REAL positions
+// throughout: nothing is moved to make the picture smoother. Clicks still
+// split at AIR_3D_MIN_ZOOM, the middle of the fade.
 //
 // ALTITUDE HONESTY: baro altitude rendered as-is (msl, registry altitudeRef);
 // on-ground aircraft sit at 0. When 3D terrain is enabled the altitude is
@@ -55,6 +62,25 @@ import { WEB_MERCATOR_CIRCUMFERENCE_M } from '../lod.js';
  *  the 3D gate uses the SAME constant — no gap, no overlap. The repo's
  *  4.5 lowZoom split is fractional for the same structural reason. */
 export const AIR_3D_MIN_ZOOM = 8.05;
+
+/** the 2D→3D crossfade, centred on AIR_3D_MIN_ZOOM (B2): the silhouettes
+ *  fade in from START, the icons are gone at END */
+export const AIR_HANDOFF_FADE_START = 7.8;
+export const AIR_HANDOFF_FADE_END = 8.3;
+
+/** The silhouettes' opacity at a zoom (0 below the fade, 1 above it); the
+ *  icons take 1 minus this — the two always sum to one. */
+export function airHandoffFade(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 1;
+  const k = (zoom - AIR_HANDOFF_FADE_START) / (AIR_HANDOFF_FADE_END - AIR_HANDOFF_FADE_START);
+  return k <= 0 ? 0 : k >= 1 ? 1 : k;
+}
+
+/** icon-opacity for the 2D aircraft symbols: `base` below the fade, 0 at its
+ *  end (a zoom expression MapLibre evaluates per frame — no style writes) */
+export function airIconOpacityExpression(base: number): unknown[] {
+  return ['interpolate', ['linear'], ['zoom'], AIR_HANDOFF_FADE_START, base, AIR_HANDOFF_FADE_END, 0];
+}
 
 /** floats per instance: mercX, mercY, altMeters, headingDeg, band, shape,
  *  velX, velY, climb. vel* are DISPLAY-ONLY dead-reckoning rates in normalized-
@@ -581,6 +607,7 @@ uniform float u_mppSeed;   // metres per device px at the view centre (step seed
 uniform vec2 u_viewportPx; // drawing buffer size, device px
 uniform float u_dtSec;     // seconds since the poll anchor, CPU-clamped to MAX_AIR_GLIDE_SEC
 uniform vec4 u_bandColors[3];
+uniform float u_fade;      // the 2D→3D hand-off crossfade (airHandoffFade)
 out vec4 v_color;
 void main() {
   // PER-FRAME GLIDE (the satLayer pattern): poll position + broadcast-track
@@ -632,6 +659,7 @@ void main() {
   // the drop-line fades toward the ground end (altFrac 0); silhouettes
   // (altFrac 1 everywhere) keep full band alpha
   v_color.a *= mix(0.25, 1.0, a_altFrac);
+  v_color.a *= u_fade;
 }`;
 
 const AIR_FRAG_SRC = `#version 300 es
@@ -675,6 +703,7 @@ export class AirLayer implements CustomLayerInterface {
   private uViewportPx: WebGLUniformLocation | null = null;
   private uDtSec: WebGLUniformLocation | null = null;
   private uBandColors: WebGLUniformLocation | null = null;
+  private uFade: WebGLUniformLocation | null = null;
   private uProjMatrix: WebGLUniformLocation | null = null;
   private uProjTile: WebGLUniformLocation | null = null;
   private uProjClip: WebGLUniformLocation | null = null;
@@ -808,7 +837,7 @@ export class AirLayer implements CustomLayerInterface {
    *  the extra tick there coalesces harmlessly. */
   glideRepaintTick(): void {
     if (!this.map || this.tickAnchorMs == null || this.count === 0) return;
-    if (this.map.getZoom() < AIR_3D_MIN_ZOOM) return;
+    if (this.map.getZoom() < AIR_HANDOFF_FADE_START) return;
     if (airGlideDtSec(this.now(), this.tickAnchorMs) >= MAX_AIR_GLIDE_SEC) return;
     // terrain saturation (probe 2026-07-31, research/experiments.md): an
     // active terrain mesh multiplies every forced frame ~7-10x, and once
@@ -828,7 +857,7 @@ export class AirLayer implements CustomLayerInterface {
   }
 
   getCounts(): { total: number; drawn: boolean } {
-    const zoomOk = (this.map?.getZoom() ?? 0) >= AIR_3D_MIN_ZOOM;
+    const zoomOk = (this.map?.getZoom() ?? 0) >= AIR_HANDOFF_FADE_START;
     return { total: this.count, drawn: zoomOk && this.count > 0 };
   }
 
@@ -871,11 +900,16 @@ export class AirLayer implements CustomLayerInterface {
     return this.altScale;
   }
 
+  /** the silhouettes' crossfade opacity at the current zoom (harness seam) */
+  getHandoffFade(): number {
+    return airHandoffFade(this.map?.getZoom() ?? AIR_HANDOFF_FADE_END);
+  }
+
   render(gl: AnyGl, args: CustomRenderMethodInput): void {
     if (this.failStreak >= AirLayer.MAX_FAIL_STREAK) return;
     if (!this.inst || this.count === 0) return;
-    // LOD hand-off: the 2D symbol layer owns everything below the split
-    if ((this.map?.getZoom() ?? 0) < AIR_3D_MIN_ZOOM) return;
+    // LOD hand-off: the 2D symbol layer owns everything below the crossfade
+    if ((this.map?.getZoom() ?? 0) < AIR_HANDOFF_FADE_START) return;
     if (!(gl instanceof WebGL2RenderingContext)) { this.failStreak = AirLayer.MAX_FAIL_STREAK; return; } // instancing needs GL2 (maplibre v5 guarantees it)
     try {
       this.renderInner(gl, args);
@@ -934,6 +968,7 @@ export class AirLayer implements CustomLayerInterface {
     if (this.uViewportPx) gl.uniform2f(this.uViewportPx, w, h);
     if (this.uMppSeed) gl.uniform1f(this.uMppSeed, seedMetresPerDevicePixel(this.map, w, AIR_3D_MIN_ZOOM));
     if (this.uBandColors) gl.uniform4fv(this.uBandColors, BAND_COLORS.flat());
+    if (this.uFade) gl.uniform1f(this.uFade, airHandoffFade(this.map?.getZoom() ?? AIR_HANDOFF_FADE_END));
 
     if (!this.geomUploaded) {
       for (let s = 0; s < AIR_MESHES.length; s++) {
@@ -1088,6 +1123,7 @@ export class AirLayer implements CustomLayerInterface {
     this.uViewportPx = gl.getUniformLocation(p, 'u_viewportPx');
     this.uDtSec = gl.getUniformLocation(p, 'u_dtSec');
     this.uBandColors = gl.getUniformLocation(p, 'u_bandColors');
+    this.uFade = gl.getUniformLocation(p, 'u_fade');
     this.uProjMatrix = gl.getUniformLocation(p, 'u_projection_matrix');
     this.uProjTile = gl.getUniformLocation(p, 'u_projection_tile_mercator_coords');
     this.uProjClip = gl.getUniformLocation(p, 'u_projection_clipping_plane');
