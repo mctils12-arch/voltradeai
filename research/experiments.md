@@ -123596,3 +123596,46 @@ HARNESS: the platforms battery expects the six legend statuses and checks every 
 COUNTER (hardcoded_palette_hex, non-increasing): the token values now live once in client/src/lib/designTokens.ts (a test holds them equal to index.css and DESIGN.md). Six existing restatements of the same values in lib/mapIcons.ts (POWER_FUEL_COLOR nuclear/gas, the coal-terminal and iron-ore "operating" green, the NRC full/reduced tints) now read from it, with identical values and no visual change. The counter stays at 356.
 RESULT vs PRIOR: as expected. 4,510 of 5,381 platforms and every EIA/untagged OSM line now say "not stated". That is the true state of the sources.
 STARVED: no (next: the pipelines rebuild to the tileset contract, then wells).
+
+### 2026-12-08 [REPAIR] B2 — the z8 aircraft hand-off crossfades instead of jumping (v__TBD__; stacked on B1)
+TERRITORY: T-CLIENT (client/src/lib/air, client/src/pages/datamap.tsx) + harness (scripts/visual_check.mjs).
+
+PROBLEM: at z8 the flat icon disappeared and the 3D silhouette appeared in the same frame. The silhouette is drawn at the true altitude, and the icon at the ground point, so the plane visibly jumped. The 3D baseline (#1977) measured this at 24-30 px.
+
+CHANGE: both representations stay up across z7.8-8.3, centred on AIR_3D_MIN_ZOOM 8.05, the click split.
+- The icon's icon-opacity is a zoom interpolation from its base value to 0, evaluated by MapLibre. The marker-LOD pass goes through the same expression, and the icon maxzoom moves to the fade end.
+- The silhouette's alpha is multiplied by u_fade = airHandoffFade(zoom), from 0 to 1. The render, glide and count gates start at the fade start.
+- Positions are unchanged on both sides: the silhouette keeps its true altitude and the icon its ground point. Nothing is converged or invented.
+- No map-event handlers; one uniform written per frame; no allocation.
+
+EXPECTATION (set when the slice was designed): the jump becomes a blend. Per 0.1-zoom step, the perceived position (opacity-weighted icon and silhouette) moves by at most about a fifth of the icon-silhouette separation, against the whole separation in one step before.
+
+MEASURE: the zoom3d hand-off sweep.
+- Warm-up jump to z7.6, then z7.7..8.4 in 0.1 steps.
+- At each step it reads the icon position and its evaluated icon-opacity, and the silhouette position (MapLibre projection at the drawn altitude) and its u_fade.
+- Gated quantity: the hand-off's own contribution, max share change × median separation. The raw step of the weighted point is reported but not gated, because it also contains glide and poll motion.
+- Tolerance 5 px: one-third of the measured separation (about 15 px). Main moves the whole separation in one step.
+
+| build | 1440 | S24 | result |
+|---|---|---|---|
+| branch (crossfade) | 3.3 px (share 0.21 × 15.8 px) | 3.0 px (0.21 × 14.6 px) | pass |
+| control: B1 build, no crossfade | 14.7 px | 14.0 px | FAIL |
+| raw weighted-point step (not gated): branch / control | 8.1 / 18 px | 6.5 / 17.4 px | — |
+
+Control log lines:
+✗ zoom3d 1440 hand-off: the plane moves 14.7 px in one 0.1-zoom step from the hand-off alone (separation 14.7 px; tolerance 5 px)
+✗ zoom3d s24 hand-off: the plane moves 14 px in one 0.1-zoom step from the hand-off alone (separation 14 px; tolerance 5 px)
+
+Full `--page zoom3d` on the final branch: 0 hard failures, and B1 holds:
+- band field gap 0;
+- pixel check 2.4 / 2.1 px at z11.6.
+
+Screenshots at z8.0 and z8.1 show icon and silhouette blending, with no doubled plane.
+
+Tests: airHandoff.test.ts (centring, fractional maxzoom, linear fade, style-valid expression, shader pin). Counter pins: tests 1047, assertions 48459.
+
+ROLLBACK: revert the three B2 commits. The only setting is the fade band (AIR_HANDOFF_FADE_START/END).
+
+B3 (the whiskers) is not started; it has to be measured first.
+
+STARVED: no.
