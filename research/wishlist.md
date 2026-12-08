@@ -5316,3 +5316,19 @@ SEPARATE T-BOT RISK, FOR THE OWNER (independent of the options above): THE CANCE
 RECOMMENDATION: option 3 now (assigned). Leave 1 off: the volume caveat says it cannot help here, and the doubling risk is unacceptable if it ever did run. Consider 2 only as a deliberate T-BOT change: stop timers and writers first, then cancel orders, then serve read-only until exit, with a few seconds of draining configured. Expect it to shorten the visible gap little or not at all while the volume rule holds. The remaining lever is a faster boot to a passing /api/health (about 15 s today), which is measurable by the deploy-gate smoke (scripts/deploy_gate_smoke.mjs).
 DECISION NEEDED: the owner's, on 1 and 2. Nothing changes until then.
 SPEND: $0.
+
+## 2026-12-07 — LICENCE FLAG: Global Energy Monitor data carries a non-commercial promise at download (map agent; MONETIZATION TRIPWIRE item, needs the owner)
+
+Found while re-reading GEM's terms at the source for the offshore platforms layer (the lead asked for it). GEM's tracker pages say the data is "freely available under a Creative Commons Attribution 4.0 International Public License unless otherwise noted". The download form for the extraction tracker (globalenergymonitor.org/projects/global-oil-gas-extraction-tracker/download-data, read 2026-12-07) also requires ticking "I will not use this data for commercial purposes — I Agree", and links "If you need to request a commercial exemption to Global Energy Monitor's Creative Commons Public license, please visit this page" (globalenergymonitor.org/commercial-exemption).
+- WHY IT MATTERS: CC BY 4.0 alone allows commercial use. A promise made at download is a separate contract term binding whoever downloaded. Our copy is `gem-data.zip` from the owner's Drive; if it was downloaded through that form, the downloader agreed not to use it commercially. Many live layers and the API's LICENSE_MARKS rows treat GEM as freely resellable (CC BY).
+- WHAT I DID: the offshore platforms layer does NOT use GEM. Nothing existing was changed (that is the owner's call).
+- THE ASK (human): (1) say how gem-data.zip was obtained; (2) if through the form, either request GEM's commercial exemption (free/paid unknown until asked) before billing goes on, or mark GEM-derived API endpoints "conditional" in LICENSE_MARKS and keep them display-only. The aircraft-provider tripwire in providerCompliance.ts is the model for a runtime guard.
+
+## 2026-12-07 — OFFSHORE PLATFORMS: what is not in our free sources (BUILD-FIRST)
+- WHAT WE BUILT FREE: 5,381 offshore oil and gas installations from BOEM (US Gulf, public information), Sodir (Norway, NLOD) and OSM (ODbL), with structure type, status, operator, installed year, water depth, field and the source link.
+- STILL MISSING: owners/equity partners outside OSM tags, production per platform, and mobile drilling rig positions.
+  1. Raw material: BOEM publishes production by platform and lease ownership for the US Gulf, free (data.boem.gov "Production by Platform", lease owner files); Sodir publishes field production and licensees for Norway, free (NLOD). Building those joins is free work, filed in research/open_questions.md (op-1), not paid.
+  2. Accumulation: rig positions could be recorded from our own AIS archive (rigs under tow and drillships broadcast AIS), where receivers see them; filed as op-2.
+  3. Inference: no.
+  4. Paid: global per-platform ownership/production and rig tracking are sold by Rystad Energy, S&P Global (IHS Petrodata rig data) and Wood Mackenzie, price by quote. Not proposed: the free national registers cover the two densest basins we show.
+THE ASK: none.

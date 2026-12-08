@@ -2309,6 +2309,28 @@
    }
   },
   {
+   "id": "offshore_platforms",
+   "name": "Offshore oil & gas platforms",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "BOEM Data Center platform structures (US Gulf; public information) + Norwegian Offshore Directorate FactPages fixed facilities (NLOD 2.0) + OpenStreetMap man_made=offshore_platform (© OpenStreetMap contributors, ODbL), compiled by scripts/offshore_platforms_build.py",
+   "description": "5,381 offshore oil and gas installations standing at sea: BOEM's US Gulf register (1,050 complexes, public information), the Norwegian Offshore Directorate's fixed facilities (733, NLOD 2.0) and OpenStreetMap platforms not in either (3,598, ODbL). Symbol = structure type from the source's own code (fixed 1,081, floating 130, subsea 616, loading 13, unstated 3,541); colour = status as the source states it. Mobile drilling rigs are not shown (no usable source publishes their positions); removed structures are left out. Production figures are not in these sources. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "BOEM public information; NLOD 2.0 (attribution); OpenStreetMap ODbL (attribution, share-alike)",
+    "commercialOk": true,
+    "coverage": "authoritative registers for the US Gulf and the Norwegian shelf; OpenStreetMap elsewhere, as complete as OSM mapping",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "insider",
    "name": "Insider transactions (Form 4)",
    "kind": "raw",
