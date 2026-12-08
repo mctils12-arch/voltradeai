@@ -67,6 +67,17 @@
    }
   },
   {
+   "id": "cable_ships",
+   "label": "Cable ships (Wikidata cable layers with an MMSI)",
+   "layer": "cable_ships",
+   "storage": "repo",
+   "builder": "scripts/cable_ships_build.py",
+   "artifacts": ["datacore/cable_ships.json"],
+   "rebuild_every_h": 168,
+   "rebuild_note": "Wikidata's cable-layer items (ships, MMSIs, retirements) change slowly: weekly.",
+   "shrink": {"feature_count": 0.2, "items": 0.1}
+  },
+  {
    "id": "pipelines",
    "label": "Oil and gas pipelines",
    "layer": "pipelines",

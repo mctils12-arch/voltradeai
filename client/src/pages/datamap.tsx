@@ -302,6 +302,7 @@ import { attachLayerInteractions } from "@/lib/mapInteractions";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, PIPE_STATUS_LABEL, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
+import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
 import { addCableLayers, addCableApproxLayer, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
@@ -980,7 +981,7 @@ const LAYER_GROUP: Record<string, string> = {
   // proposal filed in wishlist.md (workflows are frozen).
   timezones: "base",
   celestial_paths: "base",
-  aircraft: "live", vessels: "live", trains: "live", flight_restrictions: "live",
+  aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live",
   sites: "facilities", powerplants: "facilities", nukefacilities: "facilities", military_installations: "facilities",
   plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
@@ -1718,7 +1719,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.aircraft || enabled.vessels || enabled.trains || enabled.flight_restrictions) && (
+          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Live Tracking</div>
               <div className="vt-legend-items">
@@ -1823,6 +1824,7 @@ const LegendPanel = memo(function LegendPanel({
                   </>
                 )}
                 {enabled.trains && <LegendIcon icon="vt-train" color="#2dd4bf" label="Train" />}
+                {enabled.cable_ships && <LegendIcon icon={CABLE_SHIP_ICON} color={CABLE_SHIP_COLOR} label={CABLE_SHIP_LABEL} />}
                 {enabled.flight_restrictions && (
                   <>
                     {RESTRICTION_KIND_ORDER.map((k) => (
@@ -9381,7 +9383,7 @@ export default function DataMapPage() {
 
   // ── generic live-points wiring (aircraft + vessels share the machinery) ──
   const wireLivePoints = useCallback((opts: {
-    id: "aircraft" | "vessels";
+    id: "aircraft" | "vessels" | "cable_ships";
     intervalMs: number;
     /** round 17 freshness: while this returns true, poll at fastIntervalMs
      *  and send fresh=1 (the server tightens its SWR window per-request) */
@@ -10385,6 +10387,26 @@ export default function DataMapPage() {
       },
     });
   }, [enabled.vessels, mapReady, layers, wireLivePoints, setStatus]);
+
+  // ── cable ships (RAW; lib/cableShips.ts): the vessel feed filtered by MMSI on the server ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.cable_ships) {
+      // the generic layer's own teardown (returned below) already removed its layer and source
+      setStatus("cable_ships", "off");
+      return;
+    }
+    setStatus("cable_ships", "loading");
+    return wireLivePoints({
+      id: "cable_ships",
+      intervalMs: CABLE_SHIP_POLL_MS,
+      toFeatures: (d) => cableShipFeatures(d) as any[],
+      iconLayout: CABLE_SHIP_ICON_LAYOUT,
+      iconPaint: CABLE_SHIP_ICON_PAINT,
+      onClick: (p) => setDetail({ kind: "vessel", ...cableShipDetail(p) }),
+    });
+  }, [enabled.cable_ships, mapReady, wireLivePoints, setStatus]);
 
   // ── strategic sites (RAW; opens the detail card) ──
   useEffect(() => {
