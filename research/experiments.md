@@ -123639,3 +123639,18 @@ TESTS:
 - tsc 6 <= 6.
 DATASET: datacore/datasets.json row cable_ships (rebuild_every_h 168: Wikidata's cable-layer items change slowly; shrink feature_count 0.2, items 0.1). The manifest is recorded with scripts/cable_ships_build.py --manifest-only on a clean checkout, in its own commit after this one: first version, builder git_dirty false.
 STARVED: no.
+
+## 2026-12-08 — [RESEARCH] Cable-fault ground truth where our receivers see (sc-4): five navigational-warning sources assessed for licence and machine readability; none is both open and known to cover the North Sea / Baltic (v__TBD__)
+VERSION: v__TBD__ (research files only).
+TERRITORY: Agent B, map work order Part 3 item 6 follow-up (the lead's sc-4 instruction: "assess NGA and the UK/Baltic notice sources for licence and machine readability, and file the result; do not build a detector").
+PRIOR: at least one source would be openly licensed and machine readable for UK or Baltic waters.
+RESULT (live probes 2026-12-08 ~22:56Z; the detail is in open_questions.md sc-4):
+- NGA MSI: JSON API with history, US public domain (with NGA's disclaimer). It answered 503 from here again. Its coverage of our waters is unmeasured.
+- UKHO NAVAREA I / WZ: an HTML in-force list (31 warnings, 1 cable-related: a survey along a charted cable). Crown copyright: a parsed (non-PDF) digital copy needs UKHO's permission.
+- Swedish Maritime Administration (Baltic coordinator): HTML in-force lists, 0 cable warnings today, publication needs permission.
+- BSH: PDFs, copyrighted, a licence is needed for derived products.
+- Fintraffic Digitraffic (CC BY 4.0): the nautical-warnings API has been removed (404, absent from the OpenAPI document).
+- RESULT vs PRIOR: wrong. None is both open and proven for our waters.
+- Next: retry NGA and measure its HYDROLANT coverage. Failing that, the owner asks UKHO for permission (wishlist). Polling must start before any history exists.
+Nothing built; no detector.
+STARVED: no.
