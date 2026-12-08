@@ -58,6 +58,54 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "cable_ships": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_ships",
+   "version": "20261208-08a407d7",
+   "status": "published",
+   "built_at": "2026-12-08",
+   "builder": {
+    "script": "scripts/cable_ships_build.py",
+    "git_sha": "a79acd03963f6241f63d2eb8840c14fb09f5d064",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Wikidata: instance of cable layer (Q348741) with MMSI (P587)",
+     "as_of": "2026-12-08",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 26
+    }
+   ],
+   "source_date": "2026-12-08",
+   "licence": "CC0 1.0 (Wikidata)",
+   "attribution": "Wikidata (CC0)",
+   "feature_count": 26,
+   "coverage": {
+    "items": 61,
+    "left_out": 35,
+    "ships": 26
+   },
+   "artifacts": [
+    {
+     "path": "datacore/cable_ships.json",
+     "bytes": 7332,
+     "sha256": "030e62a6c27efca20a7f8196643cd8575f35144062f71fc6b79e29b17de79e3e"
+    }
+   ],
+   "bytes": 7332,
+   "content_hash": "sha256:08a407d7f5a1a8af56a9caf91de4c0f151d4f145ca6b8e4b5948d56a1dbc8da0",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "offshore_platforms": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "offshore_platforms",
