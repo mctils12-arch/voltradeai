@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { splitTrips, fullTrackAsync, tripsCoverage, classifyTrip, TRIP_GAP_SEC, type ArchivedFix } from "./aircraftTrips";
@@ -190,4 +190,62 @@ test("fullTrackAsync bloom: a rewritten file is re-read (size/mtime key), never 
   writeFileSync(fp, JSON.stringify({ t: t0, i: "aaaaaa", la: 1, lo: 1 }) + "\n" + JSON.stringify({ t: t0 + 9, i: "bbbbbb", la: 2, lo: 2 }) + "\n");
   assert.equal((await fullTrackAsync("aircraft", "bbbbbb", base)).length, 1);
   rmSync(base, { recursive: true, force: true });
+});
+
+// ── persisted filters (2026-12-08, owner report "speed is an issue") ─────────
+// REGRESSION: the in-memory filters died on every deploy and after every idle
+// drop, so the next trip-history card streamed every retained hour file again
+// (113.8 s live, 2026-09-30). The filters now persist beside the archive.
+test("bloom sidecars: after a restart / idle drop the scan loads the filters from disk and skips files, same rows", async () => {
+  const { _resetBloomCache, _resetBloomPrune, bloomCacheSize, bloomIndexDir, scanArchiveRows } = await import("./aircraftTrips");
+  _resetBloomCache(); _resetBloomPrune();
+  const base = mkdtempSync(path.join(tmpdir(), "bloomside-"));
+  const dir = path.join(base, "aircraft");
+  mkdirSync(dir, { recursive: true });
+  const t0 = Math.floor(Date.parse("2026-08-05T10:00:00Z") / 1000);
+  const hours = ["10", "11", "12", "13"];
+  hours.forEach((h, k) => writeFileSync(path.join(dir, `2026-08-05-${h}.jsonl`),
+    [{ t: t0 + k * 3600, i: k === 2 ? "abe872" : "111111", la: 1, lo: 1, al: 100 }, { t: t0 + k * 3600 + 5, i: "222222", la: 2, lo: 2 }]
+      .map((r) => JSON.stringify(r)).join("\n") + "\n"));
+  const rows = async () => { const out: unknown[] = []; const st = await scanArchiveRows("aircraft", ["abe872"], base, {}, (r) => out.push(r)); return { out, st }; };
+  const cold = await rows();
+  assert.equal(cold.st.files_read, 4, "the first scan ever streams every hour file");
+  assert.equal(cold.st.filters_from_disk, 0);
+  const idx = bloomIndexDir(base, "aircraft");
+  assert.deepEqual(readdirSync(idx).sort(), hours.map((h) => `2026-08-05-${h}.jsonl.bloom`), "one sidecar per closed hour file");
+  _resetBloomCache(); // what a deploy or the 12-min idle drop does
+  assert.equal(bloomCacheSize(), 0);
+  const after = await rows();
+  assert.deepEqual(after.out, cold.out, "identical rows");
+  assert.equal(after.st.filters_from_disk, 4, "every filter came back from disk");
+  assert.equal(after.st.files_skipped_by_filter, 3, "the three hour files without the hex are not streamed");
+  assert.equal(after.st.files_read, 1, "only the hour file holding the hex is read");
+  // a rewritten hour file: its old sidecar no longer matches (size/mtime) and is never trusted
+  writeFileSync(path.join(dir, "2026-08-05-10.jsonl"), JSON.stringify({ t: t0, i: "abe872", la: 3, lo: 3, al: 200 }) + "\n");
+  _resetBloomCache();
+  const rewritten = await rows();
+  assert.equal(rewritten.out.length, 2, "the rewritten file's new row is found, not stale-skipped");
+  assert.equal(rewritten.st.filters_from_disk, 3);
+  // a sidecar whose hour file is gone (retention / offload) is deleted, a stray temp file too
+  rmSync(path.join(dir, "2026-08-05-13.jsonl"));
+  writeFileSync(path.join(idx, "2026-08-05-09.jsonl.bloom.123.tmp"), "x");
+  _resetBloomPrune();
+  await rows();
+  assert.deepEqual(readdirSync(idx).sort(), hours.slice(0, 3).map((h) => `2026-08-05-${h}.jsonl.bloom`), "bounded: one sidecar per hour file still on disk");
+  rmSync(base, { recursive: true, force: true });
+  rmSync(`${base}_index`, { recursive: true, force: true });
+});
+
+test("bloom sidecar codec: round trip; a truncated, foreign or other-version sidecar is refused", async () => {
+  const { encodeBloomSidecar, decodeBloomSidecar, bloomAdd, bloomMayHave } = await import("./aircraftTrips");
+  const bits = new Uint8Array(1 << 15);
+  bloomAdd(bits, "abe872");
+  const buf = encodeBloomSidecar(1234, 1700000000123, bits);
+  const back = decodeBloomSidecar(buf, 1234, 1700000000123);
+  assert.ok(back && bloomMayHave(back, "abe872"));
+  assert.equal(decodeBloomSidecar(buf, 1235, 1700000000123), null, "another size");
+  assert.equal(decodeBloomSidecar(buf, 1234, 1700000000124), null, "another mtime");
+  assert.equal(decodeBloomSidecar(buf.subarray(0, buf.length - 1), 1234, 1700000000123), null, "truncated");
+  const foreign = Buffer.from(buf); foreign.writeUInt32LE(0, 0);
+  assert.equal(decodeBloomSidecar(foreign, 1234, 1700000000123), null, "no magic");
 });

@@ -171,6 +171,18 @@ const BLOOM_MAX_FILES = 2000; // ~64 MB hard cap; oldest evicted first
 // rebuilt by the next scan exactly as after a deploy (closed hours only, built
 // from a stream that completed cleanly — the rebuild path below is the only
 // build path there is). FIFO cap eviction unchanged.
+//
+// PERSISTED FILTERS (2026-12-08, owner report "speed is an issue", the card's
+// "loading trip history ... can take a minute"): the in-memory filters died
+// on every deploy and after every 12-min idle drop, so the next card paid the
+// whole cold scan again (113.8 s live 2026-09-30; warm 0.37 s live today).
+// Each filter is now also written once to a sidecar file beside the archive
+// (`<archiveBase>_index/<kind>/<hour file>.bloom`, 32 KB + a 24-byte header
+// holding the hour file's size and mtime). A scan that misses the memory
+// cache loads the sidecar before it would stream the hour file; a sidecar
+// whose size/mtime no longer match its hour file is ignored and rebuilt.
+// Bounded (Law IV): at most one sidecar per hour file still on disk; sidecars
+// of hour files that retention or offload removed are deleted by the scan.
 const bloomCache = idleTtlMap<string, Uint8Array>("aircraftTrips.bloomCache");
 // memory audit 2026-11-03 A0: bytes = files × 32 KB filter (arithmetic, no walk)
 registerHeapGauge("aircraftTrips.bloomCache", () => ({ entries: bloomCache.size, bytes: bloomCache.size * (BLOOM_BITS >> 3), cap: BLOOM_MAX_FILES }));
@@ -197,6 +209,69 @@ export function bloomCacheSize(): number { return bloomCache.size; }
 export function _resetBloomCache(): void { bloomCache.clear(); }
 const ID_RE = /"i":"([^"]+)"/;
 
+// ── persisted filters (2026-12-08) ──
+const SIDECAR_MAGIC = 0x31425456; // "VTB1" little-endian
+const SIDECAR_HEADER = 24; // magic u32 | bits u32 | size f64 | mtime f64
+const SIDECAR_EXT = ".bloom";
+/** where a kind's sidecar filters live: beside the archive, never inside it
+ *  (archiveStats and the offload walk the archive's own kind dirs) */
+export function bloomIndexDir(baseDir: string, kind: string): string {
+  return path.join(`${baseDir}_index`, kind);
+}
+/** Pure: a filter + the hour file's size/mtime -> the sidecar bytes. */
+export function encodeBloomSidecar(size: number, mtimeMs: number, bits: Uint8Array): Buffer {
+  const buf = Buffer.alloc(SIDECAR_HEADER + bits.length);
+  buf.writeUInt32LE(SIDECAR_MAGIC, 0);
+  buf.writeUInt32LE(BLOOM_BITS, 4);
+  buf.writeDoubleLE(size, 8);
+  buf.writeDoubleLE(mtimeMs, 16);
+  buf.set(bits, SIDECAR_HEADER);
+  return buf;
+}
+/** Pure: the filter, only when the sidecar is whole and was built from THIS
+ *  version of the hour file (same size and mtime); null otherwise. */
+export function decodeBloomSidecar(buf: Buffer, size: number, mtimeMs: number): Uint8Array | null {
+  if (buf.length !== SIDECAR_HEADER + (BLOOM_BITS >> 3)) return null;
+  if (buf.readUInt32LE(0) !== SIDECAR_MAGIC || buf.readUInt32LE(4) !== BLOOM_BITS) return null;
+  if (buf.readDoubleLE(8) !== size || buf.readDoubleLE(16) !== mtimeMs) return null;
+  return new Uint8Array(buf.subarray(SIDECAR_HEADER)); // a copy: the read buffer is not kept
+}
+async function loadBloomSidecar(dir: string, file: string, size: number, mtimeMs: number): Promise<Uint8Array | null> {
+  try { return decodeBloomSidecar(await fs.promises.readFile(path.join(dir, file + SIDECAR_EXT)), size, mtimeMs); } catch { return null; }
+}
+async function saveBloomSidecar(dir: string, file: string, size: number, mtimeMs: number, bits: Uint8Array): Promise<boolean> {
+  const fp = path.join(dir, file + SIDECAR_EXT);
+  const tmp = `${fp}.${process.pid}.tmp`;
+  try {
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(tmp, encodeBloomSidecar(size, mtimeMs, bits));
+    await fs.promises.rename(tmp, fp); // a reader never sees half a filter
+    return true;
+  } catch (e: unknown) {
+    // the filter still serves from memory; the next cold scan rebuilds it
+    console.warn(`[trips] could not persist the id filter for ${file}: ${e instanceof Error ? e.message : String(e)}`);
+    await fs.promises.rm(tmp, { force: true }).catch(() => undefined);
+    return false;
+  }
+}
+/** Delete sidecars (and stray temp files) whose hour file is gone. Returns how many. */
+const PRUNE_EVERY_MS = 10 * 60_000;
+const lastPrune = new Map<string, number>(); // index dir -> last prune (ms); bounded at 16
+export function _resetBloomPrune(): void { lastPrune.clear(); }
+export async function pruneBloomSidecars(baseDir: string, kind: string, hourFiles: ReadonlySet<string>): Promise<number> {
+  const dir = bloomIndexDir(baseDir, kind);
+  let names: string[] = [];
+  try { names = await fs.promises.readdir(dir); } catch { return 0; }
+  let n = 0, failed = 0;
+  for (const name of names) {
+    const keep = name.endsWith(SIDECAR_EXT) && hourFiles.has(name.slice(0, -SIDECAR_EXT.length));
+    if (keep) continue;
+    try { await fs.promises.unlink(path.join(dir, name)); n++; } catch { failed++; }
+  }
+  if (failed) console.warn(`[trips] ${failed} orphaned id-filter sidecar(s) in ${dir} could not be deleted; the next prune retries`);
+  return n;
+}
+
 /** What one archive scan touched (aircraftTrackData.ts reports it). */
 export interface ArchiveScanStats {
   /** hour files inside the requested window */
@@ -207,6 +282,8 @@ export interface ArchiveScanStats {
   files_read: number;
   /** stream bailed partway (corrupt/truncated/vanished): rows may be missing */
   files_failed: number;
+  /** id filters this scan loaded from their sidecar files instead of streaming the hour file */
+  filters_from_disk: number;
 }
 
 /** ONE streamed pass over a kind's local hour files for one OR MORE ids
@@ -221,13 +298,21 @@ export async function scanArchiveRows(
   opts: { fromSec?: number; toSec?: number },
   onRow: (row: Record<string, unknown>, file: string) => void,
 ): Promise<ArchiveScanStats> {
-  const stats: ArchiveScanStats = { files_in_window: 0, files_skipped_by_filter: 0, files_read: 0, files_failed: 0 };
+  const stats: ArchiveScanStats = { files_in_window: 0, files_skipped_by_filter: 0, files_read: 0, files_failed: 0, filters_from_disk: 0 };
   const dir = path.join(baseDir, kind);
   if (!ids.length || !fs.existsSync(dir)) return stats;
   let files: string[] = [];
   try { files = fs.readdirSync(dir).sort(); } catch { return stats; }
   const one = ids.length === 1 ? ids[0] : null;
   const idSet = new Set(ids);
+  const idxDir = bloomIndexDir(baseDir, kind);
+  const remember = (key: string, b: Uint8Array) => {
+    if (bloomCache.size >= BLOOM_MAX_FILES) {
+      const first = bloomCache.keys().next().value;
+      if (first !== undefined) bloomCache.delete(first);
+    }
+    bloomCache.set(key, b);
+  };
   for (const f of files) {
     if (!/^\d{4}-\d{2}-\d{2}-\d{2}\.jsonl(\.gz)?$/.test(f)) continue;
     // hour-file prefilter by the requested window (file hour in UTC)
@@ -244,9 +329,11 @@ export async function scanArchiveRows(
     let key = "";
     let bloom: Uint8Array | undefined;
     let building: Uint8Array | null = null;
+    let size = 0, mtime = 0;
     try {
       const st = fs.statSync(fp);
-      key = `${kind}/${f}:${st.size}:${Math.floor(st.mtimeMs)}`;
+      size = st.size; mtime = Math.floor(st.mtimeMs);
+      key = `${kind}/${f}:${size}:${mtime}`;
       bloom = bloomCache.get(key);
       if (!bloom) {
         const hourMs = Date.parse(f.slice(0, 13).replace(/-(\d{2})$/, "T$1:00:00Z"));
@@ -254,6 +341,11 @@ export async function scanArchiveRows(
         if (Number.isFinite(hourMs) && hourMs + 2 * 3600_000 <= Date.now()) building = new Uint8Array(BLOOM_BITS >> 3);
       }
     } catch { continue; }
+    if (!bloom && building) {
+      // 2026-12-08: the filter a previous process (or the idle drop) lost, from disk
+      const fromDisk = await loadBloomSidecar(idxDir, f, size, mtime);
+      if (fromDisk) { bloom = fromDisk; building = null; stats.filters_from_disk++; remember(key, fromDisk); }
+    }
     if (bloom) {
       const b = bloom;
       if (!ids.some((id) => bloomMayHave(b, id))) { stats.files_skipped_by_filter++; continue; }
@@ -272,12 +364,17 @@ export async function scanArchiveRows(
     });
     if (ok) stats.files_read++; else stats.files_failed++;
     if (building && ok) {
-      if (bloomCache.size >= BLOOM_MAX_FILES) {
-        const first = bloomCache.keys().next().value;
-        if (first !== undefined) bloomCache.delete(first);
-      }
-      bloomCache.set(key, building);
+      remember(key, building);
+      await saveBloomSidecar(idxDir, f, size, mtime, building);
     }
+  }
+  // sidecars of hour files retention/offload removed: at most every 10 min per kind dir
+  const pk = idxDir;
+  const nowMs = Date.now();
+  if (nowMs - (lastPrune.get(pk) ?? 0) >= PRUNE_EVERY_MS) {
+    lastPrune.set(pk, nowMs);
+    if (lastPrune.size > 16) lastPrune.delete(lastPrune.keys().next().value as string);
+    await pruneBloomSidecars(baseDir, kind, new Set(files));
   }
   return stats;
 }
