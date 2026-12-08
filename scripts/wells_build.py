@@ -348,13 +348,68 @@ def to_feature(r):
             "geometry": {"type": "Point", "coordinates": [round(r["lon"], 6), round(r["lat"], 6)]}}
 
 
+# ── the aggregate for z0-z5 (lead's ask 2026-12-08): counts per grid cell, drawn as an aggregate ──
+# A cell's point is the CELL CENTRE, not a well. It counts only the wells NOT drawn individually at
+# that zoom (gate > zoom), so at every zoom aggregate + individual = every well, nothing twice.
+AGG_LEVELS = ((0, 10.0), (2, 5.0), (4, 2.0), (5, 1.0))   # (first zoom it serves, cell size in degrees)
+AGG_SOURCE = "registers_agg"
+AGG_FIELDS = {
+    "point_count": {"type": "integer", "required": True, "note": "wells in this cell not drawn individually at this zoom"},
+    "zl": {"type": "integer", "enum": [z for z, _ in AGG_LEVELS], "required": True,
+           "note": "the aggregate level: drawn from this zoom up to the next level's zoom"},
+    "cell_deg": {"type": "number", "required": True, "note": "cell size in degrees; the point is the cell centre"},
+    **{f"c_{s}": {"type": "integer", "note": f"wells with status {s} in the cell"} for s in STATUSES},
+}
+
+
+def level_for_zoom(z):
+    """The aggregate level that serves zoom z (z < 6)."""
+    return max(zl for zl, _ in AGG_LEVELS if zl <= z)
+
+
+def aggregate_features(recs):
+    """One feature per (level, occupied cell). Counts only wells whose own gate is above every zoom the level serves."""
+    out = []
+    levels = sorted(AGG_LEVELS)
+    for i, (zl, deg) in enumerate(levels):
+        last_zoom = (levels[i + 1][0] if i + 1 < len(levels) else 6) - 1
+        cells = {}
+        for r in recs:
+            if GATE[r["status"]] <= last_zoom:      # drawn individually somewhere in this level's zooms
+                continue
+            ix, iy = int((r["lon"] + 180) // deg), int((r["lat"] + 90) // deg)
+            c = cells.setdefault((ix, iy), {s: 0 for s in STATUSES})
+            c[r["status"]] += 1
+        for (ix, iy), c in sorted(cells.items()):
+            lon, lat = -180 + (ix + 0.5) * deg, -90 + (iy + 0.5) * deg
+            props = {"source": AGG_SOURCE, "confidence": "derived", "zg": zl, "point_count": sum(c.values()), "zl": zl,
+                     "cell_deg": deg, **{f"c_{s}": n for s, n in c.items() if n}}
+            out.append({"type": "Feature", "id": stable_id(AGG_SOURCE, f"{zl}:{ix}:{iy}"), "properties": props,
+                        "geometry": {"type": "Point", "coordinates": [round(lon, 6), round(lat, 6)]}})
+    return out
+
+
 def spec(counts, as_of, retrieved):
+    agg_src = {"id": AGG_SOURCE, "name": "Counts per grid cell of the three registers' wells (our aggregate)",
+               "url": BOEM_PAGE, "licence": "derived from BOEM (public), Sodir (NLOD 2.0) and NSTA (Open User Licence)",
+               "licence_url": "https://data.norge.no/nlod/en/2.0",
+               "licence_clause": "Counts of the three sources above, each of which allows commercial use with attribution.",
+               "commercial_use": True, "share_alike": False, "as_of": max(as_of.values()), "retrieved": retrieved,
+               "feature_count": counts.get(AGG_SOURCE, 0)}
     return {
         "contract": 1, "id": "wells", "title": "Oil and gas wells (offshore registers)", "builder": "scripts/wells_build.py",
         "attribution": ATTRIBUTION,
         "sources": [{"id": k, **v, "as_of": as_of[k], "retrieved": retrieved, "feature_count": counts.get(k, 0)}
-                    for k, v in SOURCES.items()],
+                    for k, v in SOURCES.items()] + [agg_src],
         "sublayers": [{
+            "id": "wells_agg", "geometry": "point", "minzoom": 0, "maxzoom": 5, "fields": AGG_FIELDS,
+            "lod": [{"minzoom": zl, "rule": f"aggregate level zl={zl}: wells counted per {deg:g}-degree cell, the point at the "
+                                            f"cell centre (not a well); only wells not drawn individually at these zooms; "
+                                            f"the page draws level zl from zoom {zl} to the next level"}
+                    for zl, deg in AGG_LEVELS],
+            "confidence_rule": "derived: a count of the registers' wells per grid cell (rule in lod)",
+            "max_age_h": 24 * 45, "rebuild_every_h": 24 * 30, "shrink": {"max_drop_fraction": 0.05},
+        }, {
             "id": "wells", "geometry": "point", "minzoom": 0, "maxzoom": MAXZOOM, "fields": FIELDS,
             "lod": [
                 {"minzoom": 0, "rule": "status in (proposed, construction): wells permitted or being drilled now"},
@@ -381,6 +436,11 @@ def write_contract(recs, out_dir, as_of):
                 feat = to_feature(r)
             seen.add(feat["id"])
             counts[r["source"]] = counts.get(r["source"], 0) + 1
+            f.write(json.dumps(feat, separators=(",", ":"), ensure_ascii=False) + "\n")
+    agg = aggregate_features(recs)
+    counts[AGG_SOURCE] = len(agg)
+    with open(os.path.join(out_dir, "wells_agg.geojsonl"), "w") as f:
+        for feat in agg:
             f.write(json.dumps(feat, separators=(",", ":"), ensure_ascii=False) + "\n")
     retrieved = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     with open(os.path.join(out_dir, "spec.json"), "w") as f:
