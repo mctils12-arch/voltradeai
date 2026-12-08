@@ -31,6 +31,7 @@ Every value carries where it came from: `wp` (Wikipedia, with revid) and `fcc`
 (FCC, with the report id and the join rule) are separate sub-objects of an
 item, so the card can say "(Wikipedia)" / "(FCC, matched by name)".
 """
+import html
 import json
 import os
 import re
@@ -108,8 +109,11 @@ def parse_infobox(wikitext):
 
 
 def strip_markup(s):
-    s = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|<!--.*?-->", "", s or "", flags=re.S)
-    s = re.sub(r"\{\{\s*(?:flagicon|flag icon|flagdeco)[^}]*\}\}", "", s, flags=re.I)
+    s = re.sub(r"<ref[^>]*/>|<ref.*?</ref>|<!--.*?(-->|$)", "", s or "", flags=re.S)
+    s = s.replace("-->", "")
+    s = re.sub(r"<br\s*/?>", ", ", s, flags=re.I)
+    s = html.unescape(s).replace("\xa0", " ")
+    s = re.sub(r"\{\{\s*(?:flagicon|flag icon|flagdeco|flagcountry|flag)\s*\|[^}]*\}\}", "", s, flags=re.I)
     s = re.sub(r"\{\{\s*[Cc]oord\s*\|[^}]*\}\}", "", s)
     s = re.sub(r"\[\[(?:[^\]|]*\|)?([^\]]+)\]\]", r"\1", s)
     s = re.sub(r"\{\{\s*(?:nowrap|nobr)\s*\|([^}]*)\}\}", r"\1", s, flags=re.I)
@@ -451,3 +455,243 @@ def enrich(doc, sitelinks, wikitext, fcc):
         doc["wikidata"][q]["fcc"] = rec
         counts["fcc"] += 1
     return counts
+
+
+# ── Part 3 item 3: cables our OSM source lacks, as APPROXIMATE paths ───────
+# A reference cable (Wikipedia's international list or a Wikidata "submarine
+# communications cable" item) that the file does not hold is drawn only when at
+# least two of its published landing points can be PLACED from an identifier:
+# an inline {{Coord}} in the infobox item, or the linked place's own Wikidata
+# coordinates (P625). The path is straight great-circle legs between those
+# points in the order the source lists them: confidence "approximate", drawn
+# dashed, and the card says the real route is not in our sources. Never a
+# surveyed route, never a guessed landing point.
+WIKI_LIST_TITLE = "List of international submarine communications cables"
+WD_CABLE_CLASS = "Q506572"
+APPROX_ID_BASE = 2 ** 50          # feature id = APPROX_ID_BASE + the QID's number (stable, never an OSM way id)
+# a link to one of these is the country/region a landing point is in, not the landing place
+REGION_CLASSES = {"Q6256", "Q3624078", "Q7275", "Q15634554", "Q46395", "Q35657", "Q10864048", "Q1763527",
+                  "Q161243", "Q112099", "Q3336843", "Q202216", "Q13417250", "Q11828004", "Q1048835", "Q5852411",
+                  "Q16110", "Q24746", "Q180673", "Q17305", "Q23442"}
+
+
+def gc_points(a, b, step_km=150.0):
+    """Points along the great circle a->b ([lon, lat]), ends included, legs <= step_km."""
+    import math
+    lon1, lat1, lon2, lat2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    d = 2 * math.asin(math.sqrt(math.sin((lat2 - lat1) / 2) ** 2 +
+                                math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2))
+    n = max(1, int(math.ceil(d * 6371.0 / step_km)))
+    if d == 0:
+        return [list(a), list(b)]
+    out = []
+    for i in range(n + 1):
+        f = i / n
+        A = math.sin((1 - f) * d) / math.sin(d)
+        B = math.sin(f * d) / math.sin(d)
+        x = A * math.cos(lat1) * math.cos(lon1) + B * math.cos(lat2) * math.cos(lon2)
+        y = A * math.cos(lat1) * math.sin(lon1) + B * math.cos(lat2) * math.sin(lon2)
+        z = A * math.sin(lat1) + B * math.sin(lat2)
+        out.append([round(math.degrees(math.atan2(y, x)), 4), round(math.degrees(math.atan2(z, math.hypot(x, y))), 4)])
+    return out
+
+
+def unwrap(coords):
+    """Make a polyline continuous across the antimeridian (MapLibre draws lon > 180 correctly)."""
+    out = [list(coords[0])]
+    for lon, lat in coords[1:]:
+        prev = out[-1][0]
+        while lon - prev > 180:
+            lon -= 360
+        while lon - prev < -180:
+            lon += 360
+        out.append([round(lon, 4), lat])
+    return out
+
+
+def place_landing(item, title_qid, places):
+    """[lon, lat], how it was placed, the place QID — or (None, None, None).
+    An inline {{Coord}} wins; else the first linked page that is a place with
+    coordinates and not a country/region."""
+    if item.get("coord"):
+        return item["coord"], "coord", None
+    for q in ([item["qid"]] if item.get("qid") else []) + [title_qid.get(t) for t in item.get("links", [])]:
+        pl = places.get(q) if q else None
+        if not pl or set(pl.get("p31", [])) & REGION_CLASSES or not pl.get("p625"):
+            continue
+        c = pl["p625"]
+        return [round(c[0], 4), round(c[1], 4)], "place", q
+    return None, None, None
+
+
+def approximate_feature(qid, label, landing, title_qid, places, source):
+    """One approximate cable from its listed landing points, or None (< 2 placed)."""
+    placed = []
+    for it in landing:
+        pt, how, pq = place_landing(it, title_qid, places)
+        if pt and (not placed or pt != placed[-1][0]):
+            placed.append((pt, it["name"], how, pq))
+    if len(placed) < 2:
+        return None
+    coords = [placed[0][0]]
+    for (a, *_), (b, *_) in zip(placed, placed[1:]):
+        coords += gc_points(a, b)[1:]
+    coords = unwrap(coords)
+    props = {"t": "telecom", "id": APPROX_ID_BASE + int(qid[1:]), "n": label, "wd": qid,
+             "source": source, "confidence": "approximate", "km": round(sum(
+                 _km(a, b) for a, b in zip(coords, coords[1:])), 1)}
+    placed_rec = [{"name": n, "how": h, **({"place": q} if q else {})} for _, n, h, q in placed]
+    return ({"type": "Feature", "properties": props, "geometry": {"type": "LineString", "coordinates": coords}},
+            placed_rec)
+
+
+def _km(a, b):
+    import math
+    dx = math.radians(b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot(dx, math.radians(b[1] - a[1])) * 6371.0
+
+
+def file_qids(doc):
+    qs = set()
+    for f in doc["features"]:
+        p = f["properties"]
+        if p.get("wd"):
+            qs.add(p["wd"])
+        if p.get("s") is not None and doc["systems"][p["s"]].get("wikidata"):
+            qs.add(doc["systems"][p["s"]]["wikidata"])
+    qs |= {g["wd"] for g in doc.get("groups", []) if g.get("wd")}
+    return qs
+
+
+def add_missing_cables(doc, out, refs, wikitext, title_qid, places, item_facts):
+    """Append an approximate feature for every reference item the file does not
+    hold whose landing points can be placed (approximate_feature).
+
+    refs: {qid: {"label", "enwiki", "source": "wikipedia_list"|"wikidata_class",
+                 "wd_landing": [place QIDs from P2789/P559]}}
+    wikitext: {enwiki title: (revid, text)}; places: {qid: {"p31": [...], "p625": [lon, lat]}}
+    item_facts(qid) -> the item's Wikidata card facts (labels resolved), added to out["wikidata"].
+    `doc` is the OSM file (only read, for the QIDs it already holds); the
+    approximate cables go into `out` (their own file and map source, so the OSM
+    file's counts stay OSM counts). Returns counts."""
+    out["features"], out["wikidata"] = [], {}
+    have = file_qids(doc)
+    counts = {"reference_items": len(refs), "already_in_file": 0, "no_landing_points": 0, "under_two_placed": 0, "added": 0}
+    added = []
+    for q in sorted(refs, key=lambda x: int(x[1:])):
+        r = refs[q]
+        if q in have:
+            counts["already_in_file"] += 1
+            continue
+        landing, wp = [], None
+        rev = wikitext.get(r.get("enwiki") or "")
+        if rev:
+            wp = wikipedia_facts(parse_infobox(rev[1]), rev[0], r["enwiki"])
+            landing = landing_items((parse_infobox(rev[1]) or {}).get("landing_points", ""))
+        source = "wikipedia" if landing else "wikidata"
+        if not landing and len(r.get("wd_landing", [])) == 2:
+            # Wikidata's connects/terminus statements carry no route order: only a two-point set
+            # draws one honest leg; three or more would draw a made-up order (2Africa: 46 points)
+            landing = [{"name": (places.get(pq) or {}).get("label") or pq, "links": [], "qid": pq}
+                       for pq in r.get("wd_landing", [])]
+        if not landing:
+            counts["no_landing_points"] += 1
+            continue
+        res = approximate_feature(q, r.get("label") or q, landing, title_qid, places, source)
+        if not res:
+            counts["under_two_placed"] += 1
+            continue
+        feat, placed = res
+        facts = dict(item_facts(q) or {"qid": q})
+        if r.get("label"):
+            facts.setdefault("label", r["label"])
+        if wp:
+            facts["wp"] = wp
+        facts["approx"] = {"placed": placed, "reference": r.get("source")}
+        out["wikidata"][q] = facts
+        added.append(feat)
+        counts["added"] += 1
+    out["features"] = added
+    counts["approx_km"] = round(sum(f["properties"]["km"] for f in added))
+    return counts
+
+
+def _claim_ids(ent, pid):
+    return [c["mainsnak"]["datavalue"]["value"]["id"] for c in (ent or {}).get("claims", {}).get(pid, [])
+            if c.get("mainsnak", {}).get("snaktype") == "value" and isinstance(c["mainsnak"].get("datavalue", {}).get("value"), dict)]
+
+
+def parse_wikipedia_list(wikitext):
+    """Rows of the list's 'Alphabetic list' section: {title|None, name} (only titles are used: each
+    resolves to its Wikidata item through the article's own sitelink)."""
+    body = (wikitext or "").split("==Alphabetic list==", 1)[-1]
+    body = re.split(r"\n==[^=]", body, maxsplit=1)[0]
+    rows = []
+    for line in body.splitlines():
+        m = re.match(r"\*\s*\[\[([^\]|]+)(?:\|([^\]]+))?\]\]", line.strip())
+        if m:
+            rows.append({"title": m.group(1).strip(), "name": (m.group(2) or m.group(1)).strip()})
+    return rows
+
+
+def fetch_reference_items(user_agent, wd_get, cache_dir=None):
+    """{qid: {"label", "enwiki", "source", "wd_landing"}} — Wikipedia's international
+    list (through each row's article sitelink) and Wikidata's P31=Q506572 items."""
+    wt = json.loads(_get(WIKIPEDIA_API + "?" + urllib.parse.urlencode({"action": "parse", "page": WIKI_LIST_TITLE, "prop": "wikitext",
+                                                                     "format": "json", "formatversion": 2}), user_agent,
+                         os.path.join(cache_dir, "wp_list.json") if cache_dir else None))
+    rows = parse_wikipedia_list(wt["parse"]["wikitext"])
+    titles = sorted({r["title"] for r in rows if r["title"]})
+    list_q = set()
+    for i in range(0, len(titles), 50):
+        doc = wd_get({"action": "wbgetentities", "sites": "enwiki", "titles": "|".join(titles[i:i + 50]), "props": "info",
+                      "redirects": "yes"}, f"listq_{i}_{len(titles)}")
+        list_q |= {q for q in (doc.get("entities") or {}) if q.startswith("Q")}
+    class_q, off = [], 0
+    while True:
+        d = wd_get({"action": "query", "list": "search", "srsearch": f"haswbstatement:P31={WD_CABLE_CLASS}", "srnamespace": 0,
+                    "srlimit": 500, "sroffset": off, "srprop": ""}, f"class_{off}")
+        class_q += [x["title"] for x in (d.get("query") or {}).get("search", [])]
+        if "continue" not in d:
+            break
+        off = d["continue"]["sroffset"]
+    qs = sorted(list_q | set(class_q))
+    out = {}
+    for i in range(0, len(qs), 50):
+        doc = wd_get({"action": "wbgetentities", "ids": "|".join(qs[i:i + 50]), "props": "labels|claims|sitelinks",
+                      "languages": "en", "sitefilter": "enwiki"}, f"refs_{i}_{len(qs)}")
+        for q, e in (doc.get("entities") or {}).items():
+            out[q] = {"label": ((e.get("labels") or {}).get("en") or {}).get("value"),
+                      "enwiki": ((e.get("sitelinks") or {}).get("enwiki") or {}).get("title"),
+                      "source": "wikipedia_list" if q in list_q else "wikidata_class",
+                      "wd_landing": _claim_ids(e, "P2789") + _claim_ids(e, "P559"), "_entity": e}
+    return out
+
+
+def fetch_places(link_titles, place_qids, user_agent, wd_get, cache_dir=None):
+    """(title -> QID via enwiki pageprops, {qid: {"label", "p31", "p625": [lon, lat] | None}})."""
+    t2q = {}
+    ts = sorted(set(link_titles))
+    for i in range(0, len(ts), 50):
+        b = ts[i:i + 50]
+        url = WIKIPEDIA_API + "?" + urllib.parse.urlencode({"action": "query", "prop": "pageprops", "ppprop": "wikibase_item",
+                                                            "redirects": 1, "titles": "|".join(b), "format": "json", "formatversion": 2})
+        q = json.loads(_get(url, user_agent, os.path.join(cache_dir, f"pp_{i}_{len(ts)}.json") if cache_dir else None))["query"]
+        norm = {x["from"]: x["to"] for x in q.get("normalized", [])}
+        red = {x["from"]: x["to"] for x in q.get("redirects", [])}
+        pq = {p["title"]: (p.get("pageprops") or {}).get("wikibase_item") for p in q.get("pages", [])}
+        for t in b:
+            x = red.get(norm.get(t, t), norm.get(t, t))
+            if pq.get(x):
+                t2q[t] = pq[x]
+    qs = sorted(set(t2q.values()) | set(place_qids))
+    places = {}
+    for i in range(0, len(qs), 50):
+        doc = wd_get({"action": "wbgetentities", "ids": "|".join(qs[i:i + 50]), "props": "labels|claims", "languages": "en"},
+                     f"places_{i}_{len(qs)}")
+        for k, e in (doc.get("entities") or {}).items():
+            c = [x["mainsnak"]["datavalue"]["value"] for x in e.get("claims", {}).get("P625", [])
+                 if x.get("mainsnak", {}).get("snaktype") == "value"]
+            places[k] = {"label": ((e.get("labels") or {}).get("en") or {}).get("value"), "p31": _claim_ids(e, "P31"),
+                         "p625": [c[0]["longitude"], c[0]["latitude"]] if c else None}
+    return t2q, places

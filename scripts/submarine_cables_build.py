@@ -90,6 +90,7 @@ from datetime import date
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "client", "public", "cables", "submarine_cables.json")
+# cables our OSM source lacks are their own dataset: scripts/submarine_cables_approx_build.py
 LAYERS_JSON = os.path.join(ROOT, "datacore", "layers.json")
 
 # maps.mail.ru first: on 2026-12-07 overpass-api.de reset every TLS handshake
@@ -444,11 +445,14 @@ def _wd_get(params, cache_dir=None, cache_key=None):
     # Wikimedia answers "You are making too many requests" (plain text, not
     # JSON) when the shared egress address is over its rate: back off
     # patiently, one request at a time (Wikimedia API etiquette).
-    for attempt in range(12):
+    for attempt in range(30):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as r:
                 doc = json.loads(r.read().decode())
+            if isinstance(doc, dict) and "error" in doc and not any(k in doc for k in ("entities", "query")):
+                # an API error served with HTTP 200 (e.g. cirrussearch-too-busy-error): retry, never cache it
+                raise RuntimeError(str(doc["error"])[:200])
             if path:
                 with open(path, "w") as f:
                     json.dump(doc, f)
@@ -456,7 +460,9 @@ def _wd_get(params, cache_dir=None, cache_key=None):
             return doc
         except Exception as e:  # noqa: BLE001
             last = e
-            time.sleep(min(120, 10 * (attempt + 1)))
+            ra = getattr(e, "headers", None) and e.headers.get("Retry-After")
+            # Wikimedia's 429 names its wait in Retry-After: take it (plus a second) when given
+            time.sleep(min(120, int(ra) + 1) if ra and str(ra).isdigit() else min(120, 10 * (attempt + 1)))
     raise RuntimeError(f"Wikidata request failed: {last}")
 
 
@@ -1308,6 +1314,9 @@ def write_committed_manifest(override_reason=None):
     if changed:
         dm.record(m)
     return m, changed
+
+
+
 # ── enrich the committed file in place (no 72-tile refetch) ────────────────
 # A full rebuild refetches every Overpass tile (hours when the one working
 # mirror is busy, 2026-12-08). Stages that only ADD facts to ways already in the
@@ -1392,6 +1401,7 @@ def enrich_existing(path=OUT, cache_dir=None, facts=True, publish=None):
     enr = doc.setdefault("sources", {}).setdefault("enrichment", {})
     if facts:
         enr["facts"] = enrich_facts(doc, cache_dir)
+        enr.pop("missing_cables", None)  # its own dataset now: scripts/submarine_cables_approx_build.py
         doc["attribution"] = ATTRIBUTION
     stamp_provenance(doc)
     enr.update({
