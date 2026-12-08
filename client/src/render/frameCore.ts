@@ -330,6 +330,10 @@ export class FrameLoop {
   private nowMs = 0;
   private dtMs = 0;
   private frames = 0;
+  /** Timestamp of the last DRAWN frame. Unlike lastTs it survives a pause,
+   *  so the first frame after a hidden tab sees the whole gap (frameGapMs). */
+  private lastFrameTs = 0;
+  private gapMs = 0;
 
   private readonly samples: number[] = [];
   private sampleHead = 0;
@@ -353,6 +357,14 @@ export class FrameLoop {
   /** Last frame's delta, clamped to FRAME.MAX_DT_MS. */
   get dt(): number {
     return this.dtMs;
+  }
+
+  /** UNCLAMPED time between this frame and the previous drawn frame, across
+   *  a hidden-tab pause or a stall (0 on the very first frame). dt is clamped
+   *  so springs never integrate a gap; this is how a mover learns the gap was
+   *  a cut, not motion (render/motionResume.ts, 2026-12-08). */
+  get frameGapMs(): number {
+    return this.gapMs;
   }
 
   get frameCount(): number {
@@ -468,6 +480,8 @@ export class FrameLoop {
     this.sampleHead = 0;
     this.accumulator = 0;
     this.frames = 0;
+    this.lastFrameTs = 0;
+    this.gapMs = 0;
     this.errorCount = 0;
     this.lastError = null;
     this.host = null;
@@ -522,6 +536,8 @@ export class FrameLoop {
     // non-monotonic timestamp; treat it as zero rather than integrating
     // backwards.
     this.dtMs = Math.min(FRAME.MAX_DT_MS, Math.max(0, raw));
+    this.gapMs = this.lastFrameTs === 0 ? 0 : Math.max(0, tsMs - this.lastFrameTs);
+    this.lastFrameTs = tsMs;
     this.nowMs = tsMs;
     this.frames++;
 

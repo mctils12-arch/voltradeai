@@ -163,6 +163,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { frameCore, PRIORITY } from "@/render/frameCore";
+import { createResumeFollowUp, registerMover, resumeAnswerStale } from "@/render/motionResume";
 import { createAircraftFeed, feedFixTimeSec, STALE_ALT_COLOR, STALE_BAND_COLORS } from "@/lib/air/globalFeed";
 // SESSION BREADCRUMBS (2026-07-18 "the data is cut off"): while a plane's
 // card is open, each live poll appends its REAL fix so the 3D trail +
@@ -5933,7 +5934,17 @@ export default function DataMapPage() {
         ingestSelectedLiveFix(fid, fix, r, { ageMs: Math.max(0, Date.now() - f.fixMs), vsFpm: f.baroRateFpm });
       },
     });
+    // [REPAIR 2026-12-08] the selected plane's one-hex lookup is a moving
+    // layer too (render/motionResume): after a cut it asks at once instead of
+    // waiting for its next (background-throttled) timer; planeMotion's rule 2b
+    // then snaps the drawn plane onto the new fix.
+    const offMover = registerMover({
+      id: "aircraft-selected",
+      motion: "polled-live",
+      onResume: (ev) => { if (ev.poll && !lane.isStopped()) void lane.pollNow(); },
+    });
     return () => {
+      offMover();
       lane.stop();
       selectedIntentKeyRef.current = ""; selectedIntentAtRef.current = 0; setSelectedIntent(null);
     };
@@ -7891,8 +7902,18 @@ export default function DataMapPage() {
 
     // B3: rate changes re-assert the worker drive mode live
     const offSimClock = subscribeSimClock(applySatDrive);
+    // [REPAIR 2026-12-08] satellites are COMPUTED movers (render/motionResume):
+    // SGP4 gives the position at any instant, so a return after a cut
+    // re-asserts the drive, which propagates at now at once (the `start`
+    // message ticks immediately) instead of waiting for the next 1 Hz tick.
+    // The glide re-anchors at that tick: no catch-up animation, no network.
+    const offMover = registerMover({
+      id: "orbital_sats",
+      motion: "computed",
+      onResume: (ev) => { if (ev.snap) applySatDrive(); },
+    });
 
-    return () => { if (smoothRaf != null) cancelAnimationFrame(smoothRaf); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); map.off("dragstart", releaseCamera); d3Detach(); stopLoad(); teardown(); };
+    return () => { offMover(); if (smoothRaf != null) cancelAnimationFrame(smoothRaf); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); map.off("dragstart", releaseCamera); d3Detach(); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
@@ -9518,6 +9539,12 @@ export default function DataMapPage() {
     // partial answer, the normal cadence again on the first success.
     const backoff = createPollBackoff();
     const SKIPPED: PollOutcome = { kind: "skipped" };
+    // [REPAIR 2026-12-08] RESUME ASK (render/motionResume.ts): the ask made on
+    // a tab return carries fresh=1, and while its answer still shows the past
+    // (the server's cache still held the snapshot from before the gap) it is
+    // asked again after RESUME.FOLLOWUP_MS, a bounded number of times
+    const followUp = createResumeFollowUp();
+    let followUpWaitMs: number | null = null;
     // the newest answer that drew: its wall time and count, for the status
     // line while the feed is down (Law V: say how old the drawn data is)
     let lastGoodAt = 0;
@@ -9552,7 +9579,7 @@ export default function DataMapPage() {
         const view = `lamin=${b.getSouth().toFixed(2)}&lamax=${b.getNorth().toFixed(2)}&lomin=${b.getWest().toFixed(2)}&lomax=${b.getEast().toFixed(2)}`;
         const cur = sinceRef.current[id];
         const since = sinceForView(cur ? { view: sinceViewRef.current[id] ?? "", since: cur } : null, view);
-        const fresh = opts.fastWhen?.() === true ? "&fresh=1" : "";
+        const fresh = opts.fastWhen?.() === true || followUp.active ? "&fresh=1" : "";
         const q = `${view}${since ? `&since=${since}` : ""}${fresh}`;
         const bnd = { north: b.getNorth(), south: b.getSouth(), east: b.getEast(), west: b.getWest() };
         let d;
@@ -9578,6 +9605,8 @@ export default function DataMapPage() {
           d = await r.json();
         }
         if (stop) return SKIPPED;
+        // a resume ask answered with the past is asked again soon (cycle arms it)
+        followUpWaitMs = followUp.answered(resumeAnswerStale(d, Date.now()));
         if (d.enabled === false) { setStatus(id, "awaiting_key"); return { kind: "ok" }; }
         if (d.unchanged) {
           // delta says nothing new — but if the layer isn't mounted yet the
@@ -9672,6 +9701,7 @@ export default function DataMapPage() {
       } catch (err) {
         if (stop) return SKIPPED;
         failedWithRows = null;
+        followUp.cancel(); // a failed ask: the backoff owns the schedule, not the resume
         return { kind: "failed", retryAfterMs: err instanceof PollHttpError ? err.retryAfterMs : null };
       }
     };
@@ -9697,15 +9727,21 @@ export default function DataMapPage() {
      *  reload: it asks as a new view, and leaves a pending timer alone when it
      *  asked nothing. */
     const cycle = async (own: boolean) => {
+      followUpWaitMs = null;
       const out = await load(!own);
       if (stop) return;
       if (out.kind === "skipped") {
+        if (own) followUp.cancel(); // nothing asked (hidden, moving, a running wait)
         if (!own) return;
         if (document.hidden) { window.clearTimeout(pollTimer); parked = true; return; }
         arm(nextPollDelayMs(backoff, out, normalMs(), Date.now()));
         return;
       }
       const wait = nextPollDelayMs(backoff, out, normalMs(), Date.now());
+      // the resume ask's answer was still the past: ask again soon, one of the
+      // return's bounded follow-ups (never under a backoff: `ok` / `partial`
+      // outcomes reach here with the backoff cleared)
+      if (out.kind !== "failed" && followUpWaitMs != null) { followUp.begin(); arm(Math.min(wait, followUpWaitMs)); return; }
       if (out.kind === "failed") {
         // Law V: the last good rows stay drawn (the source is untouched) and
         // the status line says how old they are and when the next try is.
@@ -9834,17 +9870,37 @@ export default function DataMapPage() {
       try { applyVectors(lastPayload); } catch {}
     };
     map.on("zoomend", onZoomEnd);
-    // tab return, wake from sleep, network back (lib/tabResume.ts) — the
-    // old visibilitychange-only listener missed the last two
-    // (2026-12-06: the resume also restarts a schedule parked by a hidden tab)
-    const offResume = onTabResume(() => { if (!document.hidden) void cycle(true); });
+    // [REPAIR 2026-12-08] ONE resume path for moving layers
+    // (render/motionResume.ts): tab return, wake from sleep, network back and
+    // a long frame gap reach every moving layer the same way. After a cut
+    // (gap >= RESUME.SNAP_GAP_MS) this feed asks NOW with fresh=1, unless its
+    // backoff / Retry-After says wait; the answer replaces the drawn rows in
+    // one step (the glide re-anchors at the new payload — no slide from the
+    // old position). Any return also restarts a schedule parked by a hidden
+    // tab (2026-12-06). Until the answer lands, the status line says how old
+    // the drawn positions are (Law V).
+    const offMover = registerMover({
+      id,
+      motion: id === "aircraft" ? "polled-live" : "surface-2d",
+      mayPoll: () => mayPollNow(backoff, Date.now()),
+      onResume: (ev) => {
+        if (stop || document.hidden) return;
+        if (ev.snap && lastGoodAt > 0 && Date.now() - lastGoodAt > normalMs()) {
+          const unit = id === "aircraft" ? "aircraft" : "vessels";
+          setStatus(id, "active", lastGoodCount,
+            `updating — showing ${lastGoodCount.toLocaleString()} ${unit} as of ${new Date(lastGoodAt).toLocaleTimeString()}`);
+        }
+        if (ev.poll) { followUp.begin(); void cycle(true); }
+        else if (parked) void cycle(true); // restart the schedule through the gate: a running wait asks nothing
+      },
+    });
     return () => {
       teardown();
       airFeed?.dispose(); // abort any in-flight global fetch
       window.clearTimeout(pollTimer);
       if (glideIv != null) window.clearInterval(glideIv);
       window.clearTimeout(moveDebounce);
-      offResume();
+      offMover();
       try { map.off("moveend", onMove); } catch {}
       try { map.off("zoomend", onZoomEnd); } catch {}
     };
@@ -12983,10 +13039,18 @@ export default function DataMapPage() {
       }
     };
     load();
-    // hidden-tab gate ([REPAIR 2026-07-05] map perf) — refresh resumes on
-    // the next tick after the tab returns; server cache covers the gap
-    const iv = pollWhenVisible(load, 30_000);
-    return () => { stop = true; iv(); detach(); };
+    // hidden-tab gate ([REPAIR 2026-07-05] map perf). [REPAIR 2026-12-08] the
+    // return is the moving-layer resume path's (render/motionResume.ts): after
+    // a cut it reloads at once, whatever is left of the 30 s interval; trains
+    // are drawn as received, so the new answer replaces them in one step. The
+    // poller's own resume reload is off so one return asks once.
+    const iv = pollWhenVisible(load, 30_000, { subscribe: () => () => {} });
+    const offMover = registerMover({
+      id: "trains",
+      motion: "surface-2d",
+      onResume: (ev) => { if (ev.poll && !stop) void load(); },
+    });
+    return () => { stop = true; iv(); offMover(); detach(); };
   }, [enabled.trains, mapReady, mapSettled, setStatus]);
 
   // ── active fires (RAW; NASA FIRMS/LANCE VIIRS 375m NRT — Tier-1(c)

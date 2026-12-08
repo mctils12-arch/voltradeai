@@ -11819,6 +11819,190 @@ async function main() {
                      tti: null, perf: {}, failures: poFailures, warnings: [], info: { panelOrder: poInfo } });
     }
   }
+  // ── LIVE LAYERS RESUME ([REPAIR] 2026-12-08; owner 16:31 ET: "when you go
+  // off the site to a new tab then come back, it takes too long to get from
+  // where the plane was to its new location ... it could be boats ... sats").
+  // One page, the page's own clock PAUSED and stepped by hand (as in
+  // `pollbackoff`), every moving layer on at once: aircraft (2D icons at z7 and
+  // the 3D layer's instance buffer), vessels, trains. The fixture feeds move
+  // their objects in a straight line and answer the way the server does:
+  //   aircraft  the server's stale-while-revalidate cache (aircraftViewportRoute):
+  //             an entry past its TTL (30 s, 4 s with fresh=1) is answered AT
+  //             ONCE, as it is, and refreshed in the background (800 ms here);
+  //             `since` equal to the entry's time answers {unchanged}
+  //   vessels   rebuilt from the live stream on every ask (routes.ts)
+  //   trains    a 30 s server cache, refreshed on the ask that finds it expired
+  // The tab is hidden for 5 simulated minutes (the clock jumps a minute at a
+  // time, as a throttled background tab's timers do), then shown. Measured,
+  // per layer, in simulated time: how long after the tab is shown until the
+  // drawn object is within a small distance of where it truly is now.
+  // GATES (lib render/motionResume.ts): aircraft 2D and 3D and vessels and
+  // trains within RESUME_GATE_MS; at most 3 aircraft asks in the first 5 s
+  // after the return (never a burst).
+  // `--page liveresume` runs this battery alone.
+  if (!only || only === "data" || only === "liveresume") {
+    const lrFailures = [];
+    const lrInfo = {};
+    const shot = path.join(OUT, "data-liveresume-1440.png");
+    const RESUME_GATE_MS = 4000;
+    const HIDDEN_MS = 5 * 60_000;
+    const M_DEG = 111320;
+    const P0 = { lon: -97.0, lat: 36.0 };
+    const AIR_V = 230, SHIP_V = 25 * 0.5144, TRAIN_V = 40;   // m/s, all due east
+    const T0 = Date.now();
+    const eastOf = (lon0, lat0, v, ms) => ({ lon: lon0 + (v * (ms - T0) / 1000) / (M_DEG * Math.cos((lat0 * Math.PI) / 180)), lat: lat0 });
+    const airTruth = (ms) => eastOf(P0.lon, P0.lat, AIR_V, ms);
+    const shipTruth = (ms) => eastOf(P0.lon + 0.5, P0.lat - 0.3, SHIP_V, ms);
+    const trainTruth = (ms) => eastOf(P0.lon - 0.5, P0.lat + 0.3, TRAIN_V, ms);
+    const km = (a, b) => (a && b ? Math.hypot((a.lon - b.lon) * Math.cos((b.lat * Math.PI) / 180), a.lat - b.lat) * M_DEG / 1000 : Infinity);
+    const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
+    const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+    for (const l of reg.layers) if (l.id === "vessels") l.status = "live";
+    PAGE_FIXTURES = { "/api/data/layers": reg };
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    try {
+      await ctx.addInitScript(([lon, lat]) => {
+        try {
+          localStorage.setItem("vt-map-globe", "0");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft", "vessels", "trains"], camera: { lng: lon, lat, zoom: 7, bearing: 0, pitch: 0 } }));
+        } catch {}
+      }, [P0.lon, P0.lat]);
+      const page = await ctx.newPage();
+      const lrErrors = [];
+      page.on("pageerror", (e) => lrErrors.push(e.message));
+      await page.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+        return route.abort();
+      });
+      await page.clock.install({ time: new Date() });
+      let vnow = Date.now();
+      let paused = false;
+      const now = () => (paused ? vnow : Date.now());
+      // the server's aircraft cache entry for this view (aircraftViewportRoute)
+      let airSnap = null;       // { at, time }
+      let airRefreshAt = null;  // a background refresh in flight lands at this time
+      const airAsks = [];
+      const buildAir = (t) => ({ at: t, time: Math.floor(t / 1000) });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const t = now();
+        if (u.pathname !== "/api/data/aircraft") return json(route, {});
+        if (airRefreshAt != null && t >= airRefreshAt) { airSnap = buildAir(airRefreshAt); airRefreshAt = null; }
+        const fresh = u.searchParams.get("fresh") === "1";
+        airAsks.push({ t, fresh, since: u.searchParams.get("since") });
+        if (!airSnap) airSnap = buildAir(t);
+        else if (t - airSnap.at > (fresh ? 4000 : 30000) && airRefreshAt == null) airRefreshAt = t + 800;
+        if (u.searchParams.get("since") === String(airSnap.time)) return json(route, { unchanged: true, time: airSnap.time, count: 1 });
+        const p = airTruth(airSnap.at);
+        return json(route, { source: "live-resume fixture", kind: "raw", time: airSnap.time, count: 1, cached: true, aircraft: [{
+          icao24: "abc0r1", callsign: "RSM1", registration: "NRSM1", lon: p.lon, lat: p.lat, altitude_m: 10973, on_ground: false,
+          velocity_ms: AIR_V, heading: 90, type: "GLF6", category: "A2", seen_pos: 0, provider: "adsblol" }] });
+      });
+      await page.route("**/api/data/vessels**", (route) => {
+        const t = now();
+        const p = shipTruth(t);
+        return json(route, { enabled: true, time: String(t), count: 1, vessels: [{ mmsi: 366000001, name: "RESUME ONE", lat: p.lat, lon: p.lon, cog: 90, sog: 25, shiptype: 70, destination: "" }] });
+      });
+      let trainsAt = null;
+      await page.route("**/api/data/trains**", (route) => {
+        const t = now();
+        if (trainsAt == null || t - trainsAt >= 30_000) trainsAt = t;
+        const p = trainTruth(trainsAt);
+        return json(route, { count: 1, sources: [{ country: "FI", status: "ok", count: 1 }], trains: [{ id: "R1", country: "FI", label: "R1", lat: p.lat, lon: p.lon, speed_kmh: 144, bearing: 90 }] });
+      });
+      await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+        await page.waitForTimeout(250);
+      }
+      // drawn positions, read the way each renderer draws them
+      const readDrawn = () => page.evaluate(async () => {
+        const map = window.__vtMap;
+        const first = async (id) => {
+          try { const d = await map.getSource(id).getData(); const f = d && d.features && d.features[0]; return f ? { lon: f.geometry.coordinates[0], lat: f.geometry.coordinates[1] } : null; } catch { return null; }
+        };
+        let air3d = null;
+        try {
+          const air = window.__vtAir;
+          const inst = air && air.getInstances && air.getInstances();
+          if (inst && inst.length >= 9) {
+            const dt = air.getGlideDtSec();
+            const x = inst[0] + inst[6] * dt, y = inst[1] + inst[7] * dt;
+            air3d = { lon: x * 360 - 180, lat: (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI };
+          }
+        } catch {}
+        return { air2d: await first("aircraft"), air3d, ship: await first("vessels"), train: await first("trains") };
+      });
+      const allDrawn = (d) => d.air2d && d.air3d && d.ship && d.train;
+      for (let i = 0; i < 80 && !allDrawn(await readDrawn()); i++) await page.waitForTimeout(500);
+      const d0 = await readDrawn();
+      if (!allDrawn(d0)) throw new Error(`not every fixture layer drew: ${JSON.stringify(d0)}`);
+      vnow = (await page.evaluate(() => Date.now())) + 1000;
+      await page.clock.pauseAt(vnow);
+      paused = true;
+      const step = async (ms, real = 30) => { vnow += ms; await page.clock.fastForward(ms); await page.waitForTimeout(real); };
+      const run = async (totalMs, stepMs, real) => { for (let t = 0; t < totalMs; t += stepMs) await step(stepMs, real); };
+      const errs = (d, t) => ({ air2d: km(d.air2d, airTruth(t)), air3d: km(d.air3d, airTruth(t)), ship: km(d.ship, shipTruth(t)), train: km(d.train, trainTruth(t)) });
+      // steady state on every layer's normal cadence: the WORST lag each layer shows while the tab is in front
+      // (the server cache's age, the poll interval) is what "where it is now" can mean for it
+      await run(20_000, 500, 30);
+      const steadyMax = { air2d: 0, air3d: 0, ship: 0, train: 0 };
+      for (let t = 0; t < 40_000; t += 500) {
+        const e = errs(await readDrawn(), vnow);
+        for (const k of Object.keys(steadyMax)) steadyMax[k] = Math.max(steadyMax[k], e[k]);
+        await step(500, 30);
+      }
+      lrInfo.steadyMaxErrKm = steadyMax;
+      // ── hide for 5 simulated minutes
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      for (let t = 0; t < HIDDEN_MS; t += 60_000) await step(60_000, 20);
+      // ── show
+      const shownAt = vnow;
+      await page.evaluate(() => {
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      // correct = back inside the layer's own steady-state envelope (plus 10%, and never under 0.2 km)
+      const TOL = Object.fromEntries(Object.entries(steadyMax).map(([k, v]) => [k, Math.max(0.2, v * 1.1)]));
+      lrInfo.tolKm = TOL;
+      const atShow = errs(await readDrawn(), vnow);
+      lrInfo.errAtShowKm = atShow;
+      const correctAfterMs = { air2d: null, air3d: null, ship: null, train: null };
+      for (let t = 0; t <= 25_000; t += 100) {
+        const e = errs(await readDrawn(), vnow);
+        for (const k of Object.keys(correctAfterMs)) if (correctAfterMs[k] == null && e[k] <= TOL[k]) correctAfterMs[k] = vnow - shownAt;
+        if (Object.values(correctAfterMs).every((v) => v != null)) break;
+        await step(100, 25);
+      }
+      lrInfo.correctAfterMs = correctAfterMs;
+      lrInfo.airAsksFirst5s = airAsks.filter((a) => a.t >= shownAt && a.t <= shownAt + 5000).map((a) => ({ dt: a.t - shownAt, fresh: a.fresh, since: a.since != null }));
+      lrInfo.airAsksWhileHidden = airAsks.filter((a) => a.t > shownAt - HIDDEN_MS && a.t < shownAt).length;
+      await page.clock.resume();   // a paused clock holds requestAnimationFrame, and the screenshot waits on a frame
+      paused = false;
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: shot }).catch(() => {});
+      for (const [k, v] of Object.entries(correctAfterMs)) {
+        if (v == null) lrFailures.push(`liveresume: ${k} was still ${lrInfo.errAtShowKm[k].toFixed(1)} km from where it is now 25 s after the tab came back`);
+        else if (v > RESUME_GATE_MS) lrFailures.push(`liveresume: ${k} took ${(v / 1000).toFixed(1)} s after the tab came back to reach where it is now (gate ${RESUME_GATE_MS / 1000} s)`);
+      }
+      if (lrInfo.airAsksFirst5s.length > 3) lrFailures.push(`liveresume: ${lrInfo.airAsksFirst5s.length} aircraft asks in the 5 s after the return (at most 3: one resume ask and one follow-up)`);
+      if (lrInfo.airAsksWhileHidden > 0) lrFailures.push(`liveresume: ${lrInfo.airAsksWhileHidden} aircraft asks while the tab was hidden`);
+      for (const e of lrErrors) lrFailures.push(`liveresume: pageerror: ${e}`);
+    } catch (e) {
+      lrFailures.push("liveresume: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    await ctx.close();
+    PAGE_FIXTURES = {};
+    console.log("\n[LIVE RESUME] " + JSON.stringify(lrInfo));
+    results.push({ page: "data-liveresume", width: 1440, label: "live-resume", screenshot: shot,
+                   tti: null, perf: {}, failures: lrFailures, warnings: [], info: { liveResume: lrInfo } });
+  }
   // ── LIVE POLL BACKS OFF ([REPAIR] 2026-12-06; production 2026-12-04: one
   // session asked GET /api/data/aircraft every ~2 s for hours while it
   // answered 502, about 8,800 requests). The poll (datamap.tsx wireLivePoints)
