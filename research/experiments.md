@@ -123539,3 +123539,72 @@ TESTS:
 SHRINK GUARD: the --enrich-existing re-run (adds country_iso) passed the guard, feature and km counts unchanged. The manifest is recorded with --manifest-only on a clean checkout of this branch, in its own commit after this one: verdict passed, 19 checks, builder git_dirty false (the first record, made mid-rebase, said git_dirty true and was dropped).
 CONTROL (the missing-cables branch's lib with the new tests): the TS file fails to load: `does not provide an export named 'CAPACITY_WITHHELD'`.
 STARVED: no.
+
+## 2026-12-08 — [RESEARCH] Submarine cable fault detection, gate 1 (DATA): 9 publicly reported 2026 faults against our vessel archive; the archive sees none of them, so the signal cannot pass gate 1 yet (v__TBD__)
+VERSION: v__TBD__ (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 6. scripts/cable_fault_gate1.py (new, read-only) + test, datacore/cable_faults_2026.json (the curated record, shared with the map display), research/experiments.md, research/open_questions.md (sc-1 updated).
+QUESTION: can we detect likely cable faults from free signals?
+- Free signals considered:
+  - country-level outage feeds: none is licensed for our use (Cloudflare Radar is CC BY-NC; RIPE Atlas needs prior permission; IODA states "All Rights Reserved"), see the proxies entry;
+  - cable-repair ship positions in the vessel stream we already ingest;
+  - operator and regulator notices.
+- Ladder gate 1 (DATA): does the reading match known past faults?
+PRIOR (formed after a first coverage probe of 4 fault areas, before the full gate-1 run): our AIS sees cable ships at work only where our receivers are dense (North Sea, Channel, Baltic, Singapore Strait). Most 2026 faults were reported in East Asia, Pakistan and Western Australia, so recall on the ground truth will be under 25%, and gate 1 will not pass.
+GROUND TRUTH (datacore/cable_faults_2026.json): 9 dated, publicly reported 2026 faults or repairs. Each names where it was read and the primary source it cites:
+- Taiwan MODA fault register: SJC2 ×2, Taiwan-Matsu No. 2.
+- Pakistan PTA statements: SeaMeWe-5 ×2, PEACE.
+- ABC News: INDIGO West/Central off Perth.
+- Taiwan Maritime and Port Bureau: EAC-C2C.
+- An operator notice: TPE, being repaired by KDDI Ocean Link.
+CABLE SHIPS: the 63 names on ICPC's "Cableships of the World" list (names as facts). ICPC publishes no MMSI, so a name match is an identification with confidence "derived" and a known collision risk: "REBECCA" matched a vessel off Spain that is probably not the cable-recovery MV Rebecca.
+RESULT:
+- The archive's replay window reaches back about 30 days: hours before about 2026-11-05 answer "expired".
+  - 7 of the 9 faults started earlier. Their repair windows are mostly gone, except where a repair is still running.
+- For the 4 time samples per fault inside the window, the vessels seen in each fault's box:
+
+| fault | vessels seen |
+|---|---|
+| Pakistan (SeaMeWe-5, Nov; PEACE, Dec) | 0 |
+| Taiwan east (EAC-C2C) | 0 |
+| Matsu | 0 |
+| Taiwan Strait (TPE) | 23-29 |
+| Hong Kong approaches (SJC2) | 213 |
+| Perth | 49 |
+
+- A known cable ship in a fault box: 0 of 9.
+- Worldwide, one hour of the archive (2026-12-08 ~21:00Z, coarse tiles; the Europe tile was truncated at 2,000 of 12,316 vessels): 11 of the 63 ICPC cable ships are visible, including ASEAN Restorer at Singapore, Pierre de Fermat at Brest, CS Recorder at Portland and Subaru at Yokohama.
+GATE 1: NOT PASSED: it cannot be measured on our data. Recall on the 2026 ground truth is 0/9, and the cause is coverage and the 30-day retention, not the rule. The signal is not built as a map claim and is never traded.
+- What would let it pass, filed in open_questions.md sc-1:
+  1. Keep a permanent daily extract of cable-ship tracks (63 names, a few KB a day) so repairs survive the 30-day roll-off. This is accumulation, which is build-first rule 2.
+  2. Collect ground truth where our receivers see: North Sea, Baltic, Channel. Navigational warnings for cable operations (NAVAREA I, UK NtM, Baltic NAVTEX) are the candidate source; NGA's MSI API answered 503 from here today.
+  3. Then measure recall and precision on those waters.
+STARVED: no.
+
+## 2026-12-08 — [PRODUCT] Submarine cables: 9 publicly REPORTED 2026 faults on the map as dated, sourced records ("reported by <source>; not detected by us"); the Legend states that fault detection is not available yet (v__TBD__)
+VERSION: v__TBD__ (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 item 6, the feature's first shipped form (the lead's order of 2026-12-08: reported faults first; cable ships as a RAW overlay next; the detector only after sc-3/sc-4 make gate 1 measurable).
+- New: datacore/cable_faults_2026.json (the curated record), scripts/cable_faults_build.py + test, client/public/cables/cable_faults.json, client/src/lib/cableFaults.ts + test.
+- Changed: a registry symbol in client/src/lib/mapIcons.ts (vt-cable-fault, an outline glyph); the fault rows on cable cards and the teardown in client/src/lib/submarineCables.ts; the cables harness battery; a few wiring lines in datamap.tsx.
+- Stacked on the proxies branch.
+WHAT SHIPS:
+- Each of the 9 faults keeps:
+  - the date or period;
+  - what the source says happened, in the source's terms;
+  - where, in the source's words;
+  - the source's name, the page it was read at, and the primary source that page cites;
+  - "reported by <source>; not detected by us".
+- A marker exists only where the source names a place: Changi, Chung Hom Kok, Dongyin, Perth (4 of 9).
+  - It sits at that place's Wikidata coordinates (Q1812824, Q5116292, Q262171, Q3183) and is drawn as an outline symbol: hollow, approximate.
+  - The card says "The fault's own position is not published."
+  - Colour: orange while no repair is reported, grey once the source reports the repair.
+- The other 5 (Pakistan ×3, east of Taiwan, TPE) have no published location, so they get no point. The layer's status line counts them.
+- On cable cards, faults are listed by Wikidata id only. None of the 9 faulted cables is in our files today (SEA-ME-WE 5, PEACE, EAC-C2C, TPE and INDIGO have Wikidata items but no mapped route; SJC2 and Taiwan-Matsu 2 have no item). The join is built and tested, and shows nothing until those cables are on the map.
+- The Legend says in one line: "Fault detection: not available yet. Our vessel archive covers too little of where faults happen to test a detector, so only faults reported by a named source are shown."
+- The gate-1 query boxes stay in the record for the script and are never drawn: they are not fault positions (tested).
+TESTS:
+- cableFaults.test.ts: 7. Periods; join by Wikidata id only (a name is never a key); cable-card rows labelled "not detected by us"; marker card wording and chips; the symbol is in the registry, valid under the style spec, removed on teardown; the detection note; the committed file (sources and pages on every row; markers exactly where a place is named; approximate; ids outside the cable ranges).
+- test_cable_faults_build.py: 4. A marker only for a named place; the query box is never shipped; empty fields absent; stable ids; the committed file equals the build of the committed record; the manifest is read from the file and a rebuild that drops one reported fault is refused by the shrink guard.
+- submarineCables.test.ts: 31, unchanged.
+- The cables battery: the fault layer is a symbol drawing vt-cable-fault; the Legend line; the Perth marker opens a card saying "not detected by us" and "position is not published"; teardown removes it.
+OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry row and a manifest): scripts/cable_faults_build.py now has DATASET_ID cable_faults, --manifest-only, and publishes through the shrink guard. datacore/datasets.json row: rebuild_every_h null, with a note that there is no upstream to poll (a session adds a fault and runs the builder); shrink feature_count 0.1, faults 0.1, with_marker 0.1, so losing one of the 9 reported faults is refused unless --allow-shrink says why; `open` is recorded and not judged (a repaired fault closes). The manifest is recorded with --manifest-only on a clean checkout, in its own commit after this one: first version, builder git_dirty false.
+STARVED: no (next: the cable-ships RAW overlay, MMSIs from Wikidata cable-layer items; the vessel_history probe's first reading after deploy).

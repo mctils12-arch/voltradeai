@@ -34,6 +34,23 @@
    }
   },
   {
+   "id": "cable_faults",
+   "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/cable_faults_build.py",
+   "artifacts": [
+    "client/public/cables/cable_faults.json"
+   ],
+   "rebuild_every_h": null,
+   "rebuild_note": "No upstream to poll: the list changes only when a session adds a reported fault to datacore/cable_faults_2026.json and runs the builder. `open` is recorded, not judged: a repaired fault closes.",
+   "shrink": {
+    "feature_count": 0.1,
+    "faults": 0.1,
+    "with_marker": 0.1
+   }
+  },
+  {
    "id": "offshore_platforms",
    "label": "Offshore oil and gas platforms",
    "layer": "offshore_platforms",

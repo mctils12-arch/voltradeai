@@ -1,0 +1,270 @@
+{
+ "_doc": "Publicly REPORTED submarine cable faults and repairs, 2026 (map work order Part 3 item 6). Each row is what a named source reported, with the page it was read at (read_at) and the primary source that page cites (primary). Nothing here was detected by us. 'where' is the source's own wording. 'anchor' exists only when the source names a place: the marker sits at that place (Wikidata P625), never at a guessed fault position. 'query' is the box the gate-1 script (scripts/cable_fault_gate1.py) asks the vessel archive about: an approximate area chosen from 'where', NOT a fault position, never drawn. 'wd' is the cable's Wikidata item when one exists. Compiled 2026-12-08 (Agent B); append new rows, never rewrite old ones.",
+ "compiled": "2026-12-08",
+ "faults": [
+  {
+   "id": "sjc2-changi-2026-07",
+   "cable": "Southeast Asia-Japan Cable 2 (SJC2)",
+   "wd": null,
+   "what": "Fault on the Changi South trunk leg (two fault points); the regulator's register called it a cable break, the landing party's notice a fibre-core fault. Repaired 16-17 Oct 2026.",
+   "where": "About 27 km from the Changi landing station, Singapore, on the trunk towards the Songkhla branching unit",
+   "start": "2026-07-14",
+   "end": "2026-10-17",
+   "repair_ships": [
+    "ASEAN Protector",
+    "ASEAN Restorer"
+   ],
+   "anchor": {
+    "name": "Changi, Singapore",
+    "wd": "Q1812824",
+    "lon": 103.9747,
+    "lat": 1.3539
+   },
+   "query": {
+    "lon": 104.15,
+    "lat": 1.25,
+    "box_km": 40
+   },
+   "source": "Taiwan Ministry of Digital Affairs, submarine cable fault register",
+   "read_at": "https://subseadown.com/cables/90388",
+   "primary": "Taiwan MODA submarine cable fault register; Chunghwa Telecom customer notice"
+  },
+  {
+   "id": "sjc2-chk-2026-08",
+   "cable": "Southeast Asia-Japan Cable 2 (SJC2)",
+   "wd": null,
+   "what": "Shunt fault on the Chung Hom Kok branch, found 16 Oct 2026, the day an earlier fault on the same segment was repaired; repair estimated 30 Dec 2026.",
+   "where": "About 105-146 km from the Chung Hom Kok landing station, Hong Kong (estimates differ by source)",
+   "start": "2026-08-25",
+   "end": null,
+   "repair_ships": [],
+   "anchor": {
+    "name": "Chung Hom Kok, Hong Kong",
+    "wd": "Q5116292",
+    "lon": 114.205,
+    "lat": 22.2173
+   },
+   "query": {
+    "lon": 114.6,
+    "lat": 21.5,
+    "box_km": 120
+   },
+   "source": "Taiwan Ministry of Digital Affairs, submarine cable fault register",
+   "read_at": "https://subseadown.com/cables/90388",
+   "primary": "Taiwan MODA submarine cable fault register (updated 2026-11-10)"
+  },
+  {
+   "id": "tpkm2-2026",
+   "cable": "Taiwan-Matsu No. 2",
+   "wd": null,
+   "what": "Partial fibre faults (2025-10-07, 2026-07-26) and a full cable break on 6 Oct 2026; no traffic since the break; repair estimated 30 Nov 2026 (passed).",
+   "where": "About 15 km and 45 km from Dongyin; an older fault about 180 km from Tamsui",
+   "start": "2026-07-26",
+   "end": null,
+   "repair_ships": [],
+   "anchor": {
+    "name": "Dongyin, Matsu (Taiwan)",
+    "wd": "Q262171",
+    "lon": 120.5067,
+    "lat": 26.3767
+   },
+   "query": {
+    "lon": 120.3,
+    "lat": 26.1,
+    "box_km": 60
+   },
+   "source": "Taiwan Ministry of Digital Affairs, submarine cable fault register",
+   "read_at": "https://subseadown.com/cables/120001",
+   "primary": "Taiwan MODA submarine cable fault register (updated 2026-11-17)"
+  },
+  {
+   "id": "smw5-pk-2026-11",
+   "cable": "SEA-ME-WE 5",
+   "wd": "Q19828551",
+   "what": "Fault linked to slow internet and outages in Pakistan; traffic rerouted; repaired 28 Nov 2026.",
+   "where": "About 11 km off Pakistan's coast",
+   "start": "2026-11-18",
+   "end": "2026-11-28",
+   "repair_ships": [],
+   "anchor": null,
+   "query": {
+    "lon": 66.9,
+    "lat": 24.75,
+    "box_km": 30
+   },
+   "source": "Pakistan Telecommunication Authority",
+   "read_at": "https://www.dawn.com/news/2048314",
+   "primary": "PTA statements, 18 and 28 Nov 2026"
+  },
+  {
+   "id": "smw5-pk-2026-07",
+   "cable": "SEA-ME-WE 5",
+   "wd": "Q19828551",
+   "what": "Fault causing widespread connectivity issues in Pakistan; resolved 3 Jul 2026.",
+   "where": "Not stated (the cable's Pakistan connection)",
+   "start": "2026-07-01",
+   "end": "2026-07-03",
+   "repair_ships": [],
+   "anchor": null,
+   "query": {
+    "lon": 66.9,
+    "lat": 24.75,
+    "box_km": 30
+   },
+   "source": "Pakistan Telecommunication Authority",
+   "read_at": "https://www.dawn.com/news/2048314",
+   "primary": "PTA, as reported by Dawn, 1 Dec 2026"
+  },
+  {
+   "id": "peace-pk-2026-12",
+   "cable": "PEACE",
+   "wd": "Q119398229",
+   "what": "Scheduled repair to rectify a shunt fault (an electrical short circuit), 1-10 Dec 2026; traffic moved to other cables.",
+   "where": "Not stated (the cable's Pakistan connection)",
+   "start": "2026-12-01",
+   "end": "2026-12-10",
+   "repair_ships": [],
+   "anchor": null,
+   "query": {
+    "lon": 66.9,
+    "lat": 24.75,
+    "box_km": 40
+   },
+   "source": "Pakistan Telecommunication Authority and Cybernet",
+   "read_at": "https://www.dawn.com/news/2048314",
+   "primary": "PTA and Cybernet statements, 1 Dec 2026"
+  },
+  {
+   "id": "indigo-perth-2026-08",
+   "cable": "INDIGO-West and INDIGO-Central",
+   "wd": "Q141592170",
+   "what": "Two separate cables damaged in short succession over a weekend.",
+   "where": "The Submarine Cable Protection Zone off Perth, Western Australia",
+   "start": "2026-08-08",
+   "end": null,
+   "repair_ships": [],
+   "anchor": {
+    "name": "Perth, Western Australia",
+    "wd": "Q3183",
+    "lon": 115.8597,
+    "lat": -31.9558
+   },
+   "query": {
+    "lon": 115.6,
+    "lat": -31.95,
+    "box_km": 40
+   },
+   "source": "ABC News",
+   "read_at": "https://www.abc.net.au/news/2026-08-11/subsea-cable-damaged-off-perth-coast-in-protection-zone/107021436",
+   "primary": "ABC News, 11 Aug 2026"
+  },
+  {
+   "id": "eac-c2c-2026-08",
+   "cable": "EAC-C2C",
+   "wd": "Q5322486",
+   "what": "Damage to the EAC1 segment, section C; repair scheduled 10 Nov - 20 Dec 2026.",
+   "where": "About 150 km off Taiwan's east coast",
+   "start": "2026-08-26",
+   "end": null,
+   "repair_ships": [],
+   "anchor": null,
+   "query": {
+    "lon": 123.0,
+    "lat": 24.0,
+    "box_km": 120
+   },
+   "source": "Taiwan Maritime and Port Bureau",
+   "read_at": "https://geocables.com/cable-news",
+   "primary": "Taiwan Maritime and Port Bureau (via SubTel Forum)"
+  },
+  {
+   "id": "tpe-2026-10",
+   "cable": "Trans-Pacific Express (TPE)",
+   "wd": "Q5371117",
+   "what": "Trunk fault; repair by the cable ship KDDI Ocean Link, estimated end of December 2026.",
+   "where": "Not stated (trunk)",
+   "start": "2026-10-03",
+   "end": null,
+   "repair_ships": [
+    "KDDI Ocean Link"
+   ],
+   "anchor": null,
+   "query": {
+    "lon": 120.5,
+    "lat": 25.0,
+    "box_km": 250
+   },
+   "source": "operator notice (not public), as listed by SubseaDown",
+   "read_at": "https://subseadown.com/",
+   "primary": "operator notice (not public)"
+  }
+ ],
+ "cable_ships": {
+  "source": "International Cable Protection Committee, Cableships of the World (iscpc.org/information/cableships-of-the-world, read 2026-12-08). Names only, as facts; no MMSI is published, so the gate-1 script's name match is derived confidence. The map overlay does NOT use these names: it uses Wikidata cable-layer items' MMSIs.",
+  "names": [
+   "MV Aniek",
+   "MV Layla",
+   "MV Lida",
+   "IT Infinity",
+   "IT Intrepid",
+   "IT Integrity",
+   "Telepaatti",
+   "Ile d'Aix",
+   "Ile de Batz",
+   "Ile de Brehat",
+   "Ile de Sein",
+   "Léon Thévenin",
+   "Peter Faber",
+   "Pierre de Fermat",
+   "Raymond Croze",
+   "René Descartes",
+   "Cable Empowered",
+   "Ile de Re",
+   "Teneo",
+   "Wave Venture",
+   "Seaway Aimery",
+   "Seaway Phoenix",
+   "Antonio Meucci",
+   "Giulio Verne",
+   "Teliri",
+   "KDD Ocean Link",
+   "KDD Pacific Link",
+   "KDDI Cable Infinity",
+   "Subaru",
+   "Segero",
+   "Seven Phoenix (formerly Pertinacia)",
+   "Cable Orchestra",
+   "Lodbrog",
+   "Decisive",
+   "Dependable",
+   "Durable",
+   "Reliance",
+   "Resolute",
+   "Responder",
+   "Normand Clipper",
+   "CS Bold Maverick",
+   "CS Fu Hai",
+   "Fu Tai",
+   "PLDT",
+   "Kemj & Biriusa",
+   "Asean Explorer",
+   "Asean Protector",
+   "Asean Restorer",
+   "Cable Retriever",
+   "Pleijel",
+   "MV Maasvliet",
+   "MV Rebecca",
+   "CS Maram",
+   "CS Wasel",
+   "Etisalat",
+   "Niwa",
+   "Umm Al Anber",
+   "Cable Innovator",
+   "CS Global Symphony",
+   "CS Recorder",
+   "Sovereign",
+   "Wave Sentinel",
+   "Global Sentinel"
+  ]
+ }
+}

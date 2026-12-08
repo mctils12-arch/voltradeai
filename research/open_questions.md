@@ -25728,3 +25728,16 @@ The pipelines layer shows no flow: live per-pipeline flow is not published for a
   - WHY IT WAS NOT SEEN: before v1.0.1628 a provider's backoff lived in a local variable and was said only on the console. The provider-events change (#1993) is what put it on /api/health; this is its first catch.
 - (cf1) HYPOTHESIS, not tested: the refusals began on or near 2026-11-17, the day adsb.lol's daily quota was found and the fallback paths started asking adsb.fi and airplanes.live at volume. If so the block is their answer to that volume. TESTABLE only by asking them, or from an older log than the platform keeps. Ladder: not a signal; an operations fact.
 - (cf2) NEXT, small: `/api/health` should say "refused (403)" apart from "rate limited (429)" for a provider, and count consecutive refusals across restarts, so a provider that never answers reads as down and not as "in backoff for 30 s".
+
+## 2026-12-08 — SUBMARINE CABLE FAULTS: sc-1 gate 1 run, NOT PASSED (not measurable on our data); what would make it measurable (Agent B, map work order Part 3 item 6)
+- RESULT: 9 publicly reported 2026 faults (datacore/cable_faults_2026.json) against our vessel archive, run with scripts/cable_fault_gate1.py:
+  - 7 of the 9 started before the archive's ~30-day replay window;
+  - 3 fault boxes had any AIS at all;
+  - a known cable ship was seen in 0 of them.
+  - Recall 0/9. The cause is coverage and retention, not the rule.
+- (sc-3) READ THE PERMANENT VESSEL SUMMARIES BY MMSI (decided with the lead 2026-12-08: no second extract). The permanent tier already keeps vessels_tracks, a ~50-point summary of every vessel for every day since 2026-07-03: 141 of 151 day files are present; 2026-07-20..23 are KNOWN BROKEN #39, and 6 more are not yet identified. The bounded diag probe `vessel_history` (branch claude/loving-gauss-fvz23c-vessel-history) reads them for 1-5 MMSIs × 60 days. First reading after deploy: the SJC2 Changi repair, 14 Jul to 17 Oct, with its named ships. Identity comes by MMSI from Wikidata cable-layer items (26 in service with an MMSI), never by name alone.
+- (sc-4) GROUND TRUTH WHERE WE SEE. Our receivers are dense in the North Sea, Channel and Baltic; the 2026 faults were reported in Asia, Pakistan and Perth.
+  - Candidate source: navigational warnings for cable operations in those waters (NAVAREA I, UK Notices to Mariners, Baltic NAVTEX). Check each one's licence first. NGA's MSI API (US public domain) answered 503 from here on 2026-12-08: retry.
+  - TESTABLE FORM: a cable ship from the index stationary (under 1 kn for 12 h or more) within 2 km of a mapped cable section, not in a port polygon, against cable-operation warnings in the same waters and dates.
+  - Prior: precision over 0.6 in the North Sea. Gate 1 passes at recall >= 0.5 and precision >= 0.6 on at least 10 events.
+- Until gate 1 passes: no fault claim on the map, never traded. A RAW overlay of cable-ship positions (no interpretation) is allowed by the RAW vs SIGNAL rule, and is the owner's call.
