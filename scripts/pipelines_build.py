@@ -580,14 +580,15 @@ def manifest_inputs(meta):
             "attribution": meta.get("attribution"), "feature_count": int(s.get("count") or 0), "coverage": coverage}
 
 
-def write_committed_manifest():
+def write_committed_manifest(override_reason=None):
     """--manifest-only: record the manifest of the committed tiles + meta (no fetch, no data change)."""
     sys.path.insert(0, HERE)
     import dataset_manifest as dm
     with open(OUT_META) as f:
         meta = json.load(f)
     m, changed = dm.manifest_for_committed(DATASET_ID, OUT_RELS, built_at=meta["built"],
-                                           builder_script="scripts/pipelines_build.py", **manifest_inputs(meta))
+                                           builder_script="scripts/pipelines_build.py", override_reason=override_reason,
+                                           **manifest_inputs(meta))
     if changed:
         dm.record(m)
     return m, changed
@@ -600,9 +601,11 @@ def main(argv=None):
     ap.add_argument("--fetch-only", action="store_true")
     ap.add_argument("--manifest-only", action="store_true",
                     help="record the dataset manifest of the committed files; fetch nothing, change no data")
+    ap.add_argument("--allow-shrink", metavar="REASON",
+                    help="publish past the shrink guard: one sentence saying what happened upstream (recorded)")
     args = ap.parse_args(argv)
     if args.manifest_only:
-        m, changed = write_committed_manifest()
+        m, changed = write_committed_manifest(args.allow_shrink)
         print(json.dumps({"version": m["version"], "recorded": changed}))
         return
     if args.cache:
@@ -625,7 +628,9 @@ def main(argv=None):
     with open(seq, "w") as f:
         for r in recs:
             f.write(to_geojsonseq_line(r) + "\n")
-    subprocess.run(["tippecanoe", "-o", OUT_TILES, "-l", "pipelines", "-Z0", f"-z{MAX_ZOOM}", "--force",
+    # candidates are written beside the served files and replace them only once the shrink guard passes
+    tmp_tiles, tmp_meta = OUT_TILES[:-len(".pmtiles")] + ".candidate.pmtiles", OUT_META + ".candidate"
+    subprocess.run(["tippecanoe", "-o", tmp_tiles, "-l", "pipelines", "-Z0", f"-z{MAX_ZOOM}", "--force",
                     "--coalesce-densest-as-needed", "--simplification=6", "--maximum-tile-bytes=1000000",
                     "-j", json.dumps(zoom_gate_filter()),
                     "-n", "Oil and gas pipelines", "-A",
@@ -647,13 +652,29 @@ def main(argv=None):
                     "dropped_repeats_sodir": dup_sodir, "kept": len(o_recs), "tiles": osm_meta["tiles"],
                     "mirrors": osm_meta["mirrors"]},
         },
-        "tiles_bytes": os.path.getsize(OUT_TILES),
+        "tiles_bytes": os.path.getsize(tmp_tiles),
     }
-    with open(OUT_META, "w") as f:
+    with open(tmp_meta, "w") as f:
         json.dump(meta, f, indent=1)
+    publish_build(meta, tmp_tiles, tmp_meta, args)
     if args.registry:
         write_registry(meta)
     print(json.dumps(meta, indent=1))
+
+
+def publish_build(meta, tmp_tiles, tmp_meta, args):
+    """Hand the written candidates to the dataset manifest's shrink guard (scripts/dataset_manifest.py).
+    A refused build is kept (not published) and the script exits non-zero with the reason."""
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    m = dm.publish_repo_build(DATASET_ID, [(OUT_RELS[0], tmp_tiles), (OUT_RELS[1], tmp_meta)], built_at=dm.utc_now_iso(),
+                              builder_script="scripts/pipelines_build.py", reject_dir=args.cache or None,
+                              override_reason=args.allow_shrink, **manifest_inputs(meta))
+    if m["status"] == "rejected":
+        raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']}); the served files are unchanged; "
+                         f"candidates kept in {m['rejected_candidate_dir']}. A real upstream shrink: re-run with "
+                         "--allow-shrink \"<what happened upstream>\".")
+    return m
 
 
 if __name__ == "__main__":
