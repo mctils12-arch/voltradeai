@@ -122933,7 +122933,7 @@ TESTS: server/aircraftFlightTrack.test.ts (8).
 STARVED: no.
 
 ## 2026-12-07 [REPAIR] — T-CLIENT (client/src/lib/freshnessView.ts + test, client/src/pages/qualityDashboard.tsx) + shared (package.json, research/experiments.md) — DATA QUALITY PAGE: a 200 that is not the freshness table took the whole app to its error screen
-VERSION: v__TBD__
+VERSION: v1.0.1620
 FOUND BY: the panelorder battery (#1976), run locally for #1985 at the merge slot. It failed at all four widths on main: "after opening #/data/quality the launcher list could not be reached again", then a crash. A one-off dump of what the battery saw: the app's error screen, "Cannot read properties of undefined (reading 'dead')".
 CAUSE: the Data quality page's freshness section (#1975, v1.0.1616) did `setFresh(await r.json())` on any 200 and then read `counts` and `rows` off it. The panelorder battery has no fixture for `/api/data/freshness`, so the harness's default answer for an unknown API route, a 200 with `{}`, reached the page. `freshnessSummary` read `counts.dead` on undefined, and the error boundary replaced the whole app, map included.
 PRODUCTION: not broken. Checked live on v1.0.1618 before touching anything: the page loads its table ("1 no record · 6 stale · 1 late · 2 not loaded · 96 fresh · 1 out of season") and returning to the map works, 0 page errors. The live route always answers the table or a 500. The exposure was a 200 with any other JSON object (a proxy, another build's shape).
