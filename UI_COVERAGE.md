@@ -19,7 +19,7 @@ page requests it, not that the page shows every field.
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
 | HTTP routes | 290 | 5 | 2 | 27 | 11 |
-| Diagnostic probes (token-gated) | 38 | 18 | 1 | 13 | 0 |
+| Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
 Map layers: 260 in `datacore/layers.json` (257 live). The /data layers panel, the legend and
@@ -82,7 +82,7 @@ layers are not listed one by one here.
 | route | `GET /api/shorts/dashboard` | `server/routes.ts` | pre-refocus route; no page reads it. Removal candidate. |
 | route | `GET /api/trades/history` | `server/routes.ts` | pre-refocus route. Removal candidate. |
 
-## Plumbing: not user features (40)
+## Plumbing: not user features (41)
 
 | Kind | Item | Why |
 |---|---|---|
@@ -125,6 +125,7 @@ layers are not listed one by one here.
 | probe | `bars_coverage` | price-bar coverage |
 | probe | `price_panel` | price panel build |
 | probe | `r2_archive` | An operator's independent check of the R2 cold tier: a LIST diffed both ways against the offload and permanent-tier ledgers, and a sha256 and line-count read-back of up to 5 objects. It gates storage-rule changes; the user-facing figure (what R2 holds) is already in the /data map's Data quality view (client/src/pages/qualityDashboard.tsx) through /api/data/archive/offload-status. |
+| probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
 ## Surfaced (334)

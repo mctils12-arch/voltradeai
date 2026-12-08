@@ -62,7 +62,7 @@ let lastRegimeStaleFallbacks = 0;   // REGIME ENGINE step 6: audit once per NEW 
 let lastEngineKill: EngineKillSnapshot | null = null;
 let lastEngineKillAuditAtMs = 0;
 let lastRiskBudgetAuditKey = "";     // 2026-11-06 regime risk budget: one RISK-BUDGET line per (as_of, band, applied)
-import { readArchiveDay, oldestRawHour, archiveDayFiles, archiveFileTimestampRanges, rowInBbox } from "./datacoreArchive";
+import { readArchiveDay, oldestRawHour, archiveDayFiles, archiveFileTimestampRanges, rowInBbox, archiveBaseDir } from "./datacoreArchive";
 import { listChainDays, iv30ForDays, IV30_MAX_COMPUTE_PER_CALL } from "./chainIv";
 import { cspEntryForDays, CSP_ENTRY_MAX_COMPUTE_PER_CALL } from "./chainCspEntry";
 import { vsForDays, vsGate1Summary, VS_MAX_COMPUTE_PER_CALL } from "./chainVs";
@@ -82,7 +82,8 @@ import { filings13fClustersStatus } from "./filings13fClusters";
 import { dtccTrsPanelStatus } from "./dtccTrsPanel";
 import { dtccTrsGate2Status } from "./dtccTrsGate2";
 import { archiveDayCounts } from "./archiveDayCounts";
-import { r2ArchiveProbe } from "./r2ArchiveVerify";
+import { r2ArchiveProbe, getR2ProbeSource } from "./r2ArchiveVerify";
+import { vesselHistoryProbe } from "./vesselHistory";
 import { githubGate2Status } from "./githubGate2";
 import { form4CompletenessStatus } from "./edgarForm4Completeness";
 import { filings13fCompletenessStatus } from "./edgar13fCompleteness";
@@ -5264,6 +5265,13 @@ print(json.dumps(insider_cusum_probe.run_probe()))
           // ?key= (at most 5). Read-only; the bucket NAME only, never a credential.
           const q = req.query as Record<string, unknown>;
           return res.json(sanitizeDiag(await r2ArchiveProbe({ prefix: q.prefix, key: q.key })));
+        }
+        case "vessel_history": {
+          // ADDED 2026-12-08 (Part 3 item 6 / sc-3): permanent vessel summaries by MMSI
+          // (server/vesselHistory.ts) — bounded (5 MMSIs x 60 days), read-only, one day at a time.
+          const q = req.query as Record<string, unknown>;
+          return res.json(sanitizeDiag(await vesselHistoryProbe({ mmsi: q.mmsi, from: q.from, to: q.to, points: q.points },
+            { baseDir: archiveBaseDir(), client: getR2ProbeSource()?.client ?? null })));
         }
         case "github_gate2": {
           // ADDED 2026-11-12 ([PIPELINE]): read-only status of the weekly
