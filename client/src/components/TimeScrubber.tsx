@@ -156,6 +156,8 @@ export default function TimeScrubber({ map, onClose }: {
   const followersRef = useRef<FleetReplayController[]>([]);
   const [followerStates, setFollowerStates] = useState<Array<ReplayState | null>>([]);
   const axisRef = useRef<number | null>(null);
+  // the asked-for replay whose track focus (and camera flight) was applied
+  const focusSeqRef = useRef<number | null>(null);
   const axisPubAtRef = useRef(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [, setUnitsTick] = useState(0);
@@ -355,6 +357,21 @@ export default function TimeScrubber({ map, onClose }: {
     });
     // an asked-for range plays from its start; "now" windows start at their end
     if (fixed) ctrlRef.current?.setPlayheadTarget(from);
+    // "Replay this flight" (2026-12-08): a request naming a plane or ship
+    // focuses its track AFTER setQuery (which clears a focus when the kind
+    // changes). The camera flies to it once per request; a step change
+    // re-applies the focus without a second flight. "Back to now", another
+    // layer or another window length (each clears `fixed`) drop it.
+    const c = ctrlRef.current;
+    if (c) {
+      if (fixed?.id && fixed.kind === ks[0]) {
+        c.focusTrack(fixed.id, { fly: focusSeqRef.current !== fixed.seq });
+        focusSeqRef.current = fixed.seq;
+      } else if (focusSeqRef.current != null) {
+        focusSeqRef.current = null;
+        if (c.getFocusedTrack() != null) c.clearFocus();
+      }
+    }
     setTimeAxis({ mode: "live" });
     axisRef.current = null;
   }, [layer, isWindowMode, windowSec, stepSec, map, fixed]);
@@ -511,7 +528,18 @@ export default function TimeScrubber({ map, onClose }: {
 
       {isWindowMode && fixed && (
         <div className="vt-timescrub-cov-note" data-vt-timescrub-replaying style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
-          <span>{replayLine(fixed)}</span>
+          <span>
+            {replayLine(fixed)}
+            {fixed.id && fixed.kind === "aircraft" && replay?.focusKey === `track:${fixed.id}` && (
+              <span className="vt-timescrub-focus-line" data-vt-timescrub-focus-line>
+                {replay.focusFullRes === "loading" && " · loading the whole flight from our archive…"}
+                {replay.focusFullRes === "ok" && ` · whole flight shown: ${replay.focusTrackFixes ?? 0} archived positions, other aircraft dimmed`}
+                {replay.focusFullRes === "failed" && (replay.focusTrackFixes === 0
+                  ? " · no archived positions for this plane in the range"
+                  : " · the whole flight could not be read — showing what the view's read holds")}
+              </span>
+            )}
+          </span>
           <button className="vt-timescrub-chip" data-vt-timescrub-replay-clear onClick={() => setFixed(null)}>Back to now</button>
         </div>
       )}
