@@ -254,6 +254,10 @@ export function nestedScrollConsumes(
   return scrollTop > 0;
 }
 
+/** a panel is being dragged by hand right now (the panel arbiter waits) */
+let draggingNow = false;
+export function isPanelDragging(): boolean { return draggingNow; }
+
 export function panelDragProps(
   id: string,
   getEl: () => HTMLElement | null,
@@ -272,6 +276,7 @@ export function panelDragProps(
       opts?.onMoved?.();
     }
     drag = null;
+    draggingNow = false;
   };
   return {
     onPointerDown(e) {
@@ -282,6 +287,7 @@ export function panelDragProps(
       if (!el) return;
       const r = el.getBoundingClientRect();
       drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+      draggingNow = true;
       (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
       e.preventDefault();
     },
