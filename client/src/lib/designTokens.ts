@@ -7,6 +7,7 @@
 
 export const DESIGN_TOKEN_VALUE = {
   "--accent": "#4d9fff",
+  "--accent-bright": "#7cc4ff",
   "--accent-green": "#4ade80",
   "--accent-orange": "#fbb24c",
   "--accent-purple": "#c084fc",

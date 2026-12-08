@@ -124037,3 +124037,26 @@ TESTS:
 SHRINK GUARD: the --enrich-existing re-run (adds country_iso) passed the guard, feature and km counts unchanged. The manifest is recorded with --manifest-only on a clean checkout of this branch, in its own commit after this one: verdict passed, 19 checks, builder git_dirty false (the first record, made mid-rebase, said git_dirty true and was dropped).
 CONTROL (the missing-cables branch's lib with the new tests): the TS file fails to load: `does not provide an export named 'CAPACITY_WITHHELD'`.
 STARVED: no.
+## 2026-12-08 [PIPELINE] — T-DATACORE/scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 4 item 3, WELLS; rigs as active drilling): scripts/wells_build.py + test_wells_build.py (new), client/src/lib/wells.ts + test (new), the wells-only `completed` class in client/src/lib/assetStatus.ts + test, five vt-well-* symbols in client/src/lib/mapIcons.ts, --accent-bright in client/src/lib/designTokens.ts + research/wishlist.md (rigs and wells BUILD-FIRST). Stacked on the status-colours branch. Page wiring waits for the lead's tileset reader.
+VERSION: v__TBD__ (set by the lead at the merge slot).
+PRIOR: regulators' registers would give tens of thousands of offshore wells with a status field, most of them abandoned, and the mobile-rig positions would not be free. A z0-z5 view would be nearly empty without an aggregate, because thinning by status leaves few live wells.
+SOURCES (licence clauses quoted in the spec):
+- BOEM borehole raw data: public information.
+- Sodir FactMaps wellbores (layer 5000): NLOD 2.0.
+- NSTA UKCS top holes (WGS84): NSTA Open User Licence, which allows commercial exploitation with the attribution "Contains information provided by the OGA".
+DECODE: in the build's docstring. Lead's ruling, applied: BOEM COM and NSTA "Constructed" decode to a wells-only seventh class, `completed` (token --accent-bright). `operating` is used only where the register states production or injection (Sodir PRODUCING / INJECTING / ONLINE/OPERATIONAL). Left out and counted: BOEM CNL 1,025 (cancelled, never drilled), Sodir WILL NEVER BE DRILLED 202.
+MEASURED (2026-12-08):
+- 79,568 wells: BOEM 56,502, Sodir 9,671, NSTA 13,395. Rows without a position: BOEM 1, Sodir 21.
+- By status: operating 1,855 (all Sodir); completed 6,257 (BOEM 4,218 + NSTA 2,039); construction 60; proposed 38; shut_in 9,404; abandoned 43,728; unknown 18,226 (BOEM side-tracked 17,804 dominates).
+- By kind: development 50,304; exploration 26,881; injection 924; other 1,417; unstated 42.
+- Bake (lead's tileset_bake.py): wells_20261208t211916z_bdcfa5b0.pmtiles, 16,107,712 B, z0-10, nothing dropped.
+- Largest tile per zoom: z0-z5 under 7 KB (98 wells: the ones being drilled or permitted); z6 202,189 B (17,614); z7 167,566; z8 490,893 B (79,568; 98% of the limit); z9 203,834; z10 118,661.
+CONTRAST (map base #050a13): completed #7cc4ff 10.57 (halo 9.98). Against construction #4d9fff it is only 1.45, so the two share a hue family. Construction wells are 60 and appear from z0, while completed wells appear from z6.
+TESTS: test_wells_build.py 31 (decode per register incl. the left-out rows, completed never operating, feature shape / per-row ids / spec licences / lod, tables equal the client registry). wells.test.ts 7 (symbols in the registry, expressions = Legend, style-spec valid symbol layer on a tileset source, teardown, BOEM completed card never reads producing, Sodir rig and producing, NSTA attribution, Law V status line). assetStatus.test.ts +1 (completed: token, label, contrast, distinct). CONTROL: without the change, `import ./wells.ts` fails (module not found), and test_wells_build.py fails at load with FileNotFoundError on scripts/wells_build.py.
+COUNTER: --accent-bright joins designTokens.ts, and the POWER_FUEL_COLOR wind restatement of the same value reads from it, so hardcoded_palette_hex does not move.
+NOT DONE:
+- Page wiring: datamap.tsx needs the lead's tilesetSource("wells"), plus a datacore/layers.json entry and a harness battery. These ship in the wiring commit once the reader lands.
+- An aggregate for z0-z5 (lead's offer). Without one, the wells layer at world zoom shows only the 98 active wells.
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/wells_contract/ (spec.json, wells.geojsonl, the trial archive).
+RESULT vs PRIOR: as expected. 55% of wells are abandoned. Live rigs are not free, so the free version is the registers' active drilling (filed).
+STARVED: no (next: events).
