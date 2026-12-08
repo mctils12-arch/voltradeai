@@ -10469,6 +10469,508 @@ async function main() {
     results.push({ page: "data-perfhud", width: 1440, label: "perf-hud", screenshot: path.join(OUT, "data-perfhud-1440.png"),
                    tti: null, perf: {}, failures: hudFailures, warnings: [], info: { perfHud: hudInfo } });
   }
+  // ── 3D BASELINE (GridVision overhaul, Workstreams A + B, 2026-12-06): the
+  // measurement the directive requires before any A/B change. MEASUREMENT
+  // ONLY — every number is reported, nothing gates. `--page zoom3d`.
+  //  · Local fixture tiles (imagery, both DEM pyramids, the nowCOAST radar)
+  //    with a deterministic 150-400 ms delay, as in `zoomblank`.
+  //  · Globe ON, terrain ON, five live layers: aircraft (the 10,000-row
+  //    fixture), ships (a deterministic 2,000-ship LOAD fixture — never shown
+  //    to users), satellites (678 real CelesTrak GP records,
+  //    scripts/fixtures/gp_sample.json, through the prod-inert
+  //    __vtOrbitalGpFixture seam), borders, weather radar.
+  //  · Run 1, CONTINUOUS: a 20 s ease z3 → z15 with tilt 0° → 60° toward one
+  //    airborne fixture aircraft near Denver. Every rendered frame: bare
+  //    background share (blank), terrain under the view centre (flat = no
+  //    DEM there yet), frame time; long tasks; the target aircraft's CPU
+  //    screen position (map.project of its polled fix).
+  //  · Run 2, STEPPED: the same path in 13 stops (z3..z15), plus 4 stops
+  //    inside the globe→mercator band (z11.2-11.8, tilt 20°) and the 2D→3D
+  //    hand-off pair (z8.0 / z8.1, same camera). At each stop, after 1.5 s:
+  //    a screenshot; the globe transition; the target's GROUND point; where
+  //    the pick's model says it is DRAWN (2D: its rendered, glided icon; 3D:
+  //    the air layer's own instance buffer + frame matrix, the pick's
+  //    formulas) and where custom layers put the ground under it; the
+  //    PIXEL TRUTH (3D layer on/off screenshot diff, the silhouette's
+  //    centre); then a CLICK on each of the three — did the target's card
+  //    open? A plane click frames and follows the plane, so every click
+  //    first puts the stop's camera back and re-reads the glided position.
+  //    The fixture's 10,000 rows repeat positions (7,200 distinct): a card
+  //    for a twin at the identical position and altitude counts as a hit.
+  //  · Heap (after a forced GC through CDP): at boot, after the zoom, and
+  //    after toggling all five layers off.
+  // SwiftShader caveat: headless Chromium here renders on the CPU, so frame
+  // times are relative, never phone numbers.
+  if (only === "zoom3d") {
+    PAGE_FIXTURES = {};
+    const z3Info = {};
+    const z3Failures = [];
+    const base = `http://127.0.0.1:${port}`;
+    const gp = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "gp_sample.json"), "utf8")).records;
+    const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+    for (const l of reg.layers) if (l.id === "vessels") l.status = "live";
+    if (!reg.layers.some((l) => l.id === "orbital_sats")) {
+      reg.layers.push({ id: "orbital_sats", name: "Satellites (CelesTrak, live SGP4)", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "CelesTrak GP (fixture sample)", description: "Satellites." });
+    }
+    const ships = [];
+    for (let i = 0; i < 2000; i++) ships.push({ mmsi: 300000000 + i, name: `LOAD ${i}`, lat: -60 + (i * 7.3) % 120, lon: -180 + (i * 13.7) % 360, cog: (i * 37) % 360, sog: 5 + (i % 15), shiptype: 70 + (i % 20), destination: "" });
+    PAGE_FIXTURES = { "/api/data/layers": reg, "/api/data/vessels": { enabled: true, vessels: ships } };
+    // the target: the airborne fixture aircraft nearest Denver
+    const target = FIXTURES["/api/data/aircraft"].aircraft
+      .filter((a) => !a.on_ground && a.altitude_m != null && a.altitude_m > 1500)
+      .map((a) => ({ a, d: Math.hypot(a.lon + 104.99, a.lat - 39.74) }))
+      .sort((p, q) => p.d - q.d)[0].a;
+    // the 10,000-row fixture's LCG repeats (float precision: 7,200 distinct
+    // positions), so the target can have TWINS at the identical position and
+    // altitude; a click landing on a twin is a click on what is drawn there
+    const twins = FIXTURES["/api/data/aircraft"].aircraft
+      .filter((a) => a !== target && a.lon === target.lon && a.lat === target.lat && a.altitude_m === target.altitude_m)
+      .map((a) => a.callsign);
+    const targetCalls = [target.callsign, ...twins];
+    z3Info.target = { callsign: target.callsign, hex: target.icao24, lon: target.lon, lat: target.lat, altitude_m: target.altitude_m, twins };
+    const hash = (z, x, y) => ((x * 73856093) ^ (y * 19349663) ^ (z * 83492791)) >>> 0;
+    const delayOf = (z, x, y) => 150 + (hash(z, x, y) % 250);
+    // on/off screenshot diff → the component touching the ground point (CSS px)
+    const z3DrawnTruth = (on, off, cssW, gx, gy, mx, my) => {
+      const W = on.width, H = on.height, k = W / cssW;
+      if (off.width !== W || off.height !== H) return { why: "size mismatch" };
+      const mask = new Uint8Array(W * H);
+      for (let i = 0; i < W * H; i++) {
+        const o = i * 4;
+        if (Math.abs(on.data[o] - off.data[o]) + Math.abs(on.data[o + 1] - off.data[o + 1]) + Math.abs(on.data[o + 2] - off.data[o + 2]) > 30) mask[i] = 1;
+      }
+      const sx = Math.round(gx * k), sy = Math.round(gy * k);
+      const seedsAt = (cx, cy, R) => {
+        const out = [];
+        for (let y = Math.max(0, cy - R); y <= Math.min(H - 1, cy + R); y++)
+          for (let x = Math.max(0, cx - R); x <= Math.min(W - 1, cx + R); x++) if (mask[y * W + x]) out.push(y * W + x);
+        return out;
+      };
+      // the drop-line's ground end first (independent of the pick model); if
+      // terrain hides it, fall back to the model's drawn point (said so)
+      let seedFrom = "ground", seeds = seedsAt(sx, sy, Math.round(8 * k));
+      if (!seeds.length && mx != null) { seedFrom = "model"; seeds = seedsAt(Math.round(mx * k), Math.round(my * k), Math.round(12 * k)); }
+      if (!seeds.length) return { why: "no changed pixels at the ground point or the model point" };
+      const seen = new Uint8Array(W * H), q = [...seeds];
+      for (const i of seeds) seen[i] = 1;
+      let far = -1, farD = -1, size = 0;
+      // gaps of up to 2 px are bridged: the faded ground end of the drop-line is dashed by the threshold
+      while (q.length && size < 200000) {
+        const i = q.pop(); size++;
+        const x = i % W, y = (i - x) / W, d = Math.hypot(x - sx, y - sy);
+        if (d > farD) { farD = d; far = i; }
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const j = ny * W + nx;
+          if (mask[j] && !seen[j]) { seen[j] = 1; q.push(j); }
+        }
+      }
+      const fx = far % W, fy = (far - fx) / W;
+      // the silhouette's centre: mean of the component's pixels within 12 CSS
+      // px of its far end (the drop-line runs off the other way)
+      let ax = 0, ay = 0, an = 0;
+      const RR = 12 * k;
+      for (let y = Math.max(0, Math.floor(fy - RR)); y <= Math.min(H - 1, Math.ceil(fy + RR)); y++)
+        for (let x = Math.max(0, Math.floor(fx - RR)); x <= Math.min(W - 1, Math.ceil(fx + RR)); x++)
+          if (seen[y * W + x] && Math.hypot(x - fx, y - fy) <= RR) { ax += x; ay += y; an++; }
+      return { x: Math.round(fx / k), y: Math.round(fy / k), cx: Math.round(ax / an / k), cy: Math.round(ay / an / k),
+               componentPx: size, ambiguous: size > 20000, seedFrom };
+    };
+    const tileCache = new Map();
+    const pngTile = (k, fill) => {
+      if (tileCache.has(k)) return tileCache.get(k);
+      const png = new PNG({ width: 256, height: 256 });
+      fill(png.data);
+      const buf = PNG.sync.write(png);
+      tileCache.set(k, buf);
+      return buf;
+    };
+    const imageryTile = (z, x, y) => pngTile(`i${z}/${x}/${y}`, (d) => {
+      const h = hash(z, x, y), r0 = 60 + (h % 120), g0 = 70 + ((h >> 8) % 110), b0 = 50 + ((h >> 16) % 90);
+      for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
+        const i = (py * 256 + px) * 4, c = ((px >> 5) + (py >> 5)) % 2 ? 18 : 0;
+        d[i] = r0 + c; d[i + 1] = g0 + c; d[i + 2] = b0 + c; d[i + 3] = 255;
+      }
+    });
+    const demTile = (z, x, y) => pngTile(`d${z}/${x}/${y}`, (d) => {
+      const n = 2 ** z;
+      for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
+        const lon = ((x + px / 256) / n) * 360 - 180, yy = (y + py / 256) / n;
+        const lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * yy))) * 180) / Math.PI;
+        const v = 1500 + 900 * Math.sin(lon * 0.35) * Math.cos(lat * 0.5) + 32768;
+        const i = (py * 256 + px) * 4;
+        d[i] = Math.floor(v / 256); d[i + 1] = Math.floor(v % 256); d[i + 2] = Math.floor((v % 1) * 256); d[i + 3] = 255;
+      }
+    });
+    const radarTile = () => pngTile("radar", (d) => {
+      for (let py = 0; py < 256; py++) for (let px = 0; px < 256; px++) {
+        const i = (py * 256 + px) * 4, on = Math.hypot(px - 128, py - 128) < 70;
+        d[i] = 40; d[i + 1] = 200; d[i + 2] = 60; d[i + 3] = on ? 150 : 0;
+      }
+    });
+    const serve = async (ctx) => {
+      await ctx.route("**/*", async (route) => {
+        const u = route.request().url();
+        if (u.startsWith(base)) return route.continue();
+        let m = u.match(/World_Imagery\/MapServer\/tile\/(\d+)\/(\d+)\/(\d+)/);
+        if (m) {
+          const [z, y, x] = m.slice(1).map(Number);
+          await new Promise((r) => setTimeout(r, delayOf(z, x, y)));
+          return route.fulfill({ status: 200, contentType: "image/png", body: imageryTile(z, x, y) }).catch(() => {});
+        }
+        if (/tiles\.mapterhorn\.com\/tilejson\.json/.test(u)) {
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+            tilejson: "2.2.0", tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.png"], minzoom: 0, maxzoom: 12, encoding: "terrarium" }) });
+        }
+        m = u.match(/(?:tiles\.mapterhorn\.com|elevation-tiles-prod\/terrarium)\/(\d+)\/(\d+)\/(\d+)\.(?:png|webp)/);
+        if (m) {
+          const [z, x, y] = m.slice(1).map(Number);
+          await new Promise((r) => setTimeout(r, delayOf(z, x, y)));
+          return route.fulfill({ status: 200, contentType: "image/png", body: demTile(z, x, y) }).catch(() => {});
+        }
+        if (/nowcoast\.noaa\.gov/.test(u)) {
+          await new Promise((r) => setTimeout(r, 200));
+          return route.fulfill({ status: 200, contentType: "image/png", body: radarTile() }).catch(() => {});
+        }
+        return route.abort();
+      });
+    };
+    const LAYERS = ["imagery", "aircraft", "vessels", "orbital_sats", "boundaries", "weather", "terrain"];
+    // the camera stays centred on the target the whole way (a zoom IN on it),
+    // so it is on screen at every stop and every frame
+    const START = { lng: target.lon, lat: target.lat, zoom: 3, bearing: 0, pitch: 0 };
+    const END = { lng: target.lon, lat: target.lat, zoom: 15, bearing: -25, pitch: 60 };
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const boot = async (vp) => {
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr, isMobile: vp.w < 640, hasTouch: vp.w < 640 });
+      await serve(ctx);
+      await ctx.addInitScript(({ layers, cam, gpRecs }) => {
+        try {
+          sessionStorage.setItem("vt-gov-off", "1");
+          localStorage.setItem("vt-map-globe", "1");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers, camera: cam }));
+          window.__vtOrbitalGpFixture = gpRecs;
+        } catch {}
+      }, { layers: LAYERS, cam: START, gpRecs: gp });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      const cdp = await ctx.newCDPSession(page);
+      await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"))) break;
+        await page.waitForTimeout(250);
+      }
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => { try { return window.__vtMap.areTilesLoaded(); } catch { return false; } })) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(2500);
+      await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 600 }).catch(() => {});
+      return { ctx, page, cdp, errs };
+    };
+    const heapMB = async (page, cdp) => {
+      try { await cdp.send("HeapProfiler.collectGarbage"); } catch { /* GC unavailable: raw reading */ }
+      await page.waitForTimeout(300);
+      return page.evaluate(() => { try { return Math.round(performance.memory.usedJSHeapSize / 1048576 * 10) / 10; } catch { return null; } });
+    };
+    for (const vp of [{ w: 1440, h: 900, dpr: 1, tag: "1440" }, { w: 412, h: 915, dpr: 2, tag: "s24" }]) {
+      const out = {};
+      // ── run 1: continuous zoom + tilt ──
+      try {
+        const { ctx, page, cdp, errs } = await boot(vp);
+        out.heapBootMB = await heapMB(page, cdp);
+        out.bootState = await page.evaluate(() => {
+          const m = window.__vtMap;
+          return { projection: (m.getProjection?.() || {}).type || "mercator", terrain: !!m.getTerrain?.(), zoom: m.getZoom() };
+        });
+        const res = await page.evaluate(async ({ end, tgt }) => {
+          const map = window.__vtMap;
+          const gl = map.getCanvas().getContext("webgl2") || map.getCanvas().getContext("webgl");
+          const isBg = (r, g, b) => Math.abs(r - 5) <= 4 && Math.abs(g - 10) <= 4 && Math.abs(b - 19) <= 4;
+          const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+          const pts = [];
+          for (let j = 0; j < 8; j++) for (let i = 0; i < 12; i++) pts.push([Math.floor(W * (i + 0.5) / 12), Math.floor(H * 0.6 * (j + 0.5) / 8)]);
+          const px = new Uint8Array(4);
+          const frames = [];
+          const onRender = () => {
+            let bg = 0;
+            for (const [x, y] of pts) { gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (isBg(px[0], px[1], px[2])) bg++; }
+            let elev = null;
+            try { elev = map.queryTerrainElevation(map.getCenter()); } catch { elev = null; }
+            let tp = null;
+            try { const p = map.project([tgt.lon, tgt.lat]); tp = [Math.round(p.x), Math.round(p.y)]; } catch { tp = null; }
+            frames.push({ t: performance.now(), z: map.getZoom(), pitch: map.getPitch(), bg: bg / pts.length, elev, tp });
+          };
+          let lt = 0, obs = null;
+          try { obs = new PerformanceObserver((l) => { lt += l.getEntries().length; }); obs.observe({ entryTypes: ["longtask"] }); } catch { obs = null; }
+          const deltas = [];
+          let last = performance.now(), going = true;
+          const tick = (t) => { deltas.push(t - last); last = t; if (going) requestAnimationFrame(tick); };
+          requestAnimationFrame(tick);
+          map.on("render", onRender);
+          // 20 s: under SwiftShader a frame of this scene takes ~1 s, so a shorter
+          // ease would sample only a handful of frames
+          map.easeTo({ center: [end.lng, end.lat], zoom: end.zoom, pitch: end.pitch, bearing: end.bearing, duration: 20000, easing: (t) => t });
+          await new Promise((r) => setTimeout(r, 21000));
+          going = false;
+          map.off("render", onRender);
+          try { obs?.disconnect(); } catch { obs = null; }
+          const d = deltas.slice(2).sort((a, b) => a - b);
+          const q = (p) => (d.length ? Math.round(d[Math.min(d.length - 1, Math.floor(d.length * p))] * 10) / 10 : null);
+          // flat: terrain is ON but the DEM under the centre is not there yet
+          // (the fixture field is 600-2,400 m everywhere, so < 100 m is "no DEM")
+          const flat = frames.filter((f) => f.elev == null || f.elev < 100);
+          const blank = frames.filter((f) => f.bg >= 0.10);
+          // the target's projected position, frame to frame: a jump the camera
+          // motion does not explain shows up as an outlier step
+          const steps = [];
+          for (let i = 1; i < frames.length; i++) {
+            const a = frames[i - 1].tp, b = frames[i].tp;
+            if (a && b) steps.push(Math.hypot(b[0] - a[0], b[1] - a[1]));
+          }
+          steps.sort((a, b) => a - b);
+          return {
+            frames: frames.length, blankFrames: blank.length, firstBlankZoom: blank.length ? Math.round(blank[0].z * 10) / 10 : null,
+            flatFrames: flat.length, flatZooms: flat.length ? [Math.round(flat[0].z * 10) / 10, Math.round(flat[flat.length - 1].z * 10) / 10] : null,
+            frameP50: q(0.5), frameP95: q(0.95), frameMax: d.length ? Math.round(d[d.length - 1]) : null, rafFrames: d.length, longTasks: lt,
+            targetStepPxMedian: steps.length ? Math.round(steps[Math.floor(steps.length / 2)]) : null,
+            targetStepPxMax: steps.length ? Math.round(steps[steps.length - 1]) : null,
+            endZoom: Math.round(map.getZoom() * 100) / 100, endPitch: Math.round(map.getPitch()),
+          };
+        }, { end: END, tgt: { lon: target.lon, lat: target.lat } });
+        Object.assign(out, res);
+        await page.screenshot({ path: path.join(OUT, `data-zoom3d-${vp.tag}-end.png`) });
+        out.heapAfterZoomMB = await heapMB(page, cdp);
+        // all five live layers off through their own switches
+        if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        for (let round = 0; round < 10; round++) {
+          const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+          if (!(await btn.count())) break;
+          await btn.click().catch(() => {});
+          await page.waitForTimeout(100);
+        }
+        const offed = [];
+        for (const id of ["aircraft", "vessels", "orbital_sats", "boundaries", "weather"]) {
+          const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
+          if (!(await sw.count())) { offed.push(`${id}:no-switch`); continue; }
+          await page.evaluate((lid) => document.querySelector(`[data-vt-layer="${lid}"]`)?.scrollIntoView({ block: "center" }), id).catch(() => {});
+          if ((await sw.getAttribute("aria-checked")) === "true") await sw.click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(250);
+          offed.push(`${id}:${await sw.getAttribute("aria-checked")}`);
+        }
+        out.toggledOff = offed;
+        await page.waitForTimeout(2000);
+        out.heapAllOffMB = await heapMB(page, cdp);
+        out.pageErrors = errs.slice(0, 5);
+        await ctx.close();
+      } catch (e) {
+        z3Failures.push(`zoom3d ${vp.tag} continuous: ` + String(e?.message || e).split("\n")[0]);
+      }
+      // ── run 2: stepped stops with screenshots and click hits ──
+      try {
+        const { ctx, page, errs } = await boot(vp);
+        const stops = [];
+        const camStops = [];
+        for (let s = 0; s <= 12; s++) {
+          const t = s / 12;
+          camStops.push({ tag: "stop" + String(s).padStart(2, "0"), cam: {
+            center: [lerp(START.lng, END.lng, t), lerp(START.lat, END.lat, t)], zoom: lerp(START.zoom, END.zoom, t),
+            pitch: lerp(START.pitch, END.pitch, t), bearing: lerp(START.bearing, END.bearing, t) } });
+        }
+        // the globe→mercator BAND: MapLibre blends the two projections between
+        // z11 and z12 and the path stops land on either side of it (1 at z11,
+        // 0 at z12) — four extra stops inside it, at a 20° tilt so the plane
+        // stays on screen
+        for (const z of [11.2, 11.4, 11.6, 11.8]) camStops.push({ tag: "band" + Math.round(z * 10), cam: { center: [END.lng, END.lat], zoom: z, pitch: 20, bearing: 0 } });
+        // the 2D → 3D HAND-OFF (AIR_3D_MIN_ZOOM = 8.05): the same camera either
+        // side of it — the 2D icon at z8.0, the silhouette at z8.1
+        for (const z of [8.0, 8.1]) camStops.push({ tag: "handoff" + Math.round(z * 10), cam: { center: [END.lng, END.lat], zoom: z, pitch: 25, bearing: 0 } });
+        for (const { tag, cam } of camStops) {
+          await page.evaluate((c) => window.__vtMap.jumpTo(c), cam);
+          await page.waitForTimeout(1500);
+          const st = await page.evaluate((tgt) => {
+            const m = window.__vtMap;
+            let icons = null;
+            try { icons = m.queryRenderedFeatures({ layers: (m.getStyle().layers || []).filter((l) => /^aircraft/.test(l.id) && l.type === "symbol").map((l) => l.id) }).length; } catch { icons = null; }
+            const p = m.project([tgt.lon, tgt.lat]);
+            const r = m.getContainer().getBoundingClientRect();
+            let transition = null;
+            try { transition = m.style?.projection?.transitionState ?? null; } catch { transition = null; }
+            return { zoom: Math.round(m.getZoom() * 10) / 10, pitch: Math.round(m.getPitch()), icons2d: icons,
+                     globeTransition: transition == null ? null : Math.round(transition * 1000) / 1000,
+                     silhouettes3d: m.getZoom() >= 8.05, x: Math.round(r.left + p.x), y: Math.round(r.top + p.y),
+                     onScreen: p.x >= 0 && p.y >= 0 && p.x <= r.width && p.y <= r.height,
+                     elevAtTarget: (() => { try { return m.queryTerrainElevation([tgt.lon, tgt.lat]); } catch { return null; } })() };
+          }, { lon: target.lon, lat: target.lat });
+          // where the 3D layer DRAWS the target (z >= 8.05): its own instance buffer
+          // and last frame matrix, projected with the SAME formulas the CPU pick uses
+          // (airLayer.ts pickNearestAircraftScreen / ...Mercator) — so this is the
+          // pick's model of the drawn plane; the screenshot crop is the pixel truth
+          const measureDrawn = () => page.evaluate((tgt) => {
+            const L = window.__vtAir, m = window.__vtMap;
+            // below the hand-off the 2D icon is drawn at its GLIDED position
+            // (dead reckoning between polls, z5.5-8.05), not at the polled fix:
+            // read the rendered symbol itself
+            if (m.getZoom() < 8.05) {
+              const ids = (m.getStyle().layers || []).filter((l) => /^aircraft/.test(l.id) && l.type === "symbol").map((l) => l.id);
+              let fs = [];
+              try { fs = m.queryRenderedFeatures({ layers: ids }).filter((f) => tgt.calls.includes(f.properties && f.properties.callsign)); } catch { fs = []; }
+              if (!fs.length) return { mode: "2d", why: "target icon not rendered" };
+              const p2 = m.project(fs[0].geometry.coordinates);
+              const r2 = m.getContainer().getBoundingClientRect();
+              return { mode: "2d", x: Math.round(r2.left + p2.x), y: Math.round(r2.top + p2.y) };
+            }
+            if (!L) return null;
+            const inst = L.getInstances && L.getInstances();
+            if (!inst) return { why: "no instances" };
+            const STRIDE = 9, n = Math.floor(inst.length / STRIDE);
+            const mx = (tgt.lon + 180) / 360;
+            const la = tgt.lat * Math.PI / 180;
+            const my = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2;
+            let best = -1, bd = Infinity;
+            for (let i = 0; i < n; i++) { const d = Math.hypot(inst[i * STRIDE] - mx, inst[i * STRIDE + 1] - my); if (d < bd) { bd = d; best = i; } }
+            if (best < 0 || bd > 1e-4) return { why: "target not in the 3D buffer", nearestMerc: bd };
+            const b = best * STRIDE, dt = L.getGlideDtSec ? L.getGlideDtSec() : 0;
+            const x = (((inst[b] + inst[b + 6] * dt) % 1) + 1) % 1, y = Math.min(1, Math.max(0, inst[b + 1] + inst[b + 7] * dt)), alt = inst[b + 2];
+            const R = 6371008.8, c = m.getCanvas();
+            const W = c.clientWidth, H = c.clientHeight;
+            const proj = (M, px, py, pz) => {
+              const w = M[3] * px + M[7] * py + M[11] * pz + M[15];
+              if (!(w > 0)) return null;
+              const cx = (M[0] * px + M[4] * py + M[8] * pz + M[12]) / w, cy = (M[1] * px + M[5] * py + M[9] * pz + M[13]) / w;
+              return [((cx + 1) / 2) * W, ((1 - cy) / 2) * H];
+            };
+            const G = L.getGlobeProjection && L.getGlobeProjection(), Mm = L.getMercatorProjection && L.getMercatorProjection();
+            let pt = null, mode = null, gpt = null;
+            if (G) {
+              const sx = x * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - y * Math.PI * 2)) - Math.PI * 0.5;
+              const len = Math.cos(sy), r = 1 + alt / R;
+              pt = proj(G, Math.sin(sx) * len * r, Math.sin(sy) * r, Math.cos(sx) * len * r); mode = "globe";
+              // the same point at altitude 0 — where custom layers put the
+              // GROUND under the plane (vs map.project, where MapLibre's own
+              // layers put it; they differ only while the projection blends)
+              gpt = proj(G, Math.sin(sx) * len, Math.sin(sy), Math.cos(sx) * len);
+            } else if (Mm) {
+              const sy = 2 * Math.atan(Math.exp(Math.PI - y * Math.PI * 2)) - Math.PI * 0.5;
+              const pz = (alt * (L.getAltScale ? L.getAltScale() : 1)) / (2 * Math.PI * R * Math.max(1e-6, Math.cos(sy)));
+              pt = proj(Mm, x, y, pz); mode = "mercator";
+            }
+            if (!pt) return { why: "no frame matrix", mode };
+            const r = c.getBoundingClientRect();
+            return { mode, x: Math.round(r.left + pt[0]), y: Math.round(r.top + pt[1]), altM: Math.round(alt), altScale: L.getAltScale ? L.getAltScale() : null, glideDt: Math.round(dt * 10) / 10,
+                     groundX: gpt ? Math.round(r.left + gpt[0]) : null, groundY: gpt ? Math.round(r.top + gpt[1]) : null };
+          }, { lon: target.lon, lat: target.lat, calls: targetCalls });
+          const drawn = await measureDrawn();
+          st.drawn = drawn;
+          if (drawn && drawn.x != null) st.groundToDrawnPx = Math.round(Math.hypot(drawn.x - st.x, drawn.y - st.y));
+          if (drawn && drawn.groundX != null) st.customVsMapGroundPx = Math.round(Math.hypot(drawn.groundX - st.x, drawn.groundY - st.y));
+          // PIXEL TRUTH for the 3D silhouettes: screenshot with the 3D aircraft
+          // layer on and off; the changed-pixel component that touches the
+          // target's ground point is its drop-line + silhouette, and its pixel
+          // farthest from the ground point is where the plane is DRAWN. This is
+          // independent of the pick's model (st.drawn), so it can disagree.
+          st.tag = tag;
+          if (st.drawn && st.drawn.mode !== "2d" && (st.onScreen || st.drawn.x != null)) {
+            try {
+              const shotOn = PNG.sync.read(await page.screenshot());
+              await page.evaluate(() => { const m = window.__vtMap; m.setLayoutProperty("aircraft-3d", "visibility", "none"); m.triggerRepaint(); });
+              await page.waitForTimeout(400);
+              const shotOff = PNG.sync.read(await page.screenshot());
+              await page.evaluate(() => { const m = window.__vtMap; m.setLayoutProperty("aircraft-3d", "visibility", "visible"); m.triggerRepaint(); });
+              await page.waitForTimeout(400);
+              st.truth = z3DrawnTruth(shotOn, shotOff, vp.w, st.x, st.y, st.drawn.x, st.drawn.y);
+              if (st.truth && st.truth.cx != null && st.drawn.x != null) st.modelToTruthPx = Math.round(Math.hypot(st.truth.cx - st.drawn.x, st.truth.cy - st.drawn.y));
+            } catch (e) { st.truth = { why: String(e?.message || e).slice(0, 80) }; }
+          }
+          await page.screenshot({ path: path.join(OUT, `data-zoom3d-${vp.tag}-${tag}.png`) });
+          // CLICKS, each one independent of the last: after closing a card the
+          // harness waits until the card is gone AND the target is drawable
+          // again (2D: its rendered icon; 3D: back in the instance buffer —
+          // a selected plane is drawn by the track marker instead, and handed
+          // back on deselect). backMs = how long that took (null = not back
+          // within 4 s, itself a finding).
+          const expectBack = !!(st.drawn && st.drawn.x != null);
+          // a plane click FRAMES the plane (eases to z>=9.2, tilt>=55 and
+          // follows it — datamap onAircraftClickProps), so every probe first
+          // puts the stop's camera back and re-reads where the plane is now
+          // (it glides between polls); a point is a function of the fresh read
+          const probe = async (pointOf) => {
+            const moved = await page.evaluate((c) => {
+              const m = window.__vtMap, cc = m.getCenter();
+              return Math.abs(m.getZoom() - c.zoom) > 0.01 || Math.abs(m.getPitch() - c.pitch) > 0.5 || Math.abs(cc.lng - c.center[0]) > 1e-6 || Math.abs(cc.lat - c.center[1]) > 1e-6;
+            }, cam);
+            if (moved) {
+              await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, cam);
+              await page.waitForTimeout(1200);
+            }
+            const fresh = await measureDrawn();
+            const pt = pointOf(fresh);
+            if (!pt || pt.x == null) return { result: "not-drawn", backMs: null, recentred: moved };
+            const { x, y } = pt;
+            await page.mouse.click(x, y);
+            await page.waitForTimeout(900);
+            const result = await page.evaluate((cs) => {
+              const c = document.querySelector('.vt-site-card[role="dialog"]');
+              if (!c) return "no-card";
+              const txt = (c.getAttribute("aria-label") || "") + " " + (c.textContent || "").slice(0, 400);
+              return cs.some((x) => txt.includes(x)) ? "target" : "other:" + (c.getAttribute("aria-label") || "").slice(0, 40);
+            }, targetCalls);
+            await page.keyboard.press("Escape").catch(() => {});
+            const t0 = Date.now();
+            let backMs = null;
+            while (Date.now() - t0 < 4000) {
+              const ok = await page.evaluate((tgt) => {
+                const m = window.__vtMap;
+                if (document.querySelector('.vt-site-card[role="dialog"]')) return false;
+                if (!tgt.expect) return true;
+                if (m.getZoom() < 8.05) {
+                  const ids = (m.getStyle().layers || []).filter((l) => /^aircraft/.test(l.id) && l.type === "symbol").map((l) => l.id);
+                  try { return m.queryRenderedFeatures({ layers: ids }).some((f) => tgt.calls.includes(f.properties && f.properties.callsign)); } catch { return false; }
+                }
+                const L = window.__vtAir, inst = L && L.getInstances && L.getInstances();
+                if (!inst) return false;
+                const mx = (tgt.lon + 180) / 360, la = tgt.lat * Math.PI / 180;
+                const my = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2;
+                for (let i = 0; i + 1 < inst.length; i += 9) if (Math.hypot(inst[i] - mx, inst[i + 1] - my) < 1e-4) return true;
+                return false;
+              }, { lon: target.lon, lat: target.lat, calls: targetCalls, expect: expectBack });
+              if (ok) { backMs = Date.now() - t0; break; }
+              await page.waitForTimeout(100);
+            }
+            return { result, backMs, recentred: moved };
+          };
+          // ground point (the polled fix), the pick model's drawn point, and
+          // the pixel-truth silhouette
+          const hitP = st.onScreen ? await probe(() => ({ x: st.x, y: st.y })) : null;
+          const drawnP = st.drawn && st.drawn.x != null ? await probe((f) => f) : null;
+          // the pixel-truth centre, carried along by the plane's glide since the diff
+          const truthP = st.truth && st.truth.cx != null
+            ? await probe((f) => (f && f.x != null ? { x: st.truth.cx + (f.x - st.drawn.x), y: st.truth.cy + (f.y - st.drawn.y) } : null)) : null;
+          const hit = hitP && hitP.result, hitDrawn = drawnP && drawnP.result, hitTruth = truthP && truthP.result;
+          st.backMs = { ground: hitP && hitP.backMs, drawn: drawnP && drawnP.backMs, truth: truthP && truthP.backMs };
+          st.recentred = { ground: hitP && hitP.recentred, drawn: drawnP && drawnP.recentred, truth: truthP && truthP.recentred };
+          stops.push({ ...st, hit, hitDrawn, hitTruth });
+        }
+        out.stops = stops;
+        // hand-off jump: the 2D icon (z8.0) vs the drawn silhouette (z8.1)
+        const h0 = stops.find((x) => x.tag === "handoff80"), h1 = stops.find((x) => x.tag === "handoff81");
+        const p1 = h1 && (h1.truth && h1.truth.cx != null ? { x: h1.truth.cx, y: h1.truth.cy } : h1.drawn);
+        if (h0 && h0.drawn && h0.drawn.x != null && p1 && p1.x != null) out.handoffJumpPx = Math.round(Math.hypot(p1.x - h0.drawn.x, p1.y - h0.drawn.y));
+        out.stepPageErrors = errs.slice(0, 5);
+        await ctx.close();
+      } catch (e) {
+        z3Failures.push(`zoom3d ${vp.tag} stepped: ` + String(e?.message || e).split("\n")[0]);
+      }
+      z3Info[vp.tag] = out;
+    }
+    writeFileSync(path.join(OUT, "zoom3d_baseline.json"), JSON.stringify(z3Info, null, 1));
+    console.log("\n[ZOOM 3D BASELINE] " + JSON.stringify(z3Info));
+    results.push({ page: "data-zoom3d", width: 1440, label: "3d-baseline (measurement only)", screenshot: path.join(OUT, "data-zoom3d-1440-end.png"),
+                   tti: null, perf: {}, failures: z3Failures, warnings: [], info: { zoom3d: z3Info } });
+  }
 
   // ── VIEW MEMORY (brief A1, 2026-12-05; lib/mapViewMemory.ts): the map opens
   // with the layers and camera this browser left it in; a first visit gets
