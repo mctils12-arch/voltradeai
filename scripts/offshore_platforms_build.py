@@ -464,11 +464,57 @@ def registry_description(doc):
     )
 
 
+DATASET_ID = "offshore_platforms"
+OUT_REL = "client/public/platforms/offshore_platforms.json"
+
+
+def manifest_inputs(doc):
+    """What the dataset manifest (scripts/dataset_manifest.py) records about a written file: read only
+    from the file's own fields, never typed by hand."""
+    as_of = doc.get("as_of") or {}
+    by_src = (doc.get("counts") or {}).get("by_source") or {}
+    sources = [
+        {"id": "boem", "name": "BOEM Data Center platform structures (US Gulf)", "url": BOEM_PAGE, "as_of": as_of.get("boem"),
+         "licence": "US government public information", "commercial_use": True, "share_alike": False,
+         "feature_count": by_src.get("boem", 0)},
+        {"id": "sodir", "name": "Norwegian Offshore Directorate FactPages, fixed facilities", "as_of": as_of.get("sodir"),
+         "licence": "NLOD 2.0", "commercial_use": True, "share_alike": False, "feature_count": by_src.get("sodir", 0)},
+        {"id": "osm", "name": "OpenStreetMap (Overpass)", "as_of": as_of.get("osm"), "licence": "ODbL 1.0",
+         "commercial_use": True, "share_alike": True, "feature_count": by_src.get("osm", 0)},
+    ]
+    return {"sources": sources, "licence": "US public information (BOEM); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap)",
+            "attribution": doc.get("attribution"), "feature_count": len(doc.get("features") or []),
+            "coverage": {f"by_source.{k}": v for k, v in by_src.items()}}
+
+
+def write_committed_manifest(override_reason=None):
+    """--manifest-only: record the manifest of the file as committed (no fetch, no data change)."""
+    import sys
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    with open(OUT) as f:
+        doc = json.load(f)
+    m, changed = dm.manifest_for_committed(DATASET_ID, [OUT_REL], built_at=doc["built"],
+                                           builder_script="scripts/offshore_platforms_build.py", override_reason=override_reason,
+                                           **manifest_inputs(doc))
+    if changed:
+        dm.record(m)
+    return m, changed
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache")
     ap.add_argument("--registry", action="store_true")
+    ap.add_argument("--manifest-only", action="store_true",
+                    help="record the dataset manifest of the committed file; fetch nothing, change no data")
+    ap.add_argument("--allow-shrink", metavar="REASON",
+                    help="publish past the shrink guard: one sentence saying what happened upstream (recorded)")
     args = ap.parse_args(argv)
+    if args.manifest_only:
+        m, changed = write_committed_manifest(args.allow_shrink)
+        print(json.dumps({"version": m["version"], "recorded": changed}))
+        return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
     boem, boem_meta = boem_complexes(_get(BOEM_URL, args.cache, "boem_plat.zip"))
@@ -511,13 +557,33 @@ def main(argv=None):
                                                                       "kept": len(osm) - merged}},
         "features": feats,
     }
+    # the candidate is written beside the served file and replaces it only once the shrink guard passes
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w") as f:
+    tmp = OUT + ".candidate"
+    with open(tmp, "w") as f:
         json.dump(doc, f, separators=(",", ":"), ensure_ascii=False)
+    m = publish_build(doc, tmp, args)
     if args.registry:
         write_registry(doc)
-    print(json.dumps({"written": OUT, "bytes": os.path.getsize(OUT), "count": doc["count"], "counts": doc["counts"],
+    print(json.dumps({"written": OUT, "version": m["version"], "guard": m["guard"]["verdict"],
+                      "bytes": os.path.getsize(OUT), "count": doc["count"], "counts": doc["counts"],
                       "sources": doc["sources"]}, indent=1))
+
+
+def publish_build(doc, tmp, args):
+    """Hand the written candidate to the dataset manifest's shrink guard (scripts/dataset_manifest.py).
+    A refused build is kept (not published) and the script exits non-zero with the reason."""
+    import sys
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    m = dm.publish_repo_build(DATASET_ID, [(OUT_REL, tmp)], built_at=dm.utc_now_iso(),
+                              builder_script="scripts/offshore_platforms_build.py", reject_dir=args.cache or None,
+                              override_reason=args.allow_shrink, **manifest_inputs(doc))
+    if m["status"] == "rejected":
+        raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']}); the served file is unchanged; "
+                         f"candidate kept in {m['rejected_candidate_dir']}. A real upstream shrink: re-run with "
+                         "--allow-shrink \"<what happened upstream>\".")
+    return m
 
 
 LAYERS_JSON = os.path.join(ROOT, "datacore", "layers.json")

@@ -1,0 +1,54 @@
+{
+ "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records.",
+ "datasets": [
+  {
+   "id": "submarine_cables",
+   "label": "Submarine cables",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_build.py",
+   "artifacts": [
+    "client/public/cables/submarine_cables.json"
+   ],
+   "shrink": {
+    "feature_count": 0.05,
+    "approx_total_km": 0.05,
+    "systems": 0.1
+   }
+  },
+  {
+   "id": "offshore_platforms",
+   "label": "Offshore oil and gas platforms",
+   "layer": "offshore_platforms",
+   "storage": "repo",
+   "builder": "scripts/offshore_platforms_build.py",
+   "artifacts": [
+    "client/public/platforms/offshore_platforms.json"
+   ],
+   "shrink": {
+    "feature_count": 0.05,
+    "by_source.boem": 0.05,
+    "by_source.sodir": 0.05,
+    "by_source.osm": 0.1
+   }
+  },
+  {
+   "id": "pipelines",
+   "label": "Oil and gas pipelines",
+   "layer": "pipelines",
+   "storage": "repo",
+   "builder": "scripts/pipelines_build.py",
+   "artifacts": [
+    "client/public/tiles/pipelines.meta.json",
+    "client/public/tiles/pipelines.pmtiles"
+   ],
+   "shrink": {
+    "feature_count": 0.05,
+    "total_km": 0.05,
+    "by_source.eia": 0.05,
+    "by_source.sodir": 0.05,
+    "by_source.osm": 0.1
+   }
+  }
+ ]
+}

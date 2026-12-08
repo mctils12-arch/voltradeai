@@ -1231,12 +1231,59 @@ def build_secondary():
     }
 
 
+DATASET_ID = "submarine_cables"
+OUT_REL = "client/public/cables/submarine_cables.json"
+
+
+def manifest_inputs(doc):
+    """What the dataset manifest (scripts/dataset_manifest.py) records about a written file: read only
+    from the file's own fields, never typed by hand."""
+    by_type = doc.get("by_type") or {}
+    coverage = {"approx_total_km": doc.get("approx_total_km") or 0, "named_segments": doc.get("named_segments") or 0,
+                "systems": len(doc.get("systems") or []), "wikidata_items": doc.get("wikidata_items") or 0}
+    for t, v in by_type.items():
+        coverage[f"by_type.{t}.segments"] = v.get("segments", 0)
+        coverage[f"by_type.{t}.km"] = v.get("km", 0)
+    wd = (doc.get("sources") or {}).get("wikidata") or {}
+    sources = [{"id": "osm", "name": "OpenStreetMap (Overpass, seamark:type=cable_submarine + rel(bw))",
+                "as_of": doc.get("osm_base"), "licence": "ODbL 1.0", "commercial_use": True, "share_alike": True}]
+    if wd.get("activated"):
+        sources.append({"id": "wikidata", "name": "Wikidata (explicit wikidata/wikipedia tags only)",
+                        "as_of": doc.get("retrieved_date"), "licence": "CC0 1.0", "commercial_use": True,
+                        "share_alike": False, "feature_count": wd.get("items")})
+    return {"sources": sources, "licence": "ODbL 1.0 (OpenStreetMap); CC0 (Wikidata)",
+            "attribution": doc.get("attribution"), "feature_count": len(doc.get("features") or []),
+            "coverage": coverage}
+
+
+def write_committed_manifest(override_reason=None):
+    """--manifest-only: record the manifest of the file as committed (no fetch, no data change)."""
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    with open(OUT) as f:
+        doc = json.load(f)
+    m, changed = dm.manifest_for_committed(DATASET_ID, [OUT_REL], built_at=doc["retrieved_date"],
+                                           builder_script="scripts/submarine_cables_build.py", override_reason=override_reason,
+                                           **manifest_inputs(doc))
+    if changed:
+        dm.record(m)
+    return m, changed
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", help="directory for Overpass tile / Wikidata batch caches (resumable)")
     ap.add_argument("--registry", action="store_true", help="rewrite the layers.json description from the counts")
     ap.add_argument("--no-wikidata", action="store_true")
+    ap.add_argument("--manifest-only", action="store_true",
+                    help="record the dataset manifest of the committed file; fetch nothing, change no data")
+    ap.add_argument("--allow-shrink", metavar="REASON",
+                    help="publish past the shrink guard: one sentence saying what happened upstream (recorded)")
     args = ap.parse_args(argv)
+    if args.manifest_only:
+        m, changed = write_committed_manifest(args.allow_shrink)
+        print(json.dumps({"version": m["version"], "recorded": changed}))
+        return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
 
@@ -1294,13 +1341,31 @@ def main(argv=None):
         "wikidata": wikidata,
         "features": features,
     }
+    # the candidate is written beside the served file and replaces it only once the shrink guard passes
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "w") as f:
+    tmp = OUT + ".candidate"
+    with open(tmp, "w") as f:
         json.dump(doc, f, separators=(",", ":"), ensure_ascii=False)
+    m = publish_build(doc, tmp, args)
     if args.registry:
         write_registry(stats)
-    print(json.dumps({"written": OUT, "artifact_bytes": os.path.getsize(OUT), **stats,
-                      "sources": doc["sources"]}, indent=2))
+    print(json.dumps({"written": OUT, "version": m["version"], "guard": m["guard"]["verdict"],
+                      "artifact_bytes": os.path.getsize(OUT), **stats, "sources": doc["sources"]}, indent=2))
+
+
+def publish_build(doc, tmp, args):
+    """Hand the written candidate to the dataset manifest's shrink guard (scripts/dataset_manifest.py).
+    A refused build is kept (not published) and the script exits non-zero with the reason."""
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    m = dm.publish_repo_build(DATASET_ID, [(OUT_REL, tmp)], built_at=dm.utc_now_iso(),
+                              builder_script="scripts/submarine_cables_build.py", reject_dir=args.cache or None,
+                              override_reason=args.allow_shrink, **manifest_inputs(doc))
+    if m["status"] == "rejected":
+        raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']}); the served file is unchanged; "
+                         f"candidate kept in {m['rejected_candidate_dir']}. A real upstream shrink: re-run with "
+                         "--allow-shrink \"<what happened upstream>\".")
+    return m
 
 
 if __name__ == "__main__":
