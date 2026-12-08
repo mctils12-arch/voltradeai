@@ -10495,6 +10495,32 @@ async function main() {
         await page.waitForTimeout(2000); // the click's camera flight
         if (!(await legendOpen(true))) fail(`@${tag}: no Legend on the page with the aircraft layer on`);
         await check("card + legend open");
+        // NO LAYOUT READS WHILE NOTHING CHANGES (lead's review, 2026-12-08): during a 3 s camera pan with the
+        // Legend and a card open and no panel changing, the arbiter must not read a panel's box even once
+        // (a per-frame forced layout is what makes a moving map slow)
+        if (w === 1440) {
+          await page.evaluate(() => {
+            const sels = [".vt-site-card", "[data-vt-legend-float]", "[data-vt-timescrub-panel]", ".vt-layer-panel", "[data-vt-nav]", "[data-vt-flight-profile]",
+              ".vt-map-fab", "[data-vt-nav-fab]", "[data-vt-rail-btn]", ".vt-map-statusbar", ".vt-rail-flyout", ".vt-nav-cluster > *"].join(", ");
+            const orig = Element.prototype.getBoundingClientRect;
+            window.__paReads = 0;
+            window.__paOrig = orig;
+            Element.prototype.getBoundingClientRect = function () {
+              if (this.matches(sels)) window.__paReads++;
+              return orig.call(this);
+            };
+          });
+          await page.waitForTimeout(400);
+          await page.evaluate(() => { window.__paReads = 0; window.__vtMap.panBy([500, 120], { duration: 3000 }); });
+          await page.waitForTimeout(3200);
+          const reads = await page.evaluate(() => {
+            const n = window.__paReads;
+            Element.prototype.getBoundingClientRect = window.__paOrig;
+            return n;
+          });
+          paInfo[`${tag} panel box reads during a 3 s pan`] = reads;
+          if (reads !== 0) fail(`@${tag}: ${reads} reads of a panel's box during a 3 s camera pan with nothing changing (must be 0)`);
+        }
         await legendOpen(false);
         await check("card + legend collapsed");
         if (w >= 768) { // phones: the open card sheet has no layers button
