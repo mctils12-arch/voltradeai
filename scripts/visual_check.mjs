@@ -11022,6 +11022,138 @@ async function main() {
       return { x: Math.round(fx / k), y: Math.round(fy / k), cx: Math.round(ax / an / k), cy: Math.round(ay / an / k),
                componentPx: size, ambiguous: size > 20000, seedFrom };
     };
+    // pixel-check tolerance, from the method's own noise measured on the branch (2026-12-08): the silhouette
+    // blob vs MapLibre's position where no blend exists (z12.2, globeness 0: 0.8 px at 1440, 2.5 px at S24;
+    // z10.8, globeness 1: 2.7 / 3.8 px) and in the band (z11.6: 1.6 / 3.2 px). 8 px = twice the largest noise,
+    // rounded up.
+    const Z3_PIXEL_TOL_PX = 8;
+    // B1 END-TO-END PIXEL CHECK (2026-12-08, lead's review): the field gate compares two MapLibre blends and so
+    // proves only that the layer's transition uniform equals MapLibre's globeness. This checks the PICTURE: one
+    // fixture aircraft well off the view centre (at the centre globe and flat agree, so the target cannot
+    // discriminate) — placed under the screen point (22 %, 62 %) of the view, 1,500 m above the terrain there,
+    // no velocity (no glide) — alone in the air layer, at z11.6 and 60° tilt. Its silhouette's pixels against
+    // MapLibre's own blend of its position at its drawn altitude. Pixels: three screenshots (layer on, off, on
+    // again); a pixel counts when on≠off and on=on2 (anything still animating drops out); the silhouette blob is
+    // the counted pixels with a dense neighbourhood (the 1 px drop-line never is). The same check at z10.8
+    // (globeness 1) and z12.2 (globeness 0), where no blend exists, measures the method's own noise.
+    const bandPixelCheck = async (page, vp, zoom) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, { center: [END.lng, END.lat], zoom, pitch: 60, bearing: 0 });
+      await page.waitForTimeout(800);
+      for (let i = 0; i < 40; i++) {
+        if (await page.evaluate(() => { try { return window.__vtMap.areTilesLoaded() && !window.__vtMap.isMoving(); } catch { return false; } })) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(1000);
+      const pick = await page.evaluate(() => {
+        const m = window.__vtMap, L = window.__vtAir, T = m.transform;
+        const inst = L && L.getInstances && L.getInstances();
+        if (!L) return { why: "no air layer" };
+        let pd = null;
+        try { pd = T.getProjectionDataForCustomLayer(true); } catch { pd = null; }
+        if (!pd) return { why: "no projection data" };
+        const t = m.style.projection.transitionState, globe = !!T.isGlobeRendering;
+        const layerT = L.getDrawTransition ? L.getDrawTransition() : (globe ? 1 : 0);
+        const c = m.getCanvas(), W = c.clientWidth, H = c.clientHeight, rr = c.getBoundingClientRect(), R = 6371008.8;
+        const k = L.getAltScale ? L.getAltScale() : 1;
+        const clip = (M, x, y, z) => [M[0] * x + M[4] * y + M[8] * z + M[12], M[1] * x + M[5] * y + M[9] * z + M[13], M[3] * x + M[7] * y + M[11] * z + M[15]];
+        const at = (h, mx, my, tt) => {
+          const sx = mx * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - my * Math.PI * 2)) - Math.PI * 0.5, len = Math.cos(sy), r = 1 + h / R;
+          const f = clip(globe ? pd.fallbackMatrix : pd.mainMatrix, mx, my, h / (2 * Math.PI * R * Math.max(1e-6, Math.cos(sy))));
+          let q = f;
+          if (globe) { const g = clip(pd.mainMatrix, Math.sin(sx) * len * r, Math.sin(sy) * r, Math.cos(sx) * len * r); q = [f[0] + (g[0] - f[0]) * tt, f[1] + (g[1] - f[1]) * tt, f[2] + (g[2] - f[2]) * tt]; }
+          return q[2] > 0 ? [((q[0] / q[2] + 1) / 2) * W, ((1 - q[1] / q[2]) / 2) * H] : null;
+        };
+        // the field gate's measure at this camera too (nine terrain points, MapLibre's blend vs the layer's)
+        let fieldGapPx = 0;
+        for (const fx of [0.1, 0.5, 0.9]) for (const fy of [0.1, 0.5, 0.9]) {
+          let ll = null;
+          try { ll = m.unproject([W * fx, H * fy]); } catch { ll = null; }
+          if (!ll || !Number.isFinite(ll.lat)) continue;
+          let e2 = 0;
+          try { e2 = m.queryTerrainElevation(ll) || 0; } catch { e2 = 0; }
+          const la2 = ll.lat * Math.PI / 180, mx2 = (ll.lng + 180) / 360, my2 = (1 - Math.log(Math.tan(la2) + 1 / Math.cos(la2)) / Math.PI) / 2;
+          const a1 = at(e2, mx2, my2, t), a2 = at(e2, mx2, my2, layerT);
+          if (a1 && a2) fieldGapPx = Math.max(fieldGapPx, Math.round(Math.hypot(a1[0] - a2[0], a1[1] - a2[1])));
+        }
+        // the fixture plane: under the screen point (22 %, 62 %), 1,500 m above the terrain there
+        let ll = null;
+        try { ll = m.unproject([W * 0.22, H * 0.62]); } catch { ll = null; }
+        if (!ll || !Number.isFinite(ll.lat)) return { why: "the fixture point is off the globe" };
+        let eg = 0;
+        try { eg = m.queryTerrainElevation(ll) || 0; } catch { eg = 0; }
+        const laF = ll.lat * Math.PI / 180;
+        const one = new Float32Array(9);
+        one[0] = (ll.lng + 180) / 360;
+        one[1] = (1 - Math.log(Math.tan(laF) + 1 / Math.cos(laF)) / Math.PI) / 2;
+        one[2] = (eg / k) + 1500; // instance altitude: metres before the layer's altScale (the drawn height = × k)
+        one[3] = 90; one[4] = 2; one[5] = 0; // heading east, cruise band, generic silhouette; no velocity, no climb
+        const bestP = at(one[2] * k, one[0], one[1], t);
+        if (!bestP || bestP[0] < 40 || bestP[1] < 40 || bestP[0] > W - 40 || bestP[1] > H - 40) return { why: "the fixture plane is off screen", at: bestP };
+        const bestD = Math.hypot(bestP[0] - W / 2, bestP[1] - H / 2);
+        window.__vtPixSaved = inst;
+        L.setInstances(one);
+        L.setTickTime();
+        const own = at(one[2] * k, one[0], one[1], layerT);
+        return { t: Math.round(t * 1000) / 1000, layerT: Math.round(layerT * 1000) / 1000, fieldGapPx, altM: Math.round(one[2] * k), offCentrePx: Math.round(bestD),
+                 expected: [rr.left + bestP[0], rr.top + bestP[1]], layerModel: own ? [rr.left + own[0], rr.top + own[1]] : null };
+      });
+      if (!pick || pick.why) return pick || { why: "no pick" };
+      await page.waitForTimeout(700);
+      const shotOn = PNG.sync.read(await page.screenshot());
+      await page.evaluate(() => { const m = window.__vtMap; m.setLayoutProperty("aircraft-3d", "visibility", "none"); m.triggerRepaint(); });
+      await page.waitForTimeout(500);
+      const shotOff = PNG.sync.read(await page.screenshot());
+      await page.evaluate(() => { const m = window.__vtMap; m.setLayoutProperty("aircraft-3d", "visibility", "visible"); m.triggerRepaint(); });
+      await page.waitForTimeout(500);
+      const shotOn2 = PNG.sync.read(await page.screenshot());
+      await page.evaluate(() => {
+        const m = window.__vtMap, L = window.__vtAir;
+        if (window.__vtPixSaved) { L.setInstances(window.__vtPixSaved); window.__vtPixSaved = null; }
+        m.triggerRepaint();
+      });
+      const Wp = shotOn.width, Hp = shotOn.height, kk = Wp / vp.w;
+      if (shotOff.width !== Wp || shotOff.height !== Hp || shotOn2.width !== Wp || shotOn2.height !== Hp) return { ...pick, why: "size mismatch" };
+      const mask = new Uint8Array(Wp * Hp);
+      let changed = 0, unstable = 0;
+      const dpx = (A, B, o) => Math.abs(A.data[o] - B.data[o]) + Math.abs(A.data[o + 1] - B.data[o + 1]) + Math.abs(A.data[o + 2] - B.data[o + 2]);
+      for (let i = 0; i < Wp * Hp; i++) {
+        const o = i * 4;
+        if (dpx(shotOn, shotOff, o) <= 30) continue;
+        if (dpx(shotOn, shotOn2, o) > 30) { unstable++; continue; }
+        mask[i] = 1; changed++;
+      }
+      // integral image → neighbourhood counts; the silhouette is the dense part (a 1 px line never is)
+      const S = new Uint32Array((Wp + 1) * (Hp + 1));
+      for (let y = 0; y < Hp; y++) { let row = 0; for (let x = 0; x < Wp; x++) { row += mask[y * Wp + x]; S[(y + 1) * (Wp + 1) + x + 1] = S[y * (Wp + 1) + x + 1] + row; } }
+      const r = Math.max(2, Math.round(4 * kk)), area = (2 * r + 1) * (2 * r + 1);
+      let ax = 0, ay = 0, an = 0;
+      for (let y = 0; y < Hp; y++) for (let x = 0; x < Wp; x++) {
+        if (!mask[y * Wp + x]) continue;
+        const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(Wp, x + r + 1), y1 = Math.min(Hp, y + r + 1);
+        const n = S[y1 * (Wp + 1) + x1] - S[y0 * (Wp + 1) + x1] - S[y1 * (Wp + 1) + x0] + S[y0 * (Wp + 1) + x0];
+        if (n >= area * 0.35) { ax += x; ay += y; an++; }
+      }
+      if (!an) return { ...pick, changedPx: changed, why: "no dense silhouette pixels" };
+      const blob = [Math.round(ax / an / kk * 10) / 10, Math.round(ay / an / kk * 10) / 10];
+      return { ...pick, changedPx: changed, unstablePx: unstable, blobPx: Math.round(an / (kk * kk)), blob,
+               pixelGapPx: Math.round(Math.hypot(blob[0] - pick.expected[0], blob[1] - pick.expected[1]) * 10) / 10,
+               layerModelGapPx: pick.layerModel ? Math.round(Math.hypot(blob[0] - pick.layerModel[0], blob[1] - pick.layerModel[1]) * 10) / 10 : null };
+    };
+    // the three stops and the gate (tolerance from the measured noise: see the constant)
+    const runPixelChecks = async (page, vp, out) => {
+      out.pixel = {};
+      for (const z of [12.2, 11.6, 10.8]) out.pixel["z" + z] = await bandPixelCheck(page, vp, z);
+      console.log(`[zoom3d ${vp.tag}] band pixel check ` + JSON.stringify(out.pixel));
+      const b = out.pixel["z11.6"];
+      if (!b || b.pixelGapPx == null) z3Failures.push(`zoom3d ${vp.tag} band pixel check: not measured (${b && b.why})`);
+      if (b && b.fieldGapPx > 1) z3Failures.push(`zoom3d ${vp.tag} band pixel stop z11.6/60°: the air layer's projection is ${b.fieldGapPx} px from MapLibre's over the view (layer transition ${b.layerT}, MapLibre ${b.t}) — tolerance 1 px`);
+      if (b && b.pixelGapPx != null && b.pixelGapPx > Z3_PIXEL_TOL_PX) z3Failures.push(`zoom3d ${vp.tag} band pixel check z11.6/60° (globeness ${b.t}, layer ${b.layerT}): the plane ${b.offCentrePx} px off centre is drawn ${b.pixelGapPx} px from where MapLibre draws its position — tolerance ${Z3_PIXEL_TOL_PX} px`);
+      for (const z of ["z10.8", "z12.2"]) {
+        const c = out.pixel[z];
+        if (!c || c.pixelGapPx == null) z3Failures.push(`zoom3d ${vp.tag} pixel-check noise stop ${z}: not measured (${c && c.why})`);
+      }
+    };
     const tileCache = new Map();
     const pngTile = (k, fill) => {
       if (tileCache.has(k)) return tileCache.get(k);
@@ -11122,6 +11254,16 @@ async function main() {
     };
     for (const vp of [{ w: 1440, h: 900, dpr: 1, tag: "1440" }, { w: 412, h: 915, dpr: 2, tag: "s24" }]) {
       const out = {};
+      // ZOOM3D_PIXEL_ONLY=1: only the band pixel check (and its field gate) — for control runs
+      if (process.env.ZOOM3D_PIXEL_ONLY) {
+        try {
+          const { ctx, page } = await boot(vp);
+          await runPixelChecks(page, vp, out);
+          await ctx.close();
+        } catch (e) { z3Failures.push(`zoom3d ${vp.tag} pixel only: ` + String(e?.message || e).split("\n")[0]); }
+        z3Info[vp.tag] = out;
+        continue;
+      }
       // ── run 1: continuous zoom + tilt ──
       try {
         const { ctx, page, cdp, errs } = await boot(vp);
@@ -11532,6 +11674,7 @@ async function main() {
           if (!(b.fieldN > 0)) z3Failures.push(`zoom3d ${vp.tag} ${b.tag}: the band's view could not be sampled`);
           else if (b.fieldGapPx > 1) z3Failures.push(`zoom3d ${vp.tag} ${b.tag} (globeness ${b.t}): the air layer draws up to ${b.fieldGapPx} px from where MapLibre's own layers draw (by tilt ${JSON.stringify(b.fieldPitch)}; layer transition ${b.layerT}) — tolerance 1 px`);
         }
+        await runPixelChecks(page, vp, out);
         out.stepPageErrors = errs.slice(0, 5);
         await ctx.close();
       } catch (e) {
