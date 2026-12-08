@@ -123339,7 +123339,7 @@ LEAD'S MISS, CAUGHT BY CI (2026-12-08 16:14 ET): server/gridTilesCoverage.test.t
 ROLLBACK TRIGGER: none expected; the change only makes three dead layers draw. If the bucket proxy is unhealthy they fail the way the other 163 grid layers do.
 STARVED: yes (items 1-3 above; the Map Master Prompt's parts have not arrived in full).
 ## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/glElev.ts + band test, the seven Earth custom layers under lib/air and lib/orbital, lib/orbital/pick.ts, scripts/visual_check.mjs zoom3d) + shared (research/experiments.md, ci/counter_baseline.txt) — GridVision Workstream B1, the globe→mercator band
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1636 (set at the lead's call).
 ASK (the lead): custom layers draw where MapLibre draws through the whole globe-to-mercator band.
 - First establish, with a same-camera A/B, how much of the 2026-12-06 baseline's 133-194 px is projection and how much is terrain and tilt.
 - Mix globe and flat by MapLibre's own transition, in the vertex stage.
