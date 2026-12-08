@@ -11271,6 +11271,201 @@ async function main() {
       else if (out.handoffMovePx == null) z3Failures.push(`zoom3d ${vp.tag} hand-off sweep: icon and silhouette never measured together`);
       else if (out.handoffMovePx > Z3_HANDOFF_TOL_PX) z3Failures.push(`zoom3d ${vp.tag} hand-off: the plane moves ${out.handoffMovePx} px in one 0.1-zoom step from the hand-off alone (separation ${out.handoffSeparationPx} px; tolerance ${Z3_HANDOFF_TOL_PX} px)`);
     };
+    // B2 INTERACTIONS (2026-12-08, lead's review): what the crossfade does to clicks, the selected plane and the
+    // glide writes. The plane: the airborne fixture aircraft nearest Denver with no other aircraft within 0.12°
+    // (about 24 px at z8.15) and none at its position, so a click and a count can only mean this plane.
+    const airAll = FIXTURES["/api/data/aircraft"].aircraft;
+    const iso = airAll
+      .filter((a) => !a.on_ground && a.altitude_m != null && a.altitude_m > 8000 && a.velocity_ms != null)
+      .map((a) => ({ a, d: Math.hypot(a.lon + 104.99, a.lat - 39.74) }))
+      .sort((p, q) => p.d - q.d)
+      .slice(0, 300)
+      .find(({ a }) => airAll.every((b) => b === a || Math.hypot(b.lon - a.lon, b.lat - a.lat) > 0.12));
+    const isoPlane = iso ? iso.a : null;
+    z3Info.isoPlane = isoPlane && { callsign: isoPlane.callsign, hex: isoPlane.icao24, lon: isoPlane.lon, lat: isoPlane.lat, altitude_m: isoPlane.altitude_m };
+    // where the plane is drawn now: its icon (rendered symbol; the opacity MapLibre evaluates at this zoom) and its
+    // silhouette (the glided instance at its drawn altitude through MapLibre's own projection, with its fade)
+    const readIsoPlane = (page) => page.evaluate((tgt) => {
+      const m = window.__vtMap, L = window.__vtAir, T = m.transform, zoom = m.getZoom();
+      const c = m.getCanvas(), W = c.clientWidth, H = c.clientHeight, rr = c.getBoundingClientRect(), R = 6371008.8;
+      let icon = null, iconA = 0, iconN = 0;
+      try {
+        const fs = m.queryRenderedFeatures({ layers: ["aircraft-sym"] }).filter((f) => f.properties && f.properties.icao24 === tgt.hex);
+        iconN = fs.length;
+        if (fs.length) {
+          const p = m.project(fs[0].geometry.coordinates);
+          icon = [rr.left + p.x, rr.top + p.y];
+          const op = m.getPaintProperty("aircraft-sym", "icon-opacity");
+          if (typeof op === "number") iconA = op;
+          else if (Array.isArray(op) && op[0] === "interpolate") {
+            const st = op.slice(3);
+            if (zoom <= st[0]) iconA = st[1];
+            else if (zoom >= st[st.length - 2]) iconA = st[st.length - 1];
+            else for (let i = 0; i + 3 < st.length; i += 2) if (zoom >= st[i] && zoom <= st[i + 2]) iconA = st[i + 1] + (st[i + 3] - st[i + 1]) * (zoom - st[i]) / (st[i + 2] - st[i]);
+          }
+        }
+      } catch { icon = null; }
+      let sil = null, instN = 0;
+      const silA = L && L.getHandoffFade ? L.getHandoffFade() : (zoom >= 8.05 ? 1 : 0);
+      try {
+        const inst = L && L.getInstances && L.getInstances();
+        const mx = (tgt.lon + 180) / 360, la = tgt.lat * Math.PI / 180;
+        const my = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2;
+        let best = -1;
+        if (inst) for (let i = 0; i + 8 < inst.length; i += 9) if (Math.hypot(inst[i] - mx, inst[i + 1] - my) < 1e-4) { instN++; best = i; }
+        if (best >= 0) {
+          const dt = L.getGlideDtSec ? L.getGlideDtSec() : 0;
+          const x = (((inst[best] + inst[best + 6] * dt) % 1) + 1) % 1, y = Math.min(1, Math.max(0, inst[best + 1] + inst[best + 7] * dt));
+          const h = inst[best + 2] * (L.getAltScale ? L.getAltScale() : 1);
+          const pd = T.getProjectionDataForCustomLayer(true), globe = !!T.isGlobeRendering;
+          const sx = x * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - y * Math.PI * 2)) - Math.PI * 0.5, len = Math.cos(sy), r = 1 + h / R;
+          const M = pd.mainMatrix;
+          const v = globe ? [Math.sin(sx) * len * r, Math.sin(sy) * r, Math.cos(sx) * len * r] : [x, y, h / (2 * Math.PI * R * Math.cos(sy))];
+          const w = M[3] * v[0] + M[7] * v[1] + M[11] * v[2] + M[15];
+          if (w > 0) sil = [rr.left + ((((M[0] * v[0] + M[4] * v[1] + M[8] * v[2] + M[12]) / w) + 1) / 2) * W, rr.top + ((1 - (M[1] * v[0] + M[5] * v[1] + M[9] * v[2] + M[13]) / w) / 2) * H];
+        }
+      } catch { sil = null; }
+      let filter = null;
+      try { filter = JSON.stringify(m.getFilter("aircraft-sym") ?? null); } catch { filter = "unreadable"; }
+      const r1 = (q) => q && q.map((v) => Math.round(v * 10) / 10);
+      return { zoom: Math.round(zoom * 100) / 100, icon: r1(icon), iconA: Math.round(iconA * 100) / 100, iconN,
+               sil: r1(sil), silA: Math.round(silA * 100) / 100, instN, symFilter: filter };
+    }, { lon: isoPlane.lon, lat: isoPlane.lat, hex: isoPlane.icao24 });
+    const cardState = (page) => page.evaluate((cs) => {
+      const cards = [...document.querySelectorAll('.vt-site-card[role="dialog"]')];
+      const labels = cards.map((c) => ((c.getAttribute("aria-label") || "") + " " + (c.textContent || "").slice(0, 200)));
+      // an aircraft card's title starts with ✈; any other card is a ground feature the click fell through to
+      const kind = (l) => (l.includes(cs) ? "this plane" : l.trim().startsWith("✈") ? "other plane: " + l.slice(0, 40) : "not a plane: " + l.slice(0, 40));
+      return { cards: cards.length, plane: labels.length ? kind(labels[0]) : null };
+    }, isoPlane.callsign);
+    const closeCards = async (page) => {
+      for (let i = 0; i < 20; i++) {
+        if ((await cardState(page)).cards === 0) return;
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.waitForTimeout(150);
+      }
+    };
+    const isoCam = (zoom, pitch = 25) => ({ center: [isoPlane.lon, isoPlane.lat], zoom, pitch, bearing: 0 });
+    const handoffInteractions = async (page, vp, out) => {
+      if (!isoPlane) { z3Failures.push(`zoom3d ${vp.tag} hand-off interactions: no isolated fixture aircraft`); return; }
+      // the requests one plane click sends (datamap onAircraftClickProps): the FAA entity lookup, the archived
+      // track and the dossier — one of each per call, so the entity count IS the number of calls
+      const reqs = { entity: 0, track: 0, dossier: 0 };
+      const onReq = (r) => {
+        const u = r.url();
+        if (u.includes("/api/data/aircraft/entity/")) reqs.entity++;
+        else if (u.includes("/api/data/track/aircraft/")) reqs.track++;
+        else if (u.includes("/api/data/dossier")) reqs.dossier++;
+      };
+      page.on("request", onReq);
+      out.handoffClicks = {};
+      // 1. CLICKS: one click each, the camera put back and every card closed first
+      // mid815: halfway between the icon and the silhouette; near815: 4 px from the icon towards the silhouette,
+      // inside both hit areas (the icon's box and the 14 px pick) when they are under 18 px apart
+      for (const [name, z, which] of [["sil815", 8.15, "sil"], ["icon815", 8.15, "icon"], ["mid815", 8.15, "mid"], ["near815", 8.15, "near"], ["sil79", 7.9, "sil"], ["icon79", 7.9, "icon"]]) {
+        await closeCards(page);
+        await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, isoCam(z));
+        await page.waitForTimeout(1800);
+        let at = await readIsoPlane(page);
+        // symbol placement can lag the jump on the wide view: re-read the icon for up to 3 s
+        for (let i = 0; i < 6 && which !== "sil" && !at.icon; i++) { await page.waitForTimeout(500); at = await readIsoPlane(page); }
+        const toward = (d) => {
+          if (!at.icon || !at.sil) return null;
+          const L = Math.hypot(at.sil[0] - at.icon[0], at.sil[1] - at.icon[1]) || 1, k = d == null ? 0.5 : d / L;
+          return [at.icon[0] + (at.sil[0] - at.icon[0]) * k, at.icon[1] + (at.sil[1] - at.icon[1]) * k];
+        };
+        const pt = which === "sil" ? at.sil : which === "icon" ? at.icon : which === "mid" ? toward(null) : toward(4);
+        if (!pt) { out.handoffClicks[name] = { why: `${which} not found`, at }; continue; }
+        reqs.entity = 0; reqs.track = 0; reqs.dossier = 0;
+        await page.mouse.click(pt[0], pt[1]);
+        await page.waitForTimeout(1500);
+        const card = await cardState(page);
+        out.handoffClicks[name] = { zoom: z, clicked: which, at, ...card, requests: { ...reqs },
+          otherPx: at.icon && at.sil ? Math.round(Math.hypot(at.icon[0] - at.sil[0], at.icon[1] - at.sil[1]) * 10) / 10 : null };
+      }
+      await closeCards(page);
+      console.log(`[zoom3d ${vp.tag}] hand-off clicks ` + JSON.stringify(out.handoffClicks));
+      for (const [name, c] of Object.entries(out.handoffClicks)) {
+        if (c.why) { z3Failures.push(`zoom3d ${vp.tag} hand-off click ${name}: not measured (${c.why})`); continue; }
+        const sets = Math.max(c.requests.entity, c.requests.track, c.requests.dossier);
+        if (sets > 1 || c.cards > 1) z3Failures.push(`zoom3d ${vp.tag} hand-off click ${name}: one click ran the plane click ${sets} times (entity ${c.requests.entity}, track ${c.requests.track}, dossier ${c.requests.dossier}; cards ${c.cards})`);
+        if (c.plane && c.plane.startsWith("other plane")) z3Failures.push(`zoom3d ${vp.tag} hand-off click ${name}: the open card is ${c.plane}, not the plane under the pointer`);
+      }
+      // the representation that owns the zoom answers its click: the silhouette at/above the split, the icon below
+      for (const name of ["sil815", "icon79"]) {
+        const c = out.handoffClicks[name];
+        if (c && !c.why && (c.plane !== "this plane" || c.requests.entity !== 1)) z3Failures.push(`zoom3d ${vp.tag} hand-off click ${name}: the plane under the pointer did not open (card ${c.plane}, entity requests ${c.requests.entity})`);
+      }
+      // 2. THE SELECTED PLANE: select it where the silhouettes own clicks, then count what is drawn for it
+      out.handoffSelected = {};
+      await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, isoCam(8.6));
+      await page.waitForTimeout(1800);
+      const at0 = await readIsoPlane(page);
+      if (at0.sil) {
+        await page.mouse.click(at0.sil[0], at0.sil[1]);
+        await page.waitForTimeout(3000); // the click frames the plane (ease) and the follow lock engages
+        out.handoffSelected.card = await cardState(page);
+        // a phone's card is a sheet over the map: minimize it so the screenshots show the plane
+        if (vp.w < 768) {
+          const minBtn = page.locator('button[aria-label="Minimize details"]').first();
+          if (await minBtn.count()) { await minBtn.click().catch(() => {}); await page.waitForTimeout(500); }
+        }
+        for (const z of [7.9, 8.0, 8.15]) {
+          // zoom and tilt only: the follow lock keeps the plane centred (a pan would release it)
+          await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, { zoom: z, pitch: 25, bearing: 0 });
+          await page.waitForTimeout(1800);
+          const s = await readIsoPlane(page);
+          const cs = await cardState(page);
+          const note = await page.evaluate(() => { const r = document.querySelector('[data-vt-layer="aircraft"]'); return r ? (r.textContent || "").replace(/\s+/g, " ").slice(0, 260) : null; });
+          const tag = `sel${Math.round(z * 100)}`;
+          await page.screenshot({ path: path.join(OUT, `data-zoom3d-${vp.tag}-${tag}.png`) });
+          // a close crop round the view centre, where the follow lock holds the selected plane
+          const cw = await page.evaluate(() => { const r = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
+          const half = 90;
+          await page.screenshot({ path: path.join(OUT, `data-zoom3d-${vp.tag}-${tag}-crop.png`),
+            clip: { x: Math.max(0, cw.x + cw.w / 2 - half), y: Math.max(0, cw.y + cw.h / 2 - half - 30), width: 2 * half, height: 2 * half } });
+          out.handoffSelected[tag] = { ...s, card: cs.plane, panelNote: note };
+        }
+      } else out.handoffSelected.why = "silhouette not found at z8.6";
+      console.log(`[zoom3d ${vp.tag}] hand-off selected plane ` + JSON.stringify(out.handoffSelected));
+      for (const [tag, s] of Object.entries(out.handoffSelected)) {
+        if (!/^sel/.test(tag)) continue;
+        if (s.symFilter == null || !s.symFilter.includes(isoPlane.icao24)) z3Failures.push(`zoom3d ${vp.tag} selected plane ${tag}: not selected (icon filter ${s.symFilter}; card ${s.card})`);
+        else if (s.iconN > 0 || s.instN > 0) z3Failures.push(`zoom3d ${vp.tag} selected plane ${tag}: drawn by the feed as well as its marker (icons ${s.iconN}, silhouettes ${s.instN})`);
+      }
+      if (out.handoffSelected.why) z3Failures.push(`zoom3d ${vp.tag} selected plane: not measured (${out.handoffSelected.why})`);
+      await closeCards(page);
+      // 3. GLIDE WRITES at z8.15 over 30 s: every setData on the aircraft source and its velocity-whisker
+      // source (glide steps and polls alike), count and serialized size
+      await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, isoCam(8.15));
+      await page.waitForTimeout(2000);
+      const wrapped = await page.evaluate(() => {
+        const m = window.__vtMap, W = { n: 0, bytes: 0, vecN: 0, vecBytes: 0 };
+        window.__vtWrites = W;
+        const undo = [];
+        for (const [id, k] of [["aircraft", ""], ["aircraft-vec", "vec"]]) {
+          const s = m.getSource(id);
+          if (!s) continue;
+          const orig = s.setData;
+          s.setData = function (d) { W[k ? k + "N" : "n"]++; W[k ? k + "Bytes" : "bytes"] += JSON.stringify(d).length; return orig.call(this, d); };
+          undo.push(() => { s.setData = orig; });
+        }
+        window.__vtWritesUndo = () => undo.forEach((f) => f());
+        return undo.length;
+      });
+      await page.waitForTimeout(30000);
+      out.handoffWrites = await page.evaluate(() => { const W = window.__vtWrites; window.__vtWritesUndo(); return { ...W }; });
+      out.handoffWrites.sources = wrapped;
+      out.handoffWrites.kb = Math.round((out.handoffWrites.bytes + out.handoffWrites.vecBytes) / 1024);
+      console.log(`[zoom3d ${vp.tag}] hand-off glide writes at z8.15 over 30 s: aircraft ${out.handoffWrites.n} (${Math.round(out.handoffWrites.bytes / 1024)} KB), whiskers ${out.handoffWrites.vecN} (${Math.round(out.handoffWrites.vecBytes / 1024)} KB)`);
+      // above the click split the 3D layer owns motion: the aircraft sources take the 15 s polls only (a poll
+      // writes the aircraft source and its whiskers; 4 allows two polls in the window). Measured 2026-12-08 at
+      // 1440 / S24: B1 2 / 0 writes; the crossfade with the stepper running to z8.3, 68-70 / 75-97 writes
+      // (2.7 / 0.8-5.4 MB); the stepper capped at the split, 0 / 0.
+      if (!(out.handoffWrites.sources > 0)) z3Failures.push(`zoom3d ${vp.tag} hand-off glide writes: the aircraft source was not found`);
+      else if (out.handoffWrites.n + out.handoffWrites.vecN > 4) z3Failures.push(`zoom3d ${vp.tag} hand-off glide writes: ${out.handoffWrites.n + out.handoffWrites.vecN} writes (${out.handoffWrites.kb} KB) to the aircraft sources in 30 s at z8.15, where the 3D layer owns motion — tolerance 4 (the polls)`);
+      page.off("request", onReq);
+    };
     const tileCache = new Map();
     const pngTile = (k, fill) => {
       if (tileCache.has(k)) return tileCache.get(k);
@@ -11371,11 +11566,12 @@ async function main() {
     };
     for (const vp of [{ w: 1440, h: 900, dpr: 1, tag: "1440" }, { w: 412, h: 915, dpr: 2, tag: "s24" }]) {
       const out = {};
-      // ZOOM3D_HANDOFF_ONLY=1: only the hand-off sweep — for before/after and control runs
+      // ZOOM3D_HANDOFF_ONLY=1: only the hand-off sweep and its interactions (clicks, the selected plane, glide writes) — for before/after and control runs
       if (process.env.ZOOM3D_HANDOFF_ONLY) {
         try {
           const { ctx, page } = await boot(vp);
           await handoffSweep(page, vp, out);
+          await handoffInteractions(page, vp, out);
           await ctx.close();
         } catch (e) { z3Failures.push(`zoom3d ${vp.tag} hand-off only: ` + String(e?.message || e).split("\n")[0]); }
         z3Info[vp.tag] = out;
@@ -11803,6 +11999,7 @@ async function main() {
         }
         await runPixelChecks(page, vp, out);
         await handoffSweep(page, vp, out);
+        await handoffInteractions(page, vp, out);
         out.stepPageErrors = errs.slice(0, 5);
         await ctx.close();
       } catch (e) {
