@@ -306,6 +306,7 @@ import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
+import { tilePath } from "@/lib/tilePath";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper };
 import {
@@ -1339,8 +1340,7 @@ const AS_COUNTRIES = [
 // and Docker image). Non-power tiles (places, seafloor) are small and
 // page-critical, so they stay committed and repo-served. When the bucket
 // CORS policy is set, this can switch to the direct r2.dev URL in one line.
-const tilePath = (file: string): string =>
-  file.startsWith("power") ? `/tiles-r2/${file}` : `/tiles/${file}`;
+// The rule itself is lib/tilePath.ts (2026-12-08), so no source can miss it.
 // [REPAIR R15 2026-07-07] LAYER_GROUP doubles as the CLIENT-WIRED
 // declaration: the panel marks any live registry id missing from it
 // "reload to enable" (the honest mid-deploy state) — so an id that IS
@@ -8622,7 +8622,7 @@ export default function DataMapPage() {
         if (!map.getSource(hSrc)) {
           map.addSource(hSrc, {
             type: "vector",
-            url: `pmtiles://${window.location.origin}/tiles/power_hifld.pmtiles`,
+            url: `pmtiles://${window.location.origin}${tilePath("power_hifld.pmtiles")}`,
             attribution: "HIFLD — U.S. DHS / Oak Ridge National Laboratory (public domain)",
           } as any);
         }
@@ -8670,7 +8670,7 @@ export default function DataMapPage() {
         if (!map.getSource(sSrc)) {
           map.addSource(sSrc, {
             type: "vector",
-            url: `pmtiles://${window.location.origin}/tiles/power_hifld_sub.pmtiles`,
+            url: `pmtiles://${window.location.origin}${tilePath("power_hifld_sub.pmtiles")}`,
             attribution: "HIFLD — U.S. DHS / Oak Ridge National Laboratory (public domain)",
           } as any);
         }
@@ -8719,7 +8719,7 @@ export default function DataMapPage() {
         if (!map.getSource(pSrc)) {
           map.addSource(pSrc, {
             type: "vector",
-            url: `pmtiles://${window.location.origin}/tiles/power_hifld_plants.pmtiles`,
+            url: `pmtiles://${window.location.origin}${tilePath("power_hifld_plants.pmtiles")}`,
             attribution: "HIFLD — U.S. DHS / Oak Ridge National Laboratory (public domain), from EIA-860",
           } as any);
         }
@@ -9039,7 +9039,7 @@ export default function DataMapPage() {
       if (!map.getSource("places")) {
         map.addSource("places", {
           type: "vector",
-          url: `pmtiles://${window.location.origin}/tiles/places.pmtiles`,
+          url: `pmtiles://${window.location.origin}${tilePath("places.pmtiles")}`,
           attribution: "Place data © GeoNames (CC BY 4.0)",
         } as any);
       }

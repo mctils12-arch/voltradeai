@@ -123315,3 +123315,25 @@ THE SAME CHECK, FOR THE RECORD (production, before and after v1.0.1630, same two
 NOT DONE, ON PURPOSE: nothing was changed to get a request through to airplanes.live (the owner's rule against limit evasion), and no further test requests were made once the pattern was clear: each cold test asks the providers.
 FILED: research/wishlist.md 2026-12-08 (the owner's options a, b, c); research/open_questions.md KNOWN BROKEN #66 with its close condition, (cf1), (cf2).
 STARVED: yes ((cf2), the health wording; the merge queue).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/tilePath.ts new + test, client/src/pages/datamap.tsx: four tile URLs and the helper's import) + shared (package.json, research/experiments.md) — THREE POWER-GRID LAYERS HAVE DRAWN NOTHING SINCE 2026-07-31: their tile archives are asked for at a path the repo no longer holds
+VERSION: v__TBD__
+FOUND BY: the read-only layer inventory made for the owner's Map Master Prompt (2026-12-08; scratchpad map_layer_inventory.md). Layers: powergrid_hifld (transmission lines), powergrid_hifld_sub (substations), powergrid_hifld_plants (plants), all "live" in the registry.
+THE BREAK: the 2026-07-31 migration moved every power-grid PMTiles archive to the R2 bucket, served through the same-origin /tiles-r2/ proxy, and took the files out of the repo. datamap.tsx routes archives through a private helper, tilePath() ("power*" -> /tiles-r2/). The three HIFLD sources never used it: they kept the literal `/tiles/power_hifld*.pmtiles`. A missing static file falls through to the page, so the app server has answered each range read with index.html (HTTP 206, text/html) ever since. PMTiles cannot read that; the layers add their sources and style layers and draw nothing. No error reaches the status line.
+MEASURED ON PRODUCTION (v1.0.1632, one page load each, Dallas at z8.5, the three layers on):
+| | requests for the three archives | answered as HTML | features drawn: lines unknown / low / mv / hv | substations | plants |
+|---|---|---|---|---|---|
+| as it is | 3 to /tiles/ | 3 | 0 / 0 / 0 / 0 | 0 | 0 |
+| the same page with ONLY the request path rewritten to /tiles-r2/ | 18 to /tiles-r2/ | 0 | 5 / 182 / 975 / 165 | 158 | 40 |
+The three archives are in the bucket (12.5 MB, 0.78 MB, 6.6 MB) and their source layers still match the style, so the path is the whole fault.
+PRIOR: stated before the page test: P 0.8 that the path alone is the fault (the other 163 grid layers use the same archives' siblings through tilePath and draw). Held.
+BUILT:
+- lib/tilePath.ts: the rule as a module (`tilePath`, `isBucketTile`), so no source can miss it.
+- datamap.tsx: the three HIFLD sources and the places source build their URL through tilePath; the private helper is gone. No style, data or layer is changed.
+REGRESSION TESTS (HEALTH OF THE LOOP rule 3), tilePath.test.ts, 4: the rule; no source under client/src names a `/tiles/<file>` literal that is not in client/public/tiles, and never a power-grid one; every `tilePath("literal")` for a repo-served file names a file in the repo; the map page builds no pmtiles:// URL outside tilePath (seafloor's two come from its own region table). CONTROL: against main's datamap.tsx three of the four fail; with the change all pass.
+WHY IT STAYED HIDDEN FOR FOUR MONTHS, and what is NOT fixed here (each its own change):
+1. The app server answers a missing file under /tiles/, /cables/ or /platforms/ with the page and a success status. A 404 there would have put "load failed" in the status line on day one.
+2. The harness serves its own fixtures and blocks the network, so no battery ever asked the bucket for a real archive.
+3. The layers' status line said nothing: a PMTiles source that cannot read its header is not reported as an error by the page.
+DOWNSTREAM: three more draped line/symbol layers can now be on at once; they join the one terrain stack (lib/drapeOrder.ts), so at rest they cost one bake. Their tiles come through the /tiles-r2/ proxy, which has no server cache (the inventory's finding, for the tileset pipeline work).
+ROLLBACK TRIGGER: none expected; the change only makes three dead layers draw. If the bucket proxy is unhealthy they fail the way the other 163 grid layers do.
+STARVED: yes (items 1-3 above; the Map Master Prompt's parts have not arrived in full).
