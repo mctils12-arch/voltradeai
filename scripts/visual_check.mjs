@@ -10311,14 +10311,15 @@ async function main() {
     const json = (route, body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     const HEX = "a2f5c2";
     const PLANE = { lon: -97.2, lat: 37.6 };
-    for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [412, 915]]) {
-      const tag = w === 412 ? "s24" : w;
+    // "default": the page as a visitor gets it (the default layers, a long Legend), as it opens
+    for (const [w, h, mode] of [[1440, 900], [768, 1024], [390, 844], [412, 915], [1440, 900, "default"], [768, 1024, "default"]]) {
+      const tag = (w === 412 ? "s24" : String(w)) + (mode ? "-" + mode : "");
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w === 412 ? 2 : 1, hasTouch: w < 640 });
       const page = await ctx.newPage();
       const paErrors = [];
       page.on("pageerror", (e) => paErrors.push(e.message));
       await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
-      await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+      if (!mode) await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
       await page.route("**/api/data/track/aircraft/**", (route) => {
         const t = Math.floor(Date.now() / 1000);
         const points = Array.from({ length: 20 }, (_, k) => ({ t: t - (20 - k) * 60, la: PLANE.lat - (20 - k) * 0.03, lo: PLANE.lon - (20 - k) * 0.04, al: 9000 }));
@@ -10359,6 +10360,7 @@ async function main() {
         out.navButton = box([...document.querySelectorAll("[data-vt-nav-fab]")].filter((e) => vis(e)));
         out.layersButton = one(".vt-map-fab");
         out.rail = box([...document.querySelectorAll("[data-vt-rail-btn]")].filter((e) => vis(e)));
+        out.statusBar = one(".vt-map-statusbar");
         // content drawn past its own box (a panel held at a size its content outgrew)
         out.spill = [["legend", "[data-vt-legend-float]"], ["card", ".vt-site-card"], ["timeMachine", "[data-vt-timescrub-panel]"]]
           .map(([k, q]) => { const el = vis(document.querySelector(q)); return el && getComputedStyle(el).overflowY === "visible" && el.scrollHeight > el.clientHeight + 2 ? `${k} ${el.scrollHeight}>${el.clientHeight}` : null; })
@@ -10370,7 +10372,7 @@ async function main() {
         await page.waitForTimeout(700);
         const r = await rects();
         paInfo[`${tag} ${label}`] = r;
-        const names = ["legend", "card", "timeMachine", "layers", "nav", "profile", "navButton", "layersButton", "rail"].filter((k) => r[k]);
+        const names = ["legend", "card", "timeMachine", "layers", "nav", "profile", "navButton", "layersButton", "rail", "statusBar"].filter((k) => r[k]);
         for (const sp of r.spill) fail(`@${tag} ${label}: content is drawn past its panel's box (${sp})`);
         for (let i = 0; i < names.length; i++) {
           const a = r[names[i]];
@@ -10418,6 +10420,15 @@ async function main() {
           await page.waitForTimeout(250);
         }
         await page.waitForTimeout(1500);
+        if (mode === "default") {
+          await page.waitForTimeout(3000); // the default layers and their Legend sections land
+          await check("default layers as it opens");
+          await legendOpen(true);
+          await check("default layers, legend open");
+          for (const e of paErrors) fail(`@${tag}: pageerror: ` + e);
+          await ctx.close();
+          continue;
+        }
         await layersOpen(true);
         for (let round = 0; round < 6; round++) {
           const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
