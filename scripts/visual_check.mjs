@@ -10359,6 +10359,10 @@ async function main() {
         out.navButton = box([...document.querySelectorAll("[data-vt-nav-fab]")].filter((e) => vis(e)));
         out.layersButton = one(".vt-map-fab");
         out.rail = box([...document.querySelectorAll("[data-vt-rail-btn]")].filter((e) => vis(e)));
+        // content drawn past its own box (a panel held at a size its content outgrew)
+        out.spill = [["legend", "[data-vt-legend-float]"], ["card", ".vt-site-card"], ["timeMachine", "[data-vt-timescrub-panel]"]]
+          .map(([k, q]) => { const el = vis(document.querySelector(q)); return el && getComputedStyle(el).overflowY === "visible" && el.scrollHeight > el.clientHeight + 2 ? `${k} ${el.scrollHeight}>${el.clientHeight}` : null; })
+          .filter(Boolean);
         out.vw = window.innerWidth; out.vh = window.innerHeight;
         return out;
       });
@@ -10367,6 +10371,7 @@ async function main() {
         const r = await rects();
         paInfo[`${tag} ${label}`] = r;
         const names = ["legend", "card", "timeMachine", "layers", "nav", "profile", "navButton", "layersButton", "rail"].filter((k) => r[k]);
+        for (const sp of r.spill) fail(`@${tag} ${label}: content is drawn past its panel's box (${sp})`);
         for (let i = 0; i < names.length; i++) {
           const a = r[names[i]];
           if (a.l < -1 || a.t < -1 || a.r > r.vw + 1 || a.b > r.vh + 1) fail(`@${tag} ${label}: the ${names[i]} leaves the window ${JSON.stringify(a)}`);
