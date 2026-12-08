@@ -123607,3 +123607,17 @@ PRIOR: P 0.9 that no client code depends on a missing file answering the page; c
 TESTS: server/staticMissingFile.test.ts, 2: the rule on 9 file paths and 11 page-like paths; the real `serveStatic` over a temp folder: a held archive answers a range read with its own bytes (206), the 2026-12-08 request answers 404 text/plain with no HTML in it, four other missing files 404, a query string does not hide the extension, five page paths still get the app uncached, a route mounted earlier is untouched. server/requestLog.test.ts (which pins this mount order) passes unchanged.
 ROLLBACK TRIGGER: any page of the app answering 404 (a route whose last segment ends in one of the 29 extensions), or a client loader that treated the old HTML answer as "absent" now failing loudly where it was silent before; the fix for the second is in the loader.
 STARVED: yes (unknown /api paths; a harness battery that asks the real static server).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/replay/worldReplay.ts + test, client/src/components/TimeScrubber.tsx, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v__TBD__ (set at the lead's call).
+ASK (the lead): the Time Machine's coverage strip read "Planes: -1 of 2 hours recorded; the gaps are marked on the bar" for a 2.2 h replay (harness screenshot data-replayflight-1440.png). A count can never be negative.
+PRIOR: either the harness fixture or the server's unit fold. Expected: the server is safe, because foldUnits only counts units it sees.
+REPRODUCED: on main, a unit test with the fixture's units (past 2, held -1) prints "Planes: -1 of 2 hours recorded; the gaps are marked on the bar." (the two new tests fail on main's worldReplay.ts).
+CAUSE: the harness manifest fixture. past = max(1, round((to - from) / 3600)) = 2 for 2.2 h, and held = past - 3.
+PRODUCTION, same kind of range (read-only GET /api/data/replay/window?layers=aircraft,vessels&from=1796609640&to=1796617620, i.e. 2026-12-07 02:14 to 04:27 UTC): aircraft and vessels each answered past 3, held 3, local 3, status full. These are the 02, 03 and 04 hour files the range touches, so production cannot go negative.
+FIX:
+- coverageLine prints no count that does not add up (saneUnits). It says "partly recorded" instead.
+- With the window given and not on unit boundaries, it reads "N of the M archive hours this window touches recorded (the first and last only in part)". Units are singular for one. TimeScrubber passes the manifest window.
+- The fixture now counts touched hours like foldUnits; its gap is min(3, past - 1) hours.
+TESTS: worldReplay.test.ts +2: a count that does not add up is never printed, and the ragged range plus the aligned and singular sentences. The existing assertions are unchanged.
+HARNESS: the REPLAY FLIGHT battery now fails on any negative count, and fails unless a ragged range says it counts the hours it touches. It read "Planes: 1 of the 3 archive hours this window touches recorded (the first and last only in part)" at 1440, 390 and S24. Full `--page data`: 0 hard failures.
+STARVED: no.
