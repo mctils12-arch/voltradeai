@@ -615,7 +615,7 @@ export default function TimeScrubber({ map, onClose }: {
             <div key={l.layer} className="vt-timescrub-cov-row" data-vt-timescrub-cov-row={l.layer}>
               <span className="vt-timescrub-cov-label">{coverageRowLabel(l)}</span>
               <div className="vt-timescrub-cov-bar" role="img"
-                   aria-label={coverageLine(l) ?? `${coverageRowLabel(l)}: recorded through the whole window`}>
+                   aria-label={coverageLine(l, manifest.window) ?? `${coverageRowLabel(l)}: recorded through the whole window`}>
                 {coverageSegments(l, manifest.window.from, manifest.window.to).map((g) => (
                   <span key={`${g.state}-${g.from}`} className={`vt-timescrub-cov-seg vt-cov-${g.state}`}
                         style={{ left: `${g.left}%`, width: `${g.width}%` }}
@@ -624,7 +624,7 @@ export default function TimeScrubber({ map, onClose }: {
               </div>
             </div>
           ))}
-          {manifest.layers.map((l) => coverageLine(l)).filter((t): t is string => !!t).map((t) => (
+          {manifest.layers.map((l) => coverageLine(l, manifest.window)).filter((t): t is string => !!t).map((t) => (
             <div key={t} className="vt-timescrub-cov-note" data-vt-timescrub-cov-note>{t}</div>
           ))}
         </div>

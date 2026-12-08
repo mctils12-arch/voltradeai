@@ -119,8 +119,25 @@ export function coverageRowLabel(l: ReplayManifestLayer): string {
   return l.layer === "aircraft" ? "Planes" : l.layer === "vessels" ? "Ships" : l.layer === "gnss" ? "GPS" : l.layer === "tfr" ? "TFRs" : l.layer === "grid" ? "Grid" : l.layer === "chokepoints" ? "Straits" : l.label;
 }
 
-/** the plain sentence for a layer that is not fully recorded (null when it is) */
-export function coverageLine(l: ReplayManifestLayer): string | null {
+/** the server's unit counts, or null when they cannot be printed as they are:
+ *  a count is a whole number >= 0, and no part exceeds the units in the past */
+export function saneUnits(u: ReplayManifestLayer["units"] | null | undefined): ReplayManifestLayer["units"] | null {
+  if (!u) return null;
+  const whole = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
+  if (![u.past, u.held, u.local, u.r2, u.missing, u.expired, u.future].every(whole)) return null;
+  if (u.held > u.past || u.expired > u.past || u.missing > u.past) return null;
+  return u;
+}
+
+/**
+ * The plain sentence for a layer that is not fully recorded (null when it
+ * is). The server counts every archive unit (hour or day file) the window
+ * TOUCHES, the first and last possibly only in part; with the window given
+ * and not on unit boundaries (a flight's 02:14 to 04:27) the sentence says
+ * so. Counts that do not add up are never printed (2026-12-08: a fixture
+ * served held = -1 and the panel read "Planes: -1 of 2 hours recorded").
+ */
+export function coverageLine(l: ReplayManifestLayer, win?: { from: number; to: number }): string | null {
   const name = coverageRowLabel(l);
   if (l.coverage !== "known" || l.status === "unknown") return `${name}: what this window holds is unknown (the archive could not be listed).`;
   if (l.status === "full") return null;
@@ -134,8 +151,15 @@ export function coverageLine(l: ReplayManifestLayer): string | null {
       : l.layer === "chokepoints" ? " No strait counts here means no record, not a closed strait." : "";
     return `${name}: no recorded data in this window.${empty}`;
   }
-  const expired = l.units.expired > 0 ? `, ${l.units.expired} ${unit}${l.units.expired === 1 ? "" : "s"} past the replay retention` : "";
-  return `${name}: ${l.units.held} of ${l.units.past} ${unit}s recorded${expired}; the gaps are marked on the bar.`;
+  const u = saneUnits(l.units);
+  if (!u) return `${name}: partly recorded; the gaps are marked on the bar (the archive's hour count for this window does not add up, so it is not shown).`;
+  const plural = (n: number) => `${unit}${n === 1 ? "" : "s"}`;
+  const expired = u.expired > 0 ? `, ${u.expired} ${plural(u.expired)} past the replay retention` : "";
+  const unitSec = l.grain === "hour" ? 3600 : 86400;
+  const ragged = !!win && (win.from % unitSec !== 0 || win.to % unitSec !== 0);
+  return ragged
+    ? `${name}: ${u.held} of the ${u.past} archive ${plural(u.past)} this window touches recorded (the first and last only in part)${expired}; the gaps are marked on the bar.`
+    : `${name}: ${u.held} of ${u.past} ${plural(u.past)} recorded${expired}; the gaps are marked on the bar.`;
 }
 
 /** one status line per kind, in replay order ("812 aircraft · 340 vessels") */
