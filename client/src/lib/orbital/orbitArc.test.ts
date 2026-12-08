@@ -68,7 +68,7 @@ test('buildArcVertices: ribbon quads; gaps and antimeridian jumps break the line
 
 test('shader contract: true-altitude projection, GLOBE-guarded fragment-discard cull', () => {
   const src = ARC_VERT_SRC('/* prelude stub */', '#define GLOBE');
-  assert.ok(src.includes('projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y))'), 'arc vertices at REAL altitude');
+  assert.ok(src.includes('vtProject3D(a_pos.xy, a_pos.z)'), 'arc vertices at REAL altitude');
   // vtProjElev (2026-07-20) adds a second GLOBE guard — collect ALL guarded
   // blocks; the invariant (globe symbols never leak outside a guard) stands
   const __guards = Array.from(src.matchAll(/#ifdef GLOBE[\s\S]*?#endif/g)).map((m) => m[0]);

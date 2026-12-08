@@ -123517,3 +123517,56 @@ TESTS: test_submarine_cables_audit.py, 9 pass:
 The last one is a bug the first run hit: Wikidata answered "cirrussearch-too-busy-error" with HTTP 200, the first version cached it, and the run crashed.
 CONTROL: without the script the test module fails to import (`FileNotFoundError … scripts/submarine_cables_audit.py`). Without api_error: `AttributeError: module 'submarine_cables_audit' has no attribute 'api_error'`.
 STARVED: no (next: the card, then enrichment).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/glElev.ts + band test, the seven Earth custom layers under lib/air and lib/orbital, lib/orbital/pick.ts, scripts/visual_check.mjs zoom3d) + shared (research/experiments.md, ci/counter_baseline.txt) — GridVision Workstream B1, the globe→mercator band
+VERSION: v1.0.1640 (set at the lead's call).
+ASK (the lead): custom layers draw where MapLibre draws through the whole globe-to-mercator band.
+- First establish, with a same-camera A/B, how much of the 2026-12-06 baseline's 133-194 px is projection and how much is terrain and tilt.
+- Mix globe and flat by MapLibre's own transition, in the vertex stage.
+- Pin the internals relied on.
+PRIOR: most of the 133-194 px is the projection mismatch, the rest terrain height.
+MAPLIBRE 5.24, READ FROM node_modules/maplibre-gl/src (pinned in glElev.band.test.ts):
+- map._render calls `transform.setTransitionState(style.projection.transitionState, …)`. GlobeProjection.transitionState is the style projection's interpolation (1 globe → 0 mercator), the "globeness".
+- Tiles get `projectionTransition = globeness`. The globe prelude's interpolateProjectionFor3D returns mix(fallback × (pos, elevation), globe × (sphere × (1 + elevation / R)), u_projection_transition), with a fast path above 0.999.
+- drawCustom hands custom layers GlobeTransform.getProjectionDataForCustomLayer. While the globe renders, that is the vertical-perspective data with projectionTransition 1 (always) and fallbackMatrix = the mercator custom-layer matrix. That matrix's z column is scaled by worldSize / pixelsPerMeter, so it consumes MercatorCoordinate z.
+- So custom layers were pure globe for the whole band. projectTileFor3D could not simply be handed the real transition: it passes one elevation to both sides, which need different units (meters vs mercator z).
+MEASURED, same camera, from MapLibre's own frame matrices (zoom3d band A/B; nine screen points on the terrain; the gap between the layer's projection and MapLibre's blend):
+
+| stop (globeness) | main, tilt 20° / 45° / 60° (1440) | main, S24 | branch, all tilts, both viewports |
+|---|---|---|---|
+| z11.2 (0.8) | 0 / 16 / 25 px | 0 / 15 / 24 | 0 |
+| z11.4 (0.6) | 0 / 38 / 57 | 0 / 35 / 54 | 0 |
+| z11.6 (0.4) | 0 / 66 / 97 | 0 / 60 / 93 | 0 |
+| z11.8 (0.2) | 0 / 101 / 147 | 0 / 92 / 141 | 0 |
+
+- At the target (the view centre) the mismatch is 0 at every stop: both cameras look at that point.
+- The terrain-height part at the target is 35-56 px.
+- THE 2026-12-06 BAND NUMBERS (133-194 px) WERE NOT THE PROJECTION. They compared the plane's GLIDED position (dead reckoning since the last poll, glide 9-15 s at those stops) with the polled fix. They grow exactly 2^0.2 per 0.2 zoom, the signature of a fixed ground distance. The band stops (tilt 20°) never exposed the real mismatch; it lies off-centre and grows with tilt.
+RESULT: prior wrong about the cause, right that a mismatch exists.
+FIX:
+- glElev: customLayerTransition (MapLibre's globeness); VT_PROJECT_3D_GLSL vtProject3D (the same mix, meters to the sphere, mercator z to the fallback); a CPU mirror (FrameProjection, projectFrameClip/ToScreen, reused arrays).
+- All seven Earth custom layers project through vtProject3D with that transition: air, flight track and marker, plan curtain, fleet replay, satellites, arcs, models.
+- The aircraft and satellite picks, the track tag, and the replay and curtain labels use the layer's frame inside the band.
+COST: no new uniform, attribute, draw call or program; two property reads and a 32-float copy per layer per frame; one extra matrix multiply per vertex only while 0 < globeness < 0.999.
+GATE (zoom3d): band field gap ≤ 1 px at z11.2-11.8 × tilts 20/45/60 × 1440 and S24. Tolerance: both sides are MapLibre's own matrices, so anything above a rounding pixel is a disagreement. Main fails it (up to 147 px); the branch passes (0).
+NOT A GATE (reported):
+- the pixel-truth silhouette and the pick model against the polled fix (they include the glide);
+- the hand-off jump: 28 px at 1440 and 24 at S24 on this build, B2's subject.
+STARVED: no (B2 next).
+ADDENDUM (2026-12-08, after the lead's review of B1).
+CORRECTION TO THE 2026-12-06 3D BASELINE ENTRY (#1977): its band numbers, 133/150/171/194 px at z11.2-11.8, did not measure the projection. They measured dead reckoning between polls: the plane's glided ground point (9-15 s since its last poll at those stops) against map.project of its polled fix. They grow exactly 2^0.2 per 0.2 zoom, as a fixed ground distance does. The projection mismatch was real but different: 0 px at the 20° tilt of those stops, up to 147 px off-centre at 60°.
+
+END-TO-END PIXEL CHECK. The field gate alone proved only that the layer's transition uniform equals MapLibre's globeness. The new check: one fixture aircraft, 1,500 m above the terrain under the screen point (22 %, 62 %), with no velocity, alone in the air layer, at z11.6 and 60° tilt. Its silhouette pixels (on/off/on screenshots; only stable changed pixels; the dense blob) are compared with MapLibre's blend of its position at the drawn altitude.
+
+| run | z11.6 band, 1440 / S24 | noise z12.2 (globeness 0) | noise z10.8 (globeness 1) | field gate at z11.6/60° |
+|---|---|---|---|---|
+| branch | 1.6 / 3.2 px | 0.8 / 2.5 | 2.7 / 3.8 | 0 / 0 |
+| control (a): customLayerTransition returns MapLibre's 1 (old) | 87.6 / 87.2 px → FAIL | 0.8 / 2.5 | 2.7 / 3.8 | 97 / 93 px → FAIL |
+| control (b): vtProject3D's flat side fed meters | plane not drawn in the band → FAIL "not measured" | 0.8 / 2.5 | 2.7 / 3.8 | 0 / 0 (passes, as predicted) |
+
+- Tolerance 8 px: twice the largest measured noise (3.8 px), rounded up.
+- The controls ran on real builds with `ZOOM3D_PIXEL_ONLY=1`.
+- Full zoom3d on the final branch: 0 hard failures; the band field gap is 0 at every stop and tilt.
+- Pixel check on the final branch, with the density threshold lowered to a quarter for S24's smaller silhouette and one retry (the 15 s feed poll can replace the fixture plane between screenshots; it was used once at S24):
+  - band 2.4 / 2.1 px;
+  - noise 3.8 / 1.2 px (z12.2) and 2.6 / 2.9 px (z10.8).
+- Full `--page data` on the branch: 0 hard failures.

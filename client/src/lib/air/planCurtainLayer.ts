@@ -65,7 +65,7 @@ import {
   mercatorToSphere,
   mercatorZFromAltitude,
 } from '../orbital/occlusion.js';
-import { VT_PROJ_ELEV_GLSL } from '../glElev.js';
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from '../glElev.js';
 import { metersPerPixel } from '../lod.js';
 import { bump, setGauge } from '../../render/perfMetrics.js';
 import { frameCore, PRIORITY, type FrameLoop } from '../../render/frameCore.js';
@@ -780,6 +780,7 @@ export const PC_VERT_SRC = (prelude: string, define: string): string => `#versio
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec3 a_pos;
 in vec3 a_other;
 in vec3 a_ext;    // x: side (-1|0|+1; 0 = world-space wall vertex), y: dirSign, z: widthPx (<0 = dashed)
@@ -808,8 +809,8 @@ void main() {
     }
   }
 #endif
-  vec4 self = projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y));
-  vec4 other = projectTileFor3D(a_other.xy, vtProjElev(a_other.z, a_other.y));
+  vec4 self = vtProject3D(a_pos.xy, a_pos.z);
+  vec4 other = vtProject3D(a_other.xy, a_other.z);
   vec2 ndcSelf = self.xy / max(abs(self.w), 1e-9);
   vec2 ndcOther = other.xy / max(abs(other.w), 1e-9);
   vec2 dirPx = (ndcOther - ndcSelf) * a_ext.y * u_viewport;
@@ -926,6 +927,8 @@ export class PlanCurtainLayer implements CustomLayerInterface {
   readonly renderingMode = '2d' as const;
 
   private map: MapLibreMap | null = null;
+  /** this frame's projection as drawn (band-blended), for the labels */
+  private readonly frameProj = new FrameProjection();
   private glRef: AnyGl | null = null;
   private readonly loop: FrameLoop | null;
   private unregisterFrame: (() => void) | null = null;
@@ -1421,7 +1424,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
     }
     const { w, h } = this.canvasSize();
     const p = w > 0 && h > 0
-      ? projectMercToScreen(pd.mainMatrix as ArrayLike<number>, t, L.mercX, L.mercY, L.z, w, h)
+      ? this.frameToScreen(L.mercX, L.mercY, L.z, w, h)
       : null;
     if (!p) { this.hideLabel(); return; }
     const key = `${Math.round(p.x * 2) / 2},${Math.round(p.y * 2) / 2}`;
@@ -1478,7 +1481,7 @@ export class PlanCurtainLayer implements CustomLayerInterface {
       const mx = g.merc[f.k * 2], my = g.merc[f.k * 2 + 1];
       const z = Number.isNaN(g.altDisp[f.k]) ? g.groundZ[f.k] + TRACE_ABOVE_TERRAIN_M : g.altDisp[f.k];
       if (cam && earthOccludes(cam, mercatorToSphere(mx, my, z))) return null;
-      return projectMercToScreen(pd.mainMatrix as ArrayLike<number>, t, mx, my, z, w, h);
+      return this.frameToScreen(mx, my, z, w, h);
     });
     const showText = declutterLabels(pts, PLAN_FIX_LABEL_MIN_PX);
     for (let i = 0; i < F.slots.length; i++) {
@@ -1509,8 +1512,19 @@ export class PlanCurtainLayer implements CustomLayerInterface {
     if (u.clip) {
       gl.uniform4f(u.clip, pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
     }
-    if (u.trans) gl.uniform1f(u.trans, pd.projectionTransition);
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    const t = customLayerTransition(this.map, pd);
+    this.frameProj.capture(pd, t);
+    if (u.trans) gl.uniform1f(u.trans, t);
     if (u.fallback) gl.uniformMatrix4fv(u.fallback, false, pd.fallbackMatrix);
+  }
+
+  /** screen px of a point with THIS frame's projection as drawn (band blend
+   *  included), null off screen or behind the camera */
+  private frameToScreen(mx: number, my: number, zMeters: number, w: number, h: number): { x: number; y: number } | null {
+    const p = projectFrameToScreen(this.frameProj, mx, my, zMeters, w, h);
+    if (!p || p.x < 0 || p.x > w || p.y < 0 || p.y > h) return null;
+    return p;
   }
 
   private compile(gl: WebGL2RenderingContext, prelude: string, define: string, variant: string): void {

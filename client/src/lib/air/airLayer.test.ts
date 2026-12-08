@@ -114,7 +114,7 @@ test('pickNearestAircraft: nearest within tolerance, honest miss outside it', ()
 
 test('shader contract: altitude-aware projection, GLOBE-guarded cull identical to the orbital layers, world-space heading, pixel-constant size measured at the anchor', () => {
   const src = AIR_VERT_SRC('/* prelude stub */', '#define GLOBE');
-  assert.ok(src.includes('projectTileFor3D(g_xy, vtProjElev(a_inst.z * u_altScale * a_altFrac, g_xy.y))'),
+  assert.ok(src.includes('vtProject3D(g_xy, a_inst.z * u_altScale * a_altFrac)'),
     'anchor = GLIDED position + REAL altitude (terrain-exaggeration matched, drop-line fraction)');
   // GLIDE contract (the satLayer shader-glide pattern): dead-reckoned
   // anchor = poll position + broadcast velocity × capped elapsed seconds,
@@ -384,7 +384,7 @@ test('shader contract: the mesh is laid out in WORLD space along the track and f
   assert.ok(AIR_WORLD_GLSL.includes(`clamp(atan(climb) * ${AIR_PITCH_EXAGGERATION.toFixed(2)}, -radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}), radians(${AIR_MAX_PITCH_DISPLAY_DEG.toFixed(1)}))`),
     'pitch = exaggerated flight-path angle, clamped');
   assert.ok(AIR_WORLD_GLSL.includes('vec2 vxy = xy + vec2(o.x, -o.y) / mPerMerc;'), 'north is -y in mercator');
-  assert.ok(AIR_WORLD_GLSL.includes('return projectTileFor3D(vxy, vtProjElev(altM + o.z, vxy.y));'),
+  assert.ok(AIR_WORLD_GLSL.includes('return vtProject3D(vxy, altM + o.z);'),
     'each vertex projected exactly like the anchor (same function, same datum)');
   assert.ok(src.includes('v_color.rgb *= a_local.w'), 'face shading from the mesh');
 });
