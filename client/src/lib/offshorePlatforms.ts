@@ -44,7 +44,7 @@ export const PLATFORM_STATUS_LABEL: Readonly<Record<PlatformStatus, string>> = {
   planned: "Planned or being installed",
 };
 export const PLATFORM_STATUS_COLOR: Readonly<Record<PlatformStatus, string>> = {
-  in_service: "#4ade80",
+  in_service: "#34d399", // emerald: a data colour of this layer, deliberately not the UI's --accent-green token value
   standing: "#e2e8f0",
   inactive: "#f59e0b",
   planned: "#60a5fa",

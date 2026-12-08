@@ -122874,7 +122874,7 @@ CORRECTION to the entry above, STILL OPEN item 4: the owner's sentence ("i want 
 ROLLBACK TRIGGER: a fill, line or raster on the terrain that goes stale after its data changed (the keeper skipped an event it should not have), or the bake-keeper probe failing on main. Rollback is removing the install line; the lib is inert without it.
 STARVED: yes (the unchanged-payload step; the governor dead band; the owner's reading).
 
-## 2026-12-07 — [PRODUCT] Offshore oil and gas platforms layer (owner: "add oil rigs and pipe lines and the info on them") (v__TBD__)
+## 2026-12-07 — [PRODUCT] Offshore oil and gas platforms layer (owner: "add oil rigs and pipe lines and the info on them") (v1.0.1618)
 
 TERRITORY: scripts/offshore_platforms_build.py + test, client/public/platforms/offshore_platforms.json, client/src/lib/offshorePlatforms.ts + test, five shapes in client/src/lib/mapIcons.ts, the platforms block of datamap.tsx (layer group, legend rows, one effect, Detail kind "platform"), its harness battery; shared files last (layers.json new entry, UI_COVERAGE.md count, LICENSING_AUDIT.md, wishlist.md, open_questions.md, the registry-v2 gap pin 257 -> 258 with the precedent comment).
 

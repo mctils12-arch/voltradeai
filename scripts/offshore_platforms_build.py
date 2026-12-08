@@ -198,13 +198,23 @@ def metres_between(a, b):
     return math.hypot(dx, dy) * 6371000.0
 
 
+def _lonlat(row):
+    """(lon, lat) from a BOEM row, or None when either does not parse."""
+    try:
+        return float(row["LONGITUDE"]), float(row["LATITUDE"])
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
 def _date(s, fmts):
     s = (s or "").strip()
     for fmt in fmts:
         try:
-            return datetime.strptime(s, fmt).date().isoformat()
+            parsed = datetime.strptime(s, fmt)
         except ValueError:
-            continue
+            parsed = None  # not this format: the next one is tried
+        if parsed is not None:
+            return parsed.date().isoformat()
     return None
 
 
@@ -237,19 +247,20 @@ def boem_complexes(zip_bytes):
     by = {}
     removed = 0
     removed_pts = []
+    no_position = 0  # rows whose LATITUDE / LONGITUDE does not parse: counted, never guessed
     for r in rows:
+        pos = _lonlat(r)
         if (r.get("REMOVAL_DATE") or "").strip():
             removed += 1
-            try:
-                removed_pts.append((float(r["LONGITUDE"]), float(r["LATITUDE"])))
-            except (TypeError, ValueError):
-                pass
+            if pos is None:
+                no_position += 1
+            else:
+                removed_pts.append(pos)
             continue
-        try:
-            lat, lon = float(r["LATITUDE"]), float(r["LONGITUDE"])
-        except (TypeError, ValueError):
+        if pos is None:
+            no_position += 1
             continue
-        by.setdefault(r["COMPLEX_ID_NUM"].strip(), []).append((r, lat, lon))
+        by.setdefault(r["COMPLEX_ID_NUM"].strip(), []).append((r, pos[1], pos[0]))
     out = []
     for cid, items in sorted(by.items()):
         main = min(items, key=lambda it: int((it[0].get("STRUCTURE_NUMBER") or "1").strip() or 1))
@@ -283,6 +294,7 @@ def boem_complexes(zip_bytes):
         }
         out.append({k: v for k, v in rec.items() if v not in (None, [], "")})
     return out, {"structures": len(rows), "removed_dropped": removed, "complexes": len(out),
+                 **({"rows_without_a_position": no_position} if no_position else {}),
                  "_removed_pts": removed_pts}
 
 
@@ -462,15 +474,16 @@ def main(argv=None):
     boem, boem_meta = boem_complexes(_get(BOEM_URL, args.cache, "boem_plat.zip"))
     sodir, sodir_meta = sodir_facilities(_get(SODIR_URL, args.cache, "sodir_fixed.csv").decode("utf-8-sig"))
     osm_raw = None
+    mirror_errors = []
     for url in OVERPASS_MIRRORS:
         try:
             body = _get(url + "?" + urllib.parse.urlencode({"data": OSM_QUERY}), args.cache, "osm_platforms.json")
             osm_raw = json.loads(body)
             break
-        except Exception:  # noqa: BLE001 - next mirror
-            continue
+        except Exception as e:  # noqa: BLE001 - the next mirror is tried; the reason is kept
+            mirror_errors.append(f"{urllib.parse.urlparse(url).netloc}: {type(e).__name__}: {str(e)[:120]}")
     if osm_raw is None:
-        raise SystemExit("no Overpass mirror answered")
+        raise SystemExit("no Overpass mirror answered: " + "; ".join(mirror_errors))
     osm, osm_meta = osm_platforms(osm_raw)
     osm, osm_removed = drop_removed(osm, boem_meta.pop("_removed_pts"), boem + sodir)
     osm_meta["removed_per_boem_dropped"] = osm_removed
