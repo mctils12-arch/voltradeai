@@ -397,6 +397,30 @@ const shapes: Record<string, () => ImageData> = {
   "vt-well-unstated": () => draw(S, (ctx, s) => {
     ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s / 2, s / 2, 12, 0, Math.PI * 2); ctx.stroke();
   }),
+  // events on oil and gas assets (2026-12-08, lib/assetEvents.ts). RAW records, so the marks
+  // say "something was reported here", never a severity guess: colour carries the reported consequence.
+  // liquid pipeline accident: a drop
+  "vt-incident-liquid": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, 4); ctx.bezierCurveTo(m + 4, 13, m + 12, 18, m + 12, 25);
+    ctx.arc(m, 25, 12, 0, Math.PI, false); ctx.bezierCurveTo(m - 12, 18, m - 4, 13, m, 4); ctx.fill();
+  }),
+  // gas pipeline incident: a flame
+  "vt-incident-gas": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, 3); ctx.bezierCurveTo(m + 15, 14, m + 13, 26, m + 7, s - 4);
+    ctx.quadraticCurveTo(m, s, m - 7, s - 4); ctx.bezierCurveTo(m - 13, 26, m - 9, 18, m - 3, 13);
+    ctx.quadraticCurveTo(m - 2, 21, m + 1, 22); ctx.quadraticCurveTo(m + 3, 12, m, 3); ctx.fill();
+  }),
+  // a status change between two of our builds: two arrows in a cycle
+  "vt-status-change": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(m, m, 11, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(m, m, 11, Math.PI * 0.1, Math.PI * 0.9); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + 13, m - 9); ctx.lineTo(m + 11, m - 1); ctx.lineTo(m + 3, m - 5); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(m - 13, m + 9); ctx.lineTo(m - 11, m + 1); ctx.lineTo(m - 3, m + 5); ctx.closePath(); ctx.fill();
+  }),
   // substation: bordered square (electrical facility) enclosing a small bolt —
   // reads distinctly from a bare plant bolt, matching the map convention of a
   // boxed switchyard/transformer station.
