@@ -1,0 +1,244 @@
+{
+ "_doc": "Generated from datacore/dataset_manifests.json by scripts/dataset_manifest.py write_ages(); never hand-edited. The fields shared/datasetFreshness.ts reads, per served dataset.",
+ "datasets": {
+  "boundaries": {
+   "dataset_id": "boundaries",
+   "version": "20260704T213214Z-95828f37",
+   "built_at": "2026-07-04T21:32:14Z",
+   "source_date": "2026-07-04",
+   "feature_count": 177
+  },
+  "boundaries_admin1": {
+   "dataset_id": "boundaries_admin1",
+   "version": "20260718T010513Z-4a84ffa4",
+   "built_at": "2026-07-18T01:05:13Z",
+   "source_date": "2026-07-18",
+   "feature_count": 581
+  },
+  "cancerrates": {
+   "dataset_id": "cancerrates",
+   "version": "20260811T132000Z-928c0b19",
+   "built_at": "2026-08-11T13:20:00Z",
+   "source_date": "2026-08-11T13:20:00Z",
+   "feature_count": 3143
+  },
+  "gem_chemicals": {
+   "dataset_id": "gem_chemicals",
+   "version": "20260707T030626Z-bb2d118e",
+   "built_at": "2026-07-07T03:06:26.583372+00:00",
+   "source_date": null,
+   "feature_count": 868
+  },
+  "gem_coal_mine_features": {
+   "dataset_id": "gem_coal_mine_features",
+   "version": "20260707T023138Z-806f8c43",
+   "built_at": "2026-07-07T02:31:38Z",
+   "source_date": null,
+   "feature_count": 2116
+  },
+  "gem_coal_terminals": {
+   "dataset_id": "gem_coal_terminals",
+   "version": "20260707T030610Z-61b7261a",
+   "built_at": "2026-07-07T03:06:10.378840+00:00",
+   "source_date": null,
+   "feature_count": 521
+  },
+  "gem_iron_ore_mines": {
+   "dataset_id": "gem_iron_ore_mines",
+   "version": "20260707T030626Z-b3f1bdb8",
+   "built_at": "2026-07-07T03:06:26.380613+00:00",
+   "source_date": null,
+   "feature_count": 949
+  },
+  "gem_iron_steel_plants": {
+   "dataset_id": "gem_iron_steel_plants",
+   "version": "20260707T030623Z-5e178d6d",
+   "built_at": "2026-07-07T03:06:23.444524+00:00",
+   "source_date": null,
+   "feature_count": 1293
+  },
+  "gem_lng_carriers": {
+   "dataset_id": "gem_lng_carriers",
+   "version": "20260707T030619Z-2f41fa20",
+   "built_at": "2026-07-07T03:06:19.039050+00:00",
+   "source_date": null,
+   "feature_count": 1143
+  },
+  "gem_methane_emitters": {
+   "dataset_id": "gem_methane_emitters",
+   "version": "20260707T030620Z-d17a250f",
+   "built_at": "2026-07-07T03:06:20.770330+00:00",
+   "source_date": null,
+   "feature_count": 23835
+  },
+  "gem_steel_raw_materials": {
+   "dataset_id": "gem_steel_raw_materials",
+   "version": "20260707T030626Z-e2d3ad22",
+   "built_at": "2026-07-07T03:06:26.668105+00:00",
+   "source_date": null,
+   "feature_count": 252
+  },
+  "military_installations": {
+   "dataset_id": "military_installations",
+   "version": "20260717-694f4558",
+   "built_at": "2026-07-17",
+   "source_date": "2026-07-17",
+   "feature_count": 3024
+  },
+  "nucleartests": {
+   "dataset_id": "nucleartests",
+   "version": "20260928T145442Z-fe265de2",
+   "built_at": "2026-09-28T14:54:42Z",
+   "source_date": "2026-07-11",
+   "feature_count": 2027
+  },
+  "nukeaccidents": {
+   "dataset_id": "nukeaccidents",
+   "version": "20260712T211947Z-b649fdb3",
+   "built_at": "2026-07-12T21:19:47Z",
+   "source_date": "2026-07-12",
+   "feature_count": 46
+  },
+  "nukefacilities": {
+   "dataset_id": "nukefacilities",
+   "version": "20260718T023201Z-ac322325",
+   "built_at": "2026-07-18T02:32:01Z",
+   "source_date": "2026-07-12",
+   "feature_count": 66
+  },
+  "offshore_platforms": {
+   "dataset_id": "offshore_platforms",
+   "version": "20261207-c31033e4",
+   "built_at": "2026-12-07",
+   "source_date": "2026-12-07",
+   "feature_count": 5381
+  },
+  "pfas": {
+   "dataset_id": "pfas",
+   "version": "20260715T001735Z-bb3baec4",
+   "built_at": "2026-07-15T00:17:35.027323+00:00",
+   "source_date": "2026-07-15T00:17:35.027323+00:00",
+   "feature_count": 3417
+  },
+  "pipelines": {
+   "dataset_id": "pipelines",
+   "version": "20261208-bcda3c5c",
+   "built_at": "2026-12-08",
+   "source_date": "2026-12-08",
+   "feature_count": 145793
+  },
+  "places": {
+   "dataset_id": "places",
+   "version": "20260711T034225Z-855c7653",
+   "built_at": "2026-07-11T03:42:25Z",
+   "source_date": null,
+   "feature_count": 372788
+  },
+  "powergrid_asia": {
+   "dataset_id": "powergrid_asia",
+   "version": "20260731T220922Z-9353398c",
+   "built_at": "2026-07-31T22:09:22Z",
+   "source_date": null,
+   "feature_count": 24617491,
+   "count_unit": "features summed over the dataset's archives, as each archive's tilestats state them (a region roll-up repeats its states' features)",
+   "verification": "sha256"
+  },
+  "powergrid_canada": {
+   "dataset_id": "powergrid_canada",
+   "version": "20260731T180811Z-16a6d5ad",
+   "built_at": "2026-07-31T18:08:11Z",
+   "source_date": null,
+   "feature_count": 2893802,
+   "count_unit": "features summed over the dataset's archives, as each archive's tilestats state them (a region roll-up repeats its states' features)",
+   "verification": "sha256"
+  },
+  "powergrid_europe": {
+   "dataset_id": "powergrid_europe",
+   "version": "20260731T180923Z-442ea85c",
+   "built_at": "2026-07-31T18:09:23Z",
+   "source_date": null,
+   "feature_count": 30917204,
+   "count_unit": "features summed over the dataset's archives, as each archive's tilestats state them (a region roll-up repeats its states' features)",
+   "verification": "sha256"
+  },
+  "powergrid_hifld": {
+   "dataset_id": "powergrid_hifld",
+   "version": "20260731T180928Z-5d3efd7d",
+   "built_at": "2026-07-31T18:09:28Z",
+   "source_date": null,
+   "feature_count": 181354,
+   "count_unit": "features summed over the dataset's archives, as each archive's tilestats state them (a region roll-up repeats its states' features)",
+   "verification": "sha256"
+  },
+  "powergrid_southamerica": {
+   "dataset_id": "powergrid_southamerica",
+   "version": "20260731T180953Z-2bafa2db",
+   "built_at": "2026-07-31T18:09:53Z",
+   "source_date": null,
+   "feature_count": 3494796,
+   "count_unit": "features summed over the dataset's archives, as each archive's tilestats state them (a region roll-up repeats its states' features)",
+   "verification": "sha256"
+  },
+  "powergrid_us": {
+   "dataset_id": "powergrid_us",
+   "version": "20260731T181000Z-44366551",
+   "built_at": "2026-07-31T18:10:00Z",
+   "source_date": null,
+   "feature_count": 18384719,
+   "count_unit": "features summed over the dataset's archives, as each archive's tilestats state them (a region roll-up repeats its states' features)",
+   "verification": "sha256"
+  },
+  "powerplants": {
+   "dataset_id": "powerplants",
+   "version": "20260914T003420Z-4a101b66",
+   "built_at": "2026-09-14T00:34:20Z",
+   "source_date": null,
+   "feature_count": 14428
+  },
+  "quakehistory": {
+   "dataset_id": "quakehistory",
+   "version": "20260712T043527Z-d070aa19",
+   "built_at": "2026-07-12T04:35:27Z",
+   "source_date": "2026-07-12",
+   "feature_count": 14492
+  },
+  "radnet_stations": {
+   "dataset_id": "radnet_stations",
+   "version": "20260713T010053Z-49acf7bc",
+   "built_at": "2026-07-13T01:00:53Z",
+   "source_date": "2026-07-12",
+   "feature_count": 76
+  },
+  "seafloor_gebco_mariana": {
+   "dataset_id": "seafloor_gebco_mariana",
+   "version": "20260716T035027Z-812fe0e8",
+   "built_at": "2026-07-16T03:50:27Z",
+   "source_date": "2026-07-16T03:50:27Z",
+   "feature_count": 221,
+   "count_unit": "raster tiles (bathymetry archive)"
+  },
+  "strategic_sites": {
+   "dataset_id": "strategic_sites",
+   "version": "20260704T003908Z-21999a99",
+   "built_at": "2026-07-04T00:39:08Z",
+   "source_date": null,
+   "feature_count": 16
+  },
+  "submarine_cables": {
+   "dataset_id": "submarine_cables",
+   "version": "20261207-e50e840f",
+   "built_at": "2026-12-07",
+   "source_date": "2026-12-07",
+   "feature_count": 8764
+  },
+  "timezones": {
+   "dataset_id": "timezones",
+   "version": "20260811T223245Z-b319f995",
+   "built_at": "2026-08-11T22:32:45Z",
+   "source_date": null,
+   "feature_count": 129
+  }
+ },
+ "refused": {},
+ "last_run": {}
+}

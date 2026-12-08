@@ -100,7 +100,8 @@ def file_digest(path):
 def content_hash(artifacts):
     """sha256 over the sorted "path\\tsha256\\n" lines of the artifacts: one hash for the set,
     independent of the order the builder listed them in."""
-    lines = sorted(f"{a['path']}\t{a['sha256']}\n" for a in artifacts)
+    # an artifact not hashed yet (a bucket archive verified by its header) contributes its ETag, marked as such
+    lines = sorted(f"{a['path']}\t{a['sha256'] if a.get('sha256') else 'etag:' + str(a.get('etag'))}\n" for a in artifacts)
     return "sha256:" + hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
 
 
@@ -387,6 +388,11 @@ def build_manifest(dataset_id, artifacts, *, built_at, builder_script, git_sha, 
     return m
 
 
+def _header_verified(a):
+    """sha256 null is allowed only with the bucket's ETag in its place (a header-verified bucket archive)."""
+    return a.get("sha256") is None and isinstance(a.get("etag"), str) and bool(a["etag"].strip())
+
+
 def validate_manifest(m):
     """Shape problems (empty list = valid). Checks every key and type; never reads files."""
     p = []
@@ -430,8 +436,8 @@ def validate_manifest(m):
     else:
         for a in arts:
             if not isinstance(a, dict) or not isinstance(a.get("path"), str) or not isinstance(a.get("bytes"), int) \
-                    or not SHA_RE.match(str(a.get("sha256", ""))):
-                p.append(f"artifact needs path, bytes, sha256: {a!r}"[:200])
+                    or not (SHA_RE.match(str(a.get("sha256", ""))) or _header_verified(a)):
+                p.append(f"artifact needs path, bytes, sha256 (or, header-verified, sha256 null with an etag): {a!r}"[:200])
         if not p:
             if m["bytes"] != sum(a["bytes"] for a in arts):
                 p.append("bytes is not the sum of artifacts[].bytes")
@@ -490,6 +496,9 @@ def verify_manifest(m, files):
             p.append(f"{a['path']}: file missing ({local})")
             continue
         sha, n = file_digest(local)
+        if a.get("sha256") is None:
+            p.append(f"{a['path']}: header-verified only (no sha256 recorded to compare)")
+            continue
         if n != a["bytes"]:
             p.append(f"{a['path']}: {n} bytes on disk, manifest says {a['bytes']}")
         if sha != a["sha256"]:
@@ -685,6 +694,31 @@ def record(manifest, index_path=INDEX_PATH, log_path=LOG_PATH):
         json.dump(dict(sorted(idx.items())), f, indent=1, ensure_ascii=False)
         f.write("\n")
     os.replace(tmp, index_path)
+    write_ages(index_path)
+
+
+AGE_FIELDS = ("dataset_id", "version", "built_at", "source_date", "feature_count", "count_unit", "verification")
+
+
+def ages_of(idx):
+    """The slim view the server and the browser bundle (datacore/dataset_ages.json): only what the stale
+    alarm and the status lines read, so the page does not carry every manifest's artifact list."""
+    return {
+        "_doc": ("Generated from datacore/dataset_manifests.json by scripts/dataset_manifest.py write_ages(); never "
+                 "hand-edited. The fields shared/datasetFreshness.ts reads, per served dataset."),
+        "datasets": {k: {f: m[f] for f in AGE_FIELDS if f in m} for k, m in sorted((idx.get("datasets") or {}).items())},
+        "refused": dict(sorted((idx.get("refused") or {}).items())),
+        "last_run": dict(sorted((idx.get("last_run") or {}).items())),
+    }
+
+
+def write_ages(index_path=INDEX_PATH):
+    path = os.path.join(os.path.dirname(index_path), "dataset_ages.json")
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(ages_of(load_index(index_path)), f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, path)
 
 
 def shrink_limits(dataset_id, registry=None):

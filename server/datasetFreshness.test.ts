@@ -140,6 +140,24 @@ test("the scheduler's last run reaches the row: a failure or a timeout says why;
   assert.equal(datasetRows([DECL], { wells: M }, {}, null, now, lr("failed", "x"))[0].status, "fresh");
 });
 
+test("bucket archives (power grid): judged from their bundled manifest; a header-only manifest says so", () => {
+  const idx = indexJson as unknown as { datasets: Record<string, DatasetManifestLite> };
+  const bucket = DATASET_DECLS.filter((d) => d.storage === "bucket");
+  assert.ok(bucket.length >= 6);
+  for (const d of bucket) {
+    const m = idx.datasets[d.id];
+    assert.ok(m, d.id);
+    const r = liveDatasetRows(whenMs(m.built_at)! + 24 * H).find((x) => x.id === `dataset:${d.id}`)!;
+    assert.equal(r.status, "fresh", d.id);
+    assert.match(r.note!, / built \d{4}-\d{2}-\d{2}, /); // no OSM extract date in the archive: the upload date, labelled "built"
+    assert.equal(/header-verified only/.test(r.note!), m.verification === "header", d.id);
+  }
+  // control: the same manifest marked header-only gains the clause
+  const d = bucket[0];
+  const head = { ...idx.datasets[d.id], verification: "header" as const };
+  assert.match(datasetRows([d], { [d.id]: head }, {}, null, Date.now())[0].note!, /; header-verified only: size, ETag and counts read from the bucket, sha256 not yet read$/);
+});
+
 test("the tileset pointer module's registration is read, and a throwing source is treated as not read", () => {
   const r2 = DATASET_DECLS.find((d) => d.storage === "r2");
   setTilesetManifestSource(() => { throw new Error("boom"); });
