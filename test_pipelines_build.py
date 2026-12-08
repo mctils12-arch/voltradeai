@@ -130,3 +130,85 @@ def test_committed_meta_tiles_and_registry_agree():
     with open(pb.LAYERS_JSON) as f:
         entry = next(e for e in json.load(f)["layers"] if e["id"] == "pipelines")
     assert entry["description"] == pb.registry_description(meta)
+
+
+# ── tileset contract output (Map Master Prompt Part 4; research/tileset_contract.md) ──
+@pytest.mark.parametrize("tags,expected", [
+    ({}, "unknown"), ({"disused": "yes"}, "shut_in"), ({"disused:man_made": "pipeline"}, "shut_in"),
+    ({"substance": "none"}, "shut_in"), ({"abandoned:man_made": "pipeline"}, "abandoned"), ({"abandoned": "yes"}, "abandoned"),
+    ({"abandoned": "yes", "disused": "yes"}, "abandoned"), ({"construction:man_made": "pipeline"}, "construction"),
+    ({"construction": "yes"}, "construction"), ({"construction": "pipeline"}, "construction"),
+    ({"construction": "1976"}, "unknown"),     # a year in the construction key says nothing about the lifecycle
+    ({"proposed:man_made": "pipeline"}, "proposed"), ({"proposed": "yes"}, "proposed"),
+])
+def test_osm_status_class_from_lifecycle_tags_only(tags, expected):
+    assert pb.osm_status_class(tags) == expected
+
+
+def test_status_tables_match_the_shared_client_registry():
+    import re
+    with open(os.path.join(pb.ROOT, "client", "src", "lib", "assetStatus.ts")) as f:
+        ts = f.read()
+    order = re.search(r"ASSET_STATUS_ORDER: readonly AssetStatus\[\] = \[([^\]]+)\]", ts).group(1)
+    assert list(pb.STATUS_CLASSES) == re.findall(r'"([a-z_]+)"', order)
+    block = re.search(r"SODIR_PHASE_STATUS: Readonly<Record<string, AssetStatus>> = \{([^}]+)\}", ts).group(1)
+    assert {k.strip('"'): v for k, v in re.findall(r'("[A-Z ]+"|[A-Z]+): "([a-z_]+)"', block)} == pb.SODIR_PHASE_CLASS
+
+
+def _rec(**kw):
+    base = {"s": "osm", "c": "gas", "st": "operating", "status": "unknown", "trunk": False, "major": False,
+            "id": 42, "coords": [[10.0, 50.0], [10.1, 50.0]]}
+    return {**base, **kw}
+
+
+def test_contract_feature_carries_source_confidence_gate_and_a_stable_id_and_no_empty_values():
+    f = pb.contract_feature(_rec(n="", op=None, d=610, us="transmission", trunk=True))
+    p = f["properties"]
+    assert p["source"] == "osm" and p["confidence"] == "source" and p["status"] == "unknown"
+    assert "n" not in p and "op" not in p and "tippecanoe" not in f
+    assert p["zg"] == pb.MINZOOM_TRUNK and p["d"] == 610 and p["sid"] == "42"
+    assert f["id"] == pb.stable_id("osm", "42") == pb.contract_feature(_rec())["id"]
+    assert 0 <= f["id"] < 2 ** 53
+    assert set(p) - {"source", "confidence", "zg"} <= set(pb.CONTRACT_FIELDS)
+
+
+def test_contract_zoom_gates_follow_the_declared_lod():
+    g = lambda **kw: pb.contract_feature(_rec(**kw))["properties"]["zg"]
+    assert g(major=True, trunk=True) == 0
+    assert g(trunk=True, us="transmission") == pb.MINZOOM_TRUNK
+    assert g(trunk=True) == pb.MINZOOM_LONG_ONLY                                   # trunk by length alone
+    assert g(trunk=True, us="transmission", coords=[[-97.0, 32.0], [-96.9, 32.0]]) == pb.MINZOOM_LONG_ONLY  # lower 48
+    assert g(s="eia", trunk=True, coords=[[-97.0, 32.0], [-96.9, 32.0]]) == pb.MINZOOM_TRUNK            # EIA keeps z4
+    assert g(us="distribution") == pb.MINZOOM_DISTRIBUTION
+    assert g() == pb.MINZOOM_LOCAL
+
+
+def test_contract_writer_gives_every_part_its_own_id_and_a_spec_with_licences(tmp_path):
+    recs = [_rec(s="sodir", id=7, status="abandoned", since="2001-05-01", major=True, trunk=True),
+            _rec(s="sodir", id=7, status="abandoned", major=True, trunk=True, coords=[[3.0, 57.0], [3.1, 57.0]]),
+            _rec(s="eia", id=None, fids=["3:1", "3:2"], status="unknown", trunk=True)]
+    counts = pb.write_contract(recs, str(tmp_path), {"eia": "2026-12-07", "sodir": "2026-12-07", "osm": "2026-12-08"})
+    feats = [json.loads(line) for line in open(tmp_path / "pipelines.geojsonl")]
+    assert len(feats) == 3 and len({f["id"] for f in feats}) == 3
+    assert feats[1]["properties"]["sid"] == "7#2" and feats[2]["properties"]["sid"] == "3:1,3:2"
+    assert feats[0]["properties"]["since"] == "2001-05-01"
+    assert counts == {"sodir": 2, "eia": 1, "_parts_suffixed": 1}
+    spec = json.load(open(tmp_path / "spec.json"))
+    assert spec["contract"] == 1 and spec["id"] == "pipelines"
+    assert all(s["commercial_use"] is True and s["licence"] and s["as_of"] for s in spec["sources"])
+    assert [s["share_alike"] for s in spec["sources"]] == [False, False, True]   # ODbL
+    sub = spec["sublayers"][0]
+    assert sub["fields"]["status"]["enum"] == list(pb.STATUS_CLASSES) and sub["fields"]["status"]["required"]
+    assert {r["minzoom"] for r in sub["lod"]} == {0, pb.MINZOOM_TRUNK, pb.MINZOOM_LONG_ONLY, pb.MINZOOM_LOCAL, pb.MINZOOM_DISTRIBUTION}
+
+
+def test_records_carry_the_status_class_and_since():
+    sod = {"features": [{"properties": {"pplMedium": "Gas", "pplCurrentPhase": "DECOMMISSIONED", "pplCurrentPhaseFromDate": 901929600000},
+                         "geometry": {"type": "LineString", "coordinates": [[2, 56], [3, 57]]}}]}
+    s = pb.sodir_records(sod)[0]
+    assert s["status"] == "abandoned" and s["since"] == "1998-08-01"
+    e = pb.eia_records({3: {"features": [{"properties": {"fid": 5, "Operator": "X"},
+                                          "geometry": {"type": "LineString", "coordinates": [[0, 0], [1, 1]]}}]}})[0]
+    assert e["status"] == "unknown" and e["fids"] == ["3:5"]
+    merged = pb.merge_segments([{**e, "coords": [[0, 0], [1, 1]]}, {**e, "fids": ["3:6"], "coords": [[1, 1], [2, 2]]}])
+    assert len(merged) == 1 and merged[0]["fids"] == ["3:5", "3:6"]

@@ -123667,3 +123667,25 @@ DOWNSTREAM: (1) no row has storage "r2" yet, so the route answers an empty set a
 NO UI in this change: no layer reads it yet. The first consumer brings its status line and Legend.
 ROLLBACK TRIGGER: none at runtime until a layer uses it; then a tileset layer that says "no tileset" while its pointer is readable in the bucket.
 STARVED: yes (publishing is waiting on the bucket's account id in the session; places, pipelines, wells and events are baked and waiting).
+
+## 2026-12-08 [PIPELINE] — T-DATACORE/scripts, Map Master Prompt Agent C (Part 4: the pipelines rebuild to the tileset contract): scripts/pipelines_build.py + test_pipelines_build.py, client/src/lib/pipelines.ts + test (the card reads the contract's keys) + shared (research/experiments.md). Stacked on the status-colours branch.
+VERSION: v__TBD__ (set by the lead at the merge slot).
+WHY: the current tiles carry the build's merged status codes (operating/inactive/planned), so the map cannot say shut in vs abandoned or construction vs proposed. The lead's ruling: the rebuild is what makes the distinction real; it goes to the R2 bucket through the tileset contract (v1.1), and nothing new is committed under client/public/tiles.
+PRIOR: the same 145,793 lines; the six-class decode would leave >99% "status not stated"; the z0-9 archive larger than today's 20.7 MB, because the contract forbids the coalescing and the coarse simplification (6) the old bake used; and at least one dense US tile at or over the 500 KB limit at z4-z5.
+BUILT: `python3 scripts/pipelines_build.py --cache <dir> --contract-out <dir>` writes spec.json + pipelines.geojsonl (scratchpad only). The old in-repo bake path is unchanged.
+- Each feature carries a stable integer `id`: a sha1 of the source and the source's own id (OSM way id, Sodir npdid, or the sorted EIA layer:fid list of the joined pieces). A source object published in several parts gets "#k" in the source's part order.
+- Each feature also carries `source`, `confidence: source` and the zoom gate `zg`. The fields keep the client's compact keys, plus `status` (the six-class enum, required), `since` (Sodir pplCurrentPhaseFromDate), `start` (OSM start_date) and `sid`. Unknown values are absent.
+- The spec lists each source's licence, with the clause quoted, commercial_use true and share_alike (OSM, ODbL).
+- The OSM lifecycle decode now reads any `abandoned:*`/`disused:*`/`construction:*`/`proposed:*` key. `construction=1976` and similar years are no longer read as a lifecycle.
+LOD (the first bake was refused, size rule): z4 tile over Texas/Oklahoma 540,880 B (limit 500,000). Moving OSM lines that are trunk by length alone to z5 gave 534,467 B, still refused. The final rule moves every non-major OSM trunk line whose midpoint lies in the lower-48 box [-125, 24, -66.5, 49.5] to z5. EIA's layers are the trunk network there at z4. Both rules are written into the spec's `lod`.
+MEASURED (scripts/tileset_bake.py from the lead's branch, 2026-12-08 21:11Z): 145,793 features, all confidence "source". Counts by source: EIA 12,490 (69 parts suffixed), Sodir 84, OSM 133,219.
+Status counts:
+- OSM: unknown 133,027, construction 78, abandoned 58, shut_in 53, proposed 3.
+- Sodir: operating 72, abandoned 12.
+- EIA: unknown 12,490.
+Archive pipelines_20261208t211154z_101dec77.pmtiles: 35,771,056 B, z0-9.
+Largest tile per zoom (B / features in the layer): z0 300,063 / 10,976; z1 256,076; z2 196,354; z3 177,823 / 10,976; z4 335,341 / 32,673; z5 344,512 / 44,756; z6 208,494; z7 441,459 / 140,049; z8 389,247; z9 251,611 / 145,793. Nothing was dropped at any zoom.
+TESTS: test_pipelines_build.py +18 (lifecycle decode incl. the year case, tables equal the client registry, contract feature shape/stable id/no empty values, zoom gates per the lod, per-part ids and the spec's licences, records carry status/since and joined EIA fids). pipelines.test.ts +1 (a contract tile's card: source/sid/status/since/start/approximate route). CONTROL: the old builder -> AttributeError: module 'pipelines_build' has no attribute 'osm_status_class'.
+FOR THE LEAD (upload; no keys here): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract/ holds spec.json, pipelines.geojsonl and the trial archive. Re-bake it with your script and publish as tiles/pipelines_<version>.pmtiles plus the pointer. Then the page's `pipelines` source switches from client/public/tiles/pipelines.pmtiles to tilesetSource("pipelines"), and pipeStatusLegendRows(false) drops the two merged-code rows.
+RESULT vs PRIOR: size as feared: 35.8 MB against 20.7 MB, because the old 20.7 MB was partly coalescing. The z4 limit was hit as expected and fixed by a stated rule, not by dropping lines. Status as expected: 99.8% not stated.
+STARVED: no (next: wells).

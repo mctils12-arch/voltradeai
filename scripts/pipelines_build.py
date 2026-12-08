@@ -54,7 +54,8 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timezone
+import hashlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -97,6 +98,7 @@ MINZOOM_TRUNK = 4
 MAJOR_DIAMETER_MM = 700
 MAJOR_KM = 200
 MINZOOM_DISTRIBUTION = 9
+MINZOOM_LONG_ONLY = 5      # contract output only: OSM lines that are trunk by length alone (contract_feature)
 # deepest baked zoom, measured 2026-12-07 with every gated line kept (no drop-by-rate): z10 33.7 MB, z9 20.6 MB
 # (before distribution lines were added at z9), z8 12.9 MB. MapLibre overzooms beyond it.
 MAX_ZOOM = 9
@@ -126,6 +128,35 @@ def osm_status(tags):
             or tags.get("proposed") == "yes":
         return "planned"
     return "operating"
+
+
+# ── shared six-class status (client/src/lib/assetStatus.ts; Map Master Prompt Part 4) ──
+STATUS_CLASSES = ("operating", "construction", "proposed", "shut_in", "abandoned", "unknown")
+SODIR_PHASE_CLASS = {"IN SERVICE": "operating", "INSTALLATION": "construction", "FABRICATION": "construction",
+                     "FUTURE": "proposed", "SHUT DOWN": "shut_in", "DECOMMISSIONED": "abandoned",
+                     "ABANDONED IN PLACE": "abandoned", "PARTLY REMOVED": "abandoned"}
+
+
+def osm_status_class(tags):
+    """OSM lifecycle tags -> the shared status class. No lifecycle tag -> "unknown" (mapped as existing,
+    service not tagged). Abandoned wins over disused; construction over proposed. Never inferred."""
+    if any(k.startswith("abandoned:") for k in tags) or tags.get("abandoned") == "yes":
+        return "abandoned"
+    if any(k.startswith("disused:") for k in tags) or tags.get("disused") == "yes" \
+            or tags.get("substance") in ("none", "out of use"):
+        return "shut_in"
+    if any(k.startswith("construction:") for k in tags) or tags.get("construction") in ("yes", "pipeline"):
+        return "construction"
+    if any(k.startswith("proposed:") for k in tags) or tags.get("proposed") in ("yes", "pipeline"):
+        return "proposed"
+    return "unknown"
+
+
+def _ms_date(v):
+    """ArcGIS epoch milliseconds -> YYYY-MM-DD, or None."""
+    if isinstance(v, (int, float)) and v > 0:
+        return datetime.fromtimestamp(v / 1000, tz=timezone.utc).date().isoformat()
+    return None
 
 
 def parse_diameter_mm(v):
@@ -290,7 +321,9 @@ def eia_records(layers):
                        "op": (p.get("opername") or p.get("operator") or "").strip() or None,
                        "n": (p.get("pipename") or "").strip() or None,
                        "ty": (p.get("typepipe") or "").strip() or None,
-                       "el": lid, "coords": _round(part)}
+                       "el": lid, "status": "unknown",   # EIA publishes no per-line status
+                       "fids": [f"{lid}:{p['fid']}"] if p.get("fid") is not None else [],
+                       "coords": _round(part)}
                 recs.append(rec)
     return recs
 
@@ -315,6 +348,8 @@ def sodir_records(fc):
                 "ph": (p.get("pplCurrentPhase") or "").strip().title() or None,
                 "sm": (p.get("pplMedium") or "").strip() or None,
                 "id": p.get("pplNpdidPipeline"), "u": (p.get("pplFactPageUrl") or "").strip() or None,
+                "status": SODIR_PHASE_CLASS.get((p.get("pplCurrentPhase") or "").strip().upper(), "unknown"),
+                "since": _ms_date(p.get("pplCurrentPhaseFromDate")),
                 "coords": _round(part)})
     return recs
 
@@ -341,7 +376,8 @@ def osm_records(ways):
                      "n": t.get("name") or t.get("seamark:name"), "op": t.get("operator"), "ow": t.get("owner"),
                      "fr": t.get("place:origin") or t.get("from"), "to": t.get("place:destination") or t.get("to"),
                      "d": d, "us": usage, "sub": t.get("substance"), "cap": t.get("capacity"),
-                     "id": w["id"], "coords": coords})
+                     "id": w["id"], "status": osm_status_class(t), "start": (t.get("start_date") or "").strip() or None,
+                     "coords": coords})
     return recs, dropped
 
 
@@ -376,11 +412,13 @@ def merge_segments(recs, key_fields=("s", "c", "st", "op", "n", "ty", "el", "maj
                 continue
             alive.discard(i)
             chain = list(lines[i])
+            members = [i]
             for _ in range(len(lines)):
                 j = take(chain[-1], i)
                 if j is None:
                     break
                 alive.discard(j)
+                members.append(j)
                 nxt = lines[j] if lines[j][0] == chain[-1] else lines[j][::-1]
                 chain.extend(nxt[1:])
             for _ in range(len(lines)):
@@ -388,10 +426,13 @@ def merge_segments(recs, key_fields=("s", "c", "st", "op", "n", "ty", "el", "maj
                 if j is None:
                     break
                 alive.discard(j)
+                members.append(j)
                 prv = lines[j] if lines[j][-1] == chain[0] else lines[j][::-1]
                 chain = list(prv[:-1]) + chain
             rec = dict(proto)
             rec["coords"] = [list(c) for c in chain]
+            if any("fids" in items[m] for m in members):
+                rec["fids"] = sorted({x for m in members for x in items[m].get("fids") or []})
             out.append(rec)
     return out
 
@@ -593,6 +634,149 @@ def write_committed_manifest(override_reason=None):
     if changed:
         dm.record(m)
     return m, changed
+# ── tileset contract v1.1 output (research/tileset_contract.md; scripts/tileset_bake.py bakes it) ─────
+CONTRACT_SOURCES = {
+    "eia": {"name": "US EIA pipeline layers (via DOE NETL's federal ArcGIS copy)", "url": NETL,
+            "licence": "US government work, public domain", "licence_url": "https://www.eia.gov/about/copyrights_reuse.php",
+            "licence_clause": "U.S. government publications are in the public domain and are not subject to copyright protection.",
+            "commercial_use": True, "share_alike": False},
+    "sodir": {"name": "Norwegian Offshore Directorate FactMaps, transport pipelines", "url": SODIR,
+              "licence": "Norwegian licence for Open Government data (NLOD 2.0)", "licence_url": "https://data.norge.no/nlod/en/2.0",
+              "licence_clause": "The licensee may copy, use and distribute the information, including for commercial purposes, "
+                                "provided the source is acknowledged.",
+              "commercial_use": True, "share_alike": False},
+    "osm": {"name": "OpenStreetMap man_made=pipeline with an oil/gas substance tag", "url": "https://www.openstreetmap.org",
+            "licence": "Open Database License (ODbL) 1.0", "licence_url": "https://www.openstreetmap.org/copyright",
+            "licence_clause": "You are free to copy, distribute, transmit and adapt our data, as long as you credit "
+                              "OpenStreetMap and its contributors. If you alter or build upon our data, you may distribute "
+                              "the result only under the same licence.",
+            "commercial_use": True, "share_alike": True},
+}
+# Declared fields. Names keep the existing compact keys the client reads (client/src/lib/pipelines.ts);
+# `status` is the shared six-class enum, `sid` the source's own id (the contract's `id` is the stable hash).
+CONTRACT_FIELDS = {
+    "c": {"type": "string", "enum": list(SUBSTANCES), "required": True, "note": "commodity, from the source's own code/tag"},
+    "status": {"type": "string", "enum": list(STATUS_CLASSES), "required": True,
+               "note": "Sodir phase / OSM lifecycle tags decoded; EIA and untagged OSM lines are unknown"},
+    "since": {"type": "string", "format": "date", "note": "date the current status took effect (Sodir only)"},
+    "start": {"type": "string", "note": "OSM start_date tag, as tagged"},
+    "n": {"type": "string", "note": "name"}, "op": {"type": "string", "note": "operator"},
+    "ow": {"type": "string", "note": "owner (OSM tag)"}, "fr": {"type": "string", "note": "from"}, "to": {"type": "string", "note": "to"},
+    "d": {"type": "integer", "unit": "mm", "note": "diameter"}, "us": {"type": "string", "note": "OSM usage tag"},
+    "sub": {"type": "string", "note": "OSM substance tag, as tagged"}, "cap": {"type": "string", "note": "design capacity, OSM tag"},
+    "ty": {"type": "string", "note": "EIA interstate / intrastate"}, "ph": {"type": "string", "note": "Sodir phase, as published"},
+    "sm": {"type": "string", "note": "Sodir medium, as published"}, "u": {"type": "string", "note": "source page"},
+    "sid": {"type": "string", "note": "the source's own id (OSM way, Sodir npdid, EIA layer:fid list)"},
+    "el": {"type": "integer", "note": "EIA layer 0-3"}, "km": {"type": "number", "unit": "km", "note": "mapped length"},
+    "tr": {"type": "integer", "enum": [0, 1, 2], "note": "tier: 2 major, 1 other trunk, 0 local"},
+}
+
+
+CONUS_BOX = (-125.0, 24.0, -66.5, 49.5)   # lon/lat box of the lower 48, where EIA's layers carry the trunk network
+
+
+def in_conus_box(pt):
+    x0, y0, x1, y1 = CONUS_BOX
+    return x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1
+
+
+def stable_id(source, sid):
+    """Stable non-negative integer < 2^53 from the source's own id (contract section 3)."""
+    return int(hashlib.sha1(f"{source}:{sid}".encode()).hexdigest()[:13], 16)
+
+
+def contract_feature(r):
+    """One contract feature from a build record. Unknown values are absent, never empty."""
+    sid = ",".join(r["fids"]) if r.get("fids") else r.get("id")
+    if sid in (None, ""):
+        sid = json.dumps(r["coords"][:2])   # no source id at all: the geometry's first points stand in
+    props = {"source": r["s"], "confidence": "source"}
+    gate = (0 if r.get("major") else MINZOOM_TRUNK if r["trunk"]
+            else MINZOOM_DISTRIBUTION if r.get("us") == "distribution" else MINZOOM_LOCAL)
+    if gate == MINZOOM_TRUNK and r["s"] == "osm" and r.get("us") != "transmission" \
+            and not (r.get("d") is not None and r["d"] >= TRUNK_DIAMETER_MM):
+        # an OSM line that is trunk only by its length enters one zoom later: measured 2026-12-08, the z4
+        # tile over Texas/Oklahoma was 540,880 B (limit 500,000) with them at z4 (contract section 5)
+        gate = MINZOOM_LONG_ONLY
+    if gate == MINZOOM_TRUNK and r["s"] == "osm" and in_conus_box(r["coords"][len(r["coords"]) // 2]):
+        # inside the lower-48 box EIA's layers are the trunk network at z4; OSM's non-major lines there enter
+        # at z5. Measured 2026-12-08: with them at z4 the Texas/Oklahoma z4 tile was 534,467 B (limit 500,000)
+        gate = MINZOOM_LONG_ONLY
+    props["zg"] = gate
+    vals = {"c": r["c"], "status": r.get("status") or "unknown", "since": r.get("since"), "start": r.get("start"),
+            "n": r.get("n"), "op": r.get("op"), "ow": r.get("ow"), "fr": r.get("fr"), "to": r.get("to"),
+            "d": r.get("d"), "us": r.get("us"), "sub": r.get("sub"), "cap": r.get("cap"), "ty": r.get("ty"),
+            "ph": r.get("ph"), "sm": r.get("sm"), "u": r.get("u"), "sid": str(sid), "el": r.get("el"),
+            "km": round(line_km(r["coords"]), 1), "tr": 2 if r.get("major") else 1 if r["trunk"] else 0}
+    for k, v in vals.items():
+        if v is None or v == "":
+            continue
+        if isinstance(v, str):
+            v = v.strip()
+            if not v:
+                continue
+        props[k] = v
+    return {"type": "Feature", "id": stable_id(r["s"], sid), "properties": props,
+            "geometry": {"type": "LineString", "coordinates": r["coords"]}}
+
+
+def contract_spec(counts, as_of, retrieved):
+    return {
+        "contract": 1, "id": "pipelines", "title": "Oil and gas pipelines", "builder": "scripts/pipelines_build.py",
+        "attribution": "US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); © OpenStreetMap contributors (ODbL)",
+        "sources": [{"id": k, **v, "as_of": as_of[k], "retrieved": retrieved, "feature_count": counts.get(k, 0)}
+                    for k, v in CONTRACT_SOURCES.items()],
+        "sublayers": [{
+            "id": "pipelines", "geometry": "line", "minzoom": 0, "maxzoom": MAX_ZOOM, "fields": CONTRACT_FIELDS,
+            "lod": [
+                {"minzoom": 0, "rule": f"major: every EIA crude/products/HGL line, EIA interstate gas, every Sodir line, "
+                                       f"OSM lines with diameter >= {MAJOR_DIAMETER_MM} mm or longer than {MAJOR_KM} km"},
+                {"minzoom": MINZOOM_TRUNK, "rule": f"other trunk: other EIA gas, OSM usage=transmission or diameter >= "
+                                                   f"{TRUNK_DIAMETER_MM} mm"},
+                {"minzoom": MINZOOM_LONG_ONLY, "rule": f"OSM lines that are trunk by length alone (longer than {TRUNK_KM} km), "
+                                                       f"and every non-major OSM trunk line whose midpoint is in the lower-48 "
+                                                       f"box {list(CONUS_BOX)} (EIA's layers are the trunk network there at z4)"},
+                {"minzoom": MINZOOM_LOCAL, "rule": "local: every other OSM line"},
+                {"minzoom": MINZOOM_DISTRIBUTION, "rule": "distribution: OSM usage=distribution"},
+            ],
+            "confidence_rule": "source for every line: each route is drawn exactly as its source publishes it "
+                               "(EIA's are generalised trunk routes, said on the card)",
+            "max_age_h": 24 * 45, "rebuild_every_h": 24 * 30, "shrink": {"max_drop_fraction": 0.05},
+        }],
+    }
+
+
+def write_contract(recs, out_dir, as_of):
+    """spec.json + pipelines.geojsonl into out_dir. Returns counts by source. Fails on a repeated id."""
+    os.makedirs(out_dir, exist_ok=True)
+    counts, seen = {}, set()
+    with open(os.path.join(out_dir, "pipelines.geojsonl"), "w") as f:
+        for r in recs:
+            feat = contract_feature(r)
+            k = 1
+            while feat["id"] in seen:
+                # one source object published as several parts (a MultiLineString, an EIA piece chain that does
+                # not touch): part k keeps the source id with "#k", in the source's own part order
+                k += 1
+                sid = f"{feat['properties']['sid'].split('#')[0]}#{k}"
+                feat["properties"]["sid"] = sid
+                feat["id"] = stable_id(r["s"], sid)
+            if k > 1:
+                counts["_parts_suffixed"] = counts.get("_parts_suffixed", 0) + 1
+            seen.add(feat["id"])
+            counts[r["s"]] = counts.get(r["s"], 0) + 1
+            f.write(json.dumps(feat, separators=(",", ":"), ensure_ascii=False) + "\n")
+    retrieved = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(os.path.join(out_dir, "spec.json"), "w") as f:
+        json.dump(contract_spec(counts, as_of, retrieved), f, indent=1, ensure_ascii=False)
+    return counts
+
+
+def fetched_date(cache_dir, name):
+    path = os.path.join(cache_dir, name) if cache_dir else None
+    if path and os.path.exists(path):
+        return datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc).date().isoformat()
+    return date.today().isoformat()
 
 
 def main(argv=None):
@@ -604,6 +788,8 @@ def main(argv=None):
                     help="record the dataset manifest of the committed files; fetch nothing, change no data")
     ap.add_argument("--allow-shrink", metavar="REASON",
                     help="publish past the shrink guard: one sentence saying what happened upstream (recorded)")
+    ap.add_argument("--contract-out", help="write spec.json + pipelines.geojsonl to this directory (tileset contract "
+                    "v1.1, scratchpad, never the repo) instead of baking client/public/tiles")
     args = ap.parse_args(argv)
     if args.manifest_only:
         m, changed = write_committed_manifest(args.allow_shrink)
@@ -625,6 +811,12 @@ def main(argv=None):
     recs = e_recs + s_recs + o_recs
     if len(recs) > MAX_FEATURES:
         raise SystemExit(f"{len(recs)} lines exceed the declared cap {MAX_FEATURES}")
+    if args.contract_out:
+        as_of = {"eia": fetched_date(args.cache, "eia_3.json"), "sodir": fetched_date(args.cache, "sodir_pipelines.json"),
+                 "osm": (osm_meta["osm_base"] or "")[:10] or date.today().isoformat()}
+        counts = write_contract(recs, args.contract_out, as_of)
+        print(json.dumps({"contract_out": args.contract_out, "counts": counts}, indent=1))
+        return
     seq = os.path.join(args.cache or "/tmp", "pipelines.geojsonseq")
     with open(seq, "w") as f:
         for r in recs:

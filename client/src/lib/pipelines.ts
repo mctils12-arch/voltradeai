@@ -218,7 +218,9 @@ export interface PipeCard {
 export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): PipeCard {
   const c: PipeSubstance = isSubstance(p.c) ? p.c : "oil_gas";
   const st: PipeStatus = isStatus(p.st) ? p.st : "operating";
-  const src: PipeSource = p.s === "eia" || p.s === "sodir" ? p.s : "osm";
+  // current tiles carry `s` and `id`; tiles built to the tileset contract carry `source` and `sid` (the source's own id)
+  const s0 = p.s ?? p.source;
+  const src: PipeSource = s0 === "eia" || s0 === "sodir" ? s0 : "osm";
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
 
@@ -241,6 +243,7 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
     : `${PIPE_STATUS_CLASS_LABEL[cls]} (OSM tag)`;
   add("Status", statusWords);
   add("Status since", str(p.since) ? `${str(p.since)} (as the source states)` : null);
+  add("Start date", str(p.start) ? `${str(p.start)} (OSM start_date tag)` : null);
   if (p.confidence === "approximate") add("Route", "Approximate (drawn fine-dashed): the source does not give this route exactly");
   add("Use", str(p.us) ? `${str(p.us)} (OSM usage tag)` : null);
   add("Interstate / intrastate", str(p.ty));
@@ -248,7 +251,7 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
   if (Number.isFinite(km) && km > 0) add("Mapped length of this line", fmtKm(km, km < 10 ? 1 : 0, units));
   add("Source", PIPE_SOURCE_LABEL[src]);
 
-  const id = str(p.id);
+  const id = (str(p.sid) ?? str(p.id))?.split("#")[0] ?? null;
   const sourceUrl = src === "osm" && id ? `https://www.openstreetmap.org/way/${id}`
     : src === "sodir" ? (str(p.u) || "https://factpages.sodir.no/")
     : "https://atlas.eia.gov/";

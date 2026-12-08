@@ -130,3 +130,17 @@ test("status decode: Sodir from its phase, contract tiles from `status`, the cur
   assert.ok(JSON.stringify(paint["line-opacity"]).includes("inactive_unsplit"));
   assert.ok(JSON.stringify(paint["line-dasharray"]).includes('"approximate"'));
 });
+
+test("card for a tile built to the tileset contract: `source`, `sid`, `status`, `since` and `start` are read", () => {
+  const o = pipelineDetail({ source: "osm", confidence: "source", c: "gas", status: "shut_in", sid: "4242#2", start: "1979", sub: "gas" }, "metric");
+  const fo = facts(o);
+  assert.equal(o.sourceUrl, "https://www.openstreetmap.org/way/4242");
+  assert.equal(fo.Status, "Shut in, disused or mothballed (OSM lifecycle tag)");
+  assert.equal(fo["Start date"], "1979 (OSM start_date tag)");
+  const s = pipelineDetail({ source: "sodir", confidence: "source", c: "gas", status: "abandoned", ph: "Decommissioned", since: "1998-08-01" }, "metric");
+  assert.equal(facts(s)["Status since"], "1998-08-01 (as the source states)");
+  assert.equal(s.sourceTag, "SODIR");
+  const a = pipelineDetail({ source: "osm", confidence: "approximate", c: "oil", status: "proposed" }, "metric");
+  assert.match(facts(a).Route, /Approximate/);
+  assert.ok(!/\bunknown\b|NaN|undefined|\bnull\b/i.test(JSON.stringify([o, s, a])));
+});
