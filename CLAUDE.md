@@ -935,6 +935,40 @@ experiments.md.
   `OPEN_PR_TRIAGE.md` (repo root) is the record of the 2026-11-19
   one-time cleanup.
 
+- MOVING OBJECTS RESUME AT NOW (human-directed 2026-12-08; the human's
+  direct instruction is the approval, HUMAN SOVEREIGNTY). The human's words (as relayed),
+  16:31 ET: "the refresh rate: when you go off the site to a new tab then
+  come back, it takes too long to get from where the plane was to its new
+  location. This is not just a plane issue: it could be boats, but they will
+  always be at the same level; and sats, we know their track but they do
+  change over time, but it's less important than the plane issues, since
+  with sats you can just calculate their position. There are other things
+  that might have this issue. One thing to note for the future: watch for
+  issues like this when adding things that have these attributes." The rule:
+  every layer that draws objects that MOVE (position changes over time:
+  aircraft, vessels, trains, satellites, vehicles, anything added later)
+  (1) declares its motion class in `MOVING_LAYERS`
+  (client/src/render/motionResume.ts): `polled-live` (polled feed,
+  dead-reckoned between polls under an honesty cap), `surface-2d` (polled
+  feed on the surface, drawn as received) or `computed` (a model gives the
+  position at any instant, e.g. SGP4); (2) registers with the one resume
+  path, `registerMover`, and unregisters in its teardown; (3) on a tab
+  return or any frame gap of at least `RESUME.SNAP_GAP_MS` shows the
+  correct current state immediately — it recomputes at now or asks its feed
+  at once (through its own backoff/Retry-After/quota gate, never around a
+  provider's refusal), then SNAPS to the answer: a resume is a cut, not
+  motion, so there is never a slow catch-up from a stale position (springs
+  stay for ordinary small corrections); (4) keeps its data age visible
+  while the answer is pending and after (Law V). Definition-of-done line
+  for any PR that adds or changes a moving layer (held here, because the
+  RENDERING & MOTION LAW checklist below is the human's article installed
+  verbatim): "[ ] Moving objects: motion class declared in MOVING_LAYERS,
+  registered with registerMover, resume shows the current state at once
+  (`--page liveresume` gate), data age visible." Mechanical enforcement:
+  client/src/render/motionResume.test.ts holds datamap.tsx to the table,
+  and the `liveresume` harness battery gates time-to-current after a
+  5-minute hidden tab.
+
 ## RENDERING & MOTION LAW (Amendment 6, human-approved 2026-08-12)
 
 Installed verbatim from the human's "Article: Rendering & Motion Law"
