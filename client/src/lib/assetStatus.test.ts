@@ -8,6 +8,7 @@ import path from "node:path";
 import {
   ASSET_STATUS_ORDER, ASSET_STATUS_LABEL, ASSET_STATUS_TOKEN, ASSET_STATUS_COLOR, ASSET_STATUS_DASH, ASSET_STATUS_LINE_OPACITY,
   ASSET_STATUS_LEGEND_BORDER, SODIR_PHASE_STATUS, sodirPhaseStatus, sodirPhaseExpression, isAssetStatus, sinceWords,
+  WELL_STATUS_ORDER, WELL_STATUS_COLOR, WELL_STATUS_TOKEN, WELL_STATUS_LABEL, isWellStatus,
 } from "./assetStatus.ts";
 import { DESIGN_TOKEN_VALUE } from "./designTokens.ts";
 
@@ -63,6 +64,20 @@ test("every status colour reads on the map's dark base (WCAG non-text contrast >
     const r = contrast(ASSET_STATUS_COLOR[s], MAP_BASE);
     assert.ok(r >= 3, `${s} ${ASSET_STATUS_COLOR[s]} on ${MAP_BASE}: ${r.toFixed(2)}`);
   }
+});
+
+test("wells-only `completed`: its own token colour, label and contrast; never the operating colour or words", () => {
+  assert.deepEqual(WELL_STATUS_ORDER.filter((s) => s !== "completed"), [...ASSET_STATUS_ORDER]);
+  assert.equal(WELL_STATUS_TOKEN.completed, "--accent-bright");
+  assert.equal(WELL_STATUS_COLOR.completed, DESIGN_TOKEN_VALUE["--accent-bright"]);
+  assert.notEqual(WELL_STATUS_COLOR.completed, WELL_STATUS_COLOR.operating);
+  assert.equal(new Set(WELL_STATUS_ORDER.map((s) => WELL_STATUS_COLOR[s])).size, WELL_STATUS_ORDER.length);
+  assert.match(WELL_STATUS_LABEL.completed, /does not say whether it is producing/);
+  assert.match(WELL_STATUS_LABEL.operating, /as the register states/);
+  const r = contrast(WELL_STATUS_COLOR.completed, MAP_BASE);
+  assert.ok(r >= 3, `completed ${WELL_STATUS_COLOR.completed} on ${MAP_BASE}: ${r.toFixed(2)}`);
+  assert.equal(isWellStatus("completed"), true);
+  assert.equal(isAssetStatus("completed"), false, "pipelines and platforms keep six classes");
 });
 
 test("Sodir phase decode: the table, any case, and anything else is unknown (never guessed)", () => {

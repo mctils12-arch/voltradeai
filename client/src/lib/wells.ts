@@ -1,0 +1,175 @@
+// Oil and gas wells layer (offshore registers): symbol per PURPOSE, colour per
+// STATUS, the Legend tables, the click card and the MapLibre add/remove for the
+// `wells` layer (RAW reference geography; no predictive claim).
+//
+// Data: the `wells` tileset (tileset contract v1.1; scripts/wells_build.py from
+// BOEM's borehole register, the Norwegian Offshore Directorate's wellbores and
+// the NSTA's UKCS top holes), served from the R2 bucket. The page passes the
+// tileset's source (lib/tileset.ts tilesetSource("wells")); this module never
+// names a file or version.
+//
+// One source of truth: the map's icon-image and icon-color expressions, the
+// Legend rows and the card words come from the tables below, the shared status
+// registry (lib/assetStatus.ts, wells-only `completed` class included) and the
+// icon registry (lib/mapIcons.ts, SYMBOLS NOT DOTS).
+//
+// Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/wells.test.ts`.
+
+import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { WELL_STATUS_COLOR, WELL_STATUS_LABEL, WELL_STATUS_ORDER, isWellStatus, type WellStatus } from "./assetStatus.ts";
+
+export type WellKind = "exploration" | "development" | "injection" | "other" | "unstated";
+export type WellSource = "boem" | "sodir" | "nsta";
+
+export const WELL_KIND_ORDER: readonly WellKind[] = ["exploration", "development", "injection", "other", "unstated"];
+export const WELL_KIND_LABEL: Readonly<Record<WellKind, string>> = {
+  exploration: "Exploration / appraisal well",
+  development: "Development / production well",
+  injection: "Injection well",
+  other: "Other purpose (relief, test, observation …)",
+  unstated: "Well, purpose not stated",
+};
+export const WELL_KIND_ICON: Readonly<Record<WellKind, string>> = {
+  exploration: "vt-well-exploration", development: "vt-well-development", injection: "vt-well-injection",
+  other: "vt-well-other", unstated: "vt-well-unstated",
+};
+export const WELL_SOURCE_LABEL: Readonly<Record<WellSource, string>> = {
+  boem: "BOEM borehole register (US OCS; public information)",
+  sodir: "Norwegian Offshore Directorate FactPages (NLOD 2.0)",
+  nsta: "North Sea Transition Authority (NSTA Open User Licence)",
+};
+
+/** Declared cap (RENDERING & MOTION LAW IV): equals the build's MAX_FEATURES. */
+export const WELL_MAX_FEATURES = 200000;
+/** Zoom gates baked into the tileset (spec lod): wells being drilled or permitted from z0; producing,
+ *  completed and shut-in from z6; abandoned and status-not-stated from z8. */
+export const WELL_ZOOMS = { active: 0, standing: 6, all: 8, max: 10 } as const;
+export const WELL_TILESET_ID = "wells";
+export const WELL_SOURCE_ID = "wells";
+export const WELL_SOURCE_LAYER = "wells";
+export const WELL_LAYER_ID = "wells-points";
+export const WELL_ATTRIBUTION = "BOEM · Norwegian Offshore Directorate (NLOD) · Contains information provided by the OGA (NSTA)";
+export const WELL_DECLUTTER_BELOW_ZOOM = 9;
+export const WELL_NOT_SHOWN_NOTE =
+  "Offshore registers only (US federal waters, Norway, UK). Onshore wells and other countries are not in these sources yet. Production volumes are not shown.";
+
+export function isKind(v: unknown): v is WellKind {
+  return typeof v === "string" && (WELL_KIND_ORDER as readonly string[]).includes(v);
+}
+
+export function wellIconExpression(): unknown[] {
+  return ["match", ["get", "kind"], ...WELL_KIND_ORDER.flatMap((k) => [k, WELL_KIND_ICON[k]]), WELL_KIND_ICON.unstated];
+}
+export function wellColorExpression(): unknown[] {
+  return ["match", ["get", "status"], ...WELL_STATUS_ORDER.filter((s) => s !== "unknown").flatMap((s) => [s, WELL_STATUS_COLOR[s]]),
+    WELL_STATUS_COLOR.unknown];
+}
+
+export function wellLayerDef(): Record<string, unknown> {
+  return {
+    id: WELL_LAYER_ID, type: "symbol", source: WELL_SOURCE_ID, "source-layer": WELL_SOURCE_LAYER,
+    layout: {
+      "icon-image": wellIconExpression(),
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.22, 8, 0.3, 12, 0.42, 15, 0.55],
+      "icon-allow-overlap": ["step", ["zoom"], false, WELL_DECLUTTER_BELOW_ZOOM, true],
+      "icon-ignore-placement": ["step", ["zoom"], false, WELL_DECLUTTER_BELOW_ZOOM, true],
+      // active work first, then wells in service, then the rest (the declutter rule's priority)
+      "symbol-sort-key": ["match", ["get", "status"], "construction", 0, "proposed", 1, "operating", 2, "completed", 3, "shut_in", 4, 5],
+    },
+    paint: { "icon-color": wellColorExpression(), "icon-halo-color": "#0b1220", "icon-halo-width": 1 },
+  };
+}
+
+export interface WellMap {
+  getSource(id: string): unknown;
+  addSource(id: string, src: unknown): void;
+  removeSource(id: string): void;
+  getLayer(id: string): unknown;
+  addLayer(def: unknown, beforeId?: string): void;
+  removeLayer(id: string): void;
+}
+
+/** `source` = the tileset's vector source spec from lib/tileset.ts (pmtiles url from the served manifest). */
+export function addWellLayer(map: WellMap, source: Record<string, unknown>): void {
+  if (!map.getSource(WELL_SOURCE_ID)) map.addSource(WELL_SOURCE_ID, { ...source, attribution: WELL_ATTRIBUTION });
+  if (!map.getLayer(WELL_LAYER_ID)) map.addLayer(wellLayerDef());
+}
+
+export function removeWellLayer(map: WellMap): boolean {
+  try {
+    if (map.getLayer(WELL_LAYER_ID)) map.removeLayer(WELL_LAYER_ID);
+    if (map.getSource(WELL_SOURCE_ID)) map.removeSource(WELL_SOURCE_ID);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Legend rows, from the same tables the map draws. */
+export function wellLegendRows(): { kinds: { kind: WellKind; icon: string; label: string }[]; statuses: { status: WellStatus; color: string; label: string }[] } {
+  return {
+    kinds: WELL_KIND_ORDER.map((k) => ({ kind: k, icon: WELL_KIND_ICON[k], label: WELL_KIND_LABEL[k] })),
+    statuses: WELL_STATUS_ORDER.map((s) => ({ status: s, color: WELL_STATUS_COLOR[s], label: WELL_STATUS_LABEL[s] })),
+  };
+}
+
+// ── card ────────────────────────────────────────────────────────────────────
+export type WellProps = Record<string, string | number | boolean | null | undefined>;
+const str = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
+
+export interface WellCard {
+  title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; sourceTag: string; sourceUrl: string;
+}
+
+export function wellDetail(p: WellProps, units: UnitSystem = getUnits()): WellCard {
+  const kind: WellKind = isKind(p.kind) ? p.kind : "unstated";
+  const status: WellStatus = isWellStatus(p.status) ? p.status : "unknown";
+  const src: WellSource = p.source === "sodir" || p.source === "nsta" ? p.source : "boem";
+  const facts: { label: string; value: string }[] = [];
+  const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
+
+  add("What it is", `${WELL_KIND_LABEL[kind]}${str(p.purpose) ? ` (${str(p.purpose)})` : ""}`);
+  const since = str(p.since);
+  const words = str(p.code);
+  add("Status", status === "completed"
+    ? `${words || "Completed"}; the register does not say whether it is producing`
+    : `${WELL_STATUS_LABEL[status]}${words ? `: ${words}` : ""}`);
+  add("Status since", since ? `${since} (as the register states)` : null);
+  add("Operator", str(p.op) ? `${str(p.op)} (as the register names it)` : "not in our sources");
+  add("Spud / entry", str(p.spud));
+  add("Total depth reached / completed", str(p.end));
+  const td = Number(p.td_m), tvd = Number(p.tvd_m), wd = Number(p.wd_m);
+  const ft = src === "boem" ? " (BOEM, published in feet)" : "";
+  if (Number.isFinite(td) && td > 0) add("Measured depth", `${fmtMeters(td, 0, units)}${ft}`);
+  if (Number.isFinite(tvd) && tvd > 0) add("True vertical depth", `${fmtMeters(tvd, 0, units)}${ft}`);
+  if (Number.isFinite(wd) && wd > 0) add("Water depth", `${fmtMeters(wd, 0, units)}${ft}`);
+  add("Field", str(p.fd));
+  add("Found", str(p.content) ? `${str(p.content)} (Sodir)` : null);
+  add("Drilled by", str(p.rig) ? `${str(p.rig)}${str(p.rigtype) ? ` (${str(p.rigtype)})` : ""}, as the register names it` : null);
+  add("Lease / licence", str(p.lease));
+  add("Region", str(p.region));
+  add("Production volume", "not in our sources");
+  add("Source", WELL_SOURCE_LABEL[src]);
+
+  const sid = str(p.sid)?.split("#")[0] ?? null;
+  const sourceUrl = str(p.u) || (src === "boem" ? "https://www.data.boem.gov/Well/Borehole/Default.aspx" : "https://factpages.sodir.no/");
+  const title = str(p.n) || WELL_KIND_LABEL[kind];
+  const subtitle = [WELL_KIND_LABEL[kind].split(" (")[0], WELL_STATUS_LABEL[status].split(" (")[0]].join(" · ");
+  const body = [
+    sid ? `Register id: ${sid}` : null,
+    src === "boem" ? "BOEM publishes Gulf positions on NAD27 (tens of metres from WGS84); shown as published." : null,
+    src === "boem" ? "Source: BOEM Data Center (public information)." : src === "sodir"
+      ? "Contains data under the Norwegian licence for Open Government data (NLOD) distributed by the Norwegian Offshore Directorate."
+      : "Contains information provided by the OGA (North Sea Transition Authority), NSTA Open User Licence.",
+    WELL_NOT_SHOWN_NOTE,
+  ].filter(Boolean).join("\n\n");
+  return { title, subtitle, body, facts, sourceTag: src.toUpperCase(), sourceUrl };
+}
+
+/** Status line from the served manifest: counts by source and each register's age (Law V). */
+export function wellStatusNote(manifest: { sources?: { id: string; as_of?: string; feature_count?: number }[] } | null): string {
+  const srcs = manifest?.sources || [];
+  const name: Record<string, string> = { boem: "BOEM", sodir: "Sodir", nsta: "NSTA" };
+  const parts = srcs.map((s) => `${name[s.id] || s.id} ${(s.feature_count || 0).toLocaleString("en-US")} (as of ${(s.as_of || "n/a").slice(0, 10)})`);
+  return `Offshore oil and gas wells: ${parts.join(", ") || "no tileset served"}. Symbol = purpose, colour = status. Being drilled or permitted from z0, in service from z6, all from z8.`;
+}

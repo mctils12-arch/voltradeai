@@ -345,6 +345,36 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(s / 2, 17); ctx.lineTo(s / 2, s - 4); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(s / 2 - 7, s - 4); ctx.lineTo(s / 2 + 7, s - 4); ctx.stroke();
   }),
+  // oil and gas wells (2026-12-08, lib/wells.ts): one mark per PURPOSE as the register
+  // codes it, after the usual well-map convention (round marks); colour carries status.
+  // exploration / appraisal: a ring with a centre dot
+  "vt-well-exploration": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(m, m, 12, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(m, m, 4.5, 0, Math.PI * 2); ctx.fill();
+  }),
+  // development / production: a solid disc
+  "vt-well-development": () => draw(S, (ctx, s) => {
+    ctx.beginPath(); ctx.arc(s / 2, s / 2, 12, 0, Math.PI * 2); ctx.fill();
+  }),
+  // injection: a disc with a downward arrow cut out of it (fluid goes in)
+  "vt-well-injection": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.arc(m, m, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillRect(m - 2, m - 9, 4, 11);
+    ctx.beginPath(); ctx.moveTo(m - 7, m + 1); ctx.lineTo(m + 7, m + 1); ctx.lineTo(m, m + 9); ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = "source-over";
+  }),
+  // other purposes (relief, core / strat test, observation, shallow gas ...): a diamond
+  "vt-well-other": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, m - 13); ctx.lineTo(m + 13, m); ctx.lineTo(m, m + 13); ctx.lineTo(m - 13, m); ctx.closePath(); ctx.fill();
+  }),
+  // purpose not stated: a plain ring (no purpose claimed)
+  "vt-well-unstated": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(s / 2, s / 2, 12, 0, Math.PI * 2); ctx.stroke();
+  }),
   // substation: bordered square (electrical facility) enclosing a small bolt —
   // reads distinctly from a bare plant bolt, matching the map convention of a
   // boxed switchyard/transformer station.
@@ -1097,7 +1127,7 @@ export const POWER_FUEL_ICON: Record<string, string> = {
 };
 export const POWER_FUEL_COLOR: Record<string, string> = {
   nuclear: tokenColor("--accent-purple"), coal: "#94a3b8", gas: tokenColor("--accent-orange"), oil: "#ff8a5c",
-  hydro: "#4d9fff", wind: "#7cc4ff", solar: "#fde047", biomass: "#4ade80",
+  hydro: "#4d9fff", wind: tokenColor("--accent-bright"), solar: "#fde047", biomass: "#4ade80",
   other: "#6680a0",
 };
 export const POWER_FUEL_LABEL: Record<string, string> = {
