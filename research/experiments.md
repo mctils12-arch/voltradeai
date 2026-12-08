@@ -122974,3 +122974,23 @@ RESULT (run 8, main v1.0.1599 build, SwiftShader — frame times RELATIVE only, 
 TESTS: harness only (measurement). Counter ratchet green. Screenshots for runs 3-8 are in the scratchpad (mapagent_zoom3d_shots/).
 NEXT (in the lead's order): A.3 background rendering (fold in the prefetch isolation), A.1/A.2 view-mode module (interface sent to the lead), A.4, A.5 gate; B PRs for the band (custom layers mirror MapLibre's blend: mix flat/globe with the fallback matrix) and the z8 crossfade.
 STARVED: no.
+
+ADDENDUM (2026-12-07, lead, at the merge slot): the same battery re-run on main v1.0.1617, after the two terrain-bake fixes (#1981 one stack, #1984 bake keeper).
+- Continuous zoom z3 → z15 with tilt, same fixtures, same machine (software GL, RELATIVE only):
+
+| viewport | frames in the 20 s zoom, v1.0.1599 (run 8) | rAF p50 / p95 ms, v1.0.1599 | frames, v1.0.1617 | rAF p50 / p95 ms, v1.0.1617 |
+|---|---|---|---|---|
+| 1440 | 10 | 2750 / 4733 (runs 3-8: p50 1683-2750) | 15 | 1800 / 3233 |
+| S24 | 21 | 800 / 3283 (runs 3-8: p50 750-1267) | 29 | 683 / 1567 |
+
+- Reading: p95 fell by about a third at 1440 and about half at S24; p50 is inside the earlier run-to-run range at 1440 and just under it at S24. The two fixes remove re-bakes of tiles that did NOT change. A continuous zoom brings NEW terrain tiles into view on almost every frame, and each new tile must be baked once whatever the order of the layers, so this scenario gains much less than a view at rest or a pan inside the same tiles. Blank frames 0 and flat-mesh frames 0, as before. Hand-off jump 24 px at 1440, unchanged (not touched by either fix).
+- The at-rest numbers, production, 25 layers on, the page left to run for 20 s (same lab), completing the table in the bake-keeper entry with its own release:
+
+| view | v1.0.1608: map frames / draws into terrain textures per frame | v1.0.1611 | v1.0.1617: map frames / draws per frame / per-tile frees a second |
+|---|---|---|---|
+| flat US view | about 14 / 421 | 84 / 36 | 145 / 6 / 1.3 (was 3.9) |
+| tilted 3D near Sandy Hook | 6 / 630 | 19 repaints, idle between / 172 | 25 repaints, idle between / 108 / 3.4 (was 5.1) |
+
+- The frees left on production are sources that do draw into the bake: vessel and aircraft vector lines, the day/night shade (60 s), flight-restriction areas (60 s).
+- For the A.5 gate this means: the zoom scenario is bounded by the cost of baking a NEW terrain tile (a fixed 2,048-px texture per tile, every draped layer drawn into it), not by cache misses. That cost on a real GPU is not measurable here; the owner's `/app?perf=1#/data` reading during a zoom is the instrument.
+
