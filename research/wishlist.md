@@ -5444,3 +5444,31 @@ THE ASK (any one):
 - (b) take airplanes.live out of the chains until that is answered (a one-line registry change; I will do it on the owner's word), so the log and /api/health stop reporting a provider that cannot answer; or
 - (c) leave it as it is.
 RELATED, ALREADY FILED ABOVE: an adsb.lol key or a receiver feeding adsb.lol (which lifts its 500-a-day limit) is the single change that would most improve the live map and is the only provider cleared for commercial use.
+
+## 2026-12-08 — THE TILE BUCKET ON OUR OWN DOMAIN WITH AN EDGE CACHE (owner decision; no spend on the free plan, DNS work only)
+
+WHAT: the bucket archives (171 power-grid archives today, places and every baked tileset next) reach the browser through /tiles-r2/:name, our server's proxy to the bucket's public r2.dev address. Measured 2026-12-08 from a session machine, 20 fresh reads per cell, the same byte ranges on every path, using places.pmtiles, which is byte-identical in the repo and the bucket. "Wait" is the time to first byte after the TLS handshake, which is what a browser pays on a kept-alive connection:
+
+| range | path | wait median | wait p95 | total median | total p95 |
+|---|---|---|---|---|---|
+| 16 KB header | repo file /tiles/ | 19 ms | 27 ms | 97 ms | 226 ms |
+| 16 KB header | proxy /tiles-r2/ | 81 ms | 95 ms | 130 ms | 198 ms |
+| 16 KB header | bucket direct (r2.dev) | 78 ms | 114 ms | 134 ms | 174 ms |
+| 100 KB tile | repo file /tiles/ | 22 ms | 29 ms | 92 ms | 140 ms |
+| 100 KB tile | proxy /tiles-r2/ | 87 ms | 232 ms | 160 ms | 324 ms |
+| 100 KB tile | bucket direct (r2.dev) | 80 ms | 123 ms | 148 ms | 206 ms |
+
+READING IT:
+- The proxy adds only a few ms over reading the bucket directly. The ~60 ms gap is the bucket's own first byte at r2.dev, which is not edge-cached and which Cloudflare documents as rate-limited and not for production.
+- The proxy's p95 on tile ranges is worse (232 vs 123 ms).
+- Two fixes ship without the owner (this change, then the next one): content-named archives are now immutable for a year in the browser (a repeat visit costs 0 ms), and a small server-side cache holds the header, root directory and metadata ranges of content-named archives.
+
+WHAT ONLY THE OWNER CAN DO: put the bucket on a subdomain of ours (for example tiles.voltradeai.com) through R2's custom-domain setting, with a Cloudflare cache rule for /tiles/* and a CORS rule allowing our origin's GET and Range. Then:
+- the client reads archives from that domain instead of /tiles-r2/;
+- repeated ranges are served from Cloudflare's edge. A range read served from the edge typically gets its first byte in tens of ms, but that is not measured here; it can be measured on the first day.
+- First reads per edge location still pay the bucket's ~80 ms.
+- Our server carries no tile traffic, which also removes the proxy's p95 tail.
+
+BUILD-FIRST: this is configuration, not a purchase. R2 custom domains and cache rules are on Cloudflare's free plan; it needs the domain on Cloudflare DNS (whether it is there today is not known from the repo). Free alternative already shipped: the year-long immutable header plus the server range cache, which cover repeat visits and each archive's first two reads.
+
+THE ASK: whether to add the custom domain and cache rule. If yes, a session switches tilePath() to it, keeping /tiles-r2/ as the fallback, and measures the edge cache.
