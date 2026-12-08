@@ -122893,3 +122893,41 @@ TESTS: test_offshore_platforms_build.py 30 pass (decode tables per value, OSM fi
 HARNESS: `--page platforms` (new): zero requests when off; one symbol layer drawing the vt-plat-* registry shapes; legend = 5 registry icons + 4 status colours in table order; declutter measured at z5; a Gulf platform card with the seven asked-for rows, Production volume "not in our sources", no filler, the rigs-not-shown note, inside the window at 1440/768/390/S24; teardown. See the PR body for the run.
 RESULT vs PRIOR: as expected; the stale-OSM share in the Gulf was larger than guessed (1,132 of ~2,800 Gulf OSM platforms).
 STARVED: no (next: PR 3 pipelines).
+## 2026-12-06 (Sun, ~23:59Z, built locally; queued after the serving row) [REPAIR] — T-DATACORE (server/aircraftFlightTrack.ts + test, new; server/aircraftTrackData.ts one export) + the two routes (server/routes.ts: the card route's aircraft branch and the flights list's read) + one client line (client/src/lib/air/fleetReplayController.ts: the replay splice asks ?time=receive&max=2000) + docs/aircraft_app_data_contract.md (the flights list's time base) + shared (package.json, research/experiments.md) — the watched plane's logged section shows the WHOLE flight: evenly thinned, fix times, labelled altitude, polled incrementally (v1.0.1619)
+VERSION: v1.0.1619 (set at the lead's call; rebased onto main v1.0.1618; first committed as 1.0.1605 on main v1.0.1604).
+TERRITORY: T-DATACORE (the archive read path), assigned by the lead. The client half (the card's display) is the UI agent's PR 5, built against research contract /tmp/claude-0/s/660048811319/scratchpad/track_contract.md (also in the PR body).
+REPORT (owner): the logged section under a watched plane's card goes wrong the longer the plane is watched. The UI agent reproduced it read-only on production, tail a2605b:
+- the card route returned the NEWEST 500 archived lines of the last 48 h (datacoreArchive.recentTrackAsync's slice(-500));
+- the newest flight is 5.02 h with 886 fixes, so the first 126.5 minutes (42%, takeoff and climb included) were missing; the card's first point was at 11,582 m, the reader's at 457 m;
+- a tracked tail is archived about every 20 s, so 500 lines are about 2.8 h, and less for a plane held selected.
+ROOT CAUSES (read in code):
+- missing start: the fixed-size newest-N slice (a window of lines, not a flight);
+- timestamp skew (7 of 500 points 5 s or more late, max 51 s): a DEFECT. The route returned the archive's `t`, which is our receive time unless the line says ft:1; the fix is `sp` seconds older. aircraftTrackData.fixFromLine already corrects it; the card route never used it;
+- the 122 m altitude offset: a DOCUMENTED DIFFERENCE, not a defect. `al` is barometric pressure altitude (1013.25 hPa standard) wherever the aircraft sent one; the reader's alt_m is geometric (GNSS, WGS84 ellipsoid). In cold air pressure altitude reads high.
+PRIOR (stated before the test was written): selecting the flight with the flights list's own splitter over the reader's corrected series returns the takeoff fix and all 886 fixes. Thinning to 600 keeps both ends. An incremental per-hex store reads only appended bytes on a 30 s poll. P 0.9.
+FIX:
+- GET /api/data/track/aircraft/:hex (same path, backward compatible) now returns:
+  - with no from/to, the WHOLE newest flight (aircraftTrips.splitTrips over the fix-time-corrected, de-duplicated series);
+  - with from/to (the flights list's start_t/end_t), that flight;
+  - evenly thinned over time to `max` points (default 600, limit 2,000), keeping the first and last fix;
+  - `flight`, `points_total`, `thinned`, `step_s`, `max_points`, `window` and `cache`;
+  - per point `t` = fix time, `t_src`, `al` (unchanged), `alt_m` + `alt_kind`, and `pt` "real" | "held" (sp ≥ 30 s). "estimated" is never produced.
+- Polling: one store per hex keeps the cleaned fixes of the last 48 h of local hour files. The first poll reads them once; later polls read only the bytes appended to the growing plain hour file. A closed .gz hour is read once; a half-written line waits.
+  - Bounded (Law IV): 32 stores LRU, 15-min idle drop, 20,000 fixes each, a heap gauge.
+  - A flight older than 48 h is read by range.
+- GET /api/data/aircraft/trips/:hex is built from the same series (aircraftFlightTrack.rangeRead), so its start_t/end_t/fixes match the track route's flight. The app contract doc is updated.
+READERS OF THE CHANGED `t` (grepped client/, server/, scripts/, docs; all checked):
+- the plane card's trail (datamap.tsx fetchTrack) wants fix time; that is the fix. Its live-crumb merge appends crumbs newer than the last archived fix + 1 s, so at the junction a crumb of the same physical fix (stamped with the snapshot time) can now be appended once, at the same position: no visible change;
+- the card's flights list feeds start_t/end_t back as from/to. Both now use the same series, so they agree;
+- client/src/lib/air/fleetReplayController.ts (the Time Machine's close-approach full-res splice) DOES depend on receive time: it splices these fixes into the window tracks, which carry the archive's receive stamps. Handled: it now asks ?time=receive (the archive stamp, t_src "receive") and max=2000 (its ±30 min hour is never thinned to the card's default);
+- server/flightPlanHistory.ts only hands out the URL; scripts/visual_check.mjs mocks the route; server/runwayDetect.test.ts only mentions it in a comment. The server's other archive readers (flight plans, procedures, last-archived) use recentTrackCached, which is unchanged.
+TESTS: server/aircraftFlightTrack.test.ts (8).
+- REGRESSION: a 5.02 h, 886-fix flight returns its first fix at its own time, at 457 m (alt_m 335 geometric). Thinned to 600, both ends are kept; max 2000 returns all 886.
+- the 51 s-late line sits at its fix time and reads "held"; ?time=receive returns the stamp;
+- thinning keeps endpoints, never exceeds max, never picks a fix twice across a gap;
+- a poll after one appended fix opens 1 file and reads exactly that line's bytes; with nothing new it reads 0; a half line waits;
+- the flights list and the track route agree on start, end and fixes, and the named range returns the same flight;
+- a flight older than 48 h is read by range; the store bounds hold;
+- the wiring.
+- Related suites pass (fleetReplayController, breadcrumbs, aircraftTrips, aircraftTrackData, flightPlanVersions: 104). Ratchets: counters OK, pins raised to what was measured (tests 1017 → 1018, assertions 46359 → 46407); tsc 6 ≤ 6.
+STARVED: no.
