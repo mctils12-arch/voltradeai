@@ -363,7 +363,7 @@ test("each declared legacy path is a module that really names the provider's hos
 test("no new provider is called: the registry folder fetches nothing and reads no secret", () => {
   const dir = path.join(HERE, "providers", "aircraft");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts"));
-  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "licenceGate.ts", "opensky.ts", "providerEvents.ts", "types.ts"]);
+  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "budget.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "licenceGate.ts", "opensky.ts", "providerEvents.ts", "types.ts"]);
   for (const f of files) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     assert.doesNotMatch(src, /\bfetch\s*\(/, `${f} sends no request`);

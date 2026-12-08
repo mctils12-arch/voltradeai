@@ -3,14 +3,15 @@
 // It is the provider carrying most of the live map today, through code paths
 // that predate the registry (`legacy` below; none is changed here): on
 // 2026-12-06 every row of the worldwide snapshot not from an adsb.lol scope
-// came from adsb.fi. Those paths share NO budget: the viewport chain, the
-// coverage gap-fill, the sweep failover (0.5 requests a second) and the
-// tracked-planes backup each pace themselves. Measured the same day: twelve
-// viewport requests two seconds apart, on top of the running failover. After
-// the seventh (a wide one, several discs at once) the viewport chain held
-// adsb.fi "in backoff" (a request to it had failed; the answer does not say
-// with which status) and the last five viewports were answered "aircraft
-// feed unavailable". One budget per provider is what the registry is for.
+// came from adsb.fi. Until the shared budget (budget.ts) those paths each
+// paced themselves: the viewport chain, the coverage gap-fill, the sweep
+// failover (0.5 requests a second) and the tracked-planes backup. Measured
+// the same day: twelve viewport requests two seconds apart, on top of the
+// running failover. After the seventh (a wide one, several discs at once)
+// the viewport chain held adsb.fi "in backoff" (a request to it had failed;
+// the answer does not say with which status) and the last five viewports
+// were answered "aircraft feed unavailable". All four now take their turns
+// from ONE budget built from the `public` tier below, at 90% of it.
 
 import type { AircraftProviderSpec } from "./types";
 

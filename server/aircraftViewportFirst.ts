@@ -8,12 +8,13 @@
 // it answered: about 0.4 s for one disc, 1.3 s for four, 2.0 s for eight at a
 // 0.4 s provider. And when no provider could be asked at all it answered 502,
 // whatever the worldwide snapshot held for the same ground (2026-12-04: 972
-// such answers to one browser in 90 minutes). Any pacing of the providers
-// (holding each to its published rate) makes the wait-for-all answer slower
-// still, so this contract comes first.
+// such answers to one browser in 90 minutes). With each provider held to its
+// published rate (one request budget per provider,
+// providers/aircraft/budget.ts) eight discs take about 8 s, and a
+// wait-for-all answer would take that long too.
 //
-// NOW. The discs still load in the background, nearest the view centre
-// first. The answer does not wait for them:
+// NOW. The discs still load in the background, in budget order, nearest the
+// view centre first. The answer does not wait for them:
 //   1. if the whole refresh has already settled, it is the answer (as before);
 //   2. else, if the worldwide snapshot already holds aircraft inside the
 //      plan's footprint, they are the answer AT ONCE, each row carrying its

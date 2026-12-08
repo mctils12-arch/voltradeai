@@ -1,14 +1,14 @@
 // FIRST ROWS FIRST (server/aircraftViewportFirst.ts, 2026-12-06; Law V).
 //
-// A view with no cached answer used to wait for every disc of its plan, and
-// was told 502 when no provider could be asked, whatever the worldwide
-// snapshot held. The route now answers with what is already held for the view
-// (or with the first disc when nothing is), marks the answer partial, and lets
-// the rest fill the cache.
+// A view with no cached answer used to wait for every disc of its plan. With
+// each provider held to its published rate that wait would be up to 8 s for a
+// wide view. The route now answers with what is already held for the view (or
+// with the first disc when nothing is), marks the answer partial, and lets the
+// rest fill the cache in budget order.
 //
 // The timings below are measured in VIRTUAL time: a provider that answers in
-// 400 ms, the real disc orchestrator (fetchDiscs), the real fix bus and the
-// real snapshot. No production request is made.
+// 400 ms, the real disc orchestrator (fetchDiscs), the real budget, the real
+// fix bus and the real snapshot. No production request is made.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -19,6 +19,8 @@ import {
   partialPayload, partialTime, type ColdAnswer, type HeldAircraft,
 } from "./aircraftViewportFirst";
 import { DISC_SPACING_MS, fetchDiscs, planDiscs, type DiscPlan, type DiscProvider } from "./aircraftTiling";
+import { budgetFromSpec, type ProviderBudget } from "./providers/aircraft/budget";
+import { aircraftProvider } from "./providers/aircraft/index";
 import { FAILOVER_PROVIDERS } from "./sweepFailover";
 import { GlobalSnapshot, type SnapRow } from "./globalSnapshot";
 import { subscribeFixes } from "./aircraftFixBus";
@@ -62,9 +64,10 @@ class VClock {
 interface Run { firstMs: number; completeMs: number; first: ColdAnswer<unknown> | null; requests: number; snapshot: GlobalSnapshot; plan: DiscPlan }
 
 /** One cold view, end to end, as the route runs it. `mode`:
- *   "main"       the answer waits for every disc (what main does);
- *   "first-rows" the first-rows answer. */
-async function coldView(discs: 1 | 4 | 8, mode: "main" | "first-rows", seedHeld: (plan: DiscPlan, nowMs: number) => SnapRow[] = () => []): Promise<Run> {
+ *   "main"       no budget, the answer waits for every disc (what main does);
+ *   "budget"     the provider budget, the answer still waits for every disc;
+ *   "first-rows" the provider budget and the first-rows answer. */
+async function coldView(discs: 1 | 4 | 8, mode: "main" | "budget" | "first-rows", seedHeld: (plan: DiscPlan, nowMs: number) => SnapRow[] = () => []): Promise<Run> {
   const clock = new VClock();
   const [lamin, lamax, lomin, lomax] = BOX[discs];
   const plan = planDiscs(lamin, lamax, lomin, lomax);
@@ -72,6 +75,7 @@ async function coldView(discs: 1 | 4 | 8, mode: "main" | "first-rows", seedHeld:
   const snapshot = new GlobalSnapshot();
   const unsubscribe = subscribeFixes((b) => snapshot.ingest(b, clock.now()));
   const seeded = seedHeld(plan, clock.now());
+  const budget: ProviderBudget | null = mode === "main" ? null : budgetFromSpec(aircraftProvider("adsbfi")!);
   let requests = 0;
   const fetchImpl = (async (url: string) => {
     const n = ++requests;
@@ -89,7 +93,7 @@ async function coldView(discs: 1 | 4 | 8, mode: "main" | "first-rows", seedHeld:
   let firstMs = -1;
   let first: ColdAnswer<unknown> | null = null;
   const full = fetchDiscs(plan, {
-    providers: [fiDisc], fetchImpl, governor: null, sleep: clock.sleep,
+    providers: [fiDisc], fetchImpl, governor: null, budgets: () => budget, sleep: clock.sleep, now: clock.now,
     onDisc: (ok) => progress.note(ok),
   });
   void full.then(() => { completeMs = clock.now() - T0; }, () => { completeMs = clock.now() - T0; });
@@ -118,20 +122,24 @@ const heldAt = (plan: DiscPlan, nowMs: number, i: number, ageMs: number, src = "
 test("MEASURED (virtual time, 400 ms provider): time to first rows and to complete, for 1, 4 and 8 discs, before and after", async () => {
   const table: Record<string, { first: number; complete: number }> = {};
   for (const discs of [1, 4, 8] as const) {
-    for (const mode of ["main", "first-rows"] as const) {
+    for (const mode of ["main", "budget", "first-rows"] as const) {
       const r = await coldView(discs, mode);
       table[`${discs}/${mode}`] = { first: r.firstMs, complete: r.completeMs };
       assert.equal(r.requests, discs, `${discs} discs = ${discs} requests, whatever the mode`);
     }
   }
-  // main: the answer waits for every disc (disc 1 alone, then the rest 175 ms apart)
+  // main: no budget; the answer waits for every disc (disc 1 alone, then the rest 175 ms apart)
   assert.deepEqual(table["1/main"], { first: 400, complete: 400 });
   assert.deepEqual(table["4/main"], { first: 400 + 3 * DISC_SPACING_MS + 400, complete: 1325 });
   assert.deepEqual(table["8/main"], { first: 400 + 7 * DISC_SPACING_MS + 400, complete: 2025 });
-  // first rows: nothing held for the view, so first rows are the centre disc; the refresh completes when it did before
+  // the provider budget alone (the answer still waiting for all): inside 1 request a second, and slow to first paint
+  assert.deepEqual(table["1/budget"], { first: 400, complete: 400 });
+  assert.deepEqual(table["4/budget"], { first: 3736, complete: 3736 }, "turns at 0, 1,112, 2,224 and 3,336 ms, each answered 400 ms later");
+  assert.deepEqual(table["8/budget"], { first: 8184, complete: 8184 }, "the eighth turn is 7,784 ms in");
+  // the budget WITH first rows: nothing held for the view, so first rows are the centre disc
   assert.deepEqual(table["1/first-rows"], { first: 400, complete: 400 });
-  assert.deepEqual(table["4/first-rows"], { first: 400, complete: 1325 });
-  assert.deepEqual(table["8/first-rows"], { first: 400, complete: 2025 });
+  assert.deepEqual(table["4/first-rows"], { first: 400, complete: 3736 });
+  assert.deepEqual(table["8/first-rows"], { first: 400, complete: 8184 });
   // so: first paint is as fast as one disc however wide the view, and never slower than main's
   for (const discs of [1, 4, 8]) assert.ok(table[`${discs}/first-rows`].first <= table[`${discs}/main`].first);
 });
@@ -146,7 +154,7 @@ test("MEASURED: when the snapshot already holds aircraft for the view, the first
     assert.equal(a.pending, discs, "every disc is still to come");
     assert.deepEqual(a.aircraft.map((x) => [x.seen_pos, x.stale]), [[20, false], [300, true]], "each row carries its age; over 2 min is flagged");
     // and the refresh still completes in the background, in the same time
-    assert.equal(r.completeMs, discs === 1 ? 400 : discs === 4 ? 1325 : 2025);
+    assert.equal(r.completeMs, discs === 1 ? 400 : discs === 4 ? 3736 : 8184);
   }
 });
 
@@ -363,7 +371,7 @@ function quotaHeldGovernor(): UpstreamGovernor {
 /** the 12-04 refresh: adsb.lol quota-held, both other providers in backoff. It can ask nobody. */
 function refresh1204(plan: DiscPlan, progress: FillProgress, sent: string[]) {
   return fetchDiscs(plan, {
-    providers: CHAIN, governor: quotaHeldGovernor(), env: {} as NodeJS.ProcessEnv,
+    providers: CHAIN, governor: quotaHeldGovernor(), env: {} as NodeJS.ProcessEnv, budgets: () => null,
     backoffActive: (k) => k === "airplaneslive" || k === "adsbfi",
     fetchImpl: (async (u: string) => { sent.push(String(u)); throw new Error("no request may be sent in this shape"); }) as unknown as typeof fetch,
     sleep: async () => {}, onDisc: (ok) => progress.note(ok),
