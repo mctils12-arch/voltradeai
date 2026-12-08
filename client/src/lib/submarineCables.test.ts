@@ -10,7 +10,7 @@ import {
   CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
   cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
   parseOsmLengthKm, cableStatusNote, type CableDoc, CABLE_END_LAYER_ID, CABLE_END_SOURCE_ID, CABLE_END_ICON,
-  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
+  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, CHIP_MAX_CHARS, chipLength, CABLE_WHY_IT_STOPS, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
 } from "./submarineCables.ts";
 import { iconNames } from "./mapIcons.ts";
 
@@ -193,6 +193,48 @@ test("card: a telecom section that stops at sea says so, shows design capacity a
   assert.equal(facts(atTurbine)["Where the map stops"], undefined);
 });
 
+test("card (owner 2026-12-08): compact chips answer owners / since / countries / length, only from stated values, short enough for the chip", () => {
+  const c = cableDetail({ t: "power", id: 123, s: 0, g: 0, km: 120.4 }, DOC, "metric");
+  assert.deepEqual(c.stats, [
+    { label: "Owners", value: "2" },
+    { label: "Since", value: "2008" },
+    { label: "Countries", value: "2" },
+    { label: "Length", value: "580 km" },
+  ]);
+  // nothing stated: no chip is invented (no blank, dash, "unknown" or "not stated" chip); the mapped length still shows
+  const bare = cableDetail({ t: "untagged", id: 7, km: 3.25 }, null, "imperial");
+  assert.deepEqual(bare.stats, [{ label: "Mapped", value: "2.0 mi" }]);
+  const none = cableDetail({ t: "untagged", id: 7 }, null, "metric");
+  assert.deepEqual(none.stats, [], "a card with no stated value has no chip row (it opens with DETAILS expanded)");
+  const long = cableDetail({ t: "fibre", id: 3, wd: "Q2" }, DOC, "imperial");
+  assert.deepEqual(long.stats.find((s) => s.label === "Length"), { label: "Length", value: "749 mi" });
+  for (const card of [c, bare, long]) {
+    assert.ok(card.stats.length <= 4, "at most four chips (one row)");
+    for (const s of card.stats) assert.ok(s.value.length <= CHIP_MAX_CHARS, `chip ${s.label} "${s.value}" is longer than ${CHIP_MAX_CHARS}`);
+  }
+});
+
+test("chip lengths stay within the chip in both unit systems", () => {
+  assert.equal(chipLength(454, "metric"), "454 km");
+  assert.equal(chipLength(1205, "metric"), "1.2k km");
+  assert.equal(chipLength(20000, "imperial"), "12k mi");
+  assert.equal(chipLength(3.25, "metric"), "3.3 km");
+  for (const km of [0.4, 9.9, 99, 999, 1000, 9990, 15000, 39000]) for (const u of ["metric", "imperial"] as const)
+    assert.ok(chipLength(km, u).length <= CHIP_MAX_CHARS, `${km} ${u}: ${chipLength(km, u)}`);
+});
+
+test("card: DETAILS lists the answers in the owner's order of questions", () => {
+  const order = (c: { facts: { label: string }[] }, labels: string[]) => labels.map((l) => c.facts.findIndex((f) => f.label === l));
+  const tel = cableDetail({ t: "fibre", id: 8, wd: "Q2", oe: 1, lc: '["Iceland"]', km: 40 }, DOC, "metric");
+  // what it is -> who owns it -> where it lands -> when -> design capacity -> the open-water end -> the rest
+  const idx = order(tel, ["Type", "Owners", "Landing points", "Ready for service", "Design capacity", "Where the map stops", "Mapped in our source", "Length"]);
+  assert.ok(idx.every((i) => i >= 0), `every row present: ${JSON.stringify(idx)}`);
+  assert.deepEqual([...idx].sort((a, b) => a - b), idx, `rows in the owner's order: ${JSON.stringify(tel.facts.map((f) => f.label))}`);
+  const pow = cableDetail({ t: "power", id: 123, s: 0, g: 0 }, DOC, "metric");
+  const pidx = order(pow, ["Type", "Owners", "Landing points", "Ready for service", "Rating (design)"]);
+  assert.deepEqual([...pidx].sort((a, b) => a - b), pidx);
+});
+
 test("design capacity and Wikipedia links format without guessing", () => {
   assert.equal(fmtDesignCapacity(12800), "12.8 Tbit/s");
   assert.equal(fmtDesignCapacity(40), "40 Gbit/s");
@@ -231,4 +273,33 @@ test("status note is built from the file's own counts", () => {
   assert.ok(s.includes(`as of ${String(doc.osm_base).slice(0, 10)}`), "the layer says how old its data is (Law V)");
   assert.match(s, /skewed to Europe/);
   assert.ok(s.includes(`${doc.ends.open.toLocaleString("en-US")} mapped sections stop at sea`), "the status line says how many ends are marked");
+});
+
+test("status note states coverage: telecom km mapped from public charts against the quoted world figure, in the user's units", () => {
+  const d = { by_type: { fibre: { segments: 1, km: 184145 }, telephone: { segments: 1, km: 546 }, telecom: { segments: 1, km: 50285 }, power: { segments: 2, km: 9 } }, osm_base: "2026-12-07T00:00:00Z" };
+  const m = cableStatusNote(d, "metric");
+  assert.match(m, /About 235,000 km of telecom cable is mapped from public charts: a part of the world's network \(about 16% of the over 1,500,000 km in service, TeleGeography's public headline figure, early 2026\)/);
+  const i = cableStatusNote(d, "imperial");
+  assert.match(i, /About 146,000 mi of telecom cable is mapped from public charts: a part of the world.s network \(about 16% of the over 932,000 mi in service/);
+  // the committed file's own telecom total is what the live layer states
+  const live = cableStatusNote(doc, "metric");
+  const telKm = ["fibre", "telephone", "telecom"].reduce((s, t) => s + (doc.by_type[t]?.km || 0), 0);
+  assert.ok(live.includes(`About ${(Math.round(telKm / 1000) * 1000).toLocaleString("en-US")} km of telecom cable`), live);
+});
+
+test("card: a section that stops at sea says why in plain words and names the chart it was drawn from", () => {
+  const c = cableDetail({ t: "fibre", id: 969278574, oe: 1, src: "China MSA Notice No. 931/2021" }, null, "metric");
+  const f = facts(c);
+  assert.equal(f["Why it stops here"], CABLE_WHY_IT_STOPS);
+  assert.match(CABLE_WHY_IT_STOPS, /stops where that chart stops/);
+  assert.match(CABLE_WHY_IT_STOPS, /continues/);
+  assert.match(CABLE_WHY_IT_STOPS, /nothing is drawn past it/);
+  assert.equal(f["Drawn from"], "China MSA Notice No. 931/2021 (this OSM way's source tag)");
+  const noSrc = facts(cableDetail({ t: "fibre", id: 1, oe: 2 }, null, "metric"));
+  assert.equal(noSrc["Drawn from"], "not named: this OSM way has no source tag");
+  const landed = facts(cableDetail({ t: "fibre", id: 2, src: "Bing" }, null, "metric"));
+  assert.equal(landed["Why it stops here"], undefined, "only sections that stop at sea carry the explanation");
+  assert.equal(landed["Drawn from"], undefined);
+  // the committed file carries the chart source only on ways that stop at sea
+  for (const ft of doc.features) if (ft.properties.src != null) assert.ok(ft.properties.oe > 0, `way ${ft.properties.id} has src without an open end`);
 });
