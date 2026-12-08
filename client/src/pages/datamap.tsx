@@ -303,6 +303,7 @@ import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
+import { withDatasetAge } from "@/lib/datasetAge";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
@@ -8906,7 +8907,7 @@ export default function DataMapPage() {
           const props = f.layer?.id === CABLE_END_LAYER_ID ? byId.get(Number(f.properties.id)) : f.properties;
           if (props) setDetail({ kind: "cable", ...cableDetail(props as CableProps, doc) });
         }));
-        setStatus("submarine_cables", "active", d?.features?.length, cableStatusNote(d));
+        setStatus("submarine_cables", "active", d?.features?.length, withDatasetAge(cableStatusNote(d), "submarine_cables"));
       },
       (failures) => setStatus("submarine_cables", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -8940,7 +8941,7 @@ export default function DataMapPage() {
           const f = e.features?.[0]; if (!f) return;
           setDetail({ kind: "platform", ...platformDetail(f.properties) });
         }));
-        setStatus("offshore_platforms", "active", d?.features?.length, platformStatusNote(d));
+        setStatus("offshore_platforms", "active", d?.features?.length, withDatasetAge(platformStatusNote(d), "offshore_platforms"));
       },
       (failures) => setStatus("offshore_platforms", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -8974,7 +8975,7 @@ export default function DataMapPage() {
           const f = e.features?.[0]; if (!f) return;
           setDetail({ kind: "pipeline", ...pipelineDetail(f.properties) });
         }));
-        setStatus("pipelines", "active", meta?.summary?.count, pipelineStatusNote(meta));
+        setStatus("pipelines", "active", meta?.summary?.count, withDatasetAge(pipelineStatusNote(meta), "pipelines"));
       },
       (failures) => setStatus("pipelines", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
