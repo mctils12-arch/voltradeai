@@ -34,7 +34,7 @@ import { PANEL_DRAG_MIN_W, isPanelDragging } from "./panelLayout.ts";
 export interface Box { left: number; top: number; width: number; height: number }
 
 /** the space kept between two panels, px */
-export const PANEL_GAP = 8;
+export const PANEL_GAP = 4;
 
 export function boxesIntersect(a: Box, b: Box, gap = 0): boolean {
   return a.left < b.left + b.width + gap && b.left < a.left + a.width + gap &&
@@ -103,15 +103,18 @@ export interface ArbitratedPanel {
 export const SHRINK_MIN_PX = 160;
 
 /**
- * Highest rank first. The flight's altitude profile is a dock along the
+ * Highest rank first. An open rail menu is what the user just pressed; the
+ * flight's altitude profile is a dock along the
  * bottom; the open card is what the user is reading (it only ever gets
  * shorter); the layers button, the phone compass, the left rail and the
  * scale/date status bar stay where they are, and are not drawn while a card
  * sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
- * or moves; a folded card's pill moves; the map controls and the Legend
- * move, or step aside when there is no room.
+ * or moves; a folded card's pill moves; the map controls, then the Legend,
+ * move or step aside when there is no room (the map controls are what the
+ * page's self-check requires reachable with the layers panel open).
  */
 export const DATA_PANELS: ArbitratedPanel[] = [
+  { selector: ".vt-rail-menu-open .vt-rail-flyout" },
   { selector: "[data-vt-flight-profile]" },
   { selector: ".vt-site-card:not(.vt-site-card-min)", shrink: true, phone: true },
   { selector: ".vt-map-fab", hide: true, phone: true },
