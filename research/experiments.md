@@ -123417,8 +123417,8 @@ NO UI in this change: a build tool, nothing a user sees yet (UI INTEGRATION rule
 ROLLBACK TRIGGER: none at runtime (nothing imports it). A build script that cannot express a real dataset in the contract is a finding against the contract; change the contract in a PR.
 STARVED: yes (everything under NOT IN THIS CHANGE).
 
-## 2026-12-08 — [RESEARCH] Submarine cables AUDIT: the committed layer measured against Wikipedia's international list and Wikidata's cable items, and why 323 mapped sections stop at sea (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [RESEARCH] Submarine cables AUDIT: the committed layer measured against Wikipedia's international list and Wikidata's cable items, and why 323 mapped sections stop at sea (v1.0.1639)
+VERSION: v1.0.1639 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 1 "audit". Files: scripts/submarine_cables_audit.py (new, read-only, writes nothing into the repo), test_submarine_cables_audit.py (new), research/experiments.md. The layer and the data file are not changed.
 QUESTION (owner, 2026-12-07/08, screenshot of cables ending in open water between Hong Kong and Luzon): "do you have any more information on the underwater sea cables … who onwer them where they go what data they have flowing … if they just randonly end". Before building anything: how complete is the layer, which facts does it hold, and what is a section's open-water end?
 PRIOR (the working assumption before the first run; written down here afterwards, so weigh it accordingly): the layer holds a minority of the world's telecom cables by name (under a third of the Wikipedia list); owners and landing points are rare (under 10% of telecom cables); most open ends are chart-coverage cuts within about 25 km of a coast, a few are branching units.
