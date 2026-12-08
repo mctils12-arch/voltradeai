@@ -38,6 +38,9 @@ export interface DatasetManifestLite {
 
 export interface RefusedBuild { version: string; built_at: string; reason: string | null }
 
+/** the cadence scheduler's last run (scripts/dataset_scheduler.py record_run) */
+export interface LastRun { started_at: string; finished_at: string; outcome: "published" | "unchanged" | "refused" | "failed" | "timeout"; version: string | null; reason: string | null }
+
 export type DatasetStatus = "fresh" | "stale" | "dead";
 
 export interface DatasetAge {
@@ -85,7 +88,7 @@ function days(h: number): string {
 }
 
 /** The sentence a freshness-table row and a layer status line both carry. */
-export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h">, a: DatasetAge, refused?: RefusedBuild | null): string {
+export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h">, a: DatasetAge, refused?: RefusedBuild | null, lastRun?: LastRun | null): string {
   if (a.status === "dead") return "no manifest recorded: what is served is not described (scripts/dataset_manifest.py)";
   const basis = a.basis === "built_at" ? "built" : "data as of";
   const parts = [
@@ -94,5 +97,11 @@ export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuil
   ];
   if (a.rebuild_due) parts.push(`rebuild due (every ${days(decl.rebuild_every_h)})`);
   if (refused) parts.push(`last rebuild refused ${refused.built_at.slice(0, 10)}: ${refused.reason ?? "no reason recorded"}`);
+  if (lastRun && lastRun.outcome !== "refused") {
+    const why = (lastRun.outcome === "failed" || lastRun.outcome === "timeout") && lastRun.reason
+      ? `: ${lastRun.reason.trim().split("\n").pop()!.slice(0, 120)}` : "";
+    const what = lastRun.outcome === "timeout" ? "ran out of its time budget" : lastRun.outcome;
+    parts.push(`last scheduled rebuild ${lastRun.finished_at.slice(0, 10)} ${what}${why}`);
+  }
   return parts.join("; ");
 }
