@@ -11022,10 +11022,10 @@ async function main() {
       return { x: Math.round(fx / k), y: Math.round(fy / k), cx: Math.round(ax / an / k), cy: Math.round(ay / an / k),
                componentPx: size, ambiguous: size > 20000, seedFrom };
     };
-    // pixel-check tolerance, from the method's own noise measured on the branch (2026-12-08): the silhouette
-    // blob vs MapLibre's position where no blend exists (z12.2, globeness 0: 0.8 px at 1440, 2.5 px at S24;
-    // z10.8, globeness 1: 2.7 / 3.8 px) and in the band (z11.6: 1.6 / 3.2 px). 8 px = twice the largest noise,
-    // rounded up.
+    // pixel-check tolerance, from the method's own noise measured on the branch (2026-12-08, two runs): the
+    // silhouette blob vs MapLibre's position where no blend exists (z12.2, globeness 0: 0.8-3.8 px at 1440,
+    // 1.2-2.5 px at S24; z10.8, globeness 1: 2.6-2.7 / 2.9-3.8 px) and in the band (z11.6: 1.6-2.4 / 2.1-3.2 px).
+    // 8 px = twice the largest noise, rounded up. The controls miss by 87 px (old transition) or draw nothing.
     const Z3_PIXEL_TOL_PX = 8;
     // B1 END-TO-END PIXEL CHECK (2026-12-08, lead's review): the field gate compares two MapLibre blends and so
     // proves only that the layer's transition uniform equals MapLibre's globeness. This checks the PICTURE: one
@@ -11132,7 +11132,7 @@ async function main() {
         if (!mask[y * Wp + x]) continue;
         const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(Wp, x + r + 1), y1 = Math.min(Hp, y + r + 1);
         const n = S[y1 * (Wp + 1) + x1] - S[y0 * (Wp + 1) + x1] - S[y1 * (Wp + 1) + x0] + S[y0 * (Wp + 1) + x0];
-        if (n >= area * 0.35) { ax += x; ay += y; an++; }
+        if (n >= area * 0.25) { ax += x; ay += y; an++; }
       }
       if (!an) return { ...pick, changedPx: changed, why: "no dense silhouette pixels" };
       const blob = [Math.round(ax / an / kk * 10) / 10, Math.round(ay / an / kk * 10) / 10];
@@ -11143,7 +11143,12 @@ async function main() {
     // the three stops and the gate (tolerance from the measured noise: see the constant)
     const runPixelChecks = async (page, vp, out) => {
       out.pixel = {};
-      for (const z of [12.2, 11.6, 10.8]) out.pixel["z" + z] = await bandPixelCheck(page, vp, z);
+      for (const z of [12.2, 11.6, 10.8]) {
+        let r = await bandPixelCheck(page, vp, z);
+        // one retry: the feed's 15 s poll can replace the fixture plane between the screenshots
+        if (r && r.pixelGapPx == null) r = { ...(await bandPixelCheck(page, vp, z)), retried: true };
+        out.pixel["z" + z] = r;
+      }
       console.log(`[zoom3d ${vp.tag}] band pixel check ` + JSON.stringify(out.pixel));
       const b = out.pixel["z11.6"];
       if (!b || b.pixelGapPx == null) z3Failures.push(`zoom3d ${vp.tag} band pixel check: not measured (${b && b.why})`);
