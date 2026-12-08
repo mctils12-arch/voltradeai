@@ -22,7 +22,7 @@ page requests it, not that the page shows every field.
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 260 in `datacore/layers.json` (257 live). The /data layers panel, the legend and
+Map layers: 261 in `datacore/layers.json` (258 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 
@@ -219,6 +219,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/tilesets` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/layers` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vessels` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/cable_ships` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/aircraft/tracked` | `server/routes.ts` | a page calls it |
 | route | `POST /api/data/aircraft/tracked/:reg` | `server/routes.ts` | a page calls it |
 | route | `DELETE /api/data/aircraft/tracked/:reg` | `server/routes.ts` | a page calls it |

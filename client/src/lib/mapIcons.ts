@@ -313,6 +313,16 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.moveTo(m - 1, m - 8); ctx.lineTo(m + 2, m - 1); ctx.lineTo(m - 2, m + 1); ctx.lineTo(m + 1, m + 8); ctx.stroke(); // spark
   }),
+  // a cable ship (2026-12-08, lib/cableShips.ts): a hull seen from above with a
+  // cable drum amidships; points up (icon-rotate = course over ground)
+  "vt-cable-ship": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, 3); ctx.lineTo(m + 8, 13); ctx.lineTo(m + 8, s - 5); ctx.lineTo(m - 8, s - 5); ctx.lineTo(m - 8, 13); ctx.closePath(); ctx.fill();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath(); ctx.arc(m, m + 3, 5, 0, Math.PI * 2); ctx.fill();           // the drum, cut out
+    ctx.globalCompositeOperation = "source-over";
+    ctx.beginPath(); ctx.arc(m, m + 3, 2, 0, Math.PI * 2); ctx.fill();           // its hub
+  }),
   // offshore oil and gas installations (2026-12-07, lib/offshorePlatforms.ts):
   // one silhouette per STRUCTURE TYPE as the source codes it; colour carries status.
   // fixed platform: a deck on splayed jacket legs with a cross-brace
