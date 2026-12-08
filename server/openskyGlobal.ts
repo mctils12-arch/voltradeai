@@ -37,6 +37,7 @@ import type { AircraftPoint } from "./datacoreArchive";
 import { publishFixes, type FixBatch } from "./aircraftFixBus";
 import { attachIntent, parseOpenSkyIntent } from "./aircraftIntent";
 import { unrefTimer } from "./globalSweep";
+import { legacyCallDecision } from "./providers/aircraft/index";
 
 export const OPENSKY_PROVIDER_KEY = "opensky";
 export const OPENSKY_STATES_URL = "https://opensky-network.org/api/states/all?extended=1";
@@ -306,6 +307,19 @@ export function startOpenSkyGlobal(deps: { env?: NodeJS.ProcessEnv; fetchImpl?: 
   if (!openskyConfigured(env)) {
     return {
       status: () => ({ enabled: false, reason: "OPENSKY_CLIENT_ID / OPENSKY_CLIENT_SECRET not set — OpenSky inactive (adsb.lol only)" }),
+      stop: () => {},
+    };
+  }
+  // The licence rule (provider registry, 2026-12-06): OpenSky's terms require
+  // a written agreement for any operational use of its REST API, even when
+  // nothing is sold. So it is not asked in EITHER mode until the registry
+  // marks the licence held (providers/aircraft/opensky.ts, `licence.held`, a
+  // human's edit). No token request, no poll, no timer.
+  const lic = legacyCallDecision(OPENSKY_PROVIDER_KEY, env);
+  if (!lic.allowed) {
+    console.error(`[opensky-global] not started: ${lic.reason}`);
+    return {
+      status: () => ({ enabled: false, reason: `credentials are set, but OpenSky is not asked: ${lic.reason}` }),
       stop: () => {},
     };
   }
