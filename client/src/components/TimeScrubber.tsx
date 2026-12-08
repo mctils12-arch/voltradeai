@@ -491,7 +491,9 @@ export default function TimeScrubber({ map, onClose }: {
   const approaches: CloseApproachEntry[] = (hasAircraft && data?.closeApproaches) || [];
   const caMeta = hasAircraft ? data?.closeApproachesMeta : undefined;
   const followerData = followerStates.map((s) => s?.data ?? null);
-  const focusKey = replay?.focusKey ?? null;
+  // a pair focus (close approach); a track focus ("Replay this flight") is
+  // "track:<id>" and has its own line under the Replaying note
+  const focusKey = replay?.focusKey && !replay.focusKey.startsWith("track:") ? replay.focusKey : null;
   const lod = replay?.lod;
   // collapsed by default (the panel shares the left edge with the Legend
   // card); a focused approach keeps it open
