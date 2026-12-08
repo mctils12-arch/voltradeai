@@ -88,6 +88,14 @@ export function fmtMetersSmall(m: number | null | undefined, system: UnitSystem 
   return fmtMeters(m, 1, system);
 }
 
+/** Pipe diameters & similar sizes in millimetres → "914 mm" | "36 in". */
+export function fmtMillimeters(mm: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(mm)) return "no data";
+  return system === "imperial"
+    ? `${(Number(mm) / (M_PER_FT * 1000 / 12)).toFixed(0)} in`
+    : `${Number(mm).toFixed(0)} mm`;
+}
+
 /** Speed in m/s → "3.0 m/s" | "6.7 mph". */
 export function fmtMetersPerSec(ms: number | null | undefined, system: UnitSystem = current): string {
   if (bad(ms)) return "no data";

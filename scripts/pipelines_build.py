@@ -1,0 +1,611 @@
+#!/usr/bin/env python3
+"""
+Oil and gas pipelines: vector-tile layer builder (RAW reference geography, no
+predictive claim). Owner 2026-12-07: "add oil rigs and pipe lines and the info
+on them"; "what they are and who owns them, where they go, what data they have
+flowing".
+
+OUTPUT: client/public/tiles/pipelines.pmtiles (one source-layer "pipelines",
+zoom-gated: low zooms carry only trunk lines) + client/public/tiles/
+pipelines.meta.json (counts, sources, data age; read by the layer's status
+line). A whole-world line set is NOT shipped as one GeoJSON drawn at every
+zoom (research/scale_program.md).
+
+SOURCES (licences read at the source 2026-12-07, datacore/LICENSING_AUDIT.md):
+  * US EIA pipeline layers (crude oil trunk, petroleum products, hydrocarbon
+    gas liquids, natural gas interstate/intrastate), served by DOE's National
+    Energy Technology Laboratory (arcgis.netl.doe.gov Hosted/EIA_pipeline_data).
+    eia.gov/about/copyrights_reuse.php: "U.S. government publications are in
+    the public domain and are not subject to copyright protection."
+    EIA's own atlas service now requires a token; NETL's is the federal copy.
+  * Norwegian Offshore Directorate FactMaps, transport pipelines (layer 6100),
+    NLOD 2.0 (same terms as the platforms layer).
+  * OpenStreetMap man_made=pipeline with an oil/gas-family `substance` tag
+    (ODbL), everywhere else, and in the US/Norway only where it is NOT already
+    drawn by EIA/Sodir.
+  NOT used: Global Energy Monitor (download form asks for a non-commercial
+  promise; pending the owner, research/wishlist.md), PHMSA NPMS (public GIS
+  export restricted to government/operators), anything paid.
+
+NO DOUBLE DRAWING: an OSM way inside the EIA or Sodir coverage is dropped when
+at least DUP_SHARE of its sampled points lie within DUP_M of an authority line
+(the authority line is drawn; the OSM way would repeat it).
+
+SUBSTANCE (colour), from the source's own code/tag only, decode table below.
+STATUS (dash): OSM lifecycle tags, Sodir phase; EIA publishes operating lines
+only (no status claim beyond "in EIA's operating set").
+ZOOM GATES (property "zg", applied by tippecanoe's -j filter on $zoom):
+  major (z0)   EIA crude/products/HGL lines, EIA interstate gas, every Sodir
+               line, OSM lines with diameter >= MAJOR_DIAMETER_MM or longer
+               than MAJOR_KM;
+  trunk (z4)   other EIA gas, OSM usage=transmission, diameter >=
+               TRUNK_DIAMETER_MM or longer than TRUNK_KM;
+  local (z7)   other OSM lines; distribution (z9) OSM usage=distribution.
+EIA's touching pieces with identical attributes are joined first
+(merge_segments): the tiler drops sub-pixel pieces at low zooms.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.parse
+import urllib.request
+from datetime import date
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT_TILES = os.path.join(ROOT, "client", "public", "tiles", "pipelines.pmtiles")
+OUT_META = os.path.join(ROOT, "client", "public", "tiles", "pipelines.meta.json")
+LAYERS_JSON = os.path.join(ROOT, "datacore", "layers.json")
+USER_AGENT = "voltradeai-reference-geography/1.0 (pipelines layer build)"
+NETL = "https://arcgis.netl.doe.gov/server/rest/services/Hosted/EIA_pipeline_data/FeatureServer"
+EIA_LAYERS = {0: "ngl", 1: "products", 2: "crude", 3: "gas"}
+EIA_LAYER_NAMES = {0: "Hydrocarbon Gas Liquids (HGL) Pipelines", 1: "Petroleum Products Pipelines",
+                   2: "Crude Oil Trunk Pipelines", 3: "Natural Gas Interstate and Intrastate Pipelines"}
+SODIR = "https://factmaps.sodir.no/api/rest/services/DataService/Data/FeatureServer/6100"
+OVERPASS_MIRRORS = ["https://maps.mail.ru/osm/tools/overpass/api/interpreter", "https://overpass-api.de/api/interpreter"]
+
+SUBSTANCES = ("crude", "oil", "products", "gas", "ngl", "oil_gas", "co2", "hydrogen")
+# OSM `substance` (lower-case, split on ";") -> class. Only these values are kept.
+OSM_SUBSTANCE = {
+    "crude_oil": "crude", "crude": "crude",
+    "oil": "oil",
+    "fuel": "products", "petroleum": "products", "diesel": "products", "gasoline": "products",
+    "petrol": "products", "kerosene": "products", "jet_fuel": "products", "naphtha": "products",
+    "fuel_oil": "products", "heating_oil": "products",
+    "gas": "gas", "natural_gas": "gas", "cng": "gas", "lng": "gas",
+    "lpg": "ngl", "ngl": "ngl", "condensate": "ngl", "propane": "ngl", "butane": "ngl", "ethane": "ngl",
+    "hydrocarbons": "oil_gas",
+    "co2": "co2", "carbon_dioxide": "co2",
+    "hydrogen": "hydrogen",
+}
+SODIR_MEDIUM = {"Gas": "gas", "Oil": "oil", "Condensate": "ngl", "Co2 injection": "co2"}
+OSM_REGEX = ("^(" + "|".join(sorted(OSM_SUBSTANCE, key=len, reverse=True)) + ")(;.*)?$")
+STATUSES = ("operating", "inactive", "planned")
+SODIR_PHASE = {"IN SERVICE": "operating", "DECOMMISSIONED": "inactive", "ABANDONED IN PLACE": "inactive",
+               "INSTALLATION": "planned"}
+DUP_M = 400
+DUP_SHARE = 0.8
+TRUNK_DIAMETER_MM = 500
+TRUNK_KM = 50
+MINZOOM_LOCAL = 7
+MINZOOM_TRUNK = 4
+MAJOR_DIAMETER_MM = 700
+MAJOR_KM = 200
+MINZOOM_DISTRIBUTION = 9
+# deepest baked zoom, measured 2026-12-07 with every gated line kept (no drop-by-rate): z10 33.7 MB, z9 20.6 MB
+# (before distribution lines were added at z9), z8 12.9 MB. MapLibre overzooms beyond it.
+MAX_ZOOM = 9
+MAX_FEATURES = 400000      # mirrored by PIPELINE_MAX_FEATURES in client/src/lib/pipelines.ts
+TILE_DEG = 20
+
+
+def osm_substance(tag):
+    """Class for an OSM substance tag, or None. A two-class mix of oil and gas
+    is 'oil_gas'; any other mix takes no guess."""
+    vals = [v.strip().lower() for v in (tag or "").split(";") if v.strip()]
+    classes = {OSM_SUBSTANCE.get(v) for v in vals}
+    if not vals or None in classes:
+        return None
+    if len(classes) == 1:
+        return classes.pop()
+    if classes <= {"oil", "gas", "crude", "oil_gas"}:
+        return "oil_gas"
+    return None
+
+
+def osm_status(tags):
+    if any(k in tags for k in ("disused:man_made", "abandoned:man_made")) or tags.get("disused") == "yes" \
+            or tags.get("abandoned") == "yes" or tags.get("substance") in ("none", "out of use"):
+        return "inactive"
+    if any(k in tags for k in ("construction:man_made", "proposed:man_made")) or tags.get("construction") == "yes" \
+            or tags.get("proposed") == "yes":
+        return "planned"
+    return "operating"
+
+
+def parse_diameter_mm(v):
+    """OSM diameter (mm by convention; "24\"" or "24 in" inches) -> mm, or None."""
+    s = (v or "").strip().lower().replace(",", ".")
+    m = re.match(r'^([0-9]+(?:\.[0-9]+)?)\s*(mm|cm|m|in|inch|inches|")?$', s)
+    if not m:
+        return None
+    n = float(m.group(1))
+    unit = m.group(2) or "mm"
+    mm = n * {"mm": 1, "cm": 10, "m": 1000, "in": 25.4, "inch": 25.4, "inches": 25.4, '"': 25.4}[unit]
+    return int(round(mm)) if 10 <= mm <= 5000 else None
+
+
+def line_km(coords):
+    km = 0.0
+    for i in range(1, len(coords)):
+        (x1, y1), (x2, y2) = coords[i - 1][:2], coords[i][:2]
+        dx = math.radians(x2 - x1) * math.cos(math.radians((y1 + y2) / 2))
+        km += math.hypot(dx, math.radians(y2 - y1)) * 6371.0
+    return km
+
+
+# ── fetch ───────────────────────────────────────────────────────────────────
+def http(url, data=None, timeout=300):
+    req = urllib.request.Request(url, data=data, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def cached(cache_dir, name, fn):
+    path = os.path.join(cache_dir, name) if cache_dir else None
+    if path and os.path.exists(path):
+        with open(path) as f:
+            return json.load(f)
+    doc = fn()
+    if path:
+        with open(path, "w") as f:
+            json.dump(doc, f)
+    return doc
+
+
+def arcgis_all(layer_url, out_fields="*"):
+    feats, offset = [], 0
+    while True:
+        q = urllib.parse.urlencode({"where": "1=1", "outFields": out_fields, "outSR": 4326, "f": "geojson",
+                                    "resultOffset": offset, "resultRecordCount": 1000})
+        for attempt in range(5):
+            try:
+                doc = json.loads(http(f"{layer_url}/query?{q}"))
+                break
+            except Exception:  # noqa: BLE001
+                time.sleep(5 * (attempt + 1))
+        else:
+            raise RuntimeError(f"{layer_url} offset {offset} failed")
+        got = doc.get("features", [])
+        feats += got
+        if len(got) < 1000 and not (doc.get("properties") or {}).get("exceededTransferLimit"):
+            break
+        offset += len(got)
+        if not got:
+            break
+    return {"type": "FeatureCollection", "features": feats}
+
+
+class TileTooBig(Exception):
+    pass
+
+
+def overpass(query):
+    last = None
+    for _ in range(20):
+        for url in OVERPASS_MIRRORS:
+            try:
+                doc = json.loads(http(url, urllib.parse.urlencode({"data": query}).encode(), timeout=290))
+                if "runtime error" in (doc.get("remark") or "").lower():
+                    raise TileTooBig(doc["remark"])
+                return doc, url
+            except TileTooBig:
+                raise
+            except Exception as e:  # noqa: BLE001
+                last = f"{url}: {e}"
+        time.sleep(15)
+    raise RuntimeError(last)
+
+
+def osm_tiles(cache_dir):
+    ways, meta = {}, {"tiles": 0, "osm_base": None, "mirrors": set()}
+
+    def run(s, w, n, e, depth=0):
+        key = f"osm_{s}_{w}_{n}_{e}".replace(".", "p").replace("-", "m") + ".json"
+        path = os.path.join(cache_dir, key) if cache_dir else None
+        doc = None
+        if path and os.path.exists(path):
+            with open(path) as f:
+                doc = json.load(f)
+        if doc is None:
+            q = (f'[out:json][timeout:250];way["man_made"="pipeline"]["substance"~"{OSM_REGEX}",i]'
+                 f"({s},{w},{n},{e});out tags geom;")
+            try:
+                doc, url = overpass(q)
+                doc["_mirror"] = url
+            except TileTooBig:
+                if depth >= 4:
+                    raise
+                ms, mw = (s + n) / 2, (w + e) / 2
+                for b in ((s, w, ms, mw), (s, mw, ms, e), (ms, w, n, mw), (ms, mw, n, e)):
+                    run(*b, depth=depth + 1)
+                return
+            if path:
+                with open(path, "w") as f:
+                    json.dump(doc, f)
+        meta["tiles"] += 1
+        if doc.get("_mirror"):
+            meta["mirrors"].add(doc["_mirror"])
+        base = (doc.get("osm3s") or {}).get("timestamp_osm_base")
+        if base and (meta["osm_base"] is None or base > meta["osm_base"]):
+            meta["osm_base"] = base
+        for el in doc.get("elements", []):
+            if el.get("type") == "way":
+                ways[el["id"]] = el
+        print(f"osm tile {s},{w},{n},{e}: {len(ways)} ways", file=sys.stderr, flush=True)
+
+    cells = [(lat, lon) for lat in range(-90, 90, TILE_DEG) for lon in range(-180, 180, TILE_DEG)]
+    # PIPE_ORDER=reverse lets a second fetcher work the same resumable cache from the other end
+    if os.environ.get("PIPE_ORDER") == "reverse":
+        cells.reverse()
+    elif os.environ.get("PIPE_ORDER") == "middle":
+        cells = cells[len(cells) // 2:] + cells[:len(cells) // 2]
+    for lat, lon in cells:
+        run(lat, lon, lat + TILE_DEG, lon + TILE_DEG)
+    meta["mirrors"] = sorted(meta["mirrors"])
+    return ways, meta
+
+
+# ── records ─────────────────────────────────────────────────────────────────
+def _lines(geom):
+    if not geom:
+        return []
+    if geom["type"] == "LineString":
+        return [geom["coordinates"]]
+    if geom["type"] == "MultiLineString":
+        return geom["coordinates"]
+    return []
+
+
+def _round(coords):
+    return [[round(c[0], 5), round(c[1], 5)] for c in coords]
+
+
+def eia_records(layers):
+    recs = []
+    for lid, fc in layers.items():
+        for f in fc.get("features", []):
+            p = {k.lower(): v for k, v in (f.get("properties") or {}).items()}
+            for part in _lines(f.get("geometry")):
+                if len(part) < 2:
+                    continue
+                ty = (p.get("typepipe") or "").strip()
+                rec = {"s": "eia", "c": EIA_LAYERS[lid], "st": "operating", "trunk": True,
+                       "major": lid != 3 or ty.lower() == "interstate",
+                       "op": (p.get("opername") or p.get("operator") or "").strip() or None,
+                       "n": (p.get("pipename") or "").strip() or None,
+                       "ty": (p.get("typepipe") or "").strip() or None,
+                       "el": lid, "coords": _round(part)}
+                recs.append(rec)
+    return recs
+
+
+def sodir_records(fc):
+    recs = []
+    for f in fc.get("features", []):
+        p = f.get("properties") or {}
+        cls = SODIR_MEDIUM.get((p.get("pplMedium") or "").strip())
+        if not cls:
+            continue
+        dim = p.get("pplDimension")
+        for part in _lines(f.get("geometry")):
+            if len(part) < 2:
+                continue
+            recs.append({
+                "s": "sodir", "c": cls, "st": SODIR_PHASE.get((p.get("pplCurrentPhase") or "").strip(), "operating"),
+                "trunk": True, "major": True, "n": (p.get("pplName") or "").strip() or None,
+                "op": (p.get("cmpLongName") or "").strip() or None,
+                "fr": (p.get("fclNameFrom") or "").strip() or None, "to": (p.get("fclNameTo") or "").strip() or None,
+                "d": int(round(float(dim) * 25.4)) if isinstance(dim, (int, float)) and dim > 0 else None,
+                "ph": (p.get("pplCurrentPhase") or "").strip().title() or None,
+                "sm": (p.get("pplMedium") or "").strip() or None,
+                "id": p.get("pplNpdidPipeline"), "u": (p.get("pplFactPageUrl") or "").strip() or None,
+                "coords": _round(part)})
+    return recs
+
+
+def osm_records(ways):
+    recs, dropped = [], {"substance_not_decoded": 0, "no_geometry": 0}
+    for w in ways.values():
+        t = w.get("tags") or {}
+        cls = osm_substance(t.get("substance"))
+        if not cls:
+            dropped["substance_not_decoded"] += 1
+            continue
+        coords = [[p["lon"], p["lat"]] for p in (w.get("geometry") or []) if p and "lon" in p]
+        if len(coords) < 2:
+            dropped["no_geometry"] += 1
+            continue
+        coords = _round(coords)
+        d = parse_diameter_mm(t.get("diameter"))
+        usage = (t.get("usage") or "").strip().lower() or None
+        km = line_km(coords)
+        trunk = usage == "transmission" or (d is not None and d >= TRUNK_DIAMETER_MM) or km >= TRUNK_KM
+        major = (d is not None and d >= MAJOR_DIAMETER_MM) or km >= MAJOR_KM
+        recs.append({"s": "osm", "c": cls, "st": osm_status(t), "trunk": trunk or major, "major": major,
+                     "n": t.get("name") or t.get("seamark:name"), "op": t.get("operator"), "ow": t.get("owner"),
+                     "fr": t.get("place:origin") or t.get("from"), "to": t.get("place:destination") or t.get("to"),
+                     "d": d, "us": usage, "sub": t.get("substance"), "cap": t.get("capacity"),
+                     "id": w["id"], "coords": coords})
+    return recs, dropped
+
+
+
+def merge_segments(recs, key_fields=("s", "c", "st", "op", "n", "ty", "el", "major", "trunk")):
+    """Chain line pieces that share an exact end point and every attribute in
+    key_fields into one line. EIA publishes its US network as ~33,000 short
+    pieces; a piece shorter than a pixel is dropped by the tiler at low zooms,
+    so unmerged the national network all but vanishes at z3. Pure, order-stable;
+    never joins pieces that do not touch or that differ in any attribute."""
+    groups = {}
+    for r in recs:
+        groups.setdefault(tuple(r.get(k) for k in key_fields), []).append(r)
+    out = []
+    for key, items in groups.items():
+        lines = [list(map(tuple, r["coords"])) for r in items]
+        proto = items[0]
+        alive = set(range(len(lines)))
+        ends = {}
+        for i, ln in enumerate(lines):
+            ends.setdefault(ln[0], set()).add(i)
+            ends.setdefault(ln[-1], set()).add(i)
+
+        def take(pt, exclude):
+            for j in ends.get(pt, ()):
+                if j != exclude and j in alive:
+                    return j
+            return None
+
+        for i in range(len(lines)):
+            if i not in alive:
+                continue
+            alive.discard(i)
+            chain = list(lines[i])
+            for _ in range(len(lines)):
+                j = take(chain[-1], i)
+                if j is None:
+                    break
+                alive.discard(j)
+                nxt = lines[j] if lines[j][0] == chain[-1] else lines[j][::-1]
+                chain.extend(nxt[1:])
+            for _ in range(len(lines)):
+                j = take(chain[0], i)
+                if j is None:
+                    break
+                alive.discard(j)
+                prv = lines[j] if lines[j][-1] == chain[0] else lines[j][::-1]
+                chain = list(prv[:-1]) + chain
+            rec = dict(proto)
+            rec["coords"] = [list(c) for c in chain]
+            out.append(rec)
+    return out
+
+# ── no double drawing ───────────────────────────────────────────────────────
+def _m(a, b):
+    dx = math.radians(b[0] - a[0]) * math.cos(math.radians((a[1] + b[1]) / 2))
+    return math.hypot(dx, math.radians(b[1] - a[1])) * 6371000.0
+
+
+def _seg_dist_m(p, a, b):
+    """Point-segment distance on a local equirectangular plane, metres."""
+    k = math.cos(math.radians(p[1]))
+    ax, ay, bx, by, px, py = a[0] * k, a[1], b[0] * k, b[1], p[0] * k, p[1]
+    dx, dy = bx - ax, by - ay
+    L = dx * dx + dy * dy
+    t = 0.0 if L == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / L))
+    qx, qy = ax + t * dx, ay + t * dy
+    return math.hypot(px - qx, py - qy) * 111195.0
+
+
+class SegmentIndex:
+    CELL = 0.02
+
+    def __init__(self, recs):
+        self.g = {}
+        for r in recs:
+            c = r["coords"]
+            for i in range(1, len(c)):
+                a, b = c[i - 1], c[i]
+                x0, x1 = sorted((a[0], b[0]))
+                y0, y1 = sorted((a[1], b[1]))
+                for cx in range(int(math.floor(x0 / self.CELL)), int(math.floor(x1 / self.CELL)) + 1):
+                    for cy in range(int(math.floor(y0 / self.CELL)), int(math.floor(y1 / self.CELL)) + 1):
+                        self.g.setdefault((cx, cy), []).append((a, b))
+        self.bbox = None
+        if recs:
+            xs = [p[0] for r in recs for p in r["coords"]]
+            ys = [p[1] for r in recs for p in r["coords"]]
+            self.bbox = (min(xs), min(ys), max(xs), max(ys))
+
+    def near(self, p, m):
+        cx, cy = int(math.floor(p[0] / self.CELL)), int(math.floor(p[1] / self.CELL))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for a, b in self.g.get((cx + dx, cy + dy), ()):
+                    if _seg_dist_m(p, a, b) <= m:
+                        return True
+        return False
+
+
+def sample_points(coords, every_m=500):
+    pts = [coords[0]]
+    acc = 0.0
+    for i in range(1, len(coords)):
+        acc += _m(coords[i - 1], coords[i])
+        if acc >= every_m:
+            pts.append(coords[i])
+            acc = 0.0
+    if pts[-1] is not coords[-1]:
+        pts.append(coords[-1])
+    return pts
+
+
+def drop_duplicates(osm, index, dup_m=DUP_M, share=DUP_SHARE):
+    """OSM ways that repeat an authority line (most sampled points within dup_m)."""
+    if not index.bbox:
+        return osm, 0
+    x0, y0, x1, y1 = index.bbox
+    kept, dropped = [], 0
+    for r in osm:
+        c = r["coords"]
+        if not any(x0 - 0.1 <= p[0] <= x1 + 0.1 and y0 - 0.1 <= p[1] <= y1 + 0.1 for p in (c[0], c[-1])):
+            kept.append(r)
+            continue
+        pts = sample_points(c)
+        hit = sum(1 for p in pts if index.near(p, dup_m))
+        if hit / len(pts) >= share:
+            dropped += 1
+        else:
+            kept.append(r)
+    return kept, dropped
+
+
+# ── tiles ───────────────────────────────────────────────────────────────────
+PROP_KEYS = ("s", "c", "st", "n", "op", "ow", "fr", "to", "d", "us", "sub", "cap", "ty", "ph", "sm", "id", "el", "u")
+
+
+def to_geojsonseq_line(r):
+    props = {k: r[k] for k in PROP_KEYS if r.get(k) not in (None, "")}
+    props["km"] = round(line_km(r["coords"]), 1)
+    props["tr"] = 2 if r.get("major") else 1 if r["trunk"] else 0
+    minzoom = (0 if r.get("major") else MINZOOM_TRUNK if r["trunk"]
+               else MINZOOM_DISTRIBUTION if r.get("us") == "distribution" else MINZOOM_LOCAL)
+    # The zoom gate travels as a property ("zg") and is applied by tippecanoe's -j feature filter on
+    # $zoom. Measured 2026-12-07 with tippecanoe 2.49: a per-feature "tippecanoe": {"minzoom": N} key
+    # switches on drop-by-rate for that feature (1 of 1,000 major lines kept at z0, most local lines
+    # dropped even at the deepest zoom), so it is never written.
+    props["zg"] = minzoom
+    feat = {"type": "Feature", "properties": props, "geometry": {"type": "LineString", "coordinates": r["coords"]}}
+    return json.dumps(feat, separators=(",", ":"), ensure_ascii=False)
+
+
+def zoom_gate_filter():
+    """tippecanoe -j filter: a line enters the tiles from its gate zoom ("zg") on."""
+    gates = sorted({0, MINZOOM_TRUNK, MINZOOM_LOCAL, MINZOOM_DISTRIBUTION})
+    return {"*": ["any", *[["all", ["==", "zg", g], [">=", "$zoom", g]] for g in gates]]}
+
+
+def summarize(recs):
+    out = {"count": len(recs), "by_source": {}, "by_substance": {k: 0 for k in SUBSTANCES},
+           "by_status": {k: 0 for k in STATUSES}, "km_by_source": {}, "km_by_substance": {k: 0 for k in SUBSTANCES},
+           "trunk": 0, "major": 0}
+    total = 0.0
+    for r in recs:
+        km = line_km(r["coords"])
+        total += km
+        out["by_source"][r["s"]] = out["by_source"].get(r["s"], 0) + 1
+        out["km_by_source"][r["s"]] = out["km_by_source"].get(r["s"], 0) + km
+        out["by_substance"][r["c"]] += 1
+        out["km_by_substance"][r["c"]] += km
+        out["by_status"][r["st"]] += 1
+        out["trunk"] += 1 if r["trunk"] else 0
+        out["major"] += 1 if r.get("major") else 0
+    out["total_km"] = round(total)
+    out["km_by_source"] = {k: round(v) for k, v in out["km_by_source"].items()}
+    out["km_by_substance"] = {k: round(v) for k, v in out["km_by_substance"].items()}
+    out["vertices"] = sum(len(r["coords"]) for r in recs)
+    return out
+
+
+def registry_description(meta):
+    s = meta["summary"]
+    src = s["km_by_source"]
+    return (
+        f"{s['count']:,} oil and gas pipeline lines (~{s['total_km']:,} km mapped): US EIA's pipeline layers "
+        f"(~{src.get('eia', 0):,} km; public domain), the Norwegian Offshore Directorate's transport pipelines "
+        f"(~{src.get('sodir', 0):,} km; NLOD 2.0) and OpenStreetMap pipelines with an oil/gas substance tag "
+        f"(~{src.get('osm', 0):,} km; ODbL), an OSM line dropped where it repeats an EIA/Sodir line. Colour = what "
+        "the source says it carries; dashed = inactive, dotted = planned. Vector tiles: major lines from zoom 0, other "
+        f"trunk lines from z{MINZOOM_TRUNK}, local lines from z{MINZOOM_LOCAL}, distribution from z{MINZOOM_DISTRIBUTION}. Live flow is not public for "
+        "almost every pipeline and is not shown. RAW overlay, no predictive claim, no ladder gating."
+    )
+
+
+def write_registry(meta, path=LAYERS_JSON):
+    with open(path) as f:
+        text = f.read()
+    start = text.index('"id": "pipelines"')
+    end = text.index("\n  }", start)
+    block = text[start:end]
+    pat = re.compile(r'(\n\s*"description": )"(?:[^"\\]|\\.)*"')
+    block = pat.sub(lambda m: m.group(1) + json.dumps(registry_description(meta), ensure_ascii=False), block, count=1)
+    out = text[:start] + block + text[end:]
+    json.loads(out)
+    with open(path, "w") as f:
+        f.write(out)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cache")
+    ap.add_argument("--registry", action="store_true")
+    ap.add_argument("--fetch-only", action="store_true")
+    args = ap.parse_args(argv)
+    if args.cache:
+        os.makedirs(args.cache, exist_ok=True)
+    eia = {lid: cached(args.cache, f"eia_{lid}.json", lambda lid=lid: arcgis_all(f"{NETL}/{lid}")) for lid in EIA_LAYERS}
+    sodir = cached(args.cache, "sodir_pipelines.json", lambda: arcgis_all(SODIR))
+    ways, osm_meta = osm_tiles(args.cache)
+    if args.fetch_only:
+        return
+    e_raw = eia_records(eia)
+    e_recs, s_recs = merge_segments(e_raw), sodir_records(sodir)
+    o_recs, o_drop = osm_records(ways)
+    n_osm = len(o_recs)
+    o_recs, dup_eia = drop_duplicates(o_recs, SegmentIndex(e_recs))
+    o_recs, dup_sodir = drop_duplicates(o_recs, SegmentIndex(s_recs))
+    recs = e_recs + s_recs + o_recs
+    if len(recs) > MAX_FEATURES:
+        raise SystemExit(f"{len(recs)} lines exceed the declared cap {MAX_FEATURES}")
+    seq = os.path.join(args.cache or "/tmp", "pipelines.geojsonseq")
+    with open(seq, "w") as f:
+        for r in recs:
+            f.write(to_geojsonseq_line(r) + "\n")
+    subprocess.run(["tippecanoe", "-o", OUT_TILES, "-l", "pipelines", "-Z0", f"-z{MAX_ZOOM}", "--force",
+                    "--coalesce-densest-as-needed", "--simplification=6", "--maximum-tile-bytes=1000000",
+                    "-j", json.dumps(zoom_gate_filter()),
+                    "-n", "Oil and gas pipelines", "-A",
+                    "US EIA (public domain); Norwegian Offshore Directorate (NLOD); © OpenStreetMap contributors (ODbL)",
+                    seq], check=True)
+    meta = {
+        "built": date.today().isoformat(),
+        "as_of": {"eia": date.today().isoformat(), "sodir": date.today().isoformat(), "osm": osm_meta["osm_base"]},
+        "attribution": "US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); © OpenStreetMap contributors (ODbL)",
+        "substance_order": list(SUBSTANCES), "status_order": list(STATUSES),
+        "zoom": {"major": 0, "trunk": MINZOOM_TRUNK, "local": MINZOOM_LOCAL, "distribution": MINZOOM_DISTRIBUTION, "max": MAX_ZOOM},
+        "summary": summarize(recs),
+        "sources": {
+            "eia": {"layers": {EIA_LAYER_NAMES[k]: len(v.get("features", [])) for k, v in eia.items()},
+                    "pieces": len(e_raw), "lines_after_joining_touching_pieces": len(e_recs),
+                    "server": NETL},
+            "sodir": {"features": len(sodir.get("features", [])), "server": SODIR},
+            "osm": {"ways_fetched": len(ways), **o_drop, "decoded": n_osm, "dropped_repeats_eia": dup_eia,
+                    "dropped_repeats_sodir": dup_sodir, "kept": len(o_recs), "tiles": osm_meta["tiles"],
+                    "mirrors": osm_meta["mirrors"]},
+        },
+        "tiles_bytes": os.path.getsize(OUT_TILES),
+    }
+    with open(OUT_META, "w") as f:
+        json.dump(meta, f, indent=1)
+    if args.registry:
+        write_registry(meta)
+    print(json.dumps(meta, indent=1))
+
+
+if __name__ == "__main__":
+    main()
