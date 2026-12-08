@@ -20,6 +20,7 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/pipelines.test.ts`.
 
 import { fmtKm, fmtMillimeters, getUnits, type UnitSystem } from "./units.ts";
+import { tokenColor } from "./designTokens.ts";
 import {
   ASSET_STATUS_DASH, ASSET_STATUS_LABEL, ASSET_STATUS_LEGEND_BORDER, ASSET_STATUS_LINE_OPACITY, ASSET_STATUS_ORDER, APPROXIMATE_DASH,
   isAssetStatus, sodirPhaseExpression, sodirPhaseStatus, type AssetStatus,
@@ -27,7 +28,7 @@ import {
 
 export type PipeSubstance = "crude" | "oil" | "products" | "gas" | "ngl" | "oil_gas" | "co2" | "hydrogen";
 export type PipeStatus = "operating" | "inactive" | "planned";
-export type PipeSource = "eia" | "sodir" | "osm" | "nsta" | "ga";
+export type PipeSource = "eia" | "sodir" | "osm" | "nsta" | "ga" | "bc";
 
 export const PIPE_SUBSTANCE_ORDER: readonly PipeSubstance[] = ["crude", "oil", "products", "gas", "ngl", "oil_gas", "co2", "hydrogen"];
 export const PIPE_STATUS_ORDER: readonly PipeStatus[] = ["operating", "inactive", "planned"];
@@ -101,6 +102,7 @@ export const PIPE_SOURCE_LABEL: Readonly<Record<PipeSource, string>> = {
   osm: "OpenStreetMap (ODbL)",
   nsta: "North Sea Transition Authority, UKCS pipelines (NSTA Open User Licence)",
   ga: "Geoscience Australia, Oil and Gas Pipelines (CC BY 4.0)",
+  bc: "BC Energy Regulator pipeline segment permits (Open Government Licence - British Columbia)",
 };
 const EIA_LAYER_WORDS: Readonly<Record<string, string>> = {
   "0": "EIA layer: Hydrocarbon Gas Liquids (HGL) Pipelines",
@@ -129,8 +131,21 @@ export function isStatus(v: unknown): v is PipeStatus {
   return typeof v === "string" && (PIPE_STATUS_ORDER as readonly string[]).includes(v);
 }
 
+/** A line whose source states no commodity (BC Energy Regulator's segments carry no such field): its own class,
+ *  in a neutral token colour, never inferred from the line type. Only tiles built to the contract carry it, so it is
+ *  kept out of PIPE_SUBSTANCE_ORDER (the current tiles' meta lists that order). */
+export const PIPE_SUBSTANCE_UNSTATED = "unstated";
+export const PIPE_SUBSTANCE_UNSTATED_LABEL = "Commodity not stated by the source";
+export const PIPE_SUBSTANCE_UNSTATED_COLOR = tokenColor("--text-tertiary");
+/** Legend rows for the commodity dimension; the "not stated" row only when the served tiles can carry it. */
+export function pipeSubstanceLegendRows(contractTiles = false): { c: string; label: string; color: string }[] {
+  return [...PIPE_SUBSTANCE_ORDER.map((c) => ({ c: c as string, label: PIPE_SUBSTANCE_LABEL[c], color: PIPE_SUBSTANCE_COLOR[c] })),
+    ...(contractTiles ? [{ c: PIPE_SUBSTANCE_UNSTATED, label: PIPE_SUBSTANCE_UNSTATED_LABEL, color: PIPE_SUBSTANCE_UNSTATED_COLOR }] : [])];
+}
+
 export function pipeColorExpression(): unknown[] {
-  return ["match", ["get", "c"], ...PIPE_SUBSTANCE_ORDER.flatMap((s) => [s, PIPE_SUBSTANCE_COLOR[s]]), PIPE_SUBSTANCE_COLOR.oil_gas];
+  return ["match", ["get", "c"], ...PIPE_SUBSTANCE_ORDER.flatMap((s) => [s, PIPE_SUBSTANCE_COLOR[s]]),
+    PIPE_SUBSTANCE_UNSTATED, PIPE_SUBSTANCE_UNSTATED_COLOR, PIPE_SUBSTANCE_COLOR.oil_gas];
 }
 /** Status class of a tile feature, as an expression. A tile built to the tileset contract carries
  *  `status` (a shared class); the current tiles carry the build's code `st`, and Sodir lines their
@@ -218,20 +233,24 @@ export interface PipeCard {
 }
 
 export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): PipeCard {
+  const unstated = p.c === PIPE_SUBSTANCE_UNSTATED;
   const c: PipeSubstance = isSubstance(p.c) ? p.c : "oil_gas";
+  const cLabel = unstated ? PIPE_SUBSTANCE_UNSTATED_LABEL : PIPE_SUBSTANCE_LABEL[c];
   const st: PipeStatus = isStatus(p.st) ? p.st : "operating";
   // current tiles carry `s` and `id`; tiles built to the tileset contract carry `source` and `sid` (the source's own id)
   const s0 = p.s ?? p.source;
-  const src: PipeSource = s0 === "eia" || s0 === "sodir" || s0 === "nsta" || s0 === "ga" ? s0 : "osm";
-  const srcWord: Record<PipeSource, string> = { eia: "EIA", sodir: "Sodir", osm: "OSM", nsta: "NSTA", ga: "Geoscience Australia" };
+  const src: PipeSource = s0 === "eia" || s0 === "sodir" || s0 === "nsta" || s0 === "ga" || s0 === "bc" ? s0 : "osm";
+  const srcWord: Record<PipeSource, string> = { eia: "EIA", sodir: "Sodir", osm: "OSM", nsta: "NSTA", ga: "Geoscience Australia", bc: "BC Energy Regulator" };
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
 
   const from = src === "eia" ? (EIA_LAYER_WORDS[String(p.el)] || "EIA layer")
     : src === "sodir" ? `Sodir medium: ${str(p.sm) || "as listed"}` : src === "nsta" ? `NSTA fluid: ${str(p.sm) || "as listed"}`
-    : src === "ga" ? "Geoscience Australia layer" : `OSM substance=${str(p.sub) || ""}`;
-  add("What it carries", `${PIPE_SUBSTANCE_LABEL[c]} (${from})`);
+    : src === "ga" ? "Geoscience Australia layer"
+    : src === "bc" ? "the BC Energy Regulator publishes no commodity for its pipeline segments" : `OSM substance=${str(p.sub) || ""}`;
+  add("What it carries", `${cLabel} (${from})`);
   add("Operator", str(p.op) ? `${str(p.op)} (${srcWord[src]})` : NOT_IN_SOURCES);
+  add("Permit holder", str(p.holder) ? `${str(p.holder)} (BC Energy Regulator)` : null);
   add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : NOT_IN_SOURCES);
   const fr = str(p.fr), to = str(p.to);
   add("Runs from / to", fr && to ? `${fr} to ${to}` : fr ? `from ${fr}` : to ? `to ${to}` : NOT_IN_SOURCES);
@@ -240,7 +259,9 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
   add("Design capacity", str(p.cap) ? `${str(p.cap)} (as tagged in OSM; design, not flow)` : NOT_IN_SOURCES);
   add("Flow", PIPELINE_FLOW_NOTE);
   const cls = pipeStatusClass(p);
-  const statusWords = (src === "sodir" || src === "nsta" || src === "ga") && str(p.ph) ? `${str(p.ph)} (${srcWord[src]})`
+  const statusWords = src === "bc" && str(p.ph)
+    ? `BC Energy Regulator status: ${str(p.ph)}${cls === "unknown" ? " (the register does not define it)" : ""}`
+    : (src === "sodir" || src === "nsta" || src === "ga") && str(p.ph) ? `${str(p.ph)} (${srcWord[src]})`
     : src === "eia" ? `${PIPE_STATUS_CLASS_LABEL[cls]}: EIA's layers list existing pipelines and publish no per-line status`
     : p.status != null ? `${PIPE_STATUS_CLASS_LABEL[cls]} (OSM lifecycle tag)`
     : st === "operating" ? `${PIPE_STATUS_CLASS_LABEL[cls]}: mapped in OSM with no lifecycle tag`
@@ -250,7 +271,9 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
   add("Start date", str(p.start) ? `${str(p.start)} (${src === "nsta" ? "NSTA" : "OSM start_date tag"})` : null);
   if (p.confidence === "approximate") add("Route", "Approximate (drawn fine-dashed): the source does not give this route exactly");
   add("Use", str(p.us) ? `${str(p.us)} (OSM usage tag)` : null);
-  add(src === "ga" ? "Onshore / offshore" : "Interstate / intrastate", str(p.ty));
+  add(src === "ga" ? "Onshore / offshore" : src === "bc" ? "Line type (BC Energy Regulator)" : "Interstate / intrastate", str(p.ty));
+  add("Permit approved", str(p.approved));
+  add("Project / segment (BC Energy Regulator)", str(p.pr));
   const km = Number(p.km);
   if (Number.isFinite(km) && km > 0) add("Mapped length of this line", fmtKm(km, km < 10 ? 1 : 0, units));
   add("Source", PIPE_SOURCE_LABEL[src]);
@@ -258,16 +281,17 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
   const id = (str(p.sid) ?? str(p.id))?.split("#")[0] ?? null;
   const sourceUrl = src === "osm" && id ? `https://www.openstreetmap.org/way/${id}`
     : src === "sodir" ? (str(p.u) || "https://factpages.sodir.no/")
-    : src === "nsta" || src === "ga" ? (str(p.u) || "https://www.nstauthority.co.uk/data-centre/nsta-open-data/")
+    : src === "nsta" || src === "ga" || src === "bc" ? (str(p.u) || "https://www.nstauthority.co.uk/data-centre/nsta-open-data/")
     : "https://atlas.eia.gov/";
-  const title = str(p.n) || `${PIPE_SUBSTANCE_LABEL[c]} pipeline`;
-  const subtitle = [PIPE_SUBSTANCE_LABEL[c], PIPE_STATUS_CLASS_LABEL[cls].split(" (")[0]].join(" · ");
+  const title = str(p.n) || (unstated ? "Pipeline segment" : `${PIPE_SUBSTANCE_LABEL[c]} pipeline`);
+  const subtitle = [cLabel, PIPE_STATUS_CLASS_LABEL[cls].split(" (")[0]].join(" · ");
   const body = [
     src === "eia" ? "Source: U.S. Energy Information Administration pipeline layers (public domain), via DOE NETL's federal copy. EIA's layers are generalised trunk routes." : null,
     src === "sodir" ? "Contains data under the Norwegian licence for Open Government data (NLOD) distributed by the Norwegian Offshore Directorate." : null,
     src === "osm" ? "© OpenStreetMap contributors (ODbL)." : null,
     src === "nsta" ? "Contains information provided by the OGA (North Sea Transition Authority)." : null,
     src === "ga" ? "© Commonwealth of Australia (Geoscience Australia), CC BY 4.0; data by Petrosys GPinfo." : null,
+    src === "bc" ? "Contains information licensed under the Open Government Licence - British Columbia." : null,
     "Routes are drawn only where a source gives them; a line repeated by two sources is drawn once.",
   ].filter(Boolean).join("\n\n");
   return { title, subtitle, body, facts, sourceTag: src.toUpperCase(), sourceUrl };

@@ -123717,3 +123717,22 @@ RE-BAKE (lead's tileset_bake.py): pipelines_20261208t214834z_134131f4.pmtiles, 3
 TESTS: test_pipelines_build.py +3 (NSTA keeps hydrocarbon pipelines and decodes its status, its operator only where flagged; GA's two statuses, proposed stays proposed; every contract source quotes a commercial-use licence). pipelines.test.ts +1 (NSTA and GA cards). CONTROL: old builder -> AttributeError: no attribute 'nsta_records'.
 FOR THE LEAD: publish /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract2/ in place of pipelines_contract/.
 RESULT vs PRIOR: as expected. Lines with a stated status rose from 0.2% to 3.4% (km: 1.1% to 5.6%).
+
+## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: BRITISH COLUMBIA (BC Energy Regulator pipeline segment permits) added under OGL-BC, with commodity "not stated" as its own class (lead's ruling)
+VERSION: v__TBD__.
+PRIOR: the register has routes, status and permit holder but no commodity. Adding it honestly needs a "not stated" commodity class rather than a guess from the line type.
+SOURCE: BC Geographic Warehouse WFS, WHSE_MINERAL_TENURE.OG_PIPELINE_SEGMENT_PERMIT_SP.
+- Licence: Open Government Licence - British Columbia: "copy, modify, publish, translate, adapt, distribute or otherwise use the Information in any medium, mode or format for any lawful purpose", attribution "Contains information licensed under the Open Government Licence - British Columbia".
+- 6,235 features. Left out and counted: Removed 23, Out of Jurisdiction 17.
+DECODE: STATUS Active -> operating (4,206), Deactivated -> shut_in (381), Abandoned -> abandoned (567), New -> unknown (1,041). For New the card reads "BC Energy Regulator status: New (the register does not define it)". Any other value -> unknown (0 today).
+COMMODITY: "unstated" for every BC segment, a contract enum value kept out of the legacy order. It is drawn in --text-tertiary #6680a0, with the Legend row "Commodity not stated by the source" (pipeSubstanceLegendRows(true), for the page once contract tiles are served). LINE_TYPE is shown as the register's line type and never used to guess a commodity. Transmission lines count as trunk because that is the register's own type.
+MEASURED:
+- 6,195 segments, 21,133 km. Permit holder 100%; operator, diameter and commodity 0% (not in the register).
+- Status stated: 83.2% of lines, 77.2% of km.
+- OSM ways dropped as repeats of BC lines: 520.
+AUDIT after BC: total 155,651 lines / 1,626,506 km. Lines with a stated status 3.4% -> 6.6% (km 5.6% -> 6.5%). North America (OSM) 62,074 -> 61,554 lines. Every other region unchanged.
+RE-BAKE: pipelines_20261208t223822z_5ff448dd.pmtiles, 38,365,650 B, z0-9. Largest tiles unchanged (z7 441,459 B), all under 500 KB. No BC-specific zoom rule was needed: BC lies north of the lower-48 box, and no BC tile came near the limit.
+TESTS: test_pipelines_build.py +1 (BC decode, unstated never inferred, holder not operator, the left-out rows, contract feature valid). The source-set test now includes bc. pipelines.test.ts +1 (unstated colour and Legend row, card words incl. "New").
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract3/ in place of pipelines_contract2/.
+NOT DONE: the datamap.tsx Legend line for the "not stated" row. It belongs with the commit that switches the page to the contract tiles (call pipeSubstanceLegendRows(true) there).
+RESULT vs PRIOR: as expected.

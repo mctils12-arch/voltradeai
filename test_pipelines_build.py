@@ -252,8 +252,33 @@ def test_ga_decodes_its_two_statuses_and_proposed_lines_stay_proposed():
 
 
 def test_every_contract_source_quotes_a_commercial_use_licence():
-    assert set(pb.CONTRACT_SOURCES) == {"eia", "sodir", "osm", "nsta", "ga"}
+    assert set(pb.CONTRACT_SOURCES) == {"eia", "sodir", "osm", "nsta", "ga", "bc"}
     for k, s in pb.CONTRACT_SOURCES.items():
         assert s["commercial_use"] is True and s["licence_clause"], k
     assert "commercially" in pb.CONTRACT_SOURCES["nsta"]["licence_clause"]
     assert "even commercially" in pb.CONTRACT_SOURCES["ga"]["licence_clause"]
+
+
+def _bc(**p):
+    base = {"OG_PIPELINE_SEGMENT_PERMIT_ID": 11, "PROJECT_NUMBER": "000003267", "SEGMENT_NUMBER": 2, "LINE_TYPE_DESC": "Gathering",
+            "STATUS": "Active", "PROPONENT": "Pacific Northern Gas Ltd.", "ACTIVITY_APPROVAL_DATE": "1981-06-03Z"}
+    return {"properties": {**base, **p}, "geometry": {"type": "LineString", "coordinates": [[-122.76, 54.24], [-122.77, 54.25]]}}
+
+
+def test_bc_segments_commodity_unstated_status_decoded_new_left_unknown():
+    fc = {"features": [_bc(), _bc(STATUS="New", OG_PIPELINE_SEGMENT_PERMIT_ID=12), _bc(STATUS="Deactivated", OG_PIPELINE_SEGMENT_PERMIT_ID=13),
+                       _bc(STATUS="Abandoned", OG_PIPELINE_SEGMENT_PERMIT_ID=14), _bc(STATUS="Removed"), _bc(STATUS="Out of Jurisdiction"),
+                       _bc(STATUS="Something", OG_PIPELINE_SEGMENT_PERMIT_ID=15), _bc(LINE_TYPE_DESC="Transmission", OG_PIPELINE_SEGMENT_PERMIT_ID=16)]}
+    recs, meta = pb.bc_records(fc)
+    assert meta == {"features": 8, "left_out": 2, "status_not_decoded": 1}
+    assert [r["status"] for r in recs] == ["operating", "unknown", "shut_in", "abandoned", "unknown", "operating"]
+    assert {r["c"] for r in recs} == {"unstated"}                     # never inferred from the line type
+    r = recs[0]
+    assert r["holder"] == "Pacific Northern Gas Ltd." and r.get("op") is None and r["approved"] == "1981-06-03"
+    assert r["ph"] == "Active" and r["ty"] == "Gathering" and r["pr"] == "000003267/2" and not r["trunk"]
+    assert recs[-1]["trunk"]                                           # the register's own "Transmission" type
+    f = pb.contract_feature(recs[1])
+    assert f["properties"]["c"] == "unstated" and f["properties"]["ph"] == "New" and f["properties"]["status"] == "unknown"
+    assert "unstated" in pb.CONTRACT_FIELDS["c"]["enum"] and "unstated" not in pb.SUBSTANCES
+    assert set(f["properties"]) - {"source", "confidence", "zg"} <= set(pb.CONTRACT_FIELDS)
+    assert pb.CONTRACT_SOURCES["bc"]["commercial_use"] is True and "any lawful purpose" in pb.CONTRACT_SOURCES["bc"]["licence_clause"]

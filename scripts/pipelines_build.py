@@ -413,6 +413,67 @@ def nsta_records(fc):
     return recs, meta
 
 
+BC_SEGMENTS = ("https://openmaps.gov.bc.ca/geo/pub/wfs?service=WFS&version=2.0.0&request=GetFeature"
+               "&typeName=pub:WHSE_MINERAL_TENURE.OG_PIPELINE_SEGMENT_PERMIT_SP&outputFormat=application/json&srsName=EPSG:4326")
+BC_PAGE = "https://catalogue.data.gov.bc.ca/dataset/oil-and-gas-commission-pipeline-segment-permits"
+# BCER STATUS -> class. "New" is not defined by the register (permitted, built or not): unknown, with the register's own word
+# on the card. Removed and Out of Jurisdiction are left out, counted.
+BC_STATUS = {"ACTIVE": "operating", "DEACTIVATED": "shut_in", "ABANDONED": "abandoned", "NEW": "unknown"}
+BC_DROP = {"REMOVED", "OUT OF JURISDICTION"}
+UNSTATED = "unstated"   # the commodity class of a line whose source does not state what it carries (BCER has no such field)
+
+
+def wfs_all(url, page=2000):
+    feats, start = [], 0
+    while True:
+        doc = None
+        for attempt in range(5):
+            try:
+                doc = json.loads(http(f"{url}&count={page}&startIndex={start}&sortBy=OG_PIPELINE_SEGMENT_PERMIT_ID"))
+                break
+            except Exception:  # noqa: BLE001 - retried, then raised below
+                time.sleep(5 * (attempt + 1))
+        if doc is None:
+            raise RuntimeError(f"{url} start {start} failed")
+        got = doc.get("features", [])
+        feats += got
+        if len(got) < page:
+            break
+        start += len(got)
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def bc_records(fc):
+    recs, meta = [], {"features": 0, "left_out": 0, "status_not_decoded": 0}
+    for f in fc.get("features", []):
+        p = f.get("properties") or {}
+        meta["features"] += 1
+        code = (p.get("STATUS") or "").strip().upper()
+        if code in BC_DROP:
+            meta["left_out"] += 1
+            continue
+        status = BC_STATUS.get(code)
+        if status is None:
+            meta["status_not_decoded"] += 1
+            status = "unknown"
+        for part in _lines(f.get("geometry")):
+            if len(part) < 2:
+                continue
+            coords = _round(part)
+            trunk, major = _trunk_flags(coords, None)
+            if (p.get("LINE_TYPE_DESC") or "").strip() == "Transmission":
+                trunk = True     # the register's own line type, not a guess at size
+            appr = (p.get("ACTIVITY_APPROVAL_DATE") or "").strip().rstrip("Z") or None
+            recs.append({"s": "bc", "c": UNSTATED, "st": LEGACY_ST[status], "status": status, "trunk": trunk, "major": major,
+                         "holder": (p.get("PROPONENT") or "").strip() or None,
+                         "ty": (p.get("LINE_TYPE_DESC") or "").strip() or None,
+                         "ph": (p.get("STATUS") or "").strip() or None, "approved": appr,
+                         "id": str(p.get("OG_PIPELINE_SEGMENT_PERMIT_ID")) if p.get("OG_PIPELINE_SEGMENT_PERMIT_ID") is not None else None,
+                         "pr": f"{p.get('PROJECT_NUMBER')}/{p.get('SEGMENT_NUMBER')}" if p.get("PROJECT_NUMBER") else None,
+                         "u": BC_PAGE, "coords": coords})
+    return recs, meta
+
+
 def ga_records(layers):
     recs, meta = [], {"features": 0, "status_not_decoded": 0}
     for lid, fc in layers.items():
@@ -741,6 +802,11 @@ CONTRACT_SOURCES = {
              "licence_clause": "You are free to: copy, publish, distribute and transmit the Information; adapt the Information; "
                                "exploit the Information commercially and non-commercially. Attribution: \"Contains information "
                                "provided by the OGA.\"", "commercial_use": True, "share_alike": False},
+    "bc": {"name": "BC Energy Regulator, oil and gas pipeline segment permits (BC Geographic Warehouse)", "url": BC_PAGE,
+           "licence": "Open Government Licence - British Columbia", "licence_url": "https://www2.gov.bc.ca/gov/content/data/policy-standards/open-data/open-government-licence-bc",
+           "licence_clause": "You are free to copy, modify, publish, translate, adapt, distribute or otherwise use the Information "
+                             "in any medium, mode or format for any lawful purpose. Attribution: \"Contains information licensed "
+                             "under the Open Government Licence - British Columbia.\"", "commercial_use": True, "share_alike": False},
     "ga": {"name": "Geoscience Australia, Oil and Gas Pipelines (data by Petrosys GPinfo, June 2026)", "url": GA_PIPES,
            "licence": "Creative Commons Attribution 4.0 International", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
            "licence_clause": "You are free to share and adapt the material for any purpose, even commercially, under the "
@@ -750,7 +816,11 @@ CONTRACT_SOURCES = {
 # Declared fields. Names keep the existing compact keys the client reads (client/src/lib/pipelines.ts);
 # `status` is the shared six-class enum, `sid` the source's own id (the contract's `id` is the stable hash).
 CONTRACT_FIELDS = {
-    "c": {"type": "string", "enum": list(SUBSTANCES), "required": True, "note": "commodity, from the source's own code/tag"},
+    "c": {"type": "string", "enum": list(SUBSTANCES) + [UNSTATED], "required": True,
+          "note": "commodity, from the source's own code/tag; 'unstated' = the source states no commodity (BCER), never inferred"},
+    "holder": {"type": "string", "note": "permit holder as the register names it (BCER proponent)"},
+    "approved": {"type": "string", "format": "date", "note": "permit approval date (BCER)"},
+    "pr": {"type": "string", "note": "BCER project / segment number"},
     "status": {"type": "string", "enum": list(STATUS_CLASSES), "required": True,
                "note": "Sodir phase / NSTA status / GA status / OSM lifecycle tags decoded; EIA and untagged OSM lines are unknown"},
     "since": {"type": "string", "format": "date", "note": "date the current status took effect (Sodir only)"},
@@ -803,6 +873,7 @@ def contract_feature(r):
             "n": r.get("n"), "op": r.get("op"), "ow": r.get("ow"), "fr": r.get("fr"), "to": r.get("to"),
             "d": r.get("d"), "us": r.get("us"), "sub": r.get("sub"), "cap": r.get("cap"), "ty": r.get("ty"),
             "ph": r.get("ph"), "sm": r.get("sm"), "u": r.get("u"), "sid": str(sid), "el": r.get("el"),
+            "holder": r.get("holder"), "approved": r.get("approved"), "pr": r.get("pr"),
             "km": round(line_km(r["coords"]), 1), "tr": 2 if r.get("major") else 1 if r["trunk"] else 0}
     for k, v in vals.items():
         if v is None or v == "":
@@ -915,15 +986,19 @@ def main(argv=None):
         ga = {lid: cached(args.cache, f"ga_pipelines_{lid}.json", lambda lid=lid: arcgis_all(f"{GA_PIPES}/{lid}")) for lid in GA_LAYERS}
         n_recs, n_meta = nsta_records(nsta)
         g_recs, g_meta = ga_records(ga)
+        bc = cached(args.cache, "bc_pipeline_segments.json", lambda: wfs_all(BC_SEGMENTS))
+        b_recs, b_meta = bc_records(bc)
         o_recs, dup_nsta = drop_duplicates(o_recs, SegmentIndex(n_recs))
         o_recs, dup_ga = drop_duplicates(o_recs, SegmentIndex(g_recs))
-        recs = e_recs + s_recs + n_recs + g_recs + o_recs
+        o_recs, dup_bc = drop_duplicates(o_recs, SegmentIndex(b_recs))
+        recs = e_recs + s_recs + n_recs + g_recs + b_recs + o_recs
         as_of = {"eia": fetched_date(args.cache, "eia_3.json"), "sodir": fetched_date(args.cache, "sodir_pipelines.json"),
                  "nsta": fetched_date(args.cache, "nsta_pipelines.json"), "ga": fetched_date(args.cache, "ga_pipelines_1.json"),
+                 "bc": fetched_date(args.cache, "bc_pipeline_segments.json"),
                  "osm": (osm_meta["osm_base"] or "")[:10] or date.today().isoformat()}
         counts = write_contract(recs, args.contract_out, as_of)
-        print(json.dumps({"contract_out": args.contract_out, "counts": counts, "nsta": n_meta, "ga": g_meta,
-                          "osm_dropped_repeating": {"eia": dup_eia, "sodir": dup_sodir, "nsta": dup_nsta, "ga": dup_ga}}, indent=1))
+        print(json.dumps({"contract_out": args.contract_out, "counts": counts, "nsta": n_meta, "ga": g_meta, "bc": b_meta,
+                          "osm_dropped_repeating": {"eia": dup_eia, "sodir": dup_sodir, "nsta": dup_nsta, "ga": dup_ga, "bc": dup_bc}}, indent=1))
         return
     seq = os.path.join(args.cache or "/tmp", "pipelines.geojsonseq")
     with open(seq, "w") as f:

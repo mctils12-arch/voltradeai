@@ -164,3 +164,24 @@ test("cards for the national registers added to the contract build: NSTA (UK) an
   assert.match(g.body, /CC BY 4\.0/);
   assert.ok(!/\bunknown\b|NaN|undefined|\bnull\b/i.test(JSON.stringify([n, g])));
 });
+
+test("BC Energy Regulator segments: commodity 'not stated' is its own class and colour, never inferred; 'New' keeps the register's word", async () => {
+  const { pipeSubstanceLegendRows, PIPE_SUBSTANCE_UNSTATED_COLOR } = await import("./pipelines.ts");
+  const e = pipeColorExpression() as unknown[];
+  assert.equal(e[e.indexOf("unstated") + 1], PIPE_SUBSTANCE_UNSTATED_COLOR);
+  assert.equal(PIPE_SUBSTANCE_UNSTATED_COLOR, "#6680a0");          // DESIGN.md --text-tertiary
+  assert.ok(!(PIPE_SUBSTANCE_ORDER as readonly string[]).includes("unstated"), "the current tiles' order is unchanged");
+  assert.deepEqual(pipeSubstanceLegendRows(false).map((r) => r.c), [...PIPE_SUBSTANCE_ORDER]);
+  assert.equal(pipeSubstanceLegendRows(true).at(-1)?.label, "Commodity not stated by the source");
+  const b = pipelineDetail({ source: "bc", c: "unstated", status: "unknown", ph: "New", holder: "Coastal GasLink Pipeline Ltd.",
+    ty: "Transmission", approved: "2016-11-21", pr: "000123/2", sid: "4242", u: "https://catalogue.data.gov.bc.ca/x" }, "metric");
+  const f = facts(b);
+  assert.equal(f["What it carries"], "Commodity not stated by the source (the BC Energy Regulator publishes no commodity for its pipeline segments)");
+  assert.equal(f.Status, "BC Energy Regulator status: New (the register does not define it)");
+  assert.equal(f["Permit holder"], "Coastal GasLink Pipeline Ltd. (BC Energy Regulator)");
+  assert.equal(f["Line type (BC Energy Regulator)"], "Transmission");
+  assert.equal(b.title, "Pipeline segment");
+  assert.match(b.body, /Open Government Licence - British Columbia/);
+  assert.equal(facts(pipelineDetail({ source: "bc", c: "unstated", status: "operating", ph: "Active" }, "metric")).Status, "BC Energy Regulator status: Active");
+  assert.ok(!/NaN|undefined|\bnull\b/i.test(JSON.stringify(b)));
+});
