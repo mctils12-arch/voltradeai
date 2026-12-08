@@ -10250,6 +10250,9 @@ export default function DataMapPage() {
     // buffer and one forced frame per second, never a per-frame repaint on a
     // drowning renderer.
     let planeTickMs = 0;
+    // the camera as of the previous frame: a change means the map draws this
+    // frame anyway (read per frame, never from a map event — Law I)
+    let camSig = "";
     const offPlaneFrame = frameCore().register((_dtMs, nowMs) => {
       const lv = airFollowLiveRef.current;
       if (!lv) {
@@ -10263,7 +10266,11 @@ export default function DataMapPage() {
       const terrain = !!(map as any).getTerrain?.();
       // a correction counts while it is still a visible part of a pixel
       const correcting = Math.hypot(lv.motion.offE, lv.motion.offN) > 0.25 * metersPerPixel(lv.motion.lat, z);
-      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded: isOverloaded(), correcting }, AIR_GLIDE_STEP_MS);
+      const camC = map.getCenter();
+      const sig = `${camC.lng.toFixed(7)},${camC.lat.toFixed(7)},${z.toFixed(4)},${map.getBearing().toFixed(3)},${map.getPitch().toFixed(3)}`;
+      const cameraMoving = sig !== camSig;
+      camSig = sig;
+      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded: isOverloaded(), correcting, cameraMoving }, AIR_GLIDE_STEP_MS);
       if (nowMs - planeTickMs < every) return;
       planeTickMs = nowMs;
       updateFlightTail(nowMs);

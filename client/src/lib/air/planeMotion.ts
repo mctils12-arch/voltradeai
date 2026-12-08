@@ -366,8 +366,17 @@ export function planeMotionNote(o: Pick<MotionOut, 'phase' | 'reckoned' | 'limit
  * How often the selected plane's tail, marker and tag are refreshed (ms; 0 =
  * every frame). Every frame only where a 300 ms step would be visible; the
  * terrain-saturation gate keeps its ~1 Hz pace (see datamap's glide tick).
+ *
+ * EXCEPT WHILE THE CAMERA MOVES (owner report 2026-12-08: "when zoomed way
+ * in it gets jumpy, and more so as speed increases"): the map is drawing
+ * every frame anyway, so the pace saves no render, and a plane stepped on
+ * the 300/900 ms tick under a smoothly moving camera is the Law I bug
+ * (position stepping on a tick while frames render): at z14 a 377 kt plane
+ * covers about 175 m per 900 ms step, ~46 px at 3.8 m/px. While the camera
+ * moves the plane advances every frame; a still camera keeps the pace.
  */
-export function selectedPlaneCadenceMs(o: { stepVisible: boolean; correcting: boolean; overloaded: boolean; terrain: boolean }, stepMs: number): number {
+export function selectedPlaneCadenceMs(o: { stepVisible: boolean; correcting: boolean; overloaded: boolean; terrain: boolean; cameraMoving?: boolean }, stepMs: number): number {
+  if (o.cameraMoving) return 0;
   if (o.overloaded) return o.terrain ? stepMs * 3 : stepMs;
   return o.stepVisible || o.correcting ? 0 : stepMs;
 }

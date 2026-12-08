@@ -394,3 +394,21 @@ test('the snap threshold is the long-step bound, and the saturation pace stays u
   // the slowest pacing the page uses for the selected plane (terrain saturation: 3 glide steps)
   assert.ok(AIR_GLIDE_STEP_MS * 3 < MOTION_SNAP_GAP_MS);
 });
+
+// REGRESSION (owner report 2026-12-08, "when zoomed way in it gets jumpy, and
+// more so as speed increases"): under the overload / terrain pace the
+// selected plane stepped every 300-900 ms even while the camera moved every
+// frame — at z14 a 377 kt plane jumped ~46 px per 900 ms step under a
+// smoothly zooming camera. While the camera moves it advances every frame.
+test('selectedPlaneCadenceMs: a moving camera means every frame, whatever the pace; a still camera keeps it', () => {
+  const S = 300;
+  for (const overloaded of [false, true]) for (const terrain of [false, true]) for (const stepVisible of [false, true]) {
+    assert.equal(selectedPlaneCadenceMs({ stepVisible, correcting: false, overloaded, terrain, cameraMoving: true }, S), 0,
+      `moving camera, overloaded=${overloaded} terrain=${terrain} stepVisible=${stepVisible}`);
+  }
+  assert.equal(selectedPlaneCadenceMs({ stepVisible: true, correcting: false, overloaded: true, terrain: true, cameraMoving: false }, S), S * 3, 'still camera: the paced exemption stands');
+  assert.equal(selectedPlaneCadenceMs({ stepVisible: false, correcting: false, overloaded: false, terrain: false, cameraMoving: false }, S), S);
+  // the step the pace used to show at z14 (512-px tiles, lat 38): 194 m/s x 0.9 s / 3.77 m/px
+  const mpp = (Math.cos((38 * Math.PI) / 180) * 40075016.686) / (512 * 2 ** 14);
+  assert.ok((194 * 0.9) / mpp > 40, 'the old paced step at z14 is tens of pixels');
+});
