@@ -4053,6 +4053,10 @@ export default function DataMapPage() {
         applyWheelZoomRate(map as any);
         // Perf-harness hook (scripts/visual_check.mjs drives pans through this).
         (window as any).__vtMap = map;
+        // Harness seam (prod-inert, like __vtMap): the one click router, so
+        // the pick battery can read what it decided (`last`) and find the
+        // spot where a satellite / plane is drawn under a tilted camera.
+        (window as any).__vtPick = getPickRouter(map as unknown as RoutableMap);
         // DRAPE-ORDER GUARD (terrain lag root cause, probe-proven
         // 2026-07-20): a custom GL layer buried under a draped layer splits
         // MapLibre's terrain texture stack and defeats the RTT cache —

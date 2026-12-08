@@ -220,7 +220,7 @@ export function stampClaim(e: ClickEvent, claim: Claim): void {
 export interface RoutableMap {
   on(type: string, handler: (e: ClickEvent) => void): void;
   off(type: string, handler: (e: ClickEvent) => void): void;
-  queryRenderedFeatures(geom: [[number, number], [number, number]], opts?: { layers?: string[] }): RenderedFeature[];
+  queryRenderedFeatures(geom: [[number, number], [number, number]] | [number, number], opts?: { layers?: string[] }): RenderedFeature[];
   project(lngLat: [number, number]): XY;
   getLayer?(id: string): unknown;
 }
@@ -305,6 +305,17 @@ export class PickRouter {
           { layers: ids },
         ) ?? [];
       } catch { feats = []; }
+      // EXACT-PIXEL HITS (2026-12-08, visual review): MapLibre's own point
+      // query knows each feature's DRAWN extent — a 34 px icon, a text
+      // label, a 20 px ring, a wide line. Geometry distance alone only knows
+      // the anchor/centerline, so a click on an icon's edge or its label
+      // measured > tol and fell through to the coverage fallback. Anything
+      // drawn under the exact pixel is distance 0 (the legacy layer-scoped
+      // hit test, kept as a strict subset of what the router accepts).
+      let exact: RenderedFeature[] = [];
+      try {
+        exact = this.map.queryRenderedFeatures([point.x, point.y], { layers: ids }) ?? [];
+      } catch { exact = []; }
       const project: Projector = (lng, lat) => {
         try {
           const q = this.map.project([lng, lat]);
@@ -313,6 +324,13 @@ export class PickRouter {
       };
       // per layer: every feature with its distance, nearest first
       const byLayer = new Map<string, { f: RenderedFeature; d: number }[]>();
+      for (const f of exact) {
+        const lid = f?.layer?.id;
+        if (!lid || !this.layers.has(lid)) continue;
+        let arr = byLayer.get(lid);
+        if (!arr) byLayer.set(lid, (arr = []));
+        arr.push({ f, d: 0 });
+      }
       for (const f of feats) {
         const lid = f?.layer?.id;
         if (!lid || !this.layers.has(lid)) continue;

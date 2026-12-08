@@ -4,22 +4,36 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   PICK, RANK, GROUND_DEPTH, arbitrate, screenDistance, distToSegment, bisectHitDistance,
-  PickRouter, getPickRouter, isTouchEvent, type PickCandidate, type RoutableMap, type XY,
+  PickRouter, getPickRouter, isTouchEvent, type PickCandidate, type PickerCtx, type ClickEvent, type ClickOrigin, type XY,
 } from "./pickRouter.ts";
 import { attachLayerInteractions } from "./mapInteractions.ts";
 
 // A fake map whose "camera" is identity: lng→x px, lat→y px. queryRenderedFeatures
 // honours the query box the way MapLibre does (a feature is returned when any
 // part of it touches the box), so the EXACT-PIXEL legacy test can be compared.
-function fakeMap(features: any[]) {
-  const listeners: Array<(e: any) => void> = [];
-  const layerOn: Array<[string, string, Function]> = [];
-  const layerOff: Array<[string, string, Function]> = [];
-  const touches = (f: any, x0: number, y0: number, x1: number, y1: number) => {
+interface FakeFeature {
+  layer: { id: string; type: string };
+  geometry: { type: string; coordinates: unknown };
+  properties?: Record<string, unknown>;
+  /** rendered half-extent around the anchor (icon, label, circle), px */
+  drawnPx?: number;
+}
+type Handler = (e: ClickEvent) => void;
+type QueryGeom = [[number, number], [number, number]] | [number, number] | XY;
+
+function fakeMap(features: FakeFeature[]) {
+  const listeners: Handler[] = [];
+  const layerOn: Array<[string, string, Handler | undefined]> = [];
+  const layerOff: Array<[string, string, Handler | undefined]> = [];
+  const touches = (f: FakeFeature, x0: number, y0: number, x1: number, y1: number) => {
+    // `drawnPx`: the feature's rendered half-extent around its anchor (an
+    // icon, a label, a circle) — what MapLibre's own hit test honours
+    if (f.drawnPx) { x0 -= f.drawnPx; y0 -= f.drawnPx; x1 += f.drawnPx; y1 += f.drawnPx; }
+    const c = f.geometry.coordinates;
     const pts: number[][] =
-      f.geometry.type === "Point" ? [f.geometry.coordinates]
-      : f.geometry.type === "LineString" ? f.geometry.coordinates
-      : f.geometry.coordinates.flat();
+      f.geometry.type === "Point" ? [c as number[]]
+      : f.geometry.type === "LineString" ? (c as number[][])
+      : (c as number[][][]).flat();
     // conservative: any segment passes within the box
     for (let i = 0; i < pts.length; i++) {
       const a = pts[i], b = pts[i + 1] ?? pts[i];
@@ -30,32 +44,37 @@ function fakeMap(features: any[]) {
     }
     return false;
   };
-  const map: RoutableMap & any = {
-    on(type: string, a: any, b?: any) {
+  const map = {
+    // one signature for both shapes: map-wide on(type, fn), layer-scoped on(type, id, fn)
+    on(type: string, a: string | Handler, b?: Handler) {
       if (typeof a === "function") listeners.push(a);
       else layerOn.push([type, a, b]);
     },
-    off(type: string, a: any, b?: any) {
+    off(type: string, a: string | Handler, b?: Handler) {
       if (typeof a === "function") { const i = listeners.indexOf(a); if (i >= 0) listeners.splice(i, 1); }
       else layerOff.push([type, a, b]);
     },
     getCanvas: () => ({ style: { cursor: "" } }),
     getLayer: (id: string) => features.some((f) => f.layer.id === id) || id.startsWith("empty"),
-    project: ([lng, lat]: [number, number]) => ({ x: lng, y: lat }),
-    queryRenderedFeatures(geom: any, opts?: any) {
-      const [x0, y0, x1, y1] = Array.isArray(geom[0])
-        ? [geom[0][0], geom[0][1], geom[1][0], geom[1][1]]
-        : [geom.x, geom.y, geom.x, geom.y];
+    project: ([lng, lat]: [number, number]): XY => ({ x: lng, y: lat }),
+    queryRenderedFeatures(geom: QueryGeom, opts?: { layers?: string[] }) {
+      // MapLibre's PointLike is a Point or [x, y]; a box is [PointLike, PointLike]
+      const [x0, y0, x1, y1] = !Array.isArray(geom) ? [geom.x, geom.y, geom.x, geom.y]
+        : Array.isArray(geom[0]) ? [geom[0][0], geom[0][1], (geom[1] as [number, number])[0], (geom[1] as [number, number])[1]]
+        : [geom[0] as number, geom[1] as number, geom[0] as number, geom[1] as number];
       return features.filter((f) => (!opts?.layers || opts.layers.includes(f.layer.id)) && touches(f, x0, y0, x1, y1));
     },
   };
-  const click = (x: number, y: number, oe: any = {}) => {
+  const click = (x: number, y: number, oe: ClickOrigin = {}) => {
     const e = { point: { x, y }, lngLat: { lng: x, lat: y }, originalEvent: oe };
     listeners.forEach((h) => h(e));
     return e;
   };
   return { map, click, listeners, layerOn, layerOff };
 }
+
+/** the `name` property of the first feature a routed layer handler received */
+const firstName = (e: ClickEvent): unknown => (e.features?.[0] as FakeFeature | undefined)?.properties?.name;
 
 const cable = {
   layer: { id: "cables", type: "line" },
@@ -69,7 +88,7 @@ test("Screenshot_157: a click 3 px off a cable opens the CABLE, not the Starlink
   assert.equal(map.queryRenderedFeatures({ x: 200, y: 103 }).length, 0, "exact pixel misses a 1px line 3px away");
   const r = new PickRouter(map);
   let cableClicks = 0, coverage = 0;
-  r.registerLayers(["cables"], (e) => { cableClicks++; assert.equal(e.features[0].properties.name, "MAREA"); });
+  r.registerLayers(["cables"], (e) => { cableClicks++; assert.equal(firstName(e), "MAREA"); });
   r.registerFallback("starlink-coverage", () => { coverage++; return true; });
   const e = click(200, 103);
   assert.equal(cableClicks, 1, "the cable handler ran");
@@ -97,7 +116,7 @@ test("touch gets the wider tolerance", () => {
   assert.equal(hits, 0, "12 px is outside the mouse box");
   click(200, 112, { pointerType: "touch" });
   assert.equal(hits, 1, "12 px is inside the touch box");
-  assert.equal(isTouchEvent({ originalEvent: { type: "touchend" } }), true);
+  assert.equal(isTouchEvent({ point: { x: 0, y: 0 }, originalEvent: { type: "touchend" } }), true);
 });
 
 // A satellite 550 km up over ground point (200,100). Its DRAWN screen position
@@ -109,7 +128,7 @@ function satPicker(view: "top" | "side", fired: string[]) {
   const altPx = 60; // apparent lift in the side view
   const drawn = (): XY => (view === "top" ? ground : { x: ground.x, y: ground.y - altPx });
   const hitWithin = (p: XY, tol: number) => Math.hypot(p.x - drawn().x, p.y - drawn().y) <= tol;
-  return ({ point, tolPx }: any): PickCandidate | null => {
+  return ({ point, tolPx }: PickerCtx): PickCandidate | null => {
     if (!hitWithin(point, tolPx)) return null;
     return {
       source: "sat", depth: 1, rank: RANK.elevated, claim: "feat",
@@ -225,5 +244,31 @@ test("a throwing picker or handler never breaks the click for everyone else", ()
     r.registerLayers(["cables"], () => fired.push("cable"));
     click(10, 101);
   } finally { console.error = err; }
+  assert.deepEqual(fired, ["cable"]);
+});
+
+test("a click on a big icon's drawn edge (or its label) opens it: MapLibre's exact-pixel hit counts as distance 0", () => {
+  // a 34 px icon (40 px SDF at icon-size 0.85) anchored at (300, 300): its
+  // drawn half-extent is 17 px, beyond the anchor-distance reach (POINT_RADIUS
+  // + MOUSE_TOL). The legacy layer-scoped click hit it; the router must too.
+  const icon = {
+    layer: { id: "plants", type: "symbol" },
+    geometry: { type: "Point", coordinates: [300, 300] },
+    properties: { name: "Plant" },
+    drawnPx: 17,
+  };
+  const { map, click } = fakeMap([icon, cable]);
+  const r = new PickRouter(map);
+  const fired: string[] = [];
+  r.registerLayers(["plants"], (e) => fired.push(String(firstName(e))));
+  r.registerLayers(["cables"], () => fired.push("cable"));
+  r.registerFallback("starlink-coverage", () => { fired.push("coverage"); return true; });
+  const off = 16; // on the icon's edge
+  assert.ok(off > PICK.POINT_RADIUS_PX + PICK.MOUSE_TOL_PX, "anchor distance alone would miss");
+  click(300 + off, 300);
+  assert.deepEqual(fired, ["Plant"], "the icon drawn under the cursor opens, not the coverage fallback");
+  // and the box still beats nothing: 3 px off the cable still opens the cable
+  fired.length = 0;
+  click(100, 103);
   assert.deepEqual(fired, ["cable"]);
 });

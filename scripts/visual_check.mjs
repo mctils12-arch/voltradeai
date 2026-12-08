@@ -8806,6 +8806,268 @@ async function main() {
                    tti: null, perf: {}, failures: pgFailures, warnings: [], info: { planeGlide: pgInfo } });
   }
 
+  // ── PICK ROUTER battery ([REPAIR] 2026-12-08, client/src/lib/pickRouter.ts) ─────────────────────────────────────
+  // Screenshot_157: with satellites on, a click 3 px off a fiber cable opened "Starlink coverage" — every layer ran its
+  // own exact-pixel hit test, so a 1-2 px line missed by 3 px was "empty ground" and the satellite layer's coverage
+  // fallback took the click. The human's contract: a click resolves against what is DRAWN, at its real altitude and
+  // position, through the current camera. Driven through the real map with satellites (the 678-record CelesTrak
+  // fixture), cables (the committed file) and aircraft (the shared fixture) on:
+  //   1. top-down and tilted 55°: a click a few px OFF a rendered cable (MapLibre's exact pixel misses it, no satellite
+  //      in range) opens the CABLE's card, never "Starlink coverage";
+  //   2. control: a click on bare ground still opens "Starlink coverage" (the fallback is live, so check 1 means it);
+  //   3. tilted 55°: a click on a satellite where it is drawn opens that satellite's card;
+  //   4. tilted 55° at 3D-aircraft zoom: a click on a plane where it is drawn opens that plane's card.
+  // Spots for 3 and 4 are found through the layers' own pickers (window.__vtPick, a prod-inert seam); the click itself
+  // is a real mouse event through the whole pipeline. `--page pickrouter` runs this battery alone.
+  if (!only || only === "data" || only === "pickrouter") {
+    const prFailures = [];
+    const prInfo = {};
+    const fail = (m) => prFailures.push("pick router: " + m);
+    // the fixture is raw CelesTrak OMM; the __vtOrbitalGpFixture seam takes normalized GpRecords (lib/orbital/tle.ts) —
+    // raw rows there propagate nothing ("678 not rendered")
+    const num = (v) => (v == null || v === "" ? null : Number(v));
+    const gpRecs = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "gp_sample.json"), "utf8")).records.map((r) => ({
+      noradId: Number(r.NORAD_CAT_ID), name: r.OBJECT_NAME ?? null, epoch: r.EPOCH ?? null,
+      inclination: num(r.INCLINATION), raan: num(r.RA_OF_ASC_NODE), ecc: num(r.ECCENTRICITY), argp: num(r.ARG_OF_PERICENTER),
+      meanAnomaly: num(r.MEAN_ANOMALY), meanMotion: num(r.MEAN_MOTION), bstar: num(r.BSTAR),
+    }));
+    const satNames = new Set(gpRecs.map((g) => g.name).filter(Boolean));
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const prErrors = [];
+    page.on("pageerror", (e) => prErrors.push(e.message));
+    // the shared registry leaves submarine_cables (a static asset) and orbital_sats (client-propagated) out; this
+    // battery alone serves both rows, then reloads with the GP fixture seam set
+    const realCable = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "submarine_cables");
+    const satRow = { id: "orbital_sats", name: "Satellites (CelesTrak, live SGP4)", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "CelesTrak GP (fixture sample)", description: "Satellites." };
+    const baseLayers = FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "orbital_sats" && l.id !== "submarine_cables");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...baseLayers, realCable, satRow] }) }));
+    await page.addInitScript((recs) => { try { window.__vtOrbitalGpFixture = recs; } catch {} }, gpRecs);
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const CABLES = ["submarine-cables-active", "submarine-cables-disused", "submarine-cables-planned"];
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      return c ? { title: c.getAttribute("aria-label") || "", text: c.textContent || "" } : null;
+    });
+    const closeCard = async () => {
+      for (let i = 0; i < 4 && (await readCard()); i++) {
+        await page.locator('.vt-site-card[role="dialog"] [aria-label^="Close"]').first().click({ timeout: 800 }).catch(() => {});
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.waitForTimeout(250);
+      }
+    };
+    // the docked layers panel covers the map's right side at 1440: collapse it so every spot is the map itself
+    const hidePanel = async () => {
+      // (a DOM click: the panel's head can sit scrolled out of the pointer's reach after the group heads were opened)
+      for (let i = 0; i < 3 && (await page.locator(".vt-layer-panel").count()); i++) {
+        await page.evaluate(() => document.querySelector('.vt-layer-panel [aria-label="Collapse layers panel"]')?.click()).catch(() => {});
+        await page.waitForTimeout(300);
+      }
+      if (await page.locator(".vt-layer-panel").count()) fail("the layers panel would not collapse (it covers the map's right side)");
+    };
+    const settle = async () => {
+      for (let i = 0; i < 40; i++) {
+        await page.waitForTimeout(250);
+        if (await page.evaluate(() => { const m = window.__vtMap; return !m.isMoving() && m.areTilesLoaded(); }).catch(() => false)) break;
+      }
+      await page.waitForTimeout(400);
+    };
+    const camera = async (cam) => { await closeCard(); await page.evaluate((c) => window.__vtMap.jumpTo(c), cam); await settle(); };
+    // real mouse click at a canvas point; returns the card that opened and what the router decided
+    const clickAt = async (pt) => {
+      // the router's decision is reset first, so a click that never reaches the map reads as "no decision";
+      // and the spot must be the map itself, not a panel or chip drawn over it
+      const rect = await page.evaluate((p) => {
+        window.__vtPick.last = { source: "(no click reached the router)", candidates: 0 };
+        const r = window.__vtMap.getContainer().getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + p.x, r.top + p.y);
+        return { x: r.left, y: r.top, covered: top && top !== window.__vtMap.getCanvas() ? String(top.className || top.tagName).slice(0, 60) : null };
+      }, pt);
+      if (rect.covered) return { card: null, decided: { source: null }, covered: rect.covered };
+      await page.mouse.click(rect.x + pt.x, rect.y + pt.y);
+      let card = null;
+      for (let i = 0; i < 30 && !card; i++) { await page.waitForTimeout(150); card = await readCard(); }
+      const decided = await page.evaluate(() => ({ ...(window.__vtPick?.last || {}) }));
+      return { card, decided };
+    };
+    // a spot a few px OFF a rendered cable: the exact pixel misses every cable layer and no satellite is in range
+    const cableNearMiss = () => page.evaluate((ids) => {
+      const m = window.__vtMap, R = window.__vtPick;
+      const live = ids.filter((id) => m.getLayer(id));
+      const W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight;
+      const fs = m.queryRenderedFeatures({ layers: live });
+      const satPicker = R.pickers.get("orbital_sats");
+      const why = { features: fs.length, short: 0, edge: 0, exact: 0, sat: 0, other: 0, covered: 0 };
+      for (const f of fs) {
+        const lines = f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.type === "MultiLineString" ? f.geometry.coordinates : [];
+        for (const line of lines) for (let k = 0; k < line.length - 1; k++) {
+          const a = m.project(line[k]), b = m.project(line[k + 1]);
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          if (len < 6) { why.short++; continue; }
+          const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+          if (mx < 60 || my < 60 || mx > W - 60 || my > H - 60) { why.edge++; continue; }
+          const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+          for (const off of [3, 4, 5]) for (const s of [1, -1]) {
+            const p = { x: mx + s * off * nx, y: my + s * off * ny };
+            if (m.queryRenderedFeatures([p.x, p.y], { layers: live }).length) { why.exact++; continue; } // exact pixel hits: not the bug
+            const e = { point: p, originalEvent: {} };
+            if (satPicker && satPicker({ e, point: p, tolPx: 8, touch: false })) { why.sat++; continue; } // a satellite there may rightly win
+            const near = R.candidates(e).filter((c) => !ids.includes(c.source));
+            if (near.length) { why.other++; continue; } // something else in range: not a clean cable near-miss
+            const r = m.getContainer().getBoundingClientRect();
+            const topEl = document.elementFromPoint(r.left + p.x, r.top + p.y);
+            if (topEl !== m.getCanvas()) { why.covered++; why.by = String(topEl?.className || topEl?.tagName).slice(0, 50) + " in " + String(topEl?.closest("[class*='vt-']:not(.vt-layer-row)")?.className || "").slice(0, 60) + "@" + Math.round(p.x) + "," + Math.round(p.y); continue; } // under a panel/chip
+            return { x: p.x, y: p.y, off, id: f.properties.id };
+          }
+        }
+      }
+      return { why };
+    }, CABLES);
+    // the spot where a picker's object is drawn: coarse scan with the picker's own tolerance, then refine to the minimum
+    const pickerSpot = (key, step) => page.evaluate(([key, step]) => {
+      const m = window.__vtMap, R = window.__vtPick, pk = R.pickers.get(key);
+      if (!pk) return { why: `no ${key} picker registered` };
+      const W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight;
+      const r0 = m.getContainer().getBoundingClientRect();
+      const at = (x, y) => { const p = { x, y }; if (document.elementFromPoint(r0.left + x, r0.top + y) !== m.getCanvas()) return null; try { return pk({ e: { point: p, originalEvent: {} }, point: p, tolPx: 8, touch: false }); } catch { return null; } };
+      let best = null;
+      for (let y = 140; y < H - 140 && !best; y += step) for (let x = 140; x < W - 140; x += step) {
+        const c = at(x, y);
+        if (c) { best = { x, y, d: c.distPx }; break; }
+      }
+      if (!best) {
+        const sl = m.getLayer("orbital_sats"); const L = sl && (sl.implementation || sl);
+        let diag = "";
+        try { diag = key === "orbital_sats" && L ? ` (opacity ${L.getGlobalOpacity?.()}, positions ${L.getPositions?.()?.length ?? null}, globe ${!!L.getGlobeProjection?.()}, merc ${!!L.getMercatorProjection?.()}, zoom ${m.getZoom().toFixed(2)})` : ""; } catch {}
+        return { why: `no ${key} object drawn in the view${diag}` };
+      }
+      const x0 = best.x, y0 = best.y;
+      for (let dy = -16; dy <= 16; dy++) for (let dx = -16; dx <= 16; dx++) {
+        const c = at(x0 + dx, y0 + dy);
+        if (c && c.distPx < best.d) best = { x: x0 + dx, y: y0 + dy, d: c.distPx };
+      }
+      return best;
+    }, [key, step]);
+
+    try {
+      for (const id of ["submarine_cables", "orbital_sats"]) if (!(await flip(id, true))) fail(`the ${id} toggle never landed`);
+      await hidePanel();
+      // layers up: three cable line layers, the satellite picker and the coverage fallback registered
+      let ready = null;
+      for (let i = 0; i < 80; i++) {
+        await page.waitForTimeout(300);
+        ready = await page.evaluate((ids) => {
+          const m = window.__vtMap, R = window.__vtPick;
+          return { pick: !!R, cables: ids.filter((id) => m.getLayer(id)).length, sat: !!R?.pickers?.has("orbital_sats"),
+            coverage: !!R?.fallbacks?.some((f) => f.key === "starlink-coverage") };
+        }, CABLES);
+        if (ready.pick && ready.cables === 3 && ready.sat && ready.coverage) break;
+      }
+      prInfo.ready = ready;
+      if (!ready.pick) throw new Error("window.__vtPick (the router seam) is missing");
+      if (ready.cables !== 3) fail(`${ready.cables} cable layers on the map (3)`);
+      if (!ready.sat || !ready.coverage) fail(`satellite picker ${ready.sat} / coverage fallback ${ready.coverage}: both must be registered`);
+
+      // 1 + 2. the Screenshot_157 near-miss, top-down and tilted, then the bare-ground control
+      const VIEWS = [
+        { tag: "top", cam: { center: [5.5, 55.5], zoom: 5.2, pitch: 0, bearing: 0 } },
+        { tag: "tilt55", cam: { center: [5.5, 55.5], zoom: 5.6, pitch: 55, bearing: -20 } },
+      ];
+      prInfo.cable = {};
+      for (const v of VIEWS) {
+        await camera(v.cam);
+        // satellites need a tick or two to be propagated after the camera lands
+        await page.waitForTimeout(1500);
+        const spot = await cableNearMiss();
+        if (!spot || spot.why) { fail(`${v.tag}: no clean near-miss spot beside a rendered cable (${JSON.stringify(spot?.why)})`); continue; }
+        const { card, decided } = await clickAt(spot);
+        prInfo.cable[v.tag] = { off: spot.off, card: card?.title ?? null, decided: decided.source ?? null };
+        if (!card) fail(`${v.tag}: a click ${spot.off} px off cable way ${spot.id} opened no card`);
+        else if (card.title === "Starlink coverage") fail(`${v.tag}: a click ${spot.off} px off cable way ${spot.id} opened "Starlink coverage" (Screenshot_157)`);
+        else if (!/OpenStreetMap/.test(card.text) || !CABLES.includes(decided.source)) fail(`${v.tag}: a click ${spot.off} px off cable way ${spot.id} opened "${card.title}" (router chose ${decided.source})`);
+        if (v.tag === "top") await page.screenshot({ path: path.join(OUT, "data-pickrouter-cable-1440.png") }).catch(() => {});
+      }
+      // 2. control: bare ground (no candidate within tolerance) is still the coverage report
+      await camera(VIEWS[0].cam);
+      await page.waitForTimeout(1500);
+      const bare = await page.evaluate(() => {
+        const m = window.__vtMap, R = window.__vtPick;
+        const W = m.getCanvas().clientWidth, H = m.getCanvas().clientHeight;
+        for (let y = 160; y < H - 160; y += 23) for (let x = 160; x < W - 160; x += 29) {
+          const p = { x, y };
+          if (!R.candidates({ point: p, originalEvent: {} }).length) return p;
+        }
+        return null;
+      });
+      if (!bare) fail("no bare-ground spot found in the top-down view");
+      else {
+        const { card, decided } = await clickAt(bare);
+        prInfo.bare = { card: card?.title ?? null, decided: decided.source ?? null };
+        if (card?.title !== "Starlink coverage") fail(`a click on bare ground opened ${card ? `"${card.title}"` : "no card"} (the coverage report must still answer there)`);
+      }
+
+      // 3. a satellite where it is DRAWN, tilted
+      await camera({ center: [5.5, 50], zoom: 3.2, pitch: 55, bearing: 15 });
+      await page.waitForTimeout(2000);
+      const ss = await pickerSpot("orbital_sats", 12);
+      prInfo.sat = { spot: ss };
+      if (!ss || ss.why) fail(`tilt55: ${ss?.why || "no satellite spot"}`);
+      else {
+        const { card, decided } = await clickAt(ss);
+        prInfo.sat.card = card?.title ?? null; prInfo.sat.decided = decided.source ?? null;
+        if (!card || !satNames.has(card.title) || decided.source !== "orbital_sats") fail(`tilt55: a click on a drawn satellite (${ss.d.toFixed(1)} px) opened ${card ? `"${card.title}"` : "no card"} (router chose ${decided.source})`);
+        await page.screenshot({ path: path.join(OUT, "data-pickrouter-sat-1440.png") }).catch(() => {});
+      }
+
+      // 4. a plane where it is DRAWN, tilted, at 3D-aircraft zoom (satellites fade out by then; they stay switched on)
+      await closeCard();
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      if (!(await flip("aircraft", true))) fail("the aircraft toggle never landed");
+      await hidePanel();
+      const target = FIXTURES["/api/data/aircraft"].aircraft
+        .filter((a) => !a.on_ground && a.altitude_m != null && a.altitude_m > 1500)
+        .map((a) => ({ a, d: Math.hypot(a.lon + 104.99, a.lat - 39.74) }))
+        .sort((p, q) => p.d - q.d)[0].a;
+      await camera({ center: [target.lon, target.lat], zoom: 9.4, pitch: 55, bearing: -25 });
+      let ps = null;
+      for (let i = 0; i < 12 && (!ps || ps.why); i++) { await page.waitForTimeout(700); ps = await pickerSpot("aircraft-3d", 10); }
+      prInfo.plane = { spot: ps };
+      if (!ps || ps.why) fail(`tilt55 plane: ${ps?.why || "no plane spot"}`);
+      else {
+        const { card, decided } = await clickAt(ps);
+        prInfo.plane.card = card?.title ?? null; prInfo.plane.decided = decided.source ?? null;
+        if (!card || card.title === "Starlink coverage" || decided.source !== "aircraft-3d") fail(`tilt55: a click on a drawn plane (${ps.d.toFixed(1)} px) opened ${card ? `"${card.title}"` : "no card"} (router chose ${decided.source})`);
+        await page.screenshot({ path: path.join(OUT, "data-pickrouter-plane-1440.png") }).catch(() => {});
+      }
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of prErrors) fail("pageerror: " + e);
+    console.log("\n[PICK ROUTER] " + JSON.stringify(prInfo));
+    await ctx.close();
+    results.push({ page: "data-pickrouter", width: 1440, label: "pick-router", screenshot: path.join(OUT, "data-pickrouter-cable-1440.png"),
+                   tti: null, perf: {}, failures: prFailures, warnings: [], info: { pickRouter: prInfo } });
+  }
+
   // ── AIRPORT TRAFFIC battery ([PRODUCT] 2026-11-20; components/AirportTraffic.tsx over GET
   // /api/data/swim/tfms/active) ────────────────────────────────────────────
   // The FAA airport card's Traffic row, driven through the real map: the FAA airport layer is switched on, an
