@@ -679,7 +679,7 @@ export default function TimeScrubber({ map, onClose }: {
             )}
           </div>
           <div className="vt-timescrub-cov-note" data-vt-timescrub-straits-source>
-            Distinct vessels crossing each line in our terrestrial AIS archive, per hour; raw counts, not official transits. Coverage is the share of the last 7 days with vessels seen near the line. Gate lines: {straits?.data?.source ?? "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0"}.
+            Distinct vessels crossing each line in our terrestrial AIS archive, per hour; raw counts, not official transits. Coverage is the share of hours in the last 7 days with at least two vessels seen on EACH side of the line. Gate lines: {straits?.data?.source ?? "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0"}.
           </div>
         </div>
       )}

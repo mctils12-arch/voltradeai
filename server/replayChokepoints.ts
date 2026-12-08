@@ -28,7 +28,7 @@
  */
 import type { Express } from "express";
 import {
-  GATES, GATES_LEFT_OUT, GATE_SOURCE, coverageClass, readChokepointRecords, COVERAGE_WINDOW_HOURS,
+  GATES, GATES_LEFT_OUT, GATE_SOURCE, coverageClass, coverageValue, readChokepointRecords, COVERAGE_WINDOW_HOURS, type Gate,
   type CoverageClass, type GateHourRecord, type GateHourOk, type ShipClass,
 } from "./chokepointTransits";
 
@@ -98,10 +98,10 @@ export interface StraitsAtAnswer {
 
 export const STRAITS_BASIS =
   "Distinct vessels whose archived AIS fixes cross each strait's IHO S-23 limit line, counted per hour from our own " +
-  "terrestrial AIS archive, with the vessels seen near the line as the receiver-coverage reading. Where coverage is thin, " +
+  "terrestrial AIS archive, with the vessels seen on each side of the line as the receiver-coverage reading (both sides must be seen). Where coverage is thin, " +
   "a zero means no receiver, not a closed strait. RAW derived counts, not an official transit count and not a signal.";
 
-export interface StraitsDeps { baseDir?: string; nowMs?: number }
+export interface StraitsDeps { baseDir?: string; nowMs?: number; /** tests: another gate table */ gates?: readonly Gate[] }
 const cache = new Map<string, { at: number; ttl: number; body: StraitsAtAnswer }>();
 export function _clearStraitsCache(): void { cache.clear(); }
 
@@ -121,7 +121,7 @@ export function buildStraitsAt(atSec: number, deps: StraitsDeps = {}): StraitsAt
     if (!m) { m = new Map(); byGate.set(r.gate, m); }
     m.set(r.t, r);
   }
-  const gates = GATES.map((g): StraitReading => {
+  const gates = (deps.gates ?? GATES).map((g): StraitReading => {
     const m = byGate.get(g.id) ?? new Map<number, GateHourRecord>();
     const cur = m.get(hourSec);
     const okRec = cur && cur.state === "ok" ? (cur as GateHourOk) : null;
@@ -137,7 +137,7 @@ export function buildStraitsAt(atSec: number, deps: StraitsDeps = {}): StraitsAt
     const box: Array<number | null> = [];
     for (let h = hourSec - (COVERAGE_WINDOW_HOURS - 1) * H; h <= hourSec; h += H) {
       const r = m.get(h);
-      box.push(r && r.state === "ok" ? r.box_vessels : null);
+      box.push(coverageValue(r)); // two-sided: the smaller side's vessels, null on a line without sides
     }
     const coverage = coverageClass(box);
     return {

@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
-  GATES, GATES_LEFT_OUT, GATE_SOURCE, crossesGate, seaOf, gateBox, shipClass, countHour, readGateFixes,
+  GATES, GATES_LEFT_OUT, GATE_SOURCE, coverageValue, crossesGate, seaOf, gateBox, shipClass, countHour, readGateFixes,
   runChokepointPass, coverageClass, chokepointDir, _resetChokepointsForTests, readChokepointRecords, inUsSession,
   COVERAGE_MIN_VESSELS, MAX_FIX_GAP_SEC, CHOKEPOINT_MAX_ATTEMPTS, CHOKEPOINT_READ_MAX_DAYS, CHOKEPOINT_HOURS_PER_PASS_IN_SESSION,
   type Fix, type GateHourOk, type GateHourNoData,
@@ -73,6 +73,9 @@ test("one hour: distinct crossing vessels by sea and class, box coverage, a back
   assert.deepEqual(r.class, { cargo: 0, tanker: 1, passenger: 1, other: 0 });
   assert.equal(r.box_vessels, 3);
   assert.equal(r.box_fixes, 7);
+  assert.deepEqual(r.box_sides, { "Persian Gulf": 3, "Gulf of Oman": 2 }, "per side of the line: A and C were on both, B only in the Gulf");
+  assert.equal(coverageValue(r), 2, "two-sided coverage is the smaller side");
+  assert.deepEqual(records.find((x) => x.gate === "dover")!.box_sides, { "English Channel": 0, "North Sea": 0 });
   assert.equal(records.find((x) => x.gate === "dover")!.crossings, 0);
   assert.equal(records.find((x) => x.gate === "dover")!.box_vessels, 0);
   // the next hour joins B's last fix to its first fix across the line
@@ -205,6 +208,26 @@ test("restart: the carry is rebuilt from the previous hour's own file, so a cros
   const rec = readChokepointRecords(h, h + H, { baseDir: base }).records.find((x) => x.gate === "hormuz") as GateHourOk;
   assert.equal(rec.crossings, 1);
   assert.equal(rec.carry, true);
+});
+
+test("two-sided coverage: hours counted before the change are recounted newest first while their raw hours exist; an unreadable one keeps its old line", async () => {
+  _resetChokepointsForTests();
+  const base = tmpBase();
+  const h = FIRST + 10 * H;
+  markDone(base, h + 2 * H);
+  const dir = chokepointDir(base);
+  // two hours counted the old way (no box_sides); only h+1 still has its raw hour
+  const old = (t: number) => GATES.map((g) => JSON.stringify({ gate: g.id, hour: "x", t, state: "ok", src: "local", carry: true, crossings: 0, dir: {}, class: { cargo: 0, tanker: 0, passenger: 0, other: 0 }, box_vessels: 0, box_fixes: 0 })).join("\n") + "\n";
+  fs.appendFileSync(path.join(dir, `${new Date(h * 1000).toISOString().slice(0, 10)}.jsonl`), old(h) + old(h + H));
+  writeVesselHour(base, h + H, [{ t: h + H + 60, i: "S", la: GULF[0], lo: GULF[1], st: 70 }, { t: h + H + 90, i: "T", la: GULF[0], lo: GULF[1] + 0.01, st: 70 }]);
+  const r = await runChokepointPass({ baseDir: base, nowMs: NOW_MS, coldSource: null, hoursPerPass: 1, ...quiet });
+  assert.equal(r.recounted, 1, "the readable hour, ahead of the backfill");
+  const recs = readChokepointRecords(h, h + 2 * H - 1, { baseDir: base }).records.filter((x) => x.gate === "hormuz") as GateHourOk[];
+  const byT = new Map(recs.map((x) => [x.t, x]));
+  assert.deepEqual(byT.get(h + H)!.box_sides, { "Persian Gulf": 2, "Gulf of Oman": 0 });
+  assert.equal(byT.get(h)!.box_sides, undefined, "no raw hour: never recounted, never overwritten with no data");
+  assert.equal(byT.get(h)!.state, "ok");
+  assert.equal(coverageValue(byT.get(h)), null, "a line without sides is not counted toward coverage");
 });
 
 test("restart with no readable previous hour: the hour says carry false, its count is a floor", async () => {

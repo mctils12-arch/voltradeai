@@ -123051,3 +123051,51 @@ HARNESS (`--page data`):
 
 RESULT vs PRIOR: held; no controller change was needed.
 STARVED: no (next: B3 PR 2, the scrub-bar markers, on the same stack; then bf1).
+
+## 2026-12-07 (Monday, before the open; local branch, pushed only on the lead's call) [RULE-REVIEW] — replay backend territory (server/chokepointTransits.ts coverage + record line + recount, server/replayChokepoints.ts and server/disruptionEvents.ts consumers + tests, datacore/manifests/chokepoints.json, one sentence in client/src/components/TimeScrubber.tsx) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — STRAIT COVERAGE IS TWO-SIDED (a measurement change to the measure filed with #1965)
+VERSION: v1.0.1624 (set at the lead's call; rebased onto main v1.0.1623).
+
+MEASUREMENT CHANGE, stated as the constitution asks (MEASUREMENT INTEGRITY):
+- WHAT CHANGES. An hour's coverage value used to be the distinct vessels in the gate box. It is now the SMALLER of the two per-side counts (`box_sides`, a new field on the record's line). The filed thresholds are unchanged: an hour counts when its value is ≥ 2; over 7 days the gate is thin under a 0.25 share, covered at 0.9 or more, partial between.
+- WHY: a NAMED BUG, not a wish to see better numbers. Singapore read "covered" while 1,628 of its 1,629 box fixes on 12-05 lay east of the line. One side's port approaches and anchorages filled the box alone (#1969's addendum).
+- BIAS DIRECTION. The new value is never higher than the old one: ≥ 2 vessels on each side implies ≥ 2 in the box. So the change can only lower a class. It moves toward fewer counts presented as traffic and toward the strait rule evaluating fewer gates. It cannot make any gate look better.
+- BEFORE vs AFTER ON IDENTICAL INPUTS. Raw vessel fixes in each gate's own box (line ends ± 0.25°), read through diag archive at least 10 s apart, split into UTC hours, both measures applied to the same hours. Gibraltar's reads hit the 5,000-row cap, so only the complete hours before each cut are used. Two separate sets of three days: the second set was read AFTER the first had suggested the change, so the result does not rest on the days that prompted it.
+
+Set 1: 12-01, 12-03, 12-05.
+
+| Gate | Hours | Before: share → class | After: share → class | Mean vessels/h, side A / side B |
+|---|---|---|---|---|
+| Hormuz | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Bab-el-Mandeb | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Gibraltar | 44 | 1.00 → covered | 0.93 → covered | Atlantic 149.5 / Mediterranean 13.2 |
+| Dover | 72 | 1.00 → covered | 1.00 → covered | Channel 27.8 / North Sea 33.0 |
+| Bosporus | 72 | 0.04 → thin | 0.00 → thin | Marmara 1.4 / Black Sea 0 |
+| Singapore | 72 | 1.00 → covered | 0.00 → thin | Malacca 0 / Singapore 42.9 |
+
+Set 2: 12-02, 12-04, 12-06.
+
+| Gate | Hours | Before: share → class | After: share → class | Mean vessels/h, side A / side B |
+|---|---|---|---|---|
+| Hormuz | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Bab-el-Mandeb | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Gibraltar | 45 | 1.00 → covered | 1.00 → covered | Atlantic 150.3 / Mediterranean 8.2 |
+| Dover | 72 | 1.00 → covered | 1.00 → covered | Channel 32.6 / North Sea 36.3 |
+| Bosporus | 72 | 0.12 → thin | 0.00 → thin | Marmara 2.4 / Black Sea 0 |
+| Singapore | 72 | 1.00 → covered | 0.00 → thin | Malacca 0 / Singapore 42.1 |
+
+- READING.
+  - Singapore resolves to THIN on both sets, so its `under_review` flag is replaced by the measured class. The mechanism stays in the gate table for future use, with tests on a test gate.
+  - Dover passes on both sides on every hour.
+  - Gibraltar stays covered, but its Mediterranean side sees an eighteenth to a tenth of the Atlantic side's vessels (8–13 an hour). It fell under 2 in 3 of 44 hours in set 1, so a worse week could move it to partial. Watch it, don't assume it.
+  - Bosporus moves from thin-with-some-hours to plain thin: nothing is seen on the Black Sea side. The live record had read it "partial", traffic_reading true, at 2026-11-08T12 under the old measure: the same one-sided failure, now closed.
+- RECORD COMPATIBILITY.
+  - Lines written before the change carry no `box_sides`. They count as null (not covered), never as a guess.
+  - The pass recounts such hours newest first, ahead of the remaining backfill, while their raw hours are still on the volume or in R2. Attempts are bounded. A hour that can't be read keeps its old line and is never overwritten with "no data". The reader keeps the last line per gate-hour, so the new line replaces the old one.
+  - The heartbeat line now says how many hours were recounted. Hours past the raw retention stay side-less: their coverage reads "unknown", not covered.
+- UI: the Time Machine's source note now says coverage is "the share of hours in the last 7 days with at least two vessels seen on EACH side of the line". The replay answer's basis sentence says the same.
+- TESTS:
+  - countHour emits per-side counts, and coverageValue takes the smaller side.
+  - The recount, against a real pass: it recounts the readable hour, leaves the unreadable one, and never writes "no data" over a counted hour.
+  - Replay: a busy one-sided box reads thin; a side-less line reads unknown; the under-review mechanism is shown on a test gate.
+  - Rule 2: one-sided and side-less days are excluded as not covered; under review is shown on a test gate.
+  - No gate in GATES carries the flag.
