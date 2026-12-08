@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fmtKm, fmtMeters, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtKilograms, splitUnit,
+  fmtKm, fmtMeters, fmtMetersSmall, fmtMillimeters, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtKilograms, splitUnit,
   getUnits, setUnits, subscribeUnits, readUnitsPref,
 } from './units.ts';
 
@@ -99,4 +99,10 @@ test('mass follows the live preference like every other formatter', () => {
   assert.equal(fmtKilograms(1_000_000), '1.0K t');
   setUnits('imperial');
   assert.ok(fmtKilograms(1_000_000).endsWith('short tons'));
+});
+
+test('pipe diameters: millimetres in metric, whole inches in imperial', () => {
+  assert.equal(fmtMillimeters(914, 'metric'), '914 mm');
+  assert.equal(fmtMillimeters(914.4, 'imperial'), '36 in');
+  assert.equal(fmtMillimeters(null, 'metric'), 'no data');
 });

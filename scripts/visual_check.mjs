@@ -3863,7 +3863,18 @@ function startServer() {
       if (!existsSync(fp)) fp = path.join(DIST, "index.html"); // SPA fallback
       try {
         const body = readFileSync(fp);
-        res.writeHead(200, { "content-type": MIME[path.extname(fp)] || "application/octet-stream" });
+        // HTTP Range (2026-12-07, pipelines battery): PMTiles sources read byte ranges and refuse a 200 full-body
+        // answer, so the production server's range support (express static) is mirrored here for real files
+        const range = /^bytes=(\d+)-(\d*)$/.exec(String(req.headers.range || ""));
+        if (range && fp !== path.join(DIST, "index.html")) {
+          const start = Number(range[1]);
+          const end = range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
+          if (start >= body.length || start > end) { res.writeHead(416, { "content-range": `bytes */${body.length}` }); return res.end(); }
+          res.writeHead(206, { "content-type": MIME[path.extname(fp)] || "application/octet-stream", "accept-ranges": "bytes",
+            "content-range": `bytes ${start}-${end}/${body.length}`, "content-length": end - start + 1 });
+          return res.end(body.subarray(start, end + 1));
+        }
+        res.writeHead(200, { "content-type": MIME[path.extname(fp)] || "application/octet-stream", "accept-ranges": "bytes" });
         res.end(body);
       } catch {
         res.writeHead(404); res.end("nf");
@@ -9825,6 +9836,164 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-platforms", width: 1440, label: "offshore-platforms", screenshot: path.join(OUT, "data-platforms-1440.png"),
                    tti: null, perf: {}, failures: opFailures, warnings: [], info: { offshorePlatforms: opInfo } });
+  }
+
+  // ── PIPELINES battery ([PRODUCT] 2026-12-07; the /data map's pipelines layer, zoom-gated PMTiles
+  // client/public/tiles/pipelines.pmtiles + pipelines.meta.json via lib/pipelines.ts) ──────────────────────
+  // Owner 2026-12-07: "add ... pipe lines and the info on them". Driven through the real map with the real committed
+  // tiles: nothing fetched or drawn while off; switched on, ONE line layer on a vector source; the legend lists the
+  // eight substances in the map's colours and order plus the two dash meanings; trunk lines are already drawn at
+  // zoom 3 over the US; a line in Texas opens a card that says what it carries and from which source, with the
+  // asked-for rows and the flow note, no filler, inside the window at 1440, 768, 390 and S24. Switched off, it goes.
+  // `--page pipelines` runs this battery alone.
+  if (!only || only === "data" || only === "pipelines") {
+    const plFailures = [];
+    const plInfo = {};
+    const fail = (m) => plFailures.push("pipelines: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const plErrors = [];
+    page.on("pageerror", (e) => plErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "pipelines");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/pipelines\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try { const l = m.getLayer("pipelines-line"); if (l) layer = { type: l.type, color: JSON.stringify(m.getPaintProperty("pipelines-line", "line-color")) }; } catch {}
+      try { const s = m.getSource("pipelines"); if (s) src = s.type; } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const clickLine = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-96.5, 31.0], zoom: 6, pitch: 0, bearing: 0 }));
+      await settle();
+      let spot = null;
+      for (let i = 0; i < 20 && !spot; i++) {
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            const rect = m.getContainer().getBoundingClientRect();
+            // only where the canvas itself is under the pointer (not the layers panel or a card), and where a
+            // point query at that exact pixel hits a line, as the layer's own click handler will
+            for (let y = 120; y < rect.height - 120 && y < 700; y += 7) {
+              for (let x = 100; x < rect.width - 100; x += 7) {
+                const el = document.elementFromPoint(rect.left + x, rect.top + y);
+                if (!el || el.tagName !== "CANVAS") continue;
+                const hit = m.queryRenderedFeatures([x, y], { layers: ["pipelines-line"] });
+                if (hit.length) return { x: rect.left + x, y: rect.top + y, s: hit[0].properties.s };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+        if (!spot) await page.waitForTimeout(500);
+      }
+      if (!spot) { fail(`${w}: no pipeline line rendered over Texas at z6`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a pipeline opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      plInfo[`card${w}`] = { src: spot.s, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["What it carries", "Operator", "Owners", "Runs from / to", "Diameter", "Design capacity", "Flow", "Status", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/Not public/.test(c?.facts.Flow || "")) fail(`${w}: Flow reads "${c?.facts.Flow}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-pipelines-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (tileCalls.length) fail(`${tileCalls.length} tile/meta requests before the layer is switched on`);
+      if (!(await flip("pipelines", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      plInfo.layer = st?.layer?.type; plInfo.source = st?.src;
+      if (st?.layer?.type !== "line" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one line layer on a vector source)`);
+      // trunk lines at a low zoom: drawn over the US at z3
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await settle();
+      plInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["pipelines-line"] }).length);
+      if (!(plInfo.renderedZ3 > 0)) fail("no trunk line drawn over the US at z3");
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-pipe-substance]")).map((el) => ({
+        c: el.getAttribute("data-vt-pipe-substance"), color: getComputedStyle(el.querySelector("i")).backgroundColor })));
+      plInfo.legend = legend.map((x) => x.c);
+      const expr = JSON.parse(st?.layer?.color || "[]");
+      const pairs = []; for (let i = 2; i + 1 < expr.length; i += 2) pairs.push([expr[i], expr[i + 1]]);
+      const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+      if (JSON.stringify(legend.map((x) => x.c)) !== JSON.stringify(pairs.map((p) => p[0]))) fail(`legend order ${JSON.stringify(plInfo.legend)} differs from the map's`);
+      for (const [c, hex] of pairs) { const chip = legend.find((x) => x.c === c); if (chip && chip.color !== hexToRgb(hex)) fail(`legend chip ${c} is ${chip.color}, the map draws ${hex}`); }
+      await page.screenshot({ path: path.join(OUT, "data-pipelines-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickLine(1440);
+      await page.screenshot({ path: path.join(OUT, "data-pipelines-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickLine(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("pipelines", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of plErrors) fail("pageerror: " + e);
+    console.log("\n[PIPELINES] " + JSON.stringify(plInfo) + (plFailures.length ? "\n  ✗ " + plFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-pipelines", width: 1440, label: "pipelines", screenshot: path.join(OUT, "data-pipelines-1440.png"),
+                   tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────

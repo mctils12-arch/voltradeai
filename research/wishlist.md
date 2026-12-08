@@ -5332,3 +5332,11 @@ Found while re-reading GEM's terms at the source for the offshore platforms laye
   3. Inference: no.
   4. Paid: global per-platform ownership/production and rig tracking are sold by Rystad Energy, S&P Global (IHS Petrodata rig data) and Wood Mackenzie, price by quote. Not proposed: the free national registers cover the two densest basins we show.
 THE ASK: none.
+## 2026-12-07 — PIPELINES: what is not in our free sources (BUILD-FIRST; map agent)
+- WHAT WE BUILT FREE: the pipelines layer (US EIA public domain, Norwegian Offshore Directorate NLOD, OpenStreetMap ODbL), zoom-gated vector tiles; counts in research/experiments.md.
+- MISSING: owners/consortia and design capacity for most lines, diameters for EIA lines, routes for countries OSM maps thinly, and live flows.
+  1. Raw material: GEM's Global Gas/Oil Infrastructure Trackers hold routes, owners, capacity and status worldwide — but GEM's download form asks for a non-commercial promise (flag filed 2026-12-07 with PR #1983's licence entry); not used until the owner decides. PHMSA's NPMS holds US diameters but restricts GIS export to government/operators.
+  2. Accumulation: not applicable to routes; flows could be archived from ENTSOG daily (pl-1, licence conditional).
+  3. Inference: none attempted (no capacity from diameter, no route from endpoints).
+  4. Paid: Rystad, Wood Mackenzie, S&P Global (pipeline databases), Kpler/ICIS for flows; price by quote. Not proposed.
+THE ASK: the owner's GEM decision (PR #1983 entry) unlocks most of the missing owner/capacity fields for free.
