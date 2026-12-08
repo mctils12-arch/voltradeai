@@ -123571,7 +123571,7 @@ END-TO-END PIXEL CHECK. The field gate alone proved only that the layer's transi
   - noise 3.8 / 1.2 px (z12.2) and 2.6 / 2.9 px (z10.8).
 - Full `--page data` on the branch: 0 hard failures.
 ## 2026-12-08 [PRODUCT] — T-CLIENT, Map Master Prompt Agent C (Part 4 item 2, STATUS COLOURS): client/src/lib/assetStatus.ts + test (new), client/src/lib/pipelines.ts + test, client/src/lib/offshorePlatforms.ts, scripts/offshore_platforms_build.py + test_offshore_platforms_build.py, client/public/platforms/offshore_platforms.json (rebuilt from the 2026-12-07 cache), scripts/pipelines_build.py (registry wording only), the platforms + pipelines harness batteries, a few legend lines in datamap.tsx (last commit) + shared (datacore/layers.json pipelines description, research/experiments.md) — ONE STATUS REGISTRY FOR PIPELINES, PLATFORMS AND (NEXT) WELLS
-VERSION: v__TBD__ (set by the lead at the merge slot).
+VERSION: v1.0.1641 (set by the lead at the merge slot).
 OWNER'S WORDS (2026-12-07): "add oil rigs and pipe lines and the info ojn them as well". Part 4 as the lead read it: an asset is drawn by its STATUS from the source's own field through a documented decode table; unknown is its own class; not-built routes are dashed; colours are DESIGN.md tokens; the Legend comes from the same table.
 PRIOR: most lines and platforms carry no status at all, so the honest result is a map that is mostly "not stated". I expected the change to make the layers look emptier, not richer, and that the main fix would be removing an inference rather than adding information.
 AUDIT (pipelines, rebuilt from the build's cached sources; share of lines / of km):
