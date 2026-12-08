@@ -63,7 +63,46 @@ export interface EventMap {
   getLayer(id: string): unknown; addLayer(def: unknown, beforeId?: string): void; removeLayer(id: string): void;
 }
 /** `source` = tilesetSource("asset_events") from lib/tileset.ts; `withChanges` when the manifest lists the status_changes sublayer. */
+// ── Law IV (RENDERING & MOTION LAW): declared cap, VRAM budget, teardown ─────
+export const maxFeatures = ASSET_EVENT_MAX_FEATURES;
+/** MB: point tiles in view (largest tile 247 KB at z4) and three symbols. */
+export const vramBudget = 8;
+let attached: EventMap | null = null;
+/** Teardown on toggle-off: removes this layer's style layers and source from the map it was added to. Idempotent. */
+export function dispose(): void {
+  if (attached) removeAssetEventLayers(attached);
+  attached = null;
+}
+
+/** The served tileset entry, as lib/tileset.ts's TilesetEntryView gives it (only the fields read here). */
+export interface EventTilesetEntry {
+  manifest: { built_at: string; source_date?: string | null; tileset: { sublayers: Array<{ id: string; feature_count: number }> } };
+  held: { since: number; reason: string } | null;
+}
+const DAY_MS = 86_400_000;
+const ago = (iso: string | null | undefined, nowMs: number): string | null => {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const d = Math.max(0, Math.floor((nowMs - t) / DAY_MS));
+  return d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
+};
+/** Status line (Law V) from the served tileset entry and the clock. */
+export function assetEventStatusLine(e: EventTilesetEntry | null | undefined, nowMs: number, unavailable?: string): string {
+  if (!e) return `Pipeline incidents: the tileset is not published yet${unavailable ? ` (${unavailable})` : ""}.`;
+  const count = (id: string) => e.manifest.tileset.sublayers.filter((s) => s.id === id).reduce((n, s) => n + (s.feature_count || 0), 0);
+  const inc = count("pipeline_incidents"), ch = count("status_changes");
+  const src = ago(e.manifest.source_date, nowMs), built = ago(e.manifest.built_at, nowMs);
+  return [
+    `Pipeline incidents: ${inc.toLocaleString("en-US")} PHMSA reports since 2010${ch ? `; ${ch.toLocaleString("en-US")} status changes between our builds` : ""}`,
+    src ? `reports as of ${String(e.manifest.source_date).slice(0, 10)} (${src})` : "the reports' date is not stated",
+    built ? `built ${built}` : null,
+    e.held ? "the server could not re-read the published version; this is the last one it read" : null,
+    "raw records as filed; nothing inferred",
+  ].filter(Boolean).join(" · ");
+}
+
 export function addAssetEventLayers(map: EventMap, source: Record<string, unknown>, withChanges = false): void {
+  attached = map;
   if (!map.getSource(ASSET_EVENT_SOURCE_ID)) map.addSource(ASSET_EVENT_SOURCE_ID, { ...source, attribution: ASSET_EVENT_ATTRIBUTION });
   if (!map.getLayer(INCIDENT_LAYER_ID)) map.addLayer(incidentLayerDef());
   if (withChanges && !map.getLayer(CHANGE_LAYER_ID)) map.addLayer(changeLayerDef());

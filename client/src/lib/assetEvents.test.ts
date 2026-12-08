@@ -69,3 +69,27 @@ test("change card: dated by the two builds, never a claim about the asset when a
   assert.match(r.body, /not a claim about the asset/);
   assert.equal(facts(r).After, undefined);
 });
+
+test("Law IV exports, module dispose(), status line from the tileset entry and the clock", async () => {
+  const mod = await import("./assetEvents.ts");
+  const { verifyLayerContract } = await import("../render/layerContract.ts");
+  assert.deepEqual(verifyLayerContract("asset_events", mod as never), []);
+  const layers = new Map<string, unknown>(); const sources = new Map<string, unknown>();
+  const map = {
+    getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, s); },
+    removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
+    addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+  };
+  mod.addAssetEventLayers(map, { type: "vector", url: "pmtiles:///tiles-r2/x.pmtiles" }, true);
+  mod.dispose();
+  mod.dispose();
+  assert.equal(layers.size + sources.size, 0);
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const e = { held: null, manifest: { built_at: "2026-12-08T21:25:57Z", source_date: "2026-12-08",
+    tileset: { sublayers: [{ id: "pipeline_incidents", feature_count: 7846 }] } } };
+  const line = mod.assetEventStatusLine(e, now);
+  assert.match(line, /7,846 PHMSA reports since 2010/);
+  assert.match(line, /reports as of 2026-12-08 \(2 days ago\)/);
+  assert.doesNotMatch(line, /status changes/);
+  assert.match(mod.assetEventStatusLine(null, now, "pointer not readable"), /not published yet \(pointer not readable\)/);
+});
