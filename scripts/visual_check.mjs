@@ -11175,6 +11175,102 @@ async function main() {
         if (!c || c.pixelGapPx == null) z3Failures.push(`zoom3d ${vp.tag} pixel-check noise stop ${z}: not measured (${c && c.why})`);
       }
     };
+    // B2 hand-off gate, px per 0.1 zoom that the hand-off itself adds. Measured 2026-12-08 at 25° tilt: the
+    // icon→silhouette separation is 7-22 px (median 14-16) at 1440 and 13-14 px at S24, so a hard switch moves
+    // 13-16 px in one step and a 0.5-zoom crossfade about 3 px. 5 px: below the smallest separation a hard
+    // switch can show, above a fifth of the largest (the crossfade's share changes 0.2 per 0.1 zoom).
+    const Z3_HANDOFF_TOL_PX = 5;
+    const handoffSweep = async (page, vp, out) => {
+      // B2 HAND-OFF SWEEP (2026-12-08): the same camera (target centre, 25° tilt) from z7.7 to z8.4 in 0.1 steps.
+      // At each step: the target's 2D icon (its rendered, glided symbol) with the opacity MapLibre gives it at
+      // that zoom, and its 3D silhouette (the air layer's glided instance at its drawn altitude, projected with
+      // MapLibre's own frame data) with the layer's fade (getHandoffFade; main has none: 1 from AIR_3D_MIN_ZOOM,
+      // else 0). What the eye follows is the opacity-weighted point of the two; the gate is its largest move
+      // per 0.1 zoom. Main jumps the whole icon→silhouette distance in one step at 8.05.
+      await page.keyboard.press("Escape").catch(() => {});
+      out.handoffSweep = [];
+      // warm-up: the camera's first visit to this view loads its tiles and symbol placement
+      await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, { center: [END.lng, END.lat], zoom: 7.6, pitch: 25, bearing: 0 });
+      await page.waitForTimeout(3000);
+      for (let zz = 77; zz <= 84; zz++) {
+        const z = zz / 10;
+        await page.evaluate((c) => { const m = window.__vtMap; m.stop(); m.jumpTo(c); }, { center: [END.lng, END.lat], zoom: z, pitch: 25, bearing: 0 });
+        await page.waitForTimeout(1500);
+        const sw = await page.evaluate((tgt) => {
+          const m = window.__vtMap, L = window.__vtAir, T = m.transform, zoom = m.getZoom();
+          const c = m.getCanvas(), W = c.clientWidth, H = c.clientHeight, rr = c.getBoundingClientRect(), R = 6371008.8;
+          // the icon and the opacity MapLibre evaluates for it now
+          const ids = (m.getStyle().layers || []).filter((l) => /^aircraft-sym$/.test(l.id)).map((l) => l.id);
+          let icon = null, iconA = 0;
+          try {
+            const fs = m.queryRenderedFeatures({ layers: ids }).filter((f) => tgt.calls.includes(f.properties && f.properties.callsign));
+            if (fs.length) {
+              const p = m.project(fs[0].geometry.coordinates);
+              icon = [rr.left + p.x, rr.top + p.y];
+              const op = m.getPaintProperty("aircraft-sym", "icon-opacity");
+              if (typeof op === "number") iconA = op;
+              else if (Array.isArray(op) && op[0] === "interpolate") {
+                const st = op.slice(3);
+                if (zoom <= st[0]) iconA = st[1];
+                else if (zoom >= st[st.length - 2]) iconA = st[st.length - 1];
+                else for (let i = 0; i + 3 < st.length; i += 2) if (zoom >= st[i] && zoom <= st[i + 2]) iconA = st[i + 1] + (st[i + 3] - st[i + 1]) * (zoom - st[i]) / (st[i + 2] - st[i]);
+              }
+            }
+          } catch { icon = null; }
+          // the silhouette: the glided instance, at its drawn altitude, through MapLibre's own projection
+          let sil = null;
+          const silA = L && L.getHandoffFade ? L.getHandoffFade() : (zoom >= 8.05 ? 1 : 0);
+          try {
+            const inst = L && L.getInstances && L.getInstances();
+            const mx = (tgt.lon + 180) / 360, la = tgt.lat * Math.PI / 180;
+            const my = (1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2;
+            let best = -1, bd = Infinity;
+            if (inst) for (let i = 0; i + 8 < inst.length; i += 9) { const d = Math.hypot(inst[i] - mx, inst[i + 1] - my); if (d < bd) { bd = d; best = i; } }
+            if (best >= 0 && bd < 1e-4) {
+              const dt = L.getGlideDtSec ? L.getGlideDtSec() : 0;
+              const x = (((inst[best] + inst[best + 6] * dt) % 1) + 1) % 1, y = Math.min(1, Math.max(0, inst[best + 1] + inst[best + 7] * dt));
+              const h = inst[best + 2] * (L.getAltScale ? L.getAltScale() : 1);
+              const pd = T.getProjectionDataForCustomLayer(true), globe = !!T.isGlobeRendering;
+              const sx = x * Math.PI * 2 + Math.PI, sy = 2 * Math.atan(Math.exp(Math.PI - y * Math.PI * 2)) - Math.PI * 0.5, len = Math.cos(sy), r = 1 + h / R;
+              const M = pd.mainMatrix;
+              const v = globe ? [Math.sin(sx) * len * r, Math.sin(sy) * r, Math.cos(sx) * len * r] : [x, y, h / (2 * Math.PI * R * Math.cos(sy))];
+              const w = M[3] * v[0] + M[7] * v[1] + M[11] * v[2] + M[15];
+              if (w > 0) sil = [rr.left + ((((M[0] * v[0] + M[4] * v[1] + M[8] * v[2] + M[12]) / w) + 1) / 2) * W, rr.top + ((1 - (M[1] * v[0] + M[5] * v[1] + M[9] * v[2] + M[13]) / w) / 2) * H];
+            }
+          } catch { sil = null; }
+          return { zoom: Math.round(zoom * 100) / 100, icon: icon && icon.map((q) => Math.round(q * 10) / 10), iconA: Math.round(iconA * 100) / 100,
+                   sil: sil && sil.map((q) => Math.round(q * 10) / 10), silA: Math.round(silA * 100) / 100 };
+        }, { lon: target.lon, lat: target.lat, calls: targetCalls });
+        const wi = sw.icon ? sw.iconA : 0, ws = sw.sil ? sw.silA : 0;
+        sw.seen = wi + ws > 0 ? [Math.round(((sw.icon ? sw.icon[0] * wi : 0) + (sw.sil ? sw.sil[0] * ws : 0)) / (wi + ws) * 10) / 10,
+                                 Math.round(((sw.icon ? sw.icon[1] * wi : 0) + (sw.sil ? sw.sil[1] * ws : 0)) / (wi + ws) * 10) / 10] : null;
+        out.handoffSweep.push(sw);
+      }
+      // The raw step of the weighted point also carries the plane's own motion (the icon's 300 ms glide writes
+      // and the 15 s poll each move it a few px), so the gate isolates what the hand-off adds: per 0.1 zoom, the
+      // change of the silhouette's share of the weight times the icon→silhouette separation (the median over
+      // the steps where both are measured). A hard switch moves the whole separation in one step.
+      let maxStep = 0, gaps = 0, maxDw = 0;
+      const seps = [];
+      for (const sw of out.handoffSweep) if (sw.icon && sw.sil) seps.push(Math.hypot(sw.sil[0] - sw.icon[0], sw.sil[1] - sw.icon[1]));
+      seps.sort((a, b) => a - b);
+      const sep = seps.length ? seps[Math.floor(seps.length / 2)] : null;
+      const share = (sw) => { const wi = sw.icon ? sw.iconA : 0, ws = sw.sil ? sw.silA : 0; return wi + ws > 0 ? ws / (wi + ws) : null; };
+      for (let i = 1; i < out.handoffSweep.length; i++) {
+        const a = out.handoffSweep[i - 1], b = out.handoffSweep[i];
+        if (!a.seen || !b.seen) { gaps++; continue; }
+        maxStep = Math.max(maxStep, Math.round(Math.hypot(b.seen[0] - a.seen[0], b.seen[1] - a.seen[1]) * 10) / 10);
+        const sa = share(a), sb = share(b);
+        if (sa != null && sb != null) maxDw = Math.max(maxDw, Math.abs(sb - sa));
+      }
+      out.handoffMaxStepPx = maxStep;
+      out.handoffSeparationPx = sep == null ? null : Math.round(sep * 10) / 10;
+      out.handoffMovePx = sep == null ? null : Math.round(maxDw * sep * 10) / 10;
+      console.log(`[zoom3d ${vp.tag}] hand-off sweep: move ${out.handoffMovePx} px per 0.1 zoom (largest share change ${Math.round(maxDw * 100) / 100} x separation ${out.handoffSeparationPx} px); raw weighted-point step ${maxStep} px ` + JSON.stringify(out.handoffSweep));
+      if (gaps) z3Failures.push(`zoom3d ${vp.tag} hand-off sweep: the plane was not drawn at ${gaps} of the zoom steps (${JSON.stringify(out.handoffSweep.filter((s) => !s.seen).map((s) => s.zoom))})`);
+      else if (out.handoffMovePx == null) z3Failures.push(`zoom3d ${vp.tag} hand-off sweep: icon and silhouette never measured together`);
+      else if (out.handoffMovePx > Z3_HANDOFF_TOL_PX) z3Failures.push(`zoom3d ${vp.tag} hand-off: the plane moves ${out.handoffMovePx} px in one 0.1-zoom step from the hand-off alone (separation ${out.handoffSeparationPx} px; tolerance ${Z3_HANDOFF_TOL_PX} px)`);
+    };
     const tileCache = new Map();
     const pngTile = (k, fill) => {
       if (tileCache.has(k)) return tileCache.get(k);
@@ -11275,6 +11371,16 @@ async function main() {
     };
     for (const vp of [{ w: 1440, h: 900, dpr: 1, tag: "1440" }, { w: 412, h: 915, dpr: 2, tag: "s24" }]) {
       const out = {};
+      // ZOOM3D_HANDOFF_ONLY=1: only the hand-off sweep — for before/after and control runs
+      if (process.env.ZOOM3D_HANDOFF_ONLY) {
+        try {
+          const { ctx, page } = await boot(vp);
+          await handoffSweep(page, vp, out);
+          await ctx.close();
+        } catch (e) { z3Failures.push(`zoom3d ${vp.tag} hand-off only: ` + String(e?.message || e).split("\n")[0]); }
+        z3Info[vp.tag] = out;
+        continue;
+      }
       // ZOOM3D_PIXEL_ONLY=1: only the band pixel check (and its field gate) — for control runs
       if (process.env.ZOOM3D_PIXEL_ONLY) {
         try {
@@ -11696,6 +11802,7 @@ async function main() {
           else if (b.fieldGapPx > 1) z3Failures.push(`zoom3d ${vp.tag} ${b.tag} (globeness ${b.t}): the air layer draws up to ${b.fieldGapPx} px from where MapLibre's own layers draw (by tilt ${JSON.stringify(b.fieldPitch)}; layer transition ${b.layerT}) — tolerance 1 px`);
         }
         await runPixelChecks(page, vp, out);
+        await handoffSweep(page, vp, out);
         out.stepPageErrors = errs.slice(0, 5);
         await ctx.close();
       } catch (e) {
