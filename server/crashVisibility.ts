@@ -32,6 +32,13 @@
  *
  * Neither handler can throw: a crash handler that crashes is the one
  * failure mode worse than none.
+ *
+ * REPORTER HOOK (2026-12-06): an error-reporting service may ask to be told
+ * what these two handlers see (setCrashReporter; server/sentryServer.ts is the
+ * one caller). It is told AFTER the audit line is written, it cannot change
+ * whether the process lives or when it exits, and a reporter that throws is
+ * counted as a handler fault and otherwise ignored. With no reporter set,
+ * nothing here behaves differently.
  */
 
 export interface ProcessLike {
@@ -60,6 +67,21 @@ export const EXIT_GRACE_MS = 250;
 const DETAIL_MAX = 1500;
 
 const stats: CrashStats = { unhandledRejections: 0, uncaughtExceptions: 0, handlerFaults: 0, lastRejection: null, lastException: null };
+
+export type CrashReporter = (kind: "rejection" | "exception", reason: unknown) => void;
+let reporter: CrashReporter | null = null;
+/** Sets (or, with null, clears) the one reporter both handlers notify. */
+export function setCrashReporter(fn: CrashReporter | null): void {
+  reporter = fn;
+}
+function safeReport(kind: "rejection" | "exception", reason: unknown): void {
+  if (!reporter) return;
+  try {
+    reporter(kind, reason);
+  } catch (e) {
+    stats.handlerFaults += 1;
+  }
+}
 
 /** One line a human can act on: message first, then the top of the stack,
  *  bounded. Non-Error reasons (strings, objects, undefined) are stringified
@@ -128,6 +150,7 @@ export function installCrashHandlers(proc: ProcessLike, opts: InstallOpts): bool
     stats.unhandledRejections += 1;
     stats.lastRejection = { at: now().toISOString(), detail };
     safeAudit(FATAL_REJECTION, `unhandled promise rejection #${stats.unhandledRejections} (process kept alive; before 2026-09-16 this exited Node with no audit trace): ${detail}`);
+    safeReport("rejection", reason);
   });
 
   proc.on("uncaughtException", (err, origin) => {
@@ -135,6 +158,7 @@ export function installCrashHandlers(proc: ProcessLike, opts: InstallOpts): bool
     stats.uncaughtExceptions += 1;
     stats.lastException = { at: now().toISOString(), detail };
     safeAudit(FATAL_EXCEPTION, `uncaught exception (${origin}) — exiting 1 in ${EXIT_GRACE_MS}ms so Railway restarts a clean process: ${detail}`);
+    safeReport("exception", err);
     try {
       schedule(() => exit(1), EXIT_GRACE_MS);
     } catch (e) {
