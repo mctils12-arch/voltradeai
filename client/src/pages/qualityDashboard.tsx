@@ -201,7 +201,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
               <div className="vt-quality-section-head">
                 <span>Freshness</span>
                 <span className="vt-quality-section-sub">
-                  every archive, FAA cycle and scheduled job against its own expected cadence
+                  every archive, FAA cycle, scheduled job and built map dataset against its own expected cadence
                 </span>
               </div>
               {freshError && !fresh && <div className="vt-filings-sub">The freshness table did not load. Refresh asks again.</div>}
@@ -239,7 +239,10 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                   <div className="vt-filings-sub vt-streams-foot">
                     Late means older than twice the source's expected cadence, stale five times. An FAA source is fresh on the
                     cycle in effect and stale once a rollover is a day old. Sources written only when something happens, or
-                    by a session rather than the server, are shown with their age and not judged. Read at {fmtUtc(fresh.evaluated_at)}.
+                    by a session rather than the server, are shown with their age and not judged. A built map dataset (cables,
+                    platforms, pipelines, baked tilesets) is stale once its data, dated by its oldest source, is older than the
+                    limit it declares; its expected column is how often it should be rebuilt, and hovering its row gives the
+                    version, the limit and any refused rebuild. Read at {fmtUtc(fresh.evaluated_at)}.
                   </div>
                 </>
               )}

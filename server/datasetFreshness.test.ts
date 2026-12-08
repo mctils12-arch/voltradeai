@@ -1,0 +1,104 @@
+// /data map work order Part 2, piece 3: the stale alarm for built map datasets.
+// Each dataset declares how old its data may get (datacore/datasets.json
+// max_age_h); past it the freshness table's row is "stale", which degrades
+// /api/health's informational block and NEVER the HTTP code.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { datasetAge, datasetAgeSentence, whenMs, type DatasetDecl, type DatasetManifestLite } from "../shared/datasetFreshness";
+import { DATASET_DECLS, datasetRows, liveDatasetRows, setTilesetManifestSource } from "./datasetFreshness";
+import { buildFreshnessTable, freshnessHealthBlock, type FaaInputs } from "./freshnessTable";
+import { healthHttpCode } from "./healthGate";
+import indexJson from "../datacore/dataset_manifests.json";
+
+const H = 3_600_000;
+const DECL: DatasetDecl = { id: "wells", label: "Oil and gas wells", layer: "wells", storage: "repo", builder: "scripts/wells_build.py", rebuild_every_h: 720, max_age_h: 2160 };
+const SRC = Date.UTC(2026, 11, 1);
+const M: DatasetManifestLite = { dataset_id: "wells", version: "20261208T001206Z-3f2a9c1b", built_at: "2026-12-08T00:12:06Z", source_date: "2026-12-01", feature_count: 55123 };
+const noFaa: FaaInputs = { cifp: null, dtpp: null, nasr: null, aero: null };
+
+test("age runs from the OLDEST source date, not the build date", () => {
+  const a = datasetAge(DECL, M, SRC + 10 * 24 * H);
+  assert.deepEqual(a, { status: "fresh", age_h: 240, basis: "source_date", as_of: "2026-12-01T00:00:00.000Z", rebuild_due: false, version: M.version });
+});
+
+test("stale only past max_age_h; at the limit it is still fresh; rebuild due after rebuild_every_h", () => {
+  assert.equal(datasetAge(DECL, M, SRC + 2160 * H).status, "fresh");
+  assert.equal(datasetAge(DECL, M, SRC + 2160.1 * H).status, "stale");
+  assert.equal(datasetAge(DECL, M, SRC + 720 * H).rebuild_due, false);
+  const due = datasetAge(DECL, M, SRC + 721 * H);
+  assert.equal(due.rebuild_due, true);
+  assert.equal(due.status, "fresh"); // due is the scheduler's cue, not an alarm
+});
+
+test("no stated source date: the build date, labelled as such; no manifest: dead, never a guessed age", () => {
+  const a = datasetAge(DECL, { ...M, source_date: null }, Date.parse("2026-12-09T00:12:06Z"));
+  assert.equal(a.basis, "built_at");
+  assert.equal(a.age_h, 24);
+  assert.match(datasetAgeSentence(DECL, a), /^built 2026-12-08, 1 d old/);
+  const d = datasetAge(DECL, null, SRC);
+  assert.deepEqual(d, { status: "dead", age_h: null, basis: null, as_of: null, rebuild_due: false, version: null });
+  assert.match(datasetAgeSentence(DECL, d), /no manifest recorded/);
+  assert.equal(datasetAge(DECL, { ...M, source_date: "not a date", built_at: "nor this" }, SRC).status, "dead");
+  assert.equal(whenMs("2026-12-01"), SRC);
+});
+
+test("the sentence says stale, the limit, a due rebuild and a refused build", () => {
+  const a = datasetAge(DECL, M, SRC + 95 * 24 * H);
+  const s = datasetAgeSentence(DECL, a, { version: "x", built_at: "2027-03-01T00:00:00Z", reason: "feature_count fell 10.0% (5,381 -> 4,842), limit 5%" });
+  assert.equal(s, "data as of 2026-12-01, 95 d old; STALE: past its 90 d limit; rebuild due (every 30 d); last rebuild refused 2027-03-01: feature_count fell 10.0% (5,381 -> 4,842), limit 5%");
+  assert.equal(datasetAgeSentence(DECL, datasetAge(DECL, M, SRC + 5 * H)), "data as of 2026-12-01, 5 h old; stale after 90 d");
+});
+
+test("rows: repo manifests judged; a missing one is dead; an r2 tileset waits for its pointer, then is judged", () => {
+  const r2: DatasetDecl = { ...DECL, id: "rigs", label: "Rigs", storage: "r2" };
+  const gone: DatasetDecl = { ...DECL, id: "gone", label: "Gone" };
+  const now = SRC + 100 * 24 * H;
+  const rows = datasetRows([DECL, gone, r2], { wells: M }, {}, null, now);
+  assert.deepEqual(rows.map((r) => [r.id, r.group, r.status, r.cadence_h]), [
+    ["dataset:wells", "dataset", "stale", 720], ["dataset:gone", "dataset", "dead", 720], ["dataset:rigs", "dataset", "idle", 720]]);
+  assert.match(rows[0].note!, /^20261208T001206Z-3f2a9c1b, 55,123 features; data as of 2026-12-01, 100 d old; STALE/);
+  assert.equal(rows[0].newest, "2026-12-01T00:00:00.000Z");
+  assert.match(rows[2].note!, /pointer has not been read yet/);
+  const withPtr = datasetRows([r2], {}, {}, { rigs: { ...M, dataset_id: "rigs" } }, SRC + 24 * H);
+  assert.equal(withPtr[0].status, "fresh");
+  assert.equal(datasetRows([r2], {}, {}, {}, SRC)[0].status, "dead"); // pointer read, no manifest for it
+});
+
+test("a stale dataset degrades the freshness block and never changes the HTTP code", () => {
+  const rows = datasetRows([DECL], { wells: M }, {}, null, SRC + 100 * 24 * H);
+  const t = buildFreshnessTable({ streams: [], faa: noFaa, jobs: [], datasets: rows }, SRC + 100 * 24 * H);
+  assert.equal(t.status, "degraded");
+  assert.ok(t.not_fresh.includes("dataset:wells"));
+  assert.equal(t.rows[0].id, "dataset:wells"); // the alarm sorts first
+  const payload = { status: "degraded", checks: { server: { status: "ok" }, database: { status: "ok" }, freshness: freshnessHealthBlock(t) } };
+  assert.equal(healthHttpCode(payload), 200);
+  // control: the same dataset inside its age leaves the block ok
+  const ok = buildFreshnessTable({ streams: [], faa: noFaa, jobs: [], datasets: datasetRows([DECL], { wells: M }, {}, null, SRC + 24 * H) }, SRC + 24 * H);
+  assert.equal(ok.status, "ok");
+});
+
+test("live rows: every declared dataset has a row; every repo dataset has a served manifest and is judged from it", () => {
+  setTilesetManifestSource(null);
+  const idx = indexJson as unknown as { datasets: Record<string, DatasetManifestLite> };
+  const repo = DATASET_DECLS.filter((d) => d.storage === "repo");
+  assert.ok(repo.length >= 3);
+  for (const d of repo) {
+    const m = idx.datasets[d.id];
+    assert.ok(m, `${d.id}: no served manifest`);
+    const src = whenMs(m.source_date)!;
+    const fresh = liveDatasetRows(src + 24 * H).find((r) => r.id === `dataset:${d.id}`)!;
+    assert.equal(fresh.status, "fresh", d.id);
+    assert.equal(fresh.newest, new Date(src).toISOString());
+    const stale = liveDatasetRows(src + (d.max_age_h + 1) * H).find((r) => r.id === `dataset:${d.id}`)!;
+    assert.equal(stale.status, "stale", d.id);
+  }
+  assert.equal(liveDatasetRows().length, DATASET_DECLS.length);
+});
+
+test("the tileset pointer module's registration is read, and a throwing source is treated as not read", () => {
+  const r2 = DATASET_DECLS.find((d) => d.storage === "r2");
+  setTilesetManifestSource(() => { throw new Error("boom"); });
+  assert.doesNotThrow(() => liveDatasetRows());
+  if (r2) assert.equal(liveDatasetRows().find((r) => r.id === `dataset:${r2.id}`)!.status, "idle");
+  setTilesetManifestSource(null);
+});
