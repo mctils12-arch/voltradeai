@@ -48,3 +48,11 @@ test('the silhouettes fade by u_fade on every fragment colour (the drop-line too
   assert.match(src, /uniform float u_fade;/);
   assert.match(src, /v_color\.a \*= u_fade;\s*\}$/, 'the last word on alpha');
 });
+
+test('from the click split the 3D layer owns motion: the glide stepper stops re-shipping the fading icons', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../../pages/datamap.tsx', import.meta.url), 'utf8');
+  // the icons live to the fade's end, their glide writes stop at the split
+  assert.match(page, /iconMaxZoom: AIR_HANDOFF_FADE_END,[\s\S]{0,200}glideMaxZoom: AIR_3D_MIN_ZOOM,/);
+  assert.match(page, /const glideCap = opts\.glideMaxZoom \?\? opts\.iconMaxZoom;\s*if \(glideCap != null && z >= glideCap\) return;/);
+});

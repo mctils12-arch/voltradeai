@@ -4722,8 +4722,9 @@ export default function DataMapPage() {
   // the tail's terrain-following interior points, rebuilt at the glide step
   // cadence and reused by the per-frame tail in between
   const tailInnerCacheRef = useRef<{ atMs: number; li: number; inner: { mercX: number; mercY: number; altM: number; groundZ: number }[] | undefined } | null>(null);
-  // the tracked plane's 2D icon is hidden while its 3D marker draws it
-  // (below AIR_3D_MIN_ZOOM) — one representation, never two
+  // the tracked plane's 2D icon and 3D instance are hidden while the track
+  // layer's marker draws it (at every zoom since 2026-11-19) — one
+  // representation, never two
   const hiddenIconHexRef = useRef<string | null>(null);
   const iconFilterWarnedRef = useRef(false);
   const tailWarnedRef = useRef(false);
@@ -9383,8 +9384,14 @@ export default function DataMapPage() {
     iconLayout: any;
     iconPaint: any;
     /** E3 LOD hand-off: cap the 2D symbol layer at this zoom (the 3D
-     *  silhouette layer takes over above it — one representation at a time). */
+     *  silhouette layer takes over above it; since B2 the two crossfade
+     *  below this cap). */
     iconMaxZoom?: number;
+    /** B2: the zoom from which the glide stepper stops re-shipping the 2D
+     *  symbols, while they still fade out up to iconMaxZoom. The 3D layer
+     *  owns motion from here (AIR_3D_MIN_ZOOM): the fading icons move on
+     *  polls only. Defaults to iconMaxZoom. */
+    glideMaxZoom?: number;
     /** E3: fresh-snapshot hook — the caller feeds side renderers (the 3D
      *  aircraft layer) from the same payload the symbols use. */
     onData?: (d: any) => void;
@@ -9766,7 +9773,9 @@ export default function DataMapPage() {
         try { if (map.isMoving()) return; } catch {}
         const z = map.getZoom();
         if (!(z >= g.minZoom)) return;                       // sub-pixel motion — pure cost
-        if (opts.iconMaxZoom != null && z >= opts.iconMaxZoom) return; // 3D silhouettes own it
+        // 3D silhouettes own motion from the hand-off: the fading icon moves on polls only (B2)
+        const glideCap = opts.glideMaxZoom ?? opts.iconMaxZoom;
+        if (glideCap != null && z >= glideCap) return;
         const dt = Math.min((performance.now() - glideAnchor) / 1000, g.maxSec);
         if (dt <= 0 || dt === lastGlideDt) return;           // frozen at the honesty cap
         lastGlideDt = dt;
@@ -9906,6 +9915,8 @@ export default function DataMapPage() {
       // E3: icons run to the end of the hand-off crossfade (B2), fading out
       // while the 3D silhouettes fade in
       iconMaxZoom: AIR_HANDOFF_FADE_END,
+      // ...but from the click split on the 3D layer owns motion: no glide writes
+      glideMaxZoom: AIR_3D_MIN_ZOOM,
       // O6-4: operator filter — one pass feeds symbols, vectors AND the 3D
       // layer; the note discloses exactly what the filter dropped.
       transformData: (d: any) => applyAirlineFilter(d, airFilter),
