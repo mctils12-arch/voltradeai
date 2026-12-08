@@ -1231,12 +1231,56 @@ def build_secondary():
     }
 
 
+DATASET_ID = "submarine_cables"
+OUT_REL = "client/public/cables/submarine_cables.json"
+
+
+def manifest_inputs(doc):
+    """What the dataset manifest (scripts/dataset_manifest.py) records about a written file: read only
+    from the file's own fields, never typed by hand."""
+    by_type = doc.get("by_type") or {}
+    coverage = {"approx_total_km": doc.get("approx_total_km") or 0, "named_segments": doc.get("named_segments") or 0,
+                "systems": len(doc.get("systems") or []), "wikidata_items": doc.get("wikidata_items") or 0}
+    for t, v in by_type.items():
+        coverage[f"by_type.{t}.segments"] = v.get("segments", 0)
+        coverage[f"by_type.{t}.km"] = v.get("km", 0)
+    wd = (doc.get("sources") or {}).get("wikidata") or {}
+    sources = [{"id": "osm", "name": "OpenStreetMap (Overpass, seamark:type=cable_submarine + rel(bw))",
+                "as_of": doc.get("osm_base"), "licence": "ODbL 1.0", "commercial_use": True, "share_alike": True}]
+    if wd.get("activated"):
+        sources.append({"id": "wikidata", "name": "Wikidata (explicit wikidata/wikipedia tags only)",
+                        "as_of": doc.get("retrieved_date"), "licence": "CC0 1.0", "commercial_use": True,
+                        "share_alike": False, "feature_count": wd.get("items")})
+    return {"sources": sources, "licence": "ODbL 1.0 (OpenStreetMap); CC0 (Wikidata)",
+            "attribution": doc.get("attribution"), "feature_count": len(doc.get("features") or []),
+            "coverage": coverage}
+
+
+def write_committed_manifest():
+    """--manifest-only: record the manifest of the file as committed (no fetch, no data change)."""
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    with open(OUT) as f:
+        doc = json.load(f)
+    m, changed = dm.manifest_for_committed(DATASET_ID, [OUT_REL], built_at=doc["retrieved_date"],
+                                           builder_script="scripts/submarine_cables_build.py", **manifest_inputs(doc))
+    if changed:
+        dm.record(m)
+    return m, changed
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache", help="directory for Overpass tile / Wikidata batch caches (resumable)")
     ap.add_argument("--registry", action="store_true", help="rewrite the layers.json description from the counts")
     ap.add_argument("--no-wikidata", action="store_true")
+    ap.add_argument("--manifest-only", action="store_true",
+                    help="record the dataset manifest of the committed file; fetch nothing, change no data")
     args = ap.parse_args(argv)
+    if args.manifest_only:
+        m, changed = write_committed_manifest()
+        print(json.dumps({"version": m["version"], "recorded": changed}))
+        return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
 

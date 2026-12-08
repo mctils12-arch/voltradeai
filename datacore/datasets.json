@@ -1,0 +1,29 @@
+{
+ "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py.",
+ "datasets": [
+  {
+   "id": "submarine_cables",
+   "label": "Submarine cables",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_build.py",
+   "artifacts": ["client/public/cables/submarine_cables.json"]
+  },
+  {
+   "id": "offshore_platforms",
+   "label": "Offshore oil and gas platforms",
+   "layer": "offshore_platforms",
+   "storage": "repo",
+   "builder": "scripts/offshore_platforms_build.py",
+   "artifacts": ["client/public/platforms/offshore_platforms.json"]
+  },
+  {
+   "id": "pipelines",
+   "label": "Oil and gas pipelines",
+   "layer": "pipelines",
+   "storage": "repo",
+   "builder": "scripts/pipelines_build.py",
+   "artifacts": ["client/public/tiles/pipelines.meta.json", "client/public/tiles/pipelines.pmtiles"]
+  }
+ ]
+}
