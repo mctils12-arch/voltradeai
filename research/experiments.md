@@ -123597,7 +123597,7 @@ COUNTER (hardcoded_palette_hex, non-increasing): the token values now live once 
 RESULT vs PRIOR: as expected. 4,510 of 5,381 platforms and every EIA/untagged OSM line now say "not stated". That is the true state of the sources.
 STARVED: no (next: the pipelines rebuild to the tileset contract, then wells).
 ## 2026-12-08 [REPAIR] — server/static.ts + server/staticMissingFile.test.ts (new) + shared (package.json, research/experiments.md) — A MISSING FILE IS A 404, NOT THE PAGE: why three map layers could fail silently for four months
-VERSION: v__TBD__
+VERSION: v1.0.1642
 CONTINUES the HIFLD tile-path entry of the same date (its "why it stayed hidden", item 1). The two are separate changes: that one makes the three layers draw; this one removes the reason nobody was told.
 THE BREAK: server/static.ts ended with a catch-all that answered EVERY unmatched request with index.html and a success status. Measured on production v1.0.1632: `GET /tiles/power_hifld.pmtiles` with a range header answered 206, `text/html`, the first bytes of the page. A loader that checks `r.ok` saw success; PMTiles read HTML as an archive header and gave up without an error the page reports.
 BUILT: `isFileRequest(pathname)`: the last path segment has one of 29 extensions that are only ever a file (tile archives, JSON, images, scripts, styles, fonts, models). The catch-all answers such a request 404 `text/plain`, `no-store`; everything else gets the app exactly as before. `.html` is not in the list. `serveStatic` takes an optional folder so the test can mount the real function.
