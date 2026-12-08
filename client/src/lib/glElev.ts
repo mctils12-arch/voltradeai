@@ -63,8 +63,10 @@ float vtProjElev(float eleMeters, float mercY) {
 // transitionState ("globeness"). Custom layers are handed the globe data with
 // projectionTransition 1 for the whole band (GlobeTransform
 // .getProjectionDataForCustomLayer), so drawn with it they stayed pure globe
-// and slid against the terrain until the snap at globeness 0 (measured
-// 133-194 px at z11.2-11.8). The fix has two halves:
+// and slid against the terrain until the snap at globeness 0. Measured with
+// MapLibre's own matrices over the view (zoom3d band A/B, 1440): 0 px at 20°
+// tilt (globe and flat agree near the view centre), up to 147 px at z11.8
+// with 60° tilt. The fix has two halves:
 //   · the transition uniform is set to MapLibre's own globeness
 //     (customLayerTransition), so the prelude's mix runs as it does for
 //     MapLibre's tiles;
@@ -73,7 +75,7 @@ float vtProjElev(float eleMeters, float mercY) {
 //     matrix (its z column is scaled by worldSize / pixelsPerMeter, so it
 //     consumes MercatorCoordinate z). projectTileFor3D cannot: it hands one
 //     elevation to both sides.
-// glElev.contract.test.ts pins every MapLibre internal this relies on against
+// glElev.band.test.ts pins every MapLibre internal this relies on against
 // the installed source.
 
 /**
