@@ -123402,7 +123402,7 @@ OTHER CHECKS: counter ratchet OK, assertions pin 48464 -> 48511; full python sui
 NOT IN THIS CHANGE: the tileset path (the lead's bake calls guard() itself); UI (piece 3).
 STARVED: no (next: stale thresholds into the freshness table).
 ## 2026-12-08 [PIPELINE] — T-DATACORE (scripts/tileset_bake.py new, test_tileset_bake.py new, research/tileset_contract.md new) + shared (package.json, research/experiments.md) — ONE BAKE AND ONE CONTRACT FOR EVERY BAKED MAP LAYER (Map Master Prompt, Part 1: the baked tileset pipeline, first piece)
-VERSION: v__TBD__
+VERSION: v1.0.1638
 OWNER DIRECTIVE: Map Master Prompt (2026-12-08; its Parts text arrived cut off, then "keep going dont wait"): the lead builds "the baked tileset pipeline" and is to "Publish the tileset sublayer contract (schema + bake script interface) early so the other agents build against it." Speed directive of the same day: "i dont what to reduce data but find better ways ... and future proof the system".
 WHY A TILESET: 39 layers load a whole-world GeoJSON file each (32.0 MB decoded in total; today's inventory). A file like that costs its full size on every load and its full feature count on every frame, so cost grows with the data. A tileset costs the tiles in view at a detail chosen per zoom, read by byte range: cost follows the screen, not the dataset. That is the property that lets layers keep being added.
 PRIOR, stated before building: P 0.9 that tippecanoe with no dropping flags keeps every feature at its zoom gate (the pipelines build measured the opposite for the per-feature minzoom key, so this needed checking, not assuming).
