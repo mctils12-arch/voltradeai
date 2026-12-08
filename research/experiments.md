@@ -122931,3 +122931,15 @@ TESTS: server/aircraftFlightTrack.test.ts (8).
 - the wiring.
 - Related suites pass (fleetReplayController, breadcrumbs, aircraftTrips, aircraftTrackData, flightPlanVersions: 104). Ratchets: counters OK, pins raised to what was measured (tests 1017 → 1018, assertions 46359 → 46407); tsc 6 ≤ 6.
 STARVED: no.
+
+## 2026-12-07 [REPAIR] — T-CLIENT (client/src/lib/freshnessView.ts + test, client/src/pages/qualityDashboard.tsx) + shared (package.json, research/experiments.md) — DATA QUALITY PAGE: a 200 that is not the freshness table took the whole app to its error screen
+VERSION: v__TBD__
+FOUND BY: the panelorder battery (#1976), run locally for #1985 at the merge slot. It failed at all four widths on main: "after opening #/data/quality the launcher list could not be reached again", then a crash. A one-off dump of what the battery saw: the app's error screen, "Cannot read properties of undefined (reading 'dead')".
+CAUSE: the Data quality page's freshness section (#1975, v1.0.1616) did `setFresh(await r.json())` on any 200 and then read `counts` and `rows` off it. The panelorder battery has no fixture for `/api/data/freshness`, so the harness's default answer for an unknown API route, a 200 with `{}`, reached the page. `freshnessSummary` read `counts.dead` on undefined, and the error boundary replaced the whole app, map included.
+PRODUCTION: not broken. Checked live on v1.0.1618 before touching anything: the page loads its table ("1 no record · 6 stale · 1 late · 2 not loaded · 96 fresh · 1 out of season") and returning to the map works, 0 page errors. The live route always answers the table or a 500. The exposure was a 200 with any other JSON object (a proxy, another build's shape).
+HOW IT GOT ONTO MAIN (process, the lead's): #1975's harness run predates #1976's battery. At #1975's slot the branch was rebased and its unit tests re-run, but `--page data` was not, and CI does not run the visual batteries. #1984's local run passed only because that branch was still based on v1.0.1613. From here, a PR that touches client/ gets `--page data` re-run on the rebased branch at its slot, not only when it was first built.
+BUILT: `isFreshnessTable(x)` in lib/freshnessView.ts (an object with a `counts` object, a `rows` list whose rows carry an id and a status, and a `missing_inputs` list). qualityDashboard.tsx treats anything else as "The freshness table did not load. Refresh asks again." The page's other sections are untouched.
+TESTS: freshnessView.test.ts 4 pass (1 new): a real table, the same table off the wire and an empty table pass; a bare `{}`, null, undefined, a string, an array, a number, the route's own error body under a 200, and nine near misses do not.
+HARNESS: panelorder battery, 390 / S24 / 768 / 1440. On main (the control): 12 hard failures, 2 of 27 launchers reached. With this change: 0 hard failures, 27 of 27 reached at every width. __FULL__
+ROLLBACK TRIGGER: the freshness section reading "did not load" on production while /api/data/freshness answers the table.
+STARVED: no.
