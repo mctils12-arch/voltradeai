@@ -10,7 +10,7 @@ import {
   CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
   cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
   parseOsmLengthKm, cableStatusNote, type CableDoc, CABLE_END_LAYER_ID, CABLE_END_SOURCE_ID, CABLE_END_ICON,
-  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, CHIP_MAX_CHARS, chipLength, CABLE_WHY_IT_STOPS, cableApproxLayerDef, addCableApproxLayer, CABLE_APPROX_SOURCE_ID, CABLE_APPROX_LAYER_ID, CABLE_APPROX_DASH, CABLE_APPROX_NOTE, CABLE_STATUS_DASH, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
+  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, CHIP_MAX_CHARS, chipLength, CABLE_WHY_IT_STOPS, cableApproxLayerDef, addCableApproxLayer, CABLE_APPROX_SOURCE_ID, CABLE_APPROX_LAYER_ID, CABLE_APPROX_DASH, CABLE_APPROX_NOTE, CABLE_STATUS_DASH, CAPACITY_WITHHELD, LINK_COUNTRIES_MAX, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
 } from "./submarineCables.ts";
 import { iconNames } from "./mapIcons.ts";
 
@@ -321,6 +321,46 @@ test("the committed approximate file: every feature approximate, sourced, outsid
   }
   const osmIds = new Set(doc.features.map((ft: { properties: { wd?: string } }) => ft.properties.wd).filter(Boolean));
   for (const ft of a.features) assert.ok(!osmIds.has(ft.properties.wd), `${ft.properties.wd} is already in the OSM file`);
+});
+
+test("card (Part 3 item 5): FCC lit capacity is labelled as lit capacity, never traffic; withheld says withheld; planned says planned", () => {
+  const fcc = (o: Record<string, unknown>) => ({ wikidata: { Q9: { qid: "Q9", label: "MAREA", fcc: { name: "MAREA", report: "FCC DA 25-1072 (circuit capacity data, 31 Dec 2024)", join: "name", ...o } } } }) as CableDoc;
+  const pub = facts(cableDetail({ t: "fibre", id: 2, wd: "Q9" }, fcc({ available_gbps: 178000, planned_gbps: 178000, withheld: false }), "metric"));
+  assert.equal(pub["Lit capacity (FCC)"], "178 Tbit/s available capacity reported to the FCC at 31 Dec 2024 (lit capacity, not traffic; FCC DA 25-1072, released 17 Dec 2025)");
+  assert.equal(pub["Planned capacity (FCC)"], "178 Tbit/s planned for 31 Dec 2026 (FCC DA 25-1072, released 17 Dec 2025)");
+  assert.equal(pub.Traffic, CABLE_TRAFFIC_NOTE, "the traffic line stays: capacity is not traffic");
+  const held = facts(cableDetail({ t: "fibre", id: 2, wd: "Q9" }, fcc({ available_gbps: null, planned_gbps: null, withheld: true }), "metric"));
+  assert.equal(held["Lit capacity (FCC)"], CAPACITY_WITHHELD);
+  assert.match(CAPACITY_WITHHELD, /withheld at the filer's request/);
+  assert.equal(held["Planned capacity (FCC)"], undefined);
+  const zero = facts(cableDetail({ t: "fibre", id: 2, wd: "Q9" }, fcc({ available_gbps: 0, planned_gbps: 20000, withheld: false }), "metric"));
+  assert.match(zero["Lit capacity (FCC)"], /^0 Gbit\/s available capacity/, "a reported zero is shown as zero, not as missing");
+  const none = facts(cableDetail({ t: "fibre", id: 2 }, null, "metric"));
+  assert.equal(none["Lit capacity (FCC)"], undefined, "no FCC record: no FCC row (US-landing cables only)");
+});
+
+test("card (Part 3 item 5): landing countries link out to IODA and Cloudflare Radar, never as this cable's traffic", () => {
+  const d: CableDoc = { country_iso: { Iceland: "IS", "Faroe Islands": "FO", Norway: "NO" } };
+  const c = cableDetail({ t: "fibre", id: 3, lc: '["Iceland","Faroe Islands","Atlantis"]' }, d, "metric");
+  assert.deepEqual(c.links, [
+    { label: "Iceland: connectivity (IODA)", href: "https://ioda.inetintel.cc.gatech.edu/country/IS" },
+    { label: "Iceland: traffic (Cloudflare Radar)", href: "https://radar.cloudflare.com/is" },
+    { label: "Faroe Islands: connectivity (IODA)", href: "https://ioda.inetintel.cc.gatech.edu/country/FO" },
+    { label: "Faroe Islands: traffic (Cloudflare Radar)", href: "https://radar.cloudflare.com/fo" },
+  ]);
+  assert.match(c.body, /never this cable's traffic/);
+  const power = cableDetail({ t: "power", id: 4, lc: '["Norway"]' }, d, "metric");
+  assert.deepEqual(power.links, [], "internet links only on telecom cables");
+  const many = cableDetail({ t: "fibre", id: 5, lc: JSON.stringify(["A", "B", "C", "D", "E"]) }, { country_iso: { A: "AA", B: "BB", C: "CC", D: "DD", E: "EE" } }, "metric");
+  assert.equal(many.links.length, 2 * LINK_COUNTRIES_MAX, "the card stays compact");
+});
+
+test("the committed file maps every reached country it can to an ISO code", () => {
+  const names = new Set<string>();
+  for (const ft of doc.features) for (const c of (ft.properties.lc || [])) names.add(c);
+  const iso = doc.country_iso || {};
+  for (const [n, code] of Object.entries(iso)) { assert.ok(names.has(n) || doc.groups.some((g: { cc?: string[] }) => g.cc?.includes(n)), n); assert.match(String(code), /^[A-Z]{2}$/); }
+  assert.ok(Object.keys(iso).length >= names.size * 0.9, `${Object.keys(iso).length} of ${names.size} countries have a code`);
 });
 
 test("design capacity and Wikipedia links format without guessing", () => {
