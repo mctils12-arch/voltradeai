@@ -53,6 +53,7 @@
 
 import { destinationPoint } from "../../../../shared/flightPlanGeometry.js";
 import { zuluAt } from "./airportTraffic.js";
+import { noteSourceData, writeSourceData } from "../sourceWrite.js";
 
 const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -620,10 +621,15 @@ export function drawRestrictions(map: RestrictionMap, rows: FlightRestriction[])
   const fc = restrictionFeatures(rows);
   const areas = map.getSource(RESTRICTION_SOURCES[0]) as { setData(d: unknown): void } | undefined;
   const pts = map.getSource(RESTRICTION_SOURCES[1]) as { setData(d: unknown): void } | undefined;
-  if (areas && pts) { areas.setData(fc.areas); pts.setData(fc.points); return false; }
+  // a refresh that brought the same restrictions writes nothing (sourceWrite.ts): the feed is
+  // read each minute and the list changes a few times an hour, and every write re-tiles the
+  // source and, with 3D terrain on, re-bakes the terrain under it
+  if (areas && pts) { writeSourceData(areas, fc.areas); writeSourceData(pts, fc.points); return false; }
   removeRestrictions(map); // a half-added set (one source without the other) starts clean
   map.addSource(RESTRICTION_SOURCES[0], { type: "geojson", data: fc.areas });
   map.addSource(RESTRICTION_SOURCES[1], { type: "geojson", data: fc.points });
+  noteSourceData(map.getSource(RESTRICTION_SOURCES[0]), fc.areas);
+  noteSourceData(map.getSource(RESTRICTION_SOURCES[1]), fc.points);
   const faint = (on: number, off: number) => ["case", ["get", "in_force"], on, off];
   map.addLayer({
     id: "flight-restrictions-fill", type: "fill", source: RESTRICTION_SOURCES[0],
