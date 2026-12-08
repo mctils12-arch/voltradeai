@@ -110,6 +110,20 @@ export async function refreshTilesets(prev: TilesetState, ids: readonly string[]
   return next;
 }
 
+/**
+ * The tilesets this server reads pointers for: the rows of datacore/datasets.json whose storage is "r2".
+ * A row is added in the change that first publishes that tileset, so a tileset is never declared
+ * before it exists (a declared, never-published tileset shows as dead on the freshness table).
+ */
+export function declaredTilesetIds(registry: unknown): string[] {
+  const rows = (registry as { datasets?: unknown } | null)?.datasets;
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r): r is { id: string; storage: string } => !!r && typeof r === "object" && (r as { storage?: unknown }).storage === "r2" && typeof (r as { id?: unknown }).id === "string")
+    .map((r) => r.id)
+    .filter((id) => TILESET_ID_RE.test(id));
+}
+
 /** The path the page reads a tileset's archive at (the same-origin proxy). */
 export function tilesetArchivePath(m: TilesetManifest): string {
   return `/tiles-r2/${m.tileset.file}`;

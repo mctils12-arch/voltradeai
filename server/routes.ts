@@ -15,6 +15,8 @@ import cookieParser from "cookie-parser";
 // reads each from the dist/datacore/ copy script/build.ts stages, on first
 // use, memoized (A7, 2026-11-03 memory audit; VOLTRADE_LAZY_ASSETS=0 preloads).
 import datacoreLayers from "../datacore/layers.json";
+import datacoreDatasets from "../datacore/datasets.json";
+import { getTilesets, declaredTilesetIds } from "./tilesetPointers";
 import datacoreSites from "../datacore/sites/strategic_sites.json";
 import datacoreSiteChips from "../datacore/sentinel2/site_latest_index.json";
 import { LAZY_TABLES } from "./lazyAssets";
@@ -484,6 +486,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch {
       res.status(502).end();
     }
+  });
+
+  // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
+  // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over
+  // the bucket's public url, cached, keeping the last good manifest when a read fails. No keys.
+  app.get("/api/data/tilesets", async (_req, res) => {
+    const state = await getTilesets(declaredTilesetIds(datacoreDatasets), R2_TILES_BASE);
+    res.setHeader("cache-control", "public, max-age=60");
+    res.json(state);
   });
 
   // ── DATACORE BOUNDARY (/api/data/*) ──────────────────────────────────────

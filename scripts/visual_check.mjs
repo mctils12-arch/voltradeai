@@ -3860,11 +3860,23 @@ function startServer() {
         }
         return res.end(JSON.stringify(FIXTURES[fx]));
       }
+      // BAKED TILESETS (2026-12-08, tileset contract): production answers /api/data/tilesets from the tiles bucket's
+      // pointers and streams each archive at /tiles-r2/<file>. The harness blocks the network, so both come from
+      // scripts/fixtures/tiles: tilesets.json is the route's answer ({ tilesets: { <id>: { manifest, read_at, held } } })
+      // and a file of the archive's name stands in for the bucket. With no tilesets.json the route answers {} as before.
+      if (u === "/api/data/tilesets" || u.startsWith("/api/data/tilesets?")) {
+        const fx = path.join(ROOT, "scripts", "fixtures", "tiles", "tilesets.json");
+        res.writeHead(200, { "content-type": "application/json" });
+        return res.end(existsSync(fx) ? readFileSync(fx) : "{}");
+      }
       if (u.startsWith("/api/")) {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end("{}");
       }
-      let fp = path.join(DIST, u === "/" || u === "/app" ? "index.html" : u);
+      // a name with no fixture is answered as before (the page, as a missing file is)
+      const r2Name = /^\/tiles-r2\/([a-z0-9_]+\.pmtiles)(?:\?|$)/.exec(u);
+      const r2Fixture = r2Name ? path.join(ROOT, "scripts", "fixtures", "tiles", r2Name[1]) : null;
+      let fp = r2Fixture && existsSync(r2Fixture) ? r2Fixture : path.join(DIST, u === "/" || u === "/app" ? "index.html" : u);
       if (!existsSync(fp)) fp = path.join(DIST, "index.html"); // SPA fallback
       try {
         const body = readFileSync(fp);

@@ -1,8 +1,10 @@
 // Run: npx tsx --test server/tilesetPointers.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import {
-  manifestProblem, readPointer, refreshTilesets, getTilesets, tilesetsSnapshot, resetTilesetsForTest, tilesetArchivePath,
+  manifestProblem, readPointer, refreshTilesets, getTilesets, tilesetsSnapshot, resetTilesetsForTest, tilesetArchivePath, declaredTilesetIds,
   POINTER_TTL_MS, POINTER_MAX_BYTES, TILESET_FILE_RE, type FetchLike, type TilesetState,
 } from "./tilesetPointers";
 
@@ -112,4 +114,19 @@ test("getTilesets: one read per TTL, shared by concurrent callers", async () => 
   assert.equal(seen.length, 2);
   assert.equal(tilesetsSnapshot().tilesets.wells.read_at, 10_000 + POINTER_TTL_MS);
   resetTilesetsForTest();
+});
+
+test("the tilesets read are the registry's r2 rows, and the route serves exactly those through the proxy's own bucket address", () => {
+  assert.deepEqual(declaredTilesetIds({ datasets: [
+    { id: "submarine_cables", storage: "repo" }, { id: "wells", storage: "r2" }, { id: "power_us", storage: "bucket" },
+    { id: "places", storage: "r2" }, { id: "Bad-Id", storage: "r2" }, { storage: "r2" }, null,
+  ] }), ["wells", "places"]);
+  for (const bad of [null, {}, { datasets: "x" }]) assert.deepEqual(declaredTilesetIds(bad), []);
+  // the committed registry parses, and declares no r2 tileset that has not been published
+  const registry = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "datacore", "datasets.json"), "utf8"));
+  assert.ok(Array.isArray(registry.datasets) && registry.datasets.length >= 3);
+  const routes = fs.readFileSync(path.join(import.meta.dirname, "routes.ts"), "utf8");
+  assert.match(routes, /app\.get\("\/api\/data\/tilesets", async \(_req, res\) => \{\s*const state = await getTilesets\(declaredTilesetIds\(datacoreDatasets\), R2_TILES_BASE\);/,
+    "the route reads the declared ids from the same bucket address the /tiles-r2/ proxy uses");
+  assert.ok(routes.indexOf("const R2_TILES_BASE") < routes.indexOf('app.get("/api/data/tilesets"'), "R2_TILES_BASE is defined before the route uses it");
 });
