@@ -123416,3 +123416,104 @@ NOT IN THIS CHANGE (each its own): publishing to the bucket and the pointer; GET
 NO UI in this change: a build tool, nothing a user sees yet (UI INTEGRATION rule: pure plumbing). The first tileset served through it brings its status line and Legend.
 ROLLBACK TRIGGER: none at runtime (nothing imports it). A build script that cannot express a real dataset in the contract is a finding against the contract; change the contract in a PR.
 STARVED: yes (everything under NOT IN THIS CHANGE).
+
+## 2026-12-08 — [RESEARCH] Submarine cables AUDIT: the committed layer measured against Wikipedia's international list and Wikidata's cable items, and why 323 mapped sections stop at sea (v1.0.1639)
+VERSION: v1.0.1639 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 1 "audit". Files: scripts/submarine_cables_audit.py (new, read-only, writes nothing into the repo), test_submarine_cables_audit.py (new), research/experiments.md. The layer and the data file are not changed.
+QUESTION (owner, 2026-12-07/08, screenshot of cables ending in open water between Hong Kong and Luzon): "do you have any more information on the underwater sea cables … who onwer them where they go what data they have flowing … if they just randonly end". Before building anything: how complete is the layer, which facts does it hold, and what is a section's open-water end?
+PRIOR (the working assumption before the first run; written down here afterwards, so weigh it accordingly): the layer holds a minority of the world's telecom cables by name (under a third of the Wikipedia list); owners and landing points are rare (under 10% of telecom cables); most open ends are chart-coverage cuts within about 25 km of a coast, a few are branching units.
+METHOD (compiled as `python3 scripts/submarine_cables_audit.py --cache DIR --out DIR/audit.json`, run 2026-12-08 on the committed file, OSM base 2026-12-07T18:18:46Z):
+- A "cable" is a system group (2+ sections), else a Wikidata item, else an exact name per type, else one way. Facts count once per cable, never per section.
+- Reference 1: Wikipedia's "List of international submarine communications cables" (CC BY-SA; only rows and article titles are read). Each row resolves to Wikidata through its article's own sitelink. It is matched to the file by Wikidata id. An exact normalised-name match is counted separately, as an audit figure only, and joins nothing.
+- Reference 2: Wikidata items with P31 = submarine communications cable (Q506572, CC0), listed through the Wikidata API's haswbstatement search. The Query Service was rate-limited to 1 request a minute today.
+- Open ends: the distance to the nearest Natural Earth 10m coast and to the nearest OTHER charted cable, and the chart family named in each way's own OSM source tag (Overpass, the ways' tags only). Plus a global count of OSM nodes on cable ways that are tagged as a branching unit.
+- TeleGeography's data is not fetched or used; its public headline (over 1.5 million km in service) is quoted only.
+RESULT, the layer:
+
+| class | cables | km | named | owner | operator | length | RFS / inception | landing points | design capacity |
+|---|---|---|---|---|---|---|---|---|---|
+| telecom | 1,101 | 242,084 | 372 | 20 | 156 | 35 | 65 | 1 | 6 |
+| power | 1,549 | 20,738 | 275 | 9 | 451 | 12 | 36 | 28 | 2 |
+| untagged only | 5,614 | 27,519 | 17 | 0 | 5 | 0 | 1 | 0 | 0 |
+| all | 8,296 | 290,348 | 661 | 29 | 612 | 47 | 102 | 29 | 8 |
+
+(Telecom km here includes untagged sections grouped into a telecom system. The telecom-class sections alone are 234,976 km, about 16% of the quoted 1.5 million km.)
+
+RESULT, references:
+- Wikipedia list: 393 rows (87 marked decommissioned, 15 planned). 182 resolve to a Wikidata item. 49 are in the file by Wikidata id, 38 more match only by exact name (audit only), and 306 are not found.
+- Wikidata class: 206 items, 47 in the file. What the items hold:
+
+| fact | items |
+|---|---|
+| owner | 51 |
+| length | 120 |
+| service or inception year | 117 |
+| design capacity | 21 |
+| landing points (P2789 / P559) | 11 |
+| coordinates | 1 |
+| enwiki article | 161 |
+| TeleGeography id | 75 |
+
+- The two references together hold 238 items, and 56 of them are in the file. The file holds 43 QIDs that are in neither reference (power links, domestic cables, single sections).
+
+RESULT, open-water ends:
+- 323 ends on 279 ways: fibre 84, telecom 32, power 45, untagged 162.
+- Distance to the nearest coast:
+
+| km | ends |
+|---|---|
+| 5-12 | 101 |
+| 12-25 | 57 |
+| 25-50 | 42 |
+| 50-100 | 43 |
+| 100-200 | 51 |
+| 200-400 | 22 |
+| over 400 | 5 |
+| not found within 800 | 2 |
+
+- Distance to the nearest other charted cable:
+
+| km | ends |
+|---|---|
+| 1-2 | 62 |
+| 2-5 | 83 |
+| 5-10 | 53 |
+| 10-30 | 57 |
+| 30-60 | 30 |
+| none within 60 | 38 |
+
+- Chart family named in the way's own source tag:
+
+| source tag | ways |
+|---|---|
+| none | 191 |
+| KIS-ORCA (UK fishing-awareness charts) | 31 |
+| China MSA navigational notices | 17 |
+| LINZ charts | 14 |
+| SIGCables (France) | 13 |
+| notices to mariners (Admiralty, Dutch, Hong Kong) | 8 |
+| Taiwan maritime notices | 2 |
+| operator | 1 |
+| other | 2 |
+
+- Branching units: 2,016 tagged nodes lie on cable ways worldwide, and only 2 of them are tagged as a branching unit. So OSM does not record branching units, and a real branching unit cannot be told from our source.
+RESULT vs PRIOR:
+- Coverage: as expected, lower than prior on names. 49 of the 182 resolvable list rows are in the file by id (27%), or 87 of 393 rows (22%) counting name matches.
+- Owners and landing points: much rarer than the prior's 10%. Owners on 20 of 1,101 telecom cables (1.8%), named landing points on 1.
+- Open ends: half held. 158 of 323 (49%) are within 25 km of a coast, which fits a coastal state's chart or notice drawing its own waters. The rest reach far offshore: 80 lie beyond 100 km, which fits a fishing-awareness chart or notice that follows a route out of territorial waters.
+- Branching units: the prior is unprovable. 145 ends lie within 5 km of another charted cable, which is consistent with a junction, a branching unit or a parallel lay, and our source cannot tell which.
+- Every one of the 88 ways that names a source cites a chart or notice whose coverage the line follows. Conclusion: a section ends at sea because the public chart it was drawn from ends there. Nothing in our source says where the cable goes next.
+WHAT THIS DECIDES (the order of the rest of Part 3):
+(a) Card: say this in plain words on every open-end section and name the chart. No continuation is drawn.
+(b) Enrichment: Wikidata reaches few cables (it has owners on 51 of 206). Wikipedia infoboxes are reached only through the item's sitelink and give owners, landing points, capacity and RFS. FCC records (US public domain) cover owners and landing countries for US-landing cables. TeleGeography stays out.
+(c) Missing cables: of the 238 reference items, 182 are not in the file. Those whose landing points can be placed (an infobox {{Coord}}, or the place's own Wikidata coordinates) are drawn as DASHED approximate paths.
+TESTS: test_submarine_cables_audit.py, 9 pass:
+- cable units and per-cable fact counting;
+- list parsing, which stops at the next section and keeps unlinked rows;
+- identifier-first matching, with names as an audit figure only;
+- only stated Wikidata claims count ("novalue" is not an owner);
+- source-family table, bins, nearest OTHER cable;
+- an API error served with HTTP 200 is never cached as data.
+The last one is a bug the first run hit: Wikidata answered "cirrussearch-too-busy-error" with HTTP 200, the first version cached it, and the run crashed.
+CONTROL: without the script the test module fails to import (`FileNotFoundError … scripts/submarine_cables_audit.py`). Without api_error: `AttributeError: module 'submarine_cables_audit' has no attribute 'api_error'`.
+STARVED: no (next: the card, then enrichment).
