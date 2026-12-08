@@ -123387,7 +123387,7 @@ NOT IN THIS CHANGE: the shrink guard, the stale thresholds and their UI, the sch
 STARVED: no (next: the shrink guard).
 
 ## 2026-12-08 (~20:55Z; stacked on the dataset-manifest branch) [PIPELINE] — T-DATACORE (scripts/dataset_manifest.py guard/apply_guard/publish_repo_build, datacore/datasets.json `shrink` limits, the three build scripts publish through the guard, test_dataset_manifest.py) + shared (research/experiments.md, ci/counter_baseline.txt) — SHRINK GUARD: a rebuild that loses more than its declared fraction of features or coverage is refused and kept, never published
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1637 (the lead sets it at the slot).
 WHY: /data map work order Part 2, piece 2 of 4. Overpass mirrors time out tile by tile and federal ArcGIS servers page short; a build that quietly lost a fifth of its rows would have replaced the served file with nothing to stop it.
 WHAT SHIPPED:
 - guard(previous, candidate, limits, *, override_reason=None) -> {verdict first|passed|overridden|refused, checks[{metric, previous, new, drop, limit, ok}], override_reason, reason}. Pure. Limits per metric (feature_count or any coverage key); "*" covers every coverage key not named; a "sublayer.<id>" key not named takes the feature_count limit (so a tileset sublayer that vanishes is caught while the total holds); a metric the previous version had and the candidate lacks has fallen 100%; a metric with no limit is recorded, not judged; a build with no features is refused whatever the override.
