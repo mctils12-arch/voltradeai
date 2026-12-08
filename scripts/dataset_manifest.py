@@ -54,7 +54,10 @@ CLI:
   python3 scripts/dataset_manifest.py check-repo            # every repo dataset's manifest vs its bytes
 """
 import argparse
+import copy
 import hashlib
+import shutil
+import tempfile
 import json
 import os
 import re
@@ -220,8 +223,24 @@ def pmtiles_header(path):
 
 
 # ── the manifest ─────────────────────────────────────────────────────────────
+def _given_version(version, built_at):
+    """A version the caller named (a tileset: its archive file name holds the version, and the artifact's
+    path label holds the file name, so the version cannot come from content_hash, which hashes the label).
+    It must be well formed and carry built_at's own time."""
+    if not isinstance(version, str) or not VERSION_RE.match(version):
+        raise ValueError(f"version {version!r} is not <YYYYMMDD[THHMMSSZ]>-<8 hex>")
+    if version.split("-", 1)[0] != compact_time(built_at):
+        raise ValueError(f"version {version!r} does not carry built_at {built_at!r} ({compact_time(built_at)})")
+    return version
+
+
+def _no_version_without_tileset():
+    raise ValueError("a named version is for a tileset (its archive's own sha256); a repo dataset's version "
+                     "comes from its content_hash")
+
+
 def build_manifest(dataset_id, artifacts, *, built_at, builder_script, git_sha, git_dirty, sources, licence,
-                   attribution, feature_count, coverage, previous=None, tileset=None, **extra):
+                   attribution, feature_count, coverage, previous=None, tileset=None, version=None, **extra):
     """A candidate manifest (status "candidate", guard not yet run).
 
     artifacts: list of (path_label, local_file): the label is what the manifest records (a repo path,
@@ -251,7 +270,8 @@ def build_manifest(dataset_id, artifacts, *, built_at, builder_script, git_sha, 
     m = {
         "schema": SCHEMA,
         "dataset_id": dataset_id,
-        "version": make_version(built_at, chash),
+        "version": (_given_version(version, built_at) if tileset is not None else _no_version_without_tileset())
+        if version is not None else make_version(built_at, chash),
         "status": "candidate",
         "built_at": built_at,
         "builder": {"script": builder_script, "git_sha": git_sha, "git_dirty": git_dirty},
@@ -325,8 +345,22 @@ def validate_manifest(m):
                 p.append("bytes is not the sum of artifacts[].bytes")
             if m["content_hash"] != content_hash(arts):
                 p.append("content_hash does not match the artifacts")
+            elif isinstance(m.get("tileset"), dict):
+                # a tileset's version names its archive, so it comes from the archive file's own sha256
+                ts = m["tileset"]
+                want = archive_file_name(m["dataset_id"], m["version"]) if VERSION_RE.match(str(m["version"])) else None
+                if ts.get("file") != want:
+                    p.append(f"tileset.file {ts.get('file')!r} is not archive_file_name(dataset_id, version) {want!r}")
+                hits = [a for a in arts if a["path"] == ts.get("file") or a["path"].endswith("/" + str(ts.get("file")))]
+                if len(hits) != 1:
+                    p.append(f"expected exactly one artifact for the archive {ts.get('file')!r}, found {len(hits)}")
+                elif not m["version"].endswith("-" + hits[0]["sha256"][:8]):
+                    p.append("version does not end with the archive's sha256 first 8 hex")
             elif not m["version"].endswith("-" + m["content_hash"].split(":", 1)[1][:8]):
                 p.append("version does not end with the content hash's first 8 hex")
+            if VERSION_RE.match(str(m["version"])) and parse_when(m["built_at"]) is not None \
+                    and m["version"].split("-", 1)[0] != compact_time(m["built_at"]):
+                p.append("version's time part is not built_at")
     g = m["guard"]
     if not isinstance(g, dict) or g.get("verdict") not in VERDICTS or not isinstance(g.get("checks"), list):
         p.append("guard must be {verdict, checks[], override_reason, reason}")
@@ -374,6 +408,80 @@ def verify_manifest(m, files):
 def verify(manifest, files):
     """The name the tileset bake calls; same as verify_manifest."""
     return verify_manifest(manifest, files)
+
+
+# ── the shrink guard ─────────────────────────────────────────────────────────
+MIN_OVERRIDE_CHARS = 12
+
+
+def _limit_for(metric, limits):
+    if metric in limits:
+        return limits[metric]
+    if metric.startswith("sublayer.") and "feature_count" in limits:
+        return limits["feature_count"]  # a sublayer is judged like the whole unless named
+    return limits.get("*") if metric != "feature_count" else None
+
+
+def _metric(m, metric):
+    return m.get("feature_count") if metric == "feature_count" else (m.get("coverage") or {}).get(metric)
+
+
+def guard(previous, candidate, limits, *, override_reason=None):
+    """The shrink guard: compare a candidate build with the version now served.
+
+    limits: {metric: max fraction it may fall}, metric = "feature_count" or a coverage key; "*" applies to
+    every coverage key not named; a "sublayer.<id>" key not named takes the feature_count limit. A metric
+    with no limit is recorded and not judged. A metric the previous version had and the candidate lacks
+    has fallen 100%. A candidate with no features is always refused (an empty build is a broken build,
+    whatever the override says).
+    Returns {"verdict": "first"|"passed"|"overridden"|"refused", "checks": [...], "override_reason", "reason"}.
+    override_reason: the documented override for a REAL upstream shrink — a sentence (>= 12 characters)
+    saying what happened upstream; recorded in the manifest. Pure: reads only its arguments."""
+    for k, v in (limits or {}).items():
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 1:
+            raise ValueError(f"shrink limit {k!r} must be a fraction in [0, 1]: {v!r}")
+    limits = limits or {}
+    ov = (override_reason or "").strip() or None
+    if ov is not None and len(ov) < MIN_OVERRIDE_CHARS:
+        raise ValueError("an override must say what happened upstream (one sentence)")
+    if not candidate.get("feature_count"):
+        prev_n = previous.get("feature_count") if previous else None
+        return {"verdict": "refused", "checks": [{"metric": "feature_count", "previous": prev_n, "new": 0,
+                                                  "drop": 1.0 if prev_n else None, "limit": 0.0, "ok": False}],
+                "override_reason": None, "reason": "the build has no features"}
+    if previous is None:
+        return {"verdict": "first", "checks": [], "override_reason": None,
+                "reason": "no earlier manifest: the first recorded version is the baseline"}
+    metrics = ["feature_count"] + sorted(set(previous.get("coverage") or {}) | set(candidate.get("coverage") or {}))
+    checks = []
+    for metric in metrics:
+        prev, new = _metric(previous, metric), _metric(candidate, metric)
+        lim = _limit_for(metric, limits)
+        if prev is None:  # a new metric: growth, nothing to compare
+            checks.append({"metric": metric, "previous": None, "new": new, "drop": None, "limit": lim, "ok": True})
+            continue
+        new_v = 0 if new is None else new
+        drop = round((prev - new_v) / prev, 4) if prev > 0 else 0.0
+        checks.append({"metric": metric, "previous": prev, "new": new, "drop": drop, "limit": lim,
+                       "ok": lim is None or drop <= lim})
+    failed = [c for c in checks if not c["ok"]]
+    if not failed:
+        return {"verdict": "passed", "checks": checks, "override_reason": None, "reason": None}
+    reason = "; ".join(
+        f"{c['metric']} fell {c['drop']:.1%} ({c['previous']:,} -> {'absent' if c['new'] is None else format(c['new'], ',')}), "
+        f"limit {c['limit']:.0%}" for c in failed)
+    if ov is not None:
+        return {"verdict": "overridden", "checks": checks, "override_reason": ov, "reason": reason}
+    return {"verdict": "refused", "checks": checks, "override_reason": None, "reason": reason}
+
+
+def apply_guard(candidate, guard_result):
+    """A copy of the candidate carrying the guard's result: status "rejected" when refused, else "candidate"
+    (the publisher sets "published")."""
+    m = copy.deepcopy(candidate)
+    m["guard"] = copy.deepcopy(guard_result)
+    m["status"] = "rejected" if guard_result["verdict"] == "refused" else "candidate"
+    return m
 
 
 # ── git (local only) ─────────────────────────────────────────────────────────
@@ -443,25 +551,72 @@ def record(manifest, index_path=INDEX_PATH, log_path=LOG_PATH):
         os.replace(tmp, index_path)
 
 
-def manifest_for_committed(dataset_id, rel_paths, *, built_at, builder_script, root=ROOT, index_path=INDEX_PATH, **inputs):
-    """The manifest of a dataset's files AS COMMITTED (no rebuild, no data change): builder.git_sha is the
-    commit that last wrote the first artifact (the build's own state), git_dirty False. Returns
-    (manifest, changed): changed False when the served manifest already describes these exact bytes.
-    The first manifest a dataset ever gets carries guard verdict "first" (nothing to compare with); a
-    later one that differs is NOT published here — a changed artifact must come through the build's guard."""
+def shrink_limits(dataset_id, registry=None):
+    """The dataset's declared limits (datacore/datasets.json `shrink`); a dataset without them is refused."""
+    lim = registry_entry(dataset_id, registry).get("shrink")
+    if not lim:
+        raise KeyError(f"{dataset_id}: no `shrink` limits declared in datacore/datasets.json")
+    return lim
+
+
+def manifest_for_committed(dataset_id, rel_paths, *, built_at, builder_script, root=ROOT, index_path=INDEX_PATH,
+                           limits=None, override_reason=None, **inputs):
+    """The manifest of a dataset's files AS COMMITTED (no fetch): builder.git_sha is the commit that last
+    wrote the first artifact, git_dirty False (None outside git). Returns (manifest, changed): changed False
+    when the served manifest already describes these exact bytes. Files that differ from the served version
+    go through the shrink guard like a build; a refusal raises ValueError with the reason and records
+    nothing (the bytes are already in the tree: revert them, or pass override_reason for a real shrink)."""
     prev = load_index(index_path)["datasets"].get(dataset_id)
+    sha = artifact_commit(rel_paths[0], root)
     m = build_manifest(dataset_id, [(p, os.path.join(root, p)) for p in rel_paths], built_at=built_at,
-                       builder_script=builder_script, git_sha=artifact_commit(rel_paths[0], root), git_dirty=False,
+                       builder_script=builder_script, git_sha=sha, git_dirty=False if sha else None,
                        previous=prev, **inputs)
     if prev is not None and prev["content_hash"] == m["content_hash"]:
         return prev, False
-    if prev is not None:
-        raise ValueError(f"{dataset_id}: the committed bytes differ from the served manifest "
-                         f"({prev['version']}); rebuild through the build script so the shrink guard runs")
-    m["guard"] = {"verdict": "first", "checks": [], "override_reason": None,
-                  "reason": "no earlier manifest: the first recorded version is the baseline"}
+    g = guard(prev, m, limits if limits is not None else ({} if prev is None else shrink_limits(dataset_id)),
+              override_reason=override_reason)
+    if g["verdict"] == "refused":
+        raise ValueError(f"{dataset_id}: shrink guard refused the committed files: {g['reason']}")
+    m = apply_guard(m, g)
     m["status"] = "published"
     return m, True
+
+
+def publish_repo_build(dataset_id, candidates, *, built_at, builder_script, root=ROOT, index_path=INDEX_PATH,
+                       log_path=LOG_PATH, reject_dir=None, limits=None, override_reason=None, **inputs):
+    """Publish a REBUILD of a repo dataset through the shrink guard.
+
+    candidates: [(repo_rel_path, freshly_written_tmp_file)]. The served files are untouched until the guard
+    passes; then each tmp file replaces its repo path and the manifest is recorded as published. When the
+    guard refuses, the candidate files are moved into reject_dir (kept, never published), the rejected
+    manifest is appended to the version log with its reason, and the result says so. Returns the recorded
+    manifest (its status says which happened); identical bytes return the served manifest unchanged."""
+    prev = load_index(index_path)["datasets"].get(dataset_id)
+    sha, dirty = git_state(root)
+    m = build_manifest(dataset_id, candidates, built_at=built_at, builder_script=builder_script, git_sha=sha,
+                       git_dirty=dirty, previous=prev, **inputs)
+    if prev is not None and prev["content_hash"] == m["content_hash"]:
+        for _, tmp in candidates:
+            os.remove(tmp)
+        return prev
+    lim = limits if limits is not None else ({} if prev is None else shrink_limits(dataset_id))
+    m = apply_guard(m, guard(prev, m, lim, override_reason=override_reason))
+    if m["status"] == "rejected":
+        rd = reject_dir or os.path.join(tempfile.gettempdir(), "voltrade_rejected_builds")
+        dest = os.path.join(rd, dataset_id, m["version"])
+        os.makedirs(dest, exist_ok=True)
+        for _, tmp in candidates:
+            shutil.move(tmp, os.path.join(dest, os.path.basename(tmp)))
+        with open(os.path.join(dest, "manifest.json"), "w") as f:
+            json.dump(m, f, indent=1, ensure_ascii=False)
+        m["rejected_candidate_dir"] = dest
+        record(m, index_path, log_path)
+        return m
+    for rel, tmp in candidates:
+        os.replace(tmp, os.path.join(root, rel))
+    m["status"] = "published"
+    record(m, index_path, log_path)
+    return m
 
 
 def check_repo(index_path=INDEX_PATH, registry_path=REGISTRY_PATH, root=ROOT):
