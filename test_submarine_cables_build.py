@@ -499,3 +499,23 @@ def test_committed_file_joined_facts_keep_where_they_came_from():
             assert not re.fullmatch(r"(?i)consortium|\d+ companies", o)
     for i in fcc:
         assert i["fcc"]["report"].startswith("FCC DA 25-1072") and i["fcc"]["join"] == "name"
+
+
+# ── proxies (2026-12-08, Part 3 item 5) ──────────────────────────────────────
+
+def test_country_iso_table_only_for_reached_countries_and_eh_code_first():
+    doc = {"features": [{"properties": {"lc": ["France", "Norway"]}}], "groups": [{"cc": ["Somaliland"]}]}
+    fc = {"features": [
+        {"properties": {"NAME_EN": "France", "ISO_A2": "-99", "ISO_A2_EH": "FR"}},
+        {"properties": {"NAME_EN": "Norway", "ISO_A2": "-99", "ISO_A2_EH": "NO"}},
+        {"properties": {"NAME_EN": "Somaliland", "ISO_A2": "-99", "ISO_A2_EH": "-99"}},
+        {"properties": {"NAME_EN": "Chad", "ISO_A2": "TD", "ISO_A2_EH": "TD"}}]}
+    assert cables.country_iso_table(doc, fc) == {"France": "FR", "Norway": "NO"}
+
+
+def test_committed_file_country_codes_are_two_letters_for_reached_countries():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    names = {c for f in doc["features"] for c in f["properties"].get("lc", [])} | {c for g in doc["groups"] for c in g.get("cc", [])}
+    assert set(doc["country_iso"]) <= names and len(doc["country_iso"]) >= 0.9 * len(names)
+    assert all(re.fullmatch(r"[A-Z]{2}", v) for v in doc["country_iso"].values())

@@ -8891,7 +8891,7 @@ export default function DataMapPage() {
         const a = ra && ra.ok ? await ra.json().catch(() => null) : null;
         if (signal.aborted) return;
         if (a) addCableApproxLayer(map, a, firstMarker?.id);
-        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) } };
+        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) }, country_iso: d?.country_iso };
         // a section-end symbol carries only its way id: the card reads that way's own properties
         const byId = new Map<number, Record<string, unknown>>((d?.features || []).map((f: { properties: Record<string, unknown> }) => [Number(f.properties.id), f.properties]));
         cableDetach.push(attachLayerInteractions(map, [...Object.values(CABLE_LAYER_IDS), ...(a ? [CABLE_APPROX_LAYER_ID] : []), CABLE_END_LAYER_ID], (e: any) => {

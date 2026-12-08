@@ -123500,7 +123500,7 @@ RESULT (committed run, 2026-12-08):
 TESTS:
 - test_submarine_cables_enrich.py: 8 -> 16. Great circle and antimeridian; placing by identifier, never a country; 2 placed points minimum; missing cables skip what the file holds and never touch the OSM file; Wikidata sets need exactly 2 points; markup noise; list rows.
 - submarineCables.test.ts: 24 -> 28. Dashed layer + own source + teardown, valid under the style spec; the approximate card (route note, drawn-through list, no "Mapped" chip, Wikidata as source, no OSM credit); the status-line count; the committed file (every feature approximate and sourced, ids outside the OSM range, at least 2 placed points each, none already in the OSM file).
-CONTROL (the enrichment branch's lib with the new tests): the 4 new TS tests fail (`not ok … approximate cables (Part 3 item 3): their own dashed layer and source, removed on teardown, style-spec valid`, and 3 more). Python: the 8 new enrich tests fail with `AttributeError: module 'submarine_cables_enrich' has no attribute 'gc_points'`.
+CONTROL (the enrichment branch's lib and enrich module with the new tests): the TS file fails to load: `SyntaxError: The requested module './submarineCables.ts' does not provide an export named 'CABLE_APPROX_DASH'`; Python: `FAILED test_submarine_cables_enrich.py::test_great_circle_and_antimeridian` and 7 more.
 OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry row and a manifest):
 - scripts/submarine_cables_approx_build.py, DATASET_ID submarine_cables_approx. The move was mechanical: add_missing (47 lines) left scripts/submarine_cables_build.py unchanged in substance; the OSM build no longer calls it and no longer writes `sources.enrichment.missing_cables` into the OSM file. The approximate file now carries those numbers itself as `counts`.
 - Proof the move changed nothing: the new builder re-run offline on the committed run's cache (network blocked in the check) gave the same 32 features and the same `wikidata` block, byte for byte; counts 231 / 55 / 140 / 4 / 32.
@@ -123508,3 +123508,34 @@ OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry 
 - test_submarine_cables_approx_build.py (3 tests): the OSM build no longer writes the file; the committed counts add up; the manifest is read from the file.
 - Manifests recorded with --manifest-only on a clean checkout, each in its own commit after the data commit: submarine_cables_approx and submarine_cables (its facts changed in this branch's run), both builder git_dirty false.
 STARVED: no (next: proxies, item 5; reported faults and cable ships, item 6).
+
+## 2026-12-08 — [PRODUCT] Submarine cables, "what data is flowing": the FCC's reported lit capacity on US cables (withheld where the filer asked), landing-country link-outs, and the three outage feeds we may not use (v__TBD__)
+VERSION: v__TBD__ (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 5.
+- Changed: scripts/submarine_cables_build.py (country_iso table), client/public/cables/submarine_cables.json, client/src/lib/submarineCables.ts (+ test), datacore/LICENSING_AUDIT.md (3 rows), research/wishlist.md (1 entry), and one wiring line in datamap.tsx (the doc passes country_iso).
+- Stacked on the missing-cables branch.
+OWNER: "what data they have flowing".
+WHAT IS TRUE: no source publishes the traffic on any submarine cable. The card has said so since #1982, and that line stays.
+PROXIES SHOWN, each labelled as what it is:
+1. FCC DA 25-1072 (released 17 Dec 2025; US public domain). On a cable joined to an FCC row (9 of our items):
+   - "<n> available capacity reported to the FCC at 31 Dec 2024 (lit capacity, not traffic; FCC DA 25-1072, released 17 Dec 2025)";
+   - "<n> planned for 31 Dec 2026", shown as planned;
+   - where the filer requested confidentiality (53 of the report's 63 cables): "reported to the FCC, withheld at the filer's request (…)", so a withheld cable never reads as unknown;
+   - a reported 0 is shown as 0.
+2. Landing-country link-outs, telecom cables only, at most 4 countries: each country's IODA connectivity page and Cloudflare Radar page. They are links, never copied data. The card says a country is served by many cables, so those pages are context and never this cable's traffic.
+   - The ISO codes come from Natural Earth (ISO_A2_EH first). They are stored in the file as country_iso, for the countries its ends reach.
+NOT USED, licences read at the source 2026-12-08 and filed in research/wishlist.md with the build-first analysis:
+- Cloudflare Radar API data: CC BY-NC 4.0.
+- RIPE Atlas, Terms art. 4.5: "Any commercial use … is subject to prior permission by the RIPE NCC". The owner can simply ask.
+- IODA: no licence, "All Rights Reserved".
+PRIOR (not blind: the enrichment run had already listed the 9 FCC joins): the FCC rows show on 9 of our items, 2 of them with a published number; landing-country links resolve for over 90% of reached countries.
+RESULT:
+- FCC records on our items: 9, of which 1 has a published available capacity (South America-1: 48 Tbit/s at 31 Dec 2024, 48 Tbit/s planned for 2026); the other 8 read "withheld at the filer's request" (or carry landing countries only).
+- country_iso: 97 of the 99 countries our ends reach have a code. Somaliland and Northern Cyprus have none in Natural Earth, so they get no link (never a guessed code).
+- RESULT vs PRIOR: 1 published, not 2.
+TESTS:
+- submarineCables.test.ts: 28 -> 31. FCC lit capacity is labelled lit capacity, never traffic; withheld says withheld; planned says planned; a reported 0 shows as 0; no FCC row without a record. Link-outs only on telecom, capped at 4 countries, and the body says they are not this cable's traffic. The committed file's codes.
+- test_submarine_cables_build.py: 62 -> 64 (country_iso_table; the committed codes).
+SHRINK GUARD: the --enrich-existing re-run (adds country_iso) passed the guard, feature and km counts unchanged. The manifest is recorded with --manifest-only on a clean checkout of this branch, in its own commit after this one: verdict passed, 19 checks, builder git_dirty false (the first record, made mid-rebase, said git_dirty true and was dropped).
+CONTROL (the missing-cables branch's lib with the new tests): the TS file fails to load: `does not provide an export named 'CAPACITY_WITHHELD'`.
+STARVED: no.

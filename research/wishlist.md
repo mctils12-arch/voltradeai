@@ -5444,3 +5444,34 @@ THE ASK (any one):
 - (b) take airplanes.live out of the chains until that is answered (a one-line registry change; I will do it on the owner's word), so the log and /api/health stop reporting a provider that cannot answer; or
 - (c) leave it as it is.
 RELATED, ALREADY FILED ABOVE: an adsb.lol key or a receiver feeding adsb.lol (which lifts its 500-a-day limit) is the single change that would most improve the live map and is the only provider cleared for commercial use.
+
+## 2026-12-08 — SUBMARINE CABLES, "what data is flowing": three internet-measurement feeds are free to read but not licensed for a site that will sell data; asking permission is the cheap step (map work order Part 3, Agent B)
+
+THE ASK FROM THE OWNER (2026-12-07): "what data they have flowing". No source publishes the traffic on a submarine cable. The card now says so, and it shows only labelled proxies.
+
+FREE, LAWFUL AND USED (US government work, public domain):
+- The FCC circuit-capacity report (47 CFR 43.82): available capacity per US-international cable at 31 December 2024, planned capacity for 2026, the year-by-year trend since 2007, and foreign landing countries.
+- Gaps:
+  - Filers may ask for confidentiality, and most do. For those cables the report prints "*" and the card says "withheld at the filer's request".
+  - The report covers only cables that land in the US.
+  - Available capacity is lit capacity, not traffic.
+
+FREE BUT NOT LICENSED FOR OUR USE (licences read at the source 2026-12-08):
+1. Cloudflare Radar.
+   - The API data: "Data available via Radar API endpoints or direct download from radar.cloudflare.com is made available under the CC BY-NC 4.0 license" (radar.cloudflare.com/about, Licensing Policies 2). Non-commercial: NO.
+   - Its embeddable charts are CC BY 4.0. The card links out to a landing country's Radar page and copies no data.
+   - Permission: radar@cloudflare.com ("would like to request an exception"). The price is not published.
+2. RIPE Atlas.
+   - Service Terms v3.5, article 4.5: "Any commercial use of the RIPE Atlas Data is subject to prior permission by the RIPE NCC." That is "prior permission", not a fee schedule, so the owner can simply ask (atlas@ripe.net). With permission, the per-country probe connect/disconnect counts would be a free outage proxy for each landing country.
+   - Rate limits: 429 above about 300 queries per second over the API (RIPE NCC, January 2023 announcement). This is far above what we would need.
+3. IODA (Georgia Tech).
+   - It publishes no licence. Every API answer carries "This data is Copyright (c) 2021-2025 Georgia Tech Research Corporation. All Rights Reserved." Without a licence: NO.
+   - The card links out to the country's IODA dashboard. Contact: ioda-info@cc.gatech.edu.
+
+BUILD-FIRST ANALYSIS:
+(1) Raw material: we already receive none of these measurements.
+(2) Accumulation: our own active probing would be a measurement network of our own. Real, but many sessions of work, and it would see only our own vantage points.
+(3) Inference: the FCC capacity trend plus each country's count of landing cables, labelled as estimates. This is shipped.
+(4) Paid or permission: the three permissions above. RIPE's is the most likely to be granted for the asking.
+
+THE ASK (optional, owner's call): send one email to atlas@ripe.net asking permission for commercial display of per-country RIPE Atlas probe-connectivity counts, attributed. If it is granted, a session wires the outage proxy and the fault signal's second input.
