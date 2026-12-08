@@ -339,6 +339,9 @@ export class FleetReplayLayer implements CustomLayerInterface {
     this.altScale = Number.isFinite(k) && k > 0 ? k : 1;
   }
 
+  /** harness/test seam: the highlight/time uniforms as last set */
+  getUniforms(): Readonly<FleetUniformState> { return this.uni; }
+
   /** harness/test seam */
   getCounts(): { full: number; thin: number; conn: number; heads: number } {
     const v = (b: Batch) => (b.verts ? b.verts.length / FLEET_STRIDE : 0);
