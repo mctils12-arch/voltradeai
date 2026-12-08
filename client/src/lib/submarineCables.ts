@@ -25,6 +25,7 @@
 // `npx tsx --test client/src/lib/submarineCables.test.ts`.
 
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, splitUnit } from "./units.ts";
+import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
 
 export type CableType = "fibre" | "telephone" | "telecom" | "power" | "other" | "untagged";
 export type CableStatus = "disused" | "planned";
@@ -118,6 +119,8 @@ export interface CableWikidata {
   approx?: { placed: { name: string; how: string; place?: string }[]; reference?: string };
 }
 export interface CableDoc {
+  /** Publicly reported faults (lib/cableFaults.ts), joined to a cable by Wikidata id only. */
+  faults?: ReportedFault[];
   /** Natural Earth country name -> ISO 3166-1 alpha-2, for the countries the file's ends reach. */
   country_iso?: Record<string, string>;
   systems?: CableSystem[];
@@ -378,6 +381,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     const src = str(p.src);
     add("Drawn from", src ? `${src} (this OSM way's source tag)` : "not named: this OSM way has no source tag");
   }
+  for (const r of faultFactRows(faultsForCable(qid, { faults: doc?.faults || [], markers: { type: "FeatureCollection", features: [] } }))) add(r.label, r.value);
   const se = arr(p.se).map((w) => STRUCTURE_WORDS[w] || w);
   if (se.length) add("Ends at", `${list(se)} at sea (OSM)`);
 
@@ -546,6 +550,7 @@ export function removeCableLayers(map: CableMap): boolean {
       if (map.getLayer(id)) map.removeLayer(id);
     }
     if (map.getSource(CABLE_APPROX_SOURCE_ID)) map.removeSource(CABLE_APPROX_SOURCE_ID);
+    removeFaultLayer(map); // the reported-fault markers belong to this layer (lib/cableFaults.ts)
     if (map.getSource(CABLE_END_SOURCE_ID)) map.removeSource(CABLE_END_SOURCE_ID);
     if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID);
     return true;
