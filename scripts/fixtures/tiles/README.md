@@ -14,3 +14,4 @@ production file: the harness checks layout and behaviour, not coverage. Add one 
 | file | what it is |
 |---|---|
 | `wells_20261208t215729z_cb8ff16e.pmtiles` (1.18 MB) | `wells` tileset cut from the 2026-12-08 build (scripts/wells_build.py + the tileset bake): 3,513 wells at full detail in four boxes (US Gulf near the Mississippi delta x2, Ekofisk, UK central North Sea) + all 601 `wells_agg` cells, whose counts are the production counts. Not the production file. |
+| `asset_events_20261208t220128z_bd83299c.pmtiles` (0.93 MB) | `asset_events` tileset (`pipeline_incidents` sublayer) cut from the 2026-12-08 build (scripts/asset_events_build.py + the tileset bake): 1,839 PHMSA incident reports in two boxes (Texas/Louisiana Gulf coast, Permian basin). Not the production file. |
