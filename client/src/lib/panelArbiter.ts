@@ -105,8 +105,9 @@ export const SHRINK_MIN_PX = 160;
 /**
  * Highest rank first. The flight's altitude profile is a dock along the
  * bottom; the open card is what the user is reading (it only ever gets
- * shorter); the layers button and the phone compass stay where they are,
- * and are not drawn while a card sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
+ * shorter); the layers button, the phone compass, the left rail and the
+ * scale/date status bar stay where they are, and are not drawn while a card
+ * sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
  * or moves; a folded card's pill moves; the map controls and the Legend
  * move, or step aside when there is no room.
  */
@@ -116,6 +117,7 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: ".vt-map-fab", hide: true, phone: true },
   { selector: "[data-vt-nav-fab]", hide: true, phone: true },
   { selector: "[data-vt-rail-btn]", group: true, hide: true, phone: true },
+  { selector: ".vt-map-statusbar", hide: true, phone: true },
   { selector: ".vt-layer-panel" },
   { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true },
   { selector: ".vt-site-card-min", move: true, phone: true },
