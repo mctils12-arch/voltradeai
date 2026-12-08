@@ -123689,3 +123689,31 @@ TESTS: test_pipelines_build.py +18 (lifecycle decode incl. the year case, tables
 FOR THE LEAD (upload; no keys here): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract/ holds spec.json, pipelines.geojsonl and the trial archive. Re-bake it with your script and publish as tiles/pipelines_<version>.pmtiles plus the pointer. Then the page's `pipelines` source switches from client/public/tiles/pipelines.pmtiles to tilesetSource("pipelines"), and pipeStatusLegendRows(false) drops the two merged-code rows.
 RESULT vs PRIOR: size as feared: 35.8 MB against 20.7 MB, because the old 20.7 MB was partly coalescing. The z4 limit was hit as expected and fixed by a stated rule, not by dropping lines. Status as expected: 99.8% not stated.
 STARVED: no (next: wells).
+
+## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: GAP-FILLING from licensed national registers (UK NSTA, Geoscience Australia); Canada assessed and refused
+VERSION: v__TBD__.
+PRIOR: the UK shelf and Australia have open national pipeline registers. Canada's federal CER map data is probably restricted. The Middle East, Africa and Asia have no open register.
+ASSESSED (licence, fields, count; read 2026-12-08):
+- UK NSTA, "UKCS offshore infrastructure pipeline linear (WGS84)".
+  - Licence: NSTA Open User Licence: "exploit the Information commercially and non-commercially", attribution "Contains information provided by the OGA".
+  - 9,025 linear features. Kept: INF_TYPE = PIPELINE (3,603) carrying FLUID GAS / OIL / CONDENSATE / MIXED HYDROCARBONS, which gives 1,957 features and 3,056 parts. REMOVED (2) is left out.
+  - Fields: STATUS (Active / Not In Use / Abandoned / Precommissioned / Proposed -> operating / shut_in / abandoned / construction / proposed), DIAMETERMM, REP_GROUP (the operator only where REP_OPERTR = Y), PIPE_NAME, START_DATE, NSTAPIPNO.
+- Geoscience Australia, Oil and Gas Pipelines (Petrosys GPinfo data, June 2026).
+  - Licence: CC BY 4.0 ("for any purpose, even commercially").
+  - Oil 386 lines, gas 1,425 lines.
+  - Fields: status ("Fully capable of operation" -> operating; "Proposed infrastructure" -> proposed, so drawn dashed), operator, name, onshore. No diameter.
+- Canada CER: REFUSED. Its map says "The pipeline data contained in this map is subject to licensing terms and may not be reproduced, published, distributed or transferred". BC Energy Regulator (OGL-BC) is the next candidate; Alberta's AER data is sold. Filed in wishlist.md.
+- Middle East / Africa / Asia: no licensed open source found; they stay OSM-only. The paid alternative and the GEM unlock are filed in wishlist.md.
+BUILT: nsta_records and ga_records in scripts/pipelines_build.py, used by the contract output only. OSM ways repeating an NSTA or GA line are dropped by the existing no-double-drawing rule: 134 for NSTA, 550 for GA. Both sources are in the spec with the licence clause quoted. The card reads source nsta/ga: status words, operator, NSTA fluid and start date, GA onshore/offshore, attribution.
+AUDIT, before -> after (share of lines / of km):
+| region | lines | km | operator | diameter | status stated |
+| UK shelf (NSTA) | 0 -> 3,056 | 0 -> 18,285 | 98/95% | 79/91% | 100% |
+| UK / Ireland (OSM) | 7,526 -> 7,395 | 27,568 -> 22,144 | 31/65 -> 31/68% | 10/27 -> 10/32% | 0.0% |
+| Australia (GA) | 0 -> 1,811 | 0 -> 54,431 | 83/60% | 0% | 100% |
+| Oceania (OSM) | 3,324 -> 2,774 | 22,796 -> 5,312 | 68/60 -> 75/66% | 7/58 -> 7/56% | 0.1 -> 0.1% |
+| TOTAL | 145,793 -> 149,976 | 1,559,480 -> 1,609,087 | 68/83 -> 69/83% | 39/27 -> 40/26% | 0.2/1.1 -> 3.4/5.6% |
+All other regions are unchanged (Middle East operator 1/12%, Africa 38/34%, Asia 23/39%). The full table is in the lead's report.
+RE-BAKE (lead's tileset_bake.py): pipelines_20261208t214834z_134131f4.pmtiles, 37,137,101 B, z0-9, 149,976 features. Largest tiles are unchanged (z7 441,459 B), and every tile is under 500 KB.
+TESTS: test_pipelines_build.py +3 (NSTA keeps hydrocarbon pipelines and decodes its status, its operator only where flagged; GA's two statuses, proposed stays proposed; every contract source quotes a commercial-use licence). pipelines.test.ts +1 (NSTA and GA cards). CONTROL: old builder -> AttributeError: no attribute 'nsta_records'.
+FOR THE LEAD: publish /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract2/ in place of pipelines_contract/.
+RESULT vs PRIOR: as expected. Lines with a stated status rose from 0.2% to 3.4% (km: 1.1% to 5.6%).

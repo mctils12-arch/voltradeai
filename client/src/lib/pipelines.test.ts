@@ -144,3 +144,23 @@ test("card for a tile built to the tileset contract: `source`, `sid`, `status`, 
   assert.match(facts(a).Route, /Approximate/);
   assert.ok(!/\bunknown\b|NaN|undefined|\bnull\b/i.test(JSON.stringify([o, s, a])));
 });
+
+test("cards for the national registers added to the contract build: NSTA (UK) and Geoscience Australia", () => {
+  const n = pipelineDetail({ source: "nsta", c: "gas", status: "shut_in", ph: "Not In Use", sm: "Gas", op: "OPCO", d: 914,
+    start: "1998-10-24", sid: "PL1240.1", u: "https://www.nstauthority.co.uk/data-centre/nsta-open-data/" }, "metric");
+  const fn = facts(n);
+  assert.equal(fn.Status, "Not In Use (NSTA)");
+  assert.equal(fn.Operator, "OPCO (NSTA)");
+  assert.equal(fn["What it carries"], "Natural gas (NSTA fluid: Gas)");
+  assert.equal(fn["Start date"], "1998-10-24 (NSTA)");
+  assert.equal(n.sourceTag, "NSTA");
+  assert.match(n.body, /Contains information provided by the OGA/);
+  const g = pipelineDetail({ source: "ga", c: "gas", status: "proposed", ph: "Proposed infrastructure", op: "Santos", ty: "onshore",
+    u: "https://pid.geoscience.gov.au/dataset/ga/147583" }, "metric");
+  const fg = facts(g);
+  assert.equal(fg.Status, "Proposed infrastructure (Geoscience Australia)");
+  assert.equal(fg["Onshore / offshore"], "onshore");
+  assert.equal(g.sourceUrl, "https://pid.geoscience.gov.au/dataset/ga/147583");
+  assert.match(g.body, /CC BY 4\.0/);
+  assert.ok(!/\bunknown\b|NaN|undefined|\bnull\b/i.test(JSON.stringify([n, g])));
+});

@@ -212,3 +212,48 @@ def test_records_carry_the_status_class_and_since():
     assert e["status"] == "unknown" and e["fids"] == ["3:5"]
     merged = pb.merge_segments([{**e, "coords": [[0, 0], [1, 1]]}, {**e, "fids": ["3:6"], "coords": [[1, 1], [2, 2]]}])
     assert len(merged) == 1 and merged[0]["fids"] == ["3:5", "3:6"]
+
+
+def _nsta(**p):
+    base = {"INF_TYPE": "PIPELINE", "FLUID": "GAS", "STATUS": "ACTIVE", "PIPE_NAME": "X", "REP_GROUP": "OPCO", "REP_OPERTR": "Y",
+            "DIAMETERMM": 914, "NSTAPIPNO": "PL1", "START_DATE": 909187200000}
+    return {"properties": {**base, **p}, "geometry": {"type": "LineString", "coordinates": [[1.0, 57.0], [1.5, 57.2]]}}
+
+
+def test_nsta_keeps_hydrocarbon_pipelines_and_decodes_its_own_status():
+    fc = {"features": [_nsta(), _nsta(INF_TYPE="UMBILICAL"), _nsta(FLUID="WATER"), _nsta(STATUS="REMOVED"),
+                       _nsta(STATUS="NOT IN USE", NSTAPIPNO="PL2"), _nsta(STATUS="ABANDONED", NSTAPIPNO="PL3"),
+                       _nsta(STATUS="PRECOMMISSIONED", NSTAPIPNO="PL4"), _nsta(STATUS="PROPOSED", NSTAPIPNO="PL5"),
+                       _nsta(STATUS="ODD", NSTAPIPNO="PL6"), _nsta(REP_OPERTR="N", FLUID="MIXED HYDROCARBONS", NSTAPIPNO="PL7")]}
+    recs, meta = pb.nsta_records(fc)
+    assert meta == {"features": 10, "not_pipeline": 1, "not_hydrocarbon": 1, "removed": 1}
+    assert [r["status"] for r in recs] == ["operating", "shut_in", "abandoned", "construction", "proposed", "unknown", "operating"]
+    r = recs[0]
+    assert r["s"] == "nsta" and r["c"] == "gas" and r["d"] == 914 and r["op"] == "OPCO" and r["start"] == "1998-10-24"
+    assert r["major"] and r["ph"] == "Active"
+    assert recs[-1]["op"] is None and recs[-1]["c"] == "oil_gas"        # the reporting group is the operator only when it says so
+
+
+def test_ga_decodes_its_two_statuses_and_proposed_lines_stay_proposed():
+    ga = {0: {"features": [{"properties": {"objectid": 1, "status": "Fully capable of operation", "operator": "Santos",
+                                           "feature_name": "Agincourt", "onshore": "N"},
+                            "geometry": {"type": "LineString", "coordinates": [[115.0, -20.0], [115.1, -20.1]]}}]},
+          1: {"features": [{"properties": {"objectid": 9, "status": "Proposed infrastructure", "onshore": "Y"},
+                            "geometry": {"type": "LineString", "coordinates": [[150.0, -27.0], [150.5, -27.2]]}},
+                           {"properties": {"objectid": 10, "status": "Something new"},
+                            "geometry": {"type": "LineString", "coordinates": [[150.0, -27.0], [150.5, -27.2]]}}]}}
+    recs, meta = pb.ga_records(ga)
+    assert [(r["c"], r["status"]) for r in recs] == [("oil", "operating"), ("gas", "proposed"), ("gas", "unknown")]
+    assert meta == {"features": 3, "status_not_decoded": 1}
+    assert recs[0]["op"] == "Santos" and recs[0]["ty"] == "offshore" and recs[0]["id"] == "0:1" and recs[1]["st"] == "planned"
+    for r in recs:
+        f = pb.contract_feature(r)
+        assert f["properties"]["source"] == "ga" and set(f["properties"]) - {"source", "confidence", "zg"} <= set(pb.CONTRACT_FIELDS)
+
+
+def test_every_contract_source_quotes_a_commercial_use_licence():
+    assert set(pb.CONTRACT_SOURCES) == {"eia", "sodir", "osm", "nsta", "ga"}
+    for k, s in pb.CONTRACT_SOURCES.items():
+        assert s["commercial_use"] is True and s["licence_clause"], k
+    assert "commercially" in pb.CONTRACT_SOURCES["nsta"]["licence_clause"]
+    assert "even commercially" in pb.CONTRACT_SOURCES["ga"]["licence_clause"]

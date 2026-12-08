@@ -354,6 +354,91 @@ def sodir_records(fc):
     return recs
 
 
+# ── NSTA (UK Continental Shelf) and Geoscience Australia (Map Master Prompt Part 4 gap-filling) ──
+NSTA_PIPES = ("https://services-eu1.arcgis.com/OZMfUznmLTnWccBc/arcgis/rest/services/"
+              "UKCS_offshore_infrastructure_pipeline_linear_(WGS84)/FeatureServer/1")
+NSTA_PAGE = "https://www.nstauthority.co.uk/data-centre/nsta-open-data/"
+# NSTA FLUID -> commodity class; only hydrocarbon lines are kept (water, chemical, hydraulic, umbilical services are not)
+NSTA_FLUID = {"GAS": "gas", "OIL": "oil", "CONDENSATE": "ngl", "MIXED HYDROCARBONS": "oil_gas"}
+# NSTA STATUS -> class (REMOVED is left out, counted)
+NSTA_STATUS = {"ACTIVE": "operating", "NOT IN USE": "shut_in", "ABANDONED": "abandoned",
+               "PRECOMMISSIONED": "construction", "PROPOSED": "proposed"}
+GA_PIPES = "https://services.ga.gov.au/gis/rest/services/Oil_Gas_Pipelines/MapServer"
+GA_LAYERS = {0: "oil", 1: "gas"}
+GA_STATUS = {"FULLY CAPABLE OF OPERATION": "operating", "PROPOSED INFRASTRUCTURE": "proposed"}
+# the old in-repo bake's three status codes, for records from the new sources (kept so summaries and merges stay one shape)
+LEGACY_ST = {"operating": "operating", "unknown": "operating", "shut_in": "inactive", "abandoned": "inactive",
+             "construction": "planned", "proposed": "planned"}
+
+
+def _trunk_flags(coords, d):
+    km = line_km(coords)
+    major = (d is not None and d >= MAJOR_DIAMETER_MM) or km >= MAJOR_KM
+    trunk = major or (d is not None and d >= TRUNK_DIAMETER_MM) or km >= TRUNK_KM
+    return trunk, major
+
+
+def nsta_records(fc):
+    recs, meta = [], {"features": 0, "not_pipeline": 0, "not_hydrocarbon": 0, "removed": 0}
+    for f in fc.get("features", []):
+        p = f.get("properties") or {}
+        meta["features"] += 1
+        if (p.get("INF_TYPE") or "").strip().upper() != "PIPELINE":
+            meta["not_pipeline"] += 1
+            continue
+        cls = NSTA_FLUID.get((p.get("FLUID") or "").strip().upper())
+        if not cls:
+            meta["not_hydrocarbon"] += 1
+            continue
+        code = (p.get("STATUS") or "").strip().upper()
+        if code == "REMOVED":
+            meta["removed"] += 1
+            continue
+        status = NSTA_STATUS.get(code, "unknown")
+        d = p.get("DIAMETERMM")
+        d = int(d) if isinstance(d, (int, float)) and 10 <= d <= 5000 else None
+        for part in _lines(f.get("geometry")):
+            if len(part) < 2:
+                continue
+            coords = _round(part)
+            trunk, major = _trunk_flags(coords, d)
+            recs.append({"s": "nsta", "c": cls, "st": LEGACY_ST[status], "status": status, "trunk": trunk, "major": major,
+                         "n": (p.get("PIPE_NAME") or "").strip() or None,
+                         "op": (p.get("REP_GROUP") or "").strip() or None if p.get("REP_OPERTR") == "Y" else None,
+                         "d": d, "ph": (p.get("STATUS") or "").strip().title() or None,
+                         "sm": (p.get("FLUID") or "").strip().title() or None,
+                         "start": _ms_date(p.get("START_DATE")),
+                         "id": (p.get("NSTAPIPNO") or p.get("FEATURE_ID") or "").strip() or None, "u": NSTA_PAGE,
+                         "coords": coords})
+    return recs, meta
+
+
+def ga_records(layers):
+    recs, meta = [], {"features": 0, "status_not_decoded": 0}
+    for lid, fc in layers.items():
+        for f in fc.get("features", []):
+            p = f.get("properties") or {}
+            meta["features"] += 1
+            code = (p.get("status") or "").strip().upper()
+            status = GA_STATUS.get(code)
+            if status is None:
+                meta["status_not_decoded"] += 1
+                status = "unknown"
+            for part in _lines(f.get("geometry")):
+                if len(part) < 2:
+                    continue
+                coords = _round(part)
+                trunk, major = _trunk_flags(coords, None)
+                recs.append({"s": "ga", "c": GA_LAYERS[lid], "st": LEGACY_ST[status], "status": status, "trunk": trunk,
+                             "major": major, "n": (p.get("feature_name") or "").strip() or None,
+                             "op": (p.get("operator") or "").strip() or None,
+                             "ph": (p.get("status") or "").strip() or None,
+                             "ty": "onshore" if p.get("onshore") == "Y" else "offshore" if p.get("onshore") == "N" else None,
+                             "id": f"{lid}:{p.get('objectid')}", "u": "https://pid.geoscience.gov.au/dataset/ga/147583",
+                             "coords": coords})
+    return recs, meta
+
+
 def osm_records(ways):
     recs, dropped = [], {"substance_not_decoded": 0, "no_geometry": 0}
     for w in ways.values():
@@ -651,22 +736,33 @@ CONTRACT_SOURCES = {
                               "OpenStreetMap and its contributors. If you alter or build upon our data, you may distribute "
                               "the result only under the same licence.",
             "commercial_use": True, "share_alike": True},
+    "nsta": {"name": "North Sea Transition Authority, UKCS offshore infrastructure pipeline linear (WGS84)", "url": NSTA_PIPES,
+             "licence": "NSTA Open User Licence", "licence_url": "https://www.nstauthority.co.uk/footer/access-to-information/",
+             "licence_clause": "You are free to: copy, publish, distribute and transmit the Information; adapt the Information; "
+                               "exploit the Information commercially and non-commercially. Attribution: \"Contains information "
+                               "provided by the OGA.\"", "commercial_use": True, "share_alike": False},
+    "ga": {"name": "Geoscience Australia, Oil and Gas Pipelines (data by Petrosys GPinfo, June 2026)", "url": GA_PIPES,
+           "licence": "Creative Commons Attribution 4.0 International", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+           "licence_clause": "You are free to share and adapt the material for any purpose, even commercially, under the "
+                             "terms of attribution. (c) Commonwealth of Australia (Geoscience Australia) 2026.",
+           "commercial_use": True, "share_alike": False},
 }
 # Declared fields. Names keep the existing compact keys the client reads (client/src/lib/pipelines.ts);
 # `status` is the shared six-class enum, `sid` the source's own id (the contract's `id` is the stable hash).
 CONTRACT_FIELDS = {
     "c": {"type": "string", "enum": list(SUBSTANCES), "required": True, "note": "commodity, from the source's own code/tag"},
     "status": {"type": "string", "enum": list(STATUS_CLASSES), "required": True,
-               "note": "Sodir phase / OSM lifecycle tags decoded; EIA and untagged OSM lines are unknown"},
+               "note": "Sodir phase / NSTA status / GA status / OSM lifecycle tags decoded; EIA and untagged OSM lines are unknown"},
     "since": {"type": "string", "format": "date", "note": "date the current status took effect (Sodir only)"},
-    "start": {"type": "string", "note": "OSM start_date tag, as tagged"},
+    "start": {"type": "string", "note": "start date: OSM start_date tag, NSTA START_DATE"},
     "n": {"type": "string", "note": "name"}, "op": {"type": "string", "note": "operator"},
     "ow": {"type": "string", "note": "owner (OSM tag)"}, "fr": {"type": "string", "note": "from"}, "to": {"type": "string", "note": "to"},
     "d": {"type": "integer", "unit": "mm", "note": "diameter"}, "us": {"type": "string", "note": "OSM usage tag"},
     "sub": {"type": "string", "note": "OSM substance tag, as tagged"}, "cap": {"type": "string", "note": "design capacity, OSM tag"},
-    "ty": {"type": "string", "note": "EIA interstate / intrastate"}, "ph": {"type": "string", "note": "Sodir phase, as published"},
-    "sm": {"type": "string", "note": "Sodir medium, as published"}, "u": {"type": "string", "note": "source page"},
-    "sid": {"type": "string", "note": "the source's own id (OSM way, Sodir npdid, EIA layer:fid list)"},
+    "ty": {"type": "string", "note": "EIA interstate / intrastate; GA onshore / offshore"},
+    "ph": {"type": "string", "note": "the source's own status words (Sodir phase, NSTA status, GA status), as published"},
+    "sm": {"type": "string", "note": "Sodir medium / NSTA fluid, as published"}, "u": {"type": "string", "note": "source page"},
+    "sid": {"type": "string", "note": "the source's own id (OSM way, Sodir npdid, EIA layer:fid list, NSTA PL number, GA layer:objectid)"},
     "el": {"type": "integer", "note": "EIA layer 0-3"}, "km": {"type": "number", "unit": "km", "note": "mapped length"},
     "tr": {"type": "integer", "enum": [0, 1, 2], "note": "tier: 2 major, 1 other trunk, 0 local"},
 }
@@ -723,9 +819,10 @@ def contract_feature(r):
 def contract_spec(counts, as_of, retrieved):
     return {
         "contract": 1, "id": "pipelines", "title": "Oil and gas pipelines", "builder": "scripts/pipelines_build.py",
-        "attribution": "US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); © OpenStreetMap contributors (ODbL)",
+        "attribution": ("US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); Contains information provided by the "
+                        "OGA (NSTA); Geoscience Australia (CC BY 4.0); © OpenStreetMap contributors (ODbL)"),
         "sources": [{"id": k, **v, "as_of": as_of[k], "retrieved": retrieved, "feature_count": counts.get(k, 0)}
-                    for k, v in CONTRACT_SOURCES.items()],
+                    for k, v in CONTRACT_SOURCES.items() if k in as_of],   # the sources this build read
         "sublayers": [{
             "id": "pipelines", "geometry": "line", "minzoom": 0, "maxzoom": MAX_ZOOM, "fields": CONTRACT_FIELDS,
             "lod": [
@@ -812,10 +909,21 @@ def main(argv=None):
     if len(recs) > MAX_FEATURES:
         raise SystemExit(f"{len(recs)} lines exceed the declared cap {MAX_FEATURES}")
     if args.contract_out:
+        # the national registers added for the contract build (UK NSTA, Geoscience Australia): an OSM way repeating one is
+        # dropped by the same no-double-drawing rule as for EIA and Sodir
+        nsta = cached(args.cache, "nsta_pipelines.json", lambda: arcgis_all(NSTA_PIPES))
+        ga = {lid: cached(args.cache, f"ga_pipelines_{lid}.json", lambda lid=lid: arcgis_all(f"{GA_PIPES}/{lid}")) for lid in GA_LAYERS}
+        n_recs, n_meta = nsta_records(nsta)
+        g_recs, g_meta = ga_records(ga)
+        o_recs, dup_nsta = drop_duplicates(o_recs, SegmentIndex(n_recs))
+        o_recs, dup_ga = drop_duplicates(o_recs, SegmentIndex(g_recs))
+        recs = e_recs + s_recs + n_recs + g_recs + o_recs
         as_of = {"eia": fetched_date(args.cache, "eia_3.json"), "sodir": fetched_date(args.cache, "sodir_pipelines.json"),
+                 "nsta": fetched_date(args.cache, "nsta_pipelines.json"), "ga": fetched_date(args.cache, "ga_pipelines_1.json"),
                  "osm": (osm_meta["osm_base"] or "")[:10] or date.today().isoformat()}
         counts = write_contract(recs, args.contract_out, as_of)
-        print(json.dumps({"contract_out": args.contract_out, "counts": counts}, indent=1))
+        print(json.dumps({"contract_out": args.contract_out, "counts": counts, "nsta": n_meta, "ga": g_meta,
+                          "osm_dropped_repeating": {"eia": dup_eia, "sodir": dup_sodir, "nsta": dup_nsta, "ga": dup_ga}}, indent=1))
         return
     seq = os.path.join(args.cache or "/tmp", "pipelines.geojsonseq")
     with open(seq, "w") as f:
