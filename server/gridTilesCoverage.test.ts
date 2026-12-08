@@ -32,14 +32,21 @@ import path from "node:path";
 
 const ROOT = path.join(import.meta.dirname, "..");
 
-test("datamap.tsx tilePath() routes every power_*.pmtiles reference through the R2 proxy, never the local /tiles path", () => {
-  const src = fs.readFileSync(path.join(ROOT, "client", "src", "pages", "datamap.tsx"), "utf8");
+// 2026-12-08: the routing rule moved out of datamap.tsx into client/src/lib/tilePath.ts (three HIFLD sources
+// had bypassed the private helper since the migration and drew nothing). The same split is asserted at its
+// new home, and datamap.tsx must reach the bucket only through it.
+test("tilePath() routes every power_*.pmtiles reference through the R2 proxy, never the local /tiles path, and datamap.tsx uses it", () => {
+  const lib = fs.readFileSync(path.join(ROOT, "client", "src", "lib", "tilePath.ts"), "utf8");
   assert.match(
-    src,
-    /const tilePath = \(file: string\): string =>\s*\n\s*file\.startsWith\("power"\) \? `\/tiles-r2\/\$\{file\}` : `\/tiles\/\$\{file\}`;/,
+    lib,
+    /export function tilePath\(file: string\): string \{\s*\n\s*return file\.startsWith\("power"\) \? `\/tiles-r2\/\$\{file\}` : `\/tiles\/\$\{file\}`;/,
     "tilePath()'s power-vs-local routing split not found in its expected shape — if the R2 serving design changed, re-verify " +
     "the corpus still isn't meant to be committed under client/public/tiles before updating this scrape",
   );
+  const src = fs.readFileSync(path.join(ROOT, "client", "src", "pages", "datamap.tsx"), "utf8");
+  assert.match(src, /import \{ tilePath \} from "@\/lib\/tilePath";/, "datamap.tsx must take the rule from lib/tilePath");
+  assert.doesNotMatch(src, /const tilePath = /, "datamap.tsx must not carry a second copy of the rule");
+  assert.doesNotMatch(src, /\/tiles\/power_/, "a power-grid archive is asked for at the repo path, which no longer holds it");
 });
 
 test("the state+national+world power-grid tile corpus is referenced in datamap.tsx (R2-served, not locally committed)", () => {
