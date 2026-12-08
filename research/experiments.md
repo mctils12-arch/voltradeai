@@ -123338,3 +123338,38 @@ DOWNSTREAM: three more draped line/symbol layers can now be on at once; they joi
 LEAD'S MISS, CAUGHT BY CI (2026-12-08 16:14 ET): server/gridTilesCoverage.test.ts pinned the private helper's text inside datamap.tsx, and I had run the client tests and the visual harness but not the server tests that read the map page. Its assertion now follows the rule to lib/tilePath.ts and also requires datamap.tsx to import it, carry no second copy, and name no `/tiles/power_` path. Before pushing again, all 35 test files that read datamap.tsx, tilePath or /tiles-r2/ were run: 0 failures. Process rule added: a change to datamap.tsx runs every test file that reads it, in both server/ and client/.
 ROLLBACK TRIGGER: none expected; the change only makes three dead layers draw. If the bucket proxy is unhealthy they fail the way the other 163 grid layers do.
 STARVED: yes (items 1-3 above; the Map Master Prompt's parts have not arrived in full).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/glElev.ts + band test, the seven Earth custom layers under lib/air and lib/orbital, lib/orbital/pick.ts, scripts/visual_check.mjs zoom3d) + shared (research/experiments.md, ci/counter_baseline.txt) — GridVision Workstream B1, the globe→mercator band
+VERSION: v__TBD__ (set at the lead's call).
+ASK (the lead): custom layers draw where MapLibre draws through the whole globe-to-mercator band.
+- First establish, with a same-camera A/B, how much of the 2026-12-06 baseline's 133-194 px is projection and how much is terrain and tilt.
+- Mix globe and flat by MapLibre's own transition, in the vertex stage.
+- Pin the internals relied on.
+PRIOR: most of the 133-194 px is the projection mismatch, the rest terrain height.
+MAPLIBRE 5.24, READ FROM node_modules/maplibre-gl/src (pinned in glElev.band.test.ts):
+- map._render calls `transform.setTransitionState(style.projection.transitionState, …)`. GlobeProjection.transitionState is the style projection's interpolation (1 globe → 0 mercator), the "globeness".
+- Tiles get `projectionTransition = globeness`. The globe prelude's interpolateProjectionFor3D returns mix(fallback × (pos, elevation), globe × (sphere × (1 + elevation / R)), u_projection_transition), with a fast path above 0.999.
+- drawCustom hands custom layers GlobeTransform.getProjectionDataForCustomLayer. While the globe renders, that is the vertical-perspective data with projectionTransition 1 (always) and fallbackMatrix = the mercator custom-layer matrix. That matrix's z column is scaled by worldSize / pixelsPerMeter, so it consumes MercatorCoordinate z.
+- So custom layers were pure globe for the whole band. projectTileFor3D could not simply be handed the real transition: it passes one elevation to both sides, which need different units (meters vs mercator z).
+MEASURED, same camera, from MapLibre's own frame matrices (zoom3d band A/B; nine screen points on the terrain; the gap between the layer's projection and MapLibre's blend):
+
+| stop (globeness) | main, tilt 20° / 45° / 60° (1440) | main, S24 | branch, all tilts, both viewports |
+|---|---|---|---|
+| z11.2 (0.8) | 0 / 16 / 25 px | 0 / 15 / 24 | 0 |
+| z11.4 (0.6) | 0 / 38 / 57 | 0 / 35 / 54 | 0 |
+| z11.6 (0.4) | 0 / 66 / 97 | 0 / 60 / 93 | 0 |
+| z11.8 (0.2) | 0 / 101 / 147 | 0 / 92 / 141 | 0 |
+
+- At the target (the view centre) the mismatch is 0 at every stop: both cameras look at that point.
+- The terrain-height part at the target is 35-56 px.
+- THE 2026-12-06 BAND NUMBERS (133-194 px) WERE NOT THE PROJECTION. They compared the plane's GLIDED position (dead reckoning since the last poll, glide 9-15 s at those stops) with the polled fix. They grow exactly 2^0.2 per 0.2 zoom, the signature of a fixed ground distance. The band stops (tilt 20°) never exposed the real mismatch; it lies off-centre and grows with tilt.
+RESULT: prior wrong about the cause, right that a mismatch exists.
+FIX:
+- glElev: customLayerTransition (MapLibre's globeness); VT_PROJECT_3D_GLSL vtProject3D (the same mix, meters to the sphere, mercator z to the fallback); a CPU mirror (FrameProjection, projectFrameClip/ToScreen, reused arrays).
+- All seven Earth custom layers project through vtProject3D with that transition: air, flight track and marker, plan curtain, fleet replay, satellites, arcs, models.
+- The aircraft and satellite picks, the track tag, and the replay and curtain labels use the layer's frame inside the band.
+COST: no new uniform, attribute, draw call or program; two property reads and a 32-float copy per layer per frame; one extra matrix multiply per vertex only while 0 < globeness < 0.999.
+GATE (zoom3d): band field gap ≤ 1 px at z11.2-11.8 × tilts 20/45/60 × 1440 and S24. Tolerance: both sides are MapLibre's own matrices, so anything above a rounding pixel is a disagreement. Main fails it (up to 147 px); the branch passes (0).
+NOT A GATE (reported):
+- the pixel-truth silhouette and the pick model against the polled fix (they include the glide);
+- the hand-off jump: 28 px at 1440 and 24 at S24 on this build, B2's subject.
+STARVED: no (B2 next).
