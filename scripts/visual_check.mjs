@@ -10294,6 +10294,216 @@ async function main() {
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });
   }
 
+  // ── PANELS APART battery ([REPAIR] 2026-12-08; the Standing UI Law in CLAUDE.md's Rendering & Motion Law
+  // checklist: "no popup covers another element; draggable; never off-page; screen-size aware") ─────────────
+  // Seen in tonight's screenshots at 1440: the floating Legend over the open Time Machine panel and over an
+  // open detail card; at 768 with the layers panel open, the compass and pan pad over an open card. For the
+  // combinations a user actually gets — a card open with the Legend open and collapsed, the Time Machine open
+  // with the Legend open and collapsed, the layers panel open with a card — at 1440, 768, 390 and S24: no two
+  // of {Legend, detail card, Time Machine, layers panel, nav cluster} intersect, and none leaves the window.
+  // A panel stepped aside (data-vt-crowded) is not drawn and is not counted. A user's own dragged Legend
+  // position is kept when nothing is in its way, and given back when the obstacle closes.
+  // `--page panels` runs this battery alone.
+  if (!only || only === "data" || only === "panels") {
+    const paFailures = [];
+    const paInfo = {};
+    const fail = (m) => paFailures.push("panels apart: " + m);
+    const json = (route, body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    const HEX = "a2f5c2";
+    const PLANE = { lon: -97.2, lat: 37.6 };
+    for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [412, 915]]) {
+      const tag = w === 412 ? "s24" : w;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w === 412 ? 2 : 1, hasTouch: w < 640 });
+      const page = await ctx.newPage();
+      const paErrors = [];
+      page.on("pageerror", (e) => paErrors.push(e.message));
+      await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+      await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+      await page.route("**/api/data/track/aircraft/**", (route) => {
+        const t = Math.floor(Date.now() / 1000);
+        const points = Array.from({ length: 20 }, (_, k) => ({ t: t - (20 - k) * 60, la: PLANE.lat - (20 - k) * 0.03, lo: PLANE.lon - (20 - k) * 0.04, al: 9000 }));
+        return json(route, { kind: "aircraft", id: HEX, points, count: points.length, flight: { start_t: points[0].t, end_t: points[19].t, fixes: 20, in_progress: true } });
+      });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        if (u.pathname.startsWith("/api/data/aircraft/live/") || u.pathname === "/api/data/aircraft/global") return json(route, { at: Date.now(), fields: [], rows: [], source: "snapshot" });
+        if (u.pathname !== "/api/data/aircraft") return route.continue();
+        return json(route, { source: "panels fixture", kind: "raw", time: Math.floor(Date.now() / 1000), count: 1, aircraft: [{
+          icao24: HEX, callsign: "PNL1", registration: "N1PNL", lon: PLANE.lon, lat: PLANE.lat, altitude_m: 9000, on_ground: false,
+          velocity_ms: 200, heading: 45, type: "B738", category: "A3", seen_pos: 5, provider: "adsblol" }] });
+      });
+      // the rectangles of the panels that are drawn now (a stepped-aside panel is not drawn)
+      const rects = () => page.evaluate(() => {
+        const out = {};
+        const vis = (el) => {
+          if (!el) return null;
+          const cs = getComputedStyle(el);
+          if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return null;
+          return el;
+        };
+        const box = (els) => {
+          const rs = els.map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+          if (!rs.length) return null;
+          const l = Math.min(...rs.map((r) => r.left)), t = Math.min(...rs.map((r) => r.top));
+          return { l: Math.round(l), t: Math.round(t), r: Math.round(Math.max(...rs.map((r) => r.right))), b: Math.round(Math.max(...rs.map((r) => r.bottom))) };
+        };
+        const one = (sel) => { const el = vis(document.querySelector(sel)); return el ? box([el]) : null; };
+        out.legend = one("[data-vt-legend-float]");
+        out.card = one(".vt-site-card");
+        out.timeMachine = one("[data-vt-timescrub-panel]");
+        out.layers = one(".vt-layer-panel");
+        out.profile = one("[data-vt-flight-profile]");
+        const nav = vis(document.querySelector("[data-vt-nav]"));
+        out.nav = nav ? box([...nav.querySelectorAll(".vt-nav-card")].filter((e) => vis(e))) : null;
+        // the fixed buttons: the phone compass / fly-home and the layers button
+        out.navButton = box([...document.querySelectorAll("[data-vt-nav-fab]")].filter((e) => vis(e)));
+        out.layersButton = one(".vt-map-fab");
+        out.rail = box([...document.querySelectorAll("[data-vt-rail-btn]")].filter((e) => vis(e)));
+        out.vw = window.innerWidth; out.vh = window.innerHeight;
+        return out;
+      });
+      const check = async (label) => {
+        await page.waitForTimeout(700);
+        const r = await rects();
+        paInfo[`${tag} ${label}`] = r;
+        const names = ["legend", "card", "timeMachine", "layers", "nav", "profile", "navButton", "layersButton", "rail"].filter((k) => r[k]);
+        for (let i = 0; i < names.length; i++) {
+          const a = r[names[i]];
+          if (a.l < -1 || a.t < -1 || a.r > r.vw + 1 || a.b > r.vh + 1) fail(`@${tag} ${label}: the ${names[i]} leaves the window ${JSON.stringify(a)}`);
+          for (let j = i + 1; j < names.length; j++) {
+            const b = r[names[j]];
+            const ox = Math.min(a.r, b.r) - Math.max(a.l, b.l), oy = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+            if (ox > 1 && oy > 1) fail(`@${tag} ${label}: the ${names[i]} and the ${names[j]} overlap by ${ox}x${oy}px (${JSON.stringify(a)} / ${JSON.stringify(b)})`);
+          }
+        }
+        await page.screenshot({ path: path.join(OUT, `data-panels-${label.replace(/[^a-z0-9]+/gi, "-")}-${tag}.png`) }).catch(() => {});
+      };
+      const legendOpen = async (want) => {
+        const head = page.locator("[data-vt-legend-float] .vt-legend-head").first();
+        if (!(await head.count())) return false;
+        const cur = (await head.getAttribute("aria-expanded").catch(() => null)) === "true";
+        if (cur !== want) {
+          // the state a user set before the obstacle opened (a stepped-aside Legend cannot be clicked):
+          // toggled in the page, then the arbiter decides again
+          await page.evaluate(() => {
+            const f = document.querySelector("[data-vt-legend-float]");
+            f?.removeAttribute("data-vt-crowded");
+            f?.querySelector(".vt-legend-head")?.click();
+          });
+          await page.waitForTimeout(300);
+        }
+        return true;
+      };
+      const layersOpen = async (want) => {
+        const open = await page.evaluate(() => {
+          const el = document.querySelector(".vt-layer-panel");
+          if (!el) return false;
+          const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && cs.display !== "none" && cs.visibility !== "hidden" && r.left < window.innerWidth && r.top < window.innerHeight;
+        });
+        if (open === want) return;
+        await page.click(want ? ".vt-map-fab" : '[aria-label="Collapse layers panel"]', { timeout: 2000 })
+          .catch(() => fail(`@${page.viewportSize().width}: could not ${want ? "open" : "close"} the layers panel`));
+        await page.waitForTimeout(400);
+      };
+      try {
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        await layersOpen(true);
+        for (let round = 0; round < 6; round++) {
+          const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+          if (!(await btn.count())) break;
+          await btn.click().catch(() => {});
+          await page.waitForTimeout(100);
+        }
+        const sw = page.locator('[data-vt-layer="aircraft"] [role="switch"]').first();
+        for (let a = 0; a < 3 && (await sw.getAttribute("aria-checked").catch(() => null)) !== "true"; a++) {
+          await page.evaluate(() => document.querySelector('[data-vt-layer="aircraft"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+          await sw.click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(600);
+        }
+        await layersOpen(false);
+        // open the plane's card
+        await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 7, pitch: 0, bearing: 0 }), [PLANE.lon, PLANE.lat]);
+        let spot = null;
+        for (let i = 0; i < 40 && !spot; i++) {
+          await page.waitForTimeout(500);
+          spot = await page.evaluate((hx) => {
+            try {
+              const m = window.__vtMap;
+              const f = m.querySourceFeatures("aircraft").find((x) => x.properties.icao24 === hx);
+              if (!f || m.isMoving()) return null;
+              const px = m.project(f.geometry.coordinates);
+              const rect = m.getContainer().getBoundingClientRect();
+              return { x: rect.left + px.x, y: rect.top + px.y };
+            } catch { return null; }
+          }, HEX);
+        }
+        if (!spot) throw new Error("the fixture plane never rendered");
+        await page.mouse.click(spot.x, spot.y);
+        if (!(await page.waitForSelector(".vt-site-card", { timeout: 10000 }).catch(() => null))) throw new Error("no card opened");
+        await page.waitForTimeout(2000); // the click's camera flight
+        if (!(await legendOpen(true))) fail(`@${tag}: no Legend on the page with the aircraft layer on`);
+        await check("card + legend open");
+        await legendOpen(false);
+        await check("card + legend collapsed");
+        if (w >= 768) { // phones: the open card sheet has no layers button
+          await layersOpen(true);
+          await check("card + layers panel");
+          await layersOpen(false);
+        }
+        // the Time Machine with the card folded to its pill (the "Replay this flight" layout: the flight's
+        // altitude profile stays up), then with the card closed
+        await page.click('[aria-label="Minimize details"]', { timeout: 2000 }).catch(() => fail(`@${tag}: no way to fold the card`));
+        await page.waitForTimeout(300);
+        await page.click("[data-vt-timescrub]", { timeout: 3000 }).catch(() => fail(`@${tag}: no Time Machine control`));
+        await page.waitForSelector("[data-vt-timescrub-panel]", { timeout: 8000 }).catch(() => fail(`@${tag}: the Time Machine did not open`));
+        await legendOpen(true);
+        await check("folded card + time machine + legend open");
+        await legendOpen(false);
+        await check("folded card + time machine + legend collapsed");
+        await page.click('.vt-site-card [aria-label="Close details"], .vt-site-card-min button[aria-label="Close details"]', { timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        await legendOpen(true);
+        await check("time machine + legend open");
+        await legendOpen(false);
+        await check("time machine + legend collapsed");
+        await page.click('[data-vt-timescrub-panel] [aria-label="Close time machine"]', { timeout: 2000 }).catch(() => {});
+        // a user's own Legend spot (desktop only: placement is off on phones) is kept when nothing is in the way
+        if (w >= 768) {
+          await legendOpen(true);
+          const own = { left: Math.round(w / 2 - 136), top: 120 };
+          await page.evaluate((p) => {
+            const rec = JSON.parse(localStorage.getItem("vt-panel-layout-v1") || "{}");
+            rec["legend-float"] = { ...(rec["legend-float"] || {}), pos: { left: p.left, top: p.top } };
+            localStorage.setItem("vt-panel-layout-v1", JSON.stringify(rec));
+          }, own);
+          await legendOpen(false); await legendOpen(true); // re-applies the saved spot
+          await page.waitForTimeout(600);
+          const mine = await page.evaluate(() => {
+            const el = document.querySelector("[data-vt-legend-float]");
+            const root = el?.offsetParent?.getBoundingClientRect();
+            const r = el?.getBoundingClientRect();
+            return r && root ? { left: Math.round(r.left - root.left), top: Math.round(r.top - root.top) } : null;
+          });
+          paInfo[`${tag} own legend spot`] = { asked: own, got: mine };
+          if (!mine || Math.abs(mine.left - own.left) > 2 || Math.abs(mine.top - own.top) > 2) fail(`@${tag}: the user's own Legend spot ${JSON.stringify(own)} was not kept with nothing in its way (${JSON.stringify(mine)})`);
+        }
+      } catch (e) {
+        fail(`@${tag}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+      }
+      for (const e of paErrors) fail(`@${tag}: pageerror: ` + e);
+      await ctx.close();
+    }
+    console.log("\n[PANELS APART] " + JSON.stringify(paInfo) + (paFailures.length ? "\n  ✗ " + paFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-panels", width: 1440, label: "panels", screenshot: path.join(OUT, "data-panels-card-legend-open-1440.png"),
+                   tti: null, perf: {}, failures: paFailures, warnings: [], info: { panels: paInfo } });
+  }
+
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
   // Measured on production: a visit to pricing, to the AI Engine page or to
   // the landing page, left normally, put the NEXT visit's map in reduced mode
