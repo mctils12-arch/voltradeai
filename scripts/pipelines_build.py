@@ -550,12 +550,61 @@ def write_registry(meta, path=LAYERS_JSON):
         f.write(out)
 
 
+DATASET_ID = "pipelines"
+OUT_RELS = ["client/public/tiles/pipelines.pmtiles", "client/public/tiles/pipelines.meta.json"]
+
+
+def manifest_inputs(meta):
+    """What the dataset manifest (scripts/dataset_manifest.py) records about a written build: read only
+    from pipelines.meta.json, never typed by hand."""
+    s = meta.get("summary") or {}
+    as_of = meta.get("as_of") or {}
+    src = meta.get("sources") or {}
+    by_src = s.get("by_source") or {}
+    coverage = {"total_km": s.get("total_km") or 0}
+    for k, v in by_src.items():
+        coverage[f"by_source.{k}"] = v
+    for k, v in (s.get("km_by_source") or {}).items():
+        coverage[f"km_by_source.{k}"] = v
+    sources = [
+        {"id": "eia", "name": "US EIA pipeline layers (DOE NETL federal copy)", "url": (src.get("eia") or {}).get("server"),
+         "as_of": as_of.get("eia"), "licence": "US government work (public domain)", "commercial_use": True,
+         "share_alike": False, "feature_count": by_src.get("eia", 0)},
+        {"id": "sodir", "name": "Norwegian Offshore Directorate transport pipelines", "url": (src.get("sodir") or {}).get("server"),
+         "as_of": as_of.get("sodir"), "licence": "NLOD 2.0", "commercial_use": True, "share_alike": False,
+         "feature_count": by_src.get("sodir", 0)},
+        {"id": "osm", "name": "OpenStreetMap (Overpass)", "as_of": as_of.get("osm"), "licence": "ODbL 1.0",
+         "commercial_use": True, "share_alike": True, "feature_count": by_src.get("osm", 0)},
+    ]
+    return {"sources": sources, "licence": "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap)",
+            "attribution": meta.get("attribution"), "feature_count": int(s.get("count") or 0), "coverage": coverage}
+
+
+def write_committed_manifest():
+    """--manifest-only: record the manifest of the committed tiles + meta (no fetch, no data change)."""
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    with open(OUT_META) as f:
+        meta = json.load(f)
+    m, changed = dm.manifest_for_committed(DATASET_ID, OUT_RELS, built_at=meta["built"],
+                                           builder_script="scripts/pipelines_build.py", **manifest_inputs(meta))
+    if changed:
+        dm.record(m)
+    return m, changed
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--cache")
     ap.add_argument("--registry", action="store_true")
     ap.add_argument("--fetch-only", action="store_true")
+    ap.add_argument("--manifest-only", action="store_true",
+                    help="record the dataset manifest of the committed files; fetch nothing, change no data")
     args = ap.parse_args(argv)
+    if args.manifest_only:
+        m, changed = write_committed_manifest()
+        print(json.dumps({"version": m["version"], "recorded": changed}))
+        return
     if args.cache:
         os.makedirs(args.cache, exist_ok=True)
     eia = {lid: cached(args.cache, f"eia_{lid}.json", lambda lid=lid: arcgis_all(f"{NETL}/{lid}")) for lid in EIA_LAYERS}
