@@ -122943,7 +122943,7 @@ TESTS: freshnessView.test.ts 4 pass (1 new): a real table, the same table off th
 HARNESS: panelorder battery, 390 / S24 / 768 / 1440. On main (the control): 12 hard failures, 2 of 27 launchers reached. With this change: 0 hard failures, 27 of 27 reached at every width. The full `--page data` run on this branch finished after the commit; its result is in PR #1986's description, recorded before the merge.
 ROLLBACK TRIGGER: the freshness section reading "did not load" on production while /api/data/freshness answers the table.
 ## 2026-12-06 [RULE-REVIEW] — T-CLIENT, agent 2 of the GridVision Map Overhaul (Workstreams A + B; territory: client/src/render/**, lib/orbital/**, lib/air/** layers, lib/elevation*, lib/baseImagery.ts, scripts/visual_check.mjs) — the 3D BASELINE, measurement only
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1621 (set at the lead's call).
 Directive (owner, GridVision overhaul): measure before A or B starts — z3 → z15 WITH TILT, terrain ON, globe ON, five live layers, at 1440 and the S24 viewport.
 BUILT: `--page zoom3d` (scripts/visual_check.mjs, not part of `--page data`, gates nothing).
 - Fixtures: local fixture tiles (imagery, both DEMs, radar; 150-400 ms delay); globe + terrain on; aircraft (10,000-row fixture), ships (2,000-ship load fixture), satellites (678 real CelesTrak GP records, scripts/fixtures/gp_sample.json, via the prod-inert __vtOrbitalGpFixture seam), borders, weather.
