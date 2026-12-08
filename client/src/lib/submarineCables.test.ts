@@ -198,7 +198,7 @@ test("card (owner 2026-12-08): compact chips answer owners / since / countries /
   assert.deepEqual(c.stats, [
     { label: "Owners", value: "2" },
     { label: "Since", value: "2008" },
-    { label: "Countries", value: "2" },
+    { label: "Nations", value: "2" },
     { label: "Length", value: "580 km" },
   ]);
   // nothing stated: no chip is invented (no blank, dash, "unknown" or "not stated" chip); the mapped length still shows
@@ -211,6 +211,8 @@ test("card (owner 2026-12-08): compact chips answer owners / since / countries /
   for (const card of [c, bare, long]) {
     assert.ok(card.stats.length <= 4, "at most four chips (one row)");
     for (const s of card.stats) assert.ok(s.value.length <= CHIP_MAX_CHARS, `chip ${s.label} "${s.value}" is longer than ${CHIP_MAX_CHARS}`);
+    // the harness measured "Countries: 2" cut by 2 px at 1440 and 768 (2026-12-08): labels stay at 7 characters or fewer
+    for (const s of card.stats) assert.ok(s.label.length <= 7, `chip label "${s.label}" is longer than 7 characters`);
   }
 });
 

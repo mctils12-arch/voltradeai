@@ -247,7 +247,7 @@ export function chipLength(km: number, units: UnitSystem = getUnits()): string {
  *
  *  Compact card (owner 2026-12-08: "who owner them where they go … if they just
  *  randomly end"): up to four chips, always visible: Owners (how many are
- *  named), Since (ready-for-service year), Countries (how many its ends reach),
+ *  named), Since (ready-for-service year), Nations (how many countries its ends reach; "Countries" was cut by 2 px in the ~70 px chip cell),
  *  Length (whole system) or Mapped (our mapped length). A chip appears only when
  *  a source states its value; a card with no chip opens with DETAILS expanded.
  *  DETAILS lists the full answers in the owner's order of questions: what it is,
@@ -351,7 +351,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const ownerN = new Set(owners.filter(Boolean)).size;
   if (ownerN) stats.push({ label: "Owners", value: String(ownerN) });
   if (year) stats.push({ label: "Since", value: year });
-  if (reach.length) stats.push({ label: "Countries", value: String(reach.length) });
+  if (reach.length) stats.push({ label: "Nations", value: String(reach.length) });
   if (wd?.length_km) stats.push({ label: "Length", value: chipLength(wd.length_km, units) });
   else if (mappedKm != null) stats.push({ label: "Mapped", value: chipLength(mappedKm, units) });
 

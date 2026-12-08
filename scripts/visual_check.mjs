@@ -9591,7 +9591,7 @@ async function main() {
       const chipLabels = (c.chips || []).map((x) => x.l);
       if (!chipLabels.length) fail(`${w}: the cable card has no chip row`);
       else if (c.open) fail(`${w}: the card opened expanded; it should open compact on its chips`);
-      const order = ["Owners", "Since", "Countries", "Length", "Mapped"];
+      const order = ["Owners", "Since", "Nations", "Length", "Mapped"];
       if (chipLabels.some((l) => !order.includes(l)) || chipLabels.map((l) => order.indexOf(l)).some((i, k, a) => k > 0 && i <= a[k - 1])) fail(`${w}: chips read ${JSON.stringify(c.chips)}`);
       for (const ch of c.chips || []) if (ch.cut > 1) fail(`${w}: chip "${ch.l}: ${ch.v}" is cut by ${ch.cut}px`);
       if (!c.open) c = await openDetails();
