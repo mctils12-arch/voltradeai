@@ -357,7 +357,8 @@ test("wiring: the worldwide service builds it, archives its fixes under the swee
   assert.match(src, /sweepFailover\.scheduler\.noteInterest\(bbox, t\)/);
   assert.match(src, /sweepFailover\.scheduler\.creditViewportDisc\(b\.disc, now\(\)\)/);
   // the same disc URL shapes as the viewport chain in routes.ts
-  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
   assert.ok(routes.includes("https://api.airplanes.live/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}"));
   assert.ok(routes.includes("https://opendata.adsb.fi/api/v2/lat/${la.toFixed(3)}/lon/${lo.toFixed(3)}/dist/${r}"));
   assert.equal(FAILOVER_PROVIDERS[0].url(40, -74, 250), "https://opendata.adsb.fi/api/v2/lat/40.000/lon/-74.000/dist/250");

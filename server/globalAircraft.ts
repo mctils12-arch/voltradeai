@@ -135,6 +135,8 @@ export interface AircraftLiveLookup {
   byHex(hex: string, nowMs: number): AircraftLiveState | null;
   /** the freshest live row whose registration field equals `reg` (upper case) */
   byReg(reg: string): SnapRow | null;
+  /** every row the snapshot holds inside a box (the viewport route's first rows) */
+  inBbox(bbox: BBox): SnapRow[];
 }
 let liveLookup: AircraftLiveLookup | null = null;
 /** The registered worldwide snapshot's lookup; null before the routes are
@@ -234,6 +236,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       }
       return best;
     },
+    inBbox: (bbox) => snapshot.rows({ bbox }),
   };
   liveLookup = lookup;
   // the health block's "what commercial mode costs" counts this snapshot's rows by provider

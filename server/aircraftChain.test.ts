@@ -15,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
 
 test("OpenSky is fully removed from the runtime chain (no dead 12s attempt)", () => {
   assert.ok(!src.includes("opensky-network.org/api"), "OpenSky states API still fetched");

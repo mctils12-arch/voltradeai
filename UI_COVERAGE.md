@@ -134,6 +134,7 @@ layers are not listed one by one here.
 | route | `GET /tiles/aero/:chart/:z/:x/:y` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aero/status` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
+| route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/register` | `server/auth.ts` | a page calls it |
@@ -215,7 +216,6 @@ layers are not listed one by one here.
 | route | `GET /api/research/:ticker` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/:name` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/layers` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/aircraft` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vessels` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/aircraft/tracked` | `server/routes.ts` | a page calls it |
 | route | `POST /api/data/aircraft/tracked/:reg` | `server/routes.ts` | a page calls it |

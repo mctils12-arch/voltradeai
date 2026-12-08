@@ -72,7 +72,7 @@ export const ADSB_FI: AircraftProviderSpec = {
   enabled: false,
   legacy: {
     paths: [
-      "server/routes.ts (viewport chain, third provider)",
+      "server/aircraftViewportRoute.ts (viewport chain, third provider)",
       "server/coverageGapFill.ts (zoomed-in gap-fill; second source of the selected-aircraft lane)",
       "server/sweepFailover.ts (world-sweep failover, first provider)",
       "server/trackedBackup.ts (tracked planes' second source)",

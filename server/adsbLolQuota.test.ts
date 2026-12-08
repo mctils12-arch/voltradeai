@@ -1101,7 +1101,8 @@ test("health: checks.feeds.feeds.aircraft reads the archive's newest hour file, 
   // 2. what keeps writing it on a day nobody looks: routes.ts's eager archive tick — every 10 minutes one
   //    region through the viewport provider chain, archived by fetchAircraft itself (not by the world sweep,
   //    its failover or the tracked poller)
-  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
   assert.match(routes, /const archiveTick = \(\) => \{\s+const r = ARCHIVE_TICK_REGIONS\[archiveTickIdx\+\+ % ARCHIVE_TICK_REGIONS\.length\];\s+fetchAircraft\(r\.lamin, r\.lamax, r\.lomin, r\.lomax\)/);
   assert.match(routes, /archiveTick\(\);\s+setInterval\(archiveTick, 10 \* 60_000\)/);
   const fetchAircraftSrc = routes.slice(routes.indexOf("async function fetchAircraft("), routes.indexOf("function getOrStartAircraftFetch("));

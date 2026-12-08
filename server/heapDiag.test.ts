@@ -105,7 +105,7 @@ test("bot.ts: /api/health publishes the diagnostic under checks.memory.detail an
   assert.equal((bot.match(/registerBuiltinHeapGauges\(\)/g) || []).length, 1, "builtin gauges register exactly once");
   // the structures the audit named register a gauge next to their declaration
   const expect: Array<[string, string]> = [
-    ["routes.ts", 'trackMap("routes.aircraftCache"'],
+    ["aircraftViewportRoute.ts", 'trackMap("routes.aircraftCache"'], // moved with the aircraft viewport route (2026-12-06); the gauge keeps its name
     ["routes.ts", 'trackMap("routes.vesselSnapCache"'],
     ["routes.ts", 'trackMap("routes.windowCache"'],
     ["globalAircraft.ts", 'trackMap("globalAircraft.bodyCache"'],
