@@ -10100,6 +10100,165 @@ async function main() {
                    tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
+  // ── WELLS battery ([PIPELINE] 2026-12-08, Map Master Prompt Part 4; lib/wells.ts over the `wells` tileset) ─────
+  // The page asks /api/data/tilesets which version to load (the harness answers from scripts/fixtures/tiles/
+  // tilesets.json) and reads the archive at /tiles-r2/<file> (the fixture bake). The build fails unless:
+  //   - the source is the served tileset's archive, never a file name the page knows;
+  //   - zoomed out, the per-area aggregate draws (wells_agg, labelled counts), and zoomed in, the wells draw;
+  //   - the status line says the data's date (Law V);
+  //   - the Legend's purpose icons, status marks/colours and the aggregate row come from the registry the map uses;
+  //   - a well card opens and stays inside the window; switching off removes every source and layer.
+  // `--page wells` runs this battery alone.
+  if (!only || only === "data" || only === "wells") {
+    const wlFailures = [];
+    const wlInfo = {};
+    const fail = (m) => wlFailures.push("wells: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const wlErrors = [];
+    page.on("pageerror", (e) => wlErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "wells");
+    const fixtureSets = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "tiles", "tilesets.json"), "utf8"));
+    const fixtureFile = fixtureSets.tilesets.wells.manifest.tileset.file;
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const archiveCalls = [];
+    page.on("request", (r) => { if (/\/tiles-r2\//.test(r.url())) archiveCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const ids = ["wells-points", "wells-agg-0", "wells-agg-2", "wells-agg-4", "wells-agg-5"];
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = null;
+      try { const s = m.getSource("wells"); if (s) src = { type: s.type, url: s.url || (s.serialize && s.serialize().url) || null }; } catch {}
+      let icon = null;
+      try { icon = JSON.stringify(m.getLayoutProperty("wells-points", "icon-image")); } catch {}
+      return { layers, src, icon };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(900);
+    };
+    const statusText = () => page.evaluate(() => {
+      const row = document.querySelector('[data-vt-layer="wells"]');
+      return row ? (row.querySelector(".vt-layer-status")?.textContent || "").replace(/\s+/g, " ").trim() + " | " + (row.querySelector(".vt-layer-covnote")?.textContent || "").replace(/\s+/g, " ").trim() + " | " + (row.textContent || "").replace(/\s+/g, " ").trim() : null;
+    });
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (!(await flip("wells", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === 5 && st.src) break; }
+      wlInfo.layers = st?.layers; wlInfo.src = st?.src;
+      if (st?.layers?.length !== 5) fail(`layers ${JSON.stringify(st?.layers)} (the wells symbol layer + four aggregate levels)`);
+      if (st?.src?.type !== "vector" || !String(st?.src?.url || "").endsWith(`/tiles-r2/${fixtureFile}`)) fail(`source ${JSON.stringify(st?.src)} is not the served tileset's archive ${fixtureFile}`);
+      if (!/"concat"/.test(st?.icon || "") || !/"--"/.test(st?.icon || "")) fail(`icon-image carries no status mark: ${st?.icon}`);
+      // zoomed out: the aggregate (counts per area) draws
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-60, 45], zoom: 1.5, pitch: 0, bearing: 0 }));
+      await settle();
+      wlInfo.aggZ1 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["wells-agg-0"] }).length);
+      if (!(wlInfo.aggZ1 > 0)) fail("zoomed out (z1.5), no per-area aggregate drawn");
+      await page.screenshot({ path: path.join(OUT, "data-wells-agg-1440.png") }).catch(() => {});
+      // zoomed in over the fixture's Gulf box: individual wells draw, no aggregate
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90.35, 28.8], zoom: 10, pitch: 0, bearing: 0 }));
+      await settle();
+      wlInfo.wellsZ10 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["wells-points"] }).length);
+      wlInfo.aggZ10 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["wells-agg-0", "wells-agg-2", "wells-agg-4", "wells-agg-5"] }).length);
+      if (!(wlInfo.wellsZ10 > 0)) fail("zoomed in over the Gulf fixture box (z10), no well drawn");
+      if (wlInfo.aggZ10 !== 0) fail(`at z10 the aggregate still draws (${wlInfo.aggZ10})`);
+      await page.screenshot({ path: path.join(OUT, "data-wells-1440.png") }).catch(() => {});
+      // status line: the data's date (Law V)
+      wlInfo.status = await statusText();
+      if (!/source data as of \d{4}-\d{2}-\d{2}/.test(wlInfo.status || "")) fail(`the status line does not say the data's date: ${wlInfo.status}`);
+      // Legend from the registry
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => ({
+        kinds: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-well-"]')).map((el) => el.getAttribute("data-vt-icon")).filter((n) => !n.includes("--")),
+        statuses: Array.from(document.querySelectorAll("[data-vt-well-status]")).map((el) => [el.getAttribute("data-vt-well-status"), el.getAttribute("data-vt-icon"), el.getAttribute("data-vt-status-color")]),
+        agg: !!document.querySelector('[data-vt-well-agg="1"]'),
+      }));
+      wlInfo.legend = legend;
+      if (JSON.stringify(legend.kinds) !== JSON.stringify(["vt-well-exploration", "vt-well-development", "vt-well-injection", "vt-well-other", "vt-well-unstated"])) fail(`legend purposes ${JSON.stringify(legend.kinds)}`);
+      const want = ["operating", "completed", "construction", "proposed", "shut_in", "abandoned", "unknown"];
+      if (JSON.stringify(legend.statuses.map((x) => x[0])) !== JSON.stringify(want)) fail(`legend statuses ${JSON.stringify(legend.statuses.map((x) => x[0]))}`);
+      const ce = await page.evaluate(() => JSON.stringify(window.__vtMap.getPaintProperty("wells-points", "icon-color")));
+      const cexp = JSON.parse(ce || "[]");
+      for (const [s, icon, col] of legend.statuses) {
+        if (icon !== `vt-well-unstated--${s}`) fail(`legend status ${s} shows ${icon}, not its mark`);
+        const i = cexp.indexOf(s);
+        const mapCol = i < 0 ? cexp[cexp.length - 1] : cexp[i + 1];
+        if (String(mapCol).toLowerCase() !== String(col).toLowerCase()) fail(`legend status ${s} is ${col}, the map draws ${mapCol}`);
+      }
+      if (!legend.agg) fail("no aggregate row in the Legend");
+      await page.screenshot({ path: path.join(OUT, "data-wells-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      // a well card
+      await page.keyboard.press("Escape").catch(() => {});
+      const spot = await page.evaluate(() => {
+        const m = window.__vtMap; const rect = m.getContainer().getBoundingClientRect();
+        for (let y = 140; y < rect.height - 140; y += 6) for (let x = 120; x < rect.width - 120; x += 6) {
+          const el = document.elementFromPoint(rect.left + x, rect.top + y);
+          if (!el || el.tagName !== "CANVAS") continue;
+          if (m.queryRenderedFeatures([x, y], { layers: ["wells-points"] }).length) return { x: rect.left + x, y: rect.top + y };
+        }
+        return null;
+      });
+      if (!spot) fail("no clickable well under the canvas at z10");
+      else {
+        await page.mouse.click(spot.x, spot.y);
+        const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
+        if (!card) fail("clicking a well opened no card");
+        else {
+          const c = await page.evaluate(() => {
+            const el = document.querySelector('.vt-site-card[role="dialog"]'); const r = el.getBoundingClientRect();
+            return { text: el.textContent || "", left: r.left, right: r.right - window.innerWidth, top: r.top, bottom: r.bottom - window.innerHeight };
+          });
+          wlInfo.card = c.text.slice(0, 160);
+          if (!/Status/.test(c.text) || !/Source/.test(c.text)) fail("the well card has no Status or Source row");
+          if (/NaN|undefined|\bnull\b/.test(c.text)) fail("filler on the well card");
+          if (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1) fail("the well card leaves the window");
+          await page.screenshot({ path: path.join(OUT, "data-wells-card-1440.png") }).catch(() => {});
+        }
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("wells", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+      wlInfo.archiveCalls = archiveCalls.length;
+      if (!archiveCalls.length) fail("no request reached /tiles-r2/ (the archive was never read)");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of wlErrors) fail("pageerror: " + e);
+    console.log("\n[WELLS] " + JSON.stringify(wlInfo) + (wlFailures.length ? "\n  ✗ " + wlFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-wells", width: 1440, label: "wells", screenshot: path.join(OUT, "data-wells-1440.png"),
+                   tti: null, perf: {}, failures: wlFailures, warnings: [], info: { wells: wlInfo } });
+  }
+
   // ── REPLAY THIS FLIGHT battery ([PRODUCT] 2026-12-08; the plane card's "Replay this flight" control,
   // lib/replay/flightReplay.ts → lib/replay/openReplay.ts → components/TimeScrubber.tsx → the fleet replay
   // controller's focusTrack) ────────────────────────────────────────────────────────────────────────────

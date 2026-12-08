@@ -1,0 +1,133 @@
+{
+ "tilesets": {
+  "wells": {
+   "manifest": {
+    "schema": "voltrade.dataset_manifest/1",
+    "dataset_id": "wells",
+    "version": "20261208T215729Z-3742f0f4",
+    "status": "published",
+    "built_at": "2026-12-08T21:57:29Z",
+    "builder": {
+     "script": "scripts/wells_build.py",
+     "git_sha": null,
+     "git_dirty": false
+    },
+    "sources": [
+     {
+      "name": "BOEM Data Center, Borehole raw data (US OCS)",
+      "as_of": "2026-12-08",
+      "licence": "US government information, public",
+      "id": "boem",
+      "url": "https://www.data.boem.gov/Well/Files/BoreholeRawData.zip",
+      "licence_url": "https://www.data.boem.gov/Main/Disclaimer.aspx",
+      "licence_clause": "Information presented on this website is considered public information and may be distributed or copied.",
+      "commercial_use": true,
+      "share_alike": false,
+      "retrieved": "2026-12-08T21:37:13Z",
+      "feature_count": 2125
+     },
+     {
+      "name": "Norwegian Offshore Directorate FactMaps, wellbores",
+      "as_of": "2026-12-08",
+      "licence": "Norwegian licence for Open Government data (NLOD 2.0)",
+      "id": "sodir",
+      "url": "https://factmaps.sodir.no/api/rest/services/DataService/Data/FeatureServer/5000",
+      "licence_url": "https://data.norge.no/nlod/en/2.0",
+      "licence_clause": "The licensee may copy, use and distribute the information, including for commercial purposes, provided the source is acknowledged.",
+      "commercial_use": true,
+      "share_alike": false,
+      "retrieved": "2026-12-08T21:37:13Z",
+      "feature_count": 1049
+     },
+     {
+      "name": "North Sea Transition Authority, UKCS offshore wellbore top holes (WGS84)",
+      "as_of": "2026-12-08",
+      "licence": "NSTA Open User Licence",
+      "id": "nsta",
+      "url": "https://services-eu1.arcgis.com/OZMfUznmLTnWccBc/arcgis/rest/services/UKCS_offshore_wellbore_top_holes_(WGS84)/FeatureServer/0",
+      "licence_url": "https://www.nstauthority.co.uk/footer/access-to-information/",
+      "licence_clause": "You are free to: copy, publish, distribute and transmit the Information; adapt the Information; exploit the Information commercially and non-commercially. Attribution: \"Contains information provided by the OGA.\"",
+      "commercial_use": true,
+      "share_alike": false,
+      "retrieved": "2026-12-08T21:37:13Z",
+      "feature_count": 339
+     },
+     {
+      "name": "Counts per grid cell of the three registers' wells (our aggregate)",
+      "as_of": "2026-12-08",
+      "licence": "derived from BOEM (public), Sodir (NLOD 2.0) and NSTA (Open User Licence)",
+      "id": "registers_agg",
+      "url": "https://www.data.boem.gov/Well/Borehole/Default.aspx",
+      "licence_url": "https://data.norge.no/nlod/en/2.0",
+      "licence_clause": "Counts of the three sources above, each of which allows commercial use with attribution.",
+      "commercial_use": true,
+      "share_alike": false,
+      "retrieved": "2026-12-08T21:37:13Z",
+      "feature_count": 601
+     }
+    ],
+    "source_date": "2026-12-08",
+    "licence": "NSTA Open User Licence; Norwegian licence for Open Government data (NLOD 2.0); US government information, public; derived from BOEM (public), Sodir (NLOD 2.0) and NSTA (Open User Licence)",
+    "attribution": "BOEM Data Center (public information); Norwegian Offshore Directorate (NLOD 2.0); Contains information provided by the OGA (North Sea Transition Authority)",
+    "feature_count": 4114,
+    "coverage": {
+     "features.wells": 3513,
+     "features.wells_agg": 601
+    },
+    "artifacts": [
+     {
+      "path": "scripts/fixtures/tiles/wells_20261208t215729z_cb8ff16e.pmtiles",
+      "bytes": 1184248,
+      "sha256": "cb8ff16e1e4af373e80b9241ba292220f74b3ed41b0f5dcb39c422acb4f27d34"
+     }
+    ],
+    "bytes": 1184248,
+    "content_hash": "sha256:3742f0f4c7ef43f5d495d00b936a9c0d23ef3df640abf77736e266c17c346c4b",
+    "previous_version": null,
+    "guard": {
+     "verdict": "first",
+     "checks": [],
+     "override_reason": null,
+     "reason": "harness fixture"
+    },
+    "tileset": {
+     "contract": 1,
+     "file": "wells_20261208t215729z_cb8ff16e.pmtiles",
+     "minzoom": 0,
+     "maxzoom": 10,
+     "bounds": [
+      -178.9999999,
+      24.9999999,
+      37.5,
+      85.0
+     ],
+     "sublayers": [
+      {
+       "id": "wells_agg",
+       "geometry": "point",
+       "feature_count": 601,
+       "by_confidence": {
+        "source": 0,
+        "derived": 601,
+        "approximate": 0
+       }
+      },
+      {
+       "id": "wells",
+       "geometry": "point",
+       "feature_count": 3513,
+       "by_confidence": {
+        "source": 3513,
+        "derived": 0,
+        "approximate": 0
+       }
+      }
+     ]
+    }
+   },
+   "read_at": 1796760000000,
+   "held": null
+  }
+ },
+ "unavailable": {}
+}

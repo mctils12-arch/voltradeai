@@ -123888,3 +123888,34 @@ TESTS: test_asset_events_build.py 4 (raw record without personal names, the seri
 FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/events_contract/.
 RESULT vs PRIOR: as expected.
 STARVED: no.
+## 2026-12-08 [PIPELINE] — T-DATACORE (server/tilesetPointers.ts new + test) + T-CLIENT (client/src/lib/tileset.ts new + test, scripts/visual_check.mjs fixture routes, scripts/fixtures/tiles/README.md) + shared (server/routes.ts: one route; package.json, research/experiments.md) — THE PAGE LEARNS WHICH VERSION OF A BAKED TILESET TO LOAD FROM THE BUCKET'S POINTER, NOT FROM THE BUNDLE (Map Master Prompt, Part 1: the baked tileset pipeline, second piece)
+VERSION: v__TBD__
+WHY: a layer that hard-codes its archive's file name needs a deploy (and so a bot restart) for every data refresh, and the bucket proxy has been sending `immutable` for fixed names, which hid a re-upload for a day. With content-named archives plus a pointer, a refresh is two writes to the bucket and reaches every open page at its next read of the route.
+BUILT:
+- server/tilesetPointers.ts: reads `tiles/<id>.current.json` for each registry row with storage "r2" over the bucket's public address (no keys), refuses a pointer that is not a published manifest of that tileset (wrong id, a rejected or unpublished candidate, a file name the proxy would not pass or that belongs to another tileset, no sublayers), caches for 5 minutes with one shared read for concurrent callers, and keeps the last good manifest when a read fails, marked `held` with the time it was first held and the newest reason. A tileset never read successfully is listed as `unavailable` with why.
+- GET /api/data/tilesets: that state, `max-age=60`.
+- client/src/lib/tileset.ts: one shared read per page; `tilesetSource(entry)` gives the MapLibre source through the same-origin proxy; `tilesetStatusWords` puts the source data's date, the build's date, how many features are estimates, and a held version on the layer's status line (RENDERING & MOTION LAW V). An answer that is not the route's (the page, `{}`, an error) is an empty view and is not kept for the refresh period.
+- Harness: its server answers `/api/data/tilesets` from scripts/fixtures/tiles/tilesets.json and `/tiles-r2/<file>` from a fixture of that name, so a tileset layer can be exercised with the network blocked. With no fixture both behave as before.
+PRIOR: none to state: no measurement is claimed here. The first layer served this way (place names) carries the before/after numbers.
+TESTS: tilesetPointers.test.ts, 5 (16 refusals; every read failure a reason and never a throw, including a bucket that never answers; a failed read keeps the served version; a pointer flipped to a refused build does not replace it; one read per TTL; the route reads the registry's r2 rows from the proxy's own bucket address). tileset.test.ts, 4.
+DOWNSTREAM: (1) no row has storage "r2" yet, so the route answers an empty set and nothing on the page changes; each tileset's row arrives with the change that publishes it. (2) The freshness table's dataset group will read `tilesetsSnapshot()` (held and unavailable as words) once the stale-alarm change lands.
+NO UI in this change: no layer reads it yet. The first consumer brings its status line and Legend.
+ROLLBACK TRIGGER: none at runtime until a layer uses it; then a tileset layer that says "no tileset" while its pointer is readable in the bucket.
+STARVED: yes (publishing is waiting on the bucket's account id in the session; places, pipelines, wells and events are baked and waiting).
+FINDING ABOUT THE TOKEN SET: no two DESIGN.md status-capable colour tokens reach 3:1 against each other; the best pair is --text-primary/--text-tertiary at 3.65. Any layer that wants more than two classes told apart by colour alone cannot have them, so shape must carry the extra classes.
+
+## 2026-12-08 [PRODUCT] — WELLS WIRING (Map Master Prompt Agent C): the `wells` layer on /data over the served tileset. Stacked on the tileset reader (claude/loving-gauss-fvz23c-tileset-reader) with the status and wells commits cherry-picked under it. Files: client/src/lib/wells.ts (status line through lib/tileset.ts), scripts/fixtures/tiles/ (fixture bake, tilesets.json, make_fixture.py, README rows), datacore/layers.json row, server/layersRegistry.test.ts gap pin 259 -> 260, UI_COVERAGE.md, the `wells` harness battery, and the datamap.tsx call site as the last commit.
+VERSION: v__TBD__.
+- The page asks loadTilesets() for "wells". With no entry, it adds nothing, and its status line says the tileset is not published yet (with the server's reason when given); production will show this until the first publish. With an entry, it adds tilesetSource(entry), and the status line is wellStatusLine(entry, Date.now()): the count, then tilesetStatusWords (source date, build date, held version).
+- Fixture: scripts/fixtures/tiles/wells_20261208t215729z_cb8ff16e.pmtiles (1.18 MB; 3,513 wells in four boxes plus all 601 aggregate cells). tilesets.json was built by scripts/fixtures/tiles/make_fixture.py from the bake's record through dataset_manifest.build_manifest (validate_manifest passes). The events branch adds its own entry with the same script.
+- Battery `wells` (asserts):
+  - the source is /tiles-r2/<fixture file>;
+  - the aggregate draws at z1.5;
+  - wells draw at z10 over the Gulf box, with no aggregate there;
+  - the status line says "source data as of <date>";
+  - Legend purposes, status marks and colours equal the map's expressions, and an aggregate row exists;
+  - a well card opens inside the window;
+  - toggling off leaves no source and no layer;
+  - /tiles-r2 was actually read.
+- Registry gap pin 259 -> 260: "wells" has renderKind but no camera `lod`; its detail rule is baked into the tileset.
+EXPECTED FAILURE (lead's ruling): test_dataset_manifest.py::test_every_repo_dataset_has_a_manifest_matching_its_committed_bytes (offshore_platforms). The rebuilt platforms file sits on the manifest branch until the guard step at #2005's slot. Nothing else fails.

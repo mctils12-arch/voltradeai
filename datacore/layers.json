@@ -2353,6 +2353,28 @@
    }
   },
   {
+   "id": "wells",
+   "name": "Offshore oil & gas wells",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "BOEM Data Center borehole register (US OCS; public information) + Norwegian Offshore Directorate FactMaps wellbores (NLOD 2.0) + North Sea Transition Authority UKCS wellbore top holes (NSTA Open User Licence: Contains information provided by the OGA), compiled by scripts/wells_build.py into the `wells` tileset (R2)",
+   "description": "79,568 offshore oil and gas wells from three regulators' registers: BOEM US federal waters 56,502, Norway 9,671, UK 13,395. Symbol = purpose as the register codes it (exploration, development, injection, other), with a mark for status. Colour = status from each register's own field: producing or injecting where the register says so; completed (the register does not say whether it is producing); being drilled; permitted; shut in or suspended; abandoned. Wells being drilled show the rig where the register names it. This is active drilling per the register, not live rig positions. Zoomed out, wells are counted per grid cell, drawn as an aggregate. Cancelled and never-drilled wells are left out. No production volumes. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "BOEM public information; NLOD 2.0 (attribution); NSTA Open User Licence (attribution)",
+    "commercialOk": true,
+    "coverage": "offshore registers of the US OCS, Norway and the UK only; onshore wells and other countries are not in these sources",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "insider",
    "name": "Insider transactions (Form 4)",
    "kind": "raw",

@@ -136,12 +136,14 @@ test("Law IV: declared cap and VRAM budget, module dispose() tears down what was
   mod.dispose();
   assert.equal(layers.size + sources.size, 0);
   const now = Date.parse("2026-12-10T12:00:00Z");
-  const entry = { held: null, manifest: { built_at: "2026-12-08T21:37:20Z", source_date: "2026-12-08",
-    tileset: { sublayers: [{ id: "wells_agg", feature_count: 601 }, { id: "wells", feature_count: 79568 }] } } };
+  const entry = { read_at: 0, held: null, manifest: { dataset_id: "wells", version: "20261208T215729Z-3742f0f4", built_at: "2026-12-08T21:37:20Z",
+    source_date: "2026-12-08", tileset: { file: "wells_x.pmtiles", minzoom: 0, maxzoom: 10, bounds: [-180, -85, 180, 85] as [number, number, number, number],
+      sublayers: [{ id: "wells_agg", geometry: "point" as const, feature_count: 601 }, { id: "wells", geometry: "point" as const, feature_count: 79568 }] } } };
   const line = mod.wellStatusLine(entry, now);
   assert.match(line, /79,568 \(BOEM, Sodir, NSTA\)/);
-  assert.match(line, /registers as of 2026-12-08 \(2 days ago\)/);
+  assert.match(line, /source data as of 2026-12-08 \(2 days ago\)/);
   assert.match(line, /built 1 day ago/);
   assert.match(mod.wellStatusLine({ ...entry, held: { since: 1, reason: "x" } }, now), /last one it read/);
-  assert.match(mod.wellStatusLine(null, now), /no tileset is served yet/);
+  assert.match(mod.wellStatusLine(null, now), /not published yet\./);
+  assert.match(mod.wellStatusLine(undefined, now, "pointer unreadable"), /not published yet \(pointer unreadable\)/);
 });

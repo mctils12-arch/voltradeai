@@ -17,6 +17,7 @@
 
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
+import { tilesetFeatureCount, tilesetStatusWords, type TilesetEntryView } from "./tileset.ts";
 import { WELL_STATUS_COLOR, WELL_STATUS_LABEL, WELL_STATUS_ORDER, isWellStatus, statusIconExpression, statusIconName, type WellStatus } from "./assetStatus.ts";
 
 export type WellKind = "exploration" | "development" | "injection" | "other" | "unstated";
@@ -227,36 +228,16 @@ export function wellDetail(p: WellProps, units: UnitSystem = getUnits()): WellCa
   return { title, subtitle, body, facts, sourceTag: src.toUpperCase(), sourceUrl };
 }
 
-/** The served tileset entry, as lib/tileset.ts's TilesetEntryView gives it (only the fields read here). */
-export interface WellTilesetEntry {
-  manifest: {
-    built_at: string;
-    source_date?: string | null;
-    sources?: Array<{ name: string; as_of?: string | null }>;
-    tileset: { sublayers: Array<{ id: string; feature_count: number }> };
-  };
-  held: { since: number; reason: string } | null;
-}
-const DAY_MS = 86_400_000;
-const ago = (iso: string | null | undefined, nowMs: number): string | null => {
-  const t = iso ? Date.parse(iso) : NaN;
-  if (!Number.isFinite(t)) return null;
-  const d = Math.max(0, Math.floor((nowMs - t) / DAY_MS));
-  return d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
-};
-/** The layer's status line (Law V) from the tileset entry the server serves and the clock: how many wells, the
- *  registers' data date, the build date, and when the server is holding an older version. */
-export function wellStatusLine(e: WellTilesetEntry | null | undefined, nowMs: number): string {
-  if (!e) return "Offshore oil and gas wells: no tileset is served yet.";
-  const wells = e.manifest.tileset.sublayers.filter((s) => s.id === "wells").reduce((n, s) => n + (s.feature_count || 0), 0);
-  const src = ago(e.manifest.source_date, nowMs), built = ago(e.manifest.built_at, nowMs);
+/** The layer's status line (Law V) from the served tileset entry (lib/tileset.ts) and the clock: how many wells,
+ *  then the reader's own words for the data's date, the build's date and a held version. With no entry the
+ *  tileset is not published, and the line says so (with the server's reason when it gave one). */
+export function wellStatusLine(e: TilesetEntryView | null | undefined, nowMs: number, unavailable?: string): string {
+  if (!e) return `Offshore oil and gas wells: the tileset is not published yet${unavailable ? ` (${unavailable})` : ""}.`;
   return [
-    `Offshore oil and gas wells: ${wells.toLocaleString("en-US")} (BOEM, Sodir, NSTA)`,
-    src ? `registers as of ${String(e.manifest.source_date).slice(0, 10)} (${src})` : "the registers' dates are not stated",
-    built ? `built ${built}` : null,
-    e.held ? "the server could not re-read the published version; this is the last one it read" : null,
+    `Offshore oil and gas wells: ${tilesetFeatureCount(e, "wells").toLocaleString("en-US")} (BOEM, Sodir, NSTA)`,
+    tilesetStatusWords(e, nowMs),
     "symbol = purpose + status mark, colour = status; zoomed out, counts per area",
-  ].filter(Boolean).join(" · ");
+  ].join(" · ");
 }
 
 /** Status line from the served manifest: counts by source and each register's age (Law V). */
