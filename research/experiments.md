@@ -123373,3 +123373,21 @@ NOT A GATE (reported):
 - the pixel-truth silhouette and the pick model against the polled fix (they include the glide);
 - the hand-off jump: 28 px at 1440 and 24 at S24 on this build, B2's subject.
 STARVED: no (B2 next).
+ADDENDUM (2026-12-08, after the lead's review of B1).
+CORRECTION TO THE 2026-12-06 3D BASELINE ENTRY (#1977): its band numbers, 133/150/171/194 px at z11.2-11.8, did not measure the projection. They measured dead reckoning between polls: the plane's glided ground point (9-15 s since its last poll at those stops) against map.project of its polled fix. They grow exactly 2^0.2 per 0.2 zoom, as a fixed ground distance does. The projection mismatch was real but different: 0 px at the 20° tilt of those stops, up to 147 px off-centre at 60°.
+
+END-TO-END PIXEL CHECK. The field gate alone proved only that the layer's transition uniform equals MapLibre's globeness. The new check: one fixture aircraft, 1,500 m above the terrain under the screen point (22 %, 62 %), with no velocity, alone in the air layer, at z11.6 and 60° tilt. Its silhouette pixels (on/off/on screenshots; only stable changed pixels; the dense blob) are compared with MapLibre's blend of its position at the drawn altitude.
+
+| run | z11.6 band, 1440 / S24 | noise z12.2 (globeness 0) | noise z10.8 (globeness 1) | field gate at z11.6/60° |
+|---|---|---|---|---|
+| branch | 1.6 / 3.2 px | 0.8 / 2.5 | 2.7 / 3.8 | 0 / 0 |
+| control (a): customLayerTransition returns MapLibre's 1 (old) | 87.6 / 87.2 px → FAIL | 0.8 / 2.5 | 2.7 / 3.8 | 97 / 93 px → FAIL |
+| control (b): vtProject3D's flat side fed meters | plane not drawn in the band → FAIL "not measured" | 0.8 / 2.5 | 2.7 / 3.8 | 0 / 0 (passes, as predicted) |
+
+- Tolerance 8 px: twice the largest measured noise (3.8 px), rounded up.
+- The controls ran on real builds with `ZOOM3D_PIXEL_ONLY=1`.
+- Full zoom3d on the final branch: 0 hard failures; the band field gap is 0 at every stop and tilt.
+- Pixel check on the final branch, with the density threshold lowered to a quarter for S24's smaller silhouette and one retry (the 15 s feed poll can replace the fixture plane between screenshots; it was used once at S24):
+  - band 2.4 / 2.1 px;
+  - noise 3.8 / 1.2 px (z12.2) and 2.6 / 2.9 px (z10.8).
+- Full `--page data` on the branch: 0 hard failures.
