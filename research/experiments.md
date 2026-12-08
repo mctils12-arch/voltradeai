@@ -123300,3 +123300,18 @@ DOWNSTREAM (two steps): the lead sets SENTRY_DSN_SERVER -> on the next boot erro
 NOT VERIFIED: the full server bundle was not booted with a DSN by me beyond the deploy gate smoke (which does not print the server's log); no event has been sent to the real Sentry project; the Sentry plan's quotas; the production image's exact Node version.
 NEEDS THE HUMAN (wishlist.md, same date): the DSN in Railway; a look at quotas after a day; whether to add a source-map upload step to the frozen Dockerfile.
 STARVED: no (next: Sentry in the browser).
+
+
+## 2026-12-08 (05:25Z; Tuesday 00:25 ET, market closed, deploy window open) [RESEARCH] — research/* only (wishlist.md entry for the owner, open_questions.md KNOWN BROKEN #66) + package.json — airplanes.live refuses every request from production; found by the provider-events readout; filed, nothing changed
+VERSION: v__TBD__ (set at the lead's call). No code or constant changed.
+HOW IT WAS FOUND: checking v1.0.1630 (first rows) live, two requests for uncached views (a box over France/Germany and one over Texas/Arkansas) each left `/api/health` checks.aircraft_providers.backoff showing airplaneslive "403" and adsbfi "429". The 429 is the four-callers overlap that v1.0.1631 (the provider budget) addresses. The 403 is a refusal. The production deploy log, filtered on "airplaneslive 403", shows it on every attempt it retains, from 2026-12-04 21:21Z to 2026-12-08 05:15Z (28 lines read), with no success between them.
+PRIOR: none stated before looking; this was a read of a log, not a test. Prior for (cf1), stated before any answer exists: P 0.5 that the refusals began within a week of 2026-11-17.
+READING: the live aircraft chain has two working providers, and from about 14:00Z each day (adsb.lol's keyless quota spent) one. The archive's provider tags since 2026-11-15 agree (no airplanes.live line in any sampled day).
+THE SAME CHECK, FOR THE RECORD (production, before and after v1.0.1630, same two boxes shifted by 0.1 degree so neither was cached):
+| view | v1.0.1629 | v1.0.1630 |
+|---|---|---|
+| France/Germany box | 502 in 0.15 s, "aircraft feed unavailable: adsblol held by its daily quota, airplaneslive in backoff, adsbfi in backoff", 0 aircraft | 200 in 0.46 s, partial, 26 aircraft (the first disc), 3 of 4 discs pending, retry in 1.5 s |
+| Texas/Arkansas box | 200 in 0.87 s, complete, 176 aircraft | 200 in 0.12 s, partial, 141 held aircraft (140 fresh, oldest fix 139 s), 4 of 4 discs pending, retry in 1.5 s |
+NOT DONE, ON PURPOSE: nothing was changed to get a request through to airplanes.live (the owner's rule against limit evasion), and no further test requests were made once the pattern was clear: each cold test asks the providers.
+FILED: research/wishlist.md 2026-12-08 (the owner's options a, b, c); research/open_questions.md KNOWN BROKEN #66 with its close condition, (cf1), (cf2).
+STARVED: yes ((cf2), the health wording; the merge queue).

@@ -5423,3 +5423,24 @@ WHAT: server/sentryServer.ts (v1.0.1632, draft PR) sends server errors, sampled 
 4. AN UNCAUGHT EXCEPTION MAY NOT ARRIVE. The crash handler exits 250 ms after recording it (server/crashVisibility.ts), and the report has that long to leave. Lengthening the grace changes how fast a crashed process restarts, so it is not done here; the audit log stays the durable record.
 5. NODE VERSION. The SDK needs Node 20.19 or newer; the image is `node:20-slim` (whatever 20.x was current at build). On an older Node the SDK would fail to load, the server would log one line and run without it.
 BUILD-FIRST: nothing is bought here. The repo already has a free, durable crash record (the audit log, the exit recorder, /api/health); Sentry adds grouping, alerting by e-mail and traces, which would be weeks of work to rebuild and are free at this volume on the owner's existing Sentry account.
+
+
+## 2026-12-08 — airplanes.live REFUSES EVERY REQUEST FROM THE PRODUCTION SERVER (403), since at least 2026-12-04 and probably since mid-November [OWNER'S DECISION — no spend proposed]
+
+WHAT WAS FOUND (lead, 2026-12-08 ~05:20Z, while checking the first-rows deploy): two test requests for uncached views put `airplaneslive` into backoff with "airplaneslive 403". The production deploy log, filtered on that string, shows the same answer on EVERY attempt it holds:
+- 2026-12-04 21:21Z, 21:51Z, 22:29Z; 2026-12-05 15:57Z through 22:43Z (ten attempts); 2026-12-07 14:14Z, 17:06Z, 20:35Z, 21:05Z, 22:22Z; 2026-12-08 00:21Z, 00:45Z, 04:39Z, 05:03Z, 05:15Z. The sweep failover asks once per 30 minutes and has been refused each time; the viewport chain is refused too.
+- No attempt in the retained log succeeded. 2026-12-04 is where the retained log starts for this filter, not where the refusals start.
+- Consistent with the archive: the 2026-12-06 licence entry above found that "no line carried airplanes.live" in any sampled archive day since 2026-11-15.
+
+WHAT A 403 IS: a refusal, not a rate limit (their rate limit answers 429, as adsb.fi's does). Either this server's address or its client signature is blocked, or their terms now require something this server does not send. NOT investigated further, on purpose: the owner's rule is one key per provider as its terms allow, and no changing of addresses or client identity to get past a limit. Nothing was changed to try to get through.
+
+WHAT IT MEANS TODAY:
+- The aircraft chain has two working providers, not three: adsb.lol (500 requests a day without a key, spent by about 14:00Z each day; after that it serves the watched tails and the LADD list only) and adsb.fi (1 request a second, shared by four callers; v1.0.1631 now holds them to one budget).
+- So from about 14:00Z each day the live aircraft map is adsb.fi alone. Any adsb.fi limit or outage is a map with only held, ageing aircraft (v1.0.1630 shows them, dimmed, instead of a 502).
+- Each failed attempt costs nothing but a 30-minute or 30-second wait; no request quota is being burned.
+
+THE ASK (any one):
+- (a) the owner writes to airplanes.live (their site lists a contact) to ask why this server is refused and under what terms it may ask again; or
+- (b) take airplanes.live out of the chains until that is answered (a one-line registry change; I will do it on the owner's word), so the log and /api/health stop reporting a provider that cannot answer; or
+- (c) leave it as it is.
+RELATED, ALREADY FILED ABOVE: an adsb.lol key or a receiver feeding adsb.lol (which lifts its 500-a-day limit) is the single change that would most improve the live map and is the only provider cleared for commercial use.
