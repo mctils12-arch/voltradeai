@@ -123656,3 +123656,21 @@ Full `--page data` on the final branch: 0 hard failures. The full runs caught fo
 LEFT OUT: transient toasts (the software-renderer notice) are not arbitrated; they still lie over panels for their few seconds.
 TESTS: panelArbiter.test.ts (7): intersection / inside; the measured 1440 Legend case placed right of the card above the profile; clear-spot, no-room, off-page; shrinkToClear cases; the ranking; isPanelDragging from press to release.
 STARVED: no.
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + watch test, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt) — #2000 follow-up
+VERSION: v__TBD__ (same PR as the arbiter).
+ASK (the lead's review of #2000): the arbiter may do NO layout read on a frame where no panel appeared, went, moved or changed size. It observed the whole map page, and the page mutates every frame while the camera moves.
+PRIOR: tens of reads per second during a pan.
+MEASURED (new harness step, 1440, Legend and card open, 3 s camera pan, getBoundingClientRect calls on arbitrated panels):
+- 112 reads on the branch before the change (about 37 per second);
+- 0 after.
+FIX: observers on the panels themselves:
+- one subtree childList observer that acts only when an added or removed node is or contains a panel;
+- a ResizeObserver on each panel and its parts;
+- attribute observers (class/style/open) on the panel elements and on the page root;
+- transitionend / animationend on the panels;
+- pointerup and window resize.
+Once-per-frame coalescing and disconnect-while-writing are kept. No polling was needed.
+TESTS: panelArbiter.watch.test.ts, a counting fake DOM:
+- 120 frames of churn elsewhere give 0 passes and 0 layout reads;
+- each panel change gives exactly one pass.
+STARVED: no.
