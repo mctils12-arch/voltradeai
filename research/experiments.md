@@ -123869,3 +123869,22 @@ RE-BAKE: wells_20261208t213720z_c70c64a5.pmtiles, 16,531,821 B, z0-10, 80,169 fe
 - wells: unchanged from z6 (z8 largest 491,223 B).
 - Aggregate features stop at z5 (sublayer maxzoom).
 RESULT vs PRIOR: as expected on both.
+## 2026-12-08 [PIPELINE] — scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 5, EVENTS ON ASSETS): scripts/asset_events_build.py + test_asset_events_build.py (new), client/src/lib/assetEvents.ts + test (new), three registry symbols in client/src/lib/mapIcons.ts + shared (research/experiments.md, research/wishlist.md). Stacked on the wells branch. Page wiring waits for the lead's tileset reader.
+VERSION: v__TBD__ (set by the lead at the merge slot).
+READING CONFIRMED AGAINST THE REPO: the existing event machinery is server/disruptionEvents.ts (World Replay B3). It holds RAW detections that rules compute over our own archives at read time (GNSS onset, strait drop, FAA programs), served by /api/data/disruptions on the Time Machine clock. Regulator-published incident reports are not detections, and they are static monthly files, so they are a baked tileset of RAW records following the same convention: a dated record, its source, what was observed, kind RAW, never read by trading. Nothing interpreted is produced. A "likely outage" reading would be a SIGNAL under the ROOT VALIDATION LADDER and stays unbuilt.
+PRIOR: PHMSA publishes located operator reports since 2010. The phmsa.dot.gov CDN refuses scripted downloads, but the DOT data portal mirrors the same files (Rights: public). Serious incidents are a small share. BSEE does not publish located incident records.
+MEASURED (2026-12-08):
+- 7,846 incidents: hazardous liquid 5,850 and gas transmission & gathering 1,996. 0 rows without a position or a date.
+- 77 report a death or an in-patient injury.
+- Bake (lead's tileset_bake.py): asset_events_20261208t212557z_91535226.pmtiles, 6,066,458 B, z0-10. z0-z3: the 77 serious incidents, under 9 KB per tile. z4: all 7,846, largest tile 247,067 B.
+- Status changes between builds: the code and tests are in. 0 events today, because no previous contract build exists; the first comes with the second monthly build (`--previous LAYER PREV.geojsonl NEW.geojsonl PREV_DATE`).
+PRIVACY: the PHMSA forms carry preparer, contact and authorizer names. The builder reads only a fixed column list, and a test asserts that names in other columns never reach a feature.
+NOT DONE:
+- BSEE offshore incidents and shut-ins: BSEE publishes incident investigations as PDFs and hurricane shut-ins as press statistics, with no located records. Filed.
+- Gas distribution incidents (local gas in towns): out of this layer's scope.
+- Time Machine markers for these events: a later step through openReplay, not a parallel machine.
+- Page wiring, as for wells.
+TESTS: test_asset_events_build.py 4 (raw record without personal names, the serious-at-z0 rule and counted bad rows, status changes added/removed/changed, spec and files). assetEvents.test.ts 4 (registry symbols, style-spec valid layers, Legend, teardown, incident card as-is with units and the raw note, change card dated by builds). CONTROL: without the change, the modules do not exist (import fails).
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/events_contract/.
+RESULT vs PRIOR: as expected.
+STARVED: no.
