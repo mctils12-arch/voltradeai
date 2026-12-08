@@ -200,9 +200,160 @@ def test_manifest_for_committed_is_idempotent_and_refuses_changed_bytes(tmp_path
     dm.record(m, idx, log)
     m2, changed2 = dm.manifest_for_committed("x", ["d/x.json"], **kw)
     assert not changed2 and m2 == m
+    # changed bytes go through the shrink guard: one of three features lost is refused, nothing recorded
     (root / "d" / "x.json").write_bytes(b"[1,2]")
-    with pytest.raises(ValueError, match="shrink guard"):
+    kw.update(feature_count=2, limits={"feature_count": 0.05})
+    with pytest.raises(ValueError, match="shrink guard refused.*feature_count fell 33.3%"):
         dm.manifest_for_committed("x", ["d/x.json"], **kw)
+    # a real upstream shrink, said in a sentence, publishes and is recorded on the manifest
+    m3, changed3 = dm.manifest_for_committed("x", ["d/x.json"], override_reason="upstream retired one record", **kw)
+    assert changed3 and m3["guard"]["verdict"] == "overridden" and m3["previous_version"] == m["version"]
+    assert m3["guard"]["override_reason"] == "upstream retired one record"
+    # growth passes on its own
+    (root / "d" / "x.json").write_bytes(b"[1,2,3,4]")
+    kw.update(feature_count=4)
+    assert dm.manifest_for_committed("x", ["d/x.json"], **kw)[0]["guard"]["verdict"] == "passed"
+
+
+# ── the shrink guard ─────────────────────────────────────────────────────────
+def _pair(prev_n=1000, new_n=1000, prev_cov=None, new_cov=None):
+    prev = {"feature_count": prev_n, "coverage": prev_cov if prev_cov is not None else {"total_km": 500.0}}
+    new = {"feature_count": new_n, "coverage": new_cov if new_cov is not None else {"total_km": 500.0}}
+    return prev, new
+
+
+LIM = {"feature_count": 0.05, "total_km": 0.05}
+
+
+def test_guard_control_same_and_growth_pass():
+    for prev, new in (_pair(), _pair(new_n=1200, new_cov={"total_km": 900.0, "by_source.new": 4})):
+        g = dm.guard(prev, new, LIM)
+        assert g["verdict"] == "passed" and g["reason"] is None and all(c["ok"] for c in g["checks"])
+    # a brand-new metric is recorded as growth with nothing to compare
+    c = {x["metric"]: x for x in dm.guard(*_pair(new_cov={"total_km": 500.0, "by_source.new": 4}), LIM)["checks"]}
+    assert c["by_source.new"]["previous"] is None and c["by_source.new"]["ok"]
+
+
+def test_guard_refuses_a_feature_count_drop_past_the_limit_and_says_by_how_much():
+    g = dm.guard(*_pair(new_n=940), LIM)
+    assert g["verdict"] == "refused"
+    assert g["reason"] == "feature_count fell 6.0% (1,000 -> 940), limit 5%"
+    fc = g["checks"][0]
+    assert fc == {"metric": "feature_count", "previous": 1000, "new": 940, "drop": 0.06, "limit": 0.05, "ok": False}
+
+
+def test_guard_boundary_exactly_at_the_limit_passes():
+    assert dm.guard(*_pair(new_n=950), LIM)["verdict"] == "passed"
+    assert dm.guard(*_pair(new_n=949), LIM)["verdict"] == "refused"
+
+
+def test_guard_refuses_a_coverage_drop_while_the_total_holds():
+    g = dm.guard(*_pair(new_cov={"total_km": 400.0}), LIM)
+    assert g["verdict"] == "refused" and g["reason"].startswith("total_km fell 20.0%")
+
+
+def test_guard_sees_a_sublayer_vanish_even_when_the_total_holds():
+    prev, new = _pair(prev_cov={"sublayer.wells": 600, "sublayer.rigs": 400},
+                      new_cov={"sublayer.wells": 1000})
+    g = dm.guard(prev, new, {"feature_count": 0.05})  # sublayer.* inherits the feature_count limit
+    assert g["verdict"] == "refused"
+    assert "sublayer.rigs fell 100.0% (400 -> absent), limit 5%" in g["reason"]
+    # and a named sublayer limit wins over the inherited one
+    assert dm.guard(prev, new, {"feature_count": 0.05, "sublayer.rigs": 1.0})["verdict"] == "passed"
+
+
+def test_guard_wildcard_and_unjudged_metrics():
+    prev, new = _pair(prev_cov={"by_type.fibre": 100, "by_type.power": 100}, new_cov={"by_type.fibre": 50, "by_type.power": 100})
+    assert dm.guard(prev, new, {"feature_count": 0.05})["verdict"] == "passed"  # no limit: recorded, not judged
+    c = {x["metric"]: x for x in dm.guard(prev, new, {"feature_count": 0.05})["checks"]}
+    assert c["by_type.fibre"]["drop"] == 0.5 and c["by_type.fibre"]["limit"] is None and c["by_type.fibre"]["ok"]
+    assert dm.guard(prev, new, {"feature_count": 0.05, "*": 0.2})["verdict"] == "refused"
+
+
+def test_guard_refuses_an_empty_build_whatever_the_override():
+    assert dm.guard(None, {"feature_count": 0, "coverage": {}}, LIM)["verdict"] == "refused"
+    g = dm.guard(*_pair(new_n=0), LIM, override_reason="the upstream server returned nothing today")
+    assert g["verdict"] == "refused" and g["reason"] == "the build has no features" and g["override_reason"] is None
+
+
+def test_guard_first_build_and_documented_override():
+    assert dm.guard(None, {"feature_count": 5, "coverage": {}}, LIM)["verdict"] == "first"
+    with pytest.raises(ValueError):
+        dm.guard(*_pair(new_n=500), LIM, override_reason="ok")  # an override must say what happened
+    g = dm.guard(*_pair(new_n=500), LIM, override_reason="BOEM removed 500 decommissioned structures from its register")
+    assert g["verdict"] == "overridden" and g["override_reason"].startswith("BOEM removed")
+    assert g["reason"] == "feature_count fell 50.0% (1,000 -> 500), limit 5%"  # the numbers are kept beside the override
+    assert dm.guard(*_pair(), LIM, override_reason="nothing actually shrank today")["verdict"] == "passed"
+
+
+@pytest.mark.parametrize("bad", [{"feature_count": 1.5}, {"feature_count": -0.1}, {"feature_count": "5%"}, {"x": True}])
+def test_guard_rejects_malformed_limits(bad):
+    with pytest.raises(ValueError):
+        dm.guard(*_pair(), bad)
+
+
+def test_apply_guard_sets_status_and_the_result_validates(tmp_path):
+    prev = _manifest(tmp_path)
+    cand = _manifest(tmp_path, feature_count=60, previous=prev)
+    rej = dm.apply_guard(cand, dm.guard(prev, cand, {"feature_count": 0.05}))
+    assert rej["status"] == "rejected" and rej["guard"]["verdict"] == "refused"
+    assert dm.validate_manifest(rej) == []
+    assert cand["status"] == "candidate" and cand["guard"]["verdict"] is None  # the input is not mutated
+    ok = dm.apply_guard(cand, dm.guard(prev, cand, {"feature_count": 0.5}))
+    assert ok["status"] == "candidate" and ok["guard"]["verdict"] == "passed" and dm.validate_manifest(ok) == []
+
+
+def _repo(tmp_path, body=b'{"features":[1,2,3]}'):
+    root = tmp_path / "repo"
+    (root / "d").mkdir(parents=True, exist_ok=True)
+    (root / "d" / "x.json").write_bytes(body)
+    return root
+
+
+def _publish(tmp_path, root, body, n, **kw):
+    tmp = tmp_path / "x.json.candidate"
+    tmp.write_bytes(body)
+    return dm.publish_repo_build("x", [("d/x.json", str(tmp))], built_at="2026-12-08T21:00:00Z",
+                                 builder_script="scripts/x_build.py", root=str(root),
+                                 index_path=str(tmp_path / "idx.json"), log_path=str(tmp_path / "log.jsonl"),
+                                 reject_dir=str(tmp_path / "rejected"), limits={"feature_count": 0.05},
+                                 sources=SOURCES, licence="x", attribution="y", feature_count=n, coverage={}, **kw)
+
+
+def _log(tmp_path):
+    with open(tmp_path / "log.jsonl") as f:
+        return [json.loads(x) for x in f]
+
+
+def test_publish_repo_build_publishes_a_passing_build(tmp_path):
+    root = _repo(tmp_path)
+    first = _publish(tmp_path, root, b'{"features":[1,2,3]}', 3)
+    assert first["status"] == "published" and first["guard"]["verdict"] == "first"
+    m = _publish(tmp_path, root, b'{"features":[1,2,3,4]}', 4)
+    assert m["status"] == "published" and m["guard"]["verdict"] == "passed" and m["previous_version"] == first["version"]
+    assert (root / "d" / "x.json").read_bytes() == b'{"features":[1,2,3,4]}'
+    assert dm.load_index(str(tmp_path / "idx.json"))["datasets"]["x"]["version"] == m["version"]
+    assert not (tmp_path / "x.json.candidate").exists()
+    # identical bytes: nothing new is recorded
+    assert _publish(tmp_path, root, b'{"features":[1,2,3,4]}', 4) == m and len(_log(tmp_path)) == 2
+
+
+def test_publish_repo_build_refusal_keeps_the_served_file_and_the_candidate(tmp_path):
+    root = _repo(tmp_path)
+    first = _publish(tmp_path, root, b'{"features":[1,2,3]}', 3)
+    served = (root / "d" / "x.json").read_bytes()
+    m = _publish(tmp_path, root, b'{"features":[1]}', 1)
+    assert m["status"] == "rejected" and m["guard"]["verdict"] == "refused"
+    assert (root / "d" / "x.json").read_bytes() == served  # never published
+    kept = os.path.join(m["rejected_candidate_dir"], "x.json.candidate")
+    assert open(kept, "rb").read() == b'{"features":[1]}'
+    assert json.load(open(os.path.join(m["rejected_candidate_dir"], "manifest.json")))["guard"]["reason"]
+    assert [x["status"] for x in _log(tmp_path)] == ["published", "rejected"]
+    assert dm.load_index(str(tmp_path / "idx.json"))["datasets"]["x"]["version"] == first["version"]
+    # the same shrink, with the documented override, publishes and says why
+    m2 = _publish(tmp_path, root, b'{"features":[1]}', 1, override_reason="the source withdrew two records")
+    assert m2["status"] == "published" and m2["guard"]["verdict"] == "overridden"
+    assert (root / "d" / "x.json").read_bytes() == b'{"features":[1]}'
 
 
 # ── the committed datasets ───────────────────────────────────────────────────
@@ -241,3 +392,25 @@ def test_served_manifests_are_read_from_the_files_not_typed():
         assert m["coverage"] == dict(sorted(inputs["coverage"].items()))
         assert [s["as_of"] for s in m["sources"]] == [s["as_of"] for s in inputs["sources"]]
         assert m["builder"]["script"] == d["builder"]
+
+
+def test_every_repo_dataset_declares_shrink_limits_its_manifest_can_be_judged_by():
+    idx = dm.load_index()["datasets"]
+    for d in dm.load_registry()["datasets"]:
+        lim = dm.shrink_limits(d["id"])
+        assert 0 < lim["feature_count"] <= 0.25, d["id"]
+        if d["storage"] == "repo":
+            cov = idx[d["id"]]["coverage"]
+            for k in lim:
+                assert k in ("feature_count", "*") or k in cov, f"{d['id']}: limit on unknown metric {k}"
+            # the served version judged against itself passes: the limits do not refuse a no-change rebuild
+            assert dm.guard(idx[d["id"]], idx[d["id"]], lim)["verdict"] == "passed"
+
+
+@pytest.mark.parametrize("script", ["submarine_cables_build", "offshore_platforms_build", "pipelines_build"])
+def test_build_scripts_publish_only_through_the_guard(script):
+    """The served file is never opened for writing by a build: candidates go to publish_repo_build."""
+    src = open(os.path.join(HERE, "scripts", f"{script}.py")).read()
+    assert "dm.publish_repo_build(" in src and "--allow-shrink" in src
+    assert not re.search(r"open\(OUT(_META|_TILES)?, \"w\"\)", src)
+    assert '"-o", OUT_TILES' not in src
