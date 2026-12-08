@@ -13,3 +13,4 @@ production file: the harness checks layout and behaviour, not coverage. Add one 
 
 | file | what it is |
 |---|---|
+| `wells_20261208t215729z_cb8ff16e.pmtiles` (1.18 MB) | `wells` tileset cut from the 2026-12-08 build (scripts/wells_build.py + the tileset bake): 3,513 wells at full detail in four boxes (US Gulf near the Mississippi delta x2, Ekofisk, UK central North Sea) + all 601 `wells_agg` cells, whose counts are the production counts. Not the production file. |

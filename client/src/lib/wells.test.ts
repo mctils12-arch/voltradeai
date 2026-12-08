@@ -119,3 +119,29 @@ test("the z0-z5 aggregate: one layer per level, zoom ranges that tile 0..6 witho
   assert.equal(c.sourceTag, "AGGREGATE");
   assert.deepEqual(c.facts.slice(0, 2).map((f) => [f.label, f.value]), [["Completed", "404"], ["Abandoned or decommissioned", "800"]]);
 });
+
+test("Law IV: declared cap and VRAM budget, module dispose() tears down what was added; status line from the tileset entry and the clock", async () => {
+  const mod = await import("./wells.ts");
+  const { verifyLayerContract } = await import("../render/layerContract.ts");
+  assert.deepEqual(verifyLayerContract("wells", mod as never), []);
+  const layers = new Map<string, unknown>(); const sources = new Map<string, unknown>();
+  const map = {
+    getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, s); },
+    removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
+    addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+  };
+  mod.addWellLayer(map, { type: "vector", url: "pmtiles:///tiles-r2/wells_x.pmtiles" });
+  assert.ok(layers.size > 0);
+  mod.dispose();
+  mod.dispose();
+  assert.equal(layers.size + sources.size, 0);
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const entry = { held: null, manifest: { built_at: "2026-12-08T21:37:20Z", source_date: "2026-12-08",
+    tileset: { sublayers: [{ id: "wells_agg", feature_count: 601 }, { id: "wells", feature_count: 79568 }] } } };
+  const line = mod.wellStatusLine(entry, now);
+  assert.match(line, /79,568 \(BOEM, Sodir, NSTA\)/);
+  assert.match(line, /registers as of 2026-12-08 \(2 days ago\)/);
+  assert.match(line, /built 1 day ago/);
+  assert.match(mod.wellStatusLine({ ...entry, held: { since: 1, reason: "x" } }, now), /last one it read/);
+  assert.match(mod.wellStatusLine(null, now), /no tileset is served yet/);
+});
