@@ -174,7 +174,12 @@ test("ratchet: no server module pipes a fetch body with .pipe() (its source woul
   const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
   const i = routes.indexOf('app.get("/tiles-r2/:name"');
   assert.ok(i > 0);
-  const handler = routes.slice(i, routes.indexOf("app.get(", i + 10));
+  // 2026-12-08: the handler moved to server/tilesR2Proxy.ts (the range cache); the route registers it.
+  // The same two checks now read the handler where it lives.
+  assert.ok(routes.slice(i, routes.indexOf("app.get(", i + 10)).includes("r2TileHandler(req, res)"), "the route calls the moved handler");
+  assert.ok(routes.includes("tilesR2Handler({ base: R2_TILES_BASE })"));
+  const proxy = fs.readFileSync(path.join(here, "tilesR2Proxy.ts"), "utf8");
+  const handler = proxy.slice(proxy.indexOf("export function tilesR2Handler("));
   assert.ok(handler.includes("pipeWebBody(up.body"), "the tile proxy streams through pipeWebBody");
   assert.ok(!/\.pipe\(res\)/.test(handler), "and never .pipe(res)");
   const dtcc = fs.readFileSync(path.join(here, "dtccSwaps.ts"), "utf8");

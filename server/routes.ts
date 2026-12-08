@@ -26,8 +26,7 @@ import { jodiOilStocksView } from "./jodiOil";
 import { unComtradeView } from "./unComtrade";
 import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
-import { pipeWebBody } from "./streamSafety";
-import { passThroughTileStatus, tileCacheControl, upstreamTileHeaders } from "./tileCacheControl";
+import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
@@ -462,30 +461,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // buffered — a 100KB range read costs ~0 heap. Name is allowlist-shaped
   // (power/seafloor/places pmtiles only) so this can't proxy arbitrary keys.
   const R2_TILES_BASE = process.env.R2_PUBLIC_URL || "https://pub-4d65a892936747ada1c67a1f00e286c8.r2.dev";
-  app.get("/tiles-r2/:name", async (req, res) => {
+  // The handler (allow-list, ranges, cache headers by name class, the small range cache for
+  // content-named archives, pipeWebBody streaming) lives in server/tilesR2Proxy.ts.
+  const r2TileHandler = tilesR2Handler({ base: R2_TILES_BASE });
+  app.get("/tiles-r2/:name", (req, res) => {
     const name = String(req.params.name || "");
     if (!/^[a-z0-9_]+\.pmtiles$/.test(name)) { res.status(400).json({ error: "bad tile name" }); return; }
-    try {
-      const headers = upstreamTileHeaders(req.headers);
-      const up = await fetch(`${R2_TILES_BASE}/tiles/${name}`, { headers });
-      if (!passThroughTileStatus(up.status)) { res.status(up.status === 404 ? 404 : 502).end(); return; }
-      res.status(up.status);
-      for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "etag"]) {
-        const v = up.headers.get(h);
-        if (v) res.setHeader(h, v);
-      }
-      // by name class (server/tileCacheControl.ts): content-named = a year, immutable; a fixed name = an hour + ETag
-      res.setHeader("cache-control", tileCacheControl(name));
-      if (!up.body || up.status === 304) { res.end(); return; }
-      // 2026-11-05 REPAIR: pipeWebBody (stream.pipeline), never a bare .pipe()
-      // of the fetch body — .pipe() leaves the upstream body with no error
-      // listener, so a connection dying mid-tile (undici's TypeError:
-      // terminated) was an uncaught exception that restarted the container;
-      // a visitor leaving mid-tile now cancels the upstream fetch too.
-      pipeWebBody(up.body as any, res);
-    } catch {
-      res.status(502).end();
-    }
+    return r2TileHandler(req, res);
   });
 
   // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
@@ -1390,6 +1372,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         warming_up: rows.length === 0,
         jobs,
         edgar,
+        // the /tiles-r2 range cache (server/tilesR2Proxy.ts): counters only, to see it working
+        tile_range_cache: tileRangeCache.stats(),
         window_24h: summarizeWindow(rows, 24),
         window_7d: summarizeWindow(rows, 24 * 7),
       });
