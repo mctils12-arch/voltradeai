@@ -62,7 +62,7 @@ test("shrinkToClear: a panel ends above what is below it; never under the minimu
 
 test("the ranking: the profile dock and the open card first; buttons under a sheet step aside; the Legend last", () => {
   const sel = DATA_PANELS.map((p) => p.selector);
-  assert.deepEqual(sel, ["[data-vt-flight-profile]", ".vt-site-card:not(.vt-site-card-min)", ".vt-map-fab", "[data-vt-nav-fab]", "[data-vt-rail-btn]", ".vt-layer-panel",
+  assert.deepEqual(sel, ["[data-vt-flight-profile]", ".vt-site-card:not(.vt-site-card-min)", ".vt-map-fab", "[data-vt-nav-fab]", "[data-vt-rail-btn]", ".vt-map-statusbar", ".vt-layer-panel",
     "[data-vt-timescrub-panel]", ".vt-site-card-min", "[data-vt-nav]", "[data-vt-legend-float]"]);
   const at = (q: string) => DATA_PANELS.find((p) => p.selector === q)!;
   assert.equal(at(".vt-site-card:not(.vt-site-card-min)").move, undefined, "the card the user reads is never moved");
