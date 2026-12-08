@@ -123132,3 +123132,19 @@ NOT DONE, AND WHY:
 - Rows held through an outage are not re-dimmed as they age on the client; the status line carries their age. The server's `stale` flag dims rows it knows are old.
 - The other pollers in datamap.tsx were not examined in this PR. The ones I read while tracing this one ask on fixed intervals of 30 s or more (the tracked-planes list every 30 s, the card's archive refresh every 30 s).
 STARVED: yes (next: the harness's "clipped control" check, then the aircraft card's Watch / Follow model).
+## 2026-12-06 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts + test) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1626 (set at the lead's call).
+ASK (the replay agent, via the lead): fleetReplayController had a pair focus for close approaches but no single-track focus, so "Replay this flight" could not highlight the replayed track.
+BUILT: focusTrack(id, { fly? }) and getFocusedTrack().
+- The one track's slot is highlighted (hlA), every other head and track is dimmed, and it keeps full detail whatever the device budget (the same 1e12 score the pair focus gets).
+- Unless fly: false, the camera flies to its head at the playhead, framed out from under the panel, using the same spring and tracker target as the pair flight.
+- A focus set before the window lands takes effect when the track arrives. Ids are matched to the fleet's own spelling (case-insensitive).
+- Exclusive with focusApproach: setting either clears the other. clearFocus clears both. focusKey reads `track:<id>`.
+- Law I unchanged: no map events; the flight is set where the target is set.
+UI: the replay agent's "Replay this flight" button (TimeScrubber, their file) calls ctrl.focusTrack(hex).
+TESTS: fleetReplayController.test.ts +2.
+- Highlight (one slot, not a pair); the flight lands on the track's head at the playhead (z ≥ 9, tilt ≥ 55); full detail on the MINIMAL tier; others dimmed; a pair focus replaces it; fly: false; clearing.
+- A focus set before the window lands flies and highlights on arrival.
+- All 11 earlier controller tests pass unchanged.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green.
+STARVED: no.

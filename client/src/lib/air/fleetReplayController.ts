@@ -24,6 +24,10 @@
 //    FULL-fidelity archived tracks, and flies the camera to their midpoint;
 //    pairs inside the minima at the playhead get a connector + a live
 //    separation readout (≈, from the displayed interpolation).
+//  - ONE-TRACK FOCUS (focusTrack, 2026-12-06, for "Replay this flight"):
+//    the same highlight + dim and full-LOD priority for a single track, and
+//    a camera flight to its head at the playhead. Exclusive with the pair
+//    focus: setting either clears the other.
 //
 // Law I: NO map.on(...) subscriptions at all — the camera is polled inside
 // the one rAF loop. Law IV: dispose() unregisters frame callbacks, aborts
@@ -179,6 +183,10 @@ export class FleetReplayController {
   private lastEmittedTarget = NaN;
 
   private focus: CloseApproachEntry | null = null;
+  /** the one-track focus (focusTrack); exclusive with `focus` */
+  private focusTrackId: string | null = null;
+  /** focusTrack asked for a flight before the track was in the fleet */
+  private pendingTrackFly = false;
   private focusFullRes: ReplayState["focusFullRes"] = null;
   private focusAc: AbortController | null = null;
   private connShown = false;
@@ -294,6 +302,8 @@ export class FleetReplayController {
    *  fidelity tracks for the pair, camera to their midpoint */
   focusApproach(ca: CloseApproachEntry | null): void {
     if (!ca) { this.clearFocus(); return; }
+    this.focusTrackId = null;
+    this.pendingTrackFly = false;
     this.focus = ca;
     this.playing = false;
     const tSec = ca.t / 1000;
@@ -307,7 +317,33 @@ export class FleetReplayController {
     this.lastPlayValueDrawn = NaN; // re-color heads + connectors next frame
   }
 
+  /**
+   * Focus ONE track ("Replay this flight"): it is highlighted, every other
+   * track is dimmed, it keeps full detail whatever the budget, and (unless
+   * `fly: false`) the camera flies to its head at the playhead — once the
+   * track is in the fleet if it is not yet. `id` is the track id the window
+   * read returns (the ICAO hex for aircraft, the MMSI for vessels), matched
+   * case-insensitively. null clears. Clears a close-approach focus.
+   */
+  focusTrack(id: string | null, opts: { fly?: boolean } = {}): void {
+    if (!id) { this.clearFocus(); return; }
+    if (this.focus) this.clearFocus();
+    this.focusTrackId = this.resolveTrackId(id);
+    this.patchState({ focusKey: `track:${this.focusTrackId}`, focusFullRes: null });
+    this.pendingTrackFly = opts.fly !== false;
+    if (this.pendingTrackFly) this.tryFlyToTrack();
+    this.applyHighlight();
+    this.geometryDirty = true;
+    this.lastLodTick = -Infinity;
+    this.lastPlayValueDrawn = NaN; // re-color heads next frame
+  }
+
+  /** the focused track id, or null (a pair focus is not a track focus) */
+  getFocusedTrack(): string | null { return this.focusTrackId; }
+
   clearFocus(): void {
+    this.focusTrackId = null;
+    this.pendingTrackFly = false;
     this.focus = null;
     this.focusAc?.abort();
     this.focusAc = null;
@@ -510,10 +546,56 @@ export class FleetReplayController {
     const live = new Set(this.tracks.map((tr) => tr.id));
     this.geomCache.forEach((_v, k) => { if (!live.has(k.split("|")[0])) this.geomCache.delete(k); });
     setGauge("fleetReplay.tracks", this.tracks.length);
+    // a track focus set before its track was in the fleet: resolve the id's
+    // spelling, highlight its slot, and take the camera flight now
+    if (this.focusTrackId != null) {
+      this.focusTrackId = this.resolveTrackId(this.focusTrackId);
+      this.tryFlyToTrack();
+      this.applyHighlight();
+    }
   }
 
   private isFocused(id: string): boolean {
+    if (this.focusTrackId != null) return id === this.focusTrackId;
     return !!this.focus && (this.focus.a === id || this.focus.b === id);
+  }
+
+  /** a focus of either kind is on: the rest of the fleet is dimmed */
+  private hasFocus(): boolean {
+    return !!this.focus || this.focusTrackId != null;
+  }
+
+  /** the fleet's own spelling of a track id (window ids are as served) */
+  private resolveTrackId(id: string): string {
+    if (this.idIndex.has(id)) return id;
+    const lo = id.toLowerCase();
+    for (const k of this.idIndex.keys()) if (k.toLowerCase() === lo) return k;
+    return lo;
+  }
+
+  /** fly to the focused track's head at the playhead, once it is in the fleet */
+  private tryFlyToTrack(): void {
+    if (!this.pendingTrackFly || this.focusTrackId == null) return;
+    const id = this.resolveTrackId(this.focusTrackId);
+    const i = this.idIndex.get(id);
+    if (i == null) return; // not in the fleet yet: rebuildFleet retries
+    this.focusTrackId = id;
+    const tr = this.tracks[i];
+    const h = this.heads[i] ?? headAt(tr, this.playTarget);
+    const k = fixIndexAtOrBefore(tr, this.playTarget);
+    const lat = h ? h.lat : k >= 0 ? tr.lat[k] : tr.lat[0];
+    const lon = h ? h.lon : k >= 0 ? tr.lon[k] : tr.lon[0];
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    this.pendingTrackFly = false;
+    const zoom = Math.max(this.map.getZoom(), 9);
+    const pitch = Math.max(this.map.getPitch(), 55);
+    const bearing = this.map.getBearing();
+    const duration = 1400;
+    this.tracker.setExplicitTarget({ lon, lat, zoom, pitch, bearing }, this.loop.now(), duration + 200);
+    const offset = framingOffset(this.map.getContainer(), this.getObstruction?.() ?? null);
+    try {
+      this.map.easeTo({ center: [lon, lat], zoom, pitch, bearing, duration, offset, easing: (x: number) => springEase(x) });
+    } catch (e) { noteSoftFailure("easeTo", e); }
   }
 
   /** returns true when class membership changed */
@@ -621,6 +703,10 @@ export class FleetReplayController {
   }
 
   private applyHighlight(): void {
+    if (this.focusTrackId != null) {
+      this.layer.setUniforms({ hlA: this.slotOf.get(this.focusTrackId) ?? -1, hlB: -1 });
+      return;
+    }
     if (!this.focus) { this.layer.setUniforms({ hlA: -1, hlB: -1 }); return; }
     this.layer.setUniforms({
       hlA: this.slotOf.get(this.focus.a) ?? -1,
@@ -634,7 +720,7 @@ export class FleetReplayController {
     if (this.headInst.length < need) this.headInst = new Float32Array(Math.max(need, HEAD_STRIDE * 64));
     const { altScale } = this.terrainState();
     const lift = 30 * altScale;
-    const hlOn = !!this.focus;
+    const hlOn = this.hasFocus();
     let c = 0;
     for (let i = 0; i < n && c < this.budget.heads; i++) {
       if (this.lods[i] > LOD_HEAD) continue;
