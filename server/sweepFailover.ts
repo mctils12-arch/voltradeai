@@ -70,6 +70,7 @@ import { MAX_DISC_AGE_MS, SweepScheduler, UA, sweepEnabled, unrefTimer } from ".
 import { majorAirportPoints } from "./airportsIndex";
 import { billingActive } from "./providerCompliance";
 import { legacyCallAllowed } from "./providers/aircraft/index";
+import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
 import type { AircraftPoint } from "./datacoreArchive";
 
 /** The bus origin of a failover disc (snapshot `via`, archive decision). */
@@ -454,11 +455,13 @@ export function createSweepFailover(deps: {
         if (status === 401 || status === 403) s.refused++;
         s.last_error = `${s.p.key} ${status}`;
         s.backoffUntil = at + failoverBackoffMs(status, s.failures, retryAfterMs);
+        noteBackoff(s.p.key, "sweep-failover", s.backoffUntil, String(status), at);
         discFailed(status, at);
         res = { provider: s.p.key, ok: false, status, count: 0, error: s.last_error };
       } else {
         const aircraft = mapPointAircraft(raw, s.p.arr, s.p.key) as AircraftPoint[];
         s.ok++; s.failures = 0; s.backoffUntil = 0; s.last_ok_at = at; s.last_error = null;
+        noteRecovered(s.p.key, "sweep-failover", at);
         s.aircraft_total += aircraft.length;
         publish({
           provider: s.p.key, origin: FAILOVER_ORIGIN, aircraft, fetchedAt: at,
@@ -477,6 +480,7 @@ export function createSweepFailover(deps: {
       s.last_status = 0;
       s.last_error = errMsg(e);
       s.backoffUntil = at + failoverBackoffMs(0, s.failures, null);
+      noteBackoff(s.p.key, "sweep-failover", s.backoffUntil, s.last_error, at);
       discFailed(0, at);
       res = { provider: s.p.key, ok: false, status: 0, count: 0, error: s.last_error };
     }
