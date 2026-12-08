@@ -134,7 +134,22 @@ export function wellAggDetail(p: WellProps): WellCard {
   };
 }
 
+// ── Law IV (RENDERING & MOTION LAW): declared cap, VRAM budget, teardown ─────
+/** Feature cap = the build's MAX_FEATURES (the bake refuses more). */
+export const maxFeatures = WELL_MAX_FEATURES;
+/** VRAM budget in MB: vector tiles in view (largest tile 491 KB at z8) plus the symbol atlas; MapLibre's tile
+ *  cache, not this layer, holds the tiles, so the budget is the share this layer can add on screen. */
+export const vramBudget = 24;
+let attached: WellMap | null = null;
+/** Teardown on toggle-off: removes this layer's style layers and source from the map it was added to. Idempotent. */
+export function dispose(): void {
+  if (attached) removeWellLayer(attached);
+  attached = null;
+}
+
+/** `source` = tilesetSource(entry) from lib/tileset.ts (pmtiles url from the served manifest). */
 export function addWellLayer(map: WellMap, source: Record<string, unknown>): void {
+  attached = map;
   if (!map.getSource(WELL_SOURCE_ID)) map.addSource(WELL_SOURCE_ID, { ...source, attribution: WELL_ATTRIBUTION });
   for (const def of wellAggLayerDefs()) if (!map.getLayer(def.id as string)) map.addLayer(def);
   if (!map.getLayer(WELL_LAYER_ID)) map.addLayer(wellLayerDef());
@@ -210,6 +225,38 @@ export function wellDetail(p: WellProps, units: UnitSystem = getUnits()): WellCa
     WELL_NOT_SHOWN_NOTE,
   ].filter(Boolean).join("\n\n");
   return { title, subtitle, body, facts, sourceTag: src.toUpperCase(), sourceUrl };
+}
+
+/** The served tileset entry, as lib/tileset.ts's TilesetEntryView gives it (only the fields read here). */
+export interface WellTilesetEntry {
+  manifest: {
+    built_at: string;
+    source_date?: string | null;
+    sources?: Array<{ name: string; as_of?: string | null }>;
+    tileset: { sublayers: Array<{ id: string; feature_count: number }> };
+  };
+  held: { since: number; reason: string } | null;
+}
+const DAY_MS = 86_400_000;
+const ago = (iso: string | null | undefined, nowMs: number): string | null => {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const d = Math.max(0, Math.floor((nowMs - t) / DAY_MS));
+  return d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
+};
+/** The layer's status line (Law V) from the tileset entry the server serves and the clock: how many wells, the
+ *  registers' data date, the build date, and when the server is holding an older version. */
+export function wellStatusLine(e: WellTilesetEntry | null | undefined, nowMs: number): string {
+  if (!e) return "Offshore oil and gas wells: no tileset is served yet.";
+  const wells = e.manifest.tileset.sublayers.filter((s) => s.id === "wells").reduce((n, s) => n + (s.feature_count || 0), 0);
+  const src = ago(e.manifest.source_date, nowMs), built = ago(e.manifest.built_at, nowMs);
+  return [
+    `Offshore oil and gas wells: ${wells.toLocaleString("en-US")} (BOEM, Sodir, NSTA)`,
+    src ? `registers as of ${String(e.manifest.source_date).slice(0, 10)} (${src})` : "the registers' dates are not stated",
+    built ? `built ${built}` : null,
+    e.held ? "the server could not re-read the published version; this is the last one it read" : null,
+    "symbol = purpose + status mark, colour = status; zoomed out, counts per area",
+  ].filter(Boolean).join(" · ");
 }
 
 /** Status line from the served manifest: counts by source and each register's age (Law V). */
