@@ -24,10 +24,13 @@
 // Below the drag width (phones) the sheets are pinned and only the Legend
 // gives way, as it already did for the layers panel.
 //
-// WHEN: on a DOM change of the map page (a panel opening, closing, growing)
-// and on window resize, at most once per animation frame, with the observer
-// disconnected while it writes (its own writes never re-trigger it); never
-// during a panel drag (the hand wins until release). No map events (Law I).
+// WHEN: only when a PANEL appears, goes, moves or changes size (watchPanels:
+// observers on the panels themselves, never a per-frame read of the page —
+// lead's review 2026-12-08: the map changes every frame while the camera
+// moves, and a forced layout per frame is what makes it slow), and on
+// window resize; at most once per animation frame, with the observers
+// disconnected while it writes; never during a panel drag (the hand wins
+// until release). No map events (Law I).
 
 import { PANEL_DRAG_MIN_W, isPanelDragging } from "./panelLayout.ts";
 
@@ -331,50 +334,126 @@ export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPa
   });
   return acted;
 }
+/** what watchPanels needs from the browser (injectable: the unit test runs it
+ *  against a counting fake DOM) */
+export interface WatchEnv {
+  MO: typeof MutationObserver;
+  RO: typeof ResizeObserver | null;
+  raf: (cb: FrameRequestCallback) => number;
+  caf: (id: number) => void;
+  win: Pick<Window, "addEventListener" | "removeEventListener">;
+  arbitrate: (root: HTMLElement, panels: readonly ArbitratedPanel[]) => unknown;
+}
+
+function browserEnv(): WatchEnv {
+  const g = globalThis as unknown as {
+    MutationObserver: typeof MutationObserver; ResizeObserver?: typeof ResizeObserver; window: Window;
+    requestAnimationFrame: (cb: FrameRequestCallback) => number; cancelAnimationFrame: (id: number) => void;
+  };
+  return {
+    MO: g.MutationObserver,
+    RO: g.ResizeObserver ?? null,
+    raf: (cb) => g.requestAnimationFrame(cb),
+    caf: (id) => g.cancelAnimationFrame(id),
+    win: g.window,
+    arbitrate: arbitratePanels,
+  };
+}
+
 /**
- * Keep the map page's panels apart: re-arbitrate on DOM changes and window
- * resizes, once per frame at most. Returns the teardown.
+ * Keep the map page's panels apart. A pass runs only when a PANEL changes —
+ * never because something else on the page did (labels and the compass
+ * change every frame while the camera moves; reading a panel's box then
+ * would force a layout per frame):
+ *  - a panel appears or goes: one subtree childList observer on the page,
+ *    acting only when an added or removed node is or contains a panel
+ *    (selector matching on those nodes; no layout read);
+ *  - a panel changes size: a ResizeObserver on each panel (and its parts);
+ *  - a panel docks or is placed: an attribute observer (class, style, open)
+ *    on the panel elements themselves, and on the page root (its data-*
+ *    flags move the docking rules);
+ *  - a panel slides in: transitionend / animationend on the panel;
+ *  - a drag ends: pointerup; the window resizes: resize.
+ * Passes coalesce to one per animation frame; the observers are disconnected
+ * while a pass writes. Returns the teardown.
  */
-export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[] = DATA_PANELS): () => void {
+export function watchPanels(root: HTMLElement, panels: readonly ArbitratedPanel[] = DATA_PANELS, envIn: Partial<WatchEnv> = {}): () => void {
+  const env: WatchEnv = { ...browserEnv(), ...envIn } as WatchEnv;
+  const anyPanel = panels.map((p) => p.selector).join(", ");
   let raf = 0;
-  let last = "";
-  const opts: MutationObserverInit = { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "open", "aria-expanded"] };
-  // the page mutates every frame (labels, the compass): a pass runs only when
-  // a panel appeared, went, or changed place or size since the last one
-  const signature = () => panels.map((p) => {
-    const el = root.querySelector<HTMLElement>(p.selector);
-    if (!el) return "-";
-    // the drawn box (a sheet sliding in moves by transform, not by offset)
-    const r = el.getBoundingClientRect();
-    // + its content size: a panel held at a size still says when its content changed
-    let sig = `${el.className}|${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)},${Math.round(r.height)}|${el.scrollWidth}x${el.scrollHeight}|${el.childElementCount}`;
-    if (p.partsSelector) el.querySelectorAll<HTMLElement>(p.partsSelector).forEach((c) => { sig += `|${c.offsetWidth}x${c.offsetHeight}`; });
-    return sig;
-  }).join(";") + `;${window.innerWidth}x${window.innerHeight}`;
+  let watched = new Set<Element>();
+  const schedule = () => { if (!raf) raf = env.raf(run); };
+  const isPanelNode = (n: Node): boolean =>
+    n.nodeType === 1 && ((n as Element).matches(anyPanel) || !!(n as Element).querySelector(anyPanel));
+  const tree = new env.MO((recs) => {
+    for (const r of recs) {
+      for (const n of Array.from(r.addedNodes)) if (isPanelNode(n)) { schedule(); return; }
+      for (const n of Array.from(r.removedNodes)) if (isPanelNode(n)) { schedule(); return; }
+    }
+  });
+  const attrs = new env.MO(schedule);
+  const ro = env.RO ? new env.RO(schedule) : null;
+  /** the panel elements (and parts) present now */
+  const present = (): Set<Element> => {
+    const out = new Set<Element>();
+    for (const p of panels) {
+      const els = p.group ? Array.from(root.querySelectorAll(p.selector)) : [root.querySelector(p.selector)];
+      for (const el of els) {
+        if (!el) continue;
+        out.add(el);
+        if (p.partsSelector) el.querySelectorAll(p.partsSelector).forEach((c) => out.add(c));
+      }
+    }
+    return out;
+  };
+  const observeAttrs = () => {
+    attrs.observe(root, { attributes: true });
+    watched.forEach((el) => attrs.observe(el, { attributes: true, attributeFilter: ["class", "style", "open"] }));
+  };
+  /** follow the panels present now: size and attribute observers on exactly them */
+  const sync = () => {
+    const now = present();
+    if (ro) {
+      watched.forEach((el) => { if (!now.has(el)) ro.unobserve(el); });
+      now.forEach((el) => { if (!watched.has(el)) ro.observe(el); });
+    }
+    watched = now;
+  };
+  const onEnd = (e: Event) => { if (watched.has(e.target as Element)) schedule(); };
   const run = () => {
     raf = 0;
-    if (signature() === last) return;
-    mo.disconnect();
-    try { arbitratePanels(root, panels); } finally { last = signature(); mo.observe(root, opts); }
+    attrs.disconnect();
+    try { env.arbitrate(root, panels); } finally {
+      // its own writes are not news
+      tree.takeRecords();
+      sync();
+      observeAttrs();
+    }
   };
-  const schedule = () => { if (!raf) raf = requestAnimationFrame(run); };
-  const mo = new MutationObserver(schedule);
-  mo.observe(root, opts);
-  window.addEventListener("resize", schedule);
-  window.addEventListener("pointerup", schedule);
   // a hand on a moved panel takes it from where it is now
   const grab = (e: PointerEvent) => {
     const el = (e.target as Element | null)?.closest?.(`[${DISPLACED}]`) as HTMLElement | null;
     if (el && root.contains(el)) handOver(el);
   };
+  tree.observe(root, { childList: true, subtree: true });
+  sync();
+  observeAttrs();
+  env.win.addEventListener("resize", schedule);
+  env.win.addEventListener("pointerup", schedule);
   root.addEventListener("pointerdown", grab, true);
+  root.addEventListener("transitionend", onEnd);
+  root.addEventListener("animationend", onEnd);
   schedule();
   return () => {
-    mo.disconnect();
-    window.removeEventListener("resize", schedule);
-    window.removeEventListener("pointerup", schedule);
+    tree.disconnect();
+    attrs.disconnect();
+    ro?.disconnect();
+    env.win.removeEventListener("resize", schedule);
+    env.win.removeEventListener("pointerup", schedule);
     root.removeEventListener("pointerdown", grab, true);
-    if (raf) cancelAnimationFrame(raf);
+    root.removeEventListener("transitionend", onEnd);
+    root.removeEventListener("animationend", onEnd);
+    if (raf) env.caf(raf);
     root.querySelectorAll<HTMLElement>(`[${DISPLACED}], [${CROWDED}]`).forEach(restoreHome);
   };
 }
