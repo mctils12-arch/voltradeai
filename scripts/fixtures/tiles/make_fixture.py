@@ -33,7 +33,7 @@ def manifest_from_bake(bake_path):
         bake["id"], [(f"scripts/fixtures/tiles/{bake['file']}", archive)], built_at=bake["built_at"],
         builder_script=bake.get("builder") or "scripts/tileset_bake.py", git_sha=None, git_dirty=False, sources=sources,
         licence="; ".join(sorted({s.get("licence") or "" for s in bake["sources"]} - {""})),
-        attribution=bake.get("attribution"), feature_count=feature_count,
+        attribution=bake.get("attribution"), feature_count=feature_count, version=bake["version"],
         coverage={f"features.{s['id']}": int(s.get("feature_count") or 0) for s in bake["sublayers"]},
         tileset={"contract": bake.get("contract", 1), "file": bake["file"], "minzoom": bake["minzoom"],
                  "maxzoom": bake["maxzoom"], "bounds": bake["bounds"],

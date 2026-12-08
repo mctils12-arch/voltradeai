@@ -4,7 +4,7 @@
    "manifest": {
     "schema": "voltrade.dataset_manifest/1",
     "dataset_id": "wells",
-    "version": "20261208T215729Z-3742f0f4",
+    "version": "20261208T215729Z-cb8ff16e",
     "status": "published",
     "built_at": "2026-12-08T21:57:29Z",
     "builder": {
