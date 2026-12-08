@@ -90,7 +90,8 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
-import { subscribeOpenReplay } from "@/lib/replay/openReplay";
+import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
+import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu } from "@/lib/deviceTier";
@@ -563,6 +564,9 @@ interface Detail {
   trailId?: string;      // archive id for the trail (aircraft icao24 / mmsi)
   trailKind?: "aircraft" | "vessels" | "trains";
   trailNote?: string;
+  /** "Replay this flight" (2026-12-08): the flight the card's own track read
+   *  returned (lib/replay/flightReplay), for the aircraft id it was read for */
+  trailFlight?: CardFlightSummary & { id: string };
   /** Epoch seconds of the newest archived position — drives the freshness
    *  chip so trail gaps (coverage/sampling) are distinguishable from a
    *  stale feed ([REPAIR 2026-07-05]: trails were a static snapshot). */
@@ -5640,6 +5644,11 @@ export default function DataMapPage() {
       const d = await r.json();
       const raw = (d.points || []) as TrackPoint[];
       bmark("track-loaded", { kind, pts: raw.length });
+      if (kind === "aircraft") {
+        // the flight this read returned is what "Replay this flight" replays — no second read
+        const tf = { ...summarizeCardTrack(d), id: id.toLowerCase() };
+        setDetail((prev) => (prev && String(prev.trailId || "").toLowerCase() === tf.id ? { ...prev, trailFlight: tf } : prev));
+      }
       archivedTrackRef.current = { kind, id, raw };
       // a historical trip replay never merges the live tail — it is history
       const followed = kind === "aircraft" && airCrumbsRef.current.id === id && !range;
@@ -17108,6 +17117,8 @@ export default function DataMapPage() {
             return (
               <div className={`vt-card-trips${cardTrips && cardTrips.hex === hex.toLowerCase() && !cardTrips.error && cardTrips.trips.length > 0 ? " vt-card-trips-list" : ""}`}
                    data-testid="plane-watch-trips">
+                {/* watch + replay share one row: the card grows by nothing */}
+                <div className="vt-card-trips-actions">
                 <button
                   className={`vt-satfinder-chip${watched ? " vt-satfinder-chip-on" : ""}`}
                   onClick={() => {
@@ -17116,6 +17127,28 @@ export default function DataMapPage() {
                   }}>
                   {watched ? "★ Watched — tap to remove" : "☆ Watch this plane"}
                 </button>
+                {(() => {
+                  // "Replay this flight" (2026-12-08): the flight the card's trail read returned,
+                  // opened in the Time Machine on its range with this plane's track focused.
+                  // Until that read lands there is no control; with no flight it is disabled and says why.
+                  const tf = detail.trailFlight && detail.trailFlight.id === hex.toLowerCase() ? detail.trailFlight : null;
+                  if (!tf) return null;
+                  const ask = flightReplayAsk(hex, tf, Date.now() / 1000);
+                  return (
+                    <button className="vt-satfinder-chip vt-replay-flight-chip" data-vt-replay-flight disabled={!ask.ok}
+                            title={ask.ok ? `Open the Time Machine on this flight (${ask.fixes} archived positions${ask.inProgress ? ", still flying" : ""})` : ask.reason}
+                            onClick={() => {
+                              if (!ask.ok) return;
+                              const res = openReplay(ask.ask);
+                              if (!res.ok) { console.warn(`[replay flight] refused: ${res.error}`); return; }
+                              // the card folds to its pill so the replay is on screen (the pill restores it)
+                              setDetailMin(true);
+                            }}>
+                      {ask.ok ? "▶ Replay this flight" : ask.reason}
+                    </button>
+                  );
+                })()}
+                </div>
                 {!cardTrips && /^[0-9a-f]{6}$/i.test(hex) && (
                   <span className="vt-card-trips-note" data-testid="trips-loading">loading trip history — the first read scans 30 days of our archive and can take a minute</span>
                 )}

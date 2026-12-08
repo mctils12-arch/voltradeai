@@ -2621,6 +2621,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
 }
 .vt-satfinder-chip:hover { color: var(--text-primary); }
+/* "Replay this flight" on the plane card: a disabled chip says why, and on a
+   phone the control is a full 44px tap target */
+.vt-satfinder-chip:disabled { cursor: default; opacity: 0.7; }
+@media (max-width: 767px) { .vt-replay-flight-chip { min-height: 44px; } }
 .vt-satfinder-chip-on {
   color: #0b1220; background: var(--accent, #4d9fff); border-color: var(--accent, #4d9fff);
   font-weight: 600;
@@ -2665,6 +2669,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    list scrolls inside and the block clips — while the watch button + a
    one-line note are rigid and always take their own line. */
 .vt-card-trips { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.vt-card-trips-actions { display: flex; gap: 4px; }
+.vt-card-trips-actions > .vt-satfinder-chip { flex: 1 1 0; min-width: 0; }
 .vt-card-trips.vt-card-trips-list { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 .vt-card-trips-note {
   display: block; padding: 0 14px; font-size: 9.5px; line-height: 1.35; color: var(--text-tertiary);

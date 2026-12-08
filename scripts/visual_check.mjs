@@ -10021,6 +10021,254 @@ async function main() {
                    tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
+  // ── REPLAY THIS FLIGHT battery ([PRODUCT] 2026-12-08; the plane card's "Replay this flight" control,
+  // lib/replay/flightReplay.ts → lib/replay/openReplay.ts → components/TimeScrubber.tsx → the fleet replay
+  // controller's focusTrack) ────────────────────────────────────────────────────────────────────────────
+  // Owner's case: the watched N252QS flew Port Angeles → Las Vegas, 379 archived fixes over 2.2 h. The fixture
+  // plane a2f5c1 flies that shape and is still in the air. The window fixture behaves like the server's read
+  // (server/aircraftWindow.ts): only the fixes INSIDE the asked box, decimated by the step, so with the camera on
+  // the plane's head the window holds a short piece of the flight. The build fails unless:
+  //   - with no archived flight the card shows the control DISABLED with its reason (never a dead button);
+  //   - with one, "▶ Replay this flight" sits in the card beside the watch control without pushing anything out
+  //     of the card or the window, on the same row (1440, 390 and S24);
+  //   - clicking it opens the Time Machine on exactly that flight's range (first fix → now while flying);
+  //   - the controller's focused track is that hex, in the fleet, highlighted (its slot = the hlA uniform), and
+  //     holds ALL 379 fixes from takeoff to the newest — also after the camera flew to the head and the window
+  //     was re-read for the small box there;
+  //   - "Back to now" drops the focus.
+  // `--page replayflight` runs this battery alone.
+  if (!only || only === "data" || only === "replayflight") {
+    const rfFailures = [];
+    const rfInfo = {};
+    const fail = (m) => rfFailures.push("replay flight: " + m);
+    const json = (route, body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    const HEX = "a2f5c1";
+    const N_FIX = 379, SPAN = 7920; // 2.2 h
+    const T_END = Math.floor(Date.now() / 1000) - 30; // newest fix 30 s ago: still flying
+    const T_START = T_END - SPAN;
+    const RX = 5; // the archive's receive stamp trails the fix time by the position age
+    const fixes = [];
+    for (let k = 0; k < N_FIX; k++) {
+      const f = k / (N_FIX - 1);
+      fixes.push({ t: T_START + Math.round(f * SPAN), la: 48.12 - f * 12.04, lo: -123.5 + f * 8.35, al: Math.round(11000 * Math.min(1, 4 * f, 4 * (1 - f)) + 300) });
+    }
+    const head = fixes[N_FIX - 1];
+    let mode = "none"; // the card read: "none" = nothing archived, "flight" = the long flight
+    const windowCalls = [];
+    let trackRangeCalls = 0;
+    let seed = 11;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (const [w, h] of [[1440, 900], [390, 844], [412, 915]]) {
+      const tag = w === 412 ? "s24" : w;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w === 412 ? 2 : 1, hasTouch: w < 640 });
+      const page = await ctx.newPage();
+      const rfErrors = [];
+      page.on("pageerror", (e) => rfErrors.push(e.message));
+      await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+      await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+      await page.route("**/api/data/track/aircraft/**", (route) => {
+        const u = new URL(route.request().url());
+        const hex = u.pathname.split("/").pop();
+        const from = parseInt(u.searchParams.get("from") || "", 10), to = parseInt(u.searchParams.get("to") || "", 10);
+        if (hex !== HEX) return json(route, { kind: "aircraft", id: hex, points: [], count: 0, flight: null, note: "no archived flight in the last 48 h for this id" });
+        if (u.searchParams.get("time") === "receive" && Number.isFinite(from) && Number.isFinite(to)) {
+          // the controller's whole-range read: receive-stamped, in [from, to]
+          trackRangeCalls++;
+          const pts = fixes.map((p) => ({ ...p, t: p.t + RX })).filter((p) => p.t >= from && p.t <= to);
+          return json(route, { kind: "aircraft", id: hex, points: pts, count: pts.length, flight: pts.length ? { start_t: pts[0].t, end_t: pts[pts.length - 1].t, fixes: pts.length, in_progress: true } : null, points_total: pts.length, thinned: false, step_s: null, max_points: 2000 });
+        }
+        if (mode === "none") return json(route, { kind: "aircraft", id: hex, points: [], count: 0, flight: null, note: "no archived flight in the last 48 h for this id" });
+        // the card's read (server/aircraftFlightTrack.ts): the whole newest flight, fix times
+        return json(route, { kind: "aircraft", id: hex, points: fixes, count: N_FIX, flight: { start_t: T_START, end_t: T_END, fixes: N_FIX, in_progress: true }, points_total: N_FIX, thinned: false, step_s: null, max_points: 600 });
+      });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const now = Date.now();
+        if (u.pathname === "/api/data/aircraft/window") {
+          const [bw, bs, be, bn] = (u.searchParams.get("bbox") || "").split(",").map(Number);
+          const from = parseInt(u.searchParams.get("from") || "0", 10), to = parseInt(u.searchParams.get("to") || "0", 10);
+          const step = parseInt(u.searchParams.get("step") || "60", 10) || 60;
+          const inBox = (la, lo) => la >= bs && la <= bn && lo >= bw && lo <= be;
+          const hexes = [];
+          for (let i = 0; i < 30; i++) {
+            const la0 = bs + rnd() * (bn - bs), lo0 = bw + rnd() * (be - bw);
+            const points = [];
+            for (let k = 0; k < 8; k++) points.push([from + Math.floor(((to - from) * k) / 7), la0 + k * 0.01, lo0 + k * 0.01, 9000]);
+            hexes.push({ i: "fy" + i.toString(16).padStart(4, "0"), c: "FIL" + i, points, raw_count: 8, truncated: false });
+          }
+          // the flight as the server's window read holds it: in the box, in the range, one fix per step
+          let lastKept = -Infinity;
+          const mine = [];
+          for (const p of fixes) {
+            const t = p.t + RX;
+            if (t < from || t > to || !inBox(p.la, p.lo) || t - lastKept < step) continue;
+            lastKept = t;
+            mine.push([t, p.la, p.lo, p.al]);
+          }
+          if (mine.length) hexes.push({ i: HEX, c: "N252QS", points: mine, raw_count: mine.length, truncated: false });
+          windowCalls.push({ bbox: [bw, bs, be, bn].map((x) => Math.round(x * 100) / 100), held: mine.length });
+          return json(route, { kind: "aircraft", from, to, zoom: 7, step_sec: step, hexes, hexes_seen: hexes.length,
+            total_points: hexes.reduce((s, x) => s + x.points.length, 0),
+            coverage: { requested_from: from, scanned_from: from, complete: true, files_scanned: 1 },
+            closeApproaches: [], closeApproachesMeta: { evaluated_hexes: hexes.length, found: 0, returned: 0, capped: false, partial_scan: false } });
+        }
+        if (u.pathname.startsWith("/api/data/aircraft/live/") || u.pathname === "/api/data/aircraft/global") return json(route, { at: now, fields: [], rows: [], source: "snapshot" });
+        if (u.pathname !== "/api/data/aircraft") return json(route, {});
+        const time = Math.floor(now / 1000);
+        return json(route, { source: "replay-flight fixture", kind: "raw", time, count: 1, aircraft: [{
+          icao24: HEX, callsign: "N252QS", registration: "N252QS", lon: head.lo, lat: head.la, altitude_m: head.al, on_ground: false,
+          velocity_ms: 120, heading: 145, type: "C68A", category: "A2", seen_pos: 5, provider: "adsblol" }] });
+      });
+      try {
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        for (let round = 0; round < 6; round++) {
+          const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+          if (!(await btn.count())) break;
+          await btn.click().catch(() => {});
+          await page.waitForTimeout(100);
+        }
+        const sw = page.locator('[data-vt-layer="aircraft"] [role="switch"]').first();
+        for (let a = 0; a < 3 && (await sw.getAttribute("aria-checked").catch(() => null)) !== "true"; a++) {
+          await page.evaluate(() => document.querySelector('[data-vt-layer="aircraft"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+          await sw.click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(600);
+        }
+        if ((await sw.getAttribute("aria-checked").catch(() => null)) !== "true") throw new Error("the aircraft layer would not switch on");
+        await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {}); // close the layers panel
+        await page.waitForTimeout(300);
+        const selectPlane = async () => {
+          await page.keyboard.press("Escape").catch(() => {});
+          await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+          await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 7, pitch: 0, bearing: 0 }), [head.lo, head.la]);
+          let spot = null;
+          for (let i = 0; i < 40 && !spot; i++) {
+            await page.waitForTimeout(500);
+            spot = await page.evaluate((hx) => {
+              try {
+                const m = window.__vtMap;
+                const f = m.querySourceFeatures("aircraft").find((x) => x.properties.icao24 === hx);
+                if (!f || m.isMoving()) return null;
+                const px = m.project(f.geometry.coordinates);
+                const rect = m.getContainer().getBoundingClientRect();
+                return { x: rect.left + px.x, y: rect.top + px.y };
+              } catch { return null; }
+            }, HEX);
+          }
+          if (!spot) throw new Error("the fixture plane never rendered as a clickable symbol");
+          await page.mouse.click(spot.x, spot.y);
+          if (!(await page.waitForSelector('[data-testid="plane-watch-trips"]', { timeout: 10000 }).catch(() => null))) throw new Error("selecting the plane opened no flight card");
+        };
+        const readCard = () => page.evaluate(() => {
+          const b = document.querySelector("[data-vt-replay-flight]");
+          const row = document.querySelector('[data-testid="plane-watch-trips"]');
+          const card = row?.closest(".vt-site-card") || row?.parentElement;
+          const r = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return { l: Math.round(q.left), r: Math.round(q.right), t: Math.round(q.top), b: Math.round(q.bottom), w: Math.round(q.width), h: Math.round(q.height) }; };
+          const watch = row ? row.querySelector("button") : null;
+          return { has: !!b, disabled: b ? b.disabled : null, text: b ? (b.textContent || "").trim() : null, title: b ? b.getAttribute("title") : null,
+            btn: r(b), watch: r(watch), card: r(card), vw: window.innerWidth, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
+        });
+        const inside = (a, c) => a && c && a.l >= c.l - 1 && a.r <= c.r + 1;
+
+        // 1 ── no archived flight: disabled, with its reason
+        mode = "none";
+        await selectPlane();
+        let card = null;
+        for (let i = 0; i < 30; i++) { card = await readCard(); if (card.has) break; await page.waitForTimeout(250); }
+        rfInfo[`none_${tag}`] = { text: card?.text, disabled: card?.disabled };
+        if (!card?.has) fail(`@${tag}: with no archived flight the card shows no replay control and no reason (expected a disabled control saying why)`);
+        else {
+          if (card.disabled !== true) fail(`@${tag}: with no archived flight the control is clickable (a dead button)`);
+          if (!/No archived flight to replay/.test(card.text || "")) fail(`@${tag}: the disabled control does not say why ("${card.text}")`);
+        }
+
+        // 2 ── the long flight: the control, inside the card and the window
+        mode = "flight";
+        await selectPlane();
+        for (let i = 0; i < 40; i++) { card = await readCard(); if (card.has && card.disabled === false) break; await page.waitForTimeout(250); }
+        rfInfo[`card_${tag}`] = card;
+        if (!card?.has || card.disabled !== false) { fail(`@${tag}: no enabled "Replay this flight" on the card of a plane with an archived flight (${JSON.stringify(card)})`); throw new Error("no control"); }
+        if (!/Replay this flight/.test(card.text || "")) fail(`@${tag}: the control reads "${card.text}"`);
+        if (!inside(card.btn, card.card) || card.btn.r > card.vw + 1) fail(`@${tag}: the control leaves the card or the window ${JSON.stringify({ btn: card.btn, card: card.card, vw: card.vw })}`);
+        if (!card.watch || card.watch.w < 4 || !inside(card.watch, card.card)) fail(`@${tag}: the watch control was pushed off the card ${JSON.stringify(card.watch)}`);
+        // one row with the watch control: the card's other rows do not move down (the legend floats over the
+        // card's lower half at 1440, so a taller card pushes the Plan changes control under it)
+        else if (Math.abs(card.watch.t - card.btn.t) > 1) fail(`@${tag}: the replay control takes its own row (top ${card.btn.t} vs the watch control's ${card.watch.t}); the card grows`);
+        if (card.pageOver > 1) fail(`@${tag}: the page overflows sideways by ${card.pageOver}px with the control shown`);
+        if (w < 640 && card.btn.h < 44) fail(`@${tag}: the control is ${card.btn.h}px tall (44 on a phone)`);
+        await page.locator('[data-testid="plane-watch-trips"]').scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({ path: path.join(OUT, `data-replayflight-card-${tag}.png`) }).catch(() => {});
+
+        // 3 ── click: the Time Machine on that flight's range
+        const clickAt = Math.floor(Date.now() / 1000);
+        const wClick = windowCalls.length;
+        await page.click("[data-vt-replay-flight]", { timeout: 3000 });
+        const panel = await page.waitForSelector("[data-vt-timescrub-replaying]", { timeout: 12000 }).catch(() => null);
+        if (!panel) { fail(`@${tag}: clicking did not open the Time Machine on the flight (no 'Replaying' line)`); throw new Error("no panel"); }
+        // the card folds to its pill so the replay is not hidden behind it (the phone sheet covered the whole map)
+        if (!(await page.waitForSelector(".vt-site-card-restore", { timeout: 3000 }).catch(() => null))) fail(`@${tag}: the card stayed open over the replay (it should fold to its pill)`);
+        const span = await page.evaluate(() => {
+          const sl = document.querySelector("[data-vt-timescrub-slider]");
+          return sl ? [Number(sl.getAttribute("min")), Number(sl.getAttribute("max"))] : null;
+        });
+        rfInfo[`range_${tag}`] = { span, flight: [T_START, T_END], clickAt };
+        if (!span || span[0] !== T_START || Math.abs(span[1] - clickAt) > 5) fail(`@${tag}: the replay range ${JSON.stringify(span)} is not the flight's (first fix ${T_START} → now ${clickAt}, still flying)`);
+
+        // 4 ── the focused track: that hex, highlighted, ALL of the flight
+        const readFocus = () => page.evaluate(() => { const d = window.__vtFleetReplay; return d && d.focus ? d.focus() : null; });
+        let fo = null;
+        for (let i = 0; i < 60; i++) { fo = await readFocus(); if (fo && fo.load === "ok" && fo.inFleet) break; await page.waitForTimeout(250); }
+        rfInfo[`focus_${tag}`] = fo;
+        const checkWhole = (f, when) => {
+          if (!f || f.id !== HEX) return fail(`@${tag} ${when}: the focused track is ${JSON.stringify(f && f.id)} (expected ${HEX})`);
+          if (!f.inFleet) return fail(`@${tag} ${when}: the flight is not in the replayed fleet (the replay would open without it)`);
+          if (f.slot == null || f.slot < 0 || f.hlA !== f.slot) fail(`@${tag} ${when}: the flight is not highlighted (slot ${f.slot}, hlA ${f.hlA})`);
+          if (f.fixes !== N_FIX) fail(`@${tag} ${when}: the fleet holds ${f.fixes} of the flight's ${N_FIX} fixes`);
+          if (f.firstT !== T_START + RX || f.lastT !== T_END + RX) fail(`@${tag} ${when}: the flight spans ${f.firstT}..${f.lastT}, not takeoff ${T_START + RX} to the newest fix ${T_END + RX}`);
+        };
+        checkWhole(fo, "on arrival");
+        // the camera flew to the head (zoom >= 9): the window is re-read for the small box there
+        // (counted from the click: the first read frames the route, a later one is at the head)
+        for (let i = 0; i < 40; i++) {
+          if (windowCalls.length - wClick >= 2 && (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.getZoom() >= 8.9))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(800);
+        const last = windowCalls[windowCalls.length - 1];
+        rfInfo[`window_${tag}`] = { reads: windowCalls.length, first: windowCalls[0], atHead: last, zoom: await page.evaluate(() => Math.round(window.__vtMap.getZoom() * 100) / 100), trackRangeCalls };
+        if (windowCalls.length - wClick < 2) fail(`@${tag}: the window was never re-read after the camera flew to the flight (the clipped case went untested)`);
+        else if (last.held >= N_FIX) fail(`@${tag}: the window at the head held the whole flight (${last.held}) — the fixture no longer clips`);
+        fo = await readFocus();
+        rfInfo[`focusAfter_${tag}`] = fo;
+        checkWhole(fo, "after the window re-read at the head");
+        // a track focus is not a close approach: the pair-focus note must not claim "Pair shown"
+        if (/Pair shown/.test(await page.evaluate(() => document.querySelector("[data-vt-timescrub-panel]")?.textContent || ""))) fail(`@${tag}: the panel says a pair is shown for a one-flight replay`);
+        const line = await page.evaluate(() => document.querySelector("[data-vt-timescrub-focus-line]")?.textContent || "");
+        if (!new RegExp(`whole flight shown: ${N_FIX} archived positions`).test(line)) fail(`@${tag}: the panel does not say the whole flight is shown ("${line}")`);
+        await page.screenshot({ path: path.join(OUT, `data-replayflight-${tag}.png`) }).catch(() => {});
+
+        // 5 ── "Back to now" drops the focus
+        await page.click("[data-vt-timescrub-replay-clear]", { timeout: 3000 }).catch(() => fail(`@${tag}: no 'Back to now'`));
+        await page.waitForTimeout(400);
+        fo = await readFocus();
+        if (fo && fo.id != null) fail(`@${tag}: 'Back to now' left ${fo.id} focused`);
+      } catch (e) {
+        fail(`@${tag}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+      }
+      for (const e of rfErrors) fail(`@${tag}: pageerror: ` + e);
+      await ctx.close();
+    }
+    console.log("\n[REPLAY FLIGHT] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-replayflight", width: 1440, label: "replayflight", screenshot: path.join(OUT, "data-replayflight-1440.png"),
+                   tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });
+  }
+
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
   // Measured on production: a visit to pricing, to the AI Engine page or to
   // the landing page, left normally, put the NEXT visit's map in reduced mode

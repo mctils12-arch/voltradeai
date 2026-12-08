@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers } from "../../render/layerContract.ts";
-import { FleetReplayController, framingOffset, playRateSecPerSec, springEase, type ReplayState } from "./fleetReplayController.ts";
+import { FleetReplayController, framingOffset, playRateSecPerSec, springEase, type FocusDebug, type ReplayState } from "./fleetReplayController.ts";
 import type { FleetReplayLayer } from "./fleetReplayLayer.ts";
 import { HEAD_STRIDE, LOD_FULL } from "./fleetModel.ts";
 import type { CloseApproachEntry } from "./closeApproachView.ts";
@@ -433,5 +433,147 @@ test("focusTrack before the window lands: the flight and the highlight happen wh
   step(16, 2);
   assert.equal(map.calls.easeTo.length, 1, "flew once the track arrived");
   assert.ok((map.layers.get("fleet-replay-3d")! as unknown as { uni: { hlA: number } }).uni.hlA >= 0);
+  c.dispose();
+});
+
+// "Replay this flight" (2026-12-08): the owner's watched N252QS flew Port
+// Angeles → Las Vegas, 379 archived fixes over 2.2 h. The window read clips
+// every track to the camera's query box, so a camera on the head holds only
+// the part on screen; the focused flight is read whole over the range.
+function longFlight(from: number, n = 379, spanSec = 2.2 * 3600) {
+  const pts = [];
+  for (let k = 0; k < n; k++) {
+    const f = k / (n - 1);
+    pts.push({ t: from + Math.round(f * spanSec), la: 48.12 - f * 12.04, lo: -123.5 + f * 8.35, al: 11000 });
+  }
+  return pts;
+}
+
+function focusOf(c: FleetReplayController): FocusDebug {
+  return (c as unknown as { focusDebug(): FocusDebug }).focusDebug();
+}
+
+test("focusTrack holds the WHOLE focused flight over the range, whatever the window read clips", async () => {
+  const map = fakeMap({ lng: -119, lat: 42, zoom: 6, pitch: 0, bearing: 0 });
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  let last: ReplayState | null = null;
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: (s) => { last = s; }, onPlayhead: () => {} });
+  const from = T0, to = T0 + 8000;
+  c.setQuery({ kind: "aircraft", fromSec: from, toSec: to, stepSec: 60 });
+  c.focusTrack("A2F5C1");
+  step(16);
+  // the fleet's own read goes first; the flight's whole-range read right after it
+  assert.match(f.pending[0].url, /^\/api\/data\/aircraft\/window\?/);
+  const tr = f.pending.find((p) => p.url.startsWith("/api/data/track/aircraft/"));
+  assert.ok(tr, "the focused flight is read on its own");
+  assert.equal(tr!.url, `/api/data/track/aircraft/a2f5c1?from=${from}&to=${to}&time=receive&max=2000`);
+  // the window read does not hold the flight at all (worst case: capped to the busiest hexes)
+  f.respond(f.pending[0], windowPayload({ from, to, hexes: 30 }));
+  await flush();
+  assert.equal(focusOf(c).inFleet, false, "not in the fleet before its own read lands");
+  f.respond(tr!, { points: longFlight(from) });
+  await flush();
+  step(16, 3);
+  let d = focusOf(c);
+  assert.equal(d.id, "a2f5c1");
+  assert.equal(d.inFleet, true);
+  assert.equal(d.fixes, 379, "every archived fix of the flight");
+  assert.equal(d.firstT, from);
+  assert.equal(d.lastT, from + 7920);
+  assert.ok(d.slot != null && d.slot >= 0 && d.hlA === d.slot, `highlighted slot ${d.slot}, hlA ${d.hlA}`);
+  assert.equal(last!.focusFullRes, "ok");
+  assert.equal(last!.focusTrackFixes, 379);
+  // it took the camera flight once it arrived
+  assert.equal(map.calls.easeTo.length, 1);
+  // the camera moves on (the head at zoom 9): a new window read holds a clipped
+  // 5-fix piece of the same hex — the whole flight stays
+  map.pose.lng = -116; map.pose.lat = 37; map.pose.zoom = 9;
+  step(16, 40);
+  const w2 = f.pending.filter((p) => p.url.startsWith("/api/data/aircraft/window")).pop()!;
+  assert.notEqual(w2, f.pending[0], "the moved camera re-read the window");
+  const clipped = windowPayload({ from, to, hexes: 30 });
+  clipped.hexes.push({ i: "a2f5c1", c: "N252QS", points: longFlight(from).slice(300, 305).map((p) => [p.t, p.la, p.lo, p.al] as [number, number, number, number | null]), raw_count: 5, truncated: false });
+  f.respond(w2, clipped);
+  await flush();
+  step(16, 3);
+  d = focusOf(c);
+  assert.equal(d.fixes, 379, "a later window read never shortens the focused flight");
+  assert.ok(d.slot != null && d.slot >= 0 && d.hlA === d.slot);
+  // re-focusing the same flight over the same range does not read it again
+  const n0 = f.pending.filter((p) => p.url.startsWith("/api/data/track/")).length;
+  c.focusTrack("a2f5c1", { fly: false });
+  step(16, 2);
+  assert.equal(f.pending.filter((p) => p.url.startsWith("/api/data/track/")).length, n0);
+  // clearing drops it: back to window data only
+  c.clearFocus();
+  step(16, 3);
+  assert.equal(focusOf(c).id, null);
+  const tracks = (c as unknown as { tracks: Array<{ id: string; n: number }> }).tracks;
+  assert.equal(tracks.find((t) => t.id === "a2f5c1")?.n, 5, "only the window's own clipped piece is left");
+  c.dispose();
+});
+
+test("focusTrack: the focused flight survives the feature cap; a range change re-reads it; an empty read keeps the window track", async () => {
+  const map = fakeMap();
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  let last: ReplayState | null = null;
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: (s) => { last = s; }, onPlayhead: () => {} });
+  const from = T0, to = T0 + 3600;
+  c.setQuery({ kind: "aircraft", fromSec: from, toSec: to, stepSec: 300 });
+  step(16);
+  // a full window: as many tracks as the layer may draw
+  f.respond(f.pending[0], windowPayload({ from, to, hexes: 2000 }));
+  await flush();
+  c.focusTrack("abc123", { fly: false });
+  step(16);
+  const tr = f.pending.find((p) => p.url.startsWith("/api/data/track/aircraft/abc123"))!;
+  f.respond(tr, { points: longFlight(from, 120, 3000) });
+  await flush();
+  step(16, 2);
+  const tracks = () => (c as unknown as { tracks: Array<{ id: string }> }).tracks;
+  assert.equal(tracks().length, 2000, "the cap holds");
+  assert.equal(tracks()[0].id, "abc123", "the focused flight is first, never the one cut");
+  // the same kind over a new range: read again for that range
+  c.setQuery({ kind: "aircraft", fromSec: from + 600, toSec: to, stepSec: 300 });
+  step(16);
+  const tr2 = f.pending.filter((p) => p.url.startsWith("/api/data/track/aircraft/abc123")).pop()!;
+  assert.match(tr2.url, new RegExp(`from=${from + 600}&to=${to}&`));
+  assert.equal(c.getFocusedTrack(), "abc123", "a range change keeps the focus");
+  // nothing archived in it: honest 'failed', no empty track drawn
+  f.respond(tr2, { points: [] });
+  await flush();
+  assert.equal(last!.focusFullRes, "failed");
+  assert.equal(last!.focusTrackFixes, 0);
+  // a vessel replay has no whole-track read (focus works on the window's own track)
+  c.setQuery({ kind: "vessels", fromSec: from, toSec: to, stepSec: 300 });
+  c.focusTrack("366999001", { fly: false });
+  step(16);
+  assert.equal(f.pending.filter((p) => p.url.includes("/api/data/track/aircraft/366999001")).length, 0);
+  assert.equal(focusOf(c).load, null);
+  c.dispose();
+});
+
+test("a close-approach focus after a track focus drops the flight's whole-range track", async () => {
+  const map = fakeMap();
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: () => {}, onPlayhead: () => {} });
+  const from = T0, to = T0 + 3600;
+  c.setQuery({ kind: "aircraft", fromSec: from, toSec: to, stepSec: 300 });
+  step(16);
+  f.respond(f.pending[0], windowPayload({ from, to }));
+  await flush();
+  c.focusTrack("abc123", { fly: false });
+  step(16);
+  f.respond(f.pending.find((p) => p.url.startsWith("/api/data/track/aircraft/abc123"))!, { points: longFlight(from, 50, 3000) });
+  await flush();
+  const ids = () => (c as unknown as { tracks: Array<{ id: string }> }).tracks.map((t) => t.id);
+  assert.ok(ids().includes("abc123"));
+  c.focusApproach({ a: "h00000", b: "h00001", t: (T0 + 1500) * 1000, horizNm: 2.9, vertFt: 100, confidence: "high", basis: "x", lat: 40.1, lon: -99.8 });
+  assert.ok(!ids().includes("abc123"), "not window data: gone with its focus");
+  step(16, 3);
+  assert.equal(f.pending.filter((p) => p.url.startsWith("/api/data/track/aircraft/abc123")).length, 1, "and never read again");
   c.dispose();
 });
