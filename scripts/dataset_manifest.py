@@ -223,8 +223,24 @@ def pmtiles_header(path):
 
 
 # ── the manifest ─────────────────────────────────────────────────────────────
+def _given_version(version, built_at):
+    """A version the caller named (a tileset: its archive file name holds the version, and the artifact's
+    path label holds the file name, so the version cannot come from content_hash, which hashes the label).
+    It must be well formed and carry built_at's own time."""
+    if not isinstance(version, str) or not VERSION_RE.match(version):
+        raise ValueError(f"version {version!r} is not <YYYYMMDD[THHMMSSZ]>-<8 hex>")
+    if version.split("-", 1)[0] != compact_time(built_at):
+        raise ValueError(f"version {version!r} does not carry built_at {built_at!r} ({compact_time(built_at)})")
+    return version
+
+
+def _no_version_without_tileset():
+    raise ValueError("a named version is for a tileset (its archive's own sha256); a repo dataset's version "
+                     "comes from its content_hash")
+
+
 def build_manifest(dataset_id, artifacts, *, built_at, builder_script, git_sha, git_dirty, sources, licence,
-                   attribution, feature_count, coverage, previous=None, tileset=None, **extra):
+                   attribution, feature_count, coverage, previous=None, tileset=None, version=None, **extra):
     """A candidate manifest (status "candidate", guard not yet run).
 
     artifacts: list of (path_label, local_file): the label is what the manifest records (a repo path,
@@ -254,7 +270,8 @@ def build_manifest(dataset_id, artifacts, *, built_at, builder_script, git_sha, 
     m = {
         "schema": SCHEMA,
         "dataset_id": dataset_id,
-        "version": make_version(built_at, chash),
+        "version": (_given_version(version, built_at) if tileset is not None else _no_version_without_tileset())
+        if version is not None else make_version(built_at, chash),
         "status": "candidate",
         "built_at": built_at,
         "builder": {"script": builder_script, "git_sha": git_sha, "git_dirty": git_dirty},
@@ -328,8 +345,22 @@ def validate_manifest(m):
                 p.append("bytes is not the sum of artifacts[].bytes")
             if m["content_hash"] != content_hash(arts):
                 p.append("content_hash does not match the artifacts")
+            elif isinstance(m.get("tileset"), dict):
+                # a tileset's version names its archive, so it comes from the archive file's own sha256
+                ts = m["tileset"]
+                want = archive_file_name(m["dataset_id"], m["version"]) if VERSION_RE.match(str(m["version"])) else None
+                if ts.get("file") != want:
+                    p.append(f"tileset.file {ts.get('file')!r} is not archive_file_name(dataset_id, version) {want!r}")
+                hits = [a for a in arts if a["path"] == ts.get("file") or a["path"].endswith("/" + str(ts.get("file")))]
+                if len(hits) != 1:
+                    p.append(f"expected exactly one artifact for the archive {ts.get('file')!r}, found {len(hits)}")
+                elif not m["version"].endswith("-" + hits[0]["sha256"][:8]):
+                    p.append("version does not end with the archive's sha256 first 8 hex")
             elif not m["version"].endswith("-" + m["content_hash"].split(":", 1)[1][:8]):
                 p.append("version does not end with the content hash's first 8 hex")
+            if VERSION_RE.match(str(m["version"])) and parse_when(m["built_at"]) is not None \
+                    and m["version"].split("-", 1)[0] != compact_time(m["built_at"]):
+                p.append("version's time part is not built_at")
     g = m["guard"]
     if not isinstance(g, dict) or g.get("verdict") not in VERDICTS or not isinstance(g.get("checks"), list):
         p.append("guard must be {verdict, checks[], override_reason, reason}")
