@@ -122995,7 +122995,7 @@ ADDENDUM (2026-12-07, lead, at the merge slot): the same battery re-run on main 
 - For the A.5 gate this means: the zoom scenario is bounded by the cost of baking a NEW terrain tile (a fixed 2,048-px texture per tile, every draped layer drawn into it), not by cache misses. That cost on a real GPU is not measurable here; the owner's `/app?perf=1#/data` reading during a zoom is the instrument.
 
 
-## 2026-12-07 — [PRODUCT] Oil and gas pipelines layer (owner: "add oil rigs and pipe lines and the info on them") (v__TBD__)
+## 2026-12-07 — [PRODUCT] Oil and gas pipelines layer (owner: "add oil rigs and pipe lines and the info on them") (v1.0.1622)
 
 TERRITORY: scripts/pipelines_build.py + test, client/public/tiles/pipelines.pmtiles + pipelines.meta.json, client/src/lib/pipelines.ts + test, fmtMillimeters in client/src/lib/units.ts (+ test), the pipelines block of datamap.tsx (layer group, legend rows, one effect, Detail kind "pipeline"), its harness battery and HTTP Range support in the harness's static server (PMTiles needs 206 answers, as express static gives in production); shared files last (layers.json entry, UI_COVERAGE.md count, LICENSING_AUDIT.md, wishlist.md, open_questions.md, the registry-v2 gap pin 257 -> 258 with its comment).
 
