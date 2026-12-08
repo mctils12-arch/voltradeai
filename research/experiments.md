@@ -123133,7 +123133,7 @@ NOT DONE, AND WHY:
 - The other pollers in datamap.tsx were not examined in this PR. The ones I read while tracing this one ask on fixed intervals of 30 s or more (the tracked-planes list every 30 s, the card's archive refresh every 30 s).
 STARVED: yes (next: the harness's "clipped control" check, then the aircraft card's Watch / Follow model).
 ## 2026-12-06 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts + test) + shared (research/experiments.md, ci/counter_baseline.txt)
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1626 (set at the lead's call).
 ASK (the replay agent, via the lead): fleetReplayController had a pair focus for close approaches but no single-track focus, so "Replay this flight" could not highlight the replayed track.
 BUILT: focusTrack(id, { fly? }) and getFocusedTrack().
 - The one track's slot is highlighted (hlA), every other head and track is dimmed, and it keeps full detail whatever the device budget (the same 1e12 score the pair focus gets).
