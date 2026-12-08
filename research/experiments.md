@@ -123316,7 +123316,7 @@ NOT DONE, ON PURPOSE: nothing was changed to get a request through to airplanes.
 FILED: research/wishlist.md 2026-12-08 (the owner's options a, b, c); research/open_questions.md KNOWN BROKEN #66 with its close condition, (cf1), (cf2).
 STARVED: yes ((cf2), the health wording; the merge queue).
 ## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/tilePath.ts new + test, client/src/pages/datamap.tsx: four tile URLs and the helper's import) + shared (package.json, research/experiments.md) — THREE POWER-GRID LAYERS HAVE DRAWN NOTHING SINCE 2026-07-31: their tile archives are asked for at a path the repo no longer holds
-VERSION: v__TBD__
+VERSION: v1.0.1634
 FOUND BY: the read-only layer inventory made for the owner's Map Master Prompt (2026-12-08; scratchpad map_layer_inventory.md). Layers: powergrid_hifld (transmission lines), powergrid_hifld_sub (substations), powergrid_hifld_plants (plants), all "live" in the registry.
 THE BREAK: the 2026-07-31 migration moved every power-grid PMTiles archive to the R2 bucket, served through the same-origin /tiles-r2/ proxy, and took the files out of the repo. datamap.tsx routes archives through a private helper, tilePath() ("power*" -> /tiles-r2/). The three HIFLD sources never used it: they kept the literal `/tiles/power_hifld*.pmtiles`. A missing static file falls through to the page, so the app server has answered each range read with index.html (HTTP 206, text/html) ever since. PMTiles cannot read that; the layers add their sources and style layers and draw nothing. No error reaches the status line.
 MEASURED ON PRODUCTION (v1.0.1632, one page load each, Dallas at z8.5, the three layers on):
