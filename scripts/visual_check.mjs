@@ -9509,7 +9509,10 @@ async function main() {
       const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
       let src = false; try { src = !!m.getSource("submarine-cables"); } catch {}
       const endHas = has("submarine-cable-ends");
+      let approxSrc = false; try { approxSrc = !!m.getSource("submarine-cables-approx"); } catch {}
+      const approx = has("submarine-cables-approx") ? { dash: m.getPaintProperty("submarine-cables-approx", "line-dasharray") ?? null, source: approxSrc } : (approxSrc ? { source: true } : null);
       return {
+        approx,
         layers: ids.filter(has), source: src,
         endLayer: endHas ? { type: m.getLayer("submarine-cable-ends").type, icon: m.getLayoutProperty("submarine-cable-ends", "icon-image") } : null,
         colors: ids.filter(has).map((id) => JSON.stringify(m.getPaintProperty(id, "line-color"))),
@@ -9681,6 +9684,45 @@ async function main() {
         await page.waitForTimeout(700);
         await page.screenshot({ path: path.join(OUT, `data-cables-end-${w}.png`) }).catch(() => {});
       };
+      // Part 3 item 3: cables our OSM source lacks are drawn as a DASHED approximate layer with its own
+      // source and Legend row; one opens a card that says the route is not surveyed
+      {
+        const st2 = await mapState();
+        scInfo.approx = st2.approx;
+        if (!st2.approx || !Array.isArray(st2.approx.dash)) fail(`the approximate-path layer is missing or not dashed: ${JSON.stringify(st2.approx)}`);
+        else if (JSON.stringify(st2.approx.dash) === JSON.stringify(st2.dash["submarine-cables-disused"]) || JSON.stringify(st2.approx.dash) === JSON.stringify(st2.dash["submarine-cables-planned"])) fail("approximate paths share a dash with disused/planned");
+        const approxLegend = await page.evaluate(() => document.querySelector("[data-vt-cable-approx]")?.textContent || "");
+        if (!/not a surveyed route/.test(approxLegend)) fail(`the Legend row for approximate paths reads "${approxLegend}"`);
+        const aspot = await page.evaluate(async () => {
+          const m = window.__vtMap;
+          const fs = m.querySourceFeatures("submarine-cables-approx");
+          const f = fs.find((x) => (x.geometry.coordinates || []).length > 4);
+          if (!f) return null;
+          const c = f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
+          m.jumpTo({ center: c, zoom: 5, pitch: 0, bearing: 0 });
+          await new Promise((r) => setTimeout(r, 1500));
+          const px = m.project(c);
+          const rect = m.getCanvas().getBoundingClientRect();
+          const hit = m.queryRenderedFeatures([[px.x - 4, px.y - 4], [px.x + 4, px.y + 4]], { layers: ["submarine-cables-approx"] });
+          return hit.length ? { x: rect.left + px.x, y: rect.top + px.y, wd: hit[0].properties.wd } : { miss: f.properties.wd };
+        });
+        scInfo.approxClick = aspot;
+        if (!aspot || aspot.miss) fail(`no approximate path could be clicked (${JSON.stringify(aspot)})`);
+        else {
+          await page.keyboard.press("Escape").catch(() => {});
+          await page.mouse.click(aspot.x, aspot.y);
+          if (await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null)) {
+            let c = await readCard();
+            if (c && !c.open) c = await openDetails();
+            if (!/approximate path/.test(c?.cat || "")) fail(`the approximate cable's card second line reads "${c?.cat}"`);
+            if (!/not the cable's real route/.test(c?.facts.Route || "")) fail(`the approximate cable's Route row reads "${c?.facts.Route}"`);
+            if (!c?.facts["Drawn through"]) fail("the approximate cable's card does not list the points it was drawn through");
+            if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1)) fail("the approximate cable's card leaves the window");
+            await page.waitForTimeout(600);
+            await page.screenshot({ path: path.join(OUT, "data-cables-approx-1440.png") }).catch(() => {});
+          } else fail("clicking an approximate path opened no card");
+        }
+      }
       await clickEnd(1440);
       const spot = await clickCable();
       scInfo.clicked = spot;
@@ -9704,6 +9746,7 @@ async function main() {
       if (!(await flip("submarine_cables", false))) fail("the layer would not switch off");
       await page.waitForTimeout(800);
       const off = await mapState();
+      if (off.approx) fail(`switched off, the approximate-path layer or source is still there: ${JSON.stringify(off.approx)}`);
       if (off.layers.length || off.source || off.endLayer) fail(`switched off, the map still holds ${JSON.stringify(off.layers)} source ${off.source} end layer ${JSON.stringify(off.endLayer)}`);
       if ((await readLegend()).length) fail("switched off, the legend still lists cable types");
     } catch (e) {

@@ -17,6 +17,23 @@
    }
   },
   {
+   "id": "submarine_cables_approx",
+   "label": "Submarine cables our map source lacks (approximate paths)",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_approx_build.py",
+   "artifacts": [
+    "client/public/cables/submarine_cables_approx.json"
+   ],
+   "rebuild_every_h": 168,
+   "rebuild_note": "Wikidata and Wikipedia landing points change slowly: weekly, and again after every submarine_cables rebuild (a cable OpenStreetMap gains leaves this file).",
+   "shrink": {
+    "feature_count": 0.2,
+    "approx_total_km": 0.25,
+    "reference_items": 0.1
+   }
+  },
+  {
    "id": "offshore_platforms",
    "label": "Offshore oil and gas platforms",
    "layer": "offshore_platforms",

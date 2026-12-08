@@ -10,7 +10,7 @@ import {
   CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
   cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
   parseOsmLengthKm, cableStatusNote, type CableDoc, CABLE_END_LAYER_ID, CABLE_END_SOURCE_ID, CABLE_END_ICON,
-  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, CHIP_MAX_CHARS, chipLength, CABLE_WHY_IT_STOPS, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
+  CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, CHIP_MAX_CHARS, chipLength, CABLE_WHY_IT_STOPS, cableApproxLayerDef, addCableApproxLayer, CABLE_APPROX_SOURCE_ID, CABLE_APPROX_LAYER_ID, CABLE_APPROX_DASH, CABLE_APPROX_NOTE, CABLE_STATUS_DASH, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
 } from "./submarineCables.ts";
 import { iconNames } from "./mapIcons.ts";
 
@@ -261,6 +261,64 @@ test("card (Part 3 item 2): FCC landing countries carry the report and the name-
   const d: CableDoc = { wikidata: { Q9: { qid: "Q9", label: "MAREA", fcc: { name: "MAREA", report: "FCC DA 25-1072 (circuit capacity data, 31 Dec 2024)", join: "name", foreign_landing: ["Spain"] } } } };
   const f = facts(cableDetail({ t: "fibre", id: 2, wd: "Q9" }, d, "metric"));
   assert.equal(f["US cable, lands abroad in"], "Spain (FCC DA 25-1072 (circuit capacity data, 31 Dec 2024); matched by name)");
+});
+
+test("approximate cables (Part 3 item 3): their own dashed layer and source, removed on teardown, style-spec valid", () => {
+  const def = cableApproxLayerDef() as { id: string; source: string; paint: Record<string, unknown> };
+  assert.equal(def.source, CABLE_APPROX_SOURCE_ID);
+  assert.deepEqual(def.paint["line-dasharray"], CABLE_APPROX_DASH);
+  for (const st of Object.values(CABLE_STATUS_DASH)) assert.notDeepEqual(st, CABLE_APPROX_DASH, "approximate reads differently from disused/planned");
+  const errs = validateStyleMin({ version: 8, sources: { [CABLE_APPROX_SOURCE_ID]: { type: "geojson", data: { type: "FeatureCollection", features: [] } } }, layers: [def] } as never);
+  assert.deepEqual(errs, []);
+  const layers = new Set<string>(); const sources = new Set<string>();
+  const map = {
+    getSource: (id: string) => (sources.has(id) ? {} : undefined), addSource: (id: string) => { sources.add(id); }, removeSource: (id: string) => { sources.delete(id); },
+    getLayer: (id: string) => (layers.has(id) ? {} : undefined), addLayer: (d: { id: string }) => { layers.add(d.id); }, removeLayer: (id: string) => { layers.delete(id); },
+  };
+  addCableLayers(map, { type: "FeatureCollection", features: [] });
+  addCableApproxLayer(map, { type: "FeatureCollection", features: [] });
+  assert.ok(layers.has(CABLE_APPROX_LAYER_ID) && sources.has(CABLE_APPROX_SOURCE_ID));
+  assert.equal(removeCableLayers(map), true);
+  assert.equal(layers.size + sources.size, 0, "teardown leaves nothing behind");
+});
+
+test("card: an approximate cable says its route is not surveyed, lists where it was drawn through, and links Wikidata", () => {
+  const d: CableDoc = { wikidata: { Q618973: { qid: "Q618973", label: "Apollo", owners: ["Apollo SCS"],
+    approx: { placed: [{ name: "Bude, Cornwall", how: "coord" }, { name: "Lannion", how: "place", place: "Q12" }], reference: "wikipedia_list" },
+    wp: { title: "Apollo (cable system)", revid: 9, landing: [{ name: "Bude, Cornwall" }, { name: "Lannion" }, { name: "Shirley, New York" }] } } } };
+  const c = cableDetail({ t: "telecom", id: 1125899907461597, wd: "Q618973", source: "wikipedia", confidence: "approximate", km: 240 }, d, "metric");
+  const f = facts(c);
+  assert.match(c.subtitle, /approximate path/);
+  assert.equal(f.Route, CABLE_APPROX_NOTE);
+  assert.match(CABLE_APPROX_NOTE, /not the cable's real route/);
+  assert.equal(f["Drawn through"], "Bude, Cornwall; Lannion (coordinates stated in the Wikipedia infobox; each town's Wikidata coordinates, not the landing station's)");
+  assert.equal(f["Approximate path length"], "240 km (straight legs; the real cable is longer)");
+  assert.equal(f["Mapped in our source"], undefined, "nothing claims an OSM mapping");
+  assert.ok(!c.stats.some((s) => s.label === "Mapped"), "no 'Mapped' chip for a drawn estimate");
+  assert.equal(c.sourceUrl, "https://www.wikidata.org/wiki/Q618973");
+  assert.match(c.sourceTag, /APPROX/);
+  assert.ok(!/OpenStreetMap contributors/.test(c.body), "an approximate cable is not credited to OSM");
+});
+
+test("status note counts the approximate cables when the page passes them", () => {
+  assert.match(cableStatusNote({ approximate_cables: 37 }, "metric"), / 37 more cables that our map source does not chart are drawn as approximate dashed paths between published landing points/);
+  assert.ok(!/approximate/.test(cableStatusNote({}, "metric")));
+});
+
+test("the committed approximate file: every feature approximate, sourced, outside the OSM id range, with its facts", () => {
+  const a = JSON.parse(readFileSync(path.resolve(here, "../../public/cables/submarine_cables_approx.json"), "utf8"));
+  assert.equal(a.count, a.features.length);
+  assert.ok(a.features.length > 0);
+  for (const ft of a.features) {
+    const p = ft.properties;
+    assert.equal(p.confidence, "approximate");
+    assert.ok(p.source in a.source_ids, p.source);
+    assert.ok(p.id >= 2 ** 50 && p.id < 2 ** 53, `id ${p.id}`);
+    assert.ok(a.wikidata[p.wd]?.approx?.placed?.length >= 2, `${p.wd} has its placed landing points`);
+    assert.ok(ft.geometry.coordinates.length >= 2);
+  }
+  const osmIds = new Set(doc.features.map((ft: { properties: { wd?: string } }) => ft.properties.wd).filter(Boolean));
+  for (const ft of a.features) assert.ok(!osmIds.has(ft.properties.wd), `${ft.properties.wd} is already in the OSM file`);
 });
 
 test("design capacity and Wikipedia links format without guessing", () => {
