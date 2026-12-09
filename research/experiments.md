@@ -124529,7 +124529,7 @@ CHECKS:
 - Harness, 0 hard failures each: `--page data`; streams, pipelinehealth, plantsunderalerts, flightrestrictions; the same four with `--late 150`.
 STARVED: no.
 ## 2026-12-06 (Sun, ~22:30Z, built locally; held by the lead under the 10-PR cap) [PIPELINE] — T-DATACORE (server/procCycleRollover.ts + test, new; server/dtpp.ts, server/cifp.ts + test; server/procedures.ts registration + status field; datacore/aircraft/airport_rank_faa_cy2025.json, new; script/build.ts one staged file) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — GridVision overhaul G.2b: proactive AIRAC rollover for procedures and plates, plus a budgeted R2 plate pre-warm and old-cycle expiry (v1.0.1598)
-VERSION: v__TBD__ (built as v1.0.1598 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot; queued after G.2a #1968, which it does not depend on).
+VERSION: v1.0.1676 (built as v1.0.1598 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot; queued after G.2a #1968, which it does not depend on).
 TERRITORY: T-DATACORE, agent 5.
 WHAT ALREADY EXISTED (G.2a's entry says so too; do not re-fix it): the stores reload lazily. DtppStore.get() and CifpStore.get() re-check cycleAt(now) and keep the old index until the new one parses.
 WHAT THAT LEFT, read in code:
@@ -124589,7 +124589,7 @@ TESTS:
 REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (b382623) was replayed onto origin/main 6efde76.
 - CONFLICTS:
   - server/procedures.ts: both sides kept. Main's G.3 import and setDtppStatusSource, beside this branch's import and the rollover registration.
-  - research/experiments.md: both sides kept; this entry's VERSION now reads v__TBD__.
+  - research/experiments.md: both sides kept; this entry's VERSION now reads v1.0.1676.
   - package.json and ci/counter_baseline.txt: main's taken. Pins re-measured and raised: tests 1077 -> 1078, assertions 49751 -> 49833.
 - ADDED: datacore/LICENSING_AUDIT.md had no FAA row. It now has one for d-TPP, CIFP and NASR, recording US government work as the modules do. The FAA's pages served no licence text to a non-JavaScript reader on 2026-12-09, so the row says it was not re-read at a source and is to be re-verified at switch.
 - WHAT IT WRITES TO THE BUCKET:
