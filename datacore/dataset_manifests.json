@@ -6788,12 +6788,12 @@
   "submarine_cables": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "submarine_cables",
-   "version": "20261207-0f105dd8",
+   "version": "20261207-693984ee",
    "status": "published",
    "built_at": "2026-12-07",
    "builder": {
     "script": "scripts/submarine_cables_build.py",
-    "git_sha": "b8a4d02561706fb08b029bb69320d6f0a8afa942",
+    "git_sha": "840caaaf22df314f3675c15c078e8612482e46fe",
     "git_dirty": false
    },
    "sources": [
@@ -6813,11 +6813,31 @@
      "commercial_use": true,
      "share_alike": false,
      "feature_count": 99
+    },
+    {
+     "name": "English Wikipedia cable infoboxes (facts only, through each item's sitelink)",
+     "as_of": "2026-12-08",
+     "licence": "CC BY-SA 4.0",
+     "id": "wikipedia",
+     "commercial_use": true,
+     "share_alike": true,
+     "feature_count": 18
+    },
+    {
+     "name": "FCC DA 25-1072, circuit capacity data at 31 Dec 2024",
+     "as_of": "2025-12-17",
+     "licence": "US government work (public domain)",
+     "id": "fcc",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 9,
+     "max_age_h": 13140,
+     "max_age_note": "published once a year; stale once a newer edition should exist (18 months)"
     }
    ],
    "source_date": "2026-12-07",
-   "licence": "ODbL 1.0 (OpenStreetMap); CC0 (Wikidata)",
-   "attribution": "© OpenStreetMap contributors, ODbL; Wikidata (CC0)",
+   "licence": "ODbL 1.0 (OpenStreetMap); CC0 (Wikidata); CC BY-SA 4.0 (Wikipedia facts); public domain (FCC)",
+   "attribution": "© OpenStreetMap contributors, ODbL; Wikidata (CC0); Wikipedia infobox facts (CC BY-SA 4.0); FCC records (public domain)",
    "feature_count": 8764,
    "coverage": {
     "approx_total_km": 290351,
@@ -6833,20 +6853,22 @@
     "by_type.telephone.segments": 751,
     "by_type.untagged.km": 34629,
     "by_type.untagged.segments": 5641,
+    "fcc_joins": 9,
     "named_segments": 1128,
     "systems": 74,
-    "wikidata_items": 99
+    "wikidata_items": 99,
+    "wikipedia_facts": 18
    },
    "artifacts": [
     {
      "path": "client/public/cables/submarine_cables.json",
-     "bytes": 3612614,
-     "sha256": "d264e21c93215c0ad4a33e27041d69e2eec1304688ba80409c51df327ea6a476"
+     "bytes": 3944147,
+     "sha256": "4a2b97503cc56664f89ba3d10f043f82b5d9edd81fcca42f319534feab7b9dd6"
     }
    ],
-   "bytes": 3612614,
-   "content_hash": "sha256:0f105dd8dc99928563e4b153ca46eded8e19056d1c81ef01a0f4be7aaffff2a8",
-   "previous_version": "20261207-e50e840f",
+   "bytes": 3944147,
+   "content_hash": "sha256:693984ee3b315e2d9c0e3f8f0c191215c066f9f9120b8fb1b825438459b2197b",
+   "previous_version": "20261207-0f105dd8",
    "guard": {
     "verdict": "passed",
     "checks": [
@@ -6963,6 +6985,14 @@
       "ok": true
      },
      {
+      "metric": "fcc_joins",
+      "previous": null,
+      "new": 9,
+      "drop": null,
+      "limit": null,
+      "ok": true
+     },
+     {
       "metric": "named_segments",
       "previous": 1128,
       "new": 1128,
@@ -6983,6 +7013,14 @@
       "previous": 99,
       "new": 99,
       "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "wikipedia_facts",
+      "previous": null,
+      "new": 18,
+      "drop": null,
       "limit": null,
       "ok": true
      }
