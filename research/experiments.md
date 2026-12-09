@@ -124940,8 +124940,8 @@ REGISTER: CONSTITUTIONAL AUDIT last run 2026-12-09, next due 2027-01-08, updated
 CHECKS: scripts/research_state_check.py; the python test files that read research/* (see the PR).
 STARVED: no.
 
-## 2026-12-09 (Wed evening, lead) [REPAIR] — LOOP HEALTH: 7 of the last 10 sessions are repairs. The diagnosis rule 2 requires, and the one generator still open closed with a tool (scripts/pytest_like_ci.py + test) (v__TBD__)
-VERSION: v__TBD__.
+## 2026-12-09 (Wed evening, lead) [REPAIR] — LOOP HEALTH: 7 of the last 10 sessions are repairs. The diagnosis rule 2 requires, and the one generator still open closed with a tool (scripts/pytest_like_ci.py + test) (v1.0.1683)
+VERSION: v1.0.1683.
 TERRITORY: scripts/pytest_like_ci.py (new), test_pytest_like_ci.py (new), research/experiments.md, research/wishlist.md. No server, client or bot code.
 THE ALARM: `scripts/research_state_check.py` on main after v1.0.1681 reads 7/10 [REPAIR] (the ordering fixed this morning in v1.0.1678 is the one in use). CLAUDE.md HEALTH OF THE LOOP ITSELF rule 2: stop normal work, diagnose why, fix the generator of breaks and not the next break.
 THE TEN, read one by one:
