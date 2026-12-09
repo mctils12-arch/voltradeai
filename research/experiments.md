@@ -123608,7 +123608,7 @@ TESTS: server/staticMissingFile.test.ts, 2: the rule on 9 file paths and 11 page
 ROLLBACK TRIGGER: any page of the app answering 404 (a route whose last segment ends in one of the 29 extensions), or a client loader that treated the old HTML answer as "absent" now failing loudly where it was silent before; the fix for the second is in the loader.
 STARVED: yes (unknown /api paths; a harness battery that asks the real static server).
 ## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/replay/worldReplay.ts + test, client/src/components/TimeScrubber.tsx, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1643 (set at the lead's call).
 ASK (the lead): the Time Machine's coverage strip read "Planes: -1 of 2 hours recorded; the gaps are marked on the bar" for a 2.2 h replay (harness screenshot data-replayflight-1440.png). A count can never be negative.
 PRIOR: either the harness fixture or the server's unit fold. Expected: the server is safe, because foldUnits only counts units it sees.
 REPRODUCED: on main, a unit test with the fixture's units (past 2, held -1) prints "Planes: -1 of 2 hours recorded; the gaps are marked on the bar." (the two new tests fail on main's worldReplay.ts).
