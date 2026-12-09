@@ -124061,8 +124061,8 @@ FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/wells_con
 RESULT vs PRIOR: as expected. 55% of wells are abandoned. Live rigs are not free, so the free version is the registers' active drilling (filed).
 STARVED: no (next: events).
 
-## 2026-12-08 — [RESEARCH] Submarine cable fault detection, gate 1 (DATA): 9 publicly reported 2026 faults against our vessel archive; the archive sees none of them, so the signal cannot pass gate 1 yet (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [RESEARCH] Submarine cable fault detection, gate 1 (DATA): 9 publicly reported 2026 faults against our vessel archive; the archive sees none of them, so the signal cannot pass gate 1 yet (v1.0.1661)
+VERSION: v1.0.1661 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 6. scripts/cable_fault_gate1.py (new, read-only) + test, datacore/cable_faults_2026.json (the curated record, shared with the map display), research/experiments.md, research/open_questions.md (sc-1 updated).
 QUESTION: can we detect likely cable faults from free signals?
 - Free signals considered:
@@ -124101,8 +124101,8 @@ GATE 1: NOT PASSED: it cannot be measured on our data. Recall on the 2026 ground
   3. Then measure recall and precision on those waters.
 STARVED: no.
 
-## 2026-12-08 — [PRODUCT] Submarine cables: 9 publicly REPORTED 2026 faults on the map as dated, sourced records ("reported by <source>; not detected by us"); the Legend states that fault detection is not available yet (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [PRODUCT] Submarine cables: 9 publicly REPORTED 2026 faults on the map as dated, sourced records ("reported by <source>; not detected by us"); the Legend states that fault detection is not available yet (v1.0.1661)
+VERSION: v1.0.1661 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 item 6, the feature's first shipped form (the lead's order of 2026-12-08: reported faults first; cable ships as a RAW overlay next; the detector only after sc-3/sc-4 make gate 1 measurable).
 - New: datacore/cable_faults_2026.json (the curated record), scripts/cable_faults_build.py + test, client/public/cables/cable_faults.json, client/src/lib/cableFaults.ts + test.
 - Changed: a registry symbol in client/src/lib/mapIcons.ts (vt-cable-fault, an outline glyph); the fault rows on cable cards and the teardown in client/src/lib/submarineCables.ts; the cables harness battery; a few wiring lines in datamap.tsx.
