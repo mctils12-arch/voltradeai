@@ -7,7 +7,29 @@ import os
 
 # Persistent data survives deploys (Railway volume at /data)
 # Falls back to /tmp if /data doesn't exist (local dev)
-if os.path.isdir("/data"):
+#
+# TESTS (2026-12-09, OWNER-REVIEWED CHANGE): VOLTRADE_TEST_DATA_DIR, set only by
+# the test harnesses (conftest.py, scripts/testDataDir.mjs), puts every path below
+# in a throwaway directory, so a python process a test starts never reads or writes
+# the machine's real state. ON THE SERVER IT IS IGNORED: Railway sets RAILWAY_*
+# variables in every deployed container (the marker bot_engine.py's survival-mode
+# comment already uses), and there this module keeps the volume and says so on
+# stderr, so the bot can never read an empty temp directory as its kill-switch or
+# drawdown state.
+def _on_server():
+    return any(k.startswith("RAILWAY_") for k in os.environ)
+
+
+_TEST_DATA_DIR = os.environ.get("VOLTRADE_TEST_DATA_DIR")
+if _TEST_DATA_DIR and _on_server():
+    import sys as _sys
+    print("[storage_config] VOLTRADE_TEST_DATA_DIR is set on the server (RAILWAY_* present): IGNORED, "
+          "the volume is used", file=_sys.stderr, flush=True)
+    _TEST_DATA_DIR = None
+
+if _TEST_DATA_DIR:
+    DATA_DIR = _TEST_DATA_DIR
+elif os.path.isdir("/data"):
     DATA_DIR = "/data/voltrade"
 else:
     DATA_DIR = "/tmp"
@@ -15,7 +37,7 @@ else:
 os.makedirs(DATA_DIR, exist_ok=True)
 
 # Temporary cache (fine to lose on redeploy)
-CACHE_DIR = "/tmp/voltrade_alt_cache"
+CACHE_DIR = os.path.join(_TEST_DATA_DIR, "alt_cache") if _TEST_DATA_DIR else "/tmp/voltrade_alt_cache"
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 # Persistent file paths (survive deploys)

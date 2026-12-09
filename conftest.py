@@ -57,12 +57,31 @@ import system_config as _system_config  # noqa: E402
 # storage_config: every UPPER-case string that is DATA_DIR itself, under it, or the /tmp alt cache. All are
 # computed at import (the module has no functions); none is read lazily from DATA_DIR. Listed by value, not by a
 # hand-kept list, so a path added to storage_config later is covered too.
-_REAL_DATA_DIR = _storage_config.DATA_DIR
+_SESSION_DIR = os.environ["VOLTRADE_TEST_DATA_DIR"]
+# storage_config's own production rule, not the module's value: once storage_config honours VOLTRADE_TEST_DATA_DIR
+# itself (the owner-reviewed bot-module change), its values are already in the session's directory and its DATA_DIR
+# no longer says where the machine's real state is.
+_REAL_DATA_DIR = "/data/voltrade" if os.path.isdir("/data") else "/tmp"
 _REAL_ROOTS = (_REAL_DATA_DIR, "/tmp/voltrade_alt_cache")
+_MODULE_HONOURS_VARIABLE = _storage_config.DATA_DIR == _SESSION_DIR
+
+
+def _production_value(value):
+    """What a storage_config value is on this machine in production (without VOLTRADE_TEST_DATA_DIR)."""
+    if not _MODULE_HONOURS_VARIABLE:
+        return value
+    alt = os.path.join(_SESSION_DIR, "alt_cache")
+    if value == alt or value.startswith(alt + "/"):
+        return "/tmp/voltrade_alt_cache" + value[len(alt):]
+    if value == _SESSION_DIR or value.startswith(_SESSION_DIR + "/"):
+        return _REAL_DATA_DIR.rstrip("/") + value[len(_SESSION_DIR):]
+    return value
 
 
 def _rebased(value):
     d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    if value == d or value.startswith(d.rstrip("/") + "/"):
+        return value  # already in the session's directory (storage_config honoured the variable itself)
     if value == _REAL_DATA_DIR or value.startswith(_REAL_DATA_DIR.rstrip("/") + "/"):
         return d + value[len(_REAL_DATA_DIR.rstrip("/")):]
     if value.startswith("/tmp/voltrade_alt_cache"):
@@ -72,9 +91,9 @@ def _rebased(value):
 
 REPOINTED_STORAGE_NAMES = sorted(
     k for k, v in vars(_storage_config).items()
-    if k.isupper() and isinstance(v, str) and v.startswith(_REAL_ROOTS))
-# what each name was before the repoint: the one sure description of "the machine's real state"
-ORIGINAL_STORAGE_VALUES = {k: getattr(_storage_config, k) for k in REPOINTED_STORAGE_NAMES}
+    if k.isupper() and isinstance(v, str) and _production_value(v).startswith(_REAL_ROOTS))
+# what each name is in production on this machine: the one sure description of "the machine's real state"
+ORIGINAL_STORAGE_VALUES = {k: _production_value(getattr(_storage_config, k)) for k in REPOINTED_STORAGE_NAMES}
 
 
 def is_real_state(value, original, real_dir, session_dir):

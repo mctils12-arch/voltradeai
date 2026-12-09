@@ -21,7 +21,16 @@ import math
 from typing import Optional
 
 # ── Paths ──────────────────────────────────────────────────────────────────────
-DATA_DIR = "/data/voltrade" if os.path.isdir("/data") else "/tmp"
+# VOLTRADE_TEST_DATA_DIR (2026-12-09, OWNER-REVIEWED CHANGE) is set only by the test harnesses: a test then never
+# reads or writes the volume's config_overrides.json. Ignored on the server (any RAILWAY_* variable), loudly, as in
+# storage_config.py.
+_TEST_DATA_DIR = os.environ.get("VOLTRADE_TEST_DATA_DIR")
+if _TEST_DATA_DIR and any(k.startswith("RAILWAY_") for k in os.environ):
+    import sys as _sys
+    print("[system_config] VOLTRADE_TEST_DATA_DIR is set on the server (RAILWAY_* present): IGNORED, "
+          "the volume is used", file=_sys.stderr, flush=True)
+    _TEST_DATA_DIR = None
+DATA_DIR = _TEST_DATA_DIR or ("/data/voltrade" if os.path.isdir("/data") else "/tmp")
 os.makedirs(DATA_DIR, exist_ok=True)
 
 # ── Base Configuration (research-backed defaults) ─────────────────────────────

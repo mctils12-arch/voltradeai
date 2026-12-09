@@ -60,10 +60,6 @@ def test_no_test_file_names_the_production_data_dir_outside_the_allowlist():
 # spawns import storage_config without conftest.py, so they resolve the machine's real directory. Measured with the
 # write tracer on this branch: their only writes were directory creations that already existed.
 NOT_YET_ISOLATED = {
-    "server/accountActivities.test.ts": "spawns `python3 -c` (storage_config import): os.makedirs of /data/voltrade "
-                                        "and /data/voltrade/form4_bulk, which already exist (no file written)",
-    "storage_config.py at import": "os.makedirs(FORM4_BULK_DIR) on the real path runs once when conftest.py imports it, "
-                                   "before the repoint; a no-op where the directory exists, an empty directory where not",
     "test_diagnostic_false_positives.py": "writes its own literal /tmp/voltrade_macro_cache.json and removes it when it "
                                           "was absent (a /tmp cache, not state)",
 }
@@ -145,3 +141,39 @@ def test_fixed_tmp_caches_are_redirected_for_the_session():
     d = os.environ["VOLTRADE_TEST_DATA_DIR"]
     assert macro_data.CACHE_PATH.startswith(d), macro_data.CACHE_PATH
     assert social_data.CACHE_DIR.startswith(d), social_data.CACHE_DIR
+
+
+# ── the bot-module change (branch claude/loving-gauss-fvz23c-test-data-dir-bot, owner-reviewed) ──────────────────
+# the child also reports its own view of /data: the production rule is judged by the interpreter that resolved it
+# (a parent that simulates a machine without a volume does not change what the child sees)
+_RESOLVE = ("import os; os.makedirs = lambda *a, **k: None; import storage_config as s; import system_config as c; "
+            "print(s.DATA_DIR); print(s.CACHE_DIR); print(c.DATA_DIR); print(os.path.isdir('/data'))")
+
+
+def _resolve(env):
+    return subprocess.run([sys.executable, "-c", _RESOLVE], cwd=HERE, env=env, capture_output=True, text=True,
+                          check=True)
+
+
+def test_production_resolution_is_unchanged_without_the_test_variable():
+    env = {k: v for k, v in os.environ.items() if k != "VOLTRADE_TEST_DATA_DIR"}
+    data_dir, cache_dir, cfg_dir, has_data = _resolve(env).stdout.split()
+    assert data_dir == cfg_dir == ("/data/voltrade" if has_data == "True" else "/tmp")
+    assert cache_dir == "/tmp/voltrade_alt_cache"
+
+
+def test_on_the_server_the_test_variable_is_ignored_and_said_loudly():
+    env = dict(os.environ, VOLTRADE_TEST_DATA_DIR="/tmp/should-never-be-used", RAILWAY_ENVIRONMENT="production")
+    out = _resolve(env)
+    data_dir, cache_dir, cfg_dir, has_data = out.stdout.split()
+    assert data_dir == cfg_dir == ("/data/voltrade" if has_data == "True" else "/tmp")
+    assert cache_dir == "/tmp/voltrade_alt_cache"
+    assert "[storage_config] VOLTRADE_TEST_DATA_DIR is set on the server" in out.stderr
+    assert "[system_config] VOLTRADE_TEST_DATA_DIR is set on the server" in out.stderr
+
+
+def test_a_python_process_a_test_starts_inherits_the_throwaway_directory():
+    # what a node test's `python3 -c` child does: no conftest.py, the variable from its parent
+    data_dir, cache_dir, cfg_dir, _has_data = _resolve(dict(os.environ)).stdout.split()
+    d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    assert data_dir == cfg_dir == d and cache_dir.startswith(d)
