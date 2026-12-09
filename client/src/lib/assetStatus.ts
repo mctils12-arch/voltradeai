@@ -122,6 +122,26 @@ export function statusMatch<T>(classExpr: unknown, table: Readonly<Record<AssetS
   return ["match", classExpr, ...ASSET_STATUS_ORDER.filter((s) => s !== "unknown").flatMap((s) => [s, wrap(table[s])]), wrap(table.unknown)];
 }
 
+// ── wells: one more class (lead's ruling 2026-12-08) ─────────────────────────
+// A well register's "completed" (BOEM COM, NSTA Constructed) says the well was drilled
+// and finished, not that it produces. It is its own class, `completed`; `operating` is
+// used for a well only where the register itself states production or injection
+// (Sodir PRODUCING / INJECTING / ONLINE/OPERATIONAL). Pipelines and platforms keep the six.
+export type WellStatus = AssetStatus | "completed";
+export const WELL_STATUS_ORDER: readonly WellStatus[] = ["operating", "completed", "construction", "proposed", "shut_in", "abandoned", "unknown"];
+export const WELL_STATUS_TOKEN: Readonly<Record<WellStatus, DesignColorToken>> = { ...ASSET_STATUS_TOKEN, completed: "--accent-bright" };
+export const WELL_STATUS_COLOR: Readonly<Record<WellStatus, string>> = Object.fromEntries(
+  WELL_STATUS_ORDER.map((s) => [s, tokenColor(WELL_STATUS_TOKEN[s])]),
+) as Record<WellStatus, string>;
+export const WELL_STATUS_LABEL: Readonly<Record<WellStatus, string>> = {
+  ...ASSET_STATUS_LABEL,
+  operating: "Producing or injecting (as the register states)",
+  completed: "Completed (the register does not say whether it is producing)",
+};
+export function isWellStatus(v: unknown): v is WellStatus {
+  return typeof v === "string" && (WELL_STATUS_ORDER as readonly string[]).includes(v);
+}
+
 /** Card line: "Since 2019" style suffix from a source date, or "". */
 export function sinceWords(date: unknown): string {
   const y = typeof date === "string" || typeof date === "number" ? String(date).match(/^(\d{4})/)?.[1] : undefined;

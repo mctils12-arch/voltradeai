@@ -5351,6 +5351,26 @@ THE ASK: the owner's GEM decision first; a paid dataset only if GEM stays closed
   - DATA GAP: the register publishes no commodity, no diameter and no operator. It names the permit holder; the cards call it that.
   - The map draws these segments as "Commodity not stated by the source". BCER STATUS "New" (1,041 segments) is not defined by the register and stays "unknown".
   - What would close the gap: BCER's pipeline application records (substance, outside diameter, maximum operating pressure per segment) are published only inside its application portal, not as open GIS. Alberta's AER pipeline data, which has substance and diameter, is sold. GEM's North American trackers would add commodity for the large lines, pending the owner's GEM decision.
+## 2026-12-08 — RIGS AND WELLS: what is not in our free sources (BUILD-FIRST; Map Master Prompt Agent C)
+- WHAT WE BUILT FREE: the `wells` tileset (scripts/wells_build.py) holds 79,568 offshore wells from three registers, each with status, purpose, operator, dates, depths and the source link:
+  - BOEM US OCS boreholes: public information, 56,502.
+  - Norwegian Offshore Directorate wellbores: NLOD 2.0, 9,671.
+  - NSTA UKCS top holes: NSTA Open User Licence, 13,395.
+- RIGS, FREE VERSION: "active drilling per the regulator's well register", NOT live rig positions. It is the wells the registers list as being drilled now, at the well's position, with the rig where the register names it:
+  - BOEM DRL: 24 boreholes, rig not named.
+  - Sodir DRILLING: 2 wellbores; PREDRILLED: 19. The rig is named (wlbDrillingFacility, fixed/moveable).
+  - NSTA Constructing: 15 wellbores. Rig named where FACILITY is given (FIXMOBILE: Semi / Jackup / Drill ship / Platform).
+  - These registers update daily to weekly, so a rig that moved yesterday shows at its last registered well.
+- PAID (the live feed): daily positions and contract status of the world's mobile offshore drilling units (jack-ups, semisubs, drillships). Sold by S&P Global (IHS Petrodata RigPoint), Esgian (Rig Analytics), Westwood (RigLogix) and Rystad; price by quote, typically five figures a year.
+  1. Raw material: rigs under tow and drillships broadcast AIS. Our own AIS archive could record their positions where receivers see them, but coverage offshore is thin (filed earlier as op-2).
+  2. Accumulation: archive the three registers' active-drilling rows daily. The archive becomes a rig-by-well history in time.
+  3. Inference: none attempted. No rig is placed at a well the register does not name.
+  4. Paid adds worldwide coverage (West Africa, Brazil, Middle East, Asia: none of our registers), contract status and day rates.
+- WELLS STILL MISSING:
+  - Onshore wells: US states each publish their own; licences vary by state and are unread.
+  - Other countries' offshore registers: Netherlands NLOG, Denmark GEUS, Australia NOPIMS, Canada C-NLOPB/CNSOPB; each licence is to be read before use.
+  - GEM is not used, pending the owner (2026-12-07 licence flag).
+THE ASK: none now. Revisit the paid rig feed only if the free active-drilling view proves useful and worldwide coverage is wanted.
 
 ## 2026-12-07 — PIPELINES: what is not in our free sources (BUILD-FIRST; map agent)
 - WHAT WE BUILT FREE: the pipelines layer (US EIA public domain, Norwegian Offshore Directorate NLOD, OpenStreetMap ODbL), zoom-gated vector tiles; counts in research/experiments.md.
