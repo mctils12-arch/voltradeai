@@ -124038,7 +124038,7 @@ SHRINK GUARD: the --enrich-existing re-run (adds country_iso) passed the guard, 
 CONTROL (the missing-cables branch's lib with the new tests): the TS file fails to load: `does not provide an export named 'CAPACITY_WITHHELD'`.
 STARVED: no.
 ## 2026-12-08 [PIPELINE] — T-DATACORE/scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 4 item 3, WELLS; rigs as active drilling): scripts/wells_build.py + test_wells_build.py (new), client/src/lib/wells.ts + test (new), the wells-only `completed` class in client/src/lib/assetStatus.ts + test, five vt-well-* symbols in client/src/lib/mapIcons.ts, --accent-bright in client/src/lib/designTokens.ts + research/wishlist.md (rigs and wells BUILD-FIRST). Stacked on the status-colours branch. Page wiring waits for the lead's tileset reader.
-VERSION: v__TBD__ (set by the lead at the merge slot).
+VERSION: v1.0.1660 (set by the lead at the merge slot).
 PRIOR: regulators' registers would give tens of thousands of offshore wells with a status field, most of them abandoned, and the mobile-rig positions would not be free. A z0-z5 view would be nearly empty without an aggregate, because thinning by status leaves few live wells.
 SOURCES (licence clauses quoted in the spec):
 - BOEM borehole raw data: public information.
