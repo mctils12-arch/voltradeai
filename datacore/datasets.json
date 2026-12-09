@@ -42,6 +42,25 @@
    }
   },
   {
+   "id": "cable_faults",
+   "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/cable_faults_build.py",
+   "artifacts": [
+    "client/public/cables/cable_faults.json"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 720,
+   "budget_s": 60,
+   "rebuild_note": "No upstream to poll: the list changes only when a session adds a reported fault to datacore/cable_faults_2026.json and runs the builder, so a weekly rebuild is a cheap no-op from the committed record. max_age_h is measured from the record's `compiled` date: a fault list nobody has reviewed for 30 days is called stale, which is true. `open` is recorded, not judged: a repaired fault closes.",
+   "shrink": {
+    "feature_count": 0.1,
+    "faults": 0.1,
+    "with_marker": 0.1
+   }
+  },
+  {
    "id": "offshore_platforms",
    "label": "Offshore oil and gas platforms",
    "layer": "offshore_platforms",

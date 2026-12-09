@@ -9632,7 +9632,9 @@ async function main() {
       const endHas = has("submarine-cable-ends");
       let approxSrc = false; try { approxSrc = !!m.getSource("submarine-cables-approx"); } catch {}
       const approx = has("submarine-cables-approx") ? { dash: m.getPaintProperty("submarine-cables-approx", "line-dasharray") ?? null, source: approxSrc } : (approxSrc ? { source: true } : null);
+      let faultSrc = false; try { faultSrc = !!m.getSource("cable-faults-reported"); } catch {}
       return {
+        faults: has("cable-faults-reported") ? { type: m.getLayer("cable-faults-reported").type, icon: m.getLayoutProperty("cable-faults-reported", "icon-image") } : (faultSrc ? { source: true } : null),
         approx,
         layers: ids.filter(has), source: src,
         endLayer: endHas ? { type: m.getLayer("submarine-cable-ends").type, icon: m.getLayoutProperty("submarine-cable-ends", "icon-image") } : null,
@@ -9870,6 +9872,41 @@ async function main() {
           } else fail("clicking an approximate path opened no card");
         }
       }
+      // Part 3 item 6: REPORTED faults: a hollow registry symbol at the place the source names; the card says
+      // reported by <source>, not detected by us; the Legend states that fault detection is not available yet
+      {
+        const st3 = await mapState();
+        scInfo.faults = st3.faults;
+        if (!st3.faults || st3.faults.type !== "symbol" || st3.faults.icon !== "vt-cable-fault") fail(`the reported-fault layer is ${JSON.stringify(st3.faults)} (a symbol drawing vt-cable-fault)`);
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+        await page.waitForTimeout(300);
+        const note = await page.evaluate(() => document.querySelector("[data-vt-fault-detection]")?.textContent || "");
+        await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+        if (!/not available yet/.test(note)) fail(`the Legend's fault-detection line reads "${note}"`);
+        const fspot = await page.evaluate(async () => {
+          const m = window.__vtMap;
+          m.jumpTo({ center: [115.8597, -31.9558], zoom: 6, pitch: 0, bearing: 0 });
+          await new Promise((r) => setTimeout(r, 1500));
+          const px = m.project([115.8597, -31.9558]);
+          const rect = m.getCanvas().getBoundingClientRect();
+          const hit = m.queryRenderedFeatures([[px.x - 6, px.y - 6], [px.x + 6, px.y + 6]], { layers: ["cable-faults-reported"] });
+          return hit.length ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+        });
+        if (!fspot) fail("no reported-fault marker rendered at Perth");
+        else {
+          await page.keyboard.press("Escape").catch(() => {});
+          await page.mouse.click(fspot.x, fspot.y);
+          if (await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null)) {
+            let c = await readCard();
+            if (c && !c.open) c = await openDetails();
+            scInfo.faultCard = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+            if (!/not detected by us/.test(c?.cat || "")) fail(`the fault card's second line reads "${c?.cat}"`);
+            if (!/position is not published/.test(c?.facts.Marker || "")) fail(`the fault card's Marker row reads "${c?.facts.Marker}"`);
+            await page.waitForTimeout(600);
+            await page.screenshot({ path: path.join(OUT, "data-cables-fault-1440.png") }).catch(() => {});
+          } else fail("clicking a reported-fault marker opened no card");
+        }
+      }
       await clickEnd(1440);
       const spot = await clickCable();
       scInfo.clicked = spot;
@@ -9893,6 +9930,7 @@ async function main() {
       if (!(await flip("submarine_cables", false))) fail("the layer would not switch off");
       await page.waitForTimeout(800);
       const off = await mapState();
+      if (off.faults) fail(`switched off, the reported-fault layer or source is still there: ${JSON.stringify(off.faults)}`);
       if (off.approx) fail(`switched off, the approximate-path layer or source is still there: ${JSON.stringify(off.approx)}`);
       if (off.layers.length || off.source || off.endLayer) fail(`switched off, the map still holds ${JSON.stringify(off.layers)} source ${off.source} end layer ${JSON.stringify(off.endLayer)}`);
       if ((await readLegend()).length) fail("switched off, the legend still lists cable types");

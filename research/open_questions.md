@@ -25747,3 +25747,16 @@ Every built dataset a /data layer loads is now declared in datacore/datasets.jso
 - (bd-8) strategic_sites (datacore/sites/strategic_sites.json, 16): hand-curated on purpose; changed only by a reviewed edit (not debt, listed so nobody looks for a builder).
 - (bd-9) cancer rates geometry (datacore/cdc_cancer/counties-10m.topo.json): scripts/cdc_cancer_rates.py builds the rates but not the county geometry (us-atlas counties-10m, US Census).
 Also not scheduled although a builder exists: the GEM set (8 files under datacore/gem/; the raw input is gem-data.zip on the owner's Drive, outside the repo; research/wishlist.md carries the open licence question on GEM's download form), and five builders that still write their output directly instead of through the shrink guard (seafloor GEBCO, power plants, military installations, PFAS, cancer rates). Each becomes schedulable when it publishes through scripts/dataset_manifest.py publish_repo_build.
+
+## 2026-12-08 — SUBMARINE CABLE FAULTS: sc-1 gate 1 run, NOT PASSED (not measurable on our data); what would make it measurable (Agent B, map work order Part 3 item 6)
+- RESULT: 9 publicly reported 2026 faults (datacore/cable_faults_2026.json) against our vessel archive, run with scripts/cable_fault_gate1.py:
+  - 7 of the 9 started before the archive's ~30-day replay window;
+  - 3 fault boxes had any AIS at all;
+  - a known cable ship was seen in 0 of them.
+  - Recall 0/9. The cause is coverage and retention, not the rule.
+- (sc-3) READ THE PERMANENT VESSEL SUMMARIES BY MMSI (decided with the lead 2026-12-08: no second extract). The permanent tier already keeps vessels_tracks, a ~50-point summary of every vessel for every day since 2026-07-03: 141 of 151 day files are present; 2026-07-20..23 are KNOWN BROKEN #39, and 6 more are not yet identified. The bounded diag probe `vessel_history` (branch claude/loving-gauss-fvz23c-vessel-history) reads them for 1-5 MMSIs × 60 days. First reading after deploy: the SJC2 Changi repair, 14 Jul to 17 Oct, with its named ships. Identity comes by MMSI from Wikidata cable-layer items (26 in service with an MMSI), never by name alone.
+- (sc-4) GROUND TRUTH WHERE WE SEE. Our receivers are dense in the North Sea, Channel and Baltic; the 2026 faults were reported in Asia, Pakistan and Perth.
+  - Candidate source: navigational warnings for cable operations in those waters (NAVAREA I, UK Notices to Mariners, Baltic NAVTEX). Check each one's licence first. NGA's MSI API (US public domain) answered 503 from here on 2026-12-08: retry.
+  - TESTABLE FORM: a cable ship from the index stationary (under 1 kn for 12 h or more) within 2 km of a mapped cable section, not in a port polygon, against cable-operation warnings in the same waters and dates.
+  - Prior: precision over 0.6 in the North Sea. Gate 1 passes at recall >= 0.5 and precision >= 0.6 on at least 10 events.
+- Until gate 1 passes: no fault claim on the map, never traded. A RAW overlay of cable-ship positions (no interpretation) is allowed by the RAW vs SIGNAL rule, and is the owner's call.

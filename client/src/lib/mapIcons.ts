@@ -299,6 +299,19 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
     for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
   }),
+  // a REPORTED cable fault (2026-12-08, lib/cableFaults.ts): an outline ring (hollow:
+  // the marker is the place the source names, not the fault position) around a
+  // broken line with a spark gap. Outline only, so it never reads as a measured point.
+  "vt-cable-fault": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(m, m, m - 3, 0, Math.PI * 2); ctx.stroke();          // hollow ring
+    ctx.lineWidth = 3.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(8, m + 3); ctx.lineTo(m - 4, m + 3); ctx.stroke(); // cable, left end
+    ctx.beginPath(); ctx.moveTo(m + 4, m - 3); ctx.lineTo(s - 8, m - 3); ctx.stroke(); // cable, right end (offset: broken)
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(m - 1, m - 8); ctx.lineTo(m + 2, m - 1); ctx.lineTo(m - 2, m + 1); ctx.lineTo(m + 1, m + 8); ctx.stroke(); // spark
+  }),
   // offshore oil and gas installations (2026-12-07, lib/offshorePlatforms.ts):
   // one silhouette per STRUCTURE TYPE as the source codes it; colour carries status.
   // fixed platform: a deck on splayed jacket legs with a cross-brace

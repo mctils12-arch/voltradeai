@@ -15,6 +15,13 @@
    "source_date": "2026-07-18",
    "feature_count": 581
   },
+  "cable_faults": {
+   "dataset_id": "cable_faults",
+   "version": "20261208-80b97c96",
+   "built_at": "2026-12-08",
+   "source_date": "2026-12-08",
+   "feature_count": 9
+  },
   "cancerrates": {
    "dataset_id": "cancerrates",
    "version": "20260811T132000Z-928c0b19",
