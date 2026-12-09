@@ -124964,7 +124964,7 @@ DOWNSTREAM (two steps): (1) a Python test change is run once as the runner sees 
 A FIFTH CI FAILURE, ON THIS VERY CHANGE: the first push failed the counter ratchet (silent_py_handlers 243 -> 244): the new script had an `except` whose body was only `continue`. The lead's slot recipe had printed that failure and the lead read past it. Both fixed: a candidate interpreter that is not used is now named with its reason in the script's last line (and tested), and the slot recipe prints a ratchet failure between two banner lines. This one was not a runner difference: the same check failed here.
 
 ## 2026-12-09 [RULE-REVIEW] — measurement, server/freshnessTable.ts (+ faaStatus.ts heartbeat accessor, routes.ts wiring, a quality-battery fixture row): two archives judged by a cadence that is not how they write
-VERSION: v1.0.1683 (set at the lead's call).
+VERSION: v1.0.1684 (set at the lead's call).
 TERRITORY: T-DATACORE (server/freshnessTable.ts, server/faaStatus.ts) + shared (server/routes.ts, two lines; scripts/visual_check.mjs, one fixture row and one check; research/*). Measurement code: its own PR, tagged [RULE-REVIEW], nothing else in it.
 WHY: on the production freshness payload read 2026-12-09T13:55:50.967Z (v1.0.1678), archive:faastatus read "stale" (7.7 h, cadence 1 h) and archive:settlementstress read "late" (207.5 h, cadence 72 h). Neither writer had stopped; each was judged by a clock it does not write on.
 CHANGE:
