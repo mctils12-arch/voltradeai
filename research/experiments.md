@@ -123802,7 +123802,7 @@ NOT IN THIS CHANGE: the tileset pointer source (the lead's module registers itse
 STARVED: no (next: the cadence scheduler).
 
 ## 2026-12-08 (~21:30Z; stacked on the stale-alarm branch) [PIPELINE] — T-DATACORE (new scripts/dataset_scheduler.py + test_dataset_scheduler.py; datacore/datasets.json budget_s/builder_args; server/datasetFreshness.ts and shared/datasetFreshness.ts read the last run) + shared (research/experiments.md, ci/counter_baseline.txt) — CADENCE SCHEDULER: one scheduler decides which built map dataset is due, runs its builder within its time budget, and records the outcome where the freshness table shows it
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1651 (the lead sets it at the slot).
 WHY: /data map work order Part 2, piece 4 of 4. The three builders said "re-run by hand when the layer needs a refresh"; nothing decided when, nothing bounded a run, and an outcome (a refused or failed rebuild) lived only in the session that ran it.
 WHAT SHIPPED:
 - scripts/dataset_scheduler.py `plan` (changes nothing) and `run [--only ID] [--max N] [--total-budget-s S] [--work DIR] [--tilesets FILE]`. A CLI for a session or a scheduled routine, NEVER the web server: the builders fetch whole registers and run tippecanoe, and the production image carries neither scripts/ nor anywhere to publish. A test fails if any non-test server module names the scheduler or spawns a builder.
@@ -123815,3 +123815,4 @@ DOWNSTREAM (two steps): (1) a routine that runs `dataset_scheduler.py run --max 
 OTHER CHECKS: counter ratchet OK (tests 1048 -> 1049, assertions 48561 -> 48595).
 NOT IN THIS CHANGE: the routine that calls it (a scheduled task is the owner's or the lead's to create; command above); a rebuild's output still needs a commit and a deploy to be served (repo datasets), which is the reason tilesets move to the bucket.
 STARVED: no (next: whatever the lead assigns; Part 2's four pieces are built).
+LEAD REVIEW (2026-12-09): a failed run's reason is the end of the builder's error output; it is committed (dataset_runs.jsonl, last_run in the index) and shown on the public freshness row. `scrub()` now removes, before it is recorded, the value of every environment variable whose name says key/token/secret/password, the value of any key=/token=/sig= parameter and any Bearer/Basic credential. 2 tests (a builder that prints a URL with a token from its environment records `token=[removed]`; an ordinary error line is unchanged).
