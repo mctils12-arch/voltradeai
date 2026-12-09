@@ -16,6 +16,7 @@ import os from "os";
 import path from "path";
 import { cycleAt, type AiracCycle, type ProcKind, parseApproachIdent } from "./cifp";
 import { createR2Client, r2ConfigFromEnv, type R2Client } from "./r2Client";
+import { PLATE_MIN_SHARE, plateRolloverEnabled } from "./plateRolloverFlags";
 
 export const dtppMetafileUrl = (cycle: string) => `https://aeronav.faa.gov/d-tpp/${cycle}/xml_data/d-tpp_Metafile.xml`;
 export const dtppPdfUrl = (cycle: string, pdf: string) => `https://aeronav.faa.gov/d-tpp/${cycle}/${pdf}`;
@@ -177,7 +178,21 @@ export function chartsForProcedure(kind: ProcKind, id: string, charts: DtppChart
 
 // ── metafile store ──────────────────────────────────────────────────────────
 
-export interface DtppStoreDeps { fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number; dir?: string }
+export interface DtppStoreDeps {
+  fetchImpl?: typeof fetch; now?: () => number; timeoutMs?: number; dir?: string;
+  /** refuse a NEW cycle's metafile with fewer plates than PLATE_MIN_SHARE of the served one's
+   *  (default: on while VOLTRADE_PLATE_ROLLOVER is on; off = the store behaves as before the rollover) */
+  shrinkGuard?: boolean;
+}
+
+/** distinct plate PDFs a metafile lists (the shrink guard's count) */
+export function plateCount(idx: DtppIndex): number {
+  const s = new Set<string>();
+  for (const ap of new Set(idx.airports.values())) for (const c of ap.charts) if (c.userAction !== "D") s.add(c.pdf.toUpperCase());
+  return s.size;
+}
+
+export interface DtppGuardRefusal { at: string; cycle: string; plates: number; served: string; servedPlates: number; message: string }
 export const DTPP_FAILURE_BACKOFF_MS = 10 * 60_000;
 export const DTPP_METAFILE_NAME = "d-tpp_Metafile.xml";
 
@@ -193,18 +208,34 @@ export class DtppStore {
    *  container's disk (never the /data volume, never in memory) once fetched
    *  and parsed, so the rollover reads it from disk instead of the FAA. */
   readonly dir: string;
+  private readonly shrinkGuard: boolean;
+  /** the last next-cycle metafile the shrink guard refused (kept for status and the job row) */
+  private guardRefusal: DtppGuardRefusal | null = null;
 
   constructor(deps: DtppStoreDeps = {}) {
     this.fetchImpl = deps.fetchImpl ?? ((...a: Parameters<typeof fetch>) => fetch(...a));
     this.now = deps.now ?? (() => Date.now());
     this.timeoutMs = deps.timeoutMs ?? 90_000;
     this.dir = deps.dir ?? path.join(os.tmpdir(), "voltrade_dtpp");
+    this.shrinkGuard = deps.shrinkGuard ?? plateRolloverEnabled();
+  }
+
+  /** Throws when `idx` (cycle `ident`) would replace the served index with under PLATE_MIN_SHARE of its plates. */
+  private checkShrink(idx: DtppIndex, ident: string): void {
+    if (!this.shrinkGuard || !this.idx || !this.idxCycle || this.idxCycle.ident === ident) return;
+    const n = plateCount(idx), m = plateCount(this.idx);
+    if (n < PLATE_MIN_SHARE * m) {
+      const message = `shrink guard: cycle ${ident} lists ${n} plates, under ${Math.round(PLATE_MIN_SHARE * 100)}% of the ${m} in served cycle ${this.idxCycle.ident}; the served cycle stays`;
+      this.guardRefusal = { at: new Date(this.now()).toISOString(), cycle: ident, plates: n, served: this.idxCycle.ident, servedPlates: m, message };
+      throw new Error(message);
+    }
   }
 
   status() {
     return {
       loaded: !!this.idx, cycle: this.idxCycle?.ident ?? null, from: this.idx?.from ?? null, to: this.idx?.to ?? null, lastError: this.lastError,
       staged: this.stagedIdents(),
+      shrinkGuard: this.shrinkGuard ? (this.guardRefusal ?? "no refusal") : "off",
     };
   }
 
@@ -242,6 +273,7 @@ export class DtppStore {
       const idx = parseDtppMetafile(xml);
       if (idx.cycle !== c.ident) throw new Error(`metafile names cycle ${idx.cycle || "(none)"}, not ${c.ident}`);
       if (!idx.airports.size) throw new Error("metafile parsed to zero airports");
+      this.checkShrink(idx, c.ident);
       await fs.promises.mkdir(path.dirname(file), { recursive: true });
       await fs.promises.writeFile(`${file}.part`, xml);
       await fs.promises.rename(`${file}.part`, file);
@@ -286,6 +318,7 @@ export class DtppStore {
         const xml = staged ? await fs.promises.readFile(this.stagedFile(c.ident), "utf8") : await this.fetchMetafile(c);
         const idx = parseDtppMetafile(xml);
         if (!idx.airports.size) throw new Error(`${staged ? "staged " : ""}metafile parsed to zero airports`);
+        this.checkShrink(idx, c.ident);
         this.idx = idx; this.idxCycle = c;
         // serving the PREVIOUS cycle: keep the current cycle's failure so the
         // backoff stops every request from re-hammering the FAA
@@ -375,6 +408,25 @@ export class PlateCache {
     const put = await this.r2.putObject(key, body, "application/pdf");
     if (!put.ok) { this.counters.r2PutErrors++; throw new Error(`R2 PUT ${key}: ${put.error || `HTTP ${put.status}`}`); }
     return { state: "fetched", bytes: body.length };
+  }
+
+  /** What expireBefore WOULD remove, without deleting anything: one LIST of
+   *  the plates/ prefixes, then ONE LIST page per older cycle. A cycle whose
+   *  listing did not fit in that page is reported as "at least" that many.
+   *  Issues no delete call (the VOLTRADE_PLATE_EXPIRY-off path). */
+  async previewExpiryBefore(keepFrom: string): Promise<{ cycles: Array<{ cycle: string; objects: number; bytes: number; atLeast: boolean }>; errors: string[] }> {
+    const out = { cycles: [] as Array<{ cycle: string; objects: number; bytes: number; atLeast: boolean }>, errors: [] as string[] };
+    if (!this.r2 || !/^\d{4}$/.test(keepFrom)) return out;
+    const top = await this.r2.listObjects("plates/", { delimiter: "/", maxPages: 1 });
+    if (!top.ok) { out.errors.push(`R2 LIST plates/: ${top.error || `HTTP ${top.status}`}`); return out; }
+    const old = top.prefixes.map((p) => /^plates\/(\d{4})\/$/.exec(p)?.[1]).filter((c): c is string => !!c && c < keepFrom).sort();
+    for (const c of old) {
+      const l = await this.r2.listObjects(`plates/${c}/`, { maxPages: 1 });
+      if (!l.ok) { out.errors.push(`R2 LIST plates/${c}/: ${l.error || `HTTP ${l.status}`}`); continue; }
+      const objs = l.objects.filter((o) => o.key.startsWith(`plates/${c}/`));
+      out.cycles.push({ cycle: c, objects: objs.length, bytes: objs.reduce((a, o) => a + (o.size || 0), 0), atLeast: l.truncated || top.truncated });
+    }
+    return out;
   }
 
   /** EXPIRY (2026-12-06, G.2b): delete R2's plates/<cycle>/ prefixes for

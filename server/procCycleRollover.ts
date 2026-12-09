@@ -27,12 +27,25 @@
 //          then the staged next one.
 //   EXPIRE once a day: delete plates/<c>/ for every cycle older than the
 //          previous one, so a cycle's plates stay one cycle after it stops
-//          being served (an old pinned URL redirects anyway).
+//          being served (an old pinned URL redirects anyway). OFF by default
+//          (VOLTRADE_PLATE_EXPIRY, the owner's decision: those objects can be
+//          the only copy); off, it only reports what it would remove.
+//
+// REPLAY CHANGES (2026-12-09, lead review): VOLTRADE_PLATE_ROLLOVER switch
+// (default on; off = the stores behave as before this job), staging and
+// pre-warm only inside 00:00-04:00 ET (a run still going at 04:00 stops at its
+// next loop check), the heartbeat job plate_rollover_nightly, and a shrink
+// guard in the d-TPP store (a new cycle under 90% of the served plates is
+// refused and the served cycle stays). server/plateRolloverFlags.ts.
 import fs from "fs";
 import path from "path";
 import { cycleAt, type AiracCycle, type CifpStore } from "./cifp";
 import type { DtppIndex, DtppStore, PlateCache } from "./dtpp";
 import { repoDataPath } from "./repoFiles";
+import { zonedParts } from "./jobHeartbeat";
+import { decidePlateWork, inPlateNightWindow, plateExpiryEnabled, plateRolloverEnabled, PLATE_EXPIRY_ENV, PLATE_ROLLOVER_ENV } from "./plateRolloverFlags";
+
+export const PLATE_ROLLOVER_JOB = "plate_rollover_nightly";
 
 const MIN = 60_000;
 const DAY_MS = 86_400_000;
@@ -42,6 +55,8 @@ export const ROLLOVER_TICK_MS = 5 * MIN;
 export const STAGE_LEAD_MS = 7 * DAY_MS;
 export const STAGE_RETRY_MS = 60 * MIN;
 export const EXPIRY_INTERVAL_MS = DAY_MS;
+/** the job retries a swap this long after the cycle change (0901Z + 2 h = 06:01 ET in winter, 07:01 in summer: before 09:30) */
+export const SWAP_RETRY_MS = 2 * 60 * MIN;
 
 export interface PrewarmLimits {
   airports: number;
@@ -119,6 +134,12 @@ export interface RolloverDeps {
   limits?: Partial<PrewarmLimits>;
   log?: (m: string) => void;
   logError?: (m: string) => void;
+  /** the switches (default process.env) */
+  env?: Record<string, string | undefined>;
+  /** the staging + pre-warm window (default 00:00-04:00 ET); tests may widen it */
+  window?: (nowMs: number) => boolean;
+  /** heartbeat sink (production: jobHeartbeat.beat); default none */
+  beat?: (job: string, phase: "start" | "finish", status?: "ok" | "error" | "skipped", detail?: string) => void;
 }
 
 type StageResult = { ok: boolean; already?: boolean; bytes?: number; error?: string };
@@ -129,6 +150,10 @@ export function createProcRollover(deps: RolloverDeps) {
   const L: PrewarmLimits = { ...PREWARM_LIMITS, ...(deps.limits ?? {}) };
   const log = deps.log ?? ((m: string) => console.log(`[proc-rollover] ${m}`));
   const logError = deps.logError ?? ((m: string) => console.error(`[proc-rollover] ${m}`));
+  const env = deps.env ?? process.env;
+  const inWindow = deps.window ?? inPlateNightWindow;
+  const beat = deps.beat ?? (() => {});
+  let lastBeatNight = "";
   let rankCache: string[] | null = null;
   const rank = () => (rankCache ??= (deps.rank ?? loadAirportRank)());
 
@@ -138,7 +163,8 @@ export function createProcRollover(deps: RolloverDeps) {
     stageAttemptAt: new Map<string, number>(),
     swaps: [] as Array<{ at: string; store: "dtpp" | "cifp"; from: string | null; to: string | null }>,
     warm: new Map<string, PrewarmState & { plan: WarmItem[] | null }>(),
-    expiry: null as null | { at: string; keepFrom: string; cycles: string[]; deleted: number; errors: string[]; truncated: boolean },
+    expiry: null as null | { at: string; keepFrom: string; cycles: string[]; deleted: number; errors: string[]; truncated: boolean }
+      | { at: string; keepFrom: string; off: true; note: string; wouldRemove: Array<{ cycle: string; objects: number; bytes: number; atLeast: boolean }>; errors: string[] },
     lastExpiryAt: null as number | null,
     lastError: null as null | { at: string; message: string },
   };
@@ -219,6 +245,7 @@ export function createProcRollover(deps: RolloverDeps) {
     while (w.pos < w.plan.length) {
       if (w.heldBytes >= L.maxBytesPerCycle) { w.done = true; w.stoppedBy = `byte budget (${L.maxBytesPerCycle} bytes) reached at ${w.pos} of ${w.plan.length}`; break; }
       if (now() - t0 >= L.maxMsPerRun) { w.stoppedBy = "time budget for this run; resumes next tick"; break; }
+      if (!inWindow(now())) { w.stoppedBy = "the 00:00-04:00 ET window ended; resumes next night"; break; }
       if (files >= L.maxFilesPerRun) { w.stoppedBy = "file budget for this run; resumes next tick"; break; }
       const it = w.plan[w.pos];
       files++;
@@ -251,36 +278,73 @@ export function createProcRollover(deps: RolloverDeps) {
     if (plates.backend !== "r2") return;
     st.lastExpiryAt = t;
     const keepFrom = cycleAt(t, -1).ident; // the previous cycle and everything newer stay
+    if (!plateExpiryEnabled(env)) {
+      // the owner's decision: not one delete is issued; say what it would remove
+      const p = await plates.previewExpiryBefore(keepFrom);
+      st.expiry = { at: new Date(t).toISOString(), keepFrom, off: true, note: `expiry off (owner decision, ${PLATE_EXPIRY_ENV})`, wouldRemove: p.cycles, errors: p.errors };
+      return;
+    }
     const r = await plates.expireBefore(keepFrom);
     st.expiry = { at: new Date(t).toISOString(), keepFrom, ...r };
     if (r.errors.length) fail(`plate expiry: ${r.errors.slice(0, 3).join("; ")}`);
     else if (r.deleted) log(`plate expiry: deleted ${r.deleted} objects of cycles ${r.cycles.join(", ")} (keeping ${keepFrom} and newer)`);
   }
 
+  /** one line for the heartbeat row: staging, pre-warm, the guard */
+  function nightDetail(): string {
+    const parts: string[] = [];
+    if (st.stage) parts.push(`stage ${st.stage.cycle}: ${st.stage.dtpp.ok ? "d-TPP ok" : `d-TPP ${st.stage.dtpp.error}`}, ${st.stage.cifp.ok ? "CIFP ok" : `CIFP ${st.stage.cifp.error}`}`);
+    for (const w of st.warm.values()) parts.push(`pre-warm ${w.cycle}: ${w.held} held, ${w.fetched} fetched${w.stoppedBy ? ` (${w.stoppedBy})` : ""}`);
+    if (!parts.length) parts.push("nothing to stage or warm tonight");
+    return parts.join("; ");
+  }
+
   async function tick(): Promise<void> {
     if (running) return;
     running = true;
+    const d = decidePlateWork(now(), env);
+    // one heartbeat per ET night: the first tick inside the window (decidePlateWork's window unless a test widens it)
+    const nightKey = zonedParts(now(), "America/New_York").date;
+    const beating = d.swap && inWindow(now()) && nightKey !== lastBeatNight;
+    if (beating) { lastBeatNight = nightKey; beat("plate_rollover_nightly", "start"); }
+    let tickError: string | null = null;
     try {
       st.lastTickAt = now();
-      await swap();
-      await stageNext();
-      const t = now();
-      const cur = cycleAt(t);
-      const next = cycleAt(t, 1);
-      const nextStaged = next.effectiveMs - t <= STAGE_LEAD_MS && !!st.stage && st.stage.cycle === next.ident && st.stage.dtpp.ok;
-      if (!warmState(cur.ident).done) await prewarm(cur);
-      else if (nextStaged && !warmState(next.ident).done) await prewarm(next);
+      if (!d.swap) return; // VOLTRADE_PLATE_ROLLOVER off: nothing at all
+      // the swap: at the change (0901Z) and its retries for SWAP_RETRY_MS after it, or inside the night window, so a
+      // failed or refused swap is not re-fetched and re-parsed all day (outside, the stores reload lazily, as on main)
+      if (inWindow(now()) || now() - cycleAt(now()).effectiveMs < SWAP_RETRY_MS) await swap();
+      if (inWindow(now())) {
+        await stageNext();
+        const t = now();
+        const cur = cycleAt(t);
+        const next = cycleAt(t, 1);
+        const nextStaged = next.effectiveMs - t <= STAGE_LEAD_MS && !!st.stage && st.stage.cycle === next.ident && st.stage.dtpp.ok;
+        if (!warmState(cur.ident).done) await prewarm(cur);
+        else if (nextStaged && !warmState(next.ident).done) await prewarm(next);
+      }
       await expire();
     } catch (e: unknown) {
-      fail(`tick: ${e instanceof Error ? e.message : String(e)}`);
+      tickError = e instanceof Error ? e.message : String(e);
+      fail(`tick: ${tickError}`);
     } finally {
       running = false;
+      if (beating) {
+        const refusal = (() => { try { const g = deps.stores().dtpp.status().shrinkGuard; return typeof g === "object" && g ? g.message : null; } catch { return null; } })();
+        const bad = tickError ?? (st.stage && (!st.stage.dtpp.ok || !st.stage.cifp.ok) ? "staging failed" : null) ?? refusal;
+        beat("plate_rollover_nightly", "finish", bad ? "error" : "ok", `${refusal ? `${refusal}; ` : ""}${nightDetail()}`.slice(0, 400));
+      }
     }
   }
 
   function status() {
     const t = now();
     return {
+      enabled: plateRolloverEnabled(env),
+      switches: { [PLATE_ROLLOVER_ENV]: plateRolloverEnabled(env) ? "on" : "off", [PLATE_EXPIRY_ENV]: plateExpiryEnabled(env) ? "on" : "off (owner decision)" },
+      window: "staging and pre-warm 00:00-04:00 ET; the swap at the cycle change",
+      inWindowNow: inWindow(t),
+      shrinkGuard: (() => { try { return deps.stores().dtpp.status().shrinkGuard; } catch { return null; } })(),
       cycleInForce: cycleAt(t).ident,
       nextCycle: { ident: cycleAt(t, 1).ident, effective: cycleAt(t, 1).effective, stagesFrom: new Date(cycleAt(t, 1).effectiveMs - STAGE_LEAD_MS).toISOString() },
       lastTickAt: st.lastTickAt ? new Date(st.lastTickAt).toISOString() : null,
@@ -298,6 +362,7 @@ export function createProcRollover(deps: RolloverDeps) {
     status,
     start(): void {
       if (timers.length) return;
+      if (!plateRolloverEnabled(env)) { log(`${PLATE_ROLLOVER_ENV} off: no staging, no pre-warm, no proactive swap`); return; }
       const first = setTimeout(() => { void tick(); }, ROLLOVER_FIRST_TICK_DELAY_MS);
       const every = setInterval(() => { void tick(); }, ROLLOVER_TICK_MS);
       first.unref?.();

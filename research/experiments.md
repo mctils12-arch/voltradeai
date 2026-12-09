@@ -124617,4 +124617,30 @@ REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (b382623) was replayed on
   - test_ui_coverage + test_research_state_check: 73 passed.
   - Counter ratchet OK; tsc 6 <= 6.
   - npm run build OK (airport_rank_faa_cy2025.json staged in dist). Deploy-gate smoke PASS (/api/health 200 in 2.3 s).
+LEAD REVIEW CHANGES (2026-12-09, Agent A; one more commit on the replay). The replay as first pushed did not ship: it deleted from the archive bucket, ran at any hour, had no switch or job row, and had no shrink guard.
+- EXPIRY OFF: VOLTRADE_PLATE_EXPIRY, default off. Off, the daily expiry issues no delete. It reads one LIST of plates/ and one LIST page per older cycle and reports what it WOULD remove (cycle, objects, bytes, "at least" when a page did not hold it all), with the note "expiry off (owner decision, VOLTRADE_PLATE_EXPIRY)". The deleting code and its test stay, run with the switch on.
+- NIGHT WINDOW (server/plateRolloverFlags.ts decidePlateWork, pure):
+  - Staging and pre-warm start only between 00:00 and 04:00 ET.
+  - The pre-warm loop checks the window on every item, so a run still going at 04:00 stops ("the 00:00-04:00 ET window ended; resumes next night") and resumes the next night.
+  - The swap is attempted inside the window or within 2 hours after the change (0901Z + 2 h = 06:01 ET in winter, 07:01 in summer). A failed or refused swap is therefore not re-fetched and re-parsed every 10 minutes through the trading day. Outside those hours the stores reload lazily on a request, as on main.
+- SWITCH + HEARTBEAT: VOLTRADE_PLATE_ROLLOVER, default on. Off: start() sets no timer, a tick does nothing, and the d-TPP store has no shrink guard, so the stores behave as on main. The job plate_rollover_nightly is in server/jobHeartbeat.ts, after the snapshot refresh job; no other row moved. It beats once per ET night (first tick in the window), and its detail names the staging, the pre-warm and any refusal. Switched off it reads not_due "disabled" and its freshness row "off".
+- SHRINK GUARD (server/dtpp.ts checkShrink): a new cycle's metafile listing fewer than 90% of the served cycle's distinct plates (PLATE_MIN_SHARE, NASR's share) is refused at staging (not written) and at the on-demand load (the served cycle stays). The refusal is in /api/data/procedures/status (dtpp.shrinkGuard and rollover.shrinkGuard) and in the job's finish detail.
+- THE 142 ms PARSE, after these changes: staging and the pre-warm plan parse only between 00:00 and 04:00 ET, and the job's swap only up to 2 h after 0901Z. Inside 09:30-16:00 ET the metafile is parsed only by the stores' own lazy load on a user request (after a deploy, or when the swap has not happened yet), which main already does.
+- LICENSING ROW kept, still marked not re-read at source. Checked: the plate PDF answers (/api/data/plates/:airport/:pdf and the /cycle/ form) and their JSON error answers do not carry NOT_FOR_NAVIGATION; the procedure and georef answers do. Not fixed here.
+- WISHLIST: "Plate cache: delete superseded cycles from the archive bucket?" with the facts: 200 MB per cycle, 13 cycles a year, and the FAA URL check (2611 still served, 2608 and 2601 answer 404).
+- TESTS:
+  - server/procCycleRollover.test.ts is now 15 tests (+6):
+    - expiry off across six days: zero delete calls, the would-remove report, also for "0"/"off"/"maybe";
+    - the day walked in 5-minute steps, on and off, with a summer-time check;
+    - a pre-warm stopped at 04:00 and resumed the next night, with nothing fetched by day;
+    - switch off: no timer, no fetch, no beat, the row reads "off" (the control: on and never run reads missing); on: one beat pair per night;
+    - the shrink guard with a cut metafile: refused, not staged, the old cycle and its full index stay, the job row error; controls: an intact file stages, and with the guard off the cut file loads as on main;
+    - a failed swap retried at the change and not by day.
+  - The 4 earlier mechanics tests run with an always-open window (and expiry on, for the deletion test), since the window has its own tests.
+  - Controls, each run with one change reverted: expiry default on fails the expiry test; the loop's window check removed fails the 04:00 test; the guard disabled fails the guard test; the unbounded swap fails the retry test.
+- CHECKS:
+  - Every test file reading a touched file: 39 files, 444 tests, all pass.
+  - test_ui_coverage + test_research_state_check: 73 passed.
+  - Counter ratchet OK (assertions 49833 -> 49884); tsc 6 <= 6.
+  - npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.6 s).
 STARVED: no (next: G.3 freshness table on /api/health + the Data quality panel; NASR automatic rollover after G.3).

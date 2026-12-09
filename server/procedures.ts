@@ -52,6 +52,7 @@ import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWA
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
 import { createProcRollover } from "./procCycleRollover";
+import { beat } from "./jobHeartbeat";
 
 export const NOT_FOR_NAVIGATION = "NOT FOR NAVIGATION — FAA CIFP/d-TPP data drawn for situational awareness only.";
 export const APPROACH_HONESTY =
@@ -270,7 +271,7 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
   setDtppStatusSource(() => { const s = ctx().dtpp.status(); return { loaded: s.loaded, cycle: s.cycle }; });
   // G.2b (2026-12-06): stage the next cycle, swap at 0901Z, pre-warm and
   // expire R2 plates (server/procCycleRollover.ts); unref'd, first tick 10 min after boot
-  const rollover = createProcRollover({ stores: () => ctx() });
+  const rollover = createProcRollover({ stores: () => ctx(), beat: (job, phase, status, detail) => beat(job, phase, status, detail) });
   if (opts.rollover !== false) rollover.start();
 
   /** CIFP index (required) + d-TPP index (optional — charts degrade to none) */
