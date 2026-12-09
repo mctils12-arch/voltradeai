@@ -124690,7 +124690,7 @@ TESTS (test_research_state_check.py, 71 pass): twenty same-dated appended entrie
 STARVED: no (lh-1 done; the lead holds the queue).
 
 ## 2026-12-09 [REPAIR] — T-DATACORE (server/tiles3dRoutes.ts new, moved from routes.ts; tiles3dBudget.ts exports its state dir) + shared (routes.ts, UI_COVERAGE, LICENSING_AUDIT, research/*): Google 3D Tiles root and proxy are owner-only, a failed root says Google's reason, /status tells the truth (3d-1)
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1678 (set at the lead's call).
 WHY: research/open_questions.md (3d-1). Production v1.0.1668 answered /api/data/3dtiles/root with 502 "google 3dtiles root 404" and threw Google's reason away; /status said "3D Tiles available" whenever a key was set; /root and /proxy were public although no client calls them; /proxy replaced Google's caching headers with "public, max-age=3600".
 PRIOR: a contained move of three handlers into a module a test can mount; no caller outside routes.ts (git grep: no client, Python, script or test reads /3dtiles/*; only tiles3dBudget/Proxy unit tests).
 CHANGE:
