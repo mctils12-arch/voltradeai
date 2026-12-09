@@ -124922,7 +124922,7 @@ VERSION: v1.0.1681 (the lead sets it at the slot).
 TERRITORY: shared research/* only. Agent B at the lead's request; no build, no harness.
 PRIOR: three to six findings; most of the lead's five candidate conflicts would turn out real.
 RESULT: 9 proposals filed in research/wishlist.md under "CONSTITUTIONAL AUDIT 2026-12-09", with exact before/after text each, ranked by attention cost:
-- P1, versioning: MERGE-ORDER (2) "read-and-increment at commit time" vs the v1.0.1681-at-the-slot practice.
+- P1, versioning: MERGE-ORDER (2) "read-and-increment at commit time" vs the v__TBD__-at-the-slot practice.
 - P2: datamap.tsx made a SHARED file (wiring lines only).
 - P3: the open-PR cap vs the session fall-through.
 - P4: an addendum does not count as a session in the thrash ratio.
