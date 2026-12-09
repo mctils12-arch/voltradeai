@@ -3976,7 +3976,46 @@ const CHECKS_SNIPPET = (width, touch, mapPage = true) => `(() => {
     });
   }
 
-  // 4. interactive elements: visible, unclipped, touch-sized on phone
+  // 4. interactive elements: visible, reachable, touch-sized on phone
+  // CLIPPED = CANNOT BE SCROLLED INTO VIEW (2026-12-07). The check used to warn
+  // about any control that crossed the window's edge. Every panel that scrolls
+  // inside the window has a row at its fold, so the warning named whichever
+  // layer switch or launcher sat there (open_questions a5-3: "clipped control:
+  // Air quality at strategic sites" on 59 page targets) and said nothing about
+  // reachability. Now a control that is cut by the window's edge is clipped
+  // only when no scrolling brings the cut part back: each scrolling ancestor
+  // (overflow auto / scroll) gives the room it has left in that direction, and
+  // so does the page itself when it scrolls (vertically only, and not for a
+  // control inside a position:fixed box, which the page does not move).
+  // Scope as before: a control at least partly in the window. One wholly
+  // outside it is parked by design (a closed sheet, a skip link), or is a
+  // panel row whose reachability the self-see battery proves by scrolling it.
+  const pageScrolls = (() => {
+    const oy = (e) => getComputedStyle(e).overflowY;
+    return !/(hidden|clip)/.test(oy(document.documentElement)) && !/(hidden|clip)/.test(oy(document.body));
+  })();
+  const cutBeyondReach = (el, b) => {
+    let down = Math.max(0, b.bottom - vh), up = Math.max(0, -b.top), right = Math.max(0, b.right - vw), left = Math.max(0, -b.left);
+    let fixed = getComputedStyle(el).position === 'fixed';
+    for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.position === 'fixed') fixed = true;
+      if (/(auto|scroll)/.test(cs.overflowY)) {
+        down -= Math.min(down, Math.max(0, p.scrollHeight - p.clientHeight - p.scrollTop));
+        up -= Math.min(up, Math.max(0, p.scrollTop));
+      }
+      if (/(auto|scroll)/.test(cs.overflowX)) {
+        right -= Math.min(right, Math.max(0, p.scrollWidth - p.clientWidth - p.scrollLeft));
+        left -= Math.min(left, Math.max(0, p.scrollLeft));
+      }
+    }
+    if (pageScrolls && !fixed) {
+      const se = document.scrollingElement || document.documentElement;
+      down -= Math.min(down, Math.max(0, se.scrollHeight - vh - window.scrollY));
+      up -= Math.min(up, Math.max(0, window.scrollY));
+    }
+    return down > 1 || up > 1 || right > 1 || left > 1;
+  };
   const MIN = ${touch} ? 44 : 24;
   document.querySelectorAll('button, [role="button"], input[type="checkbox"], a[href]').forEach((el) => {
     const b = el.getBoundingClientRect();
@@ -3984,8 +4023,9 @@ const CHECKS_SNIPPET = (width, touch, mapPage = true) => `(() => {
     const s = getComputedStyle(el);
     if (s.visibility === 'hidden' || s.display === 'none') return;
     if (b.right > vw + 1 || b.bottom > vh + 1 || b.left < -1 || b.top < -1) {
-      // allow elements that scroll with content below the fold on non-immersive pages
-      if (b.top < vh) out.warnings.push("clipped control: " + (el.getAttribute('aria-label') || el.textContent || el.tagName).toString().trim().slice(0, 30));
+      const partlyIn = b.top < vh && b.bottom > 0 && b.left < vw && b.right > 0;
+      const label = (el.getAttribute('aria-label') || el.textContent || el.tagName).toString().trim().slice(0, 30);
+      if (partlyIn && cutBeyondReach(el, b)) out.warnings.push("clipped control: " + label);
     }
     if (${touch} && b.width > 0 && (b.width < MIN || b.height < MIN)) {
       const label = (el.getAttribute('aria-label') || el.textContent || el.tagName).toString().trim().slice(0, 30);
@@ -12875,6 +12915,71 @@ async function main() {
     console.log("\n[POLL BACKOFF] " + JSON.stringify(pbInfo));
     results.push({ page: "data-pollbackoff", width: 1440, label: "poll-backoff", screenshot: shot,
                    tti: null, perf: {}, failures: pbFailures, warnings: [], info: { pollBackoff: pbInfo } });
+  }
+
+  // ── THE "CLIPPED CONTROL" CHECK, CHECKED ([RULE-REVIEW] 2026-12-07). Check 4
+  // of CHECKS_SNIPPET warns about a control cut by the window's edge only when
+  // no scrolling can bring the cut part back. This battery runs that same
+  // snippet over small synthetic pages whose right answer is known, so the
+  // rule cannot drift back to "anything at a fold" (which named a row of every
+  // scrolling panel) or forward to "nothing is ever clipped". No app, no map.
+  // `--page clipcheck` runs this battery alone.
+  if (!only || only === "clipcheck") {
+    const ccFailures = [];
+    const ccInfo = {};
+    const shell = (body, css = "") => `<!doctype html><html><head><style>
+      html, body { margin: 0; } button { height: 40px; width: 160px; display: block; }
+      ${css}</style></head><body><div id="root"><div>${body}</div></div></body></html>`;
+    // 40px rows in a 790px window: row 20 (760-800px) is the one at the fold
+    const rows = (n, prefix) => Array.from({ length: n }, (_, i) => `<button>${prefix} ${i + 1}</button>`).join("");
+    const CASES = [
+      // a panel that scrolls inside the window: the row at its fold is reachable
+      { name: "a row at the fold of a scrolling panel", want: [],
+        html: shell(`<div style="position:fixed; top:0; right:0; width:200px; height:100vh; overflow-y:auto">${rows(60, "row")}</div>`, "html, body { overflow: hidden; height: 100%; }") },
+      // the same panel hanging 300px below the window: its last rows scroll up into view all the same
+      { name: "a scrolling panel taller than the window, with scroll room to spare", want: [],
+        html: shell(`<div style="position:fixed; top:0; right:0; width:200px; height:calc(100vh + 300px); overflow-y:auto">${rows(80, "row")}</div>`, "html, body { overflow: hidden; height: 100%; }") },
+      // a page that scrolls: the control at the page's fold is reachable
+      { name: "a control at the fold of a scrolling page", want: [],
+        html: shell(`<div style="padding-top:calc(100vh - 20px)"><button>below the fold</button><div style="height:600px"></div></div>`) },
+      // nothing scrolls: a control half out of the window stays cut
+      { name: "a control cut by the window on a page that cannot scroll", want: ["clipped control: cut at the bottom"],
+        html: shell(`<button style="position:absolute; top:calc(100vh - 20px); left:20px">cut at the bottom</button>`, "html, body { overflow: hidden; height: 100%; }") },
+      // a panel that does NOT scroll (the 2026-07-04 defect's shape): its overflowing row is cut for good
+      { name: "a row cut by the window inside a panel with no scrolling", want: ["clipped control: row 20"],
+        html: shell(`<div style="position:fixed; top:0; right:0; width:200px; height:calc(100vh + 400px); overflow:hidden">${rows(40, "row")}</div>`, "html, body { overflow: hidden; height: 100%; }") },
+      // a fixed box on a page that scrolls: the page's scroll does not move it
+      { name: "a control cut by the window inside a fixed box on a scrolling page", want: ["clipped control: fixed and cut"],
+        html: shell(`<div style="height:3000px"></div><div style="position:fixed; top:calc(100vh - 20px); left:20px"><button>fixed and cut</button></div>`) },
+      // a control hanging off the right edge: no vertical scrolling helps
+      { name: "a control cut by the right edge", want: ["clipped control: off the right"],
+        html: shell(`<button style="position:absolute; top:20px; left:calc(100vw - 60px)">off the right</button><div style="height:3000px"></div>`, "html, body { overflow-x: hidden; }") },
+      // …unless its own container scrolls sideways
+      { name: "a control at the fold of a sideways scroller", want: [],
+        html: shell(`<div style="position:fixed; top:0; left:0; width:100vw; overflow-x:auto; white-space:nowrap">${Array.from({ length: 30 }, (_, i) => `<button style="display:inline-block">tab ${i + 1}</button>`).join("")}</div>`, "html, body { overflow: hidden; height: 100%; }") },
+      // a cut control BESIDE a scrolling panel gets nothing from that panel's scroll room
+      { name: "a cut control beside (not inside) a scrolling panel", want: ["clipped control: outside the scroller"],
+        html: shell(`<div style="position:fixed; top:0; right:0; width:200px; height:50vh; overflow-y:auto">${rows(30, "row")}</div><button style="position:fixed; top:calc(100vh - 20px); left:20px">outside the scroller</button>`, "html, body { overflow: hidden; height: 100%; }") },
+    ];
+    const ctx = await browser.newContext({ viewport: { width: 1000, height: 790 }, deviceScaleFactor: 1 });
+    try {
+      const page = await ctx.newPage();
+      for (const c of CASES) {
+        await page.setContent(c.html, { waitUntil: "load" });
+        const res = await page.evaluate(CHECKS_SNIPPET(1000, false, false));
+        const got = res.warnings.filter((w) => w.startsWith("clipped control:")).sort();
+        ccInfo[c.name] = got;
+        if (JSON.stringify(got) !== JSON.stringify([...c.want].sort())) {
+          ccFailures.push(`clipcheck: "${c.name}" — the check said ${JSON.stringify(got)}, the right answer is ${JSON.stringify(c.want)}`);
+        }
+      }
+    } catch (e) {
+      ccFailures.push("clipcheck: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    await ctx.close();
+    console.log("\n[CLIP CHECK] " + JSON.stringify(ccInfo));
+    results.push({ page: "harness-clipcheck", width: 1000, label: "clipped-control rule", screenshot: path.join(OUT, "results.json"),
+                   tti: null, perf: {}, failures: ccFailures, warnings: [], info: { clipCheck: ccInfo } });
   }
 
   await browser.close();
