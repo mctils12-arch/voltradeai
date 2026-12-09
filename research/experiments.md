@@ -124323,7 +124323,7 @@ NOT DONE HERE: extending test_spinout_boundary.py (recursive server scan landed 
 STARVED: yes (the merge queue and the owner's slowness report are ahead of the follow-up).
 
 ## 2026-12-09 [PRODUCT] — lead, T-CLIENT: a layer's status note in the layers panel is compact and expandable
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1671 (the lead sets it at the slot).
 TERRITORY: client/src/components/LayerNote.tsx (+test, new), client/src/pages/datamap.tsx (one line: the row's note is rendered through it), client/src/index.css (the clamp), scripts/visual_check.mjs (the cables battery reads the note).
 WHY: the status note is where a layer says its source, its coverage and its data age. Tonight's cable work made the cables note about 835 characters: at 1440 it took 27 lines (378 px) of the panel and pushed every row below it out of view. Seen on the slot screenshots of the missing-cables and reported-faults PRs. Standing UI law: compact and expandable.
 WHAT: a note shows its first three lines. When there is more, it carries a marker and is a button (click, tap, Enter or Space; aria-expanded; a visible focus ring); opened, it shows everything. A note that fits is plain text with no marker and no tab stop. The whole text is always in the page: only the box is clamped, so a screen reader and the harness read all of it.
