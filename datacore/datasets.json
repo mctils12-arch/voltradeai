@@ -1,5 +1,5 @@
 {
- "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn).",
+ "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn). `budget_s`: the longest one rebuild may run before scripts/dataset_scheduler.py kills it; `builder_args`: the flags the scheduler adds (--registry keeps the layers.json description's counts in step with the file).",
  "datasets": [
   {
    "id": "submarine_cables",
@@ -12,6 +12,10 @@
    ],
    "rebuild_every_h": 720,
    "max_age_h": 2160,
+   "budget_s": 5400,
+   "builder_args": [
+    "--registry"
+   ],
    "shrink": {
     "feature_count": 0.05,
     "approx_total_km": 0.05,
@@ -29,6 +33,10 @@
    ],
    "rebuild_every_h": 720,
    "max_age_h": 2160,
+   "budget_s": 1800,
+   "builder_args": [
+    "--registry"
+   ],
    "shrink": {
     "feature_count": 0.05,
     "by_source.boem": 0.05,
@@ -48,6 +56,10 @@
    ],
    "rebuild_every_h": 720,
    "max_age_h": 2160,
+   "budget_s": 3600,
+   "builder_args": [
+    "--registry"
+   ],
    "shrink": {
     "feature_count": 0.05,
     "total_km": 0.05,

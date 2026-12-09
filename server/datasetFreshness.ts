@@ -26,13 +26,15 @@
 import registryJson from "../datacore/datasets.json";
 import indexJson from "../datacore/dataset_manifests.json";
 import {
-  datasetAge, datasetAgeSentence, type DatasetDecl, type DatasetManifestLite, type RefusedBuild,
+  datasetAge, datasetAgeSentence, type DatasetDecl, type DatasetManifestLite, type LastRun, type RefusedBuild,
 } from "../shared/datasetFreshness";
 import type { FreshRow } from "./freshnessTable";
 import { tilesetsSnapshot, type TilesetState } from "./tilesetPointers";
 
 export const DATASET_DECLS = (registryJson as unknown as { datasets: DatasetDecl[] }).datasets;
-const INDEX = indexJson as unknown as { datasets: Record<string, DatasetManifestLite>; refused?: Record<string, RefusedBuild> };
+const INDEX = indexJson as unknown as {
+  datasets: Record<string, DatasetManifestLite>; refused?: Record<string, RefusedBuild>; last_run?: Record<string, LastRun>;
+};
 
 /** The part of server/tilesetPointers.ts tilesetsSnapshot() this module reads. */
 export interface TilesetSnapshotLite {
@@ -66,12 +68,12 @@ function tilesetSnapshotNow(): TilesetSnapshotLite | null {
   try { return tilesetSource ? tilesetSource() : null; } catch { return null; }
 }
 
-function judged(d: DatasetDecl, m: DatasetManifestLite | null | undefined, refused: RefusedBuild | undefined, nowMs: number) {
+function judged(d: DatasetDecl, m: DatasetManifestLite | null | undefined, refused: RefusedBuild | undefined, nowMs: number, lastRun?: LastRun) {
   const a = datasetAge(d, m ?? null, nowMs);
   return {
     newest: a.as_of, age_h: a.age_h, status: a.status,
     // a bucket pointer is only checked for what the tile reader needs, so a count may be absent: then none is stated
-    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} features` : ""}; ` : ""}${datasetAgeSentence(d, a, refused)}`,
+    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} features` : ""}; ` : ""}${datasetAgeSentence(d, a, refused, lastRun)}`,
   };
 }
 
@@ -81,10 +83,11 @@ export function datasetRows(
   refused: Record<string, RefusedBuild>,
   tilesets: TilesetSnapshotLite | null,
   nowMs: number,
+  lastRuns: Record<string, LastRun> = {},
 ): FreshRow[] {
   return decls.map((d): FreshRow => {
     const base = { id: `dataset:${d.id}`, group: "dataset" as const, label: d.label, cadence_h: d.rebuild_every_h };
-    if (d.storage === "repo") return { ...base, ...judged(d, repo[d.id], refused[d.id], nowMs) };
+    if (d.storage === "repo") return { ...base, ...judged(d, repo[d.id], refused[d.id], nowMs, lastRuns[d.id]) };
     if (tilesets == null) {
       return { ...base, newest: null, age_h: null, status: "idle", note: "the tileset pointers have not been read yet" };
     }
@@ -94,7 +97,7 @@ export function datasetRows(
       return { ...base, newest: null, age_h: null, status: "dead",
         note: `declared but not published: ${why ?? "no pointer in the bucket for this tileset"}` };
     }
-    const j = judged(d, t.manifest, refused[d.id], nowMs);
+    const j = judged(d, t.manifest, refused[d.id], nowMs, lastRuns[d.id]);
     if (!t.held) return { ...base, ...j, note: `${j.note}; pointer read ${t.read_at.slice(0, 16).replace("T", " ")} UTC` };
     return {
       ...base, ...j, status: j.status === "fresh" ? "late" : j.status,
@@ -105,5 +108,5 @@ export function datasetRows(
 
 /** The rows from the bundled registry and manifests plus the tileset pointer snapshot. */
 export function liveDatasetRows(nowMs = Date.now()): FreshRow[] {
-  return datasetRows(DATASET_DECLS, INDEX.datasets, INDEX.refused ?? {}, tilesetSnapshotNow(), nowMs);
+  return datasetRows(DATASET_DECLS, INDEX.datasets, INDEX.refused ?? {}, tilesetSnapshotNow(), nowMs, INDEX.last_run ?? {});
 }

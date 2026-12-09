@@ -115,6 +115,21 @@ test("live rows: every declared dataset has a row; every repo dataset has a serv
   assert.equal(liveDatasetRows().length, DATASET_DECLS.length);
 });
 
+test("the scheduler's last run reaches the row: a failure or a timeout says why; a refusal is said once, by the refusal", () => {
+  const now = SRC + 24 * H;
+  const lr = (outcome: "published" | "unchanged" | "refused" | "failed" | "timeout", reason: string | null = null) =>
+    ({ wells: { started_at: "2026-12-02T01:00:00Z", finished_at: "2026-12-02T01:20:00Z", outcome, version: M.version, reason } });
+  const note = (x: ReturnType<typeof lr>) => datasetRows([DECL], { wells: M }, {}, null, now, x)[0].note!;
+  assert.match(note(lr("failed", "Traceback...\nSystemExit: no Overpass mirror answered")), /; last scheduled rebuild 2026-12-02 failed: SystemExit: no Overpass mirror answered$/);
+  assert.match(note(lr("timeout")), /; last scheduled rebuild 2026-12-02 ran out of its time budget$/);
+  assert.match(note(lr("unchanged")), /; last scheduled rebuild 2026-12-02 unchanged$/);
+  assert.doesNotMatch(note(lr("refused", "x")), /last scheduled rebuild/);
+  // control: no run recorded, no clause
+  assert.doesNotMatch(datasetRows([DECL], { wells: M }, {}, null, now)[0].note!, /scheduled/);
+  // a run never changes the status: the age does
+  assert.equal(datasetRows([DECL], { wells: M }, {}, null, now, lr("failed", "x"))[0].status, "fresh");
+});
+
 test("the tileset pointer module's registration is read, and a throwing source is treated as not read", () => {
   const r2 = DATASET_DECLS.find((d) => d.storage === "r2");
   setTilesetManifestSource(() => { throw new Error("boom"); });

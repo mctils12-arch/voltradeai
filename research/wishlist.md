@@ -5492,3 +5492,38 @@ WHAT ONLY THE OWNER CAN DO: put the bucket on a subdomain of ours (for example t
 BUILD-FIRST: this is configuration, not a purchase. R2 custom domains and cache rules are on Cloudflare's free plan; it needs the domain on Cloudflare DNS (whether it is there today is not known from the repo). Free alternative already shipped: the year-long immutable header plus the server range cache, which cover repeat visits and each archive's first two reads.
 
 THE ASK: whether to add the custom domain and cache rule. If yes, a session switches tilePath() to it, keeping /tiles-r2/ as the fallback, and measures the edge cache.
+## 2026-12-08 — BUILT-DATASET CADENCE SCHEDULER: activation is the owner's decision (hand-off, no spend)
+
+WHAT EXISTS (Part 2 of the /data map work order, branches merging in order): every built map dataset is declared in datacore/datasets.json with how often it should be rebuilt (`rebuild_every_h`) and how old it may get (`max_age_h`). The freshness table and each layer's status line say STALE past the limit. `scripts/dataset_scheduler.py` decides what is due and runs it inside its budget. Nothing runs it yet: the stale alarm and the scheduler both stop at "a session runs it".
+
+THE ONE-LINE COMMAND (from the repo root, in a session or a scheduled routine, never the web server):
+
+    python3 scripts/dataset_scheduler.py run --max 1 && python3 scripts/dataset_manifest.py check-repo
+
+- `python3 scripts/dataset_scheduler.py plan` shows what is due and why, and changes nothing.
+- `--max 1` runs at most the single most-overdue dataset per call.
+
+WHAT A RUN CHANGES, which the routine then commits and opens as a PR (after 16:00 ET; a merge deploys):
+- On "published", the rebuilt files: client/public/cables/submarine_cables.json, client/public/platforms/offshore_platforms.json, or client/public/tiles/pipelines.pmtiles + pipelines.meta.json.
+- On "published", datacore/layers.json: the builders' --registry rewrites that dataset's description counts.
+- On "published", datacore/dataset_manifests.json (the new served manifest) and datacore/dataset_versions.jsonl.
+- On every run, datacore/dataset_runs.jsonl (one line) and last_run in the index.
+- On "refused", the served files are unchanged, the candidate is kept in the work directory, and only the log and index lines change.
+
+BUILDERS IT RUNS TODAY (the only three with a cadence):
+
+| dataset | builder | every | budget | measured run time |
+|---|---|---|---|---|
+| submarine_cables | scripts/submarine_cables_build.py | 30 d | 5,400 s | not measured (Overpass tiles + Wikidata + Natural Earth; resumable with --cache) |
+| offshore_platforms | scripts/offshore_platforms_build.py | 30 d | 1,800 s | not measured |
+| pipelines | scripts/pipelines_build.py | 30 d | 3,600 s | not measured (needs tippecanoe on the machine) |
+
+The budgets are ceilings: a run that passes its budget is killed and recorded "timeout". The first real runs will measure the times, and the budgets should be set from those measurements.
+
+NOT SCHEDULED, AND WHY (each row's builder_note says it):
+- 9 datasets have no build script in the repo; research/open_questions.md 2026-12-08 bd-1..bd-9 lists them.
+- The 8 GEM files need gem-data.zip from the owner's Drive.
+- 5 builders still write outside the shrink guard.
+- The 171 power-grid archives are built one Geofabrik extract at a time and uploaded by hand.
+
+THE ASK: whether to activate a daily routine running the command above (about 1 build a day at most, about 3 a month in normal running). It needs no keys or spend: Overpass, BOEM, Sodir, EIA and Wikidata are free and keyless. Without it, the cables, platforms and pipelines rows turn STALE 90 days after their source dates (2027-03-07 for the first two, 2027-03-08 for pipelines). Power plants is not scheduled and reaches its 90-day limit on 2026-12-13 unless its EIA-860M refresh (scripts/eia860m_refresh_registry.py) runs and is committed.
