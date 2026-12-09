@@ -69,8 +69,7 @@ import { registerProcedureRoutes } from "./procedures";
 import { readHealthHistory, summarizeWindow } from "./pipelineHealthHistory";
 import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
-import { budgetStatus as tiles3dBudgetStatus, loadLedger as loadTiles3dLedger, authorizeRoot as tiles3dAuthorizeRoot, recordRoot as tiles3dRecordRoot } from "./tiles3dBudget";
-import { is3dTilesUrl, withKey as tiles3dWithKey, ROOT_URL as TILES3D_ROOT_URL } from "./tiles3dProxy";
+import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
@@ -1240,59 +1239,23 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
-  // Google Photorealistic 3D Tiles cost-guard status (worldview-globe G3). Safe,
-  // NO-SPEND: reports the daily/monthly root-request budget so the client and a
-  // health check can see headroom before 3D mode is ever activated. The actual
-  // key-holding root proxy (which spends a billable root request) ships WITH the
-  // deck.gl deep-zoom client, gated by authorizeRoot() — same discipline as the
-  // RunPod budget shipping before the launcher.
-  app.get("/api/data/3dtiles/status", (_req, res) => {
-    try {
-      const keyed = !!(process.env.GOOGLE_MAPS_API_KEY || "").trim();
-      res.json({
-        enabled: keyed,
-        awaiting_key: !keyed,
-        note: keyed
-          ? "3D Tiles available; activates only at deep zoom, root requests capped in the free tier"
-          : "GOOGLE_MAPS_API_KEY not set — 3D Tiles inactive",
-        budget: tiles3dBudgetStatus(loadTiles3dLedger(), Date.now()),
-      });
-    } catch (e: any) { res.status(500).json({ error: e?.message }); }
-  });
-
-  // 3D Tiles ROOT — the one BILLABLE request (starts a session). Key-gated,
-  // guard-gated (authorizeRoot refuses past the daily/monthly free-tier cap), and
-  // ledgered on success. Returns Google's tileset JSON; the client's loader then
-  // fetches children through /proxy (below), so the key never leaves the server.
-  app.get("/api/data/3dtiles/root", async (_req, res) => {
-    const key = (process.env.GOOGLE_MAPS_API_KEY || "").trim();
-    if (!key) return res.status(503).json({ enabled: false, awaiting_key: true, error: "GOOGLE_MAPS_API_KEY not set" });
-    const decision = tiles3dAuthorizeRoot(loadTiles3dLedger(), Date.now());
-    if (!decision.authorized) return res.status(429).json({ error: decision.detail, reason: decision.reason, budget: decision });
-    try {
-      const r = await fetch(tiles3dWithKey(TILES3D_ROOT_URL, key), { signal: AbortSignal.timeout(15000) });
-      if (!r.ok) return res.status(502).json({ error: `google 3dtiles root ${r.status}` });
-      const json = await r.json();
-      tiles3dRecordRoot(Date.now(), "root"); // ledger only on a real, successful spend
-      res.json(json);
-    } catch (e: any) { res.status(502).json({ error: e?.message || "root fetch failed" }); }
-  });
-
-  // 3D Tiles CHILD PROXY — free within the session. Streams a Google 3D-tiles
-  // child (json/glTF/glb) with the key appended server-side. Tight allowlist
-  // (is3dTilesUrl) so this can never become an open proxy / SSRF vector.
-  app.get("/api/data/3dtiles/proxy", async (req, res) => {
-    const key = (process.env.GOOGLE_MAPS_API_KEY || "").trim();
-    if (!key) return res.status(503).end();
-    const u = String(req.query.u || "");
-    if (!is3dTilesUrl(u)) return res.status(400).json({ error: "url not allowed" });
-    try {
-      const r = await fetch(tiles3dWithKey(u, key), { signal: AbortSignal.timeout(20000) });
-      if (!r.ok) return res.status(502).end();
-      res.setHeader("content-type", r.headers.get("content-type") || "application/octet-stream");
-      res.setHeader("cache-control", "public, max-age=3600");
-      res.end(Buffer.from(await r.arrayBuffer()));
-    } catch { res.status(502).end(); }
+  // Google Photorealistic 3D Tiles (worldview-globe G3): /status (public, no
+  // spend), /root (the billable request) and /proxy (child tiles). In
+  // tiles3dRoutes.ts since 2026-12-09 (3d-1): root and proxy answer to the
+  // owner's session or the diag token only, a failed root carries Google's
+  // scrubbed reason, /status reports the last root attempt, and the proxy
+  // forwards Google's caching headers. The audit line goes to audit_log.
+  registerTiles3dRoutes(app, {
+    ownerGate: requireOwner,
+    audit: (type, message) => {
+      try {
+        db.prepare("INSERT INTO audit_log (time, type, message) VALUES (?, ?, ?)").run(
+          new Date().toISOString(), type, message.slice(0, 500)
+        );
+      } catch (e: unknown) {
+        console.error("[tiles3d] audit row:", (e as Error)?.message || e);
+      }
+    },
   });
 
   // Streams inventory (DATACORE MAXIMUS Phase 4, 2026-07-06): one call =
