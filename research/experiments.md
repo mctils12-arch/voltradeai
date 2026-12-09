@@ -124007,8 +124007,8 @@ OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry 
 - Manifests recorded with --manifest-only on a clean checkout, each in its own commit after the data commit: submarine_cables_approx and submarine_cables (its facts changed in this branch's run), both builder git_dirty false.
 STARVED: no (next: proxies, item 5; reported faults and cable ships, item 6).
 
-## 2026-12-08 — [PRODUCT] Submarine cables, "what data is flowing": the FCC's reported lit capacity on US cables (withheld where the filer asked), landing-country link-outs, and the three outage feeds we may not use (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [PRODUCT] Submarine cables, "what data is flowing": the FCC's reported lit capacity on US cables (withheld where the filer asked), landing-country link-outs, and the three outage feeds we may not use (v1.0.1659)
+VERSION: v1.0.1659 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 5.
 - Changed: scripts/submarine_cables_build.py (country_iso table), client/public/cables/submarine_cables.json, client/src/lib/submarineCables.ts (+ test), datacore/LICENSING_AUDIT.md (3 rows), research/wishlist.md (1 entry), and one wiring line in datamap.tsx (the doc passes country_iso).
 - Stacked on the missing-cables branch.
