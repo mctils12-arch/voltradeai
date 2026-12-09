@@ -40,6 +40,7 @@ import { navFixesCycle } from "./navFixes";
 import { aeroChartHealth } from "./aeroCharts";
 import { getStreamsInventoryCached } from "./streamsInventory";
 import { liveDatasetRows } from "./datasetFreshness";
+import { servingRows, servingStats } from "./servingStats";
 
 const H = 1;
 const DAY = 24 * H;
@@ -154,7 +155,7 @@ export const ALARM_STATUSES: readonly FreshStatus[] = ["late", "stale", "dead"];
 
 export interface FreshRow {
   id: string;
-  group: "archive" | "faa" | "job" | "dataset";
+  group: "archive" | "faa" | "job" | "dataset" | "serving";
   label: string;
   newest: string | null;
   cadence_h: number | null;
@@ -278,11 +279,11 @@ export interface FreshnessTable {
 
 const ORDER: Record<FreshStatus, number> = { dead: 0, stale: 1, late: 2, idle: 3, fresh: 4, off: 5, event: 6, session: 7 };
 
-export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[] }, nowMs: number): FreshnessTable {
+export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[] }, nowMs: number): FreshnessTable {
   const missing: string[] = [];
   if (!inp.streams) missing.push("archive streams (the inventory's first scan has not landed)");
   if (!inp.jobs) missing.push("job heartbeats");
-  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? [])]
+  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? [])]
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   const counts = { fresh: 0, late: 0, stale: 0, dead: 0, idle: 0, event: 0, session: 0, off: 0 } as Record<FreshStatus, number>;
   for (const r of rows) counts[r.status]++;
@@ -291,7 +292,7 @@ export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null
     evaluated_at: new Date(nowMs).toISOString(),
     status: notFresh.length ? "degraded" : missing.length ? "unknown" : "ok",
     counts, not_fresh: notFresh, rows, missing_inputs: missing,
-    rules: "fresh <= 2x cadence < late <= 5x < stale; dead = no record; FAA cycles: fresh on the cycle in effect, late within 24 h of a rollover, stale after; event- and session-written streams are shown, not judged; built datasets: fresh until their data is older than the dataset's declared max age, stale after, dead without a manifest",
+    rules: "fresh <= 2x cadence < late <= 5x < stale; dead = no record; FAA cycles: fresh on the cycle in effect, late within 24 h of a rollover, stale after; event- and session-written streams are shown, not judged; built datasets: fresh until their data is older than the dataset's declared max age, stale after, dead without a manifest; serving: a data route's 5xx share over the last hour, fresh <= 5% < late <= 25% < stale, fewer than 20 requests not judged",
     gates_top_level_status: false,
   };
 }
@@ -319,5 +320,7 @@ export function liveFreshnessTable(jobs: readonly JobFact[] | null, nowMs = Date
     try { const a = aeroChartHealth(); return Object.keys(a.editions).length ? (a as unknown as FaaInputs["aero"]) : null; } catch { return null; }
   })();
   const datasets = (() => { try { return liveDatasetRows(nowMs); } catch (e) { console.error("[freshness] datasets:", e instanceof Error ? e.message : e); return []; } })();
-  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), aero }, jobs, datasets }, nowMs);
+  // the serving rows (servingStats.ts): each data route's 5xx share over the last hour
+  const serving = (() => { try { return servingRows(servingStats(), nowMs); } catch (e) { console.error("[freshness] serving:", e instanceof Error ? e.message : e); return []; } })();
+  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), aero }, jobs, datasets, serving }, nowMs);
 }

@@ -124333,3 +124333,41 @@ RESULT: cables note 42 px collapsed, 378 px open, text identical in both; opened
 DOWNSTREAM (two steps): (1) with several long-note layers on, the rows under them stay in view, so the panel needs less scrolling at 390; (2) a note's last sentences (the data age, the "not complete" caveats) are now one tap away where they were always visible, which is why the marker is in the accent colour and the note opens on the whole line, not on a small target.
 TESTS: client/src/components/LayerNote.test.ts 3 (the classes; the stylesheet clamps to the number the component states and opening removes it; the panel renders the note through the component and the component never shortens the text). The cables battery: the long note is offered as a button, is at most three lines tall, holds its first and last sentence while collapsed, opens to a taller box with the same text, closes by keyboard, and no note in the panel is a button without being cut.
 STARVED: no.
+## 2026-12-06 (Sun, ~23:15Z, built locally on top of G.3 #1975) [PIPELINE] — T-DATACORE (server/servingStats.ts + test, new; server/freshnessTable.ts serving rows; server/index.ts one middleware mount) + its UI counterpart (client/src/pages/qualityDashboard.tsx: a problem row's reason shown under its name; client/src/lib/freshnessView.ts one label; scripts/visual_check.mjs fixture rows) + shared (package.json, research/experiments.md) — the freshness table gains SERVING rows: each data route's 5xx share over a rolling hour (v1.0.1604)
+VERSION: v1.0.1672 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).
+TERRITORY: T-DATACORE + the Data quality panel. Approved by the lead after the 2026-12-04 diagnosis.
+WHY: on 2026-12-04, 16:30-18:00Z, GET /api/data/aircraft answered 502 to 977 of 8,824 requests (11%): all three aircraft providers were held by quota or backoff. Nothing alarmed. The worldwide sweep kept the archive whole, so `feeds` stayed ok, and only Railway's HTTP log saw it.
+PRIOR (stated before the test was written): a per-route 5xx share over an hour reads that incident as late (5-25%) while the archive and sweep rows stay fresh. P 0.9.
+WHAT:
+- An Express middleware (server/index.ts, mounted before the routes) counts every /api/data/* response by its matched route pattern into per-minute buckets for one hour. At most 300 patterns, so /plates/:airport/:pdf is one key; requests past the cap are counted as dropped.
+- It keeps a 5xx JSON body's `error` text, truncated. It never changes a response, and a failure to count is itself counted.
+- Rows: one per route with a 5xx in the window, plus one "all other data routes" summary.
+  - Status: fresh ≤ 5% < late ≤ 25% < stale; fewer than 20 requests is not judged (idle).
+  - The note gives the status, the counts, the share and the last error text.
+- Honest limits, in every row's note:
+  - the counters start again with each process, so a fresh process reads "since HH:MM UTC (process start …)" and is not judged until it has 20 requests. A deploy reads as a labelled restart, not as stale;
+  - a request lost in a deploy switchover never reaches the process, so it is not counted (Railway's proxy answers it; about 15 s per deploy, research/wishlist.md 2026-12-06).
+- UI: a problem row (late, stale, no record) now shows its reason under its name. It was a hover title, and a phone has no hover. The footnote states the serving rule and both limits.
+TESTS: server/servingStats.test.ts (7).
+- REGRESSION, the 12-04 shape: 977 of 8,824 aircraft requests answered 502 reads late, with "502 on 977 of 8,824 requests (11.1%)" and the provider error text. A healthy /api/data/aircraft/global does not mask it, and in the whole table the archive row stays fresh while the table reads degraded on the serving row.
+- Also covered: the thresholds; the rolling window; the restart label; the route cap; and the middleware over a real Express app (pattern keys, error text kept, body unchanged, non-data and unmatched paths not counted).
+- Wiring: mounted before registerRoutes; the live table carries the rows.
+- freshnessTable, freshnessView and securityMiddleware suites pass (38 together).
+- Visual harness `--page quality`: PASS at 390/768/1440, 0 hard failures. Reviewed: a problem row's reason wraps under its name at 60ch, and the numeric and status cells stay on one line.
+REPLAY ONTO MAIN (2026-12-09, Agent A): only this commit (81552fc) was replayed onto origin/main 6efde76. Its parent (0b01780, the freshness table itself) had already reached main through another PR.
+- CONFLICTS, both sides kept everywhere:
+  - The serving rows are a fifth group beside main's "dataset" group (the built-dataset stale alarm): in FreshRow's group type, buildFreshnessTable's inputs and rules text, liveFreshnessTable (each group in its own try, logged on failure), freshnessView's group labels, the Data quality footnote (both sentences, plus "a problem row shows its reason under its name"), and the import list (FRESH_ALARM and isFreshnessTable).
+  - The harness quality fixture merged clean: two serving rows plus main's two dataset rows.
+  - package.json: main's.
+- HARDENING added in the replay, after reading the middleware for cost and safety:
+  - (1) The stored `error` text now has every query string cut ("?[query removed]") and every IPv4 address replaced, before the shared scrubber (sentryScrub.ts scrubString: e-mail, bearer/basic, key-shaped secrets, token=... pairs). Then it is cut to 200 characters. Before, the raw text was kept, cut to 200 characters only.
+  - (2) Pulling the error text out of a 5xx body is wrapped and its failure counted, like the 'finish' record already was. Nothing the counter does can throw into the request.
+- WHAT IT STORES: per matched route pattern (Express's pattern, not the URL: no query string, no path values), at most 300 patterns, the 301st onward counted as dropped; per-minute buckets {minute, total, err} for the last hour (at most 61 per route, older ones dropped on each record); the last 5xx's time, status and scrubbed error text (at most 200 characters).
+- WHAT IT DOES NOT STORE: IPs, headers, bodies other than that one field, query strings, users.
+- COST: O(1) per request (one Map lookup, one bucket increment, amortised trimming of at most 61 buckets). Worst-case memory is about 300 × (61 buckets + 200 characters), under 1 MB.
+- bot.ts: this commit does not touch server/bot.ts; no diag case was added.
+- CHECKS: server/servingStats.test.ts now has 10 tests (3 new: the scrubbed text, a counter that throws never touching the response, the bucket bound). Every test file that reads a touched file: 15 files, 137 tests, all pass. test_ui_coverage.py 8 passed; ui_coverage --check ok. Counter ratchet OK (tests 1077 -> 1078, assertions 49751 -> 49800). tsc 6 <= 6. npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.4 s). node --check scripts/visual_check.mjs OK. No harness run: the lead runs the batteries at the slot.
+LEAD REVIEW (2026-12-09, before the slot): about thirty data routes answer 503 with a Retry-After header while their first archive scan runs after a start (server/routes.ts, "warming up"). Counted as errors, every deploy would have read late or stale for up to an hour, and there were 37 deploys in the last 13 hours.
+- CHANGE: in the first 15 minutes of a process such an answer is counted as a request and as "warming", not as an error; the row's note gives the count. After 15 minutes the same answer is an error, and a 503 without Retry-After always is. One test with three controls.
+- MEASURED on production (v1.0.1668, 04:35 ET, 147 parameterless GET data routes asked once each): 130 answered 200, 12 answered 400 (they need a query), 2 answered 404, 2 did not finish in 25 s, and 1 answered 5xx: /api/data/3dtiles/root, 502 "google 3dtiles root 404". That one is a real standing failure and will get a row when the page asks for it 20 times in an hour. Filed as sv-1 in open_questions.md.
+STARVED: no (next: NASR automatic rollover).

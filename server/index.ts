@@ -1,6 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import compression from "compression";
 import { registerRoutes } from "./routes";
+import { servingStatsMiddleware } from "./servingStats";
 import { registerBillingRoutes } from "./billing";
 import { registerNewsletterRoutes } from "./newsletter";
 import { serveStatic } from "./static";
@@ -112,6 +113,11 @@ app.use((req, res, next) => {
 
   next();
 });
+
+// SERVING ROWS (2026-12-06): each /api/data/* route's 5xx share over the last
+// hour for the freshness table (server/servingStats.ts). Counter only: it never
+// changes a response or its status.
+app.use(servingStatsMiddleware());
 
 (async () => {
   // [A7 2026-11-03] Large datacore tables + sharp load on first use by

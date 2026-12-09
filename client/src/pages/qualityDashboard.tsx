@@ -14,7 +14,7 @@ import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
 import { archiveRows, fmtBytes, offsiteLines, type ArchiveStats, type OffloadStatus } from "@/lib/archiveView";
 import {
-  FRESH_COLOR, FRESH_LABEL, FRESH_GROUP_LABEL, fmtCadence, fmtHours, fmtUtc, freshnessSummary, isFreshnessTable, shownFreshRows, type FreshnessTable,
+  FRESH_ALARM, FRESH_COLOR, FRESH_LABEL, FRESH_GROUP_LABEL, fmtCadence, fmtHours, fmtUtc, freshnessSummary, isFreshnessTable, shownFreshRows, type FreshnessTable,
 } from "@/lib/freshnessView";
 
 interface StreamHealthSummary {
@@ -220,12 +220,16 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                       <tbody>
                         {shownFreshRows(fresh, allFresh).map((r) => (
                           <tr key={r.id} data-vt-fresh={r.id} data-vt-fresh-status={r.status} title={r.note ?? undefined}>
-                            <td data-l="Source">{r.label}</td>
+                            <td data-l="Source">
+                              {r.label}
+                              {/* a problem row says why, readable without hover (390 px has none) */}
+                              {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                            </td>
                             <td data-l="Kind">{FRESH_GROUP_LABEL[r.group]}</td>
-                            <td data-l="Newest record">{fmtUtc(r.newest)}</td>
-                            <td data-l="Expected" className="num">{fmtCadence(r.cadence_h)}</td>
-                            <td data-l="Age" className="num">{fmtHours(r.age_h)}</td>
-                            <td data-l="Status" style={{ color: FRESH_COLOR[r.status] }}>{FRESH_LABEL[r.status]}</td>
+                            <td data-l="Newest record" style={{ whiteSpace: "nowrap" }}>{fmtUtc(r.newest)}</td>
+                            <td data-l="Expected" className="num" style={{ whiteSpace: "nowrap" }}>{fmtCadence(r.cadence_h)}</td>
+                            <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtHours(r.age_h)}</td>
+                            <td data-l="Status" style={{ color: FRESH_COLOR[r.status], whiteSpace: "nowrap" }}>{FRESH_LABEL[r.status]}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -242,7 +246,11 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     by a session rather than the server, are shown with their age and not judged. A built map dataset (cables,
                     platforms, pipelines, baked tilesets) is stale once its data, dated by its oldest source, is older than the
                     limit it declares; its expected column is how often it should be rebuilt, and hovering its row gives the
-                    version, the limit and any refused rebuild. Read at {fmtUtc(fresh.evaluated_at)}.
+                    version, the limit and any refused rebuild. A serving row is a data route's share of
+                    requests answered with a server error over the last hour: late above 5%, stale above 25%; the counters start again
+                    with each deploy, a route's own &quot;warming up&quot; answer in the first 15 minutes after a start is not an error,
+                    and a request lost in a deploy switchover never reaches the server to be counted. A problem row
+                    shows its reason under its name. Read at {fmtUtc(fresh.evaluated_at)}.
                   </div>
                 </>
               )}
