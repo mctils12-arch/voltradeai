@@ -10203,7 +10203,9 @@ async function main() {
             const t2 = await page.evaluate(() => document.querySelector('.vt-site-card[role="dialog"]')?.textContent || "");
             if (!/Raw record as reported/.test(t2)) fail("the incident card does not carry the raw-record note");
           }
-          if (/NaN|undefined|\bnull\b|likely|outage/i.test(c.text)) fail("filler or an inference on the incident card");
+          // the raw-record note itself says "no outage or impact is inferred"; inference words anywhere else are a failure
+          const cardWords = c.text.replace(/no outage or impact is inferred/gi, "");
+          if (/NaN|undefined|\bnull\b|likely|outage/i.test(cardWords)) fail("filler or an inference on the incident card");
           if (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1) fail("the incident card leaves the window");
           await page.screenshot({ path: path.join(OUT, "data-assetevents-card-1440.png") }).catch(() => {});
         }
