@@ -124491,3 +124491,40 @@ NOT CHANGED: the touch-target half of check 4 (its warnings are the other half o
 TESTS: the `clipcheck` battery (`--page clipcheck`; it also runs in the full harness). PASS, nine of nine cases. The battery was not run against the old rule; by the old rule's own definition its four "not flagged" cases each have a control across the window's edge, which it warned about. No client file changed, so no `--page data` run was made for this PR: the rule's code ran on all 260 page targets in the measurement run above (0 hard failures in their load checks). All harness runs went through the shared lock.
 STARVED: yes (next: the aircraft card's Watch / Follow model).
 REBASED AND RE-MEASURED (2026-12-09, Agent B, onto main v1.0.1666): the only code conflict was the end of the battery list in scripts/visual_check.mjs, where main had added batteries since (panel order, airwrite, cable ships, poll back-off and others); `clipcheck` now sits after them and every main battery is unchanged. The rule lives in CHECKS_SNIPPET, so it applies to every page and battery that runs the per-page checks, the new ones included. BEFORE vs AFTER ON TODAY'S MAIN (the full map page run, `--page data`, 30 targets; main 1b92d51 before, this branch on a5cb1fe after, a server-only change between): 2 clipped-control warnings on 2 targets before ("Toggle Temperature (global)", "Toggle Seafloor (drain the oce…": layer switches at the fold of the layers panel, which scrolls), 0 after. Direction of bias unchanged: the change can only remove warnings. Controls that still fire: `clipcheck` 9/9 (five cut controls flagged, four reachable ones not). Checks: 3 TS files that read visual_check.mjs 13/13; counter ratchet OK (no pin improved); tsc 6 <= 6; npm run build 0; `--page data` 0 hard failures; `--page clipcheck` 0 hard failures.
+## 2026-12-07 (rebased and verified 2026-12-09 by Agent B) [RULE-REVIEW] — T-CLIENT (scripts/visual_check.mjs, new scripts/visualFixtureClock.mjs, new client/src/lib/harnessFixtureClock.test.ts) + shared (research/experiments.md, ci/counter_baseline.txt) — VISUAL HARNESS: AGES ARE MEASURED AGAINST THE FIXTURE'S OWN CLOCK, AND NO FIXTURE READS THE CLOCK WHILE THE HARNESS STARTS (measurement code, its own PR)
+VERSION: v__TBD__ (the lead sets it at the slot).
+THE DEFECT: fixtures that state an age ("read 4 minutes ago") read the clock once, at harness start or battery start, and the assertions pinned the literal text on a page read minutes later. A quick run passed and a slow one failed; three earlier patches widened the expected text (`[45] min`, `2\d min`, `(9|10) min`), which hid the cause.
+THE RULE NOW (scripts/visualFixtureClock.mjs):
+- sealClock: while the fixture tables are built, `Date.now()` and `new Date()` throw.
+- The four age-stating routes are functions of the request: plants under warnings, pipeline health, FAA feeds, FAA notices.
+- Seven pages make their fixtures when opened: bot, botidle, botnight, botpane, forecast, brain, dossier.
+- textsOver gives the texts the elapsed time allows. On a prompt run that is exactly one text.
+- `--late <s>` runs the age-stating pages with their clock that far ahead, so nobody waits.
+- `--fixture-clock-check` proves the seal with no browser; harnessFixtureClock.test.ts runs it in CI.
+WHICH ASSERTIONS WERE LITERAL AND ARE NOW COMPUTED (all exact on a prompt run):
+- plants under warnings: the age (`^warnings read [45] min ago$`) and the first warning's end (`ends in 1 h 3[45] min`).
+- pipeline health:
+  - the failed job's last run (`5 d ago`) and the jobs summary (`read \d+ s ago`);
+  - both EDGAR poller lines (`Latest poll 4 min ago … archived 18 min ago … started 10 h ago`), the "every row says its ages" check, and the EDGAR summary (`read \d+ s ago`).
+- streams: the FAA feeds' last-message ages (`\d+ (s|min) ago`, and `2\d min ago` for the 20-minute-silent feed).
+- the flight-restrictions battery:
+  - the feed-only status row (`last notice received \d+ (s|min) ago`);
+  - the list row (`FAA public list read 4 min ago`);
+  - the list card body (`read \d+ min ago`).
+  - The battery now counts each answer's ages back from that request, not from the battery's start.
+REBASED 2026-12-09 onto main 6efde76 (v1.0.1666 + #2035 + #2036): no conflict. Main's batteries since the branch was written (airwrite, cableships, the cables approximate and fault checks, wells, tileset fixture routes, the first-frame observer) were checked against the seal:
+- `--fixture-clock-check` passes, so no fixture added since reads the clock while the tables are built. Nothing needed converting.
+- The new freshness, archive and fires-completeness fixtures are already functions of the request.
+- The cable-ships battery's positions are made at battery start, but its card assertion is an absolute UTC time, not an age.
+DIRECTION OF BIAS: on a prompt run the computed text is exactly the old literal, so the ruler is not looser there. On a slow run the computed check accepts the ages the elapsed time truly allows. That is looser than an exact literal, but tighter than the hand-widened patterns it replaces (`\d+ s`, `[45] min`).
+CONTROLS THAT STILL FAIL:
+- A deliberately wrong age: the plants fixture's warnings moved to 7 minutes old, temporarily and not committed. `--page plantsunderalerts` fails with `age reads "warnings read 7 min ago" (… "warnings read 4 min ago")`, 3 hard failures.
+- `--late 150` must pass, and does on streams, pipelinehealth, plantsunderalerts and flightrestrictions (0 hard failures each).
+- harnessFixtureClock.test.ts holds the seal, the check mode, textsOver, and the four formatter copies against the client's own (6/6).
+CHECKS:
+- `node --check` ok; `--fixture-clock-check` ok.
+- 8 TS files reading the touched code: 56/56 pass.
+- Counter ratchet OK; pins raised: tests_run_in_ci 1078, tests_gating_merge 1078, assertions 49787.
+- tsc 6 <= 6; npm run build 0.
+- Harness, 0 hard failures each: `--page data`; streams, pipelinehealth, plantsunderalerts, flightrestrictions; the same four with `--late 150`.
+STARVED: no.
