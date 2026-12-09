@@ -5656,8 +5656,8 @@ CHECKED AND NOT A CONFLICT (dropped):
 
 ### P1 (conflict, live every merge tonight). WORKSTREAM PARTITION, MERGE-ORDER PROTOCOL (2) vs how versions are actually set
 CURRENT (WORKSTREAM PARTITION): "(2) version = read-and-increment at commit time, never planned ahead;"
-LIVE CASE: from 2026-12-07 every agent branch carries `VERSION: v__TBD__` and leaves package.json alone. The lead reads and increments the version once, at the merge slot (v1.0.1657 to v1.0.1669 tonight). A branch that bumped at its own commit time conflicted with every merge ahead of it.
-PROPOSED: "(2) a branch leaves package.json's version alone and writes `VERSION: v__TBD__` in its entry; the version is read and incremented once, by whoever merges, in the commit that merges, never planned ahead;"
+LIVE CASE: from 2026-12-07 every agent branch carries `VERSION: v1.0.1681` and leaves package.json alone. The lead reads and increments the version once, at the merge slot (v1.0.1657 to v1.0.1669 tonight). A branch that bumped at its own commit time conflicted with every merge ahead of it.
+PROPOSED: "(2) a branch leaves package.json's version alone and writes `VERSION: v1.0.1681` in its entry; the version is read and incremented once, by whoever merges, in the commit that merges, never planned ahead;"
 PRESERVES: one version per deploy (PROMOTION RULE 4), so code_version attribution is unchanged. DROPS: the per-branch bump. RESOLVES: the package.json conflict on every concurrent merge, and makes the written rule match practice.
 
 ### P2 (conflict). WORKSTREAM PARTITION T-CLIENT vs every datacore layer's UI wiring

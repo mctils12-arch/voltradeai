@@ -124918,11 +124918,11 @@ HARNESS:
 - Full `data`, run once: 0 hard failures (31 passes, data-fleetrow included).
 - Screenshots reviewed: the building line at 390, and the row's building note at 1440.
 ## 2026-12-09 [RULE-REVIEW] — CONSTITUTIONAL AUDIT, fifth run (due 2026-12-08) — documents only (research/wishlist.md, research/experiments.md); CLAUDE.md not edited
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1681 (the lead sets it at the slot).
 TERRITORY: shared research/* only. Agent B at the lead's request; no build, no harness.
 PRIOR: three to six findings; most of the lead's five candidate conflicts would turn out real.
 RESULT: 9 proposals filed in research/wishlist.md under "CONSTITUTIONAL AUDIT 2026-12-09", with exact before/after text each, ranked by attention cost:
-- P1, versioning: MERGE-ORDER (2) "read-and-increment at commit time" vs the v__TBD__-at-the-slot practice.
+- P1, versioning: MERGE-ORDER (2) "read-and-increment at commit time" vs the v1.0.1681-at-the-slot practice.
 - P2: datamap.tsx made a SHARED file (wiring lines only).
 - P3: the open-PR cap vs the session fall-through.
 - P4: an addendum does not count as a session in the thrash ratio.
