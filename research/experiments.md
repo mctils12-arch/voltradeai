@@ -123736,3 +123736,21 @@ TESTS: test_pipelines_build.py +1 (BC decode, unstated never inferred, holder no
 FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract3/ in place of pipelines_contract2/.
 NOT DONE: the datamap.tsx Legend line for the "not stated" row. It belongs with the commit that switches the page to the contract tiles (call pipeSubstanceLegendRows(true) there).
 RESULT vs PRIOR: as expected.
+
+## 2026-12-08 (~23:10Z; stacked on the cache-headers branch: the same route lines) [REPAIR] — T-DATACORE (new server/tilesR2Proxy.ts + test; server/routes.ts: the /tiles-r2 handler body moves to the module, the allow-list line stays, plus one counters field on /api/data/pipeline-health-dashboard; server/streamCrash.test.ts and server/tileCacheControl.test.ts read the handler where it now lives) + shared (research/experiments.md, ci/counter_baseline.txt) — /tiles-r2 RANGE CACHE: the first 16 KB and the metadata range of a content-named archive are kept in memory, so a layer toggle's first two reads stop paying the bucket's ~60 ms
+VERSION: v1.0.1648 (the lead sets it at the slot).
+WHY: measured today (research/wishlist.md 2026-12-08): a range read from the bucket waits ~80 ms for its first byte against ~20 ms for a repo file, and that is the bucket's own latency. Every viewer of an archive starts with the same two reads: the first 16 KB (header + root directory) and the metadata section. They are small, identical for everyone, and for a content-named archive they can never change.
+WHAT SHIPPED:
+- TileRangeCache, process-wide, LRU by bytes, capped at 8 MB. An entry is at most 1 MB.
+- It holds only: content-named archives (the shared matcher in server/tileCacheControl.ts); a single explicit range inside the first 16 KB or inside the metadata range the cached header names; complete 200/206 answers.
+- It never holds a tile range, a leaf directory, a fixed name, a conditional request, an open-ended range, or a failed read.
+- A hit is sent with the same status, headers and bytes as the read it came from.
+- Counters (entries, bytes, hits, misses, stored, evictions, archives with a known metadata range) are on GET /api/data/pipeline-health-dashboard as `tile_range_cache`. The Pipeline health page does not draw them: they are plumbing, there to see the cache working.
+- The handler moved into server/tilesR2Proxy.ts so it can be mounted in a test. routes.ts keeps the allow-list check, the route registration and the 400.
+- Two existing tests read the handler's source: streamCrash.test.ts (pipeWebBody, never .pipe(res)) and this branch's tileCacheControl wiring test. Their checks are unchanged and now read the module. streamCrash also asserts that the route calls the moved handler. No assertion was dropped.
+- The catch path no longer calls res.status after headers have gone (a body read failing mid-way now destroys the response instead).
+PRIOR: no visible change today (no content-named archive is served yet). With the first published tileset, each archive's first two reads per server process come from memory. P 0.9 the 8 MB cap is never reached: about 20 KB per archive, so 400 archives fit.
+RESULT: 5 new tests (byte-for-byte equality of status, headers and body against an uncached read for three ranges, with the bucket not asked again on a hit; each never-cached case; LRU order, cap, oversize and non-2xx; parsing; wiring). The tests use a stand-in bucket on localhost. 18 of 18 pass with streamCrash, tileCacheControl and gridTilesCoverage. Control: with the cache dropping the etag header, "not ok 1 - a cached answer is byte for byte the uncached one". Build + deploy-gate smoke PASS (/api/health 200 in 4.5 s). tsc 6 <= 6. Counter ratchet OK (tests 1047 -> 1048, assertions 48446 -> 48482).
+DOWNSTREAM (two steps): (1) a content-named tileset's toggle draws its first tiles one bucket round trip sooner per archive after the first viewer since the last restart; (2) the counters show whether the edge-cache decision in the wishlist is still worth taking for the tile ranges, which this cache does not cover.
+NOT VERIFIED: production behaviour (no content-named archive is live yet). A restart empties the cache: it is memory only, by design.
+STARVED: no.

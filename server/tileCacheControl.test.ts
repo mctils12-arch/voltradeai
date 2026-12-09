@@ -39,10 +39,13 @@ test("the browser's range and ETag check go upstream; 200, 206 and 304 pass thro
 });
 
 test("wiring: the /tiles-r2 route sets the header by name class and no longer marks every name immutable", () => {
+  // the handler lives in server/tilesR2Proxy.ts since the range cache (2026-12-08); the route registers it
   const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
-  const i = routes.indexOf('app.get("/tiles-r2/:name"');
-  const handler = routes.slice(i, routes.indexOf("app.get(", i + 10));
+  assert.match(routes, /const r2TileHandler = tilesR2Handler\(\{ base: R2_TILES_BASE \}\);/);
+  const proxy = fs.readFileSync(path.join(here, "tilesR2Proxy.ts"), "utf8");
+  const handler = proxy.slice(proxy.indexOf("export function tilesR2Handler("));
   assert.ok(handler.includes('res.setHeader("cache-control", tileCacheControl(name))'));
+  assert.ok(!routes.includes("max-age=86400, immutable"));
   assert.ok(handler.includes("upstreamTileHeaders(req.headers)"));
   assert.ok(handler.includes("passThroughTileStatus(up.status)"));
   assert.ok(handler.includes("up.status === 304"), "a 304 ends without a body");
