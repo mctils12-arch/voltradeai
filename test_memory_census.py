@@ -14,6 +14,7 @@ to stay inside its limits, to emit no value, and to be reachable only the
 way the daemon and the diag route say.
 """
 import functools
+import gc
 import inspect
 import itertools
 import os
@@ -292,7 +293,11 @@ def test_what_else_the_process_holds_cannot_change_a_whole_heap_test():
             test_the_longest_unreached_container_gets_its_owner_chain()
             assert "test_the_longest_unreached_container_gets_its_owner_chain" in _clean_run()["passed"]
     finally:
-        del sys.modules["census_noise_mod"]
+        # The functions and their module's namespace hold each other, so
+        # dropping the module does not free the lists (Python 3.11 keeps them
+        # until a collection; CI, 2026-12-09). Break the cycle, then collect.
+        sys.modules.pop("census_noise_mod").__dict__.clear()
+        gc.collect()
     if os.environ.get(_CLEAN):
         body()   # without them, the fresh interpreter gives the row again
 
