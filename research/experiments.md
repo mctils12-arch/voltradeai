@@ -124645,7 +124645,7 @@ LEAD REVIEW CHANGES (2026-12-09, Agent A; one more commit on the replay). The re
   - npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.6 s).
 STARVED: no (next: G.3 freshness table on /api/health + the Data quality panel; NASR automatic rollover after G.3).
 ## 2026-12-09 [RULE-REVIEW] — measurement, scripts/research_state_check.py only: "the last ten tagged entries" are the ten most recently written; addenda are not sessions (lh-1)
-VERSION: v1.0.1677 (set at the lead's call).
+VERSION: v1.0.1678 (set at the lead's call).
 TERRITORY: scripts/research_state_check.py + test_research_state_check.py; research/* (shared, this entry and the lh-1 mark). Measurement code, its own PR, nothing else in it.
 WHY: research/open_questions.md (lh-1). Within one date the check read entries top-down, so on a day of many entries appended at the end of the file "the last ten" were the ten written FIRST that day. It also counted an ADDENDUM to an entry as a session.
 PRIOR (stated before measuring): on today's file the ten picked change in order and in which older entries fill the window; the ratio moves by at most one or two.
