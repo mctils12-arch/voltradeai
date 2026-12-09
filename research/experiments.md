@@ -123669,7 +123669,7 @@ ROLLBACK TRIGGER: none at runtime until a layer uses it; then a tileset layer th
 STARVED: yes (publishing is waiting on the bucket's account id in the session; places, pipelines, wells and events are baked and waiting).
 
 ## 2026-12-08 [PIPELINE] — T-DATACORE/scripts, Map Master Prompt Agent C (Part 4: the pipelines rebuild to the tileset contract): scripts/pipelines_build.py + test_pipelines_build.py, client/src/lib/pipelines.ts + test (the card reads the contract's keys) + shared (research/experiments.md). Stacked on the status-colours branch.
-VERSION: v__TBD__ (set by the lead at the merge slot).
+VERSION: v1.0.1647 (set by the lead at the merge slot).
 WHY: the current tiles carry the build's merged status codes (operating/inactive/planned), so the map cannot say shut in vs abandoned or construction vs proposed. The lead's ruling: the rebuild is what makes the distinction real; it goes to the R2 bucket through the tileset contract (v1.1), and nothing new is committed under client/public/tiles.
 PRIOR: the same 145,793 lines; the six-class decode would leave >99% "status not stated"; the z0-9 archive larger than today's 20.7 MB, because the contract forbids the coalescing and the coarse simplification (6) the old bake used; and at least one dense US tile at or over the 500 KB limit at z4-z5.
 BUILT: `python3 scripts/pipelines_build.py --cache <dir> --contract-out <dir>` writes spec.json + pipelines.geojsonl (scratchpad only). The old in-repo bake path is unchanged.
@@ -123691,7 +123691,7 @@ RESULT vs PRIOR: size as feared: 35.8 MB against 20.7 MB, because the old 20.7 M
 STARVED: no (next: wells).
 
 ## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: GAP-FILLING from licensed national registers (UK NSTA, Geoscience Australia); Canada assessed and refused
-VERSION: v__TBD__.
+VERSION: v1.0.1647.
 PRIOR: the UK shelf and Australia have open national pipeline registers. Canada's federal CER map data is probably restricted. The Middle East, Africa and Asia have no open register.
 ASSESSED (licence, fields, count; read 2026-12-08):
 - UK NSTA, "UKCS offshore infrastructure pipeline linear (WGS84)".
@@ -123719,7 +123719,7 @@ FOR THE LEAD: publish /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_c
 RESULT vs PRIOR: as expected. Lines with a stated status rose from 0.2% to 3.4% (km: 1.1% to 5.6%).
 
 ## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: BRITISH COLUMBIA (BC Energy Regulator pipeline segment permits) added under OGL-BC, with commodity "not stated" as its own class (lead's ruling)
-VERSION: v__TBD__.
+VERSION: v1.0.1647.
 PRIOR: the register has routes, status and permit holder but no commodity. Adding it honestly needs a "not stated" commodity class rather than a guess from the line type.
 SOURCE: BC Geographic Warehouse WFS, WHSE_MINERAL_TENURE.OG_PIPELINE_SEGMENT_PERMIT_SP.
 - Licence: Open Government Licence - British Columbia: "copy, modify, publish, translate, adapt, distribute or otherwise use the Information in any medium, mode or format for any lawful purpose", attribution "Contains information licensed under the Open Government Licence - British Columbia".
