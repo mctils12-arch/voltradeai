@@ -62,7 +62,17 @@ class TestDurability(unittest.TestCase):
 
     def test_storage_config_prefers_the_volume(self):
         """The mount contract: when /data exists, DATA_DIR is under it."""
-        import storage_config
+        # The PRODUCTION resolution: conftest.py points this session's storage_config at a throwaway directory
+        # (VOLTRADE_TEST_DATA_DIR), so resolve it in a fresh interpreter without that variable (no directory made).
+        import subprocess
+        import sys
+        import types
+        env = {k: v for k, v in os.environ.items() if k != "VOLTRADE_TEST_DATA_DIR"}
+        out = subprocess.run([sys.executable, "-c", "import os; os.makedirs = lambda *a, **k: None; "
+                              "import storage_config as s; print(s.DATA_DIR)"],
+                             cwd=os.path.dirname(os.path.abspath(__file__)), env=env,
+                             capture_output=True, text=True, check=True)
+        storage_config = types.SimpleNamespace(DATA_DIR=out.stdout.strip())
         if os.path.isdir("/data"):
             self.assertTrue(storage_config.DATA_DIR.startswith("/data/"))
         else:

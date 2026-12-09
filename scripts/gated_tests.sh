@@ -32,6 +32,14 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# A TEST NEVER TOUCHES THE MACHINE'S REAL STATE (2026-12-09): the node TEST suites
+# (and only they) load scripts/testDataDir.mjs, which gives each test file its own
+# fresh DATA_DIR (removed at exit) unless one is already set. The python side does
+# the same from conftest.py. Set per command, never exported: the deploy-gate smoke
+# below boots the real bundle against the real default state directory, and a
+# redirected DATA_DIR there would let it pass on empty state (lead review, #2048).
+TEST_NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import $(pwd)/scripts/testDataDir.mjs"
+
 QUARANTINE_FILE="${QUARANTINE_FILE:-ci/quarantine.txt}"
 MAX_FILE="${QUARANTINE_MAX_FILE:-ci/quarantine_max.txt}"
 MAX_AGE_DAYS="${QUARANTINE_MAX_AGE_DAYS:-30}"
@@ -124,10 +132,10 @@ run_suite() { # $1 = label, rest = command
 # All three run unconditionally: one red suite must never hide the other two.
 # shellcheck disable=SC2086
 run_suite "server ($(printf '%s\n' "$server_files" | wc -l | tr -d ' ') files)" \
-  npx tsx --test $server_files
+  env NODE_OPTIONS="$TEST_NODE_OPTIONS" npx tsx --test $server_files
 # shellcheck disable=SC2086
 run_suite "client ($(printf '%s\n' "$client_files" | wc -l | tr -d ' ') files)" \
-  npx tsx --test $client_files
+  env NODE_OPTIONS="$TEST_NODE_OPTIONS" npx tsx --test $client_files
 
 # Python has no per-file exclusion need today (nothing python is quarantined);
 # --deselect would be added here if that changes.
@@ -161,7 +169,7 @@ if [ "$q_count" -gt 0 ]; then
   echo "── quarantined (non-blocking) ─────────────────────────"
   while IFS= read -r f; do
     case "$f" in
-      *.test.ts) npx tsx --test "$f" >/dev/null 2>&1 \
+      *.test.ts) env NODE_OPTIONS="$TEST_NODE_OPTIONS" npx tsx --test "$f" >/dev/null 2>&1 \
         && echo "  NOW PASSING — remove from $QUARANTINE_FILE: $f" \
         || echo "  still failing (expected): $f" ;;
       *.py) python3 -m pytest -q "$f" >/dev/null 2>&1 \

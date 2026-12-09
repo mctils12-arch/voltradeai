@@ -124386,6 +124386,89 @@ FIRST PUSH OF THIS FIX FAILED CI TOO, and the new check is what caught it: in th
 EVIDENCE: the whole Python suite, the gate's own command, one process, on both versions: Python 3.13: 5,684 passed, 1 skipped, 196.9 s; Python 3.11 (CI's version, in a fresh environment with the suite's packages): 5,684 passed, 1 skipped, 213.9 s. The 3.11 failure was reproduced here first (1 failed, 17 passed) and passes after the change, three clean-child runs in a row.
 NOT ESTABLISHED: which path made the first control fail on 3.11 on #2041 (not re-run; the new control does not depend on it). LESSON, compiled: a Python 3.11 environment with the suite's packages now exists on the session machine, and a change to a Python test that touches the collector or the heap is run on 3.11 before it is pushed.
 LOOP HEALTH: a third [REPAIR] on one test file in four days. The whole-heap calls left in the suite's process are this control (its outcome is the same whatever else the process holds) and the daemon tests, which assert only that a census answers; the general form of the fix (no test reads the machine's or the process's real state) is proposal P5 of today's constitutional audit, and its mechanism for DATA_DIR is being built on its own branch.
+
+## 2026-12-09 [REPAIR] — every test gets its own data directory: no test in the gated suites writes the machine's real state (HEALTH OF THE LOOP rule 2, the generator behind three test breaks in a day; constitutional audit P5's mechanism, no rule change)
+VERSION: v1.0.1681 (the lead sets it at the slot).
+TERRITORY: test infrastructure only; the bot's modules are NOT edited.
+- New: scripts/testDataDir.mjs, server/testDataDir.test.ts, test_test_data_dir.py.
+- Changed: conftest.py; scripts/gated_tests.sh (one export); package.json's `test:node` script (no CI workflow calls it; CI runs scripts/gated_tests.sh and `python -m pytest`); two tests' setups (server/durability.test.ts, test_durability.py).
+- The edits to storage_config.py and system_config.py that would also isolate python children of node tests are on their own branch, claude/loving-gauss-fvz23c-test-data-dir-bot, for the owner (trading bot modules).
+THE GENERATOR: server modules resolve `DATA_DIR || (/data exists ? "/data/voltrade" : "/tmp")`; storage_config.py and system_config.py pick /data/voltrade whenever /data exists and ignore DATA_DIR. Tonight's breaks: #2032 (the event-study boot test counted runs in the real heartbeat file, which is at its 12-run cap on this machine), then #2036 and #2038 (machine-dependent memory-census tests).
+PRIOR: a handful of files would write there. That was wrong: 41 did.
+MEASURED (main faee40d, DATA_DIR unset, each suite run once with a write tracer that names the test file):
+- Node tracer: an --import module logs fs writes under /data/voltrade or /tmp/voltrade*, with the test file from argv.
+- Python tracer: a pytest plugin using sys.addaudithook on open/rename/mkdir/remove logs the test node id.
+- A test's own mkdtemp directories are excluded.
+- NODE, 7 files:
+  - the real heartbeat file: faaTfrTextCheck, lazyPricesBackfill, xbrlFrames;
+  - real archive day files: fredMacro, ndbcBuoys, usgsQuakes, usgsVolcanoes.
+- PYTEST, 34 files: 28 at test time, plus 6 at collection.
+  - the kill switch: test_fixes_pr8, test_orphan_exit_matching, test_risk_kill_switch, test_track_fill_qty;
+  - the drawdown peak: test_patches_verification;
+  - portfolio drawdown: test_dd_halt_confirmation, test_risk_controls;
+  - the option fill ledger: eight options test files;
+  - options state, the fair-value log, position management, shadow stats, the health log, scan timings, the stress cache;
+  - config_overrides.json in the volume: test_options_v134_fixes wrote it, then removed it;
+  - the /tmp caches.
+- The mtime check (before/after listings of /data/voltrade) is NOT usable on this machine: the lead's concurrent runs in other worktrees write the same directory. The tracer counts only this run's processes.
+THE MECHANISM:
+1. NODE: scripts/gated_tests.sh sets NODE_OPTIONS="--import <repo>/scripts/testDataDir.mjs" on its node test-suite commands only (see LEAD REVIEW FIX below); `npm run test:node` sets the same.
+   - The test runner (--test) is left alone.
+   - Each test-file process with no DATA_DIR makes its own mkdtemp directory and sets DATA_DIR (and VOLTRADE_TEST_DATA_DIR) to it. The directory is removed at exit; none was left after a full run.
+   - A DATA_DIR that is already set is kept.
+2. PYTEST: conftest.py sets DATA_DIR and VOLTRADE_TEST_DATA_DIR in the environment. Then, at MODULE TOP, it imports storage_config and system_config itself and repoints their path values, before pytest collects (imports) any test module.
+   - storage_config has no functions; every path is computed at import. Repointed: every UPPER-case string equal to or under DATA_DIR, or under /tmp/voltrade_alt_cache. That is 33 names today (DATA_DIR, CACHE_DIR, ML_MODEL_PATH, TRADE_FEEDBACK_PATH, the four REGIME_* paths, FILLS_PATH, POSITION_MGMT_LOG_PATH, HEALTH_LOG_PATH, INSIDER_CACHE_PATH, the COT, FORM4, PRICE_PANEL, WALKFORWARD, EVENT_STUDY, FORECAST*, DOSSIER*, DEALER_GAMMA* and OPTIONS_EARNINGS_RUN paths, and the rest). The list is taken from the values, not hand-kept, so a path added later is covered.
+   - system_config: DATA_DIR is read lazily by load_config_overrides(). It is repointed, and `cfg` (which applied the real overrides file once at import) is rebuilt in place from BASE_CONFIG and the throwaway directory's overrides (none).
+   - A module that does `from storage_config import X` afterwards gets the repointed value (tested).
+   - `_hermetic_data_dir` asserts the repoint at session start and again at session end.
+   - `_hermetic_tmp_caches` redirects the four fixed /tmp caches: macro_data, etf_analyzer, etf_data_sources, social_data.
+   - The per-module fixtures already there are left as they were.
+3. RATCHET (test_test_data_dir.py):
+   - A test file naming the literal /data/voltrade fails unless it is on ALLOWED with its reason; ALLOWED holds 19 files, each asserting the path only as a string. A stale entry fails too.
+   - It PRINTS (never fails) the NOT YET ISOLATED list below.
+AFTER (same tracer, this branch):
+- Node: 0 files written under the real dirs.
+- Pytest: 0 files written under /data/voltrade.
+NOT YET ISOLATED (printed by the ratchet):
+- server/accountActivities.test.ts spawns `python3 -c`, which imports storage_config without conftest.py and resolves the real directory. Its only events were os.makedirs of /data/voltrade and /data/voltrade/form4_bulk, which already exist (no file written).
+- Python children of other node tests could not be traced where the test replaced PYTHONPATH, so treat this list as a floor.
+- storage_config's own import-time os.makedirs(FORM4_BULK_DIR) runs once on the real path when conftest.py imports it, before the repoint: a no-op where the directory exists, an empty directory where it does not.
+- test_diagnostic_false_positives writes its own literal /tmp/voltrade_macro_cache.json and removes it when it was absent (a /tmp cache, not state).
+- The -bot branch closes the first two.
+PROVE IT:
+- #2032's shape, as server/testDataDir.test.ts "a run recorded … is counted". Under the real defaults, the machine's file holds 12 runs of event_study_weekly and the test FAILS (12 → 12). Under the gate's setup it PASSES.
+- Python: on main the session's storage_config.DATA_DIR is /data/voltrade, so test_storage_config_and_system_config_point_at_the_sessions_own_directory fails there. It passes here.
+TESTS THAT DEPENDED ON REAL STATE (setup fixed, assertions unchanged):
+- server/durability.test.ts "archiveBaseDir resolves under /data": reads the production resolution with DATA_DIR removed for the call.
+- test_durability.py "storage_config prefers the volume": resolves in a fresh interpreter.
+COST (each suite once, one at a time, measured on the first build of this change; the lead's runs were sharing the machine, so treat ±10% as noise):
+- Node, --test-concurrency=2: 397 s before, 384 s after; 6,972 tests both times.
+- Pytest: 190 s before, 191 s after.
+- Final check of this variant (this branch's head): full pytest on 3.13 with the tracer 5,690 passed in 187 s; on Python 3.11 (CI's version, scratch venv) 5,690 passed in 212 s; the 14 node files around the change 140/140; counter ratchet OK, pins raised (tests_run_in_ci 1081, tests_gating_merge 1081, assertions 49863); tsc 6 <= 6.
+- Tracer on this head, pytest: 0 files written under /data/voltrade; the only events are no-op os.mkdir of directories that exist (at collection and in test_alpaca_feed) and test_diagnostic_false_positives' own /tmp cache file.
+LEAD REVIEW FIX (2026-12-09, same branch): the setup reaches the node TEST suites only.
+- The script-wide `export NODE_OPTIONS` also reached `node scripts/deploy_gate_smoke.mjs`. That process is no --test runner and had no DATA_DIR, so it got a throwaway DATA_DIR and passed it to the server it boots.
+- scripts/gated_tests.sh now sets NODE_OPTIONS per command, on the server suite, the client suite and the quarantined-test runs only (TEST_NODE_OPTIONS). The smoke and its build run exactly as on main. server/testDataDir.test.ts pins this: no export; every `npx tsx --test` line carries it; the smoke line does not; in package.json only `test:node` loads it.
+WHAT THE EXPORT ACTUALLY DID TO THE SMOKE (measured):
+- The two planted halts still applied. bot.ts reads the kill switch and liveness from HARD-CODED paths (/data/voltrade/voltrade_kill_switch.json, /data/voltrade/voltrade_liveness.json, then the /tmp fallbacks), not from DATA_DIR.
+- Smoke under the export, (a): "PASS: /api/health answered 200 in 3.8s (status=degraded, serving gates=server+database, liveness.dark=true, bot.status=killed)".
+- Smoke as the fixed gate runs it, (b): "PASS: … 200 in 2.3s (status=degraded, …, liveness.dark=true, bot.status=killed)".
+- What the export DID change: everything else the booted server reads through DATA_DIR came from an empty directory. That includes job heartbeats, the exit recorder's boot history, the archive base, the refresh state and the dataset ages. So the smoke no longer booted against the real default state, and the narrower scope is right.
+THE SMOKE CAN NO LONGER LOSE THIS SILENTLY:
+- It already failed (exit 2) when liveness.dark was not true. It only printed the rest.
+- It now also fails unless checks.bot.status is "killed", with a 2026-12-09 comment.
+- Control (fixture killSwitch:false, temporary, not committed): exit 2. The line reads "liveness.dark=false, bot.status=active", then "fixture did not apply — liveness.dark is not true". Without a kill switch the loop counts as active, so liveness also stops being dark; both now fail it.
+SWEEP of non-test node processes that inherited the old export (only gated_tests.sh's own children did; CI runs tsc_ratchet.sh, counter_ratchet.sh and `npm run build` as separate workflow steps):
+- the smoke, its `npm run build` (esbuild/vite plus script/build.ts copying datacore files: reads the repo, not DATA_DIR, so no effect), and the booted server (the redirect above);
+- node processes started by python tests inside the pytest suite (none read DATA_DIR for real state; they now run as on main);
+- nothing else. The visual harness and ui_coverage are not called by the gate; the visual harness is not in npm scripts with the setup.
+RE-RUN ON THE FIXED HEAD (one heavy job at a time):
+- Node suites with the setup and the write tracer, concurrency 2: 6,977/6,977 in 381 s. 0 files written under the real dirs; only accountActivities' `python3 -c` children made no-op mkdirs of directories that exist, as listed.
+- Full pytest on Python 3.11: 5,690 passed, 1 skipped, 208 s.
+- Smoke (b) as above.
+- Related tests: testDataDir, gatedTests and killSwitchAutoResume 40/40; test_kill_latch_residuals and test_test_data_dir 12/12.
+- Counter ratchet OK; assertions pin raised to 49867.
+LEAD, AT THE SLOT (2026-12-09 evening): CI failed the first push of this branch on its own new test, and only on CI. The runner has no /data, so the default data directory is /tmp, which is also the parent of the session's directory and of every pytest tmp_path; the check used a prefix and called dealer gamma's per-test decisions file "real state". `conftest.is_real_state` now compares with each name's original value, and uses the prefix only where the real directory can be told from a temp directory. One test covers both kinds of machine. Verified before the second push by running the whole Python suite on Python 3.11 as on a machine with no volume (os.path.isdir("/data") answering False): 5,706 passed; the one failure in that simulation is the fresh-interpreter test in test_durability.py, whose child process still sees this machine's real /data (an artifact of the simulation; it passed on the runner). The NASR refresh test, merged this morning, joined the ratchet's allowlist with its reason.
 STARVED: no.
 ## 2026-12-06 (Sun, ~23:40Z, built locally; held for the lead's merge order) [PIPELINE] — T-DATACORE (nasr_refresh_job.py + test_nasr_refresh_job.py, new; the three NASR builders moved from scripts/ to the repo root with shims left at the old paths; server/nasrTables.ts, server/nasrRefresh.ts + test, new; server/navFixes.ts, navAirways.ts, atcFrequencies.ts default path; server/jobHeartbeat.ts one registry entry; server/routes.ts one boot line) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — FAA NASR automatic rollover: the server builds each 28-day cycle itself and switches at 0901Z (v1.0.1604)
 VERSION: v1.0.1674 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).

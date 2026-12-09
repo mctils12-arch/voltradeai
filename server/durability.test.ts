@@ -66,7 +66,12 @@ test("every fs-writing server module is classified durable, tmp-by-design, or wi
 
 test("archiveBaseDir resolves under /data when the volume exists (the mount contract)", async () => {
   const { archiveBaseDir } = await import("./datacoreArchive");
-  const base = archiveBaseDir();
+  // the contract is about the PRODUCTION resolution: the test gate gives every test process its own DATA_DIR
+  // (scripts/testDataDir.mjs), so read the resolution with that variable out of the way, then put it back
+  const saved = process.env.DATA_DIR;
+  delete process.env.DATA_DIR;
+  let base: string;
+  try { base = archiveBaseDir(); } finally { if (saved !== undefined) process.env.DATA_DIR = saved; }
   if (fs.existsSync("/data")) {
     assert.ok(base.startsWith("/data/"), `volume present but archive base is ${base}`);
   } else {
