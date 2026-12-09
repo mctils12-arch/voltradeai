@@ -123622,8 +123622,8 @@ TESTS: worldReplay.test.ts +2: a count that does not add up is never printed, an
 HARNESS: the REPLAY FLIGHT battery now fails on any negative count, and fails unless a ragged range says it counts the hours it touches. It read "Planes: 1 of the 3 archive hours this window touches recorded (the first and last only in part)" at 1440, 390 and S24. Full `--page data`: 0 hard failures.
 STARVED: no.
 
-## 2026-12-08 — [PRODUCT] Submarine cables card: opens compact on Owners · Since · Countries · Length chips, answers in the owner's order, and says in plain words why a section stops at sea and which chart it was drawn from (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [PRODUCT] Submarine cables card: opens compact on Owners · Since · Countries · Length chips, answers in the owner's order, and says in plain words why a section stops at sea and which chart it was drawn from (v1.0.1644)
+VERSION: v1.0.1644 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 4 "cards". Files: client/src/lib/submarineCables.ts (+ test), scripts/submarine_cables_build.py (one enrichment stage + `--enrich-existing`), client/public/cables/submarine_cables.json (that stage's output), test_submarine_cables_build.py, the cables battery in scripts/visual_check.mjs. datamap.tsx is not touched: the card spreads into the existing Detail, so its new `stats` reach the existing chip row.
 OWNER (2026-12-07/08): "who onwer them where they go what data they have flowing etc" and "if they just randonly end or what they are".
 WHAT THE AUDIT SHOWED WE ALREADY HAVE (the audit entry of the same date): the card already had every asked-for row, but it opened fully expanded (no chips) with up to 20 rows in tag order. The open-water finding: every one of the 88 open-end ways that names a source cites a coastal chart or notice (KIS-ORCA, China MSA, LINZ, SIGCables, notices to mariners), and the line stops where that chart's coverage stops.
