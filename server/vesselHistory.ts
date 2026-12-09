@@ -22,7 +22,7 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import readline from "readline";
-import { Readable } from "stream";
+import { Readable, pipeline } from "stream";
 import type { R2Client } from "./r2Client";
 
 export const VH_MAX_IDS = 5;
@@ -63,7 +63,15 @@ export function dayRange(from: unknown, to: unknown): string[] | null {
 /** Stream one gzipped day: call onRow for each line whose id is wanted. */
 export async function scanGz(stream: Readable, want: Set<string>, onRow: (row: Record<string, unknown>) => void): Promise<number> {
   let malformed = 0;
-  const rl = readline.createInterface({ input: stream.pipe(zlib.createGunzip()), crlfDelay: Infinity });
+  // pipeline, never a bare .pipe(): .pipe() leaves the SOURCE with no error listener, so a read failing
+  // mid-file was an uncaught exception that would restart the container (the 2026-11-05 tile-proxy class;
+  // reproduced for this reader 2026-12-09). pipeline listens on both streams; the failure ends the line
+  // reader here and is thrown to the caller, which reports that day as "error".
+  let failed: Error | null = null;
+  const gunzip = zlib.createGunzip();
+  const rl = readline.createInterface({ input: gunzip, crlfDelay: Infinity });
+  rl.on("error", () => { /* reported through `failed` below */ });
+  pipeline(stream, gunzip, (e) => { if (e) { failed = e; rl.close(); } });
   for await (const line of rl) {
     if (!line) continue;
     // cheap pre-filter before JSON.parse: the id is the first key
@@ -73,6 +81,7 @@ export async function scanGz(stream: Readable, want: Set<string>, onRow: (row: R
     try { row = JSON.parse(line); } catch { malformed += 1; } // a malformed line is counted and skipped, never guessed
     if (row) onRow(row);
   }
+  if (failed) throw failed;
   return malformed;
 }
 
