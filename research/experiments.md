@@ -123879,7 +123879,7 @@ NOT IN THIS CHANGE: the power-grid archives in the bucket (header-verified manif
 STARVED: no (next: the power-grid archive manifests).
 
 ## 2026-12-08 (~22:15Z; stacked on the dataset-rows branch) [PIPELINE] — T-DATACORE (new scripts/grid_archive_manifest.py + test_grid_archive_manifest.py; datacore/datasets.json +6 rows, storage "bucket"; dataset_manifests.json / dataset_versions.jsonl; new datacore/dataset_ages.json; dataset_manifest.py: sha256 null only with an ETag, write_ages) + T-CLIENT (client/src/lib/datasetAge.ts imports the slim ages view: 1 line) + shared (research/experiments.md, ci/counter_baseline.txt) — POWER-GRID ARCHIVES IN THE BUCKET CARRY MANIFESTS: 171 archives (1.22 GB) read by header, then hashed once, without passing through the web server
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1655 (the lead sets it at the slot).
 WHY: Part 2, "every built dataset". The 171 power_*.pmtiles archives the grid toggles load live only in the R2 bucket (/tiles-r2/); nothing recorded what bytes they are.
 WHAT SHIPPED:
 - 6 datasets, one per region roll-up with its per-state/country archives (US 52, Canada 14, South America 14, Europe 49, Asia 39) plus HIFLD (3). The archive list is read from the arrays datamap.tsx draws the toggles from; a test fails when a toggle's archive is not declared.
@@ -123894,3 +123894,14 @@ DOWNSTREAM (two steps): (1) the Data quality page lists the six grid datasets wi
 OTHER CHECKS: counter ratchet OK (tests 1049 -> 1050, assertions 48628 -> 48659); tsc 6 <= 6. Harness: needs one --page data run (one client import line changed); not yet run for this branch.
 NOT IN THIS CHANGE: an MD5 cross-check of the single-part ETags against the bytes (possible from the same stream); a re-probe command for drift (the next header pass shows any changed ETag as a new version).
 STARVED: no.
+
+## 2026-12-09 ADDENDUM [REPAIR] — aircraft write cadence (v1.0.1652): measured on production, against the prior
+SAME SCRIPT AND VIEW AS THE BREAK NUMBERS (aircraft + imagery only, flat US view, 1280x720, lab software GL, 120 s window). Before = v1.0.1650, the same night; after = v1.0.1652.
+| zoom | writes per 120 s, before | after | prior | features per write | time to load one write |
+|---|---|---|---|---|---|
+| 3.6 (the default view) | 14 | 4 | "one write in three" (about 5) | 3,124 before, 4,069 after | 497 ms before, 617 ms after |
+| 4.2 | 14 | 7 | 6 or 7 | 3,751 before, 3,277 after | 472 ms before, 449 ms after |
+RESULT vs PRIOR: as expected at both zooms. The cost of one write is unchanged, as it should be: the change removes writes, it does not make one cheaper.
+ONE THING THE FIRST AFTER-RUN SHOWED: taken about a minute after the deploy, zoom 3.6 gave 9 writes, not 4. The server's worldwide snapshot was still filling after its restart (720, 1,027, 1,596, 2,261 ... 3,662 features in successive answers), so each poll changed the count by more than 5% and was written at once, which is the rule working. The steady-state run above was taken eight minutes after the deploy (4,060 to 4,093 features).
+NOT MEASURED: long-task totals are not compared. This machine was running builds during some of the runs, and the totals moved with that load (z4.2 before: 118 s of long tasks in a 120 s window).
+NIGHT TRAFFIC: these runs had 3,100 to 4,100 aircraft in the worldwide feed; the 2026-12-08 daytime run had 10,586. The write counts do not depend on the feature count; the saving per skipped write is larger by day.
