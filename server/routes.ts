@@ -168,6 +168,7 @@ import { bootLazyPricesBackfill } from "./lazyPricesBackfill";
 import { bootEarningsQoq } from "./earningsQoq";
 import { bootFilings13fClusters } from "./filings13fClusters";
 import { bootSnapshotRefresh } from "./snapshotRefresh";
+import { bootNasrRefresh } from "./nasrRefresh";
 import { bootDtccTrsPanel } from "./dtccTrsPanel";
 import { bootDtccTrsGate2 } from "./dtccTrsGate2";
 import { bootGithubGate2 } from "./githubGate2";
@@ -1732,6 +1733,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // serve the newer of that copy and the bundled one. VOLTRADE_SNAPSHOT_REFRESH=0
   // stops the job and the readers' use of the volume copies.
   bootSnapshotRefresh();
+  // FAA NASR cycle refresh (2026-12-06, server/nasrRefresh.ts): nightly build of the
+  // cycle in effect and the next; the readers switch at the 0901Z rollover.
+  // VOLTRADE_NASR_REFRESH=0 stops the job and the readers' use of the volume.
+  bootNasrRefresh();
   // The event panel of the registered DTCC equity-swap gate-2 test, built on
   // the volume from the vendor's dated files (server/dtccTrsPanel.ts): oldest
   // days first until it is whole, then one run a night; only 20:00-04:00 ET,

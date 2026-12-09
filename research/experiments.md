@@ -124387,3 +124387,89 @@ EVIDENCE: the whole Python suite, the gate's own command, one process, on both v
 NOT ESTABLISHED: which path made the first control fail on 3.11 on #2041 (not re-run; the new control does not depend on it). LESSON, compiled: a Python 3.11 environment with the suite's packages now exists on the session machine, and a change to a Python test that touches the collector or the heap is run on 3.11 before it is pushed.
 LOOP HEALTH: a third [REPAIR] on one test file in four days. The whole-heap calls left in the suite's process are this control (its outcome is the same whatever else the process holds) and the daemon tests, which assert only that a census answers; the general form of the fix (no test reads the machine's or the process's real state) is proposal P5 of today's constitutional audit, and its mechanism for DATA_DIR is being built on its own branch.
 STARVED: no.
+## 2026-12-06 (Sun, ~23:40Z, built locally; held for the lead's merge order) [PIPELINE] — T-DATACORE (nasr_refresh_job.py + test_nasr_refresh_job.py, new; the three NASR builders moved from scripts/ to the repo root with shims left at the old paths; server/nasrTables.ts, server/nasrRefresh.ts + test, new; server/navFixes.ts, navAirways.ts, atcFrequencies.ts default path; server/jobHeartbeat.ts one registry entry; server/routes.ts one boot line) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — FAA NASR automatic rollover: the server builds each 28-day cycle itself and switches at 0901Z (v1.0.1604)
+VERSION: v1.0.1674 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).
+TERRITORY: T-DATACORE, agent 5 (GridVision overhaul workstream G, approved "after G.3").
+WHY:
+- The bundled NASR tables (fixes, airways, ATC frequencies) were refreshed only when a session ran scripts/refresh_nasr.py and committed the files. They sat 9 days behind before #1945 (2026-12-05).
+- The A5 G-report named this the one FAA source with no automatic rollover.
+MEASURED BEFORE BUILDING:
+- The FAA posts a NASR bundle about four weeks ahead: 2026-12-24's CSV zip was Last-Modified 2026-11-25. Each bundle is about 22 MB (21,782,771 and 22,619,514 bytes).
+- nfdc.faa.gov answers HEAD with 503 and GET with 200 (and 206 for a range), so the job uses GET only.
+PRIOR (stated before the run): the existing builders, pointed at a staging directory, rebuild the cycle in effect identically to the committed tables. P 0.9.
+RESULT, a live run from the session machine (nasr_refresh_job.py --run into a scratch root): both cycles built in 3.9 s with a 56 MB peak.
+- 2026-11-26: 71,617 fixes, the same count #1945 committed; airways cycle 2026-10-29, which the FAA did not republish that cycle; 7,673 ATC airports.
+- 2026-12-24: 71,691 fixes; the airways ARE republished; 7,689 ATC airports.
+- A second run reads "present" and downloads nothing.
+WHAT:
+- nasr_refresh_job.py (repo root: the image ships root *.py only):
+  - builds the cycle in effect and the next one: download, then the six CSVs only, then the three builders into <cycle>.part/;
+  - accepts a build only if the fix table names that cycle and the fix, airway and ATC-airport counts are at least 90% of the bundled copy. build_nasr_atc's own real-airport checks stay on;
+  - renames the build into place and writes complete.json last;
+  - reports a next cycle the FAA has not posted as "not_posted", not an error;
+  - keeps the newest 3 cycles;
+  - one cycle's failure does not stop the other.
+- server/nasrTables.ts serves, for all three tables together, the newest complete volume cycle that is IN EFFECT (date ≤ the AIRAC cycle in force) and newer than the bundled fix table. A cycle staged ahead is never served early; otherwise the bundled file is served.
+- server/nasrRefresh.ts:
+  - runs the job once per ET day inside 00:00-01:00 ET, ahead of the 01:00 snapshot refresh so the two never stack;
+  - is registered as the heartbeat job nasr_refresh_nightly, so it has a Pipeline health row;
+  - every 20-min tick resets the three readers when the choice changes, so at the 0901Z rollover the staged cycle is served within one tick with no download.
+- Flag: VOLTRADE_NASR_REFRESH, default on. Off stops the job and ignores the volume.
+- The builders moved to the repo root. scripts/build_nasr_*.py now load the root module and re-export every name, so scripts/refresh_nasr.py and the tests keep working unchanged.
+NOT KNOWN AT BUILD TIME: whether Railway reaches nfdc.faa.gov. The first night's job row answers it; until a cycle is built, the bundled tables stay served.
+FOLLOW-UP (not in this PR):
+- research_state_check's nasr_cycle WARN still judges the COMMITTED file. With the server serving newer cycles, it should read the served cycle (the freshness table's NASR row once G.3 #1975 is merged) instead of warning on a lagging commit.
+- G.3's NASR row already reads the loaded table's cycle (navFixesCycle).
+TESTS:
+- test_nasr_refresh_job.py (6), with synthetic bundles and a fake opener:
+  - cycle math and the URL;
+  - built + not_posted + idempotent (no second download);
+  - a wrong-cycle bundle and an under-90% bundle are rejected and leave nothing;
+  - an HTTP 503 on one cycle does not stop the other;
+  - prune keeps 3 and clears .part;
+  - the builders ship at the root and the shims re-export.
+- server/nasrRefresh.test.ts (8):
+  - the choice rules, including "staged never served early", the flag and "an older volume copy never replaces a newer bundle";
+  - only complete cycles count, and the path flips to the volume at 2026-12-24 09:01Z;
+  - the bundled cycle is read from the first bytes;
+  - adoption resets the readers exactly once at the rollover;
+  - the schedule (window, once a day including across a restart, low disk, flag);
+  - the measured summary line parses to "two cycles built";
+  - the exec budget, and the wiring.
+- The existing NASR, heartbeat, atcFrequencies, repoFiles and research_state_check suites pass (Python 81, TS 41).
+- Ratchets: counters OK, with pins raised to what was measured (tests 1016 → 1018, assertions 46306 → 46370); tsc 6 ≤ 6.
+REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (10c6f5d) was replayed onto origin/main 6efde76.
+- CONFLICTS:
+  - research/experiments.md: both sides kept. This entry's VERSION now reads v1.0.1674.
+  - package.json and ci/counter_baseline.txt: main's taken. Pins re-measured and raised: tests 1077 -> 1079, assertions 49751 -> 49826.
+  - jobHeartbeat.ts and routes.ts merged without conflict. Main's builders (scripts/build_nasr_*.py) did not change between this branch's base and main, so the root copies are current.
+- FOOTPRINT, re-measured on the session machine with the server's exact command (python3 nasr_refresh_job.py --run --nice 19 --max-rss-mb 400, as a child process):
+  - Wall time 3.8 s; child peak RSS 53.1 MB (ru_maxrss of the child: the branch's "56 MB" was this peak RSS, not the download); CPU 2.2 s user.
+  - Built 2026-11-26 (71,617 fixes) and 2026-12-24 (71,691).
+  - On disk: 3.3 MB per complete cycle, at most 3 cycles kept (KEEP_CYCLES), so about 10 MB on the volume (<DATA_DIR>/nasr_refresh/, /data/voltrade on Railway, /tmp locally). The ~22 MB zip and the six CSVs are transient, in a temp directory inside that root, removed after each cycle.
+- HOW IT RUNS:
+  - Spawned by Node through execGroupKill (async child_process, process group killed at the 15-minute budget, SIGKILL). It runs at nice 19 with an address-space limit of 4 × 400 MB, and the daemon is not involved.
+  - The Node side does no work on its event loop beyond a 20-min unref'd tick, which reads a small directory and last_run.json.
+- WINDOW:
+  - decideNasrRefresh starts a run only inside 00:00-01:00 ET, once per ET day (also across a restart, via last_run.json). Nothing starts from 01:00 to 23:59 ET; a new test walks every 5 minutes of a day.
+  - A start at 00:59 can run at most to 01:14 (the budget), ahead of NYSE hours. It could overlap the 01:00 snapshot refresh only in that extreme case; the measured run is 3.8 s.
+- FAILURE:
+  - An unreachable FAA or a 503: that cycle "error", the other cycle still tried.
+  - A 403/404 on the next cycle: "not_posted", not an error.
+  - A partial or wrong bundle: "rejected" (missing CSVs, wrong cycle name, or under 90% of the bundled counts), and the build is deleted.
+  - In every case the served cycle is unchanged (only a complete.json cycle in effect and newer than the bundle is served). The heartbeat row names each cycle's state.
+- DATA-HEALTH FIT:
+  - No dataset-registry row for the NASR tables. They are not a map-layer artifact. Their currency is judged better by the existing FAA cycle row ("faa:nasr": served cycle against the AIRAC cycle in effect) than an age limit would be.
+  - A server-built cycle is not a repo artifact, so a manifest from committed bytes would describe the wrong copy. The 90% rule is this job's own shrink guard.
+  - Instead the served copy is wired into THAT row: its label now says "(built on this server)" when nasrChoice serves a volume cycle and "(bundled)" otherwise. The cycle and age it shows are the loaded table's (navFixesCycle), as before.
+- REGISTRY: nasr_refresh_nightly sits beside the other jobs. Switched off (VOLTRADE_NASR_REFRESH=0) it evaluates "not_due: disabled" and its freshness row reads "off", not missing (tested, with the control that an enabled job with no run past its grace IS missing).
+- BUILDERS: the root copies ship through the image's existing `COPY *.py ./`, so the Dockerfile is not touched. The shims at scripts/ keep scripts/refresh_nasr.py, test_build_nasr_atc.py, test_refresh_nasr.py and atcFrequencies.test.ts resolving; no datasets.json row names them.
+- UI: the Data quality freshness table (the FAA NASR row, now naming the copy served, plus the job's row) and the Pipeline health jobs panel. No route or register change; ui_coverage --check ok.
+- CHECKS:
+  - Every test file reading a touched file: 109 files, 1,534 tests, all pass (nasrRefresh.test.ts now 10: +2).
+  - pytest (test_build_nasr_atc, test_nasr_refresh_job, test_refresh_nasr, test_research_state_check): 81 passed.
+  - Counter ratchet OK; tsc 6 <= 6.
+  - npm run build OK, the three bundled tables staged in dist/datacore/aircraft. Deploy-gate smoke PASS (/api/health 200 in 2.2 s).
+- STILL OPEN (this entry's FOLLOW-UP): research_state_check's nasr_cycle WARN judges the committed file, not the served cycle.
+LEAD REVIEW (2026-12-09, before the slot): the job unpacks on the volume that also holds the archives, and only the download was capped (80 MB). The six CSVs it reads now have a limit on what they unpack to, 400 MB (measured on the 2026-11-26 bundle: 29.9 MB); a bundle that declares more is rejected before a byte is unpacked, and Python's zipfile never yields more than an entry declares. One test with a control.
+STARVED: no (next: G.4 cycle badges, then H after #1972's probe runs).

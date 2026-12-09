@@ -5,8 +5,7 @@
 // fixes lie on the airway; anything else (SID/STAR names, unknown idents,
 // airway-to-airway joins, a fix not on the airway) is left unplaced — never guessed.
 import fs from "fs";
-import path from "path";
-import { repoDataPath } from "./repoFiles";
+import { nasrTablePath } from "./nasrTables";
 import { lookupFix, lookupMagVar } from "./navFixes";
 import { airportByIdent } from "./airportsIndex";
 import { EARTH_RADIUS_NM, destinationPoint } from "../shared/flightPlanGeometry";
@@ -16,7 +15,7 @@ let cycle: string | null = null;
 
 export function loadNavAirways(jsonPath?: string): number {
   if (table) return table.size;
-  const p = jsonPath || repoDataPath(path.join("datacore", "aircraft", "nasr_airways.json"));
+  const p = jsonPath || nasrTablePath("nasr_airways.json");
   try {
     const d = JSON.parse(fs.readFileSync(p, "utf-8"));
     table = new Map(Object.entries(d.airways || {}) as [string, string[][]][]);
