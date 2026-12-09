@@ -25,6 +25,7 @@ import { unComtradeView } from "./unComtrade";
 import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { pipeWebBody } from "./streamSafety";
+import { passThroughTileStatus, tileCacheControl, upstreamTileHeaders } from "./tileCacheControl";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
@@ -463,17 +464,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const name = String(req.params.name || "");
     if (!/^[a-z0-9_]+\.pmtiles$/.test(name)) { res.status(400).json({ error: "bad tile name" }); return; }
     try {
-      const headers: Record<string, string> = {};
-      if (req.headers.range) headers.range = String(req.headers.range);
+      const headers = upstreamTileHeaders(req.headers);
       const up = await fetch(`${R2_TILES_BASE}/tiles/${name}`, { headers });
-      if (!up.ok && up.status !== 206) { res.status(up.status === 404 ? 404 : 502).end(); return; }
+      if (!passThroughTileStatus(up.status)) { res.status(up.status === 404 ? 404 : 502).end(); return; }
       res.status(up.status);
       for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "etag"]) {
         const v = up.headers.get(h);
         if (v) res.setHeader(h, v);
       }
-      res.setHeader("cache-control", "public, max-age=86400, immutable");
-      if (!up.body) { res.end(); return; }
+      // by name class (server/tileCacheControl.ts): content-named = a year, immutable; a fixed name = an hour + ETag
+      res.setHeader("cache-control", tileCacheControl(name));
+      if (!up.body || up.status === 304) { res.end(); return; }
       // 2026-11-05 REPAIR: pipeWebBody (stream.pipeline), never a bare .pipe()
       // of the fetch body — .pipe() leaves the upstream body with no error
       // listener, so a connection dying mid-tile (undici's TypeError:
