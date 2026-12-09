@@ -9834,7 +9834,11 @@ async function main() {
         scInfo.approx = st2.approx;
         if (!st2.approx || !Array.isArray(st2.approx.dash)) fail(`the approximate-path layer is missing or not dashed: ${JSON.stringify(st2.approx)}`);
         else if (JSON.stringify(st2.approx.dash) === JSON.stringify(st2.dash["submarine-cables-disused"]) || JSON.stringify(st2.approx.dash) === JSON.stringify(st2.dash["submarine-cables-planned"])) fail("approximate paths share a dash with disused/planned");
+        // the Legend was collapsed again after the type checks above: open it to read the row, then collapse it
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+        await page.waitForTimeout(300);
         const approxLegend = await page.evaluate(() => document.querySelector("[data-vt-cable-approx]")?.textContent || "");
+        await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
         if (!/not a surveyed route/.test(approxLegend)) fail(`the Legend row for approximate paths reads "${approxLegend}"`);
         const aspot = await page.evaluate(async () => {
           const m = window.__vtMap;
