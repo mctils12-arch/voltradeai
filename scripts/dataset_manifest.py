@@ -38,6 +38,15 @@ The manifest says what the bytes are, where they came from and when:
 Nothing is guessed: a value the builder cannot source is null (a source with
 no stated date has "as_of": null and does not move source_date).
 
+A SOURCE WITH ITS OWN LIMIT (2026-12-09): a source published on its own slow
+cadence (an annual report joined onto a register that is read fresh) may carry
+"max_age_h": <hours> and "max_age_note": "<why>". Such a source does not move
+source_date, because its newest edition is as new as that source gets; it is
+judged against its OWN limit instead, and the dataset is stale when ANY such
+source is past its limit. Without this an annual report made the whole dataset
+"stale" on the day it was joined. The limits travel to the server and the page
+in the ages view as `source_limits`.
+
 Where manifests live:
   * datacore/dataset_manifests.json — {"datasets": {<id>: <manifest of the version served>}} for
     datasets shipped in the repo (one JSON so the server bundle and the client can import it).
@@ -150,10 +159,19 @@ def archive_file_name(dataset_id, version, ext="pmtiles"):
     return f"{dataset_id}_{version.lower().replace('-', '_')}.{ext}"
 
 
+def has_own_limit(source):
+    """True for a source judged against its own max_age_h (see the module docstring)."""
+    v = source.get("max_age_h") if isinstance(source, dict) else None
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def oldest_as_of(sources):
-    """The oldest stated sources[].as_of, as the source wrote it (None when no source states one)."""
+    """The oldest stated sources[].as_of among the sources that set the dataset's clock, as the source
+    wrote it (None when none states one). A source with its own max_age_h does not set the clock."""
     best, best_s = None, None
     for s in sources:
+        if has_own_limit(s):
+            continue
         d = parse_when(s.get("as_of"))
         if d is not None and (best is None or d < best):
             best, best_s = d, s.get("as_of")
@@ -423,6 +441,13 @@ def validate_manifest(m):
         for s in m["sources"]:
             if not isinstance(s, dict) or not s.get("name") or "as_of" not in s or "licence" not in s:
                 p.append(f"source needs name, as_of, licence: {s!r}"[:200])
+            elif "max_age_h" in s:
+                if not has_own_limit(s) or s["max_age_h"] <= 0:
+                    p.append(f"source {s['name']!r}: max_age_h must be a positive number"[:200])
+                elif not isinstance(s.get("max_age_note"), str) or not s["max_age_note"].strip():
+                    p.append(f"source {s['name']!r}: a source with its own max_age_h needs a max_age_note saying why"[:200])
+                elif parse_when(s.get("as_of")) is None:
+                    p.append(f"source {s['name']!r}: a source with its own max_age_h needs a stated as_of"[:200])
         if m["source_date"] != oldest_as_of(m["sources"]):
             p.append("source_date is not the oldest sources[].as_of")
     if not isinstance(m["feature_count"], int) or isinstance(m["feature_count"], bool) or m["feature_count"] < 0:
@@ -700,13 +725,27 @@ def record(manifest, index_path=INDEX_PATH, log_path=LOG_PATH):
 AGE_FIELDS = ("dataset_id", "version", "built_at", "source_date", "feature_count", "count_unit", "verification")
 
 
+def source_limits_of(manifest):
+    """[{id, as_of, max_age_h}] for the manifest's sources that carry their own limit."""
+    return [{"id": s.get("id") or s["name"], "as_of": s["as_of"], "max_age_h": s["max_age_h"]}
+            for s in manifest.get("sources") or [] if has_own_limit(s)]
+
+
+def _age_row(m):
+    row = {f: m[f] for f in AGE_FIELDS if f in m}
+    limits = source_limits_of(m)
+    if limits:
+        row["source_limits"] = limits
+    return row
+
+
 def ages_of(idx):
     """The slim view the server and the browser bundle (datacore/dataset_ages.json): only what the stale
     alarm and the status lines read, so the page does not carry every manifest's artifact list."""
     return {
         "_doc": ("Generated from datacore/dataset_manifests.json by scripts/dataset_manifest.py write_ages(); never "
                  "hand-edited. The fields shared/datasetFreshness.ts reads, per served dataset."),
-        "datasets": {k: {f: m[f] for f in AGE_FIELDS if f in m} for k, m in sorted((idx.get("datasets") or {}).items())},
+        "datasets": {k: _age_row(m) for k, m in sorted((idx.get("datasets") or {}).items())},
         "refused": dict(sorted((idx.get("refused") or {}).items())),
         "last_run": dict(sorted((idx.get("last_run") or {}).items())),
     }
