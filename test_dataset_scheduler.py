@@ -152,3 +152,34 @@ def test_plan_cli_changes_nothing(capsys):
     out = json.loads(capsys.readouterr().out)
     assert {x["id"] for x in out} == {d["id"] for d in ds.dm.load_registry()["datasets"]}
     assert open(ds.dm.INDEX_PATH).read() == before
+
+
+def test_scrub_removes_credentials_from_a_recorded_reason():
+    env = {"EIA_API_KEY": "abcd1234efgh5678", "HOME": "/root", "SHORT_TOKEN": "x1"}
+    raw = ("urllib.error.HTTPError: https://api.example.gov/v2/series?api_key=abcd1234efgh5678&frequency=monthly "
+           "403; header Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig and token=zzzzzzzzzzzz; "
+           "value abcd1234efgh5678 again")
+    out = ds.scrub(raw, env)
+    assert "abcd1234efgh5678" not in out and "eyJhbGciOiJIUzI1NiJ9" not in out and "zzzzzzzzzzzz" not in out
+    # what says WHY the build failed is kept
+    assert "urllib.error.HTTPError: https://api.example.gov/v2/series?api_key=[removed]&frequency=monthly 403" in out
+    assert "Bearer [removed]" in out and "token=[removed]" in out
+    # control: an ordinary error line is untouched, and a short env value is never used as a pattern
+    plain = "SystemExit: no Overpass mirror answered (x1 tries)"
+    assert ds.scrub(plain, env) == plain
+    assert ds.scrub(None) is None and ds.scrub("") == ""
+
+
+def test_a_failed_run_records_a_scrubbed_reason(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_SOURCE_TOKEN", "supersecretvalue123")
+    root = tmp_path / "repo"
+    (root / "scripts").mkdir(parents=True)
+    (root / "scripts" / "b.py").write_text(
+        "import os, sys\nsys.stderr.write('GET https://x.example/a?token=' + os.environ['FAKE_SOURCE_TOKEN'] + ' -> 403\\n')\nsys.exit(3)\n")
+    index = tmp_path / "index.json"
+    index.write_text(json.dumps({"datasets": {}, "refused": {}}))
+    decl = {"id": "t", "storage": "repo", "builder": "scripts/b.py", "budget_s": 30, "rebuild_every_h": 1}
+    rec = ds.run_one(decl, work_dir=str(tmp_path / "work"), root=str(root), index_path=str(index))
+    assert rec["outcome"] == "failed" and rec["exit_code"] == 3
+    assert "supersecretvalue123" not in json.dumps(rec)
+    assert rec["reason"].endswith("GET https://x.example/a?token=[removed] -> 403")

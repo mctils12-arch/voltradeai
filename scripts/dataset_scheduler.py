@@ -40,11 +40,14 @@ A tileset is not run here: its build is the lead's tileset_bake.py flow (publish
 needs bucket keys); `plan` still lists it when due.
 
 Every run appends one line to datacore/dataset_runs.jsonl (append-only) and sets
-`last_run[<id>]` in datacore/dataset_manifests.json.
+`last_run[<id>]` in datacore/dataset_manifests.json. A failed run's reason is the
+end of the builder's error output with credentials removed (`scrub()`): it is
+committed and it is shown on the public freshness row.
 """
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -60,6 +63,28 @@ RUNS_PATH = os.path.join(ROOT, "datacore", "dataset_runs.jsonl")
 OUTCOMES = ("published", "unchanged", "refused", "failed", "timeout")
 RETRY_AFTER_H = {"failed": 6, "timeout": 12, "refused": 24}
 STDERR_TAIL = 600
+
+
+_SECRET_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.I)
+_SECRET_PARAM = re.compile(r"([?&;\s\"'(]|^)([A-Za-z0-9_.-]*(?:key|token|secret|password|passwd|signature|sig|auth)[A-Za-z0-9_.-]*=)[^&\s\"')]+", re.I)
+_BEARER = re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}", re.I)
+
+
+def scrub(text, environ=None):
+    """A builder's error text with anything that could be a credential removed.
+
+    The reason of a failed run is committed (datacore/dataset_runs.jsonl, the index's last_run)
+    and shown on the public freshness row, so it must never carry a key: the value of every
+    environment variable whose NAME says key/token/secret/password is cut out, and so is the
+    value of any key=/token=/sig= parameter and any Bearer/Basic credential."""
+    if not text:
+        return text
+    env = os.environ if environ is None else environ
+    for name, val in env.items():
+        if val and len(val) >= 8 and _SECRET_NAME.search(name):
+            text = text.replace(val, "[removed]")
+    text = _SECRET_PARAM.sub(lambda m: m.group(1) + m.group(2) + "[removed]", text)
+    return _BEARER.sub(lambda m: m.group(1) + " [removed]", text)
 
 
 def _hours(a_ms, b_ms):
@@ -157,7 +182,7 @@ def run_one(decl, *, work_dir, root=ROOT, index_path=dm.INDEX_PATH, python=sys.e
         "exit_code": code,
         "version": (ref or {}).get("version") if outcome == "refused" else (now or {}).get("version"),
         "previous_version": before["version"] if before else None,
-        "reason": (ref or {}).get("reason") if outcome == "refused" else (err.strip()[-STDERR_TAIL:] or None) if outcome in ("failed", "timeout") else None,
+        "reason": (ref or {}).get("reason") if outcome == "refused" else (scrub(err.strip())[-STDERR_TAIL:] or None) if outcome in ("failed", "timeout") else None,
     }
 
 
