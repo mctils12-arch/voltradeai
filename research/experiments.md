@@ -124168,7 +124168,7 @@ RESULT: 17 of 17 pass on the machine where it failed; the real file's size and t
 PRIOR: expected the fix to be the isolation alone; it was.
 NOT DONE: the 12 runs earlier test runs left in this machine's /data/voltrade file (a session container, not production).
 ## 2026-12-08 [PIPELINE] — scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 5, EVENTS ON ASSETS): scripts/asset_events_build.py + test_asset_events_build.py (new), client/src/lib/assetEvents.ts + test (new), three registry symbols in client/src/lib/mapIcons.ts + shared (research/experiments.md, research/wishlist.md). Stacked on the wells branch. Page wiring waits for the lead's tileset reader.
-VERSION: v__TBD__ (set by the lead at the merge slot).
+VERSION: v1.0.1664 (set by the lead at the merge slot).
 READING CONFIRMED AGAINST THE REPO: the existing event machinery is server/disruptionEvents.ts (World Replay B3). It holds RAW detections that rules compute over our own archives at read time (GNSS onset, strait drop, FAA programs), served by /api/data/disruptions on the Time Machine clock. Regulator-published incident reports are not detections, and they are static monthly files, so they are a baked tileset of RAW records following the same convention: a dated record, its source, what was observed, kind RAW, never read by trading. Nothing interpreted is produced. A "likely outage" reading would be a SIGNAL under the ROOT VALIDATION LADDER and stays unbuilt.
 PRIOR: PHMSA publishes located operator reports since 2010. The phmsa.dot.gov CDN refuses scripted downloads, but the DOT data portal mirrors the same files (Rights: public). Serious incidents are a small share. BSEE does not publish located incident records.
 MEASURED (2026-12-08):
