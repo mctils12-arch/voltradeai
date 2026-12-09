@@ -119,7 +119,7 @@
   ],
   "GET /api/data/aircraft/hexes": [
    "plumbing",
-   "internal lookup"
+   "internal lookup for scripts/build_entity_spine.py; built in the background, 503 warming until the first archive pass"
   ],
   "GET /api/data/query": [
    "partial",
