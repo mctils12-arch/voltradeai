@@ -123654,7 +123654,7 @@ OTHER CHECKS: counter ratchet OK (tests 1046 -> 1047, assertions 48428 -> 48446)
 NOT VERIFIED: no browser was driven; production headers will be read after the deploy (`curl -sI -r 0-1 /tiles-r2/power_tx.pmtiles` should show max-age=3600 and no immutable).
 STARVED: no (next: the server range cache).
 ## 2026-12-08 [PIPELINE] — T-DATACORE (server/tilesetPointers.ts new + test) + T-CLIENT (client/src/lib/tileset.ts new + test, scripts/visual_check.mjs fixture routes, scripts/fixtures/tiles/README.md) + shared (server/routes.ts: one route; package.json, research/experiments.md) — THE PAGE LEARNS WHICH VERSION OF A BAKED TILESET TO LOAD FROM THE BUCKET'S POINTER, NOT FROM THE BUNDLE (Map Master Prompt, Part 1: the baked tileset pipeline, second piece)
-VERSION: v__TBD__
+VERSION: v1.0.1646
 WHY: a layer that hard-codes its archive's file name needs a deploy (and so a bot restart) for every data refresh, and the bucket proxy has been sending `immutable` for fixed names, which hid a re-upload for a day. With content-named archives plus a pointer, a refresh is two writes to the bucket and reaches every open page at its next read of the route.
 BUILT:
 - server/tilesetPointers.ts: reads `tiles/<id>.current.json` for each registry row with storage "r2" over the bucket's public address (no keys), refuses a pointer that is not a published manifest of that tileset (wrong id, a rejected or unpublished candidate, a file name the proxy would not pass or that belongs to another tileset, no sublayers), caches for 5 minutes with one shared read for concurrent callers, and keeps the last good manifest when a read fails, marked `held` with the time it was first held and the newest reason. A tileset never read successfully is listed as `unavailable` with why.
