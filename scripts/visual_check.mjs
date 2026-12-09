@@ -7610,6 +7610,63 @@ async function main() {
             fail("driver error — " + String(e?.message || e).replace(/\s+/g, " ").slice(0, 300));
           }
         }
+        // ── OVERLAY AVOIDANCE ([PRODUCT] 2026-12-08; owner: "the controls shoot to the side when the layers
+        // tab is open, but the legend doesn't ... nothing to block and move over when needed and move back when
+        // needed"). A legend dragged to the top-right sat on the open layers panel; an expanded legend covered
+        // the nav cluster's cards. lib/overlayAvoid.ts slides the legend clear of the panel and steps the cluster
+        // out of the legend's way; both return when the cause goes away.
+        if (vp.w >= 1024) {
+          const fail = (m) => checks.failures.push("overlay avoid: " + m);
+          try {
+            if (!(await page.$(".vt-map-controls > .vt-layer-panel"))) { await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {}); await page.waitForTimeout(300); }
+            const head = await page.$('[data-vt-legend-float] .vt-legend-head[aria-expanded="false"]');
+            if (head) { await head.click(); await page.waitForTimeout(200); }
+            const place = (where) => page.evaluate((where) => {
+              const f = document.querySelector("[data-vt-legend-float]");
+              const host = document.querySelector(".vt-map-page").getBoundingClientRect();
+              if (!f) return false;
+              if (where === "reset") { for (const k of ["left", "top", "right", "bottom", "width"]) f.style[k] = ""; return true; }
+              const panel = document.querySelector(".vt-map-controls > .vt-layer-panel");
+              const cards = [...document.querySelectorAll(".vt-nav-cluster .vt-nav-card")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+              const x = where === "panel" && panel ? panel.getBoundingClientRect().left - host.left - 150
+                : cards.length ? Math.min(...cards.map((r) => r.left)) - host.left - 60 : 0;
+              f.style.left = `${Math.round(x)}px`; f.style.top = "10px"; f.style.right = "auto"; f.style.bottom = "auto";
+              return true;
+            }, where);
+            const read = () => page.evaluate(() => {
+              const ov = (a, b) => a.width > 0 && b.width > 0 && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+              const f = document.querySelector("[data-vt-legend-float]");
+              const panel = document.querySelector(".vt-map-controls > .vt-layer-panel");
+              const host = document.querySelector(".vt-map-page").getBoundingClientRect();
+              const lr = f?.getBoundingClientRect();
+              const cards = [...document.querySelectorAll(".vt-nav-cluster .vt-nav-card")].map((c) => c.getBoundingClientRect()).filter((r) => r.width > 0);
+              const out = [];
+              if (lr && panel && ov(lr, panel.getBoundingClientRect())) out.push("the legend covers the layers panel");
+              cards.forEach((c, i) => {
+                if (lr && ov(lr, c)) out.push(`the legend covers nav card ${i + 1}`);
+                if (panel && ov(c, panel.getBoundingClientRect())) out.push(`nav card ${i + 1} sits on the layers panel`);
+                if (c.left < host.left - 1 || c.right > host.right + 1 || c.top < host.top - 1 || c.bottom > host.bottom + 1) out.push(`nav card ${i + 1} is off the page`);
+              });
+              if (lr && (lr.left < host.left - 1 || lr.right > host.right + 1)) out.push("the legend is off the page");
+              return { out, tx: f ? getComputedStyle(f).translate : "none", ctx: getComputedStyle(document.querySelector(".vt-nav-cluster") ?? document.body).translate };
+            });
+            await place("panel"); await page.waitForTimeout(450);
+            let r = await read(); r.out.forEach((m) => fail("layers panel open, legend dragged against it: " + m));
+            await page.screenshot({ path: path.join(OUT, `${name}-overlay-avoid-panel-${vp.w}.png`) });
+            await place("cluster"); await page.waitForTimeout(450);
+            r = await read(); r.out.forEach((m) => fail("legend expanded over the nav cluster: " + m));
+            await page.screenshot({ path: path.join(OUT, `${name}-overlay-avoid-cluster-${vp.w}.png`) });
+            // ...and both move back once the cause is gone
+            await place("reset"); await page.waitForTimeout(450);
+            r = await read();
+            const zero = (t) => !t || t === "none" || /^0px( 0px)?$/.test(t);
+            if (!zero(r.tx)) fail(`the legend did not return home (translate ${r.tx})`);
+            if (!zero(r.ctx)) fail(`the nav cluster did not return home (translate ${r.ctx})`);
+            checks.info.overlayAvoid = r.out.length ? r.out.join("; ") : "clear";
+          } catch (e) {
+            fail("driver error — " + String(e?.message || e).replace(/\s+/g, " ").slice(0, 300));
+          }
+        }
         // restore collapsed-by-default state for the phone screenshot honesty
         if (vp.touch) await page.click('.vt-layer-panel [aria-label="Collapse layers panel"]').catch(() => {});
       } catch (e) {

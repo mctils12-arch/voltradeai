@@ -305,6 +305,7 @@ import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNo
 import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
+import { attachOverlayAvoid } from "@/lib/overlayAvoid";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
@@ -2873,6 +2874,15 @@ export default function DataMapPage() {
     const el = legendFloatRef.current;
     if (el && !applyPanelPos(el, "legend-float")) clearPanelPos(el);
   }, [legendOpen, mapReady]);
+  // OVERLAY AVOIDANCE (human 2026-12-08): the legend slides clear of the
+  // open layers panel and back when it closes; the nav cluster steps out of
+  // an expanded legend's way and back when it collapses. One observer-driven
+  // pass (lib/overlayAvoid.ts) — no map events.
+  useEffect(() => {
+    if (!mapReady) return;
+    const page = document.querySelector<HTMLElement>("[data-vt-map]");
+    return page ? attachOverlayAvoid(page) : undefined;
+  }, [mapReady]);
   // WHEEL PASS-THROUGH (2026-08-13 live report: "i cant see space it wont
   // let me zoom out" — the legend's overflow body swallowed every wheel
   // over its 272px × 46vh box, so zooming with the cursor there did

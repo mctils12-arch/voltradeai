@@ -2431,6 +2431,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   background: rgba(13, 22, 38, 0.94); border: 1px solid rgba(120, 168, 255, 0.16);
   border-radius: 10px; backdrop-filter: blur(6px);
   display: flex; flex-direction: column; max-height: 46vh;
+  /* overlay avoidance (lib/overlayAvoid.ts, 2026-12-08): slides clear of the
+     open layers panel and back when it closes */
+  translate: var(--vt-avoid-x, 0px) 0px;
+  transition: translate 0.2s ease;
 }
 .vt-legend-float-bar {
   display: flex; align-items: center; justify-content: center;
@@ -4526,7 +4530,10 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   position: absolute; right: 16px; top: 16px; bottom: 16px; z-index: 12;
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 10px; width: 144px; overflow: hidden; pointer-events: none;
-  transition: right 0.2s ease;
+  /* --vt-avoid-*: overlay avoidance (lib/overlayAvoid.ts) steps the cluster
+     out of an expanded legend's way and back (2026-12-08) */
+  translate: var(--vt-avoid-x, 0px) var(--vt-avoid-y, 0px);
+  transition: right 0.2s ease, translate 0.2s ease;
 }
 .vt-nav-cluster > * { pointer-events: auto; flex: none; }
 /* desktop layers panel open (width min(320px,100vw-24)) → slide inboard so
