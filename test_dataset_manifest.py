@@ -412,11 +412,21 @@ def test_publish_repo_build_refusal_keeps_the_served_file_and_the_candidate(tmp_
     assert open(kept, "rb").read() == b'{"features":[1]}'
     assert json.load(open(os.path.join(m["rejected_candidate_dir"], "manifest.json")))["guard"]["reason"]
     assert [x["status"] for x in _log(tmp_path)] == ["published", "rejected"]
-    assert dm.load_index(str(tmp_path / "idx.json"))["datasets"]["x"]["version"] == first["version"]
+    idx = dm.load_index(str(tmp_path / "idx.json"))
+    assert idx["datasets"]["x"]["version"] == first["version"]
+    # the last refusal is kept beside the served version, for the freshness table
+    assert idx["refused"]["x"] == {"version": m["version"], "built_at": m["built_at"], "reason": m["guard"]["reason"]}
     # the same shrink, with the documented override, publishes and says why
     m2 = _publish(tmp_path, root, b'{"features":[1]}', 1, override_reason="the source withdrew two records")
     assert m2["status"] == "published" and m2["guard"]["verdict"] == "overridden"
     assert (root / "d" / "x.json").read_bytes() == b'{"features":[1]}'
+    assert dm.load_index(str(tmp_path / "idx.json"))["refused"] == {}  # a passing build clears it
+
+
+def test_registry_declares_age_and_cadence_for_every_dataset():
+    for d in dm.load_registry()["datasets"]:
+        assert isinstance(d["max_age_h"], (int, float)) and isinstance(d["rebuild_every_h"], (int, float)), d["id"]
+        assert 0 < d["rebuild_every_h"] < d["max_age_h"], f"{d['id']}: stale must come after the rebuild is due"
 
 
 # ── the committed datasets ───────────────────────────────────────────────────

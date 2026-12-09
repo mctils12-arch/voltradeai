@@ -1,0 +1,98 @@
+// datasetFreshness.ts — the stale alarm for BUILT map datasets (/data map work
+// order Part 2, piece 3). One judgement, used by the server's freshness table
+// (server/datasetFreshness.ts -> /api/data/freshness and /api/health) and by
+// each layer's status line on the map (client/src/lib/datasetAge.ts), so the
+// two can never disagree.
+//
+// The inputs are the declaration (datacore/datasets.json: max_age_h,
+// rebuild_every_h) and the served manifest (voltrade.dataset_manifest/1,
+// scripts/dataset_manifest.py). The data's age runs from the manifest's
+// source_date (the OLDEST stated source as_of): a file rebuilt yesterday from a
+// register last published in March is as old as March. A manifest with no
+// stated source date falls back to built_at, and says so.
+//
+//   fresh  age <= max_age_h (a rebuild may already be due: rebuild_every_h)
+//   stale  age >  max_age_h
+//   dead   no manifest at all (nothing says what is served)
+// A stale dataset is still drawn: the alarm tells, it never hides. On the
+// server it only DEGRADES (the freshness block never gates; healthGate.ts).
+
+export interface DatasetDecl {
+  id: string;
+  label: string;
+  layer: string;
+  storage: "repo" | "r2";
+  builder: string;
+  rebuild_every_h: number;
+  max_age_h: number;
+}
+
+/** the fields of a voltrade.dataset_manifest/1 this judgement reads */
+export interface DatasetManifestLite {
+  dataset_id: string;
+  version: string;
+  built_at: string;
+  source_date: string | null;
+  feature_count: number;
+}
+
+export interface RefusedBuild { version: string; built_at: string; reason: string | null }
+
+export type DatasetStatus = "fresh" | "stale" | "dead";
+
+export interface DatasetAge {
+  status: DatasetStatus;
+  /** hours since the age basis; null without a manifest */
+  age_h: number | null;
+  basis: "source_date" | "built_at" | null;
+  /** the instant the age is measured from (ISO), null without a manifest */
+  as_of: string | null;
+  /** the rebuild cadence has passed (the scheduler's cue; not an alarm by itself) */
+  rebuild_due: boolean;
+  version: string | null;
+}
+
+const H = 3_600_000;
+
+/** ISO date or datetime -> ms; a bare date is its 00:00 UTC */
+export function whenMs(s: string | null | undefined): number | null {
+  if (!s) return null;
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(s) ? Date.parse(`${s}T00:00:00Z`) : Date.parse(s);
+  return Number.isFinite(t) ? t : null;
+}
+
+export function datasetAge(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h">, m: DatasetManifestLite | null | undefined, nowMs: number): DatasetAge {
+  if (!m) return { status: "dead", age_h: null, basis: null, as_of: null, rebuild_due: false, version: null };
+  const src = whenMs(m.source_date);
+  const built = whenMs(m.built_at);
+  const basis = src != null ? "source_date" : built != null ? "built_at" : null;
+  const t = src ?? built;
+  if (t == null) return { status: "dead", age_h: null, basis: null, as_of: null, rebuild_due: false, version: m.version };
+  const age = Math.max(0, Math.round(((nowMs - t) / H) * 10) / 10);
+  return {
+    status: age > decl.max_age_h ? "stale" : "fresh",
+    age_h: age,
+    basis,
+    as_of: new Date(t).toISOString(),
+    rebuild_due: age > decl.rebuild_every_h,
+    version: m.version,
+  };
+}
+
+function days(h: number): string {
+  const d = h / 24;
+  return d < 1 ? `${Math.max(1, Math.round(h))} h` : `${Math.round(d)} d`;
+}
+
+/** The sentence a freshness-table row and a layer status line both carry. */
+export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h">, a: DatasetAge, refused?: RefusedBuild | null): string {
+  if (a.status === "dead") return "no manifest recorded: what is served is not described (scripts/dataset_manifest.py)";
+  const basis = a.basis === "built_at" ? "built" : "data as of";
+  const parts = [
+    `${basis} ${a.as_of!.slice(0, 10)}, ${days(a.age_h!)} old`,
+    a.status === "stale" ? `STALE: past its ${days(decl.max_age_h)} limit` : `stale after ${days(decl.max_age_h)}`,
+  ];
+  if (a.rebuild_due) parts.push(`rebuild due (every ${days(decl.rebuild_every_h)})`);
+  if (refused) parts.push(`last rebuild refused ${refused.built_at.slice(0, 10)}: ${refused.reason ?? "no reason recorded"}`);
+  return parts.join("; ");
+}

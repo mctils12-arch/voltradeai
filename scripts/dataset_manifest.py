@@ -510,7 +510,7 @@ def artifact_commit(path, cwd=ROOT):
 # ── the repo's records ───────────────────────────────────────────────────────
 def load_index(path=INDEX_PATH):
     if not os.path.exists(path):
-        return {"datasets": {}}
+        return {"datasets": {}, "refused": {}}
     with open(path) as f:
         return json.load(f)
 
@@ -537,18 +537,29 @@ def record(manifest, index_path=INDEX_PATH, log_path=LOG_PATH):
     os.makedirs(os.path.dirname(log_path), exist_ok=True)
     with open(log_path, "a") as f:
         f.write(json.dumps(manifest, separators=(",", ":"), ensure_ascii=False) + "\n")
+    if manifest["status"] not in ("published", "rejected"):
+        return
+    idx = load_index(index_path)
+    did = manifest["dataset_id"]
+    refused = idx.setdefault("refused", {})
     if manifest["status"] == "published":
-        idx = load_index(index_path)
-        idx.setdefault("datasets", {})[manifest["dataset_id"]] = manifest
-        idx["datasets"] = dict(sorted(idx["datasets"].items()))
-        idx["_doc"] = ("The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped "
-                       "in the repo. Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest "
-                       "ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.")
-        tmp = index_path + ".tmp"
-        with open(tmp, "w") as f:
-            json.dump(dict(sorted(idx.items())), f, indent=1, ensure_ascii=False)
-            f.write("\n")
-        os.replace(tmp, index_path)
+        idx.setdefault("datasets", {})[did] = manifest
+        refused.pop(did, None)  # a later published version supersedes the last refusal
+    else:
+        # the last refused rebuild, so the freshness table can say so until a build passes
+        refused[did] = {"version": manifest["version"], "built_at": manifest["built_at"],
+                        "reason": manifest["guard"].get("reason")}
+    idx["datasets"] = dict(sorted(idx.get("datasets", {}).items()))
+    idx["refused"] = dict(sorted(refused.items()))
+    idx["_doc"] = ("The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped "
+                   "in the repo, and the last refused rebuild of each that has one (cleared when a build passes). "
+                   "Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, "
+                   "published or rejected, is in datacore/dataset_versions.jsonl.")
+    tmp = index_path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(dict(sorted(idx.items())), f, indent=1, ensure_ascii=False)
+        f.write("\n")
+    os.replace(tmp, index_path)
 
 
 def shrink_limits(dataset_id, registry=None):

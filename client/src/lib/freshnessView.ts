@@ -5,7 +5,7 @@
 export type FreshStatus = "fresh" | "late" | "stale" | "dead" | "idle" | "event" | "session" | "off";
 export interface FreshRow {
   id: string;
-  group: "archive" | "faa" | "job";
+  group: "archive" | "faa" | "job" | "dataset";
   label: string;
   newest: string | null;
   cadence_h: number | null;
@@ -55,7 +55,7 @@ export const FRESH_COLOR: Record<FreshStatus, string> = {
   session: "var(--text-tertiary)",
   off: "var(--text-tertiary)",
 };
-export const FRESH_GROUP_LABEL: Record<FreshRow["group"], string> = { archive: "archive", faa: "FAA cycle", job: "scheduled job" };
+export const FRESH_GROUP_LABEL: Record<FreshRow["group"], string> = { archive: "archive", faa: "FAA cycle", job: "scheduled job", dataset: "built map dataset" };
 
 /** an age or a cadence in hours, read at a glance */
 export function fmtHours(h: number | null): string {

@@ -1,5 +1,5 @@
 {
- "_doc": "The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped in the repo. Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.",
+ "_doc": "The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped in the repo, and the last refused rebuild of each that has one (cleared when a build passes). Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.",
  "datasets": {
   "offshore_platforms": {
    "schema": "voltrade.dataset_manifest/1",
@@ -384,5 +384,6 @@
     "reason": null
    }
   }
- }
+ },
+ "refused": {}
 }
