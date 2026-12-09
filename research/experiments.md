@@ -37352,7 +37352,7 @@ change, so it is created directly rather than proposed in wishlist.md.
 | Audit | Cadence | Last run | Next due |
 |---|---|---|---|
 | STALENESS AUDIT | 30d | 2026-11-18 | 2026-12-18 |
-| CONSTITUTIONAL AUDIT | 30d | 2026-11-08 | 2026-12-08 |
+| CONSTITUTIONAL AUDIT | 30d | 2026-12-09 | 2027-01-08 |
 | CALENDAR YEAR-ADD | annual (December) | 2026-11-12 (2027 dates, #1747) | 2027-12-01 |
 
 CONSTITUTIONAL AUDIT run 2026-09-20 (scheduled-routine session, see the
@@ -124917,4 +124917,25 @@ HARNESS:
 - `fleetrow`: 0 hard failures.
 - Full `data`, run once: 0 hard failures (31 passes, data-fleetrow included).
 - Screenshots reviewed: the building line at 390, and the row's building note at 1440.
+## 2026-12-09 [RULE-REVIEW] — CONSTITUTIONAL AUDIT, fifth run (due 2026-12-08) — documents only (research/wishlist.md, research/experiments.md); CLAUDE.md not edited
+VERSION: v__TBD__ (the lead sets it at the slot).
+TERRITORY: shared research/* only. Agent B at the lead's request; no build, no harness.
+PRIOR: three to six findings; most of the lead's five candidate conflicts would turn out real.
+RESULT: 9 proposals filed in research/wishlist.md under "CONSTITUTIONAL AUDIT 2026-12-09", with exact before/after text each, ranked by attention cost:
+- P1, versioning: MERGE-ORDER (2) "read-and-increment at commit time" vs the v__TBD__-at-the-slot practice.
+- P2: datamap.tsx made a SHARED file (wiring lines only).
+- P3: the open-PR cap vs the session fall-through.
+- P4: an addendum does not count as a session in the thrash ratio.
+- P5: tests never read the machine's real state or speed (three breaks tonight from one generator).
+- P6: destructive jobs act only behind a switch; the archive expiry is listed.
+- P7, stale facts: the deploy-freeze paragraph, bot.ts's size, the RunPod job count.
+- P8: "one logical change" stated four times, reduced to one.
+- P9: two mechanical checks, a PRIOR-line warning and a [RULE-REVIEW] path check.
+RESULT vs PRIOR:
+- Of the lead's five candidates, (a) and (e) are real (P3, P2).
+- (b) is not a conflict: docs-only merges deploy, because railway.json/toml have no watch paths.
+- (c) is not a conflict: the false alarm is the checker's ordering (lh-1) and an addendum counted as a session (P4).
+- (d) is not a conflict: a research-only merge still deploys, so a version still separates it; P1 covers when the bump happens.
+REGISTER: CONSTITUTIONAL AUDIT last run 2026-12-09, next due 2027-01-08, updated in place.
+CHECKS: scripts/research_state_check.py; the python test files that read research/* (see the PR).
 STARVED: no.
