@@ -4,6 +4,7 @@ geometry math on small inline Overpass-shaped fixtures. Deterministic.
 """
 import importlib.util
 import json
+import re
 import os
 
 import pytest
@@ -462,3 +463,64 @@ def test_committed_file_chart_sources_sit_only_on_open_end_ways():
     assert all(len(p["src"]) <= cables.SRC_MAX_CHARS + 1 for p in with_src)
     e = doc["sources"]["enrichment"]["chart_sources"]
     assert e["ways_naming_a_source"] == len(with_src) and e["ways_with_open_end"] == doc["ways_with_open_end"]
+
+
+# ── enrichment join (2026-12-08, Part 3 item 2) ─────────────────────────────
+
+def test_stamp_provenance_marks_osm_ways_and_never_overwrites():
+    doc = {"features": [{"properties": {"id": 1}}, {"properties": {"id": 2, "source": "x", "confidence": "derived"}}]}
+    cables.stamp_provenance(doc)
+    assert doc["features"][0]["properties"]["source"] == "osm" and doc["features"][0]["properties"]["confidence"] == "source"
+    assert doc["features"][1]["properties"]["source"] == "x" and doc["features"][1]["properties"]["confidence"] == "derived"
+    assert doc["source_ids"]["osm"]
+
+
+def test_committed_file_every_feature_carries_source_and_confidence():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    for ft in doc["features"]:
+        p = ft["properties"]
+        assert p["source"] in doc["source_ids"], p
+        assert p["confidence"] in ("source", "derived", "approximate"), p
+    assert "Wikipedia" in doc["attribution"] and "FCC" in doc["attribution"]
+
+
+def test_committed_file_joined_facts_keep_where_they_came_from():
+    with open(cables.OUT) as f:
+        doc = json.load(f)
+    facts = doc["sources"]["enrichment"]["facts"]
+    wp = [i for i in doc["wikidata"].values() if "wp" in i]
+    fcc = [i for i in doc["wikidata"].values() if "fcc" in i]
+    assert len(wp) == facts["wikipedia_facts"] > 0 and len(fcc) == facts["fcc"] > 0
+    for i in wp:
+        assert isinstance(i["wp"]["revid"], int) and i["wp"]["title"]
+        assert len(i["wp"]) > 2, "an article that states nothing joins nothing"
+        for o in i["wp"].get("owners", []):
+            assert not re.fullmatch(r"(?i)consortium|\d+ companies", o)
+    for i in fcc:
+        assert i["fcc"]["report"].startswith("FCC DA 25-1072") and i["fcc"]["join"] == "name"
+
+
+# 2026-12-09 (lead): the FCC report is published once a year. As an ordinary source its date (2025-12-17)
+# made the whole cables dataset 357 days old against a 90 day limit: STALE the day the enrichment shipped.
+def test_the_annual_fcc_report_carries_its_own_age_limit_and_does_not_age_the_dataset():
+    import importlib.util as _u
+    _s = _u.spec_from_file_location("dataset_manifest", os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "dataset_manifest.py"))
+    dm = _u.module_from_spec(_s); _s.loader.exec_module(dm)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "client", "public", "cables", "submarine_cables.json"), encoding="utf-8") as fh:
+        doc = json.load(fh)
+    srcs = cables.manifest_inputs(doc)["sources"]
+    fcc = [s for s in srcs if s.get("id") == "fcc"]
+    assert len(fcc) == 1 and fcc[0]["as_of"] == "2025-12-17"
+    assert fcc[0]["max_age_h"] == 13140 and fcc[0]["max_age_note"].strip()
+    # the dataset's clock is the register read fresh, never the report
+    clock = dm.oldest_as_of(srcs)
+    assert clock is not None and not clock.startswith("2025-12-17") and clock >= "2026-12-07"
+    # control: without the limit the report IS the oldest source
+    plain = [{k: v for k, v in s.items() if not k.startswith("max_age")} for s in srcs]
+    assert dm.oldest_as_of(plain) == "2025-12-17"
+    # and the served manifest was recorded that way
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datacore", "dataset_ages.json"), encoding="utf-8") as fh:
+        row = json.load(fh)["datasets"]["submarine_cables"]
+    assert row["source_limits"] == [{"id": "fcc", "as_of": "2025-12-17", "max_age_h": 13140}]
+    assert not row["source_date"].startswith("2025")

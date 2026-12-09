@@ -226,10 +226,17 @@
   },
   "submarine_cables": {
    "dataset_id": "submarine_cables",
-   "version": "20261207-0f105dd8",
+   "version": "20261207-693984ee",
    "built_at": "2026-12-07",
    "source_date": "2026-12-07",
-   "feature_count": 8764
+   "feature_count": 8764,
+   "source_limits": [
+    {
+     "id": "fcc",
+     "as_of": "2025-12-17",
+     "max_age_h": 13140
+    }
+   ]
   },
   "timezones": {
    "dataset_id": "timezones",

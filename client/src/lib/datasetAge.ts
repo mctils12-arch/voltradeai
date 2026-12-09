@@ -24,7 +24,9 @@ export function datasetDecl(id: string): DatasetDecl | null {
 
 /** "Data as of 2026-12-07, 1 d old; stale after 90 d" (or STALE …), for any manifest. */
 export function datasetAgeNote(decl: DatasetDecl, manifest: DatasetManifestLite | null, nowMs = Date.now(), refused?: RefusedBuild | null): string {
-  const s = datasetAgeSentence(decl, datasetAge(decl, manifest, nowMs), refused);
+  // brief: the layer line names a source with its own limit only once that source is STALE; the Data
+  // quality table lists every such source with its date and limit (server/datasetFreshness.ts)
+  const s = datasetAgeSentence(decl, datasetAge(decl, manifest, nowMs), refused, null, { brief: true });
   return s.charAt(0).toUpperCase() + s.slice(1) + ".";
 }
 

@@ -126,7 +126,9 @@ function days(h: number): string {
 }
 
 /** The sentence a freshness-table row and a layer status line both carry. */
-export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h"> & Partial<Pick<DatasetDecl, "builder" | "max_age_note">>, a: DatasetAge, refused?: RefusedBuild | null, lastRun?: LastRun | null): string {
+export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h"> & Partial<Pick<DatasetDecl, "builder" | "max_age_note">>, a: DatasetAge, refused?: RefusedBuild | null, lastRun?: LastRun | null,
+  /** brief: a source inside its own limit is not listed (a layer's status line); a STALE source always is */
+  opts?: { brief?: boolean }): string {
   if (a.status === "dead") return "no manifest recorded: what is served is not described (scripts/dataset_manifest.py)";
   const basis = a.basis === "built_at" ? "built" : "data as of";
   const parts = [
@@ -135,6 +137,7 @@ export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuil
       : (a.clock_stale ?? a.status === "stale") ? `STALE: past its ${days(decl.max_age_h)} limit` : `stale after ${days(decl.max_age_h)}`,
   ];
   for (const x of a.sources ?? []) {
+    if (opts?.brief && !x.stale) continue;
     parts.push(x.stale
       ? `STALE source ${x.id}: as of ${x.as_of.slice(0, 10)}, past its own ${days(x.max_age_h)} limit`
       : `source ${x.id} as of ${x.as_of.slice(0, 10)} (its own limit ${days(x.max_age_h)})`);
