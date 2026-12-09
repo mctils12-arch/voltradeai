@@ -123965,3 +123965,44 @@ SHRINK GUARD (main v1.0.1637; --enrich-existing now writes a candidate and publi
 CONTROL (the card branch's build script, file and lib with the new tests): `FAILED test_submarine_cables_build.py::test_stamp_provenance_marks_osm_ways_and_never_overwrites` (+2 more), and `not ok 17 - card (Part 3 item 2): Wikipedia infobox facts fill what OSM and Wikidata lack, each labelled with its source` (+1). Without the new module, test_submarine_cables_enrich.py fails to import.
 STARVED: no (next: missing cables as approximate paths, item 3; then the proxies, item 5).
 LEAD REVIEW (2026-12-09): recorded as an ordinary source, the FCC report's date (2025-12-17) set the dataset's clock: the cables layer would have read STALE (357 days against 90) the day this shipped. The source now carries its own limit (`max_age_h` 13140 = 18 months, with its reason; the rule is v1.0.1656). The served manifest's source_date is 2026-12-07 and its ages row lists `source_limits: fcc`. The layer line names such a source only once it is stale (`brief`); the Data quality row always lists it. Tests: test_submarine_cables_build.py +1 (with a control: without the limit the report is the oldest source), client/src/lib/datasetAge.test.ts +1.
+
+## 2026-12-08 — [PRODUCT] Submarine cables our map source lacks: drawn as DASHED approximate paths between their published landing points, labelled as not surveyed (v1.0.1658)
+VERSION: v1.0.1658 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 3.
+- New: client/public/cables/submarine_cables_approx.json.
+- Changed: scripts/submarine_cables_build.py (stage 3), scripts/submarine_cables_enrich.py (+ test), client/src/lib/submarineCables.ts (+ test), the cables harness battery, and a few wiring lines in client/src/pages/datamap.tsx (last commit).
+- Stacked on the enrichment branch.
+PRIOR: the scratch evaluation before this build found 52 reference cables with 2 or more placeable landing points, 37 of them not in our file. The committed run should draw about 35-40. No drawn point is a country centroid.
+RULE (the lead's instruction and the owner's "honest data" rule):
+- Candidates are the reference cables not in the OSM file: Wikipedia's international list, through each row's article sitelink, plus Wikidata's P31 = Q506572 items.
+- A candidate is drawn only when 2 or more of its listed landing points are PLACED BY AN IDENTIFIER:
+  - an inline {{Coord}} in the infobox item, or
+  - the first linked place's own Wikidata coordinates (P625). Countries and regions are skipped, so a landing point is never a country centroid.
+- The path is straight great-circle legs in the order the source lists the points, continuous across the antimeridian.
+- confidence "approximate"; drawn with long dashes (unlike disused / planned) in the type colour.
+- The card says: "Our map source does not chart this cable. The dashed line joins its published landing points … It is not the cable's real route." It lists every point it was drawn through and how each was placed (a town's coordinates, not the landing station's). It links the Wikidata item as its source.
+- The cables are kept in their own file and map source, so the OSM file's counts and the existing tests stay OSM counts.
+- Each feature carries source (wikipedia | wikidata) and confidence, and its id is 2^50 + the QID number: stable, never an OSM way id.
+RESULT (committed run, 2026-12-08):
+- Reference items: 231 (Wikipedia list + Wikidata class).
+  - 55 are already in the OSM file.
+  - 140 have no landing points in either source.
+  - 4 had fewer than 2 points placed.
+  - 32 cables are drawn: 25 from Wikipedia infobox landing points, 7 from two-point Wikidata sets. About 162,000 km of approximate path. File: 49,497 B.
+- Of the 111 placed points, 109 are a town's Wikidata coordinates and 2 are coordinates stated in the infobox.
+- Examples: TAT-14, Main One, West Africa Cable System, Equiano, Curie, Grace Hopper, C-Lion1, MedNautilus, Ellalink, TEAMS, TAT-2/3/4/6/7.
+- RESULT vs PRIOR: 32 against 35-40. The first run drew 36. I removed 4 after reading it: Wikidata's landing statements have no route order, and 2Africa's 46 unordered points drew a 141,000 km zigzag. A Wikidata-only set now draws only when it has exactly 2 points (tested).
+- Name noise found and fixed in the same run: "&nbsp;", an unclosed "<!--", flag templates, "<br>" joining two places (tested).
+- What the dashed lines are honestly worth: the right ends, roughly the right ocean, a wrong route. That is why every one says so on the card. Some infoboxes list fewer landing points than the cable has: Havfrue shows only Denmark to Norway. A line is only as complete as its source's list, and the card shows that list.
+TESTS:
+- test_submarine_cables_enrich.py: 8 -> 16. Great circle and antimeridian; placing by identifier, never a country; 2 placed points minimum; missing cables skip what the file holds and never touch the OSM file; Wikidata sets need exactly 2 points; markup noise; list rows.
+- submarineCables.test.ts: 24 -> 28. Dashed layer + own source + teardown, valid under the style spec; the approximate card (route note, drawn-through list, no "Mapped" chip, Wikidata as source, no OSM credit); the status-line count; the committed file (every feature approximate and sourced, ids outside the OSM range, at least 2 placed points each, none already in the OSM file).
+CONTROL (the enrichment branch's lib with the new tests): the 4 new TS tests fail (`not ok … approximate cables (Part 3 item 3): their own dashed layer and source, removed on teardown, style-spec valid`, and 3 more). Python: the 8 new enrich tests fail with `AttributeError: module 'submarine_cables_enrich' has no attribute 'gc_points'`.
+OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry row and a manifest):
+- scripts/submarine_cables_approx_build.py, DATASET_ID submarine_cables_approx. The move was mechanical: add_missing (47 lines) left scripts/submarine_cables_build.py unchanged in substance; the OSM build no longer calls it and no longer writes `sources.enrichment.missing_cables` into the OSM file. The approximate file now carries those numbers itself as `counts`.
+- Proof the move changed nothing: the new builder re-run offline on the committed run's cache (network blocked in the check) gave the same 32 features and the same `wikidata` block, byte for byte; counts 231 / 55 / 140 / 4 / 32.
+- datacore/datasets.json row: rebuild_every_h 168 (weekly, and after every submarine_cables rebuild); shrink feature_count 0.2, approx_total_km 0.25, reference_items 0.1 (a 10% fall in the reference list means the Wikidata or Wikipedia query broke, not that cables vanished). Rebased onto the cadence scheduler (#2019) and stale alarm (#2018): the row also declares max_age_h 720 (30 days from the retrieved date) and budget_s 3600 (Wikimedia throttles to about one request a second); `rebuild_note` is prose only.
+- test_submarine_cables_approx_build.py (3 tests): the OSM build no longer writes the file; the committed counts add up; the manifest is read from the file.
+- STALE-ON-ARRIVAL CHECK (lead, 2026-12-09, after the per-source age limit of v1.0.1656): recorded on the enrichment PR's head, both manifests are fresh today with shared/datasetFreshness.ts datasetAge (submarine_cables 20261207-e8ae35ab: source_date 2026-12-07, 53 h of 2160 h; the FCC report keeps its own 13140 h limit from the enrichment PR. submarine_cables_approx 20261208-d95c531b: source_date 2026-12-08, 29 h of 720 h). Both approx sources are read at build time, so neither gets its own limit; a fourth test pins that.
+- Manifests recorded with --manifest-only on a clean checkout, each in its own commit after the data commit: submarine_cables_approx and submarine_cables (its facts changed in this branch's run), both builder git_dirty false.
+STARVED: no (next: proxies, item 5; reported faults and cable ships, item 6).

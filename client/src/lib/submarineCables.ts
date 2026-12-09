@@ -112,6 +112,10 @@ export interface CableWikidata {
   /** FCC records (US public domain), joined by the build's exact-name rule. */
   fcc?: { name: string; report: string; join: string; region?: string; foreign_landing?: string[];
     available_gbps?: number | null; planned_gbps?: number | null; withheld?: boolean };
+  /** Cables our OSM source lacks (submarine_cables_approx.json): how each drawn
+   *  landing point was placed ("coord" = an infobox {{Coord}}, "place" = the
+   *  linked place's Wikidata coordinates) and which reference listed the cable. */
+  approx?: { placed: { name: string; how: string; place?: string }[]; reference?: string };
 }
 export interface CableDoc {
   systems?: CableSystem[];
@@ -192,6 +196,13 @@ export const NOT_IN_SOURCES = "not in our sources";
 export const CABLE_END_LABEL = "Mapped section ends at sea; the cable continues (route not in our source)";
 export const CABLE_END_ICON = "vt-cable-break";
 export const CABLE_END_COLOR = "#e2e8f0";
+/** Said on every approximate cable (map legend and card). */
+export const CABLE_APPROX_LABEL = "Approximate path: straight lines between published landing points, not a surveyed route";
+export const CABLE_APPROX_NOTE =
+  "Our map source does not chart this cable. The dashed line joins its published landing points in the order the source lists them, along straight great-circle legs. It is not the cable's real route.";
+export const CABLE_APPROX_DASH = [3, 2.2];
+export const CABLE_APPROX_SOURCE_ID = "submarine-cables-approx";
+export const CABLE_APPROX_LAYER_ID = "submarine-cables-approx";
 export const CABLE_TRAFFIC_NOTE = "Not public: no source publishes live traffic on any submarine cable.";
 /** The audit of 2026-12-08 (research/experiments.md): every open-water end whose
  *  way names a source cites a coastal chart or notice, and the line stops where
@@ -273,6 +284,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const wd: CableWikidata | undefined = qid ? doc?.wikidata?.[qid] : undefined;
   const status = p.st === "disused" || p.st === "planned" ? (p.st as CableStatus) : null;
   const telecom = TELECOM_TYPES.includes(t);
+  const approx = p.confidence === "approximate";
 
   const segName = str(p.n);
   const sysName = grp?.n || sys?.name || wd?.label || null;
@@ -288,6 +300,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   if (segName && segName !== title) add("This section", segName);
   if (status) add("Status", CABLE_STATUS_LABEL[status]);
   add("Reference", str(p.ref) || sys?.ref || null);
+  if (approx) add("Route", CABLE_APPROX_NOTE);
 
   // 2. who owns it
   const owner = str(p.ow) || sys?.owner || null;
@@ -304,6 +317,12 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const landing = osmEnds.length === 2 ? `${osmEnds[0]} to ${osmEnds[1]} (OSM)` : wdEnds.length ? `${list(wdEnds)} (Wikidata)`
     : wpEnds.length ? `${wpEnds.join("; ")} (Wikipedia)` : null;
   add("Landing points", landing || NOT_IN_SOURCES);
+  if (approx && wd?.approx?.placed?.length) {
+    const how = new Set(wd.approx.placed.map((x) => x.how));
+    add("Drawn through", `${wd.approx.placed.map((x) => x.name).join("; ")} (${[
+      how.has("coord") ? "coordinates stated in the Wikipedia infobox" : null,
+      how.has("place") ? "each town's Wikidata coordinates, not the landing station's" : null].filter(Boolean).join("; ")})`);
+  }
   if (wd?.fcc?.foreign_landing?.length) add("US cable, lands abroad in", `${wd.fcc.foreign_landing.join(", ")} (${wd.fcc.report}; matched by name)`);
   const reach = grp?.cc?.length ? grp.cc : arr(p.lc);
   if (reach.length) add("Mapped ends reach land in", `${reach.join(", ")} (Natural Earth coastlines)`);
@@ -347,7 +366,8 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
 
   // the rest
   const segKm = num(p.km);
-  if (grp) add("Mapped in our source", `${grp.sec} sections, ${fmtKm(grp.km, 0, units)} (OSM)`);
+  if (approx) { if (segKm != null) add("Approximate path length", `${fmtKm(segKm, 0, units)} (straight legs; the real cable is longer)`); }
+  else if (grp) add("Mapped in our source", `${grp.sec} sections, ${fmtKm(grp.km, 0, units)} (OSM)`);
   else if (segKm != null) add("Mapped in our source", `1 section, ${fmtKm(segKm, segKm < 10 ? 1 : 0, units)} (OSM)`);
   add("Length", wd?.length_km ? `${fmtKm(wd.length_km, 0, units)} (Wikidata, whole system)`
     : wd?.wp?.length_km ? `${fmtKm(wd.wp.length_km, 0, units)} (Wikipedia, whole system)` : NOT_IN_SOURCES);
@@ -368,11 +388,12 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   if (reach.length) stats.push({ label: "Nations", value: String(reach.length) });
   const sysKm = wd?.length_km || wd?.wp?.length_km;
   if (sysKm) stats.push({ label: "Length", value: chipLength(sysKm, units) });
-  else if (mappedKm != null) stats.push({ label: "Mapped", value: chipLength(mappedKm, units) });
+  else if (mappedKm != null && !approx) stats.push({ label: "Mapped", value: chipLength(mappedKm, units) });
 
   const id = str(p.id);
-  const sourceUrl = id ? `https://www.openstreetmap.org/way/${id}` : "https://www.openstreetmap.org/copyright";
-  const subtitle = [CABLE_TYPE_SHORT[t], status === "disused" ? "disused" : status === "planned" ? "planned" : null,
+  const sourceUrl = approx && qid ? `https://www.wikidata.org/wiki/${qid}`
+    : id ? `https://www.openstreetmap.org/way/${id}` : "https://www.openstreetmap.org/copyright";
+  const subtitle = [CABLE_TYPE_SHORT[t], approx ? "approximate path" : null, status === "disused" ? "disused" : status === "planned" ? "planned" : null,
     oe > 0 ? "mapped section ends at sea" : null].filter(Boolean).join(" · ");
   const wp = wikipediaUrl(p.wp) || wikipediaUrl(sys?.wikipedia);
   const body = [
@@ -380,10 +401,12 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     qid && wd ? `Wikidata item: https://www.wikidata.org/wiki/${qid}` : null,
     wp ? `Wikipedia article (linked, not copied; CC BY-SA): ${wp}` : null,
     wd?.tg_id ? `TeleGeography's page for this system (a link only; their data is licensed and not used here): https://www.submarinecablemap.com/submarine-cable/${wd.tg_id}` : null,
-    CABLE_COVERAGE_NOTE,
+    approx ? null : CABLE_COVERAGE_NOTE,
+    approx ? `Facts from Wikidata (CC0)${wd?.wp ? ` and the Wikipedia article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}; not charted in OpenStreetMap.` :
     `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${wd?.wp ? `; facts marked Wikipedia from the article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}${wd?.fcc ? "; facts marked FCC from US government records (public domain)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
   ].filter(Boolean).join("\n\n");
-  return { title, subtitle, body, stats, facts, sourceTag: wd ? "OSM · WIKIDATA" : "OSM", sourceUrl };
+  const sourceTag = approx ? (wd?.wp ? "WIKIDATA · WIKIPEDIA · APPROX." : "WIKIDATA · APPROX.") : wd ? "OSM · WIKIDATA" : "OSM";
+  return { title, subtitle, body, stats, facts, sourceTag, sourceUrl };
 }
 
 /** The open-water section ends as a point collection for the symbol layer
@@ -468,14 +491,32 @@ export function addCableLayers(map: CableMap, data: unknown, beforeId?: string):
   if (!map.getLayer(CABLE_END_LAYER_ID)) map.addLayer(cableEndLayerDef());
 }
 
+/** The dashed approximate-path layer (its own source: submarine_cables_approx.json). */
+export function cableApproxLayerDef(): Record<string, unknown> {
+  return {
+    id: CABLE_APPROX_LAYER_ID, type: "line", source: CABLE_APPROX_SOURCE_ID,
+    paint: { "line-color": cableColorExpression(), "line-opacity": 0.7, "line-width": 1.2, "line-dasharray": CABLE_APPROX_DASH },
+  };
+}
+
+export function addCableApproxLayer(map: CableMap, data: unknown, beforeId?: string): void {
+  if (!map.getSource(CABLE_APPROX_SOURCE_ID)) {
+    map.addSource(CABLE_APPROX_SOURCE_ID, { type: "geojson", data, attribution: CABLE_APPROX_ATTRIBUTION });
+  }
+  if (!map.getLayer(CABLE_APPROX_LAYER_ID)) map.addLayer(cableApproxLayerDef(), beforeId);
+}
+
+export const CABLE_APPROX_ATTRIBUTION = "Wikidata (CC0) · Wikipedia infobox facts (CC BY-SA 4.0)";
+
 /** Teardown on toggle-off: every layer, then the source. */
 export function removeCableLayers(map: CableMap): boolean {
   // A map whose style is already torn down (page leaving) throws on getLayer:
   // nothing is left to remove then, which the false return says.
   try {
-    for (const id of [CABLE_END_LAYER_ID, CABLE_LAYER_IDS.planned, CABLE_LAYER_IDS.disused, CABLE_LAYER_IDS.active]) {
+    for (const id of [CABLE_END_LAYER_ID, CABLE_APPROX_LAYER_ID, CABLE_LAYER_IDS.planned, CABLE_LAYER_IDS.disused, CABLE_LAYER_IDS.active]) {
       if (map.getLayer(id)) map.removeLayer(id);
     }
+    if (map.getSource(CABLE_APPROX_SOURCE_ID)) map.removeSource(CABLE_APPROX_SOURCE_ID);
     if (map.getSource(CABLE_END_SOURCE_ID)) map.removeSource(CABLE_END_SOURCE_ID);
     if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID);
     return true;
@@ -493,7 +534,7 @@ export function fmtLongLength(km: number, units: UnitSystem = getUnits()): strin
 }
 
 /** Status line for the layers panel, from the file's own counts. */
-export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number; km?: number }>; osm_base?: string | null; retrieved_date?: string; ends?: { open?: number } } | null, units: UnitSystem = getUnits()): string {
+export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number; km?: number }>; osm_base?: string | null; retrieved_date?: string; ends?: { open?: number }; approximate_cables?: number } | null, units: UnitSystem = getUnits()): string {
   const bt = doc?.by_type;
   const power = bt?.power?.segments;
   const untagged = bt?.untagged?.segments;
@@ -509,5 +550,7 @@ export function cableStatusNote(doc: { count?: number; by_type?: Record<string, 
   const cover = telKm > 0
     ? ` About ${fmtLongLength(telKm, units)} of telecom cable is mapped from public charts: a part of the world's network (about ${share}% of the over ${fmtLongLength(WORLD_CABLE_KM, units)} in service, ${WORLD_CABLE_KM_SOURCE}).`
     : "";
-  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends}${cover} Coverage skewed to Europe / NE Atlantic.`;
+  const ap = doc?.approximate_cables;
+  const approx = ap ? ` ${ap.toLocaleString("en-US")} more cable${ap === 1 ? "" : "s"} that our map source does not chart are drawn as approximate dashed paths between published landing points (Wikidata / Wikipedia).` : "";
+  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends}${cover}${approx} Coverage skewed to Europe / NE Atlantic.`;
 }

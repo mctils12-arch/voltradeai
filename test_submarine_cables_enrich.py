@@ -123,3 +123,79 @@ def test_enrich_attaches_separately_sourced_facts():
     assert c == {"items": 2, "with_enwiki": 1, "with_infobox": 1, "wikipedia_facts": 1, "fcc": 1}
     E.enrich(doc, sl, {}, {})   # a re-run with nothing found removes stale joins
     assert "wp" not in doc["wikidata"]["Q2477270"] and "fcc" not in doc["wikidata"]["Q9"]
+
+
+def test_great_circle_and_antimeridian():
+    pts = E.gc_points([0, 0], [90, 0], step_km=1000)
+    assert pts[0] == [0.0, 0.0] and pts[-1] == [90.0, 0.0] and len(pts) == 12
+    u = E.unwrap([[179.0, 0.0], [-179.0, 0.0], [-178.0, 0.0]])
+    assert u == [[179.0, 0.0], [181.0, 0.0], [182.0, 0.0]]
+
+
+PLACES = {"Q10": {"label": "Bude", "p31": ["Q3957"], "p625": [-4.54, 50.83]},
+          "Q11": {"label": "France", "p31": ["Q6256"], "p625": [2.0, 46.0]},
+          "Q12": {"label": "Lannion", "p31": ["Q484170"], "p625": [-3.46, 48.73]},
+          "Q13": {"label": "Nowhere", "p31": ["Q3957"], "p625": None}}
+T2Q = {"Bude": "Q10", "France": "Q11", "Lannion": "Q12", "Nowhere": "Q13"}
+
+
+def test_landing_points_are_placed_by_identifier_never_by_country():
+    assert E.place_landing({"links": ["France", "Lannion"]}, T2Q, PLACES) == ([-3.46, 48.73], "place", "Q12")
+    assert E.place_landing({"links": ["France"]}, T2Q, PLACES) == (None, None, None)
+    assert E.place_landing({"links": ["Nowhere"]}, T2Q, PLACES) == (None, None, None)
+    assert E.place_landing({"coord": [1.0, 2.0], "links": ["Bude"]}, T2Q, PLACES) == ([1.0, 2.0], "coord", None)
+    assert E.place_landing({"qid": "Q10", "links": []}, T2Q, PLACES)[2] == "Q10"
+
+
+def test_approximate_feature_needs_two_placed_points_and_is_labelled():
+    one = E.approximate_feature("Q618973", "Apollo", [{"name": "Bude", "links": ["Bude"]}, {"name": "x", "links": ["France"]}], T2Q, PLACES, "wikipedia")
+    assert one is None
+    feat, placed = E.approximate_feature("Q618973", "Apollo", [{"name": "Bude", "links": ["Bude"]}, {"name": "Lannion", "links": ["Lannion"]}],
+                                         T2Q, PLACES, "wikipedia")
+    p = feat["properties"]
+    assert p["confidence"] == "approximate" and p["source"] == "wikipedia" and p["t"] == "telecom"
+    assert p["id"] == E.APPROX_ID_BASE + 618973 and p["id"] < 2 ** 53
+    assert feat["geometry"]["coordinates"][0] == [-4.54, 50.83] and feat["geometry"]["coordinates"][-1] == [-3.46, 48.73]
+    assert placed == [{"name": "Bude", "how": "place", "place": "Q10"}, {"name": "Lannion", "how": "place", "place": "Q12"}]
+    assert 200 < p["km"] < 300
+
+
+def test_missing_cables_skip_what_the_file_holds_and_rebuild_cleanly():
+    doc = {"features": [{"properties": {"id": 1, "wd": "Q1"}}], "systems": [], "groups": []}
+    refs = {"Q1": {"label": "In file", "enwiki": None}, "Q618973": {"label": "Apollo", "enwiki": "Apollo (cable system)", "source": "wikipedia_list"},
+            "Q7": {"label": "No landing", "enwiki": None, "wd_landing": []},
+            "Q8": {"label": "Wikidata only", "enwiki": None, "wd_landing": ["Q10", "Q12"], "source": "wikidata_class"}}
+    art = ("{{Infobox submarine communications cable\n| landing_points = *[[Bude]], [[Cornwall]]\n*[[Lannion]], [[France]]\n"
+           "| owners = [[Apollo SCS]]\n}}")
+    out = {"features": [{"stale": 1}], "wikidata": {"Qold": {}}}
+    c = E.add_missing_cables(doc, out, refs, {"Apollo (cable system)": (9, art)}, T2Q, PLACES, lambda q: {"qid": q})
+    assert c["already_in_file"] == 1 and c["no_landing_points"] == 1 and c["added"] == 2
+    assert sorted(out["wikidata"]) == ["Q618973", "Q8"]
+    assert out["wikidata"]["Q618973"]["wp"]["owners"] == ["Apollo SCS"]
+    assert out["wikidata"]["Q8"]["approx"]["reference"] == "wikidata_class"
+    srcs = {f["properties"]["wd"]: f["properties"]["source"] for f in out["features"]}
+    assert srcs == {"Q618973": "wikipedia", "Q8": "wikidata"}
+    assert all(f["properties"]["confidence"] == "approximate" for f in out["features"])
+    assert doc["features"] == [{"properties": {"id": 1, "wd": "Q1"}}]   # the OSM file is never touched
+
+
+def test_wikidata_landing_sets_have_no_order_so_only_two_points_draw():
+    doc = {"features": [], "systems": [], "groups": []}
+    refs = {"Q94497306": {"label": "2Africa", "enwiki": None, "wd_landing": ["Q10", "Q12", "Q10"]},
+            "Q8": {"label": "Two", "enwiki": None, "wd_landing": ["Q10", "Q12"]}}
+    out = {}
+    c = E.add_missing_cables(doc, out, refs, {}, T2Q, PLACES, lambda q: {"qid": q})
+    assert [f["properties"]["wd"] for f in out["features"]] == ["Q8"]
+    assert c["no_landing_points"] == 1
+
+
+def test_markup_noise_never_reaches_a_name():
+    assert E.strip_markup("[[Bilbao]],&nbsp;&nbsp;<!-- unclosed comment") == "Bilbao"
+    assert E.strip_markup("{{flagu|United Kingdom}} [[Bude]], [[Cornwall]]") == "Bude, Cornwall"
+    assert E.strip_markup("[[Tuckerton]]<br/>[[Manasquan]]") == "Tuckerton, Manasquan"
+    assert E.strip_markup("Heraklion, -->") == "Heraklion"
+
+
+def test_wikipedia_list_rows():
+    rows = E.parse_wikipedia_list("x\n==Alphabetic list==\n*[[AAE-1]] – a\n* plain row\n*[[Atlantic Crossing 1|AC-1]] – b\n==See also==\n*[[Other]]")
+    assert rows == [{"title": "AAE-1", "name": "AAE-1"}, {"title": "Atlantic Crossing 1", "name": "AC-1"}]

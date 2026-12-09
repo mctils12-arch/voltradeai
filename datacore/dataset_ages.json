@@ -226,7 +226,7 @@
   },
   "submarine_cables": {
    "dataset_id": "submarine_cables",
-   "version": "20261207-693984ee",
+   "version": "20261207-e8ae35ab",
    "built_at": "2026-12-07",
    "source_date": "2026-12-07",
    "feature_count": 8764,
@@ -237,6 +237,13 @@
      "max_age_h": 13140
     }
    ]
+  },
+  "submarine_cables_approx": {
+   "dataset_id": "submarine_cables_approx",
+   "version": "20261208-d95c531b",
+   "built_at": "2026-12-08",
+   "source_date": "2026-12-08",
+   "feature_count": 32
   },
   "timezones": {
    "dataset_id": "timezones",
