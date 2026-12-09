@@ -124388,7 +124388,7 @@ NOT ESTABLISHED: which path made the first control fail on 3.11 on #2041 (not re
 LOOP HEALTH: a third [REPAIR] on one test file in four days. The whole-heap calls left in the suite's process are this control (its outcome is the same whatever else the process holds) and the daemon tests, which assert only that a census answers; the general form of the fix (no test reads the machine's or the process's real state) is proposal P5 of today's constitutional audit, and its mechanism for DATA_DIR is being built on its own branch.
 STARVED: no.
 ## 2026-12-06 (Sun, ~23:40Z, built locally; held for the lead's merge order) [PIPELINE] — T-DATACORE (nasr_refresh_job.py + test_nasr_refresh_job.py, new; the three NASR builders moved from scripts/ to the repo root with shims left at the old paths; server/nasrTables.ts, server/nasrRefresh.ts + test, new; server/navFixes.ts, navAirways.ts, atcFrequencies.ts default path; server/jobHeartbeat.ts one registry entry; server/routes.ts one boot line) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — FAA NASR automatic rollover: the server builds each 28-day cycle itself and switches at 0901Z (v1.0.1604)
-VERSION: v1.0.1673 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).
+VERSION: v1.0.1674 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).
 TERRITORY: T-DATACORE, agent 5 (GridVision overhaul workstream G, approved "after G.3").
 WHY:
 - The bundled NASR tables (fixes, airways, ATC frequencies) were refreshed only when a session ran scripts/refresh_nasr.py and committed the files. They sat 9 days behind before #1945 (2026-12-05).
@@ -124440,7 +124440,7 @@ TESTS:
 - Ratchets: counters OK, with pins raised to what was measured (tests 1016 → 1018, assertions 46306 → 46370); tsc 6 ≤ 6.
 REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (10c6f5d) was replayed onto origin/main 6efde76.
 - CONFLICTS:
-  - research/experiments.md: both sides kept. This entry's VERSION now reads v1.0.1673.
+  - research/experiments.md: both sides kept. This entry's VERSION now reads v1.0.1674.
   - package.json and ci/counter_baseline.txt: main's taken. Pins re-measured and raised: tests 1077 -> 1079, assertions 49751 -> 49826.
   - jobHeartbeat.ts and routes.ts merged without conflict. Main's builders (scripts/build_nasr_*.py) did not change between this branch's base and main, so the root copies are current.
 - FOOTPRINT, re-measured on the session machine with the server's exact command (python3 nasr_refresh_job.py --run --nice 19 --max-rss-mb 400, as a child process):
