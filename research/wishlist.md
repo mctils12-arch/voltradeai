@@ -5593,3 +5593,55 @@ THE FACTS:
 THE SWITCH: VOLTRADE_PLATE_EXPIRY (default off; "1"/"on" turns deletion on). The job's status (/api/data/procedures/status, `rollover.expiry`) lists the cycles, objects and bytes expiry would remove while it is off.
 
 THE ASK: keep every cycle's plates (switch stays off), or delete superseded cycles (set the switch).
+
+## 2026-12-09 — Google Air Quality archive: Google's terms allow one hour; we kept everything (owner decision; nothing changed or deleted)
+
+FACTS (read 2026-12-09; quotes and URLs in datacore/LICENSING_AUDIT.md, Google Air Quality row):
+- What we call. server/airQuality.ts calls currentConditions:lookup only.
+  - Sites: the 16 strategic sites, every 3 h. That is 128 calls/day at the API's free-tier line; there is no budget guard on money beyond it.
+  - Storage: each reading is appended to <DATA_DIR>/datacore_archive/airquality/<day>.jsonl and gzipped after 3 days. It is not offloaded to R2, so there is no bucket copy.
+  - Size on production (2026-12-09, /api/data/streams): 92 day files, 1,122,710 bytes, from 2026-07-07 to 2026-10-09.
+  - Readers: nothing reads the archive back. The page #/data/air-quality and the analyst tool show only the latest in-memory reading per site. Nothing reaches /api/v1.
+- What Google allows, Service Specific Terms section 2:
+  - "Current conditions values ... One hour, after which Customer must delete the cached Google Maps Content".
+  - "Historic values for a specific location and given time range: Until the Agreement is terminated".
+  - Use is limited to "(a) air quality based routing solutions ... and (b) Customer environmental risk indices and correlational research".
+- Required attribution: "Source: Includes air quality data from Google" on or next to the data. We show "Air quality data © Google".
+- The stream is NOT recording.
+  - Production /api/data/freshness: archive:airquality newest record 2026-10-09T00:26Z, 1,474.8 h old, status stale.
+  - /api/data/air-quality: awaiting_enable, issue "api_not_enabled ... PERMISSION_DENIED/SERVICE_DISABLED".
+  - The Air Quality API was switched off on the key's project around 2026-10-09 and has stayed off for about two months (session_health_check.py lists it as a known-quiet archive).
+  - So no new out-of-terms copies are being made. What remains is the 1.1 MB already kept, plus the attribution and terms-of-service gaps if the API is ever switched back on.
+
+OPTIONS (owner's call; costs are estimates; Google's per-call price for each SKU is not verified here and must be read before choosing):
+1. STOP ARCHIVING; keep a live read only.
+   - Code: one small PR. Archive nothing, show a reading only while it is under one hour old, use Google's attribution text, add the Google terms sentence to our terms of service.
+   - Data: the existing archive is out of terms and should be deleted. Deleting is the owner's call.
+   - Running cost unchanged at a 3 h poll, but the page would then show "no current reading" two hours in three. An hourly poll is 384 calls/day, over the free tier.
+   - Loses the hypothesis's history.
+2. KEEP WITHIN THE ALLOWED WINDOW by archiving HISTORY, not current conditions.
+   - "Historic values for a specific location and given time range" may be kept "until the Agreement is terminated".
+   - A daily history:lookup per site for the previous 24 hours is 16 calls/day, fewer than today. Its billing SKU and price are not verified.
+   - The archive stays legal for correlational research (2.1(b)).
+   - Effort: one PR to call history:lookup and write those values; the live page as in option 1.
+   - Gap: Google serves only 30 days of history, so the 2026-07-07 to 2026-10-09 current-conditions archive cannot be re-fetched as history and still has to go.
+   - Prerequisite: the API must be switched back on in the Google Cloud console.
+   - Limits that stay: nothing from it may be sold or redistributed (ToS 3.2.1(b)), and a signal built on it could not be sold.
+3. SWITCH THE STREAM to a source whose licence allows archiving and resale.
+   - Candidates already named in the repo:
+     - OpenAQ v3: scripts/data_stream_registry_check.py "openaq_v3"; research/data_census.md notes a free key, 60/min, and a keyless S3 bulk archive.
+     - EPA AirNow: not in the repo.
+   - NEITHER LICENCE IS RECORDED in datacore/LICENSING_AUDIT.md. OpenAQ republishes many providers, each under its own licence. Both must be read and filed before a build.
+   - Effort: a new module and a layer swap, a few sessions. The archive becomes ours to keep and, if the licences allow, to sell.
+4. DO NOTHING NOW.
+   - The API is off, so no new readings are taken.
+   - The existing archive and the page's attribution text stay out of terms.
+   - The known-quiet list keeps the health check from alarming.
+
+MONETIZATION TRIPWIRE: billing being on does not change the storage or permitted-use answers.
+- They bind every customer of Google, paying or not.
+- ToS 3.2.1(b) already forbids reselling or redistributing the data, so it can never enter /api/v1 under any option except 3.
+- Billing would make the missing attribution and terms-of-service flow-down a commercial-site problem rather than a showcase one.
+- server/providerCompliance.ts checks only the aircraft provider chain, so it would not flag this.
+
+THE ASK (owner): pick one of options 1 to 4, and say whether to delete the 1.1 MB archive under <DATA_DIR>/datacore_archive/airquality/. A session implements the chosen option as one PR.
