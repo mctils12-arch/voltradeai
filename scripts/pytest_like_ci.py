@@ -83,8 +83,10 @@ def can_run_pytest(python: str) -> bool:
         return False
 
 
-def find_ci_python(want: str | None, environ=os.environ) -> str | None:
-    """An interpreter of CI's version that can import pytest, or None."""
+def find_ci_python(want: str | None, environ=os.environ, why: list[str] | None = None) -> str | None:
+    """An interpreter of CI's version that can import pytest, or None. Each candidate
+    that was looked at and not used is named in `why` with its reason."""
+    why = why if why is not None else []
     if not want:
         return None
     named = environ.get("VOLTRADE_CI_PYTHON")
@@ -94,9 +96,14 @@ def find_ci_python(want: str | None, environ=os.environ) -> str | None:
         try:
             out = subprocess.run([cand, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
                                  capture_output=True, text=True, timeout=30).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, subprocess.SubprocessError) as e:
+            why.append(f"{cand}: could not be run ({type(e).__name__})")
             continue
-        if out == want and can_run_pytest(cand):
+        if out != want:
+            why.append(f"{cand}: is Python {out or '?'}, not {want}")
+        elif not can_run_pytest(cand):
+            why.append(f"{cand}: cannot import pytest")
+        else:
             return cand
     return None
 
@@ -104,8 +111,9 @@ def find_ci_python(want: str | None, environ=os.environ) -> str | None:
 def main(argv: list[str]) -> int:
     want = ci_python_version()
     have = "%d.%d" % sys.version_info[:2]
+    why: list[str] = []
     if not os.environ.get(CHILD_FLAG) and want and have != want:
-        other = find_ci_python(want)
+        other = find_ci_python(want, why=why)
         if other:
             env = dict(os.environ)
             env[CHILD_FLAG] = "1"
@@ -123,8 +131,9 @@ def main(argv: list[str]) -> int:
     finally:
         shutil.rmtree(site_dir, ignore_errors=True)
     if want and have != want:
+        looked = f" Looked at: {'; '.join(why)}." if why else ""
         print(f"pytest_like_ci: ran on Python {have}, NOT CI's {want} (no python{want} with pytest found; "
-              "set VOLTRADE_CI_PYTHON). /data was hidden.")
+              f"set VOLTRADE_CI_PYTHON).{looked} /data was hidden.")
     else:
         which = " (CI's version)" if want else ""
         print(f"pytest_like_ci: ran on Python {have}{which} with /data hidden.")

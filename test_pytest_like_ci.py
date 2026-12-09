@@ -86,4 +86,9 @@ def test_an_interpreter_is_used_only_when_it_is_that_version_and_can_run_pytest(
     fake = tmp_path / "python-without-pytest"
     fake.write_text("#!/bin/sh\nif [ \"$1\" = \"-c\" ]; then case \"$2\" in *version_info*) echo " + here + ";; *) exit 1;; esac; fi\n")
     fake.chmod(0o755)
-    assert m.find_ci_python(here, environ={"VOLTRADE_CI_PYTHON": str(fake), "PATH": ""}) in (None, m.shutil.which(f"python{here}"))
+    why = []
+    assert m.find_ci_python(here, environ={"VOLTRADE_CI_PYTHON": str(fake), "PATH": ""}, why=why) in (None, m.shutil.which(f"python{here}"))
+    assert any("cannot import pytest" in w for w in why), why   # a rejected candidate is named with its reason
+    why = []
+    m.find_ci_python(here, environ={"VOLTRADE_CI_PYTHON": str(tmp_path / "no-such-python")}, why=why)
+    assert any("could not be run" in w for w in why), why
