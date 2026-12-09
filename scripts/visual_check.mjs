@@ -8927,6 +8927,189 @@ async function main() {
                    tti: null, perf: {}, failures: awFailures, warnings: [], info: { airWrite: awInfo } });
   }
 
+  // ── CABLE SHIPS battery (2026-12-09; client/src/lib/cableShips.ts over GET /api/data/cable_ships) ──
+  // The raw cable-ships overlay through the real map. The shared registry fixture does not list the layer, so this
+  // battery serves the fixture plus the REAL registry entry, and a route answering as the server does (two fixture
+  // ships of 26 listed, matched by MMSI). Switched on: a symbol layer drawing the registry's cable-ship shape, the
+  // status line saying how many listed ships are received and that a ship not received is not drawn, the Legend row
+  // from the same registry shape. A click opens a card that names the ship by its numbers, says the position is as
+  // received and claims nothing about what the ship is doing; the card stays inside the window at 1440, 768, 390
+  // and the S24 viewport. Switched off: the source and layer are gone and no request follows.
+  // `--page cableships` runs this battery alone.
+  if (!only || only === "data" || only === "cableships") {
+    const csFailures = [];
+    const csInfo = {};
+    const fail = (m) => csFailures.push("cable ships: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const csErrors = [];
+    page.on("pageerror", (e) => csErrors.push(e.message));
+    try {
+      const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "cable_ships");
+      if (!realEntry) fail("datacore/layers.json has no cable_ships entry");
+      await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+        body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+      const CS_NOW = Date.now();
+      const NOTE = "2 of 26 listed cable ships received in the last 20 min; a listed ship we have not received is not drawn (no last-known position)";
+      const SHIPS = [
+        { mmsi: "999000001", name: "Fixture Cable Layer One", ais_name: "FIXTURE ONE", lat: 48.6, lon: -9.4, sog: 0.4, cog: 90, shiptype: 33, received_at: CS_NOW - 120_000, qid: "Q1", imo: "9990001", identity: "MMSI 999000001 from Wikidata Q1" },
+        { mmsi: "999000002", name: "Fixture Cable Layer Two", ais_name: null, lat: 47.2, lon: -11.8, sog: 11.3, cog: 250, shiptype: 33, received_at: CS_NOW - 300_000, qid: "Q2", identity: "MMSI 999000002 from Wikidata Q2" },
+      ];
+      const calls = [];
+      await page.route("**/api/data/cable_ships**", (route) => {
+        calls.push(Date.now());
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+          enabled: true, kind: "raw", time: String(CS_NOW), count: 2, listed: 26, seen_worldwide: 2,
+          list_source: "fixture", list_built: "2026-12-08", note: "fixture", filter_note: NOTE, vessels: SHIPS }) });
+      });
+      await page.reload({ waitUntil: "load" });
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(2000);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (let round = 0; round < 8; round++) {
+        const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+        if (!(await head.count())) break;
+        await head.click().catch(() => {});
+        await page.waitForTimeout(100);
+      }
+      for (let round = 0; round < 8; round++) {
+        const more = page.locator(".vt-layer-showmore").first();
+        if (!(await more.count())) break;
+        await more.click().catch(() => {});
+        await page.waitForTimeout(120);
+      }
+      const mapState = () => page.evaluate(() => {
+        const m = window.__vtMap;
+        let layer = null, n = -1, img = false;
+        try { const l = m.getLayer("cable_ships-sym"); if (l) layer = l.type; } catch {}
+        try { if (m.getSource("cable_ships")) n = m.querySourceFeatures("cable_ships").length; } catch {}
+        try { img = m.hasImage("vt-cable-ship"); } catch {}
+        return { layer, n, img, src: (() => { try { return !!m.getSource("cable_ships"); } catch { return false; } })() };
+      });
+      const statusLine = () => page.evaluate(() => {
+        const row = document.querySelector('[data-vt-layer="cable_ships"]');
+        return row ? (row.textContent || "").replace(/\s+/g, " ").trim() : null;
+      });
+      const readCard = () => page.evaluate(() => {
+        const c = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        return {
+          title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+          facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+          open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+          left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+          pageOver: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      const clickShip = async (w) => {
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-10.4, 47.9], zoom: 5.2, pitch: 0, bearing: 0 }));
+        let spot = null;
+        for (let i = 0; i < 40 && !spot; i++) {
+          await page.waitForTimeout(400);
+          spot = await page.evaluate(() => {
+            try {
+              const m = window.__vtMap;
+              if (m.isMoving()) return null;
+              const rect = m.getContainer().getBoundingClientRect();
+              for (const f of m.queryRenderedFeatures({ layers: ["cable_ships-sym"] })) {
+                if (f.properties.mmsi !== "999000001") continue;
+                const px = m.project(f.geometry.coordinates);
+                if (px.x > 60 && px.y > 60 && px.x < rect.width - 60 && px.y < rect.height - 60) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+              return null;
+            } catch { return null; }
+          });
+        }
+        if (!spot) { fail(`${w}: the fixture ship is not drawn in its view`); return; }
+        await page.mouse.click(spot.x, spot.y);
+        if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a cable ship opened no card`); return; }
+        let c = await readCard();
+        if (c && !c.open) {
+          await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(250);
+          c = await readCard();
+        }
+        if (c && !c.open) {
+          // phone: the collapsed bottom sheet shows the header and chips only and hides DETAILS; its handle expands it
+          await page.locator('.vt-site-card[role="dialog"] .vt-card-handle').first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(350);
+          c = await readCard();
+        }
+        if (c && !c.open) fail(`${w}: the card could not be expanded (neither DETAILS nor the sheet handle)`);
+        csInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+        if (c?.title !== "Cable ship Fixture Cable Layer One") fail(`${w}: the card is titled ${JSON.stringify(c?.title)}`);
+        if (!/as received/.test(c?.cat || "") || !/no claim about what it is doing/.test(c?.cat || "")) fail(`${w}: the card's subtitle is ${JSON.stringify(c?.cat)}`);
+        if (c?.facts["Identity"] !== "MMSI 999000001 from Wikidata Q1") fail(`${w}: Identity reads ${JSON.stringify(c?.facts["Identity"])}`);
+        if (c?.facts["Name in its AIS broadcast"] !== "FIXTURE ONE") fail(`${w}: the AIS name row reads ${JSON.stringify(c?.facts["Name in its AIS broadcast"])}`);
+        if (!/^0\.4 kn$/.test(c?.facts["Speed over ground"] || "")) fail(`${w}: Speed over ground reads ${JSON.stringify(c?.facts["Speed over ground"])} (knots stay knots for vessels)`);
+        if (!/^as received at \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC \(AIS\)$/.test(c?.facts["Position"] || "")) fail(`${w}: Position reads ${JSON.stringify(c?.facts["Position"])}`);
+        if (/\brepair(ing|ed)?\b(?! or fault is inferred)/i.test((c?.text || "").replace(/no repair or fault is inferred/g, ""))) fail(`${w}: the card speaks of a repair`);
+        if (!/no repair or fault is inferred/.test(c?.text || "")) fail(`${w}: the card does not say that nothing is inferred`);
+        if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+        if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window (${JSON.stringify([c.left, c.right, c.top, c.bottom, c.pageOver])})`);
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: path.join(OUT, `data-cableships-card-${w}.png`) }).catch(() => {});
+      };
+      const before = await mapState();
+      if (before.src || before.layer) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before the layer is switched on`);
+      if (!(await flip("cable_ships", true))) fail("the layer toggle never landed");
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-10.4, 47.9], zoom: 5.2, pitch: 0, bearing: 0 }));
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.n >= 2) break; }
+      csInfo.layer = st;
+      if (st?.layer !== "symbol") fail(`the layer is ${JSON.stringify(st)} (a symbol layer)`);
+      if (!st?.img) fail("the registry shape vt-cable-ship is not on the map (SYMBOLS NOT DOTS)");
+      if ((st?.n ?? 0) < 2) fail(`the source holds ${st?.n} features, not both fixture ships`);
+      const line = await statusLine();
+      csInfo.status = line;
+      if (!line || !line.includes(NOTE)) fail(`the status line does not say how many listed ships are received and that a ship not received is not drawn: ${JSON.stringify(line)}`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => {
+        const el = document.querySelector('[data-vt-legend-float] [data-vt-icon="vt-cable-ship"]');
+        return el ? (el.textContent || el.getAttribute("aria-label") || el.parentElement?.textContent || "").replace(/\s+/g, " ").trim() : null;
+      });
+      csInfo.legend = legend;
+      if (legend == null) fail("the Legend has no cable-ship row drawn from the registry shape");
+      else if (!/matched by MMSI/.test(legend) || !/as received/.test(legend)) fail(`the Legend row reads ${JSON.stringify(legend)}`);
+      await page.screenshot({ path: path.join(OUT, "data-cableships-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickShip(1440);
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickShip(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("cable_ships", false))) fail("the layer never switched off");
+      await page.waitForTimeout(800);
+      const after = await mapState();
+      if (after.src || after.layer) fail(`switched off, still on the map: ${JSON.stringify(after)}`);
+      const callsAtOff = calls.length;
+      await page.waitForTimeout(3000);
+      if (calls.length !== callsAtOff) fail(`${calls.length - callsAtOff} requests after the layer was switched off`);
+      csInfo.calls = calls.length;
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of csErrors) fail("pageerror: " + e);
+    console.log("\n[CABLE SHIPS] " + JSON.stringify(csInfo));
+    await ctx.close();
+    results.push({ page: "data-cableships", width: 1440, label: "cable-ships", screenshot: path.join(OUT, "data-cableships-1440.png"),
+                   tti: null, perf: {}, failures: csFailures, warnings: [], info: { cableShips: csInfo } });
+  }
+
   // ── AIRPORT TRAFFIC battery ([PRODUCT] 2026-11-20; components/AirportTraffic.tsx over GET
   // /api/data/swim/tfms/active) ────────────────────────────────────────────
   // The FAA airport card's Traffic row, driven through the real map: the FAA airport layer is switched on, an

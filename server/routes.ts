@@ -77,6 +77,7 @@ import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed } from "./vesselStream";
 import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
+import { cableShipsHandler } from "./cableShips";
 import { complianceAuditTick, setComplianceAuditWriter } from "./providerCompliance";
 import { mapDigitraffic, mapEntur, ENTUR_VEHICLES_QUERY, trainsBackgroundDue, TRAINS_BG_TICK_MS } from "./trainsFeed";
 import { computeShadowStatsAsync } from "./shadowFleet";
@@ -811,6 +812,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       ...hit.data,
     });
   });
+
+  // Cable ships, RAW overlay (2026-12-08, server/cableShips.ts): the vessel maps above filtered to the
+  // committed MMSI list (datacore/cable_ships.json). No upstream request; a few KB; ?since= like /api/data/vessels.
+  app.get("/api/data/cable_ships", cableShipsHandler({ enabled: vesselStreamEnabled, positions: vesselPositions, statics: vesselStatics }));
 
   // ── PERMANENT POSITION ARCHIVE (ARCHIVE EVERYTHING directive) ────────────
   // Vessels: snapshot the in-memory position map into the archive every 60s

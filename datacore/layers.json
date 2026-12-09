@@ -155,6 +155,20 @@
    "description": "Live ship positions via AIS websocket. Goes live automatically when AISSTREAM_KEY is set (free signup — see wishlist)."
   },
   {
+   "id": "cable_ships",
+   "name": "Cable ships (AIS, matched by MMSI)",
+   "kind": "raw",
+   "renderKind": "point-symbol",
+   "lod": {"camMaxKm": 40000},
+   "altitudeRef": "surface",
+   "time": {"mode": "live"},
+   "status": "live",
+   "group": "live",
+   "costTier": "light",
+   "source": "Our AIS vessel feed filtered to Wikidata cable-layer items (Q348741, CC0) by MMSI (datacore/cable_ships.json, scripts/cable_ships_build.py)",
+   "description": "Positions as received of the cable ships (repair and lay vessels) that Wikidata lists with an MMSI, read from the vessel feed we already ingest (GET /api/data/cable_ships, a few KB). Matched on the MMSI number only, never by name. RAW overlay: a ship stopped near a charted cable is shown as that, with no repair or fault inferred."
+  },
+  {
    "id": "trains",
    "name": "Live trains (rail)",
    "kind": "raw",

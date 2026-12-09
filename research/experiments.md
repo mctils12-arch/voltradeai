@@ -123916,6 +123916,7 @@ NOT DONE: no existing dataset is changed here. The enrichment PR marks the FCC s
 TESTS: test_dataset_manifest.py +6 (the clock ignores a limited source, control without the limit, the ages view carries it, five refused shapes); server/datasetFreshness.test.ts +1 (fresh inside the limit, stale by the source alone, stale by the clock alone, a not-aged dataset alarms through a source, control without limits).
 PRIOR: none stated before; this was found, not planned.
 STARVED: no.
+
 ## 2026-12-08 — [PIPELINE] Submarine cables enrichment join: Wikipedia infobox facts and FCC records on the cables we hold, every feature stamped with source and confidence (v1.0.1657)
 VERSION: v1.0.1657 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 2.
@@ -124185,4 +124186,36 @@ NOT DONE:
 TESTS: test_asset_events_build.py 4 (raw record without personal names, the serious-at-z0 rule and counted bad rows, status changes added/removed/changed, spec and files). assetEvents.test.ts 4 (registry symbols, style-spec valid layers, Legend, teardown, incident card as-is with units and the raw note, change card dated by builds). CONTROL: without the change, the modules do not exist (import fails).
 FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/events_contract/.
 RESULT vs PRIOR: as expected.
+
+## 2026-12-08 — [PRODUCT] Cable ships as a RAW overlay: our AIS feed filtered on the server to Wikidata's cable-layer MMSIs, drawn through the generic live-points layer (v1.0.1665)
+VERSION: v1.0.1665 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 item 6 (the lead's item 2 of 2026-12-08: "CABLE SHIPS as a RAW overlay … Match by MMSI or IMO number, never by name alone").
+- New: scripts/cable_ships_build.py + test, datacore/cable_ships.json, server/cableShips.ts + test, client/src/lib/cableShips.ts + test, a registry symbol vt-cable-ship.
+- Wiring: a few-line route registration in server/routes.ts; the registry row in datacore/layers.json (renderKind point-symbol, an lod envelope); UI_COVERAGE.md regenerated. datamap.tsx: the generic's `id` union widened by "cable_ships" (type only, approved by the lead), one wireLivePoints call site, LAYER_GROUP, and a Legend entry.
+- Stacked on the faults branch.
+IDENTITY: Wikidata items that are an instance of cable layer (Q348741, CC0): 61 items.
+- 26 are in service with exactly one MMSI. Each row carries source "wikidata" and confidence "source".
+- 35 are left out, each with its reason: no MMSI on the item; more than one MMSI; or an end of service stated.
+- ICPC's 63 "Cableships of the World" names give no number. 49 of them match no Wikidata ship with an MMSI and are never drawn (listed in the file). The earlier live check showed why name matching is unsafe: "REBECCA" off Spain.
+DATA PATH:
+- GET /api/data/cable_ships filters the server's EXISTING vessel maps (the ones /api/data/vessels reads) to those MMSIs. It makes no upstream request (tested with a fetch spy).
+- It returns at most 26 rows in the vessels row shape, plus qid, IMO, identity and received_at. It answers `unchanged` to ?since= exactly as the vessels route does (tested). A few KB per ask, against the global vessels payload of about 2 MB.
+- The client uses the page's generic live-points layer. It gets polling every 60 s, back-off, timeouts, teardown and the status line from there.
+- Its delta cursor and back-off are keyed by layer id (`sinceRef.current[id]`, `createPollBackoff()` per call), so vessels and cable ships never share them (read, and pinned by a test).
+- No new glide: vessels take none, and the 60 s cadence of a slow ship is position as received.
+THE CARD:
+- "Cable ship <name>".
+- Identity "MMSI <n> from Wikidata <Q>", IMO, the name in its AIS broadcast, speed in knots.
+- "Position as received at <UTC time> (AIS)".
+- "no claim about what it is doing". A ship stopped near a charted cable is shown as that; no repair or fault wording (tested).
+LIVE, 2026-12-08 ~21:45Z (from the global vessels payload, before this route existed): 3 of the 26 in the feed (Spirit, Sophie Germain, Pleijel).
+TESTS:
+- server/cableShips.test.ts: 6. Well-formed rows only; MMSI-only match, a namesake under another number never returned; freshness; bbox narrows drawing, not "seen"; the committed list; the route registered on the existing maps; no upstream request and `unchanged` like vessels.
+- client/src/lib/cableShips.test.ts: 4. Features and registry symbol; the layer valid under the style spec; the card wording; the generic's per-id cursor and back-off.
+- test_cable_ships_build.py: 3.
+- Every test file that reads datamap.tsx or layers.json (44 TS files: 416 pass; 3 Python files: 33 pass) passes. The registry ratchets caught two misses first: renderKind/lod on the new row, and LAYER_GROUP. Both are fixed.
+- tsc 6 <= 6.
+DATASET: datacore/datasets.json row cable_ships (rebuild_every_h 168: Wikidata's cable-layer items change slowly; max_age_h 720 and budget_s 1800 for the stale alarm #2018 and scheduler #2019; shrink feature_count 0.2, items 0.1). The manifest is recorded with scripts/cable_ships_build.py --manifest-only on a clean checkout, in its own commit after this one: first version, builder git_dirty false.
+CLOCK AND STATUS LINE (lead, 2026-12-09, stale-on-arrival check): the drawn list is Wikidata read at every build, so the clock is `built` (2026-12-08); Wikidata gets no limit of its own. The ICPC names (which listed names have no MMSI; never drawn) were an undeclared input: they are now a declared source dated by the cable-faults record's stated review (`icpc_reviewed`, copied into the committed list by hand from that record, the value the builder now writes), with their own 720 h limit (the record's review cycle), so they never age the drawn list. The status line now carries the server's disclosure (filter_note, the field the generic live-points layer shows): "N of 26 listed cable ships received in the last 20 min; a listed ship we have not received is not drawn (no last-known position)"; before, the server's `note` was never shown. The layer passes no maxSpeedMps; toggle-off is the generic layer's teardown.
 STARVED: no.
+LEAD REVIEW (2026-12-09): the layer had no harness check of its own: the shared registry fixture does not list it, so the full map-page run never switched it on. New battery `cableships` (`--page cableships`): the real registry entry plus a route answering as the server does (2 of 26 listed ships). It checks the symbol layer and the registry shape, the status line's "N of 26 ... a listed ship we have not received is not drawn", the Legend row, the card at 1440 / 768 / 390 / S24 (identity by MMSI, AIS name, knots, "as received at", "no repair or fault is inferred", inside the window), and that switching off removes the source and stops the requests. First run failed at the two phone widths: the battery, not the product (the collapsed phone sheet hides DETAILS by design and is expanded by its handle; the battery now does that). Full map-page run on this build: 0 hard failures.

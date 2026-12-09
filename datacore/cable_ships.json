@@ -1,0 +1,445 @@
+{
+"_doc": "Cable ships for the RAW overlay: Wikidata items P31=Q348741 (cable layer, CC0) in service with one MMSI (P587). The live vessel feed is matched on MMSI exactly; a name alone never draws a ship. Built by scripts/cable_ships_build.py.",
+"source": "Wikidata (CC0): instance of cable layer (Q348741), MMSI (P587), IMO (P458)",
+"built": "2026-12-08",
+"items": 61,
+"ships": [
+{
+"qid": "Q178361",
+"name": "Île de Sein",
+"mmsi": "226235000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9247039"
+},
+{
+"qid": "Q3271354",
+"name": "Léon Thévenin",
+"mmsi": "645400000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8108676"
+},
+{
+"qid": "Q3426088",
+"name": "René Descartes",
+"mmsi": "226291000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9248100"
+},
+{
+"qid": "Q5014449",
+"name": "CS Chamarel",
+"mmsi": "645167000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "7347718"
+},
+{
+"qid": "Q5014491",
+"name": "C.S. Sovereign",
+"mmsi": "232892000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8918629"
+},
+{
+"qid": "Q7607307",
+"name": "Spirit",
+"mmsi": "246543000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9496458"
+},
+{
+"qid": "Q10438835",
+"name": "Pleijel",
+"mmsi": "265098000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "7229502"
+},
+{
+"qid": "Q23022850",
+"name": "Toisa Voyager",
+"mmsi": "311964000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9282144"
+},
+{
+"qid": "Q30742332",
+"name": "IMO 8200278",
+"mmsi": "226337000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8200278"
+},
+{
+"qid": "Q52335250",
+"name": "IMO 8813910",
+"mmsi": "235083664",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8813910"
+},
+{
+"qid": "Q52342536",
+"name": "Cable Innovator",
+"mmsi": "233933000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9101132"
+},
+{
+"qid": "Q52351286",
+"name": "Responder",
+"mmsi": "538001582",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9236509"
+},
+{
+"qid": "Q83642557",
+"name": "Living Stone",
+"mmsi": "244010952",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9776925"
+},
+{
+"qid": "Q101922094",
+"name": "Pierre de Fermat",
+"mmsi": "228041600",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9694505"
+},
+{
+"qid": "Q108761179",
+"name": "Nexans Aurora",
+"mmsi": "257682000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9862059"
+},
+{
+"qid": "Q117113369",
+"name": "Etisalat",
+"mmsi": "470454000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8900191"
+},
+{
+"qid": "Q117113619",
+"name": "Sarku Clementine",
+"mmsi": "620503000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8936645"
+},
+{
+"qid": "Q117113678",
+"name": "Chinacoastguard2153",
+"mmsi": "412372330",
+"source": "wikidata",
+"confidence": "source",
+"imo": "8952223"
+},
+{
+"qid": "Q117113864",
+"name": "Cable Retriever",
+"mmsi": "564428000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9063287"
+},
+{
+"qid": "Q117114405",
+"name": "Ajang Harapan",
+"mmsi": "533000438",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9200732"
+},
+{
+"qid": "Q117114716",
+"name": "Reliance",
+"mmsi": "538001583",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9236494"
+},
+{
+"qid": "Q117114719",
+"name": "Decisive",
+"mmsi": "367450000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9242364"
+},
+{
+"qid": "Q117114727",
+"name": "Asean Protector",
+"mmsi": "525200809",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9248710"
+},
+{
+"qid": "Q117116135",
+"name": "Zhou Dian 7",
+"mmsi": "412763680",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9592111"
+},
+{
+"qid": "Q117116437",
+"name": "Maram",
+"mmsi": "470295000",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9692442"
+},
+{
+"qid": "Q122901918",
+"name": "Sophie Germain",
+"mmsi": "228438600",
+"source": "wikidata",
+"confidence": "source",
+"imo": "9930507"
+}
+],
+"left_out": [
+{
+"qid": "Q1116011",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q3288654",
+"name": "Marcel Bayard",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q3678530",
+"name": "Città di Milano",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q7393559",
+"name": "SS Empire Baffin",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q10646999",
+"name": "Putsaari",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q11279637",
+"name": "JS Muroto (1979)",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q16025109",
+"name": "Barcock",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q28498703",
+"name": "IMO 8524375",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q29617683",
+"name": "Pélican",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q52349860",
+"name": "Maersk Responder",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q56372479",
+"name": "NKT Victoria",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83587266",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83627240",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83627570",
+"name": "Sir Eric Sharp",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83628039",
+"name": "Asean Restorer",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83628720",
+"name": "Mærsk Recorder",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83632394",
+"name": "Nexus",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83637916",
+"name": "Durable",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83639296",
+"name": "Ile d'Yeu",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q83639303",
+"name": "Maersk Connector",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q86664376",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q97998100",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q100489817",
+"name": "Tyco Dependable",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q104418917",
+"name": "Maersk Connector",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q117112999",
+"name": "Zeya",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q117113056",
+"name": "Setun",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q119985685",
+"name": "CCGS John Cabot",
+"why": "the item states the ship's end of service"
+},
+{
+"qid": "Q127100252",
+"name": "IMO 1042304",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q131010787",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q131142117",
+"name": "S.S. Westmeath",
+"why": "the item states the ship's end of service"
+},
+{
+"qid": "Q136651627",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q136806250",
+"name": null,
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q137735267",
+"name": "CS Minia",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q142384319",
+"name": "CS Dacia",
+"why": "no MMSI on the item"
+},
+{
+"qid": "Q142396175",
+"name": null,
+"why": "no MMSI on the item"
+}
+],
+"icpc_without_identifier": [
+"Antonio Meucci",
+"Asean Explorer",
+"Asean Restorer",
+"CS Bold Maverick",
+"CS Fu Hai",
+"CS Global Symphony",
+"CS Recorder",
+"CS Wasel",
+"Cable Empowered",
+"Cable Orchestra",
+"Dependable",
+"Durable",
+"Fu Tai",
+"Giulio Verne",
+"Global Sentinel",
+"IT Infinity",
+"IT Integrity",
+"IT Intrepid",
+"Ile d'Aix",
+"Ile de Batz",
+"Ile de Brehat",
+"Ile de Re",
+"KDD Ocean Link",
+"KDD Pacific Link",
+"KDDI Cable Infinity",
+"Kemj & Biriusa",
+"Lodbrog",
+"MV Aniek",
+"MV Layla",
+"MV Lida",
+"MV Maasvliet",
+"MV Rebecca",
+"Niwa",
+"Normand Clipper",
+"PLDT",
+"Peter Faber",
+"Raymond Croze",
+"Resolute",
+"Seaway Aimery",
+"Seaway Phoenix",
+"Segero",
+"Seven Phoenix (formerly Pertinacia)",
+"Subaru",
+"Telepaatti",
+"Teliri",
+"Teneo",
+"Umm Al Anber",
+"Wave Sentinel",
+"Wave Venture"
+],
+"icpc_reviewed": "2026-12-08"
+}
