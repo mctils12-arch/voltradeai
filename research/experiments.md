@@ -123738,7 +123738,7 @@ NOT DONE: the datamap.tsx Legend line for the "not stated" row. It belongs with 
 RESULT vs PRIOR: as expected.
 
 ## 2026-12-08 (~23:10Z; stacked on the cache-headers branch: the same route lines) [REPAIR] — T-DATACORE (new server/tilesR2Proxy.ts + test; server/routes.ts: the /tiles-r2 handler body moves to the module, the allow-list line stays, plus one counters field on /api/data/pipeline-health-dashboard; server/streamCrash.test.ts and server/tileCacheControl.test.ts read the handler where it now lives) + shared (research/experiments.md, ci/counter_baseline.txt) — /tiles-r2 RANGE CACHE: the first 16 KB and the metadata range of a content-named archive are kept in memory, so a layer toggle's first two reads stop paying the bucket's ~60 ms
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1648 (the lead sets it at the slot).
 WHY: measured today (research/wishlist.md 2026-12-08): a range read from the bucket waits ~80 ms for its first byte against ~20 ms for a repo file, and that is the bucket's own latency. Every viewer of an archive starts with the same two reads: the first 16 KB (header + root directory) and the metadata section. They are small, identical for everyone, and for a content-named archive they can never change.
 WHAT SHIPPED:
 - TileRangeCache, process-wide, LRU by bytes, capped at 8 MB. An entry is at most 1 MB.
