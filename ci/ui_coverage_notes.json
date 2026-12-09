@@ -107,15 +107,15 @@
   ],
   "GET /api/data/3dtiles/status": [
    "plumbing",
-   "3D tiles proxy status (key-gated provider, not enabled)"
+   "3D tiles status: key set, last root attempt and its reason, budget; public, spends nothing; no UI (not wired)"
   ],
   "GET /api/data/3dtiles/root": [
    "plumbing",
-   "as above"
+   "no UI (not wired; owner-only): owner session or diag token, billable root request"
   ],
   "GET /api/data/3dtiles/proxy": [
    "plumbing",
-   "as above"
+   "no UI (not wired; owner-only): child-tile proxy, owner session or diag token"
   ],
   "GET /api/data/aircraft/hexes": [
    "plumbing",

@@ -103,9 +103,6 @@ layers are not listed one by one here.
 | route | `GET /api/data/procedures/status` | procedures loader status |
 | route | `GET /robots.txt` | crawler file |
 | route | `GET /api/data/aircraft/global_scopes` | internal scope list for the world feed |
-| route | `GET /api/data/3dtiles/status` | 3D tiles proxy status (key-gated provider, not enabled) |
-| route | `GET /api/data/3dtiles/root` | as above |
-| route | `GET /api/data/3dtiles/proxy` | as above |
 | route | `GET /api/data/aircraft/hexes` | internal lookup |
 | route | `GET /api/debug/finnhub-insider/:ticker` | debug route for one data provider |
 | route | `GET /api/debug/ml-diagnostics` | debug route for the model |
@@ -113,6 +110,9 @@ layers are not listed one by one here.
 | route | `POST /api/ml/retrain` | operator action; retrain runs on schedule |
 | route | `GET /api/data/swim/samples` | raw message samples for debugging |
 | route | `GET /api/legal/terms` | terms text; the marketing pages carry their own copy |
+| route | `GET /api/data/3dtiles/status` | 3D tiles status: key set, last root attempt and its reason, budget; public, spends nothing; no UI (not wired) |
+| route | `GET /api/data/3dtiles/root` | no UI (not wired; owner-only): owner session or diag token, billable root request |
+| route | `GET /api/data/3dtiles/proxy` | no UI (not wired; owner-only): child-tile proxy, owner session or diag token |
 | probe | `daemon` | process health |
 | probe | `option_bars` | session-only price lookup for up to 10 contracts |
 | probe | `reconstruct_pnl` | reconciliation diagnostic |
