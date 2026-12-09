@@ -123789,7 +123789,7 @@ CHECKS:
 DOWNSTREAM: every card with chips, not only cables (aircraft, vessels, plants...), now opens compact from its first frame. Cards without chips still open expanded. A new card from the same title/kind does not reset the expander (unchanged).
 STARVED: no (next: the cables chain, rebased behind this).
 ## 2026-12-08 (~21:00Z; stacked on the shrink-guard branch) [PIPELINE] — T-DATACORE (new shared/datasetFreshness.ts, server/datasetFreshness.ts + test; server/freshnessTable.ts one group and one input; datacore/datasets.json max_age_h/rebuild_every_h; scripts/dataset_manifest.py keeps the last refusal in the index) + T-CLIENT (new client/src/lib/datasetAge.ts + test; freshnessView.ts group label; qualityDashboard.tsx two sentences; scripts/visual_check.mjs quality fixture rows; datamap.tsx 4 wiring lines) + shared (research/experiments.md, ci/counter_baseline.txt) — STALE ALARM: every built map dataset declares how old its data may get; past it the freshness table and the layer's own status line say STALE
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1648 (the lead sets it at the slot).
 WHY: /data map work order Part 2, piece 3 of 4 (and RENDERING & MOTION LAW, Law V: "every layer surfaces its own data age"). The cables, platforms and pipelines files carried a retrieval date that only their own status text mentioned; nothing said when one was too old, and the owner's freshness table did not list them.
 WHAT SHIPPED:
 - datacore/datasets.json: rebuild_every_h 720 and max_age_h 2160 (30 and 90 days) for the three. These are reference geographies (OSM seamarks, BOEM/Sodir registers, EIA layers) that change slowly; a monthly rebuild keeps them current, and 90 days is the most they should age unseen.
