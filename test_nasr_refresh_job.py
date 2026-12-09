@@ -109,6 +109,22 @@ def test_a_bundle_naming_another_cycle_or_too_small_is_rejected_and_leaves_nothi
     assert "fixes 11 < 90% of the bundled 100" in out["cycles"][CUR]["reason"]
 
 
+def test_a_bundle_that_unpacks_past_the_limit_is_refused_and_leaves_nothing(tmp_path, monkeypatch):
+    # The job unpacks on the volume that holds the archives. A bundle whose six
+    # CSVs declare more than the limit is refused before a byte is unpacked
+    # (Python's zipfile never yields more than an entry declares).
+    monkeypatch.setattr(job, "MAX_CSV_BYTES", 600)
+    out = job.run(str(tmp_path), TODAY, None, _opener({CUR: _bundle(n_fixes=40)}, []), atc_check=False)
+    assert out["cycles"][CUR]["status"] == "rejected"
+    assert "unpack to" in out["cycles"][CUR]["reason"] and "limit 600" in out["cycles"][CUR]["reason"]
+    left = sorted(os.listdir(tmp_path))
+    assert left == ["last_run.json"], left       # no cycle, no .part, no temporary directory
+    # control: the same bundle under the real limit builds
+    monkeypatch.undo()
+    out = job.run(str(tmp_path), TODAY, None, _opener({CUR: _bundle(n_fixes=40)}, []), atc_check=False)
+    assert out["cycles"][CUR]["status"] == "built"
+
+
 def test_a_server_error_on_one_cycle_does_not_stop_the_other(tmp_path):
     out = job.run(str(tmp_path), TODAY, None, _opener({CUR: 503, NXT: _bundle(eff="2026/12/24")}, []), atc_check=False)
     assert out["status"] == "error"

@@ -16,7 +16,8 @@ bundle about four weeks early: 2026-12-24's was up on 2026-11-25):
   1. a cycle whose directory is already complete is left alone ("present");
   2. otherwise downloads https://nfdc.faa.gov/webContent/28DaySub/extra/
      <d>_<Mon>_<yyyy>_CSV.zip (about 22 MB, capped at MAX_ZIP_BYTES) and
-     extracts only the six CSVs the builders read;
+     extracts only the six CSVs the builders read (refused when they unpack
+     past MAX_CSV_BYTES: the volume it unpacks on also holds the archives);
   3. runs the three builders into <cycle>.part/ (build_nasr_atc's own checks
      on known airports and ARTCC rings stay on);
   4. accepts the build only if the fix table names that cycle and the fix,
@@ -66,6 +67,7 @@ UA = "voltradeai-datacore/1.0 (+https://voltradeai.com)"
 CSVS = ("FIX_BASE.csv", "NAV_BASE.csv", "AWY_BASE.csv", "APT_BASE.csv", "FRQ.csv", "ARB_SEG.csv")
 FILES = ("nasr_fixes.json", "nasr_airways.json", "nasr_atc.json")
 MAX_ZIP_BYTES = 80 * 1024 * 1024
+MAX_CSV_BYTES = 400 * 1024 * 1024   # the six CSVs unpacked; 2026-11-26 measured 29.9 MB. The volume also holds the archives.
 MIN_SHARE = 0.9
 KEEP_CYCLES = 3
 TIMEOUT_S = 180
@@ -143,7 +145,11 @@ def build_cycle(cycle: dt.date, root: str, baseline: dict | None, opener=urllib.
             if missing:
                 shutil.rmtree(part, ignore_errors=True)
                 return {"status": "rejected", "reason": f"bundle lacks {', '.join(missing)}"}
-            for c in CSVS:
+            declared = sum(z.getinfo(names[c]).file_size for c in CSVS)
+            if declared > MAX_CSV_BYTES:
+                shutil.rmtree(part, ignore_errors=True)
+                return {"status": "rejected", "reason": f"the six CSVs unpack to {declared} bytes (limit {MAX_CSV_BYTES})"}
+            for c in CSVS:   # zipfile never yields more than an entry's declared size
                 with z.open(names[c]) as fin, open(os.path.join(src, c), "wb") as fout:
                     shutil.copyfileobj(fin, fout)
         os.remove(zp)
