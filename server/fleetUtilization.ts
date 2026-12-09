@@ -18,17 +18,16 @@
  *    labels owners as REGISTRANTS, never "the company flying it";
  *  - weeks with no archive coverage are absent, not zero.
  *
- * Same expensive-scan discipline as aircraftEntities: at most one fold
- * per TTL window, stale served during refresh.
+ * Same expensive-scan discipline as aircraftEntities: built in the
+ * background (aircraftArchiveWarm.ts, every 6 h), the held copy served.
  */
 import fs from "fs";
 import path from "path";
 import zlib from "zlib";
-import readline from "readline";
 import { archiveBaseDir, RAW_RETENTION_DAYS } from "./datacoreArchive";
 import { loadEntitySpine, type SpineRecord } from "./aircraftEntities";
 import { resolveOperator, isTrusteeRegistrant, operatorGroup } from "./operatorResolution";
-import { openFileStream } from "./gunzipStream";
+import { passAircraftArchive, passAircraftFiles, type ArchiveRecord } from "./aircraftArchivePass";
 
 export const SESSION_GAP_MIN = 45;
 const CORPORATE_TYPES = new Set(["corporation", "llc"]);
@@ -74,36 +73,24 @@ export function foldSessions(timesSec: number[], out: HexWeekly = {}, gapMin = S
 
 // ── archive scan (airborne timestamps per hex) ──────────────────────────────
 
-interface HexAcc { times: number[]; calls: string[] }
+export interface HexAcc { times: number[]; calls: string[] }
 
-function scanFile(fp: string, acc: Map<string, HexAcc>): Promise<void> {
-  return new Promise((resolve) => {
-    try {
-      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
-      const stream = openFileStream(fp);
-      const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-      rl.on("line", (l) => {
-        if (!l.trim()) return;
-        let r: any;
-        try { r = JSON.parse(l); } catch { return; }
-        if (!r || typeof r.i !== "string" || typeof r.t !== "number" || r.g) return; // ground points excluded
-        const hex = r.i.toLowerCase();
-        let a = acc.get(hex);
-        if (!a) acc.set(hex, (a = { times: [], calls: [] }));
-        a.times.push(r.t);
-        // occurrences, not distinct strings: one callsign seen twice is two
-        // observations of the same operator (min-samples rule counts these)
-        if (r.c && a.calls.length < 32) a.calls.push(r.c);
-      });
-      rl.on("close", () => resolve());
-      stream.on("error", () => resolve());
-      // readline.Interface re-emits a piped-in stream's error on ITSELF too
-      // (separate from stream.on("error", ...) above) — unlistened, that
-      // crashes the whole process on a truncated/corrupt .gz. See
-      // datacoreArchive.ts's streamJsonlLines for the full writeup.
-      rl.on("error", () => resolve());
-    } catch { resolve(); }
-  });
+/** Fold one parsed archive record into the per-hex airborne accumulator:
+ *  ground points (`g`) and records without a string icao24 / numeric time are
+ *  skipped. Callsigns are kept as OCCURRENCES, not distinct strings: one
+ *  callsign seen twice is two observations of the same operator (the
+ *  min-samples rule counts these), at most 32 per hex. */
+export function foldAirborne(acc: Map<string, HexAcc>, r: ArchiveRecord): void {
+  if (!r || typeof r.i !== "string" || typeof r.t !== "number" || r.g) return;
+  const hex = r.i.toLowerCase();
+  let a = acc.get(hex);
+  if (!a) acc.set(hex, (a = { times: [], calls: [] }));
+  a.times.push(r.t);
+  if (r.c && a.calls.length < 32) a.calls.push(r.c as string);
+}
+
+async function scanArchive(base: string, acc: Map<string, HexAcc>): Promise<void> {
+  await passAircraftArchive(base, [(r) => foldAirborne(acc, r)]);
 }
 
 export interface OwnerSeries {
@@ -139,15 +126,17 @@ function resolveOwnerKey(calls: string[], e: SpineRecord | null | undefined):
 
 /** Full scan -> per-OPERATOR weekly series. */
 export async function buildFleetSeries(base = archiveBaseDir(), spineFp?: string): Promise<OwnerSeries[]> {
-  const spine = loadEntitySpine(spineFp);
-  const dir = path.join(base, "aircraft");
-  let files: string[] = [];
-  try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl") || f.endsWith(".jsonl.gz")).sort();
-  } catch { return []; }
+  if (!fs.existsSync(path.join(base, "aircraft"))) return [];
   const acc = new Map<string, HexAcc>();
-  for (const f of files) await scanFile(path.join(dir, f), acc);
+  await scanArchive(base, acc);
+  return assembleFleetSeries(acc, base, spineFp);
+}
 
+/** The per-operator series from an accumulator a pass has filled (here, or
+ *  the shared pass in aircraftArchiveWarm.ts), merged with the permanent
+ *  weekly archive. Sorts each hex's times in place. */
+export function assembleFleetSeries(acc: Map<string, HexAcc>, base = archiveBaseDir(), spineFp?: string): OwnerSeries[] {
+  const spine = loadEntitySpine(spineFp);
   const byOwner = new Map<string, OwnerSeries>();
   acc.forEach((a, hex) => {
     const e = spine?.[hex];
@@ -264,7 +253,7 @@ export async function preserveWeeklyBeforeRollup(base = archiveBaseDir(), nowMs 
 
   const spine = loadEntitySpine(spineFp);
   const acc = new Map<string, HexAcc>();
-  for (const f of toFold) await scanFile(path.join(dir, f), acc);
+  await passAircraftFiles(toFold.map((f) => path.join(dir, f)), [(r) => foldAirborne(acc, r)]);
 
   const touched = new Set<string>();
   acc.forEach((a, hex) => {
@@ -286,23 +275,22 @@ export async function preserveWeeklyBeforeRollup(base = archiveBaseDir(), nowMs 
   return { filesFolded: toFold.length, ownersTouched: touched.size };
 }
 
-// ── cached assembly ─────────────────────────────────────────────────────────
-const TTL_MS = 6 * 60 * 60_000;
+// ── held series ─────────────────────────────────────────────────────────────
+// Built and installed only by aircraftArchiveWarm.ts's background pass (every
+// 6 h). 2026-12-09: fleetSeriesCached (scan-on-first-request, 6 h TTL) was
+// removed with its last callers; the routes read peekFleetSeries().
 let cache: { at: number; series: OwnerSeries[] } | null = null;
-let inflight: Promise<OwnerSeries[]> | null = null;
 
-export async function fleetSeriesCached(base = archiveBaseDir(), nowMs = Date.now()): Promise<{ series: OwnerSeries[]; as_of: string }> {
-  if (!cache || nowMs - cache.at > TTL_MS) {
-    if (!inflight) {
-      inflight = buildFleetSeries(base).then((series) => {
-        cache = { at: Date.now(), series };
-        inflight = null;
-        return series;
-      });
-    }
-    if (!cache) await inflight; // first call waits; later calls serve stale
-  }
-  return { series: cache?.series ?? [], as_of: cache ? new Date(cache.at).toISOString() : "" };
+/** The held series without ever starting a scan: null until a pass has
+ *  installed one (2026-12-09: the fleet routes answer 503 warming instead of
+ *  waiting 26 s for the archive). */
+export function peekFleetSeries(): { series: OwnerSeries[]; as_of: string } | null {
+  return cache ? { series: cache.series, as_of: new Date(cache.at).toISOString() } : null;
 }
 
-export function _resetFleetCache() { cache = null; inflight = null; }
+/** Install a series built by the shared pass (aircraftArchiveWarm.ts). */
+export function installFleetSeries(at: number, series: OwnerSeries[]): void {
+  cache = { at, series };
+}
+
+export function _resetFleetCache() { cache = null; }

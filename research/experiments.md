@@ -124705,4 +124705,133 @@ TRACE, two steps:
 - What the ledger and Google see. Before: an unauthenticated GET read the ledger, called Google, and on success wrote a row. After: an unauthorised GET reads nothing and calls nothing (tested with a recording fetch and a watched ledger file). An authorised GET is unchanged up to Google's answer; a failure now also writes the state file and one audit row.
 TESTS: server/tiles3dRoutes.test.ts, 12 tests over HTTP. The gate test fails if the gate is removed from /root: I removed it once and ran the test to check. The key-leak test uses a key-shaped fake key and a Google-shaped 404 body that echoes it plus another key-shaped string, and checks the body, the log, the audit row, /status and the state file. tiles3dBudget/Proxy unit tests unchanged. Python tests reading routes.ts and the 92 server tests that read routes.ts pass. tsc ratchet 6 <= 6. ts_any pin 1185 -> 1183.
 NOT DONE: calling the root. The owner's one request after this ships reads Google's reason (3d-1 NEXT).
+
+## 2026-12-09 [REPAIR] — T-DATACORE (server/aircraftArchivePass.ts + aircraftArchiveWarm.ts new; aircraftEntities.ts, fleetUtilization.ts) + T-CLIENT (datamap.tsx fleet row fetch, fleetUtilization.tsx) + shared (routes.ts, UI_COVERAGE): the 25 s cold scans run in the background, once, from one pass
+VERSION: v1.0.1680 (set at the lead's call).
+WHY: on production v1.0.1669 (2026-12-09 10:16Z), each route asked once right after a deploy:
+- /api/data/aircraft/hexes: 25.97 s to first byte; 6,648,522 bytes, 78,156 hexes.
+- /api/data/fleet-utilization: 25.90 s to first byte; 42,077 bytes, 20,596 owners.
+Each route ran its own full scan of the 30-day aircraft archive inside the first request after a boot, and the two scans read the same files separately.
+PRIOR: one pass saves about the cost of one scan in wall time. Peak memory stays about the same, because the fleet accumulator (every airborne timestamp per hex) dominates and the hex summaries are small.
+CHANGE:
+- server/aircraftArchivePass.ts: one streaming pass; each line is parsed once and handed to every visitor. Same reading discipline as the two scans it replaces: gz-aware, files in name order, a corrupt file ends that file and never the process. One event-loop turn between files.
+- aircraftEntities.ts / fleetUtilization.ts:
+  - The per-line folds are exported as foldRecord / foldAirborne.
+  - distinctArchivedAircraft and buildFleetSeries use the pass and keep their outputs.
+  - assembleFleetSeries builds the series from a filled accumulator.
+  - peek* reads the held copy without scanning; install* sets it.
+  - preserveWeeklyBeforeRollup reads its files through the same pass.
+- server/aircraftArchiveWarm.ts:
+  - The first pass starts 7 min after boot. The 2-5 min slots and the 10 min slot are taken by eventStudy, fires-completeness, lazy-prices, chokepoint, peak catch-up, GNSS summary, archive offload, the intent fold, aero prefetch and decision backfill. A test pins at least one minute between the pass and each of them.
+  - Then a pass every 6 h, single-flight, inside crashSafeRefresh.guardedRefresh like shadowstats and portdwell.
+- Routes: /api/data/aircraft/hexes, /api/data/fleet-utilization and /api/v1/data/fleet-utilization never scan and never wait.
+  - With no held copy: 503, Retry-After 60, and the body {"error":"warming up — first archive scan in progress", warming_up:true, pass_running, first_pass_due_at, deferred}.
+  - That error text is the one /api/v1/stats/portdwell already sends, so the serving rows count it as warming during the first 15 min.
+  - With a held copy: that copy and its true as_of.
+  - The 503 sets no public Cache-Control. The old code set it before the scan ran.
+- datamap.tsx fleet row:
+  - After the first full answer, each 5-min poll asks ?top=1 and re-reads the full answer only when as_of has moved. The badge keeps the full answer's count.
+  - A 503 shows "building from the aircraft archive after a restart".
+- fleetUtilization.tsx:
+  - On a 503 the page says "Building the fleet series from the aircraft archive after a server restart (the build starts at HH:MM) — asked at HH:MM; asking again in 60 s", and asks again after Retry-After.
+  - Any other non-OK answer shows the feed-error line. It used to render "No owners ..." from an error body.
+- NOT CHANGED:
+  - hexes since=/limit/cursor, filed as hx-1: it changes the surface, and the spine script must page in the same PR.
+  - archivedAircraftCached and fleetSeriesCached stay: their tests pin them, though no route calls them now.
+TRACE, two steps:
+1. A request after a deploy.
+   - Before: the first caller started a 26 s scan and waited, and a second route's first caller started a second scan of the same files.
+   - After: every caller is answered at once (503 or the held copy), and the archive is read once, 7 min after boot.
+2. Memory and the event loop.
+   - Before: the two scans could overlap when two first requests arrived together.
+   - After: one pass at a fixed time, never overlapping itself. Its peak is still the fleet accumulator.
+MEASURED on a synthetic archive: 240 hour files, 3,000 hexes, 4,320,000 lines, 25 MB on disk, all but the newest 3 gzipped. One mode per fresh process; peak RSS sampled every 5 ms; event-loop delay from perf_hooks.monitorEventLoopDelay at 1 ms resolution. The old code was the origin/main modules, run unchanged.
+
+| run | wall | peak RSS | loop delay p99 | loop delay max |
+|---|---|---|---|---|
+| old, the two scans one after the other | 11,498 ms | 223 MB | 1.6 ms | 27.0 ms |
+| old, the two scans together | 7,711 ms | 213 MB | 1.7 ms | 40.6 ms |
+| new, one pass | 5,866 ms | 195 MB | 1.8 ms | 5.7 ms |
+
+Earlier runs at 10 ms resolution, two each:
+- old sequential: 10.7 / 11.0 s, 183 / 190 MB;
+- old together: 8.5 / 7.2 s, 195 / 214 MB;
+- new: 6.8 / 6.4 s, 191 / 188 MB.
+
+RESULT vs PRIOR:
+- Wall time is about 45% lower.
+- Peak RSS is within noise of the sequential case and below the overlapping case.
+- The worst single loop stall is 5-7x lower.
+- p99 is unchanged.
+
+TESTS: server/aircraftArchiveWarm.test.ts, 8 tests.
+- On a synthetic archive (gz and plain files, ground points, callsign-resolved and spine-resolved owners, a junk line), the shared pass installs exactly (deepEqual) what distinctArchivedAircraft and buildFleetSeries build separately.
+- Each line is parsed once.
+- An empty archive is an empty pass.
+- The warming answer: 503, Retry-After, the body.
+- A routes.ts source pin: the three handlers call peek* and sendWarming, and never a scan or an await.
+- The boot slot, and boot timing with mocked timers.
+- Single-flight.
+
+Existing tests:
+- aircraftEntities, fleetUtilization and operatorResolution pass unchanged.
+- 446 tests across the 45 files that read datamap.tsx or the changed modules pass.
+- The 92 server test files that read routes.ts pass.
+- The Python route tests pass.
+- tsc 6 <= 6; ts_any pin 1185 -> 1183.
+
+HARNESS: the `fleetutilization` battery: 0 hard failures at 390/768/1440. Screenshots reviewed: the page is unchanged on a normal answer.
+- No battery turns the fleet_utilization map row on, so the row's fetch change is covered only by the tests that read datamap.tsx.
+- The warming line has no harness fixture.
+
+STARVED: no.
+
+
+## 2026-12-09 [REPAIR] — cold-scan follow-up (same PR, second commit; T-CLIENT lib/fleetWarming.ts + scripts/visual_check.mjs + T-DATACORE dead-code removal + scripts/build_entity_spine.py): the gaps the first commit left
+VERSION: v1.0.1680 (the same PR as the cold-scan entry above).
+WHY: the lead's review of the first commit asked for four things: a client test and harness coverage for the fleet page's building line; harness coverage of the map row's ?top=1 poll and its building note; removal of the two functions only their own tests still called (CLAUDE.md STALENESS); and the spine script's handling of the 503.
+CHANGE:
+1. Fleet page wording, now in client/src/lib/fleetWarming.ts.
+   - classifyFleetAnswer(status, Retry-After, body) returns warming, error or ok.
+   - fleetWarmingLine writes the page's line. FLEET_ROW_WARMING_NOTE is the row's note.
+   - The page and the row both use them; the wording is unchanged.
+   - client/src/lib/fleetWarming.test.ts (6 tests): 503 with a start time still ahead (named); 503 without one, and with one already past (not claimed); Retry-After missing or nonsense (60 s), and tiny (floored to 5 s); another error, including a 503 without warming_up; a normal answer; the row note.
+2. Harness, `fleetutilization` battery. The page fixture now first answers 503 + Retry-After 5 + warming_up (page fixtures may now carry `__headers`). At each of 390, 768 and 1440 the check asserts:
+   - the building line, word for word;
+   - inside the window, with no sideways scroll;
+   - no table and no "No owners" line while warming.
+   The fixture then answers 200, and the table must appear (screenshot `fleetutilization-<w>-table.png`) and the line must go. 0 hard failures.
+   - CONTROL: I swapped origin/main's fleetUtilization.tsx (the page before this PR) in place of the new one, rebuilt, and ran the same battery. It fails at all three widths on "no building line on the 503 + Retry-After answer", "the empty-table line is shown for a warming answer" and "the table never appeared after the fixture answered 200": the old page renders the error body as an empty table and never asks again. I then put the new page back and rebuilt.
+3. Harness, new `fleetrow` battery (also part of `data`). No existing battery switches a filings-group row on against its own route, so this is a small one, built like the cable-ships battery:
+   - the page boots with all layers off and the layer is switched on;
+   - the route answers the warming 503 first: the row reads "building from the aircraft archive after a restart — asking again in 5 min" and its state is loading;
+   - it then answers 200: the badge reads "2 owners";
+   - the next poll asks ?top=1 only, no full request follows (as_of did not move), and the badge still reads "2 owners".
+   The row's 5-min poll is shortened to 3 s in this battery only, by a setInterval shim for exactly 300000 ms. Calls seen: full (503), full (200), ?top=1. 0 hard failures.
+4. Dead code removed.
+   - REMOVED: aircraftEntities.archivedAircraftCached (with its TTL constant and in-flight promise) and fleetUtilization.fleetSeriesCached (likewise). No caller is left in either language.
+   - ASSERTIONS MOVED: the only test of either function was aircraftEntities.test.ts "archivedAircraftCached: scans once per TTL window". fleetSeriesCached had no test. Its assertions now run on the shared pass in aircraftArchiveWarm.test.ts, "the held copy: new archive data is not seen until the next pass, then it is":
+     - (a) the first build holds the one archived hex;
+     - (b) a file written after the build is not served until the next build (the held list keeps 1 hex);
+     - (c) the held as_of does not move between builds; for the fleet series too, which is new.
+   - ADDED: the next pass picks the new file up (2 hexes) with a new as_of.
+   - What the old test pinned that has no direct successor: the 6 h TTL in the function itself. It is replaced by WARM_INTERVAL_MS. The boot-schedule test pins that a pass runs when due, and the routes' source pin shows no route can start a scan.
+5. scripts/build_entity_spine.py, on the route's 503:
+   - waits as Retry-After says, capped at 300 s; 60 s when the header is absent or not a number;
+   - asks at most 10 times, then raises the server's HTTPError (never returns an empty set);
+   - raises any other error at once.
+   About 15 lines plus two imports. 3 tests in test_entity_spine.py (stubbed urlopen, recorded sleeps). hx-1 records the half that is done and the paging half that stays open.
+TESTS:
+- server: aircraftArchiveWarm (9), aircraftEntities, fleetUtilization and operatorResolution pass.
+- client: fleetWarming (6) passes.
+- Python: test_entity_spine passes (10).
+- tsc 6 <= 6.
+- Tests that read the changed files: 456 tests across 47 files pass.
+- Counters: tests_run_in_ci and tests_gating_merge 1078 -> 1079, assertions 49769 -> 49813, harness_rules_checked 157 -> 158.
+
+HARNESS:
+- `fleetutilization`: 0 hard failures at 390/768/1440.
+- `fleetrow`: 0 hard failures.
+- Full `data`, run once: 0 hard failures (31 passes, data-fleetrow included).
+- Screenshots reviewed: the building line at 390, and the row's building note at 1440.
 STARVED: no.

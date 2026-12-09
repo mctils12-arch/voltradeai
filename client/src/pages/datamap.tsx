@@ -499,6 +499,7 @@ function ensureSatcat(): Promise<void> {
 // package.json renamed the 2.1 MB entry chunk on every deploy
 // (lib/clientVersion.ts).
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
+import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
 
 /**
  * /data — the data-intelligence map (v2).
@@ -14188,11 +14189,26 @@ export default function DataMapPage() {
     if (!mapSettled) { setStatus("fleet_utilization", "loading", undefined, "queued — mounts after the map settles"); return; }
     setStatus("fleet_utilization", "loading");
     let stop = false;
+    // 2026-12-09: after the first full answer, each 5-min poll asks for one
+    // owner (?top=1) and re-reads the full answer only when the server's
+    // as_of moved; the badge keeps the full answer's count. A 503 is the
+    // server's first archive pass after a restart: said, not an error.
+    let shown: { count: number; asOf: string } | null = null;
     const load = async () => {
       try {
+        if (shown) {
+          const p = await fetch("/api/data/fleet-utilization?top=1");
+          const pd = p.ok ? await p.json() : null;
+          if (stop) return;
+          if (pd && pd.as_of === shown.asOf) { setStatus("fleet_utilization", "active", shown.count); return; }
+        }
         const r = await fetch("/api/data/fleet-utilization");
         const d = await r.json();
         if (stop) return;
+        const a = classifyFleetAnswer(r.status, r.headers.get("Retry-After"), d);
+        if (a.kind === "warming") { setStatus("fleet_utilization", "loading", undefined, FLEET_ROW_WARMING_NOTE); return; }
+        if (a.kind === "error") throw new Error(String(r.status));
+        shown = { count: d.count, asOf: d.as_of };
         setStatus("fleet_utilization", "active", d.count);
       } catch {
         if (!stop) setStatus("fleet_utilization", "error", undefined, "feed error — retrying");

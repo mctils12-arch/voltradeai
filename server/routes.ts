@@ -111,7 +111,8 @@ import {
 import shadowZones from "../datacore/shadow_zones.json";
 import { bootForm4Poll, latestForm4Filings } from "./edgarForm4";
 import { form4History } from "./edgarForm4FiledHistory";
-import { archivedAircraftCached, entityForHex, loadEntitySpine } from "./aircraftEntities";
+import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
+import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
@@ -148,7 +149,7 @@ import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts"
 import { bootFaaPoll, latestFaaStatus } from "./faaStatus";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
-import { fleetSeriesCached, preserveWeeklyBeforeRollup } from "./fleetUtilization";
+import { peekFleetSeries, preserveWeeklyBeforeRollup } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
 import { siteTimelineCached, type SiteRef } from "./siteTimeline";
 import { queryWindowCached, querySnapshot } from "./queryEngine";
@@ -1354,10 +1355,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // FAA build script consumes; 6h-cached scan, stale served during refresh).
   // /entity/:hex = identity from the committed spine artifact, evidence
   // envelope included; degrades to entity:null until the artifact ships.
-  app.get("/api/data/aircraft/hexes", async (_req, res) => {
+  // 2026-12-09 cold-scan [REPAIR]: the list is built in the background by
+  // aircraftArchiveWarm.ts (one pass shared with the fleet series); this
+  // route never starts a scan. Until the first pass: 503 + Retry-After.
+  bootAircraftArchiveWarm();
+  app.get("/api/data/aircraft/hexes", (_req, res) => {
     try {
+      const held = peekAircraftHexes();
+      if (!held) { sendWarming(res); return; }
+      const { hexes, as_of } = held;
       res.set("Cache-Control", "public, max-age=3600");
-      const { hexes, as_of } = await archivedAircraftCached();
       res.json({ kind: "raw", count: hexes.length, as_of, hexes });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
@@ -2128,10 +2135,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // ORDER 3 #1; gate 1 join accuracy PASSED 20/20, experiments.md
   // v1.0.120). Owners are FAA REGISTRANTS — trustee/leasing shells hide
   // beneficial owners; hours are lower bounds under adaptive sampling.
-  app.get("/api/data/fleet-utilization", async (req, res) => {
+  app.get("/api/data/fleet-utilization", (req, res) => {
     try {
+      // built in the background (aircraftArchiveWarm.ts); never scans here
+      const held = peekFleetSeries();
+      if (!held) { sendWarming(res); return; }
+      const { series, as_of } = held;
       res.set("Cache-Control", "public, max-age=1800");
-      const { series, as_of } = await fleetSeriesCached();
       const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
       const kept = series.filter((s) => s.n_airframes >= 2).slice(0, top);
       res.json({
@@ -5411,9 +5421,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // Corporate-fleet utilization keyed mirror — the last of the two
   // "shipped-data-no-v1-API" gaps session #14 named (DTCC swaps closed
-  // above). Reuses the existing fleetSeriesCached() the RAW
-  // /api/data/fleet-utilization route already populates — no new
-  // computation, no new poller. GATE 1 (join accuracy) PASSED 2026-07-05
+  // above). Reads the same held series the RAW
+  // /api/data/fleet-utilization route serves (built in the background by
+  // aircraftArchiveWarm.ts) — no computation of its own. GATE 1 (join accuracy) PASSED 2026-07-05
   // (20/20 stratified hexes matched an independent adsbdb registration
   // exactly, experiments.md v1.0.120) — GATE 2 (utilization x earnings) not
   // attempted, so this stays descriptive, never a trading signal. Same
@@ -5421,11 +5431,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (both derived from the same adsb.lol-sourced position archive) — the
   // MONETIZATION TRIPWIRE condition on that lineage (a sold surface must
   // derive from adsb.lol alone) applies here unchanged.
-  app.get("/api/v1/data/fleet-utilization", async (req, res) => {
+  app.get("/api/v1/data/fleet-utilization", (req, res) => {
     const auth = requireApiKey(req, res);
     if (!auth) return;
     try {
-      const { series, as_of } = await fleetSeriesCached();
+      const held = peekFleetSeries();
+      if (!held) {
+        sendWarming(res);
+        meterUsage({ key: auth.key, endpoint: "/api/v1/data/fleet-utilization", status: 503, tier: auth.tier });
+        return;
+      }
+      const { series, as_of } = held;
       const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
       const kept = series.filter((s) => s.n_airframes >= 2).slice(0, top);
       res.json(v1Envelope("data/fleet-utilization", {

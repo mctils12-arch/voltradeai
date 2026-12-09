@@ -7,8 +7,8 @@
  *    per distinct icao24 — first/last seen, point count, callsigns seen
  *    (capped), most recent type designator. This is the join key list the
  *    session-side FAA build script consumes; it is NOT the spine itself.
- *    The scan is expensive on a big archive, so it runs at most once per
- *    TTL window and is cached (stale served while a refresh runs).
+ *    The scan is expensive on a big archive, so it runs in the background
+ *    (aircraftArchiveWarm.ts, every 6 h) and the route serves the held list.
  *
  * 2. SPINE SERVING: the committed derived artifact
  *    datacore/aircraft/entity_spine.json (built session-side by
@@ -23,7 +23,6 @@
  */
 import fs from "fs";
 import path from "path";
-import readline from "readline";
 import { archiveBaseDir } from "./datacoreArchive";
 // [REPAIR 2026-07-05] The runtime Docker image copies dist/ but NOT
 // datacore/ (frozen Dockerfile) — a bare cwd-relative disk read of the
@@ -36,7 +35,7 @@ import { archiveBaseDir } from "./datacoreArchive";
 // aircraftEntities.test.ts still pins "serves with no datacore/ under cwd".
 // The fp-based disk path below remains for tests only.
 import { LAZY_TABLES } from "./lazyAssets";
-import { openFileStream } from "./gunzipStream";
+import { passAircraftArchive, type ArchiveRecord } from "./aircraftArchivePass";
 
 export interface HexSummary {
   i: string;            // icao24 (lowercase hex)
@@ -61,77 +60,67 @@ export interface SpineRecord {
 
 const CALLSIGN_CAP = 5;
 
-/** Reduce one archive line into the per-hex accumulator. Exported for tests. */
-export function foldLine(acc: Map<string, HexSummary>, line: string): void {
-  let r: any;
-  try { r = JSON.parse(line); } catch { return; }
+/** Reduce one parsed archive record into the per-hex accumulator. A record
+ *  without a string icao24 `i` or a numeric time `t` is skipped. */
+export function foldRecord(acc: Map<string, HexSummary>, r: ArchiveRecord): void {
   if (!r || typeof r.i !== "string" || !r.i || typeof r.t !== "number") return;
+  const t = r.t;
   const hex = r.i.toLowerCase();
   let s = acc.get(hex);
   if (!s) {
-    s = { i: hex, n: 0, f: r.t, l: r.t };
+    s = { i: hex, n: 0, f: t, l: t };
     acc.set(hex, s);
   }
   s.n++;
-  if (r.t < s.f) s.f = r.t;
-  if (r.t > s.l) s.l = r.t;
-  if (r.c) {
+  if (t < s.f) s.f = t;
+  if (t > s.l) s.l = t;
+  const c = r.c;
+  if (typeof c === "string" && c) {
     if (!s.c) s.c = [];
-    if (!s.c.includes(r.c) && s.c.length < CALLSIGN_CAP) s.c.push(r.c);
+    if (!s.c.includes(c) && s.c.length < CALLSIGN_CAP) s.c.push(c);
   }
-  if (r.ty && r.t >= s.l) s.ty = r.ty;
+  if (typeof r.ty === "string" && r.ty && t >= s.l) s.ty = r.ty;
 }
 
-function foldFile(acc: Map<string, HexSummary>, fp: string): Promise<void> {
-  return new Promise((resolve) => {
-    try {
-      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
-      const stream = openFileStream(fp);
-      const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
-      rl.on("line", (l) => { if (l.trim()) foldLine(acc, l); });
-      rl.on("close", () => resolve());
-      stream.on("error", () => resolve());
-      // readline.Interface re-emits a piped-in stream's error on ITSELF too
-      // (separate from the stream.on("error", ...) above) — unlistened,
-      // that crashes the whole process on a truncated/corrupt .gz. See
-      // datacoreArchive.ts's streamJsonlLines for the full writeup.
-      rl.on("error", () => resolve());
-    } catch { resolve(); }
-  });
+/** Reduce one archive line into the per-hex accumulator. Exported for tests. */
+export function foldLine(acc: Map<string, HexSummary>, line: string): void {
+  let r: unknown;
+  try { r = JSON.parse(line); } catch { return; }
+  if (r && typeof r === "object") foldRecord(acc, r as ArchiveRecord);
 }
 
-/** Full scan of the aircraft archive -> per-hex summaries. */
-export async function distinctArchivedAircraft(base = archiveBaseDir()): Promise<HexSummary[]> {
-  const dir = path.join(base, "aircraft");
-  let files: string[] = [];
-  try {
-    files = fs.readdirSync(dir).filter((f) => f.endsWith(".jsonl") || f.endsWith(".jsonl.gz"));
-  } catch { return []; }
-  const acc = new Map<string, HexSummary>();
-  for (const f of files.sort()) await foldFile(acc, path.join(dir, f));
+/** The accumulator as the /hexes list: most-seen first. */
+export function hexSummaries(acc: Map<string, HexSummary>): HexSummary[] {
   return Array.from(acc.values()).sort((a, b) => b.n - a.n);
 }
 
-// ── cached enumeration ──────────────────────────────────────────────────────
-const TTL_MS = 6 * 60 * 60_000;
-let cache: { at: number; hexes: HexSummary[] } | null = null;
-let inflight: Promise<HexSummary[]> | null = null;
-
-export async function archivedAircraftCached(base = archiveBaseDir(), nowMs = Date.now()): Promise<{ hexes: HexSummary[]; as_of: string }> {
-  if (!cache || nowMs - cache.at > TTL_MS) {
-    if (!inflight) {
-      inflight = distinctArchivedAircraft(base).then((hexes) => {
-        cache = { at: Date.now(), hexes };
-        inflight = null;
-        return hexes;
-      });
-    }
-    if (!cache) await inflight; // first call waits; later calls serve stale
-  }
-  return { hexes: cache?.hexes ?? [], as_of: cache ? new Date(cache.at).toISOString() : "" };
+/** Full scan of the aircraft archive -> per-hex summaries (one pass of its own;
+ *  aircraftArchiveWarm.ts shares one pass with the fleet series instead). */
+export async function distinctArchivedAircraft(base = archiveBaseDir()): Promise<HexSummary[]> {
+  const acc = new Map<string, HexSummary>();
+  await passAircraftArchive(base, [(r) => foldRecord(acc, r)]);
+  return hexSummaries(acc);
 }
 
-export function _resetAircraftEntityCache() { cache = null; inflight = null; spine = undefined; }
+// ── held list ───────────────────────────────────────────────────────────────
+// Built and installed only by aircraftArchiveWarm.ts's background pass (every
+// 6 h). 2026-12-09: archivedAircraftCached (scan-on-first-request, 6 h TTL)
+// was removed with its last caller; the route reads peekAircraftHexes().
+let cache: { at: number; hexes: HexSummary[] } | null = null;
+
+/** The held list without ever starting a scan: null until a pass has
+ *  installed one (2026-12-09: /api/data/aircraft/hexes answers 503 warming
+ *  instead of waiting 26 s for the archive). */
+export function peekAircraftHexes(): { hexes: HexSummary[]; as_of: string } | null {
+  return cache ? { hexes: cache.hexes, as_of: new Date(cache.at).toISOString() } : null;
+}
+
+/** Install a list built by the shared pass (aircraftArchiveWarm.ts). */
+export function installAircraftHexes(at: number, hexes: HexSummary[]): void {
+  cache = { at, hexes };
+}
+
+export function _resetAircraftEntityCache() { cache = null; spine = undefined; }
 
 // ── spine artifact ──────────────────────────────────────────────────────────
 let spine: Record<string, SpineRecord> | null | undefined;

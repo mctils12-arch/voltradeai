@@ -9,6 +9,7 @@
 // (atsSummary.tsx precedent) — no new styles.
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
+import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
 
 interface OwnerRow {
   owner: string;
@@ -29,6 +30,9 @@ interface FleetResponse {
   note?: string;
   owners?: OwnerRow[];
   error?: string;
+  /** 503 while the server's first archive pass after a restart runs */
+  warming_up?: boolean;
+  first_pass_due_at?: string | null;
 }
 
 const num = (n: number) => n.toLocaleString();
@@ -56,20 +60,34 @@ const basisLabel = (o: OwnerRow) => {
 export default function FleetUtilizationView({ onBack }: { onBack: () => void }) {
   const [data, setData] = useState<FleetResponse | null>(null);
   const [error, setError] = useState(false);
+  const [warming, setWarming] = useState<{ retryS: number; dueAt: string | null; askedAt: number } | null>(null);
+  const [ask, setAsk] = useState(0);
 
   useEffect(() => {
     let stop = false;
+    let again: ReturnType<typeof setTimeout> | null = null;
     (async () => {
       try {
         const r = await fetch("/api/data/fleet-utilization");
-        const d = await r.json();
-        if (!stop) setData(d);
+        const d: FleetResponse = await r.json();
+        if (stop) return;
+        // while the server builds the series it answers 503 + Retry-After:
+        // said in words (lib/fleetWarming.ts), asked again after that long
+        const a = classifyFleetAnswer(r.status, r.headers.get("Retry-After"), d);
+        if (a.kind === "warming") {
+          setWarming({ retryS: a.retryS, dueAt: a.dueAt, askedAt: Date.now() });
+          again = setTimeout(() => setAsk((n) => n + 1), a.retryS * 1000);
+          return;
+        }
+        if (a.kind === "error") { setError(true); return; }
+        setWarming(null);
+        setData(d);
       } catch {
         if (!stop) setError(true);
       }
     })();
-    return () => { stop = true; };
-  }, []);
+    return () => { stop = true; if (again) clearTimeout(again); };
+  }, [ask]);
 
   const owners = data?.owners ?? [];
   // Rank by total airborne hours (the utilization the page is about), not
@@ -88,14 +106,19 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
           <div className="vt-filings-title">Corporate/LLC aircraft fleet utilization</div>
           <div className="vt-filings-sub">
             weekly flight sessions per registered owner, ADS-B archive × FAA entity spine — RAW, no predictive claim ·{" "}
-            {data?.as_of ? `as of ${data.as_of}` : error ? "" : "loading…"} ·{" "}
+            {data?.as_of ? `as of ${data.as_of}` : error ? "" : warming ? "building…" : "loading…"} ·{" "}
             <a href="https://registry.faa.gov/aircraftinquiry/" target="_blank" rel="noreferrer">FAA Aircraft Registry <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
       {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
+      {!error && !data && warming && (
+        <div className="vt-filings-state" role="status" data-fleet-warming>
+          {fleetWarmingLine(warming, warming.askedAt)}
+        </div>
+      )}
+      {!error && !data && !warming && <div className="vt-filings-state">Loading…</div>}
 
       {!error && data && (
         <div className="vt-shortvol-body">
