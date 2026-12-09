@@ -123667,3 +123667,72 @@ DOWNSTREAM: (1) no row has storage "r2" yet, so the route answers an empty set a
 NO UI in this change: no layer reads it yet. The first consumer brings its status line and Legend.
 ROLLBACK TRIGGER: none at runtime until a layer uses it; then a tileset layer that says "no tileset" while its pointer is readable in the bucket.
 STARVED: yes (publishing is waiting on the bucket's account id in the session; places, pipelines, wells and events are baked and waiting).
+
+## 2026-12-08 [PIPELINE] — T-DATACORE/scripts, Map Master Prompt Agent C (Part 4: the pipelines rebuild to the tileset contract): scripts/pipelines_build.py + test_pipelines_build.py, client/src/lib/pipelines.ts + test (the card reads the contract's keys) + shared (research/experiments.md). Stacked on the status-colours branch.
+VERSION: v1.0.1647 (set by the lead at the merge slot).
+WHY: the current tiles carry the build's merged status codes (operating/inactive/planned), so the map cannot say shut in vs abandoned or construction vs proposed. The lead's ruling: the rebuild is what makes the distinction real; it goes to the R2 bucket through the tileset contract (v1.1), and nothing new is committed under client/public/tiles.
+PRIOR: the same 145,793 lines; the six-class decode would leave >99% "status not stated"; the z0-9 archive larger than today's 20.7 MB, because the contract forbids the coalescing and the coarse simplification (6) the old bake used; and at least one dense US tile at or over the 500 KB limit at z4-z5.
+BUILT: `python3 scripts/pipelines_build.py --cache <dir> --contract-out <dir>` writes spec.json + pipelines.geojsonl (scratchpad only). The old in-repo bake path is unchanged.
+- Each feature carries a stable integer `id`: a sha1 of the source and the source's own id (OSM way id, Sodir npdid, or the sorted EIA layer:fid list of the joined pieces). A source object published in several parts gets "#k" in the source's part order.
+- Each feature also carries `source`, `confidence: source` and the zoom gate `zg`. The fields keep the client's compact keys, plus `status` (the six-class enum, required), `since` (Sodir pplCurrentPhaseFromDate), `start` (OSM start_date) and `sid`. Unknown values are absent.
+- The spec lists each source's licence, with the clause quoted, commercial_use true and share_alike (OSM, ODbL).
+- The OSM lifecycle decode now reads any `abandoned:*`/`disused:*`/`construction:*`/`proposed:*` key. `construction=1976` and similar years are no longer read as a lifecycle.
+LOD (the first bake was refused, size rule): z4 tile over Texas/Oklahoma 540,880 B (limit 500,000). Moving OSM lines that are trunk by length alone to z5 gave 534,467 B, still refused. The final rule moves every non-major OSM trunk line whose midpoint lies in the lower-48 box [-125, 24, -66.5, 49.5] to z5. EIA's layers are the trunk network there at z4. Both rules are written into the spec's `lod`.
+MEASURED (scripts/tileset_bake.py from the lead's branch, 2026-12-08 21:11Z): 145,793 features, all confidence "source". Counts by source: EIA 12,490 (69 parts suffixed), Sodir 84, OSM 133,219.
+Status counts:
+- OSM: unknown 133,027, construction 78, abandoned 58, shut_in 53, proposed 3.
+- Sodir: operating 72, abandoned 12.
+- EIA: unknown 12,490.
+Archive pipelines_20261208t211154z_101dec77.pmtiles: 35,771,056 B, z0-9.
+Largest tile per zoom (B / features in the layer): z0 300,063 / 10,976; z1 256,076; z2 196,354; z3 177,823 / 10,976; z4 335,341 / 32,673; z5 344,512 / 44,756; z6 208,494; z7 441,459 / 140,049; z8 389,247; z9 251,611 / 145,793. Nothing was dropped at any zoom.
+TESTS: test_pipelines_build.py +18 (lifecycle decode incl. the year case, tables equal the client registry, contract feature shape/stable id/no empty values, zoom gates per the lod, per-part ids and the spec's licences, records carry status/since and joined EIA fids). pipelines.test.ts +1 (a contract tile's card: source/sid/status/since/start/approximate route). CONTROL: the old builder -> AttributeError: module 'pipelines_build' has no attribute 'osm_status_class'.
+FOR THE LEAD (upload; no keys here): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract/ holds spec.json, pipelines.geojsonl and the trial archive. Re-bake it with your script and publish as tiles/pipelines_<version>.pmtiles plus the pointer. Then the page's `pipelines` source switches from client/public/tiles/pipelines.pmtiles to tilesetSource("pipelines"), and pipeStatusLegendRows(false) drops the two merged-code rows.
+RESULT vs PRIOR: size as feared: 35.8 MB against 20.7 MB, because the old 20.7 MB was partly coalescing. The z4 limit was hit as expected and fixed by a stated rule, not by dropping lines. Status as expected: 99.8% not stated.
+STARVED: no (next: wells).
+
+## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: GAP-FILLING from licensed national registers (UK NSTA, Geoscience Australia); Canada assessed and refused
+VERSION: v1.0.1647.
+PRIOR: the UK shelf and Australia have open national pipeline registers. Canada's federal CER map data is probably restricted. The Middle East, Africa and Asia have no open register.
+ASSESSED (licence, fields, count; read 2026-12-08):
+- UK NSTA, "UKCS offshore infrastructure pipeline linear (WGS84)".
+  - Licence: NSTA Open User Licence: "exploit the Information commercially and non-commercially", attribution "Contains information provided by the OGA".
+  - 9,025 linear features. Kept: INF_TYPE = PIPELINE (3,603) carrying FLUID GAS / OIL / CONDENSATE / MIXED HYDROCARBONS, which gives 1,957 features and 3,056 parts. REMOVED (2) is left out.
+  - Fields: STATUS (Active / Not In Use / Abandoned / Precommissioned / Proposed -> operating / shut_in / abandoned / construction / proposed), DIAMETERMM, REP_GROUP (the operator only where REP_OPERTR = Y), PIPE_NAME, START_DATE, NSTAPIPNO.
+- Geoscience Australia, Oil and Gas Pipelines (Petrosys GPinfo data, June 2026).
+  - Licence: CC BY 4.0 ("for any purpose, even commercially").
+  - Oil 386 lines, gas 1,425 lines.
+  - Fields: status ("Fully capable of operation" -> operating; "Proposed infrastructure" -> proposed, so drawn dashed), operator, name, onshore. No diameter.
+- Canada CER: REFUSED. Its map says "The pipeline data contained in this map is subject to licensing terms and may not be reproduced, published, distributed or transferred". BC Energy Regulator (OGL-BC) is the next candidate; Alberta's AER data is sold. Filed in wishlist.md.
+- Middle East / Africa / Asia: no licensed open source found; they stay OSM-only. The paid alternative and the GEM unlock are filed in wishlist.md.
+BUILT: nsta_records and ga_records in scripts/pipelines_build.py, used by the contract output only. OSM ways repeating an NSTA or GA line are dropped by the existing no-double-drawing rule: 134 for NSTA, 550 for GA. Both sources are in the spec with the licence clause quoted. The card reads source nsta/ga: status words, operator, NSTA fluid and start date, GA onshore/offshore, attribution.
+AUDIT, before -> after (share of lines / of km):
+| region | lines | km | operator | diameter | status stated |
+| UK shelf (NSTA) | 0 -> 3,056 | 0 -> 18,285 | 98/95% | 79/91% | 100% |
+| UK / Ireland (OSM) | 7,526 -> 7,395 | 27,568 -> 22,144 | 31/65 -> 31/68% | 10/27 -> 10/32% | 0.0% |
+| Australia (GA) | 0 -> 1,811 | 0 -> 54,431 | 83/60% | 0% | 100% |
+| Oceania (OSM) | 3,324 -> 2,774 | 22,796 -> 5,312 | 68/60 -> 75/66% | 7/58 -> 7/56% | 0.1 -> 0.1% |
+| TOTAL | 145,793 -> 149,976 | 1,559,480 -> 1,609,087 | 68/83 -> 69/83% | 39/27 -> 40/26% | 0.2/1.1 -> 3.4/5.6% |
+All other regions are unchanged (Middle East operator 1/12%, Africa 38/34%, Asia 23/39%). The full table is in the lead's report.
+RE-BAKE (lead's tileset_bake.py): pipelines_20261208t214834z_134131f4.pmtiles, 37,137,101 B, z0-9, 149,976 features. Largest tiles are unchanged (z7 441,459 B), and every tile is under 500 KB.
+TESTS: test_pipelines_build.py +3 (NSTA keeps hydrocarbon pipelines and decodes its status, its operator only where flagged; GA's two statuses, proposed stays proposed; every contract source quotes a commercial-use licence). pipelines.test.ts +1 (NSTA and GA cards). CONTROL: old builder -> AttributeError: no attribute 'nsta_records'.
+FOR THE LEAD: publish /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract2/ in place of pipelines_contract/.
+RESULT vs PRIOR: as expected. Lines with a stated status rose from 0.2% to 3.4% (km: 1.1% to 5.6%).
+
+## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: BRITISH COLUMBIA (BC Energy Regulator pipeline segment permits) added under OGL-BC, with commodity "not stated" as its own class (lead's ruling)
+VERSION: v1.0.1647.
+PRIOR: the register has routes, status and permit holder but no commodity. Adding it honestly needs a "not stated" commodity class rather than a guess from the line type.
+SOURCE: BC Geographic Warehouse WFS, WHSE_MINERAL_TENURE.OG_PIPELINE_SEGMENT_PERMIT_SP.
+- Licence: Open Government Licence - British Columbia: "copy, modify, publish, translate, adapt, distribute or otherwise use the Information in any medium, mode or format for any lawful purpose", attribution "Contains information licensed under the Open Government Licence - British Columbia".
+- 6,235 features. Left out and counted: Removed 23, Out of Jurisdiction 17.
+DECODE: STATUS Active -> operating (4,206), Deactivated -> shut_in (381), Abandoned -> abandoned (567), New -> unknown (1,041). For New the card reads "BC Energy Regulator status: New (the register does not define it)". Any other value -> unknown (0 today).
+COMMODITY: "unstated" for every BC segment, a contract enum value kept out of the legacy order. It is drawn in --text-tertiary #6680a0, with the Legend row "Commodity not stated by the source" (pipeSubstanceLegendRows(true), for the page once contract tiles are served). LINE_TYPE is shown as the register's line type and never used to guess a commodity. Transmission lines count as trunk because that is the register's own type.
+MEASURED:
+- 6,195 segments, 21,133 km. Permit holder 100%; operator, diameter and commodity 0% (not in the register).
+- Status stated: 83.2% of lines, 77.2% of km.
+- OSM ways dropped as repeats of BC lines: 520.
+AUDIT after BC: total 155,651 lines / 1,626,506 km. Lines with a stated status 3.4% -> 6.6% (km 5.6% -> 6.5%). North America (OSM) 62,074 -> 61,554 lines. Every other region unchanged.
+RE-BAKE: pipelines_20261208t223822z_5ff448dd.pmtiles, 38,365,650 B, z0-9. Largest tiles unchanged (z7 441,459 B), all under 500 KB. No BC-specific zoom rule was needed: BC lies north of the lower-48 box, and no BC tile came near the limit.
+TESTS: test_pipelines_build.py +1 (BC decode, unstated never inferred, holder not operator, the left-out rows, contract feature valid). The source-set test now includes bc. pipelines.test.ts +1 (unstated colour and Legend row, card words incl. "New").
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract3/ in place of pipelines_contract2/.
+NOT DONE: the datamap.tsx Legend line for the "not stated" row. It belongs with the commit that switches the page to the contract tiles (call pipeSubstanceLegendRows(true) there).
+RESULT vs PRIOR: as expected.

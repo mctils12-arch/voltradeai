@@ -300,7 +300,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions } from "@/lib/mapInteractions";
 import { formatPortDetail } from "@/lib/portDetail";
-import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
+import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
@@ -1879,8 +1879,8 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.pipelines && (
                   <>
-                    {PIPE_SUBSTANCE_ORDER.map((c) => (
-                      <span key={c} className="vt-legend-chip" data-vt-pipe-substance={c}><i style={{ background: PIPE_SUBSTANCE_COLOR[c] }} /> {PIPE_SUBSTANCE_LABEL[c]}</span>
+                    {pipeSubstanceLegendRows(PIPELINE_TILES_ARE_CONTRACT).map((r) => (
+                      <span key={r.c} className="vt-legend-chip" data-vt-pipe-substance={r.c}><i style={{ background: r.color }} /> {r.label}</span>
                     ))}
                     {pipeStatusLegendRows().map((r) => (
                       <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><i style={{ borderRadius: 2, border: `1.5px ${r.border} #cbd5e1`, opacity: r.opacity }} /> {r.label}</span>
@@ -8957,7 +8957,7 @@ export default function DataMapPage() {
         if (!r.ok) throw new Error(String(r.status));
         const meta = await r.json();
         if (signal.aborted) return;
-        addPipelineLayer(map, `${window.location.origin}${tilePath(PIPELINE_TILES)}`);
+        addPipelineLayer(map, `${window.location.origin}${tilePath(PIPELINE_TILES)}`, PIPELINE_TILES_ARE_CONTRACT);
         detach.push(attachLayerInteractions(map, PIPELINE_LAYER_ID, (e: { features?: Array<{ properties: PipeProps }> }) => {
           const f = e.features?.[0]; if (!f) return;
           setDetail({ kind: "pipeline", ...pipelineDetail(f.properties) });

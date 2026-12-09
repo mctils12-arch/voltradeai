@@ -130,3 +130,67 @@ test("status decode: Sodir from its phase, contract tiles from `status`, the cur
   assert.ok(JSON.stringify(paint["line-opacity"]).includes("inactive_unsplit"));
   assert.ok(JSON.stringify(paint["line-dasharray"]).includes('"approximate"'));
 });
+
+test("card for a tile built to the tileset contract: `source`, `sid`, `status`, `since` and `start` are read", () => {
+  const o = pipelineDetail({ source: "osm", confidence: "source", c: "gas", status: "shut_in", sid: "4242#2", start: "1979", sub: "gas" }, "metric");
+  const fo = facts(o);
+  assert.equal(o.sourceUrl, "https://www.openstreetmap.org/way/4242");
+  assert.equal(fo.Status, "Shut in, disused or mothballed (OSM lifecycle tag)");
+  assert.equal(fo["Start date"], "1979 (OSM start_date tag)");
+  const s = pipelineDetail({ source: "sodir", confidence: "source", c: "gas", status: "abandoned", ph: "Decommissioned", since: "1998-08-01" }, "metric");
+  assert.equal(facts(s)["Status since"], "1998-08-01 (as the source states)");
+  assert.equal(s.sourceTag, "SODIR");
+  const a = pipelineDetail({ source: "osm", confidence: "approximate", c: "oil", status: "proposed" }, "metric");
+  assert.match(facts(a).Route, /Approximate/);
+  assert.ok(!/\bunknown\b|NaN|undefined|\bnull\b/i.test(JSON.stringify([o, s, a])));
+});
+
+test("cards for the national registers added to the contract build: NSTA (UK) and Geoscience Australia", () => {
+  const n = pipelineDetail({ source: "nsta", c: "gas", status: "shut_in", ph: "Not In Use", sm: "Gas", op: "OPCO", d: 914,
+    start: "1998-10-24", sid: "PL1240.1", u: "https://www.nstauthority.co.uk/data-centre/nsta-open-data/" }, "metric");
+  const fn = facts(n);
+  assert.equal(fn.Status, "Not In Use (NSTA)");
+  assert.equal(fn.Operator, "OPCO (NSTA)");
+  assert.equal(fn["What it carries"], "Natural gas (NSTA fluid: Gas)");
+  assert.equal(fn["Start date"], "1998-10-24 (NSTA)");
+  assert.equal(n.sourceTag, "NSTA");
+  assert.match(n.body, /Contains information provided by the OGA/);
+  const g = pipelineDetail({ source: "ga", c: "gas", status: "proposed", ph: "Proposed infrastructure", op: "Santos", ty: "onshore",
+    u: "https://pid.geoscience.gov.au/dataset/ga/147583" }, "metric");
+  const fg = facts(g);
+  assert.equal(fg.Status, "Proposed infrastructure (Geoscience Australia)");
+  assert.equal(fg["Onshore / offshore"], "onshore");
+  assert.equal(g.sourceUrl, "https://pid.geoscience.gov.au/dataset/ga/147583");
+  assert.match(g.body, /CC BY 4\.0/);
+  assert.ok(!/\bunknown\b|NaN|undefined|\bnull\b/i.test(JSON.stringify([n, g])));
+});
+
+test("BC Energy Regulator segments: commodity 'not stated' is its own class and colour, never inferred; 'New' keeps the register's word", async () => {
+  const { pipeSubstanceLegendRows, PIPE_SUBSTANCE_UNSTATED_COLOR } = await import("./pipelines.ts");
+  // the class exists only in the contract tiles: the map's expression and the Legend carry it only when those are served
+  const e = pipeColorExpression(true) as unknown[];
+  assert.equal(e[e.indexOf("unstated") + 1], PIPE_SUBSTANCE_UNSTATED_COLOR);
+  assert.ok(!(pipeColorExpression() as unknown[]).includes("unstated"), "the legacy file's map expression has no 'unstated' class");
+  for (const contract of [false, true]) {
+    const ex = pipeColorExpression(contract) as unknown[];
+    const pairs: string[] = []; for (let i = 2; i + 1 < ex.length; i += 2) pairs.push(String(ex[i]));
+    assert.deepEqual(pairs, pipeSubstanceLegendRows(contract).map((r) => r.c), `map and Legend order agree (contract=${contract})`);
+    const def = pipelineLayerDef(contract) as { paint: Record<string, unknown> };
+    assert.deepEqual(def.paint["line-color"], ex);
+  }
+  assert.equal(PIPE_SUBSTANCE_UNSTATED_COLOR, "#6680a0");          // DESIGN.md --text-tertiary
+  assert.ok(!(PIPE_SUBSTANCE_ORDER as readonly string[]).includes("unstated"), "the current tiles' order is unchanged");
+  assert.deepEqual(pipeSubstanceLegendRows(false).map((r) => r.c), [...PIPE_SUBSTANCE_ORDER]);
+  assert.equal(pipeSubstanceLegendRows(true).at(-1)?.label, "Commodity not stated by the source");
+  const b = pipelineDetail({ source: "bc", c: "unstated", status: "unknown", ph: "New", holder: "Coastal GasLink Pipeline Ltd.",
+    ty: "Transmission", approved: "2016-11-21", pr: "000123/2", sid: "4242", u: "https://catalogue.data.gov.bc.ca/x" }, "metric");
+  const f = facts(b);
+  assert.equal(f["What it carries"], "Commodity not stated by the source (the BC Energy Regulator publishes no commodity for its pipeline segments)");
+  assert.equal(f.Status, "BC Energy Regulator status: New (the register does not define it)");
+  assert.equal(f["Permit holder"], "Coastal GasLink Pipeline Ltd. (BC Energy Regulator)");
+  assert.equal(f["Line type (BC Energy Regulator)"], "Transmission");
+  assert.equal(b.title, "Pipeline segment");
+  assert.match(b.body, /Open Government Licence - British Columbia/);
+  assert.equal(facts(pipelineDetail({ source: "bc", c: "unstated", status: "operating", ph: "Active" }, "metric")).Status, "BC Energy Regulator status: Active");
+  assert.ok(!/NaN|undefined|\bnull\b/i.test(JSON.stringify(b)));
+});

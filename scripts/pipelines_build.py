@@ -54,7 +54,8 @@ import sys
 import time
 import urllib.parse
 import urllib.request
-from datetime import date
+from datetime import date, datetime, timezone
+import hashlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -97,6 +98,7 @@ MINZOOM_TRUNK = 4
 MAJOR_DIAMETER_MM = 700
 MAJOR_KM = 200
 MINZOOM_DISTRIBUTION = 9
+MINZOOM_LONG_ONLY = 5      # contract output only: OSM lines that are trunk by length alone (contract_feature)
 # deepest baked zoom, measured 2026-12-07 with every gated line kept (no drop-by-rate): z10 33.7 MB, z9 20.6 MB
 # (before distribution lines were added at z9), z8 12.9 MB. MapLibre overzooms beyond it.
 MAX_ZOOM = 9
@@ -126,6 +128,35 @@ def osm_status(tags):
             or tags.get("proposed") == "yes":
         return "planned"
     return "operating"
+
+
+# ── shared six-class status (client/src/lib/assetStatus.ts; Map Master Prompt Part 4) ──
+STATUS_CLASSES = ("operating", "construction", "proposed", "shut_in", "abandoned", "unknown")
+SODIR_PHASE_CLASS = {"IN SERVICE": "operating", "INSTALLATION": "construction", "FABRICATION": "construction",
+                     "FUTURE": "proposed", "SHUT DOWN": "shut_in", "DECOMMISSIONED": "abandoned",
+                     "ABANDONED IN PLACE": "abandoned", "PARTLY REMOVED": "abandoned"}
+
+
+def osm_status_class(tags):
+    """OSM lifecycle tags -> the shared status class. No lifecycle tag -> "unknown" (mapped as existing,
+    service not tagged). Abandoned wins over disused; construction over proposed. Never inferred."""
+    if any(k.startswith("abandoned:") for k in tags) or tags.get("abandoned") == "yes":
+        return "abandoned"
+    if any(k.startswith("disused:") for k in tags) or tags.get("disused") == "yes" \
+            or tags.get("substance") in ("none", "out of use"):
+        return "shut_in"
+    if any(k.startswith("construction:") for k in tags) or tags.get("construction") in ("yes", "pipeline"):
+        return "construction"
+    if any(k.startswith("proposed:") for k in tags) or tags.get("proposed") in ("yes", "pipeline"):
+        return "proposed"
+    return "unknown"
+
+
+def _ms_date(v):
+    """ArcGIS epoch milliseconds -> YYYY-MM-DD, or None."""
+    if isinstance(v, (int, float)) and v > 0:
+        return datetime.fromtimestamp(v / 1000, tz=timezone.utc).date().isoformat()
+    return None
 
 
 def parse_diameter_mm(v):
@@ -290,7 +321,9 @@ def eia_records(layers):
                        "op": (p.get("opername") or p.get("operator") or "").strip() or None,
                        "n": (p.get("pipename") or "").strip() or None,
                        "ty": (p.get("typepipe") or "").strip() or None,
-                       "el": lid, "coords": _round(part)}
+                       "el": lid, "status": "unknown",   # EIA publishes no per-line status
+                       "fids": [f"{lid}:{p['fid']}"] if p.get("fid") is not None else [],
+                       "coords": _round(part)}
                 recs.append(rec)
     return recs
 
@@ -315,8 +348,156 @@ def sodir_records(fc):
                 "ph": (p.get("pplCurrentPhase") or "").strip().title() or None,
                 "sm": (p.get("pplMedium") or "").strip() or None,
                 "id": p.get("pplNpdidPipeline"), "u": (p.get("pplFactPageUrl") or "").strip() or None,
+                "status": SODIR_PHASE_CLASS.get((p.get("pplCurrentPhase") or "").strip().upper(), "unknown"),
+                "since": _ms_date(p.get("pplCurrentPhaseFromDate")),
                 "coords": _round(part)})
     return recs
+
+
+# ── NSTA (UK Continental Shelf) and Geoscience Australia (Map Master Prompt Part 4 gap-filling) ──
+NSTA_PIPES = ("https://services-eu1.arcgis.com/OZMfUznmLTnWccBc/arcgis/rest/services/"
+              "UKCS_offshore_infrastructure_pipeline_linear_(WGS84)/FeatureServer/1")
+NSTA_PAGE = "https://www.nstauthority.co.uk/data-centre/nsta-open-data/"
+# NSTA FLUID -> commodity class; only hydrocarbon lines are kept (water, chemical, hydraulic, umbilical services are not)
+NSTA_FLUID = {"GAS": "gas", "OIL": "oil", "CONDENSATE": "ngl", "MIXED HYDROCARBONS": "oil_gas"}
+# NSTA STATUS -> class (REMOVED is left out, counted)
+NSTA_STATUS = {"ACTIVE": "operating", "NOT IN USE": "shut_in", "ABANDONED": "abandoned",
+               "PRECOMMISSIONED": "construction", "PROPOSED": "proposed"}
+GA_PIPES = "https://services.ga.gov.au/gis/rest/services/Oil_Gas_Pipelines/MapServer"
+GA_LAYERS = {0: "oil", 1: "gas"}
+GA_STATUS = {"FULLY CAPABLE OF OPERATION": "operating", "PROPOSED INFRASTRUCTURE": "proposed"}
+# the old in-repo bake's three status codes, for records from the new sources (kept so summaries and merges stay one shape)
+LEGACY_ST = {"operating": "operating", "unknown": "operating", "shut_in": "inactive", "abandoned": "inactive",
+             "construction": "planned", "proposed": "planned"}
+
+
+def _trunk_flags(coords, d):
+    km = line_km(coords)
+    major = (d is not None and d >= MAJOR_DIAMETER_MM) or km >= MAJOR_KM
+    trunk = major or (d is not None and d >= TRUNK_DIAMETER_MM) or km >= TRUNK_KM
+    return trunk, major
+
+
+def nsta_records(fc):
+    recs, meta = [], {"features": 0, "not_pipeline": 0, "not_hydrocarbon": 0, "removed": 0}
+    for f in fc.get("features", []):
+        p = f.get("properties") or {}
+        meta["features"] += 1
+        if (p.get("INF_TYPE") or "").strip().upper() != "PIPELINE":
+            meta["not_pipeline"] += 1
+            continue
+        cls = NSTA_FLUID.get((p.get("FLUID") or "").strip().upper())
+        if not cls:
+            meta["not_hydrocarbon"] += 1
+            continue
+        code = (p.get("STATUS") or "").strip().upper()
+        if code == "REMOVED":
+            meta["removed"] += 1
+            continue
+        status = NSTA_STATUS.get(code, "unknown")
+        d = p.get("DIAMETERMM")
+        d = int(d) if isinstance(d, (int, float)) and 10 <= d <= 5000 else None
+        for part in _lines(f.get("geometry")):
+            if len(part) < 2:
+                continue
+            coords = _round(part)
+            trunk, major = _trunk_flags(coords, d)
+            recs.append({"s": "nsta", "c": cls, "st": LEGACY_ST[status], "status": status, "trunk": trunk, "major": major,
+                         "n": (p.get("PIPE_NAME") or "").strip() or None,
+                         "op": (p.get("REP_GROUP") or "").strip() or None if p.get("REP_OPERTR") == "Y" else None,
+                         "d": d, "ph": (p.get("STATUS") or "").strip().title() or None,
+                         "sm": (p.get("FLUID") or "").strip().title() or None,
+                         "start": _ms_date(p.get("START_DATE")),
+                         "id": (p.get("NSTAPIPNO") or p.get("FEATURE_ID") or "").strip() or None, "u": NSTA_PAGE,
+                         "coords": coords})
+    return recs, meta
+
+
+BC_SEGMENTS = ("https://openmaps.gov.bc.ca/geo/pub/wfs?service=WFS&version=2.0.0&request=GetFeature"
+               "&typeName=pub:WHSE_MINERAL_TENURE.OG_PIPELINE_SEGMENT_PERMIT_SP&outputFormat=application/json&srsName=EPSG:4326")
+BC_PAGE = "https://catalogue.data.gov.bc.ca/dataset/oil-and-gas-commission-pipeline-segment-permits"
+# BCER STATUS -> class. "New" is not defined by the register (permitted, built or not): unknown, with the register's own word
+# on the card. Removed and Out of Jurisdiction are left out, counted.
+BC_STATUS = {"ACTIVE": "operating", "DEACTIVATED": "shut_in", "ABANDONED": "abandoned", "NEW": "unknown"}
+BC_DROP = {"REMOVED", "OUT OF JURISDICTION"}
+UNSTATED = "unstated"   # the commodity class of a line whose source does not state what it carries (BCER has no such field)
+
+
+def wfs_all(url, page=2000):
+    feats, start = [], 0
+    while True:
+        doc = None
+        for attempt in range(5):
+            try:
+                doc = json.loads(http(f"{url}&count={page}&startIndex={start}&sortBy=OG_PIPELINE_SEGMENT_PERMIT_ID"))
+                break
+            except Exception:  # noqa: BLE001 - retried, then raised below
+                time.sleep(5 * (attempt + 1))
+        if doc is None:
+            raise RuntimeError(f"{url} start {start} failed")
+        got = doc.get("features", [])
+        feats += got
+        if len(got) < page:
+            break
+        start += len(got)
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def bc_records(fc):
+    recs, meta = [], {"features": 0, "left_out": 0, "status_not_decoded": 0}
+    for f in fc.get("features", []):
+        p = f.get("properties") or {}
+        meta["features"] += 1
+        code = (p.get("STATUS") or "").strip().upper()
+        if code in BC_DROP:
+            meta["left_out"] += 1
+            continue
+        status = BC_STATUS.get(code)
+        if status is None:
+            meta["status_not_decoded"] += 1
+            status = "unknown"
+        for part in _lines(f.get("geometry")):
+            if len(part) < 2:
+                continue
+            coords = _round(part)
+            trunk, major = _trunk_flags(coords, None)
+            if (p.get("LINE_TYPE_DESC") or "").strip() == "Transmission":
+                trunk = True     # the register's own line type, not a guess at size
+            appr = (p.get("ACTIVITY_APPROVAL_DATE") or "").strip().rstrip("Z") or None
+            recs.append({"s": "bc", "c": UNSTATED, "st": LEGACY_ST[status], "status": status, "trunk": trunk, "major": major,
+                         "holder": (p.get("PROPONENT") or "").strip() or None,
+                         "ty": (p.get("LINE_TYPE_DESC") or "").strip() or None,
+                         "ph": (p.get("STATUS") or "").strip() or None, "approved": appr,
+                         "id": str(p.get("OG_PIPELINE_SEGMENT_PERMIT_ID")) if p.get("OG_PIPELINE_SEGMENT_PERMIT_ID") is not None else None,
+                         "pr": f"{p.get('PROJECT_NUMBER')}/{p.get('SEGMENT_NUMBER')}" if p.get("PROJECT_NUMBER") else None,
+                         "u": BC_PAGE, "coords": coords})
+    return recs, meta
+
+
+def ga_records(layers):
+    recs, meta = [], {"features": 0, "status_not_decoded": 0}
+    for lid, fc in layers.items():
+        for f in fc.get("features", []):
+            p = f.get("properties") or {}
+            meta["features"] += 1
+            code = (p.get("status") or "").strip().upper()
+            status = GA_STATUS.get(code)
+            if status is None:
+                meta["status_not_decoded"] += 1
+                status = "unknown"
+            for part in _lines(f.get("geometry")):
+                if len(part) < 2:
+                    continue
+                coords = _round(part)
+                trunk, major = _trunk_flags(coords, None)
+                recs.append({"s": "ga", "c": GA_LAYERS[lid], "st": LEGACY_ST[status], "status": status, "trunk": trunk,
+                             "major": major, "n": (p.get("feature_name") or "").strip() or None,
+                             "op": (p.get("operator") or "").strip() or None,
+                             "ph": (p.get("status") or "").strip() or None,
+                             "ty": "onshore" if p.get("onshore") == "Y" else "offshore" if p.get("onshore") == "N" else None,
+                             "id": f"{lid}:{p.get('objectid')}", "u": "https://pid.geoscience.gov.au/dataset/ga/147583",
+                             "coords": coords})
+    return recs, meta
 
 
 def osm_records(ways):
@@ -341,7 +522,8 @@ def osm_records(ways):
                      "n": t.get("name") or t.get("seamark:name"), "op": t.get("operator"), "ow": t.get("owner"),
                      "fr": t.get("place:origin") or t.get("from"), "to": t.get("place:destination") or t.get("to"),
                      "d": d, "us": usage, "sub": t.get("substance"), "cap": t.get("capacity"),
-                     "id": w["id"], "coords": coords})
+                     "id": w["id"], "status": osm_status_class(t), "start": (t.get("start_date") or "").strip() or None,
+                     "coords": coords})
     return recs, dropped
 
 
@@ -376,11 +558,13 @@ def merge_segments(recs, key_fields=("s", "c", "st", "op", "n", "ty", "el", "maj
                 continue
             alive.discard(i)
             chain = list(lines[i])
+            members = [i]
             for _ in range(len(lines)):
                 j = take(chain[-1], i)
                 if j is None:
                     break
                 alive.discard(j)
+                members.append(j)
                 nxt = lines[j] if lines[j][0] == chain[-1] else lines[j][::-1]
                 chain.extend(nxt[1:])
             for _ in range(len(lines)):
@@ -388,10 +572,13 @@ def merge_segments(recs, key_fields=("s", "c", "st", "op", "n", "ty", "el", "maj
                 if j is None:
                     break
                 alive.discard(j)
+                members.append(j)
                 prv = lines[j] if lines[j][-1] == chain[0] else lines[j][::-1]
                 chain = list(prv[:-1]) + chain
             rec = dict(proto)
             rec["coords"] = [list(c) for c in chain]
+            if any("fids" in items[m] for m in members):
+                rec["fids"] = sorted({x for m in members for x in items[m].get("fids") or []})
             out.append(rec)
     return out
 
@@ -593,6 +780,171 @@ def write_committed_manifest(override_reason=None):
     if changed:
         dm.record(m)
     return m, changed
+# ── tileset contract v1.1 output (research/tileset_contract.md; scripts/tileset_bake.py bakes it) ─────
+CONTRACT_SOURCES = {
+    "eia": {"name": "US EIA pipeline layers (via DOE NETL's federal ArcGIS copy)", "url": NETL,
+            "licence": "US government work, public domain", "licence_url": "https://www.eia.gov/about/copyrights_reuse.php",
+            "licence_clause": "U.S. government publications are in the public domain and are not subject to copyright protection.",
+            "commercial_use": True, "share_alike": False},
+    "sodir": {"name": "Norwegian Offshore Directorate FactMaps, transport pipelines", "url": SODIR,
+              "licence": "Norwegian licence for Open Government data (NLOD 2.0)", "licence_url": "https://data.norge.no/nlod/en/2.0",
+              "licence_clause": "The licensee may copy, use and distribute the information, including for commercial purposes, "
+                                "provided the source is acknowledged.",
+              "commercial_use": True, "share_alike": False},
+    "osm": {"name": "OpenStreetMap man_made=pipeline with an oil/gas substance tag", "url": "https://www.openstreetmap.org",
+            "licence": "Open Database License (ODbL) 1.0", "licence_url": "https://www.openstreetmap.org/copyright",
+            "licence_clause": "You are free to copy, distribute, transmit and adapt our data, as long as you credit "
+                              "OpenStreetMap and its contributors. If you alter or build upon our data, you may distribute "
+                              "the result only under the same licence.",
+            "commercial_use": True, "share_alike": True},
+    "nsta": {"name": "North Sea Transition Authority, UKCS offshore infrastructure pipeline linear (WGS84)", "url": NSTA_PIPES,
+             "licence": "NSTA Open User Licence", "licence_url": "https://www.nstauthority.co.uk/footer/access-to-information/",
+             "licence_clause": "You are free to: copy, publish, distribute and transmit the Information; adapt the Information; "
+                               "exploit the Information commercially and non-commercially. Attribution: \"Contains information "
+                               "provided by the OGA.\"", "commercial_use": True, "share_alike": False},
+    "bc": {"name": "BC Energy Regulator, oil and gas pipeline segment permits (BC Geographic Warehouse)", "url": BC_PAGE,
+           "licence": "Open Government Licence - British Columbia", "licence_url": "https://www2.gov.bc.ca/gov/content/data/policy-standards/open-data/open-government-licence-bc",
+           "licence_clause": "You are free to copy, modify, publish, translate, adapt, distribute or otherwise use the Information "
+                             "in any medium, mode or format for any lawful purpose. Attribution: \"Contains information licensed "
+                             "under the Open Government Licence - British Columbia.\"", "commercial_use": True, "share_alike": False},
+    "ga": {"name": "Geoscience Australia, Oil and Gas Pipelines (data by Petrosys GPinfo, June 2026)", "url": GA_PIPES,
+           "licence": "Creative Commons Attribution 4.0 International", "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+           "licence_clause": "You are free to share and adapt the material for any purpose, even commercially, under the "
+                             "terms of attribution. (c) Commonwealth of Australia (Geoscience Australia) 2026.",
+           "commercial_use": True, "share_alike": False},
+}
+# Declared fields. Names keep the existing compact keys the client reads (client/src/lib/pipelines.ts);
+# `status` is the shared six-class enum, `sid` the source's own id (the contract's `id` is the stable hash).
+CONTRACT_FIELDS = {
+    "c": {"type": "string", "enum": list(SUBSTANCES) + [UNSTATED], "required": True,
+          "note": "commodity, from the source's own code/tag; 'unstated' = the source states no commodity (BCER), never inferred"},
+    "holder": {"type": "string", "note": "permit holder as the register names it (BCER proponent)"},
+    "approved": {"type": "string", "format": "date", "note": "permit approval date (BCER)"},
+    "pr": {"type": "string", "note": "BCER project / segment number"},
+    "status": {"type": "string", "enum": list(STATUS_CLASSES), "required": True,
+               "note": "Sodir phase / NSTA status / GA status / OSM lifecycle tags decoded; EIA and untagged OSM lines are unknown"},
+    "since": {"type": "string", "format": "date", "note": "date the current status took effect (Sodir only)"},
+    "start": {"type": "string", "note": "start date: OSM start_date tag, NSTA START_DATE"},
+    "n": {"type": "string", "note": "name"}, "op": {"type": "string", "note": "operator"},
+    "ow": {"type": "string", "note": "owner (OSM tag)"}, "fr": {"type": "string", "note": "from"}, "to": {"type": "string", "note": "to"},
+    "d": {"type": "integer", "unit": "mm", "note": "diameter"}, "us": {"type": "string", "note": "OSM usage tag"},
+    "sub": {"type": "string", "note": "OSM substance tag, as tagged"}, "cap": {"type": "string", "note": "design capacity, OSM tag"},
+    "ty": {"type": "string", "note": "EIA interstate / intrastate; GA onshore / offshore"},
+    "ph": {"type": "string", "note": "the source's own status words (Sodir phase, NSTA status, GA status), as published"},
+    "sm": {"type": "string", "note": "Sodir medium / NSTA fluid, as published"}, "u": {"type": "string", "note": "source page"},
+    "sid": {"type": "string", "note": "the source's own id (OSM way, Sodir npdid, EIA layer:fid list, NSTA PL number, GA layer:objectid)"},
+    "el": {"type": "integer", "note": "EIA layer 0-3"}, "km": {"type": "number", "unit": "km", "note": "mapped length"},
+    "tr": {"type": "integer", "enum": [0, 1, 2], "note": "tier: 2 major, 1 other trunk, 0 local"},
+}
+
+
+CONUS_BOX = (-125.0, 24.0, -66.5, 49.5)   # lon/lat box of the lower 48, where EIA's layers carry the trunk network
+
+
+def in_conus_box(pt):
+    x0, y0, x1, y1 = CONUS_BOX
+    return x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1
+
+
+def stable_id(source, sid):
+    """Stable non-negative integer < 2^53 from the source's own id (contract section 3)."""
+    return int(hashlib.sha1(f"{source}:{sid}".encode()).hexdigest()[:13], 16)
+
+
+def contract_feature(r):
+    """One contract feature from a build record. Unknown values are absent, never empty."""
+    sid = ",".join(r["fids"]) if r.get("fids") else r.get("id")
+    if sid in (None, ""):
+        sid = json.dumps(r["coords"][:2])   # no source id at all: the geometry's first points stand in
+    props = {"source": r["s"], "confidence": "source"}
+    gate = (0 if r.get("major") else MINZOOM_TRUNK if r["trunk"]
+            else MINZOOM_DISTRIBUTION if r.get("us") == "distribution" else MINZOOM_LOCAL)
+    if gate == MINZOOM_TRUNK and r["s"] == "osm" and r.get("us") != "transmission" \
+            and not (r.get("d") is not None and r["d"] >= TRUNK_DIAMETER_MM):
+        # an OSM line that is trunk only by its length enters one zoom later: measured 2026-12-08, the z4
+        # tile over Texas/Oklahoma was 540,880 B (limit 500,000) with them at z4 (contract section 5)
+        gate = MINZOOM_LONG_ONLY
+    if gate == MINZOOM_TRUNK and r["s"] == "osm" and in_conus_box(r["coords"][len(r["coords"]) // 2]):
+        # inside the lower-48 box EIA's layers are the trunk network at z4; OSM's non-major lines there enter
+        # at z5. Measured 2026-12-08: with them at z4 the Texas/Oklahoma z4 tile was 534,467 B (limit 500,000)
+        gate = MINZOOM_LONG_ONLY
+    props["zg"] = gate
+    vals = {"c": r["c"], "status": r.get("status") or "unknown", "since": r.get("since"), "start": r.get("start"),
+            "n": r.get("n"), "op": r.get("op"), "ow": r.get("ow"), "fr": r.get("fr"), "to": r.get("to"),
+            "d": r.get("d"), "us": r.get("us"), "sub": r.get("sub"), "cap": r.get("cap"), "ty": r.get("ty"),
+            "ph": r.get("ph"), "sm": r.get("sm"), "u": r.get("u"), "sid": str(sid), "el": r.get("el"),
+            "holder": r.get("holder"), "approved": r.get("approved"), "pr": r.get("pr"),
+            "km": round(line_km(r["coords"]), 1), "tr": 2 if r.get("major") else 1 if r["trunk"] else 0}
+    for k, v in vals.items():
+        if v is None or v == "":
+            continue
+        if isinstance(v, str):
+            v = v.strip()
+            if not v:
+                continue
+        props[k] = v
+    return {"type": "Feature", "id": stable_id(r["s"], sid), "properties": props,
+            "geometry": {"type": "LineString", "coordinates": r["coords"]}}
+
+
+def contract_spec(counts, as_of, retrieved):
+    return {
+        "contract": 1, "id": "pipelines", "title": "Oil and gas pipelines", "builder": "scripts/pipelines_build.py",
+        "attribution": ("US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); Contains information provided by the "
+                        "OGA (NSTA); Geoscience Australia (CC BY 4.0); © OpenStreetMap contributors (ODbL)"),
+        "sources": [{"id": k, **v, "as_of": as_of[k], "retrieved": retrieved, "feature_count": counts.get(k, 0)}
+                    for k, v in CONTRACT_SOURCES.items() if k in as_of],   # the sources this build read
+        "sublayers": [{
+            "id": "pipelines", "geometry": "line", "minzoom": 0, "maxzoom": MAX_ZOOM, "fields": CONTRACT_FIELDS,
+            "lod": [
+                {"minzoom": 0, "rule": f"major: every EIA crude/products/HGL line, EIA interstate gas, every Sodir line, "
+                                       f"OSM lines with diameter >= {MAJOR_DIAMETER_MM} mm or longer than {MAJOR_KM} km"},
+                {"minzoom": MINZOOM_TRUNK, "rule": f"other trunk: other EIA gas, OSM usage=transmission or diameter >= "
+                                                   f"{TRUNK_DIAMETER_MM} mm"},
+                {"minzoom": MINZOOM_LONG_ONLY, "rule": f"OSM lines that are trunk by length alone (longer than {TRUNK_KM} km), "
+                                                       f"and every non-major OSM trunk line whose midpoint is in the lower-48 "
+                                                       f"box {list(CONUS_BOX)} (EIA's layers are the trunk network there at z4)"},
+                {"minzoom": MINZOOM_LOCAL, "rule": "local: every other OSM line"},
+                {"minzoom": MINZOOM_DISTRIBUTION, "rule": "distribution: OSM usage=distribution"},
+            ],
+            "confidence_rule": "source for every line: each route is drawn exactly as its source publishes it "
+                               "(EIA's are generalised trunk routes, said on the card)",
+            "max_age_h": 24 * 45, "rebuild_every_h": 24 * 30, "shrink": {"max_drop_fraction": 0.05},
+        }],
+    }
+
+
+def write_contract(recs, out_dir, as_of):
+    """spec.json + pipelines.geojsonl into out_dir. Returns counts by source. Fails on a repeated id."""
+    os.makedirs(out_dir, exist_ok=True)
+    counts, seen = {}, set()
+    with open(os.path.join(out_dir, "pipelines.geojsonl"), "w") as f:
+        for r in recs:
+            feat = contract_feature(r)
+            k = 1
+            while feat["id"] in seen:
+                # one source object published as several parts (a MultiLineString, an EIA piece chain that does
+                # not touch): part k keeps the source id with "#k", in the source's own part order
+                k += 1
+                sid = f"{feat['properties']['sid'].split('#')[0]}#{k}"
+                feat["properties"]["sid"] = sid
+                feat["id"] = stable_id(r["s"], sid)
+            if k > 1:
+                counts["_parts_suffixed"] = counts.get("_parts_suffixed", 0) + 1
+            seen.add(feat["id"])
+            counts[r["s"]] = counts.get(r["s"], 0) + 1
+            f.write(json.dumps(feat, separators=(",", ":"), ensure_ascii=False) + "\n")
+    retrieved = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(os.path.join(out_dir, "spec.json"), "w") as f:
+        json.dump(contract_spec(counts, as_of, retrieved), f, indent=1, ensure_ascii=False)
+    return counts
+
+
+def fetched_date(cache_dir, name):
+    path = os.path.join(cache_dir, name) if cache_dir else None
+    if path and os.path.exists(path):
+        return datetime.fromtimestamp(os.path.getmtime(path), tz=timezone.utc).date().isoformat()
+    return date.today().isoformat()
 
 
 def main(argv=None):
@@ -604,6 +956,8 @@ def main(argv=None):
                     help="record the dataset manifest of the committed files; fetch nothing, change no data")
     ap.add_argument("--allow-shrink", metavar="REASON",
                     help="publish past the shrink guard: one sentence saying what happened upstream (recorded)")
+    ap.add_argument("--contract-out", help="write spec.json + pipelines.geojsonl to this directory (tileset contract "
+                    "v1.1, scratchpad, never the repo) instead of baking client/public/tiles")
     args = ap.parse_args(argv)
     if args.manifest_only:
         m, changed = write_committed_manifest(args.allow_shrink)
@@ -625,6 +979,27 @@ def main(argv=None):
     recs = e_recs + s_recs + o_recs
     if len(recs) > MAX_FEATURES:
         raise SystemExit(f"{len(recs)} lines exceed the declared cap {MAX_FEATURES}")
+    if args.contract_out:
+        # the national registers added for the contract build (UK NSTA, Geoscience Australia): an OSM way repeating one is
+        # dropped by the same no-double-drawing rule as for EIA and Sodir
+        nsta = cached(args.cache, "nsta_pipelines.json", lambda: arcgis_all(NSTA_PIPES))
+        ga = {lid: cached(args.cache, f"ga_pipelines_{lid}.json", lambda lid=lid: arcgis_all(f"{GA_PIPES}/{lid}")) for lid in GA_LAYERS}
+        n_recs, n_meta = nsta_records(nsta)
+        g_recs, g_meta = ga_records(ga)
+        bc = cached(args.cache, "bc_pipeline_segments.json", lambda: wfs_all(BC_SEGMENTS))
+        b_recs, b_meta = bc_records(bc)
+        o_recs, dup_nsta = drop_duplicates(o_recs, SegmentIndex(n_recs))
+        o_recs, dup_ga = drop_duplicates(o_recs, SegmentIndex(g_recs))
+        o_recs, dup_bc = drop_duplicates(o_recs, SegmentIndex(b_recs))
+        recs = e_recs + s_recs + n_recs + g_recs + b_recs + o_recs
+        as_of = {"eia": fetched_date(args.cache, "eia_3.json"), "sodir": fetched_date(args.cache, "sodir_pipelines.json"),
+                 "nsta": fetched_date(args.cache, "nsta_pipelines.json"), "ga": fetched_date(args.cache, "ga_pipelines_1.json"),
+                 "bc": fetched_date(args.cache, "bc_pipeline_segments.json"),
+                 "osm": (osm_meta["osm_base"] or "")[:10] or date.today().isoformat()}
+        counts = write_contract(recs, args.contract_out, as_of)
+        print(json.dumps({"contract_out": args.contract_out, "counts": counts, "nsta": n_meta, "ga": g_meta, "bc": b_meta,
+                          "osm_dropped_repeating": {"eia": dup_eia, "sodir": dup_sodir, "nsta": dup_nsta, "ga": dup_ga, "bc": dup_bc}}, indent=1))
+        return
     seq = os.path.join(args.cache or "/tmp", "pipelines.geojsonseq")
     with open(seq, "w") as f:
         for r in recs:

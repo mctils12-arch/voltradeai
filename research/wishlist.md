@@ -5332,6 +5332,26 @@ Found while re-reading GEM's terms at the source for the offshore platforms laye
   3. Inference: no.
   4. Paid: global per-platform ownership/production and rig tracking are sold by Rystad Energy, S&P Global (IHS Petrodata rig data) and Wood Mackenzie, price by quote. Not proposed: the free national registers cover the two densest basins we show.
 THE ASK: none.
+## 2026-12-08 — PIPELINES, after the gap-filling pass: what stays thin, and what a paid source would add (BUILD-FIRST; Map Master Prompt Agent C)
+- ADDED FREE, with commercial-use licences quoted in the build's spec:
+  - UK NSTA offshore pipelines: 1,957 hydrocarbon pipelines, 3,056 parts; status, diameter and operator on almost all.
+  - Geoscience Australia: 1,811 lines, every one with a status and most with an operator. Fields and counts are in research/experiments.md.
+- ASSESSED AND NOT USED:
+  - Canada Energy Regulator interactive map data: "The pipeline data contained in this map is subject to licensing terms and may not be reproduced, published, distributed or transferred in whole or in part."
+  - Next free candidate for Canada, not yet read field by field: BC Energy Regulator pipeline segment permits (Open Government Licence – British Columbia, nightly).
+  - Alberta's AER pipeline data is sold.
+- STILL THIN (OSM only):
+  - Middle East: operator on 1% of lines; 14% name a specific commodity.
+  - Africa, Asia and Latin America: operator 23-67%, diameter 10-41%.
+  - Status is stated on under 2% of lines in every OSM region.
+  - No national regulator in these regions publishes pipeline routes under a reuse licence that we found.
+- PAID would add, for those regions: route, operator and owners, diameter, design capacity and status per line, worldwide. Sold by Rystad Energy, S&P Global and Wood Mackenzie; price by quote. GEM's trackers would give most of it free if the owner clears the non-commercial download promise (2026-12-07 flag). That decision is the cheapest unlock.
+THE ASK: the owner's GEM decision first; a paid dataset only if GEM stays closed and the thin regions matter to a customer.
+- UPDATE 2026-12-08 (BC added, lead's ruling): the BC Energy Regulator's pipeline segment permits are added under the Open Government Licence - British Columbia: 6,195 segments, 21,133 km.
+  - DATA GAP: the register publishes no commodity, no diameter and no operator. It names the permit holder; the cards call it that.
+  - The map draws these segments as "Commodity not stated by the source". BCER STATUS "New" (1,041 segments) is not defined by the register and stays "unknown".
+  - What would close the gap: BCER's pipeline application records (substance, outside diameter, maximum operating pressure per segment) are published only inside its application portal, not as open GIS. Alberta's AER pipeline data, which has substance and diameter, is sold. GEM's North American trackers would add commodity for the large lines, pending the owner's GEM decision.
+
 ## 2026-12-07 — PIPELINES: what is not in our free sources (BUILD-FIRST; map agent)
 - WHAT WE BUILT FREE: the pipelines layer (US EIA public domain, Norwegian Offshore Directorate NLOD, OpenStreetMap ODbL), zoom-gated vector tiles; counts in research/experiments.md.
 - MISSING: owners/consortia and design capacity for most lines, diameters for EIA lines, routes for countries OSM maps thinly, and live flows.
