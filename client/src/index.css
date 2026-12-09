@@ -2910,6 +2910,17 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   font-size: 10px; color: var(--accent-orange); line-height: 1.4;
   font-family: var(--font-mono); margin-top: 1px;
 }
+/* A layer's status note (components/LayerNote.tsx): its first three lines, the
+   rest behind a marker. The full text stays in the page; only the box is
+   clamped. A note that fits has no marker and is not a button. */
+.vt-layer-note {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.vt-layer-note.vt-note-long, .vt-layer-note.vt-note-open { cursor: pointer; }
+.vt-layer-note.vt-note-long::before { content: "\25B8\00A0"; color: var(--accent, #4d9fff); }
+.vt-layer-note.vt-note-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.vt-layer-note.vt-note-open::before { content: "\25BE\00A0"; color: var(--accent, #4d9fff); }
+.vt-layer-note:focus-visible { outline: 1px solid var(--accent, #4d9fff); outline-offset: 2px; border-radius: 2px; }
 .vt-site-card-trail {
   font-size: 11px; color: var(--text-tertiary); font-family: var(--font-mono);
   margin: 8px 0 0; padding-top: 8px; border-top: 1px solid rgba(77, 159, 255, 0.12);
