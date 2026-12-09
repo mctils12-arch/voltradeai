@@ -108,8 +108,8 @@
   },
   "offshore_platforms": {
    "dataset_id": "offshore_platforms",
-   "version": "20261207-c31033e4",
-   "built_at": "2026-12-07",
+   "version": "20261208-440f6617",
+   "built_at": "2026-12-08",
    "source_date": "2026-12-07",
    "feature_count": 5381
   },
@@ -226,7 +226,7 @@
   },
   "submarine_cables": {
    "dataset_id": "submarine_cables",
-   "version": "20261207-e50e840f",
+   "version": "20261207-0f105dd8",
    "built_at": "2026-12-07",
    "source_date": "2026-12-07",
    "feature_count": 8764
