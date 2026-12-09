@@ -125064,3 +125064,80 @@ DOCS:
 NOT DONE / NOTED:
 - At 1440 the floating Legend covers the card's lower half, including this panel, in the harness screenshot. This predates this change: the battery's own comment records it.
 STARVED: no.
+
+
+## 2026-12-09 [PIPELINE] — tooling, scripts/data_route_sweep.py (+ test_data_route_sweep.py, server/dataRouteSweep.test.ts): the hand sweep of the data routes, compiled
+VERSION: v__TBD__ (set at the lead's call).
+TERRITORY: scripts/ pipeline tooling and its tests. No server, client or route code changed.
+WHY: the lead swept every parameterless GET /api/data/* route by hand twice on 2026-12-09. Those sweeps found three defects nothing else was watching:
+- a public route that could start a billable Google session (/api/data/3dtiles/root, fixed in v1.0.1679);
+- two routes that took 26 s to the first byte after every deploy (/api/data/aircraft/hexes and /api/data/fleet-utilization, fixed in v1.0.1680).
+EDGE DOCTRINE 3: the second time is a script.
+
+WHAT IT DOES:
+1. The route list is read from the source:
+   - every `app.get`/`router.get` in server/*.ts (not tests) whose path is under /api/data/ or /api/v1/data/ and has no ':' or '*';
+   - comments are blanked first by a small scanner that respects strings, template literals and regex literals;
+   - each handler's extent is found by the same scanner.
+2. Second, independent method:
+   - server/dataRouteSweep.test.ts walks the same files with the TypeScript compiler's own parser and requires the identical route set: 190 routes on this commit.
+   - Express's router stack was not usable: registerRoutes needs the user database, the daemon and the pollers to mount, so a booted app is not available in a test.
+   - The parser fixture in the Python tests pins the edge cases: a ')' in a regex or template literal, "image/*" in a string, a route in a comment, a .test.ts file, a POST, a :param path.
+3. The skip list. 52 of 190 routes are never asked:
+   - DERIVED FROM CODE: middleware gates (requireOwner, requireAuth, requirePro, adminGuard, ownerOrDiag's `gate`) and in-handler checks (requireApiKey(, checkDiagToken(, requireOwner(, adminGuard().
+     - This covers 45 /api/v1/data/* routes (key-gated: without a key every answer is 401) and /api/data/swim/samples (diag token).
+   - THE SKIP TABLE, each entry with its reason:
+     - /api/data/3dtiles/root: billable Google session, budget ledger.
+     - /api/data/3dtiles/proxy: Google tiles per request.
+     - /api/data/aircraft: with no bbox it refreshes the whole world against the ADS-B providers' daily quotas.
+     - /api/data/aircraft/global: marks the worldwide feed as wanted, which drives the failover sweep.
+     - /api/data/weather/global/status: calls OpenWeatherMap when its cache is cold.
+     - /api/data/weather/grid: OpenWeatherMap's per-minute budget.
+   - CHECKED AND READ-ONLY (REVIEWED_SAFE, each with a reason):
+     - /api/data/air-quality and /api/data/dtcc-swaps: poller caches; `budget` is a report field.
+     - /api/data/3dtiles/status: spends nothing.
+     - /api/data/trains: free keyless rail feeds, single-flight.
+     - /api/data/dossier: no upstream without lat/lon.
+   - RATCHET (test_data_route_sweep.py): every route whose handler mentions an upstream fetch(, a budget, a ledger, authorizeRoot, a paid key (OPENWEATHERMAP_KEY, GOOGLE_MAPS_API_KEY, ANTHROPIC) or a background refresh must be on the skip list or in REVIEWED_SAFE. A new such route fails the test until someone classifies it.
+   - LIMIT: the detector reads the handler only. A helper that fetches on the handler's behalf (fetchTrains for /api/data/trains) is not seen; that is why trains is reviewed by hand.
+4. --dry-run is the default: it prints the list and the skips and makes no request (tested: zero hits on the fake server).
+5. --run --base URL:
+   - reads /api/health once for the server's uptime;
+   - then GETs each route one at a time, 150 ms apart, with a 25 s whole-exchange timeout (a trickling body counts) and User-Agent "route-sweep/1.0";
+   - records status, time to first byte, total, bytes and Retry-After;
+   - prints a table, and writes --json FILE on request.
+6. Verdicts: ok, slow (first byte over --slow-s, default 5), timeout, 5xx, warming, 4xx-odd.
+   - warming = 503 + Retry-After within 15 min of the server's boot, from /api/health checks.server.uptime_s.
+   - If the boot time cannot be read, the verdict says "5xx (warming? boot time unknown)" and still fails.
+   - 4xx-odd = a 4xx other than 400/401/403/404; reported, not failing.
+   - Exit 1 on any 5xx (not warming), timeout or slow.
+7. Tests:
+   - test_data_route_sweep.py, 12 tests, against a local http.server fake answering 200, 400, 418, 502, 503+Retry-After, slow and hang. They check the verdicts, the exit code, warming inside the boot window, boot time unknown, a skipped route never requested (the fake records hits), --dry-run making zero requests, the pause, the --json output, and the skip ratchet and parser fixture against the repo.
+   - They pass on Python 3.13 and on 3.11 through scripts/pytest_like_ci.py (CI's version, /data hidden).
+   - server/dataRouteSweep.test.ts: 2 tests pass.
+
+BASELINE, production 2026-12-10 00:52Z (19:52 ET):
+- Version: v1.0.1685, after server_version had read 1.0.1685 unchanged from 00:36Z to 00:51Z. The server booted 00:34:34Z, so no answer fell in the warming window.
+- 138 routes asked: 127x200, 10x400, 1x404, 0 timeouts, 0 5xx; 1 slow; exit 1.
+- Time to first byte: median 0.07 s, max 9.49 s. The sweep took 27.3 s of request time plus 137 pauses of 150 ms (about 48 s in all) and read 67.2 MB.
+- SLOW (new finding): /api/data/aircraft/fleet answered 200 after 9.49 s to the first byte (7,825 bytes).
+  - With no tails given, it resolves the server's whole tracked list and runs one serialized scan of the newest hour files for the tails nothing cheap resolved (server/aircraftTrackData.ts).
+  - Not fixed here (tooling only); for the lead to file.
+- 400s are expected (the route needs its parameters): /api/data/aircraft/find, /api/data/procedures/runway, /api/data/replay/{chokepoints,gnss,grid,tfr,window}, /api/data/aircraft/window, /api/data/query, /api/data/snapshot.
+- 404: /api/data/xbrl-fundamentals/company with no company.
+- The two routes the morning sweep found hanging: /api/data/aircraft/hexes 0.25 s to first byte (6.6 MB); /api/data/fleet-utilization 0.07 s.
+
+COMPARED WITH THE MORNING HAND SWEEP (147 routes: 130x200, 12x400, 2x404, 2 timeouts, 1x502):
+- The 2 timeouts are gone: hexes and fleet-utilization, fixed by v1.0.1680.
+- The 502 (/api/data/3dtiles/root) is now on the skip list and owner-only (v1.0.1679).
+- The route count differs:
+  - the script asks 138, skipping 7 /api/data routes the hand sweep asked (the 6 SKIP-table routes and /api/data/swim/samples) plus the 45 key-gated /api/v1/data routes;
+  - the hand list was a hand list, so the two do not reconcile route for route;
+  - the 400/404 differences follow from the same lists.
+- The slow fleet route was not visible in the hand sweep's summary.
+
+AS A ROUTINE (not created):
+- Daily, after the nightly jobs (for example 07:30 UTC, outside market hours and the deploy window): `python3 scripts/data_route_sweep.py --run --base https://voltradeai.com --json <file>`.
+- A non-zero exit is the routine's finding; it should read /api/health's freshness block in the same run.
+- Cost: 139 GETs (138 routes and /api/health), about 50 s of wall time and about 67 MB of download per run, all served from caches. It spends nothing upstream because the skip list holds every route that does.
+STARVED: no.
