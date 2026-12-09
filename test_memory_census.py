@@ -14,6 +14,7 @@ to stay inside its limits, to emit no value, and to be reachable only the
 way the daemon and the diag route say.
 """
 import functools
+import gc
 import inspect
 import itertools
 import os
@@ -86,6 +87,7 @@ def _clean_run():
             cwd=HERE, env=env, capture_output=True, text=True, timeout=600)
         _child["out"] = p.stdout + p.stderr
         _child["passed"] = set(re.findall(r"^PASSED \S+::(\w+)", p.stdout, re.M))
+        _child["failed"] = sorted(set(re.findall(r"^(?:FAILED|ERROR) \S+::(\w+)", p.stdout, re.M)))
     return _child
 
 
@@ -261,33 +263,43 @@ def test_the_longest_unreached_container_gets_its_owner_chain():
 
 
 def test_what_else_the_process_holds_cannot_change_a_whole_heap_test():
-    # The 2026-12-09 failure, rebuilt: a module of some library holds an
-    # instance whose cache holds a set longer than the test's 20,000-row
-    # list. Both chains climb the same way to the same owner.
-    def plant():   # no local of this frame may hold the set
-        class Seen:
-            pass
-        holder = Seen()
-        holder.cache = {"ids": set(range(100_000, 136_864))}
+    # The owner-chain test asks for the three longest containers nothing
+    # reaches. Here some library's module holds three longer ones, each owned
+    # by a different function (a default argument: the chain ends on the
+    # function's own name, so the three owners differ in any process and on
+    # any Python). That displaces the test's 20,000-row list whatever else
+    # the process holds, which the first form of this control did not: it
+    # relied on two chains ending on the same step, true in a fresh 3.13
+    # interpreter and not in the suite's 3.11 process (CI, 2026-12-09).
+    def plant():   # no local of this frame may hold the lists
         mod = types.ModuleType("census_noise_mod")
-        mod.singleton = holder
+        exec("\n".join(f"def keep{i}(rows=[0.5] * {30_000 + i}):\n    return rows" for i in range(3)), mod.__dict__)
         return mod
 
     body = inspect.unwrap(test_the_longest_unreached_container_gets_its_owner_chain)
     sys.modules["census_noise_mod"] = plant()
     try:
-        # Control: the same body in a process that holds the longer set loses
-        # its row, which is what the suite's process did to it.
+        # Control: the same body, in a process that holds them, loses its row.
         with pytest.raises(AssertionError):
             body()
+        if os.environ.get(_CLEAN):
+            # Why it loses it, read where the heap is known: each of the three
+            # has a row of its own, under its own function.
+            out = _census(modules={"empty": types.ModuleType("empty")}, samples=8)
+            tails = [o["held_by"][-1] for o in out["unreached_owners"]]
+            assert all(f"function census_noise_mod.keep{i}" in tails for i in range(3)), tails
         if not os.environ.get(_CLEAN):
             # The test as the suite runs it does not see this process's heap.
             test_the_longest_unreached_container_gets_its_owner_chain()
             assert "test_the_longest_unreached_container_gets_its_owner_chain" in _clean_run()["passed"]
     finally:
-        del sys.modules["census_noise_mod"]
+        # The functions and their module's namespace hold each other, so
+        # dropping the module does not free the lists (Python 3.11 keeps them
+        # until a collection; CI, 2026-12-09). Break the cycle, then collect.
+        sys.modules.pop("census_noise_mod").__dict__.clear()
+        gc.collect()
     if os.environ.get(_CLEAN):
-        body()   # without the set, the fresh interpreter gives the row again
+        body()   # without them, the fresh interpreter gives the row again
 
 
 def test_a_whole_heap_test_the_child_did_not_pass_fails_in_the_suite():
@@ -297,6 +309,9 @@ def test_a_whole_heap_test_the_child_did_not_pass_fails_in_the_suite():
         pass
     with pytest.raises(AssertionError):
         _in_a_fresh_interpreter(test_no_such_test)()
+    # and nothing the child ran failed, the tests it alone checks included
+    run = _clean_run()
+    assert run["failed"] == [], run["out"][-6000:]
 
 
 @_in_a_fresh_interpreter
