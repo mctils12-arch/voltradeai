@@ -9948,6 +9948,44 @@ async function main() {
       if (st.dash["submarine-cables-active"] !== null) fail(`the solid layer is dashed: ${JSON.stringify(st.dash)}`);
       if (!Array.isArray(st.dash["submarine-cables-disused"]) || !Array.isArray(st.dash["submarine-cables-planned"]) ||
           JSON.stringify(st.dash["submarine-cables-disused"]) === JSON.stringify(st.dash["submarine-cables-planned"])) fail(`disused and planned need two different dashes: ${JSON.stringify(st.dash)}`);
+      // 2026-12-09 (components/LayerNote.tsx): the layer's status note is compact and expandable. The cables note is
+      // long (sources, coverage, approximate cables, reported faults, data age): it shows three lines with a marker,
+      // keeps its WHOLE text in the page, opens by click and closes by keyboard; a note that fits is not a button.
+      {
+        const readNote = () => page.evaluate(() => {
+          const n = document.querySelector('[data-vt-layer="submarine_cables"] .vt-layer-note');
+          if (!n) return null;
+          const cs = getComputedStyle(n);
+          const others = Array.from(document.querySelectorAll(".vt-layer-note")).map((el) => [el.getAttribute("data-vt-layer-note"), el.getAttribute("role")]);
+          return { state: n.getAttribute("data-vt-layer-note"), role: n.getAttribute("role"), expanded: n.getAttribute("aria-expanded"), tab: n.getAttribute("tabindex"),
+            h: Math.round(n.getBoundingClientRect().height), line: parseFloat(cs.lineHeight), text: (n.textContent || "").replace(/\s+/g, " ").trim(),
+            wrong: others.filter(([state, role]) => (state === "fits") !== (role == null)).length };
+        });
+        let note = null;
+        for (let i = 0; i < 20; i++) { note = await readNote(); if (note && note.text.length > 200) break; await page.waitForTimeout(250); }
+        scInfo.note = note && { state: note.state, h: note.h, line: note.line, chars: note.text.length };
+        if (!note) fail("the cables row has no status note");
+        else {
+          if (note.state !== "cut" || note.role !== "button" || note.expanded !== "false" || note.tab !== "0") fail(`the long status note is not offered as an expandable note: ${JSON.stringify({ state: note.state, role: note.role, expanded: note.expanded, tab: note.tab })}`);
+          if (!(note.h <= 3 * note.line + 2)) fail(`the collapsed status note is ${note.h}px tall, more than three lines of ${note.line}px`);
+          if (!/^OpenStreetMap \(ODbL\)/.test(note.text) || !/stale after \d+ d\.$/.test(note.text)) fail(`the collapsed note does not hold its whole text (first and last sentence): ${JSON.stringify(note.text.slice(0, 60))} ... ${JSON.stringify(note.text.slice(-60))}`);
+          if (note.wrong) fail(`${note.wrong} status notes are a button without being cut, or cut without being a button`);
+          await page.click('[data-vt-layer="submarine_cables"] .vt-layer-note', { timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(250);
+          const open = await readNote();
+          scInfo.noteOpen = open && { state: open.state, h: open.h };
+          if (open?.state !== "open" || open?.expanded !== "true") fail(`a click did not open the status note: ${JSON.stringify({ state: open?.state, expanded: open?.expanded })}`);
+          if (!(open && open.h > note.h + open.line)) fail(`the opened note (${open?.h}px) is not taller than the collapsed one (${note.h}px)`);
+          if (open && open.text !== note.text) fail("opening the note changed its text");
+          await page.screenshot({ path: path.join(OUT, "data-cables-note-open-1440.png") }).catch(() => {});
+          await page.focus('[data-vt-layer="submarine_cables"] .vt-layer-note').catch(() => {});
+          await page.keyboard.press("Enter");
+          await page.waitForTimeout(250);
+          const shut = await readNote();
+          if (shut?.state !== "cut" || shut?.expanded !== "false") fail(`Enter did not close the status note: ${JSON.stringify({ state: shut?.state, expanded: shut?.expanded })}`);
+          await page.screenshot({ path: path.join(OUT, "data-cables-note-1440.png") }).catch(() => {});
+        }
+      }
       // the legend: open it if collapsed, then the six type chips in the expression's order and colours
       await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(400);

@@ -163,6 +163,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { frameCore, PRIORITY } from "@/render/frameCore";
+import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
 import { SOURCE_WRITE_METRIC } from "@/lib/sourceWrite";
 import { createAircraftFeed, feedFixTimeSec, STALE_ALT_COLOR, STALE_BAND_COLORS } from "@/lib/air/globalFeed";
@@ -14723,7 +14724,7 @@ export default function DataMapPage() {
               </span>
             )}
             {unwired && <span className="vt-layer-covnote">site updated — reload the page to enable this new layer</span>}
-            {!unwired && st.note && <span className="vt-layer-covnote">{st.note}</span>}
+            {!unwired && st.note && <LayerNote text={st.note} />}
           </span>
           <button
             role="switch"
