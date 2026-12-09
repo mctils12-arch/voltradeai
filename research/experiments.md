@@ -123832,8 +123832,8 @@ FOUND ON THE WAY: `client/src/pages/datamap.pollBackoff.test.ts` pins the exact 
 NOT DONE: drawing aircraft as GPU instances at every zoom (the instanced 3D layer already exists above z8), which would remove the source write at wide zooms altogether. It changes the same hand-off and picking code as four unmerged aircraft branches of another session, so it waits for the owner's order of merge.
 RESULT vs PRIOR: harness as expected. Production: to be measured after deploy with the same script as the BREAK numbers (scratch slow/air_write.cjs) and added here.
 
-## 2026-12-08 — [PIPELINE] `vessel_history` diag probe: the permanent per-day vessel summaries read by MMSI, bounded, so the cable-fault signal can be measured beyond the 30-day raw window (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [PIPELINE] `vessel_history` diag probe: the permanent per-day vessel summaries read by MMSI, bounded, so the cable-fault signal can be measured beyond the 30-day raw window (v1.0.1653)
+VERSION: v1.0.1653 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 item 6 (open_questions sc-3, the lead-approved first PR).
 - New: server/vesselHistory.ts + test.
 - Wiring: server/diag.ts (whitelist + comment), server/bot.ts (one diag case, two imports), ci/ui_coverage_notes.json and UI_COVERAGE.md (classified plumbing). No client change.
@@ -123862,3 +123862,4 @@ TESTS: server/vesselHistory.test.ts, 5:
 diag.test.ts and r2ArchiveVerify.test.ts still pass (42). tsc 6 <= 6.
 CONTROL: without the module the test file fails to import (`Cannot find module './vesselHistory'`). Without the bot.ts case, the wiring assertion fails.
 STARVED: no.
+LEAD REVIEW (2026-12-09): the reader piped its source into gunzip with a bare `.pipe()`, which leaves the source stream with no error listener. A local day file failing mid-read was an uncaught exception (reproduced with a source that fails after 100 bytes), and on the server that restarts the container. It now uses `stream.pipeline` and throws the failure to the probe, which lists that day under `error` and reads the rest. 2 tests. The same shape in thirteen older readers is filed as open_questions gz-1 (low likelihood; own PR).
