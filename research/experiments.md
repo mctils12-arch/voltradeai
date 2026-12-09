@@ -123831,4 +123831,35 @@ RATCHET: harness battery `airwrite` (`--page airwrite`), the real poll loop agai
 FOUND ON THE WAY: `client/src/pages/datamap.pollBackoff.test.ts` pins the exact lines of the camera-settle reload; the first version of the settle write changed them and that test failed. The settle write was moved into its own function so those lines stand as they were.
 NOT DONE: drawing aircraft as GPU instances at every zoom (the instanced 3D layer already exists above z8), which would remove the source write at wide zooms altogether. It changes the same hand-off and picking code as four unmerged aircraft branches of another session, so it waits for the owner's order of merge.
 RESULT vs PRIOR: harness as expected. Production: to be measured after deploy with the same script as the BREAK numbers (scratch slow/air_write.cjs) and added here.
+
+## 2026-12-08 — [PIPELINE] `vessel_history` diag probe: the permanent per-day vessel summaries read by MMSI, bounded, so the cable-fault signal can be measured beyond the 30-day raw window (v1.0.1653)
+VERSION: v1.0.1653 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 item 6 (open_questions sc-3, the lead-approved first PR).
+- New: server/vesselHistory.ts + test.
+- Wiring: server/diag.ts (whitelist + comment), server/bot.ts (one diag case, two imports), ci/ui_coverage_notes.json and UI_COVERAGE.md (classified plumbing). No client change.
+WHY: the cable-fault gate-1 run (entry of the same date) could not be measured. The raw vessel archive rolls off after about 30 days, and 7 of the 9 reported 2026 faults started earlier.
+- The permanent tier (server/archivePermanentTier.ts) keeps `vessels_tracks/<day>.jsonl.gz`: one summary line per vessel per day ({i, d, n, t0, t1, bbox, pl}, up to about 50 points; datacoreArchive.ts emitDaySummary), with no retention.
+- No route reads it by vessel. /api/data/track/vessels/:id reads raw fixes only.
+THE TIER AS IT STANDS (r2_archive probe, read-only, 2026-12-08):
+- 141 objects, 644 MB, from permanent/vessels_tracks/2026-07-03 to 2026-11-30. Ledger and R2 agree on every key and size.
+- The span is 151 days, so 10 day files are absent:
+  - 4 of them are 2026-07-20 to 2026-07-23 (key reads: 404, not in the ledger). This is KNOWN BROKEN #39, diagnosed and closed 2026-09-02 (experiments.md "KNOWN BROKEN #39's 2026-07-20..23 vessel-archive gap — ROOT CAUSE DIAGNOSED"). The raw hours of those days were never written, so no summary could be. A gap that never refills; not touched here.
+  - The other 6 lie between August and November. They are not identified yet: the r2_archive list mode reports counts, first and last key only, and the key mode GETs whole objects (1-6 MB each, too heavy to sweep 120 days by hand). This probe reports every absent day in a requested window, so the first windowed reads will name them.
+- Lines per present day: 22,672 (2026-07-12) to 42,209 (2026-07-29), i.e. vessels per day.
+WHAT IT DOES:
+- `?mmsi=` 1-5 nine-digit MMSIs, `&from=&to=` YYYY-MM-DD with at most 60 days, `&points=1` to include the polylines.
+- For each day, oldest first: the local `vessels_tracks/` copy if the tier still holds it, else R2 `permanent/vessels_tracks/<day>.jsonl.gz` (64 MB cap).
+- Each file is streamed through gunzip and readline. Only lines whose id is requested are parsed, using a prefix check before JSON.parse.
+- Every day is reported as local, r2, absent or error; a missing day is never a silent zero. Per vessel: rows, first and last day, fixes, and the day rows.
+- Read-only, one day at a time.
+FIRST USE, after deploy (by the lead or a session with the diag token): ASEAN Restorer (MMSI 563435000, seen live 2026-12-08 at Singapore) over 2026-07-14 to 2026-09-11, then to 2026-10-17. That is the SJC2 Changi repair window, with ASEAN Protector and ASEAN Restorer named as the repair ships. The result is recorded here. If the rows are there, the gate-1 script re-runs on them.
+TESTS: server/vesselHistory.test.ts, 5:
+- ids and windows bounded and validated;
+- gzip scan parses only the wanted ids and skips malformed lines;
+- local first, R2 next, absent days listed, and a local day never fetched from R2;
+- errors reported, not thrown;
+- whitelisted, survives sanitizeDiag, wired in bot.ts.
+diag.test.ts and r2ArchiveVerify.test.ts still pass (42). tsc 6 <= 6.
+CONTROL: without the module the test file fails to import (`Cannot find module './vesselHistory'`). Without the bot.ts case, the wiring assertion fails.
 STARVED: no.
+LEAD REVIEW (2026-12-09): the reader piped its source into gunzip with a bare `.pipe()`, which leaves the source stream with no error listener. A local day file failing mid-read was an uncaught exception (reproduced with a source that fails after 100 bytes), and on the server that restarts the container. It now uses `stream.pipeline` and throws the failure to the probe, which lists that day under `error` and reads the rest. 2 tests. The same shape in thirteen older readers is filed as open_questions gz-1 (low likelihood; own PR).

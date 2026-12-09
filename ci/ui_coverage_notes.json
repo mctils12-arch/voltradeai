@@ -435,6 +435,10 @@
    "plumbing",
    "An operator's independent check of the R2 cold tier: a LIST diffed both ways against the offload and permanent-tier ledgers, and a sha256 and line-count read-back of up to 5 objects. It gates storage-rule changes; the user-facing figure (what R2 holds) is already in the /data map's Data quality view (client/src/pages/qualityDashboard.tsx) through /api/data/archive/offload-status."
   ],
+  "vessel_history": [
+   "plumbing",
+   "An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature."
+  ],
   "archive_day_counts": [
    "partial",
    "A session's count of what the day files of three archives hold (hourly grid generation, hourly grid demand, Wikipedia page views): rows, groups and null values per day, and the compressed days that carry the signature of the overwrite fault repaired on 2026-11-26. Not on a page: it is the instrument that names the days to read again from the source, and its first reading has not been taken. Placement once it has: one line per archive on Pipeline health saying how many days were found incomplete and how many have been read again."
