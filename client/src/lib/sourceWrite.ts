@@ -28,8 +28,9 @@ export interface WritableSource {
   setData(data: unknown): unknown;
 }
 
-/** perfMetrics counters: writes that reached MapLibre, and writes skipped as unchanged */
-export const SOURCE_WRITE_METRIC = { written: "source.write", skipped: "source.write.skipped" } as const;
+/** perfMetrics counters: writes that reached MapLibre, writes skipped as unchanged, and
+ *  writes held back because the change could not yet be seen (lib/livePoints (d)) */
+export const SOURCE_WRITE_METRIC = { written: "source.write", skipped: "source.write.skipped", held: "source.write.held" } as const;
 
 const lastText = new WeakMap<object, string>();
 

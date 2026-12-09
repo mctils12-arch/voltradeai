@@ -11,6 +11,11 @@
 //  (c) every pan settle refetched the SAME server-side 250nm circle under
 //      a new 0.1°-rounded cache key — full download + parse + rebuild for
 //      a viewport that barely moved.
+//  (d) 2026-12-09: at wide zooms every poll rewrote the whole source to move
+//      icons by less than a pixel. Measured on production 2026-12-08 at z4.2:
+//      13 writes of 10,586 features (2.8 MB) in 120 s, each taking 0.7-1.9 s
+//      to load (worker parse, re-tile, symbol layout). The write cadence now
+//      follows what can be SEEN (liveWriteHoldMs / shouldWriteLivePoints).
 
 /** The velocity-vector layer's minzoom (see wireLivePoints addLayer). */
 export const VEC_MIN_ZOOM = 6;
@@ -78,4 +83,64 @@ export function needsRefetch(prev: FetchFootprint | null, next: FetchFootprint):
   const dLng = Math.abs(next.lng - prev.lng) * Math.cos(((prev.lat + next.lat) / 2) * Math.PI / 180);
   const movedDeg = Math.sqrt(dLat * dLat + dLng * dLng);
   return movedDeg > 0.2 * servedRadiusDeg;
+}
+
+// ── (d) screen-space write cadence ─────────────────────────────────────────
+// A write is skipped only while the fastest thing the layer can hold could
+// not have moved LIVE_WRITE_MAX_LAG_PX on screen since the positions now
+// drawn were received. Nothing is thinned: the poll still runs, the newest
+// payload is kept, and it is written the moment the rule stops holding (the
+// next poll, or the camera settling on a closer view).
+
+/** the most a drawn icon may trail its newest polled position, in CSS pixels */
+export const LIVE_WRITE_MAX_LAG_PX = 2;
+/** never hold a write longer than this, however wide the view: aircraft that
+ *  appeared or left must show within a minute */
+export const LIVE_WRITE_MAX_HOLD_MS = 60_000;
+/** Fastest ground speed the aircraft layer plans for: 350 m/s (680 kt), above
+ *  an airliner in a strong jet stream. A faster aircraft can trail by more
+ *  than the pixel limit at wide zooms; nothing about it is hidden or guessed. */
+export const AIR_MAX_GROUND_SPEED_MPS = 350;
+
+const EARTH_CIRCUMFERENCE_M = 40_075_016.686;
+
+/** ground metres per CSS pixel at a zoom and latitude (MapLibre's 512 px world tile) */
+export function metersPerPixel(zoom: number, latDeg: number): number {
+  const lat = Math.min(85, Math.abs(Number.isFinite(latDeg) ? latDeg : 0));
+  return (EARTH_CIRCUMFERENCE_M * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
+}
+
+/** How long drawn positions may stand before the fastest feature could be
+ *  maxLagPx behind. 0 = no holding (unknown speed, or a bad zoom). */
+export function liveWriteHoldMs(zoom: number, latDeg: number, maxSpeedMps: number | undefined, maxLagPx = LIVE_WRITE_MAX_LAG_PX): number {
+  if (!(maxSpeedMps != null && maxSpeedMps > 0) || !Number.isFinite(zoom)) return 0;
+  return Math.min(LIVE_WRITE_MAX_HOLD_MS, ((maxLagPx * metersPerPixel(zoom, latDeg)) / maxSpeedMps) * 1000);
+}
+
+/** What the source holds: when those positions were received, for which view,
+ *  how many, and in which feed state (ok / partial / stale / filtered ...). */
+export interface LiveWriteMark { at: number; view: string; count: number; state: string }
+
+/** a count change above this fraction is drawn at once (a provider dropping out, a filter) */
+export const LIVE_WRITE_COUNT_JUMP = 0.05;
+
+/**
+ * Must this poll's features be written to the source?
+ * Yes when nothing is drawn yet, the view or the feed state changed, the count
+ * jumped, or waiting for the NEXT poll (nextPollMs away) would let the drawn
+ * positions stand longer than holdMs. So the pixel limit holds at every poll,
+ * not only on average.
+ */
+export function shouldWriteLivePoints(prev: LiveWriteMark | null, next: LiveWriteMark, holdMs: number, nextPollMs: number): boolean {
+  if (!prev) return true;
+  if (!(holdMs > 0)) return true;
+  if (prev.view !== next.view || prev.state !== next.state) return true;
+  if (Math.abs(next.count - prev.count) > LIVE_WRITE_COUNT_JUMP * Math.max(prev.count, 1)) return true;
+  return next.at - prev.at + Math.max(0, nextPollMs) > holdMs;
+}
+
+/** At a camera settle: a newer payload is being held and the view now shows
+ *  its motion (the hold for THIS zoom has run out), so it is written now. */
+export function heldWriteIsDue(drawn: LiveWriteMark | null, hasNewer: boolean, holdMs: number, now: number): boolean {
+  return !!drawn && hasNewer && now - drawn.at >= holdMs;
 }

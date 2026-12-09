@@ -8828,6 +8828,105 @@ async function main() {
                    tti: null, perf: {}, failures: pgFailures, warnings: [], info: { planeGlide: pgInfo } });
   }
 
+  // ── AIRCRAFT WRITE CADENCE battery (2026-12-09; client/src/lib/livePoints.ts (d)) ──────────────
+  // At wide zooms each poll moves every aircraft icon by less than a pixel, and a write of the whole
+  // source costs a re-tile and a symbol re-layout (production 2026-12-08, z4.2: 13 writes of 2.8 MB
+  // in 120 s). The layer now writes only when its fastest aircraft could have moved 2 px. This drives
+  // the real poll loop against a feed whose every answer differs:
+  //   z3.6 (hold about 29 s, polls every 8 s): most polls are held, and a write still lands inside the hold;
+  //   z5.0 (hold about 11 s): every changed poll is written, as before.
+  // Both zooms are below the 2D glide floor (z5.5), so every write counted here is a poll's.
+  // `--page airwrite` runs this battery alone.
+  if (!only || only === "data" || only === "airwrite") {
+    const awFailures = [];
+    const awInfo = {};
+    const fail = (m) => awFailures.push("aircraft write cadence: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const awErrors = [];
+    page.on("pageerror", (e) => awErrors.push(e.message));
+    try {
+      const AW_FIELDS = FIXTURES["/api/data/aircraft/global"].fields;
+      const AW_ROWS = FIXTURES["/api/data/aircraft/global"].rows.slice(0, 800);
+      const AW_T0 = Date.now();
+      let globalCalls = 0, viewCalls = 0;
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const now = Date.now();
+        const drift = ((now - AW_T0) / 1000) * 0.002; // degrees of longitude: no two answers are the same
+        if (u.pathname === "/api/data/aircraft/global") {
+          globalCalls++;
+          return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+            at: now, count: AW_ROWS.length, full: true, scope: "world", fields: AW_FIELDS,
+            rows: AW_ROWS.map((r) => { const c = r.slice(); c[1] = r[1] + drift; c[8] = now; return c; }),
+            coverage: { opensky: { enabled: false } }, honesty: "write-cadence fixture" }) });
+        }
+        if (u.pathname === "/api/data/aircraft") {
+          viewCalls++;
+          const fx = FIXTURES["/api/data/aircraft"];
+          return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+            ...fx, time: Math.floor(now / 1000), count: 800, aircraft: fx.aircraft.slice(0, 800).map((a) => ({ ...a, lon: a.lon + drift })) }) });
+        }
+        return route.fallback();
+      });
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 38], zoom: 3.6, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(600);
+      if (!(await flip("aircraft", true))) fail("the aircraft switch did not turn on");
+      let mounted = false;
+      for (let i = 0; i < 60 && !mounted; i++) {
+        mounted = await page.evaluate(() => !!window.__vtMap.getSource("aircraft"));
+        if (!mounted) await page.waitForTimeout(250);
+      }
+      if (!mounted) fail("the aircraft source never mounted");
+      // count every write that reaches the source from here on
+      const arm = () => page.evaluate(() => {
+        const m = window.__vtMap;
+        const src = m.getSource("aircraft");
+        if (!src.__awWrapped) {
+          const orig = src.setData.bind(src);
+          src.setData = (d) => { (window.__awWrites ||= []).push({ t: Date.now(), z: +m.getZoom().toFixed(2), n: d?.features?.length ?? -1 }); return orig(d); };
+          src.__awWrapped = true;
+        }
+        window.__awWrites = [];
+        return Date.now();
+      });
+      const writes = () => page.evaluate(() => window.__awWrites.slice());
+      // wide view: a hold of about 29 s against polls every 8 s
+      const wideAt = await arm();
+      const calls0 = globalCalls + viewCalls;
+      await page.waitForTimeout(37_000);
+      const wide = await writes();
+      const widePolls = globalCalls + viewCalls - calls0;
+      awInfo.wide = { zoom: 3.6, polls: widePolls, writes: wide.length, firstWriteAfterS: wide[0] ? +((wide[0].t - wideAt) / 1000).toFixed(1) : null, features: wide[0]?.n ?? null };
+      if (widePolls < 3) fail(`z3.6: only ${widePolls} polls were answered in 37 s (the fixture or the poll loop is not running)`);
+      if (wide.length < 1) fail(`z3.6: no write in 37 s although the hold is about 29 s: drawn positions stood too long (${widePolls} polls)`);
+      if (wide.length > Math.ceil(widePolls / 2)) fail(`z3.6: ${wide.length} writes for ${widePolls} polls: polls that move an icon by under 2 px are being written again`);
+      if (wide[0] && wide[0].n !== 800) fail(`z3.6: the write carried ${wide[0].n} features, not all 800: holding must never thin the data`);
+      await page.screenshot({ path: path.join(OUT, "data-airwrite-1440.png") });
+      // closer view, still below the glide floor: every changed poll is written
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 38], zoom: 5.0 }));
+      await page.waitForTimeout(3000);
+      await arm();
+      const calls1 = globalCalls + viewCalls;
+      await page.waitForTimeout(27_000);
+      const close = await writes();
+      const closePolls = globalCalls + viewCalls - calls1;
+      awInfo.close = { zoom: 5.0, polls: closePolls, writes: close.length };
+      if (closePolls < 2) fail(`z5.0: only ${closePolls} polls were answered in 27 s`);
+      if (close.length < closePolls - 1) fail(`z5.0: ${close.length} writes for ${closePolls} polls: at this zoom a poll's motion is visible and every poll must be written`);
+      // off: nothing is left behind
+      await flip("aircraft", false);
+      await page.waitForTimeout(800);
+      if (await page.evaluate(() => !!window.__vtMap.getSource("aircraft"))) fail("switched off, the aircraft source is still on the map");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of awErrors) fail("pageerror: " + e);
+    console.log("\n[AIRCRAFT WRITE CADENCE] " + JSON.stringify(awInfo));
+    await ctx.close();
+    results.push({ page: "data-airwrite", width: 1440, label: "aircraft-write-cadence", screenshot: path.join(OUT, "data-airwrite-1440.png"),
+                   tti: null, perf: {}, failures: awFailures, warnings: [], info: { airWrite: awInfo } });
+  }
+
   // ── AIRPORT TRAFFIC battery ([PRODUCT] 2026-11-20; components/AirportTraffic.tsx over GET
   // /api/data/swim/tfms/active) ────────────────────────────────────────────
   // The FAA airport card's Traffic row, driven through the real map: the FAA airport layer is switched on, an
