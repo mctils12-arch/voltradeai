@@ -15,7 +15,7 @@ ROW = {"id": "x-1", "cable": "C", "wd": None, "what": "w", "where": "about 11 km
 
 def test_marker_only_where_the_source_names_a_place():
     anchored = dict(ROW, id="x-2", anchor={"name": "Perth", "wd": "Q3183", "lon": 115.86, "lat": -31.96})
-    doc = B.build({"compiled": "2026-12-08", "faults": [ROW, anchored]})
+    doc = B.build({"compiled": "2026-12-08", "reviewed": "2026-12-08", "faults": [ROW, anchored]})
     assert doc["count"] == 2 and doc["with_marker"] == 1
     m = doc["markers"]["features"][0]
     assert m["geometry"]["coordinates"] == [115.86, -31.96]
@@ -24,6 +24,41 @@ def test_marker_only_where_the_source_names_a_place():
     assert doc["faults"][1]["anchor"] == {"name": "Perth", "wd": "Q3183"}
     assert "repair_ships" not in doc["faults"][0], "empty fields are absent, not empty"
     assert doc["detector"]["status"] == "not available"
+
+
+def test_the_clock_is_the_stated_review_date_never_a_report_date_or_the_build_date():
+    """Stale-on-arrival (lead, 2026-12-09): the dataset ages from the record's `reviewed` date (the day a session last
+    checked every row and searched for new reports). The reports' own dates are facts about each fault: the oldest,
+    2026-07-01, would make the list stale on arrival against its 30-day limit if it were the clock."""
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "scripts"))
+    import dataset_manifest as dm
+    with open(B.SRC) as f:
+        src = json.load(f)
+    doc = B.build(src)
+    srcs = B.manifest_inputs(doc)["sources"]
+    assert doc["reviewed"] == src["reviewed"] and {s["as_of"] for s in srcs} == {src["reviewed"]}
+    assert dm.oldest_as_of(srcs) == src["reviewed"]
+    assert all("max_age_h" not in s for s in srcs), "no report gets its own limit to dodge the clock"
+    starts = sorted(r["start"] for r in src["faults"])
+    assert starts[0] < src["reviewed"] and dm.oldest_as_of(srcs) != starts[0]
+    # a record nobody stated a review date for is refused, never given the build date
+    no_review = {k: v for k, v in src.items() if k != "reviewed"}
+    try:
+        B.build(no_review)
+        raise AssertionError("a record without `reviewed` must be refused")
+    except SystemExit as e:
+        assert "reviewed" in str(e)
+
+
+def test_an_end_after_the_review_date_is_a_scheduled_end_and_the_fault_stays_open():
+    src = {"compiled": "2026-12-08", "reviewed": "2026-12-08", "faults": [
+        dict(ROW, id="s", start="2026-12-01", end="2026-12-10"),
+        dict(ROW, id="d", start="2026-11-18", end="2026-11-28"),
+        dict(ROW, id="o", start="2026-08-25", end=None)]}
+    doc = B.build(src)
+    assert [f["open"] for f in doc["faults"]] == [True, False, True]
+    assert B.manifest_inputs(doc)["coverage"]["open"] == 2
 
 
 def test_ids_are_stable_and_outside_the_cable_id_ranges():

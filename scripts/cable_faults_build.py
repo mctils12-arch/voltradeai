@@ -49,7 +49,26 @@ def stable_id(fid):
     return FAULT_ID_BASE + h
 
 
+def reviewed_date(src):
+    """The date a session last checked every row against its source and looked for new reports. It is the
+    dataset's clock (the stale alarm says "nobody has checked for new faults in max_age_h"). It is stated in the
+    record by whoever reviewed it, never the build date and never invented: a record without it is refused."""
+    d = src.get("reviewed")
+    if not (isinstance(d, str) and len(d) == 10 and d[4] == "-" and d[7] == "-"):
+        raise SystemExit("datacore/cable_faults_2026.json has no `reviewed` date (YYYY-MM-DD): set it to the day "
+                         "you checked every row against its source and searched for new reports")
+    return d
+
+
+def is_open(r, reviewed):
+    """Open unless the source reported an end on or before the review date. A stated end AFTER the review date is
+    a scheduled end (e.g. a repair window), not a repair that happened."""
+    end = r.get("end")
+    return end is None or end > reviewed
+
+
 def build(src):
+    reviewed = reviewed_date(src)
     faults, markers = [], []
     for r in src["faults"]:
         card = {k: r.get(k) for k in CARD_KEYS if r.get(k) not in (None, [], "")}
@@ -58,14 +77,15 @@ def build(src):
             card["anchor"] = {"name": a["name"], "wd": a["wd"]}
             markers.append({"type": "Feature", "id": stable_id(r["id"]),
                             "properties": {"fid": r["id"], "source": "reported", "confidence": "approximate",
-                                           "open": r.get("end") is None},
+                                           "open": is_open(r, reviewed)},
                             "geometry": {"type": "Point", "coordinates": [a["lon"], a["lat"]]}})
+        card["open"] = is_open(r, reviewed)
         faults.append(card)
     return {
         "_doc": ("Publicly reported submarine cable faults (2026), compiled from datacore/cable_faults_2026.json by "
                  "scripts/cable_faults_build.py. Reported by the named source; NOT detected by us. A marker sits at "
                  "the place the source names (Wikidata coordinates), never at a fault position."),
-        "compiled": src.get("compiled"), "count": len(faults), "with_marker": len(markers),
+        "compiled": src.get("compiled"), "reviewed": reviewed, "count": len(faults), "with_marker": len(markers),
         "detector": {"status": "not available", "gate1": "NOT PASSED (not measurable on our data)",
                      "why": "our vessel archive covers too little of where faults happen, and its raw window is about 30 days"},
         "faults": faults,
@@ -77,16 +97,16 @@ def manifest_inputs(doc):
     """What the dataset manifest records about the written file, read from the file itself."""
     faults = doc.get("faults") or []
     return {"sources": [{"id": "reports", "name": "Publicly reported cable faults, each row naming its source and the page it was read at",
-                         "as_of": doc.get("compiled"), "licence": "facts only (each row cites its source)",
+                         "as_of": doc.get("reviewed"), "licence": "facts only (each row cites its source)",
                          "commercial_use": True, "share_alike": False, "feature_count": len(faults)},
                         {"id": "wikidata", "name": "Wikidata coordinates (P625) of the place a report names (marker anchor)",
-                         "as_of": doc.get("compiled"), "licence": "CC0 1.0", "commercial_use": True, "share_alike": False,
+                         "as_of": doc.get("reviewed"), "licence": "CC0 1.0", "commercial_use": True, "share_alike": False,
                          "feature_count": doc.get("with_marker") or 0}],
             "licence": "facts only (reports cited per row); CC0 (Wikidata anchors)",
             "attribution": "Reported by the source named on each fault; Wikidata (CC0)",
             "feature_count": len(faults),
             "coverage": {"faults": len(faults), "with_marker": doc.get("with_marker") or 0,
-                         "open": sum(1 for f in faults if not f.get("end"))}}
+                         "open": sum(1 for f in faults if f.get("open"))}}
 
 
 def write_committed_manifest(override_reason=None):
@@ -95,7 +115,7 @@ def write_committed_manifest(override_reason=None):
     import dataset_manifest as dm
     with open(OUT) as f:
         doc = json.load(f)
-    m, changed = dm.manifest_for_committed(DATASET_ID, [OUT_REL], built_at=doc["compiled"], builder_script=BUILDER,
+    m, changed = dm.manifest_for_committed(DATASET_ID, [OUT_REL], built_at=doc["reviewed"], builder_script=BUILDER,
                                            override_reason=override_reason, **manifest_inputs(doc))
     if changed:
         dm.record(m)

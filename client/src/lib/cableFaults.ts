@@ -20,9 +20,11 @@
 export interface ReportedFault {
   id: string; cable: string; wd?: string | null; what: string; where: string; start: string; end?: string | null;
   repair_ships?: string[]; source: string; read_at: string; primary?: string; anchor?: { name: string; wd: string };
+  /** set by the build against the record's review date: an `end` after it is a SCHEDULED end, not a repair */
+  open?: boolean;
 }
 export interface FaultDoc {
-  compiled?: string; count?: number; with_marker?: number;
+  compiled?: string; reviewed?: string; count?: number; with_marker?: number;
   detector?: { status: string; gate1: string; why: string };
   faults: ReportedFault[];
   markers: { type: "FeatureCollection"; features: unknown[] };
@@ -39,14 +41,16 @@ export const FAULT_LEGEND_OPEN = "Reported cable fault, no repair reported yet (
 export const FAULT_LEGEND_CLOSED = "Reported cable fault, repair reported";
 /** Said once in the Legend: the absence of detection is stated, not silent. */
 export const FAULT_DETECTION_NOTE =
-  "Fault detection: not available yet. Our vessel archive covers too little of where faults happen to test a detector, so only faults reported by a named source are shown.";
+  "Fault detection: not available yet. Our vessel archive covers too little of where faults happen to test a detector, so only faults reported by a named source are shown, and the list is not complete.";
 export const NOT_DETECTED = "not detected by us";
 
 const fmtDay = (d: string | null | undefined): string | null => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
 
 /** "2026-11-18 to 2026-11-28" | "since 2026-07-26 (no repair reported)" */
-export function faultPeriod(f: Pick<ReportedFault, "start" | "end">): string {
+export function faultPeriod(f: Pick<ReportedFault, "start" | "end" | "open">): string {
   const s = fmtDay(f.start), e = fmtDay(f.end ?? null);
+  // an end the source states that lies after the record's review date is a scheduled end, not a repair
+  if (s && e && f.open === true) return `${s} to ${e} (end scheduled by the source; not reported done)`;
   if (s && e) return `${s} to ${e}`;
   return s ? `since ${s} (no repair reported)` : "date not stated";
 }
@@ -95,7 +99,7 @@ export function faultDetail(fid: unknown, doc: FaultDoc | null | undefined): Fau
   if (others.length) add("Other reports on this cable", others.map((x) => `${faultPeriod(x)}: ${x.what}`).join(" | "));
   const stats = [
     { label: "Since", value: (fmtDay(f.start) || "").slice(0, 7) },
-    { label: "Status", value: f.end ? "repaired" : "open" },
+    { label: "Status", value: f.end && f.open !== true ? "repaired" : "open" },
   ].filter((s) => s.value);
   return {
     title: `Reported fault: ${f.cable}`,
@@ -151,5 +155,5 @@ export function removeFaultLayer(map: FaultMap): boolean {
 export function faultStatusNote(doc: FaultDoc | null | undefined): string {
   if (!doc?.faults?.length) return "";
   const n = doc.faults.length, m = doc.with_marker ?? 0;
-  return ` ${n} cable fault${n === 1 ? "" : "s"} reported in ${doc.compiled?.slice(0, 4) || "2026"} by named sources (${m} marked at the place the source names; the rest have no published location). Not detected by us.`;
+  return ` ${n} cable fault${n === 1 ? "" : "s"} reported in ${doc.compiled?.slice(0, 4) || "2026"} by named sources (${m} marked at the place the source names; the rest have no published location). Not detected by us; the list is not complete${doc.reviewed ? ` (last reviewed ${doc.reviewed})` : ""}.`;
 }

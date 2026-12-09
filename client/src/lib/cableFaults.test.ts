@@ -29,6 +29,14 @@ test("periods say what the source said: a range, or 'since' with no repair repor
   assert.equal(faultPeriod({ start: "2026-11-18", end: "2026-11-28" }), "2026-11-18 to 2026-11-28");
   assert.equal(faultPeriod({ start: "2026-08-25", end: null }), "since 2026-08-25 (no repair reported)");
   assert.equal(faultPeriod({ start: "", end: null }), "date not stated");
+  // 2026-12-09: an end stated AFTER the record's review date is a scheduled end (PEACE, 1-10 Dec), never "repaired"
+  assert.equal(faultPeriod({ start: "2026-12-01", end: "2026-12-10", open: true }),
+    "2026-12-01 to 2026-12-10 (end scheduled by the source; not reported done)");
+  const one = (f: Partial<FaultDoc["faults"][number]>) => ({ ...DOC, faults: [{ ...DOC.faults[0], ...f }] });
+  const sched = faultDetail(DOC.faults[0].id, one({ start: "2026-12-01", end: "2026-12-10", open: true }));
+  assert.equal(sched?.stats.find((s) => s.label === "Status")?.value, "open");
+  const done = faultDetail(DOC.faults[0].id, one({ start: "2026-11-18", end: "2026-11-28", open: false }));
+  assert.equal(done?.stats.find((s) => s.label === "Status")?.value, "repaired");
 });
 
 test("faults join a cable by Wikidata id only, newest first", () => {
@@ -79,7 +87,9 @@ test("layer: a registry symbol, valid under the style spec, colour = open/repair
 test("the detection note states the absence and why", () => {
   assert.match(FAULT_DETECTION_NOTE, /not available yet/);
   assert.match(FAULT_DETECTION_NOTE, /vessel archive covers too little/);
-  assert.match(faultStatusNote(DOC), /3 cable faults reported in 2026 by named sources \(1 marked at the place the source names; the rest have no published location\)\. Not detected by us\./);
+  assert.match(faultStatusNote(DOC), /3 cable faults reported in 2026 by named sources \(1 marked at the place the source names; the rest have no published location\)\. Not detected by us; the list is not complete\./);
+  assert.match(faultStatusNote({ ...DOC, reviewed: "2026-12-08" }), /the list is not complete \(last reviewed 2026-12-08\)\./);
+  assert.match(FAULT_DETECTION_NOTE, /the list is not complete/);
 });
 
 test("the committed file: every fault names its source and page; markers only for named places, approximate, hollow", () => {
