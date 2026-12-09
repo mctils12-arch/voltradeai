@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { datasetAge, datasetAgeSentence, whenMs, type DatasetDecl, type DatasetManifestLite } from "../shared/datasetFreshness";
-import { DATASET_DECLS, datasetRows, liveDatasetRows, setTilesetManifestSource } from "./datasetFreshness";
+import { DATASET_DECLS, datasetRows, liveDatasetRows, setTilesetManifestSource, tilesetSnapshotLite, useTilesetPointerModule } from "./datasetFreshness";
+import { refreshTilesets, tilesetsSnapshot, resetTilesetsForTest, type TilesetState } from "./tilesetPointers";
 import { buildFreshnessTable, freshnessHealthBlock, type FaaInputs } from "./freshnessTable";
 import { healthHttpCode } from "./healthGate";
 import indexJson from "../datacore/dataset_manifests.json";
@@ -120,4 +121,46 @@ test("the tileset pointer module's registration is read, and a throwing source i
   assert.doesNotThrow(() => liveDatasetRows());
   if (r2) assert.equal(liveDatasetRows().find((r) => r.id === `dataset:${r2.id}`)!.status, "idle");
   setTilesetManifestSource(null);
+});
+
+test("the pointer module's own state becomes the rows: not read, read, then held when a re-read fails", async () => {
+  const r2: DatasetDecl = { ...DECL, id: "rigs", label: "Rigs", storage: "r2" };
+  const pointer = {
+    ...M, dataset_id: "rigs", status: "published",
+    tileset: { contract: 1, file: "rigs_20261208t001206z_3f2a9c1b.pmtiles", minzoom: 0, maxzoom: 10, bounds: [-180, -85, 180, 85], sublayers: [{ id: "rigs", geometry: "point", feature_count: 55123 }] },
+  };
+  const empty: TilesetState = { tilesets: {}, unavailable: {}, checked_at: null };
+  // before the first read there is no snapshot, so the row says so
+  assert.equal(tilesetSnapshotLite(empty), null);
+  assert.equal(datasetRows([r2], {}, {}, tilesetSnapshotLite(empty), SRC)[0].status, "idle");
+  // a good read: the module's millisecond times arrive as the UTC minute the row prints
+  const t0 = Date.parse("2026-12-02T00:05:00Z");
+  const ok = async () => ({ ok: true, status: 200, text: async () => JSON.stringify(pointer) });
+  const s1 = await refreshTilesets(empty, ["rigs"], "https://bucket.example", ok, t0);
+  const read = datasetRows([r2], {}, {}, tilesetSnapshotLite(s1), SRC + 24 * H)[0];
+  assert.equal(read.status, "fresh");
+  assert.match(read.note!, /pointer read 2026-12-02 00:05 UTC$/);
+  // the next read fails: the version last read is held, and the row is an alarm
+  const t1 = Date.parse("2026-12-02T06:00:00Z");
+  const down = async () => ({ ok: false, status: 503, text: async () => "" });
+  const s2 = await refreshTilesets(s1, ["rigs"], "https://bucket.example", down, t1);
+  const held = datasetRows([r2], {}, {}, tilesetSnapshotLite(s2), SRC + 24 * H)[0];
+  assert.equal(held.status, "late");
+  assert.match(held.note!, /HELD: the pointer could not be re-read since 2026-12-02 06:00 UTC .*so the version last read 2026-12-02 00:05 UTC is served$/);
+  // a pointer with no top-level count is still a row (its count is simply not stated)
+  const { feature_count: _drop, ...noCount } = pointer;
+  const s3 = await refreshTilesets(empty, ["rigs"], "https://bucket.example", async () => ({ ok: true, status: 200, text: async () => JSON.stringify(noCount) }), t0);
+  const bare = datasetRows([r2], {}, {}, tilesetSnapshotLite(s3), SRC + 24 * H)[0];
+  assert.equal(bare.status, "fresh");
+  assert.match(bare.note!, /^20261208T001206Z-3f2a9c1b; data as of/);
+});
+
+test("with nothing replaced, the live rows read the pointer module's snapshot", () => {
+  resetTilesetsForTest();
+  useTilesetPointerModule();
+  assert.equal(tilesetsSnapshot().checked_at, null);
+  assert.doesNotThrow(() => liveDatasetRows());
+  for (const d of DATASET_DECLS.filter((x) => x.storage === "r2")) {
+    assert.equal(liveDatasetRows().find((r) => r.id === `dataset:${d.id}`)!.status, "idle", d.id);
+  }
 });

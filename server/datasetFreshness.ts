@@ -9,8 +9,10 @@
 //   storage "repo"  datacore/dataset_manifests.json, bundled with this server:
 //                   it describes exactly the bytes this build serves.
 //   storage "r2"    a baked tileset's bucket pointer (tiles/<id>.current.json),
-//                   read by the tileset pointer module (server/tilesetPointers.ts),
-//                   which hands its snapshot here with setTilesetManifestSource().
+//                   read by the tileset pointer module (server/tilesetPointers.ts).
+//                   This module reads that module's last snapshot and never
+//                   starts a read itself: the pointers are read when the map
+//                   asks for them (GET /api/data/tilesets, at most every 5 min).
 //                   Each r2 row says, in words, which of these it is:
 //                     read        the pointer's manifest, judged by age
 //                     held        the pointer could not be re-read: the last
@@ -27,6 +29,7 @@ import {
   datasetAge, datasetAgeSentence, type DatasetDecl, type DatasetManifestLite, type RefusedBuild,
 } from "../shared/datasetFreshness";
 import type { FreshRow } from "./freshnessTable";
+import { tilesetsSnapshot, type TilesetState } from "./tilesetPointers";
 
 export const DATASET_DECLS = (registryJson as unknown as { datasets: DatasetDecl[] }).datasets;
 const INDEX = indexJson as unknown as { datasets: Record<string, DatasetManifestLite>; refused?: Record<string, RefusedBuild> };
@@ -37,10 +40,28 @@ export interface TilesetSnapshotLite {
   unavailable: Record<string, string>;
 }
 
+/** The pointer module's state in the shape this module reads; null before its first read. */
+export function tilesetSnapshotLite(s: TilesetState): TilesetSnapshotLite | null {
+  if (s.checked_at === null) return null;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const tilesets: TilesetSnapshotLite["tilesets"] = {};
+  for (const [id, e] of Object.entries(s.tilesets)) {
+    tilesets[id] = {
+      manifest: e.manifest as unknown as DatasetManifestLite,
+      read_at: iso(e.read_at),
+      held: e.held ? { since: iso(e.held.since), reason: e.held.reason } : null,
+    };
+  }
+  return { tilesets, unavailable: s.unavailable };
+}
+
 type TilesetSource = () => TilesetSnapshotLite | null;
-let tilesetSource: TilesetSource | null = null;
-/** The tileset pointer module registers its snapshot here (null = not taken yet). */
+const fromPointerModule: TilesetSource = () => tilesetSnapshotLite(tilesetsSnapshot());
+let tilesetSource: TilesetSource | null = fromPointerModule;
+/** Test seam: replace where the snapshot comes from (null = no source: every r2 row reads "not read yet"). */
 export function setTilesetManifestSource(fn: TilesetSource | null): void { tilesetSource = fn; }
+/** Back to the pointer module's own snapshot (what the server runs with). */
+export function useTilesetPointerModule(): void { tilesetSource = fromPointerModule; }
 function tilesetSnapshotNow(): TilesetSnapshotLite | null {
   try { return tilesetSource ? tilesetSource() : null; } catch { return null; }
 }
@@ -49,7 +70,8 @@ function judged(d: DatasetDecl, m: DatasetManifestLite | null | undefined, refus
   const a = datasetAge(d, m ?? null, nowMs);
   return {
     newest: a.as_of, age_h: a.age_h, status: a.status,
-    note: `${m ? `${m.version}, ${m.feature_count.toLocaleString("en-US")} features; ` : ""}${datasetAgeSentence(d, a, refused)}`,
+    // a bucket pointer is only checked for what the tile reader needs, so a count may be absent: then none is stated
+    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} features` : ""}; ` : ""}${datasetAgeSentence(d, a, refused)}`,
   };
 }
 
