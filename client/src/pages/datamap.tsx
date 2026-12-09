@@ -9867,16 +9867,16 @@ export default function DataMapPage() {
       const c = map.getCenter();
       const nb = map.getBounds();
       if (needsRefetch(lastFetch, fetchFootprint(c.lat, c.lng, map.getZoom(), nb.getNorth(), nb.getSouth(), nb.getEast(), nb.getWest()))) return;
-      const hsrc: any = map.getSource(srcId);
+      const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
       if (!hsrc) return;
-      hsrc.setData({ type: "FeatureCollection", features: opts.toFeatures(lastPayload) });
+      hsrc.setData({ type: "FeatureCollection" as const, features: opts.toFeatures(lastPayload) });
       drawnMark = heldMark; heldNewer = false; heldMark = null;
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
     const onMove = () => {
       window.clearTimeout(moveDebounce);
       moveDebounce = window.setTimeout(() => {
-        try { writeHeldAtSettle(); } catch {}
+        try { writeHeldAtSettle(); } catch (e) { console.warn(`[${id}] held write at settle failed:`, e); }
         // PERF session #2: a jitter pan inside the last fetch's served
         // coverage re-downloaded the SAME 250nm circle under a new cache
         // key (full parse + rebuild for nothing). Skip until the camera

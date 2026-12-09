@@ -147,8 +147,8 @@ test("wiring: the live-points poll loop asks the rule before each write, and the
   const settle = loop.slice(loop.indexOf("const writeHeldAtSettle = () => {"), loop.indexOf("const onMove = () => {"));
   assert.match(settle, /if \(!lastPayload \|\| !heldMark \|\| !heldWriteIsDue\(drawnMark, heldNewer, writeHoldMs\(\), Date\.now\(\)\)\) return;/);
   assert.match(settle, /if \(needsRefetch\(lastFetch, fetchFootprint\(/);
-  assert.match(settle, /hsrc\.setData\(\{ type: "FeatureCollection", features: opts\.toFeatures\(lastPayload\) \}\);\s*drawnMark = heldMark; heldNewer = false; heldMark = null;/);
-  assert.match(loop, /moveDebounce = window\.setTimeout\(\(\) => \{\s*try \{ writeHeldAtSettle\(\); \} catch \{\}/);
+  assert.match(settle, /hsrc\.setData\(\{ type: "FeatureCollection" as const, features: opts\.toFeatures\(lastPayload\) \}\);\s*drawnMark = heldMark; heldNewer = false; heldMark = null;/);
+  assert.match(loop, /moveDebounce = window\.setTimeout\(\(\) => \{\s*try \{ writeHeldAtSettle\(\); \} catch \(e\) \{ console\.warn\(/);
   // the hold comes from the camera and the layer's stated speed; a layer that states none is never held
   assert.match(loop, /liveWriteHoldMs\(map\.getZoom\(\), map\.getCenter\(\)\.lat, opts\.maxSpeedMps\)/);
   assert.match(page, /maxSpeedMps: AIR_MAX_GROUND_SPEED_MPS,/);
