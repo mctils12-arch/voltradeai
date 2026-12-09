@@ -6788,12 +6788,12 @@
   "submarine_cables": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "submarine_cables",
-   "version": "20261207-693984ee",
+   "version": "20261207-e8ae35ab",
    "status": "published",
    "built_at": "2026-12-07",
    "builder": {
     "script": "scripts/submarine_cables_build.py",
-    "git_sha": "840caaaf22df314f3675c15c078e8612482e46fe",
+    "git_sha": "3bf41489df21152804805ff23ec17f938963f4f7",
     "git_dirty": false
    },
    "sources": [
@@ -6862,13 +6862,13 @@
    "artifacts": [
     {
      "path": "client/public/cables/submarine_cables.json",
-     "bytes": 3944147,
-     "sha256": "4a2b97503cc56664f89ba3d10f043f82b5d9edd81fcca42f319534feab7b9dd6"
+     "bytes": 3944267,
+     "sha256": "a6c7d90e8a6e6cd049e4f1461963a092eb55259020beab917da1b8e1e2fc6778"
     }
    ],
-   "bytes": 3944147,
-   "content_hash": "sha256:693984ee3b315e2d9c0e3f8f0c191215c066f9f9120b8fb1b825438459b2197b",
-   "previous_version": "20261207-0f105dd8",
+   "bytes": 3944267,
+   "content_hash": "sha256:e8ae35ab8e37536998fdf82ceb4fe89b83b5af696de386ca7f3371cdaf5f938c",
+   "previous_version": "20261207-693984ee",
    "guard": {
     "verdict": "passed",
     "checks": [
@@ -6986,9 +6986,9 @@
      },
      {
       "metric": "fcc_joins",
-      "previous": null,
+      "previous": 9,
       "new": 9,
-      "drop": null,
+      "drop": 0.0,
       "limit": null,
       "ok": true
      },
@@ -7018,15 +7018,71 @@
      },
      {
       "metric": "wikipedia_facts",
-      "previous": null,
+      "previous": 18,
       "new": 18,
-      "drop": null,
+      "drop": 0.0,
       "limit": null,
       "ok": true
      }
     ],
     "override_reason": null,
     "reason": null
+   }
+  },
+  "submarine_cables_approx": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "submarine_cables_approx",
+   "version": "20261208-d95c531b",
+   "status": "published",
+   "built_at": "2026-12-08",
+   "builder": {
+    "script": "scripts/submarine_cables_approx_build.py",
+    "git_sha": "3bf41489df21152804805ff23ec17f938963f4f7",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "English Wikipedia infobox landing points (facts only), placed through Wikidata",
+     "as_of": "2026-12-08",
+     "licence": "CC BY-SA 4.0",
+     "id": "wikipedia",
+     "commercial_use": true,
+     "share_alike": true,
+     "feature_count": 25
+    },
+    {
+     "name": "Wikidata landing items (P2789/P559), two-point sets only",
+     "as_of": "2026-12-08",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 7
+    }
+   ],
+   "source_date": "2026-12-08",
+   "licence": "CC BY-SA 4.0 (Wikipedia facts); CC0 (Wikidata)",
+   "attribution": "Wikidata (CC0); Wikipedia infobox facts (CC BY-SA 4.0)",
+   "feature_count": 32,
+   "coverage": {
+    "approx_total_km": 162179,
+    "reference_items": 231
+   },
+   "artifacts": [
+    {
+     "path": "client/public/cables/submarine_cables_approx.json",
+     "bytes": 49709,
+     "sha256": "81032341d23a71b41d5eb35778a01dd74330898c648f1e2e7c43e61f4c721f6b"
+    }
+   ],
+   "bytes": 49709,
+   "content_hash": "sha256:d95c531b4059ca5e8fb0d88825b6ab9ef649c3f45c4c9df539107e15c4591d4a",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
   "timezones": {
