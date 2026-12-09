@@ -13,6 +13,13 @@
 // ("idle"). Every route with a 5xx in the window gets a row; routes with none
 // are summarised in one "all data routes" row. Never gates the HTTP code.
 //
+// WARMING UP IS NOT AN ERROR, FOR 15 MINUTES: about thirty data routes answer
+// 503 with a Retry-After header while their first archive scan runs after a
+// start. That is the route's own "ask again" and it follows every deploy, so
+// in the first WARMUP_MS of a process such an answer is counted as a request
+// and as "warming", not as an error. After WARMUP_MS the same answer is an
+// error like any other 5xx: a route still warming then is broken.
+//
 // WHAT IT CANNOT SEE (stated in every row's note, not hidden): a request that
 // never reaches this process. During a deploy switchover Railway's proxy
 // answers 502 itself (about 15 s with no process, 2026-12-05). The counters
@@ -32,10 +39,11 @@ export const SERVING_LATE_SHARE = 0.05;
 export const SERVING_STALE_SHARE = 0.25;
 export const SERVING_MIN_REQUESTS = 20;
 export const SERVING_MAX_ROUTES = 300;
+export const SERVING_WARMUP_MS = 15 * 60_000;
 const ERROR_TEXT_MAX = 200;
 export const SERVING_PREFIX = "/api/data/";
 
-interface Bucket { minute: number; total: number; err: number }
+interface Bucket { minute: number; total: number; err: number; warm: number }
 interface RouteStat { buckets: Bucket[]; lastErrAt: number | null; lastErrStatus: number | null; lastErrText: string | null }
 
 export class ServingStats {
@@ -44,7 +52,7 @@ export class ServingStats {
   dropped = 0;
   constructor(private readonly now: () => number = () => Date.now()) { this.startedAt = now(); }
 
-  record(route: string, status: number, errText: string | null = null): void {
+  record(route: string, status: number, errText: string | null = null, retryAfter = false): void {
     const t = this.now();
     let r = this.routes.get(route);
     if (!r) {
@@ -54,9 +62,11 @@ export class ServingStats {
     }
     const minute = Math.floor(t / BUCKET_MS);
     let b = r.buckets[r.buckets.length - 1];
-    if (!b || b.minute !== minute) { b = { minute, total: 0, err: 0 }; r.buckets.push(b); }
+    if (!b || b.minute !== minute) { b = { minute, total: 0, err: 0, warm: 0 }; r.buckets.push(b); }
     b.total++;
-    if (status >= 500) {
+    if (status === 503 && retryAfter && t - this.startedAt < SERVING_WARMUP_MS) {
+      b.warm++;
+    } else if (status >= 500) {
       b.err++;
       r.lastErrAt = t; r.lastErrStatus = status;
       r.lastErrText = errText ? errText.slice(0, ERROR_TEXT_MAX) : null;
@@ -67,14 +77,14 @@ export class ServingStats {
   }
 
   /** totals per route over the window ending now */
-  window(): Array<{ route: string; total: number; err: number; lastErrAt: number | null; lastErrStatus: number | null; lastErrText: string | null }> {
+  window(): Array<{ route: string; total: number; err: number; warm: number; lastErrAt: number | null; lastErrStatus: number | null; lastErrText: string | null }> {
     const oldest = Math.floor((this.now() - SERVING_WINDOW_MS) / BUCKET_MS);
     const out = [];
     for (const [route, r] of Array.from(this.routes.entries())) {
-      let total = 0, err = 0;
-      for (const b of r.buckets) if (b.minute > oldest) { total += b.total; err += b.err; }
+      let total = 0, err = 0, warm = 0;
+      for (const b of r.buckets) if (b.minute > oldest) { total += b.total; err += b.err; warm += b.warm; }
       const errInWindow = r.lastErrAt != null && Math.floor(r.lastErrAt / BUCKET_MS) > oldest;
-      out.push({ route, total, err, lastErrAt: errInWindow ? r.lastErrAt : null, lastErrStatus: errInWindow ? r.lastErrStatus : null, lastErrText: errInWindow ? r.lastErrText : null });
+      out.push({ route, total, err, warm, lastErrAt: errInWindow ? r.lastErrAt : null, lastErrStatus: errInWindow ? r.lastErrStatus : null, lastErrText: errInWindow ? r.lastErrText : null });
     }
     return out;
   }
@@ -97,22 +107,25 @@ export function servingRows(stats: ServingStats, nowMs: number): FreshRow[] {
   const span = sinceStart ? `since ${hhmm(stats.startedAt)} UTC (process start: counters begin again after each deploy or restart)` : "in the last 60 min";
   const blind = "requests that never reached this process (a deploy switchover, answered 502 by Railway's proxy) are not counted";
   const rows: FreshRow[] = [];
-  let okTotal = 0, okRoutes = 0;
+  let okTotal = 0, okRoutes = 0, okWarm = 0;
+  const warmText = (n: number) => `${n.toLocaleString("en-US")} answered "warming up" (503 with Retry-After) in the first ${SERVING_WARMUP_MS / 60_000} min after the start, not counted as errors`;
   for (const r of w) {
-    if (r.err === 0) { okTotal += r.total; if (r.total) okRoutes++; continue; }
+    if (r.err === 0) { okTotal += r.total; okWarm += r.warm; if (r.total) okRoutes++; continue; }
     const st = shareStatus(r.total, r.err);
     rows.push({
       id: `serving:${r.route}`, group: "serving", label: r.route,
       newest: r.lastErrAt ? new Date(r.lastErrAt).toISOString() : null, cadence_h: null, age_h: null, status: st,
       note: `${r.lastErrStatus ?? "5xx"} on ${r.err.toLocaleString("en-US")} of ${r.total.toLocaleString("en-US")} requests (${pct(r.err, r.total)}) ${span}` +
         `${st === "idle" ? `; fewer than ${SERVING_MIN_REQUESTS} requests, not judged` : ""}` +
+        `${r.warm ? `; ${warmText(r.warm)}` : ""}` +
         `${r.lastErrText ? `; last error: ${r.lastErrText}` : ""}; ${blind}`,
     });
   }
   rows.push({
     id: "serving:all-other", group: "serving", label: "all other data routes",
     newest: null, cadence_h: null, age_h: null, status: okTotal >= SERVING_MIN_REQUESTS ? "fresh" : "idle",
-    note: `${okTotal.toLocaleString("en-US")} requests on ${okRoutes} routes, none answered 5xx ${span}; ${blind}` +
+    note: `${okTotal.toLocaleString("en-US")} requests on ${okRoutes} routes, none answered 5xx ${span}` +
+      `${okWarm ? `; ${warmText(okWarm)}` : ""}; ${blind}` +
       `${stats.dropped ? `; ${stats.dropped} requests on routes past the ${SERVING_MAX_ROUTES}-route cap not counted` : ""}`,
   });
   return rows;
@@ -158,7 +171,7 @@ export function servingStatsMiddleware(stats: () => ServingStats = servingStats)
       // the matched pattern (bounded set); an unmatched path is not a data route's answer
       const pattern = (req.route && typeof req.route.path === "string") ? `${req.baseUrl || ""}${req.route.path}` : null;
       if (!pattern) return;
-      try { stats().record(pattern, res.statusCode, errText); } catch (e: unknown) { servingRecordFailures++; servingLastFailure = e instanceof Error ? e.message : String(e); }
+      try { stats().record(pattern, res.statusCode, errText, res.statusCode === 503 && res.getHeader("Retry-After") != null); } catch (e: unknown) { servingRecordFailures++; servingLastFailure = e instanceof Error ? e.message : String(e); }
     });
     next();
   };

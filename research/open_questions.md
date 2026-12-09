@@ -25774,3 +25774,7 @@ Also not scheduled although a builder exists: the GEM set (8 files under datacor
 - WHERE IT CAN BITE: only for containers no module-level name, closure or frame reaches. In the daemon `modules` is `sys.modules`, so a module-level holder is named in `holders` and never meets this rule. It did bite the test, which passes one empty module (fixed 2026-12-09 by isolation, not by changing the instrument).
 - TESTABLE FORM: in a clean interpreter, two instance-held caches in two modules outside `modules`; the census should list both, each under its own module.
 - NEXT, own PR, T-BOT (the daemon's instrument; not the map program's to change): stop the chain at the first `sys.modules` entry and label it by that module's name. Low priority: the census is run by hand, on demand.
+## 2026-12-09 — SERVING: /api/data/3dtiles/root answers 502 on production (found reviewing the serving rows)
+- [OPEN] (sv-1) Asked once at 04:35 ET on v1.0.1668, `/api/data/3dtiles/root` answered 502 with `google 3dtiles root 404`. Every other parameterless data route answered 200, 400 (needs a query) or 404, except two that did not finish in 25 s (`/api/data/aircraft/hexes`, `/api/data/fleet-utilization`).
+- NOT KNOWN: whether the key is missing, the key is refused, or Google moved the root; and whether any page still asks for this route.
+- NEXT: read the route and its client caller; if the 3D tiles layer is offered in the panel, its row must say it is unavailable rather than load nothing. The two slow routes: measure their answer time and size before deciding anything.

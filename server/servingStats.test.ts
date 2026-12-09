@@ -10,7 +10,7 @@ import express from "express";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import {
-  ServingStats, servingErrorText, servingRows, servingStatsMiddleware, shareStatus, SERVING_MAX_ROUTES, SERVING_MIN_REQUESTS,
+  ServingStats, servingErrorText, servingRows, servingStatsMiddleware, shareStatus, SERVING_MAX_ROUTES, SERVING_MIN_REQUESTS, SERVING_WARMUP_MS,
 } from "./servingStats";
 import { buildFreshnessTable } from "./freshnessTable";
 
@@ -87,6 +87,57 @@ test("a fresh process reads as a labelled restart, not as stale: counting since 
   assert.match(String(air.note), /fewer than 20 requests, not judged/);
   assert.match(String(air.note), /a deploy switchover, answered 502 by Railway's proxy\) are not counted/);
   assert.equal(rows.find((r) => r.id === "serving:all-other")!.status, "idle");
+});
+
+test("warming up after a start is not an error for 15 minutes; the same answer later is, and so is a 503 without Retry-After", async () => {
+  // The shape after every deploy: about thirty routes answer 503 + Retry-After
+  // while their first archive scan runs. Counted as errors, each deploy would
+  // read late or stale for an hour.
+  const clock = { t: T0 };
+  const s = new ServingStats(() => clock.t); // process starts at T0
+  for (let i = 0; i < 40; i++) { clock.t = T0 + i * 5_000; s.record("/api/data/short-volume", 503, "warming up", true); }
+  for (let i = 0; i < 60; i++) { clock.t = T0 + 4 * 60_000 + i * 5_000; s.record("/api/data/short-volume", 200); }
+  let rows = servingRows(s, clock.t);
+  assert.ok(!rows.some((r) => r.id === "serving:/api/data/short-volume"), "no error, no row of its own");
+  const other = rows.find((r) => r.id === "serving:all-other")!;
+  assert.equal(other.status, "fresh");
+  assert.match(String(other.note), /100 requests on 1 routes, none answered 5xx/);
+  assert.match(String(other.note), /40 answered "warming up" \(503 with Retry-After\) in the first 15 min after the start, not counted as errors/);
+  // control 1: the same 40 answers counted as errors would read stale (40%)
+  assert.equal(shareStatus(100, 40), "stale");
+  // control 2: a 503 without Retry-After in the same minutes IS an error
+  clock.t = T0 + 9 * 60_000;
+  for (let i = 0; i < 30; i++) s.record("/api/data/trains", 503, "trains fetch failed");
+  assert.equal(servingRows(s, clock.t).find((r) => r.id === "serving:/api/data/trains")!.status, "stale");
+  // control 3: still "warming up" after the 15 minutes is an error like any other
+  clock.t = T0 + SERVING_WARMUP_MS + 1_000;
+  for (let i = 0; i < 30; i++) s.record("/api/data/short-volume", 503, "warming up", true);
+  rows = servingRows(s, clock.t);
+  const sv = rows.find((r) => r.id === "serving:/api/data/short-volume")!;
+  assert.equal(sv.status, "late", "30 of 130 = 23%");
+  assert.match(String(sv.note), /^503 on 30 of 130 requests/);
+  assert.match(String(sv.note), /40 answered "warming up"/);
+  // the middleware reads the header the route set
+  const s2 = new ServingStats();
+  const app = express();
+  app.use(servingStatsMiddleware(() => s2));
+  app.get("/api/data/warm", (_req, res) => { res.status(503).set("Retry-After", "60").json({ error: "warming up — first archive scan in progress" }); });
+  app.get("/api/data/down", (_req, res) => { res.status(503).json({ error: "trains fetch failed" }); });
+  const srv = app.listen(0);
+  await new Promise<void>((r) => srv.once("listening", () => r()));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  try {
+    const r = await fetch(`${base}/api/data/warm`);
+    assert.equal(r.status, 503);
+    assert.equal(r.headers.get("retry-after"), "60");
+    assert.equal((await fetch(`${base}/api/data/down`)).status, 503);
+    await new Promise((r2) => setTimeout(r2, 20));
+    const w = Object.fromEntries(s2.window().map((x) => [x.route, x]));
+    assert.deepEqual([w["/api/data/warm"].total, w["/api/data/warm"].warm, w["/api/data/warm"].err], [1, 1, 0]);
+    assert.deepEqual([w["/api/data/down"].total, w["/api/data/down"].warm, w["/api/data/down"].err], [1, 0, 1]);
+  } finally {
+    srv.close();
+  }
 });
 
 test("route cap: past the cap a new route is not counted, and the summary says how many were dropped", () => {

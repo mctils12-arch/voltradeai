@@ -248,7 +248,8 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     limit it declares; its expected column is how often it should be rebuilt, and hovering its row gives the
                     version, the limit and any refused rebuild. A serving row is a data route's share of
                     requests answered with a server error over the last hour: late above 5%, stale above 25%; the counters start again
-                    with each deploy, and a request lost in a deploy switchover never reaches the server to be counted. A problem row
+                    with each deploy, a route's own &quot;warming up&quot; answer in the first 15 minutes after a start is not an error,
+                    and a request lost in a deploy switchover never reaches the server to be counted. A problem row
                     shows its reason under its name. Read at {fmtUtc(fresh.evaluated_at)}.
                   </div>
                 </>
