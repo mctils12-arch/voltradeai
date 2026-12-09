@@ -1,5 +1,5 @@
 {
- "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn). `budget_s`: the longest one rebuild may run before scripts/dataset_scheduler.py kills it; `builder_args`: the flags the scheduler adds (--registry keeps the layers.json description's counts in step with the file). `builder: null` + `builder_note`: no build script in the repo (the dataset cannot be rebuilt until one exists; research/open_questions.md lists them). `rebuild_every_h: null`: the scheduler never runs it. `max_age_h: null` + `max_age_note`: not aged (a closed historical catalogue, a hand-curated list, a rarely-released reference): shown, not judged. `manifest`: how scripts/dataset_manifest.py READS the counts, dates and sources from the committed files (record-committed); a date the file states only in prose is copied with `from`.",
+ "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn). `budget_s`: the longest one rebuild may run before scripts/dataset_scheduler.py kills it; `builder_args`: the flags the scheduler adds (--registry keeps the layers.json description's counts in step with the file). `builder: null` + `builder_note`: no build script in the repo (the dataset cannot be rebuilt until one exists; research/open_questions.md lists them). `rebuild_every_h: null`: the scheduler never runs it. `max_age_h: null` + `max_age_note`: not aged (a closed historical catalogue, a hand-curated list, a rarely-released reference): shown, not judged. `manifest`: how scripts/dataset_manifest.py READS the counts, dates and sources from the committed files (record-committed); a date the file states only in prose is copied with `from`. storage \"bucket\": the bytes live only in the R2 bucket (tiles/<file>, served through /tiles-r2/) and the manifest in datacore/dataset_manifests.json, written by scripts/grid_archive_manifest.py from ranged reads of the bucket (\"header\" verification: size, ETag, upload time, zooms, tilestats feature counts) and then a streaming sha256 pass (\"sha256\" verification).",
  "datasets": [
   {
    "id": "submarine_cables",
@@ -850,6 +850,355 @@
       "name": "hand-curated (see the file's _doc)",
       "as_of": null,
       "licence": "our own compilation"
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_us",
+   "label": "US power grid (all states + national roll-up)",
+   "layer": "powergrid",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_ak.pmtiles",
+    "power_al.pmtiles",
+    "power_ar.pmtiles",
+    "power_az.pmtiles",
+    "power_ca.pmtiles",
+    "power_co.pmtiles",
+    "power_ct.pmtiles",
+    "power_dc.pmtiles",
+    "power_de.pmtiles",
+    "power_fl.pmtiles",
+    "power_ga.pmtiles",
+    "power_hi.pmtiles",
+    "power_ia.pmtiles",
+    "power_id.pmtiles",
+    "power_il.pmtiles",
+    "power_in.pmtiles",
+    "power_ks.pmtiles",
+    "power_ky.pmtiles",
+    "power_la.pmtiles",
+    "power_ma.pmtiles",
+    "power_md.pmtiles",
+    "power_me.pmtiles",
+    "power_mi.pmtiles",
+    "power_mn.pmtiles",
+    "power_mo.pmtiles",
+    "power_ms.pmtiles",
+    "power_mt.pmtiles",
+    "power_nc.pmtiles",
+    "power_nd.pmtiles",
+    "power_ne.pmtiles",
+    "power_nh.pmtiles",
+    "power_nj.pmtiles",
+    "power_nm.pmtiles",
+    "power_nv.pmtiles",
+    "power_ny.pmtiles",
+    "power_oh.pmtiles",
+    "power_ok.pmtiles",
+    "power_or.pmtiles",
+    "power_pa.pmtiles",
+    "power_ri.pmtiles",
+    "power_sc.pmtiles",
+    "power_sd.pmtiles",
+    "power_tn.pmtiles",
+    "power_tx.pmtiles",
+    "power_us.pmtiles",
+    "power_ut.pmtiles",
+    "power_va.pmtiles",
+    "power_vt.pmtiles",
+    "power_wa.pmtiles",
+    "power_wi.pmtiles",
+    "power_wv.pmtiles",
+    "power_wy.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_canada",
+   "label": "Canada power grid",
+   "layer": "powergrid_canada",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_ca_ab.pmtiles",
+    "power_ca_bc.pmtiles",
+    "power_ca_mb.pmtiles",
+    "power_ca_nb.pmtiles",
+    "power_ca_nl.pmtiles",
+    "power_ca_ns.pmtiles",
+    "power_ca_nt.pmtiles",
+    "power_ca_nu.pmtiles",
+    "power_ca_on.pmtiles",
+    "power_ca_pe.pmtiles",
+    "power_ca_qc.pmtiles",
+    "power_ca_sk.pmtiles",
+    "power_ca_yt.pmtiles",
+    "power_canada.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_southamerica",
+   "label": "South America power grid",
+   "layer": "powergrid_southamerica",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_sa_ar.pmtiles",
+    "power_sa_bo.pmtiles",
+    "power_sa_br.pmtiles",
+    "power_sa_cl.pmtiles",
+    "power_sa_co.pmtiles",
+    "power_sa_ec.pmtiles",
+    "power_sa_gf.pmtiles",
+    "power_sa_gy.pmtiles",
+    "power_sa_pe.pmtiles",
+    "power_sa_py.pmtiles",
+    "power_sa_sr.pmtiles",
+    "power_sa_uy.pmtiles",
+    "power_sa_ve.pmtiles",
+    "power_southamerica.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_europe",
+   "label": "Europe power grid",
+   "layer": "powergrid_europe",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_eu_ad.pmtiles",
+    "power_eu_al.pmtiles",
+    "power_eu_at.pmtiles",
+    "power_eu_ba.pmtiles",
+    "power_eu_be.pmtiles",
+    "power_eu_bg.pmtiles",
+    "power_eu_by.pmtiles",
+    "power_eu_ch.pmtiles",
+    "power_eu_cy.pmtiles",
+    "power_eu_cz.pmtiles",
+    "power_eu_de.pmtiles",
+    "power_eu_dk.pmtiles",
+    "power_eu_ee.pmtiles",
+    "power_eu_es.pmtiles",
+    "power_eu_fi.pmtiles",
+    "power_eu_fo.pmtiles",
+    "power_eu_fr.pmtiles",
+    "power_eu_gb.pmtiles",
+    "power_eu_ge.pmtiles",
+    "power_eu_gg.pmtiles",
+    "power_eu_gr.pmtiles",
+    "power_eu_hr.pmtiles",
+    "power_eu_hu.pmtiles",
+    "power_eu_ie.pmtiles",
+    "power_eu_im.pmtiles",
+    "power_eu_is.pmtiles",
+    "power_eu_it.pmtiles",
+    "power_eu_li.pmtiles",
+    "power_eu_lt.pmtiles",
+    "power_eu_lu.pmtiles",
+    "power_eu_lv.pmtiles",
+    "power_eu_mc.pmtiles",
+    "power_eu_md.pmtiles",
+    "power_eu_me.pmtiles",
+    "power_eu_mk.pmtiles",
+    "power_eu_mt.pmtiles",
+    "power_eu_nl.pmtiles",
+    "power_eu_no.pmtiles",
+    "power_eu_pl.pmtiles",
+    "power_eu_pt.pmtiles",
+    "power_eu_ro.pmtiles",
+    "power_eu_rs.pmtiles",
+    "power_eu_se.pmtiles",
+    "power_eu_si.pmtiles",
+    "power_eu_sk.pmtiles",
+    "power_eu_tr.pmtiles",
+    "power_eu_ua.pmtiles",
+    "power_eu_xk.pmtiles",
+    "power_europe.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_asia",
+   "label": "Asia power grid",
+   "layer": "powergrid_asia",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_as_af.pmtiles",
+    "power_as_am.pmtiles",
+    "power_as_az.pmtiles",
+    "power_as_bd.pmtiles",
+    "power_as_bt.pmtiles",
+    "power_as_cn.pmtiles",
+    "power_as_gcc.pmtiles",
+    "power_as_id.pmtiles",
+    "power_as_il.pmtiles",
+    "power_as_in.pmtiles",
+    "power_as_iq.pmtiles",
+    "power_as_ir.pmtiles",
+    "power_as_jo.pmtiles",
+    "power_as_jp.pmtiles",
+    "power_as_kg.pmtiles",
+    "power_as_kh.pmtiles",
+    "power_as_kp.pmtiles",
+    "power_as_kr.pmtiles",
+    "power_as_kz.pmtiles",
+    "power_as_la.pmtiles",
+    "power_as_lb.pmtiles",
+    "power_as_lk.pmtiles",
+    "power_as_mm.pmtiles",
+    "power_as_mn.pmtiles",
+    "power_as_mv.pmtiles",
+    "power_as_my.pmtiles",
+    "power_as_np.pmtiles",
+    "power_as_ph.pmtiles",
+    "power_as_pk.pmtiles",
+    "power_as_ru.pmtiles",
+    "power_as_sy.pmtiles",
+    "power_as_th.pmtiles",
+    "power_as_tj.pmtiles",
+    "power_as_tm.pmtiles",
+    "power_as_tw.pmtiles",
+    "power_as_uz.pmtiles",
+    "power_as_vn.pmtiles",
+    "power_as_ye.pmtiles",
+    "power_asia.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_hifld",
+   "label": "HIFLD transmission lines, substations and plants",
+   "layer": "powergrid_hifld",
+   "storage": "bucket",
+   "builder": null,
+   "builder_note": "no build script in the repo for the HIFLD archives (US DHS / ORNL HIFLD Open layers via ArcGIS)",
+   "artifacts": [
+    "power_hifld.pmtiles",
+    "power_hifld_sub.pmtiles",
+    "power_hifld_plants.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "public domain (US DHS / ORNL HIFLD Open)",
+    "attribution": "HIFLD (US DHS / ORNL)",
+    "sources": [
+     {
+      "id": "hifld",
+      "name": "HIFLD Open: Electric Power Transmission Lines, Electric Substations, Power Plants",
+      "as_of": null,
+      "licence": "public domain"
      }
     ]
    }

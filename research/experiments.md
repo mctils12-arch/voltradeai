@@ -123877,3 +123877,31 @@ DOWNSTREAM (two steps): (1) the Data quality page lists all 26 built datasets wi
 OTHER CHECKS: counter ratchet OK (assertions 48595 -> 48628); tsc 6 <= 6; research_state_check ok; no client/ or harness file changed, so no harness run.
 NOT IN THIS CHANGE: the power-grid archives in the bucket (header-verified manifests, the next branch); layer status lines for the 23 (only cables, platforms and pipelines are wired in datamap.tsx).
 STARVED: no (next: the power-grid archive manifests).
+
+## 2026-12-08 (~22:15Z; stacked on the dataset-rows branch) [PIPELINE] — T-DATACORE (new scripts/grid_archive_manifest.py + test_grid_archive_manifest.py; datacore/datasets.json +6 rows, storage "bucket"; dataset_manifests.json / dataset_versions.jsonl; new datacore/dataset_ages.json; dataset_manifest.py: sha256 null only with an ETag, write_ages) + T-CLIENT (client/src/lib/datasetAge.ts imports the slim ages view: 1 line) + shared (research/experiments.md, ci/counter_baseline.txt) — POWER-GRID ARCHIVES IN THE BUCKET CARRY MANIFESTS: 171 archives (1.22 GB) read by header, then hashed once, without passing through the web server
+VERSION: v1.0.1655 (the lead sets it at the slot).
+WHY: Part 2, "every built dataset". The 171 power_*.pmtiles archives the grid toggles load live only in the R2 bucket (/tiles-r2/); nothing recorded what bytes they are.
+WHAT SHIPPED:
+- 6 datasets, one per region roll-up with its per-state/country archives (US 52, Canada 14, South America 14, Europe 49, Asia 39) plus HIFLD (3). The archive list is read from the arrays datamap.tsx draws the toggles from; a test fails when a toggle's archive is not declared.
+- Header pass (2 ranged GETs per archive, straight to the bucket's public address with a User-Agent; never through voltradeai.com): bytes, ETag, Last-Modified, zooms, bounds, addressed tiles and tilestats feature counts. Then the sha256 pass streamed every archive once, no disk, one at a time: all 171 hashed, every manifest "sha256" verified. The header-only versions are kept in the version log (e.g. powergrid_us 20260731T181000Z-b3e09cf6 -> 20260731T181000Z-44366551).
+- Honest limits stated in each manifest: source_date null (the Geofabrik extract date is not in an archive), built_at = the newest archive's upload time (built_at_from says so), the ETag is kept beside the sha256 and never called one (8 of the 171 are multipart uploads whose ETag is not an MD5 of the bytes), feature_count = features summed over the archives' own tilestats (count_unit says a roll-up repeats its states').
+- Schema: sha256 null is valid only with an ETag (the owner-approved relaxation); content_hash then hashes "etag:<etag>" for that artifact. Per-archive coverage keys ("archive.<stem>") let the shrink guard refuse a re-upload that loses one country even when the total holds (tested).
+- The freshness table gains 6 rows, judged by upload date ("built 2026-07-31", 365 d limit), not scheduled (the builder tiles one extract at a time and does not upload; HIFLD has no builder).
+- datacore/dataset_ages.json: the slim view (version, dates, counts, refusals, last runs) the server and the browser bundle import instead of the full index, which grew to 174 KB with 171 artifact entries; the slim file is 7.8 KB and a test pins it to the index.
+PRIOR: the header pass would succeed for all 171 (every toggle's archive exists); some ETags would be multipart. P 0.9. Not expected: nothing.
+RESULT: 171/171 headers read, 171/171 hashed, 1,222,331,277 bytes; tilestats present in all 171. 6 new python tests + 1 server test. Control: an artifact with sha256 null and no ETag fails validation ("header-verified" in the problem).
+DOWNSTREAM (two steps): (1) the Data quality page lists the six grid datasets with version and upload date; (2) the lead's tileset publisher and any re-upload of a grid archive now have a recorded baseline to be guarded against.
+OTHER CHECKS: counter ratchet OK (tests 1049 -> 1050, assertions 48628 -> 48659); tsc 6 <= 6. Harness: needs one --page data run (one client import line changed); not yet run for this branch.
+NOT IN THIS CHANGE: an MD5 cross-check of the single-part ETags against the bytes (possible from the same stream); a re-probe command for drift (the next header pass shows any changed ETag as a new version).
+STARVED: no.
+
+## 2026-12-09 ADDENDUM [REPAIR] — aircraft write cadence (v1.0.1652): measured on production, against the prior
+SAME SCRIPT AND VIEW AS THE BREAK NUMBERS (aircraft + imagery only, flat US view, 1280x720, lab software GL, 120 s window). Before = v1.0.1650, the same night; after = v1.0.1652.
+| zoom | writes per 120 s, before | after | prior | features per write | time to load one write |
+|---|---|---|---|---|---|
+| 3.6 (the default view) | 14 | 4 | "one write in three" (about 5) | 3,124 before, 4,069 after | 497 ms before, 617 ms after |
+| 4.2 | 14 | 7 | 6 or 7 | 3,751 before, 3,277 after | 472 ms before, 449 ms after |
+RESULT vs PRIOR: as expected at both zooms. The cost of one write is unchanged, as it should be: the change removes writes, it does not make one cheaper.
+ONE THING THE FIRST AFTER-RUN SHOWED: taken about a minute after the deploy, zoom 3.6 gave 9 writes, not 4. The server's worldwide snapshot was still filling after its restart (720, 1,027, 1,596, 2,261 ... 3,662 features in successive answers), so each poll changed the count by more than 5% and was written at once, which is the rule working. The steady-state run above was taken eight minutes after the deploy (4,060 to 4,093 features).
+NOT MEASURED: long-task totals are not compared. This machine was running builds during some of the runs, and the totals moved with that load (z4.2 before: 118 s of long tasks in a 120 s window).
+NIGHT TRAFFIC: these runs had 3,100 to 4,100 aircraft in the worldwide feed; the 2026-12-08 daytime run had 10,586. The write counts do not depend on the feature count; the saving per skipped write is larger by day.

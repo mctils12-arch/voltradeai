@@ -24,7 +24,8 @@ export interface DatasetDecl {
   id: string;
   label: string;
   layer: string;
-  storage: "repo" | "r2";
+  /** repo: bytes committed; bucket: bytes only in R2, manifest in the repo; r2: a tileset whose pointer holds its manifest */
+  storage: "repo" | "bucket" | "r2";
   /** null: no build script in the repo (builder_note says what is known) */
   builder: string | null;
   builder_note?: string;
@@ -44,6 +45,8 @@ export interface DatasetManifestLite {
   feature_count: number;
   /** what feature_count counts when it is not features (a raster archive counts tiles) */
   count_unit?: string;
+  /** "header": a bucket archive read by its header and ETag only, not yet hashed */
+  verification?: "header" | "sha256";
 }
 
 export interface RefusedBuild { version: string; built_at: string; reason: string | null }

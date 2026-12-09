@@ -24,7 +24,7 @@
 // status lines use. Reads only bundled JSON and the registered snapshot:
 // nothing here fetches or scans.
 import registryJson from "../datacore/datasets.json";
-import indexJson from "../datacore/dataset_manifests.json";
+import indexJson from "../datacore/dataset_ages.json";
 import {
   datasetAge, datasetAgeSentence, type DatasetDecl, type DatasetManifestLite, type LastRun, type RefusedBuild,
 } from "../shared/datasetFreshness";
@@ -73,7 +73,8 @@ function judged(d: DatasetDecl, m: DatasetManifestLite | null | undefined, refus
   return {
     newest: a.as_of, age_h: a.age_h, status: (a.status === "unjudged" ? "session" : a.status) as FreshRow["status"],
     // a bucket pointer is only checked for what the tile reader needs, so a count may be absent: then none is stated
-    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} ${m.count_unit ?? "features"}` : ""}; ` : ""}${datasetAgeSentence(d, a, refused, lastRun)}`,
+    note: `${m ? `${m.version}${typeof m.feature_count === "number" ? `, ${m.feature_count.toLocaleString("en-US")} ${m.count_unit ?? "features"}` : ""}; ` : ""}${datasetAgeSentence(d, a, refused, lastRun)}`
+      + (m?.verification === "header" ? "; header-verified only: size, ETag and counts read from the bucket, sha256 not yet read" : ""),
   };
 }
 
@@ -87,7 +88,7 @@ export function datasetRows(
 ): FreshRow[] {
   return decls.map((d): FreshRow => {
     const base = { id: `dataset:${d.id}`, group: "dataset" as const, label: d.label, cadence_h: d.rebuild_every_h };
-    if (d.storage === "repo") return { ...base, ...judged(d, repo[d.id], refused[d.id], nowMs, lastRuns[d.id]) };
+    if (d.storage === "repo" || d.storage === "bucket") return { ...base, ...judged(d, repo[d.id], refused[d.id], nowMs, lastRuns[d.id]) };
     if (tilesets == null) {
       return { ...base, newest: null, age_h: null, status: "idle", note: "the tileset pointers have not been read yet" };
     }

@@ -207,6 +207,7 @@ def record_run(rec, index_path=dm.INDEX_PATH, runs_path=RUNS_PATH):
         json.dump(dict(sorted(idx.items())), f, indent=1, ensure_ascii=False)
         f.write("\n")
     os.replace(tmp, index_path)
+    dm.write_ages(index_path)
 
 
 def main(argv=None):

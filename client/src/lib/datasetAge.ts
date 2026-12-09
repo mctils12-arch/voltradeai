@@ -10,7 +10,7 @@
 // serves. A baked tileset passes the manifest its pointer served
 // (client/src/lib/tileset.ts) to datasetAgeNote().
 import registryJson from "../../../datacore/datasets.json";
-import indexJson from "../../../datacore/dataset_manifests.json";
+import indexJson from "../../../datacore/dataset_ages.json";
 import {
   datasetAge, datasetAgeSentence, type DatasetDecl, type DatasetManifestLite, type RefusedBuild,
 } from "../../../shared/datasetFreshness";

@@ -448,7 +448,7 @@ def test_registry_and_builders_agree():
     assert len(ids) == len(set(ids))
     layers = {l["id"] for l in json.load(open(os.path.join(HERE, "datacore", "layers.json")))["layers"]}
     for d in reg["datasets"]:
-        assert dm.ID_RE.match(d["id"]) and d["storage"] in ("repo", "r2")
+        assert dm.ID_RE.match(d["id"]) and d["storage"] in ("repo", "bucket", "r2")
         assert d["layer"] in layers, d
         if d["builder"] is not None:
             assert os.path.exists(os.path.join(HERE, d["builder"])), d
@@ -543,3 +543,10 @@ def test_reader_expressions(tmp_path):
         dm.eval_expr("value:missing", docs, [None])
     with pytest.raises(ValueError):
         dm.eval_expr("guess:n", docs, [None])
+
+
+def test_the_bundled_ages_view_is_the_index_s_own():
+    """datacore/dataset_ages.json (what the server and the browser bundle) is generated from the index, never edited."""
+    with open(os.path.join(HERE, "datacore", "dataset_ages.json")) as f:
+        assert json.load(f) == json.loads(json.dumps(dm.ages_of(dm.load_index())))
+    assert os.path.getsize(os.path.join(HERE, "datacore", "dataset_ages.json")) < 40_000  # the page carries this, not every artifact list
