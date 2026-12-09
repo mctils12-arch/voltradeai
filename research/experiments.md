@@ -124159,7 +124159,7 @@ RE-BAKE: wells_20261208t213720z_c70c64a5.pmtiles, 16,531,821 B, z0-10, 80,169 fe
 - Aggregate features stop at z5 (sublayer maxzoom).
 RESULT vs PRIOR: as expected on both.
 ## 2026-12-09 [REPAIR] — lead, test isolation: server/eventStudy.test.ts wrote to the machine's real job-heartbeat file
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1663 (the lead sets it at the slot).
 BREAK: on a machine that has /data, `server/eventStudy.test.ts` failed with "expected 13, actual 12" on every branch, main included. CI (no /data, a fresh /tmp) passed, so each slot run carried one known-red file and a real failure in it could have been waved through as "the usual one".
 CAUSE: the boot test counts runs in the process-wide heartbeat store. That store picks its file once, from DATA_DIR or /data/voltrade. The test never set DATA_DIR for the store, so every run appended one run to the real file. The store keeps the last MAX_RUNS_PER_JOB (12) runs per job; once the file held 12 the count could not rise.
 FIX: the test file points DATA_DIR at a directory of its own before anything asks for the store, removes it on exit, and the boot test now states its two preconditions (the store is this run's own; the run list has room). No production code changed.
