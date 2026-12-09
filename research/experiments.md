@@ -124388,7 +124388,7 @@ NOT ESTABLISHED: which path made the first control fail on 3.11 on #2041 (not re
 LOOP HEALTH: a third [REPAIR] on one test file in four days. The whole-heap calls left in the suite's process are this control (its outcome is the same whatever else the process holds) and the daemon tests, which assert only that a census answers; the general form of the fix (no test reads the machine's or the process's real state) is proposal P5 of today's constitutional audit, and its mechanism for DATA_DIR is being built on its own branch.
 
 ## 2026-12-09 [REPAIR] — every test gets its own data directory: no test in the gated suites writes the machine's real state (HEALTH OF THE LOOP rule 2, the generator behind three test breaks in a day; constitutional audit P5's mechanism, no rule change)
-VERSION: v__TBD__ (the lead sets it at the slot).
+VERSION: v1.0.1680 (the lead sets it at the slot).
 TERRITORY: test infrastructure only; the bot's modules are NOT edited.
 - New: scripts/testDataDir.mjs, server/testDataDir.test.ts, test_test_data_dir.py.
 - Changed: conftest.py; scripts/gated_tests.sh (one export); package.json's `test:node` script (no CI workflow calls it; CI runs scripts/gated_tests.sh and `python -m pytest`); two tests' setups (server/durability.test.ts, test_durability.py).
