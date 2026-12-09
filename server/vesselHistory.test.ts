@@ -82,3 +82,41 @@ test("the probe is whitelisted, survives the diag sanitizer, and is wired in bot
   const bot = fs.readFileSync(path.join(here, "bot.ts"), "utf8");
   assert.match(bot, /case "vessel_history":[\s\S]{0,600}vesselHistoryProbe\(/);
 });
+
+// 2026-12-09 (lead review): the reader piped its source into gunzip with a bare .pipe(), which leaves the
+// SOURCE with no error listener. A read failing mid-file was an uncaught exception, and on the server that
+// restarts the container, the trading loop with it. Both failures now reject; the probe reports the day.
+test("a corrupt day file or a read that fails mid-file rejects, never an uncaught error", async () => {
+  const good = zlib.gzipSync(Buffer.from('{"i":"123456789","d":"2026-12-01","n":3}\n'.repeat(2000)));
+  const want = new Set(["123456789"]);
+  const corrupt = Buffer.concat([good.subarray(0, 200), Buffer.from("garbage-garbage-garbage"), good.subarray(260)]);
+  await assert.rejects(scanGz(Readable.from([corrupt]), want, () => {}));
+  const failing = new Readable({
+    read() { this.push(good.subarray(0, 100)); process.nextTick(() => this.destroy(new Error("EIO: read failed"))); },
+  });
+  await assert.rejects(scanGz(failing, want, () => {}), /EIO: read failed/);
+  // control: the same bytes intact are read to the end
+  let rows = 0;
+  assert.equal(await scanGz(Readable.from([good]), want, () => { rows += 1; }), 0);
+  assert.equal(rows, 2000);
+  // and the source keeps the guard: pipeline, never a bare .pipe() of the source
+  const src = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "vesselHistory.ts"), "utf8");
+  assert.ok(/pipeline\(stream, gunzip,/.test(src) && !/stream\.pipe\(/.test(src.replace(/\/\/.*$/gm, "")));
+});
+
+test("a local day file that fails mid-read is that day's error; the other days are still read", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vh-err-"));
+  try {
+    fs.mkdirSync(path.join(dir, "vessels_tracks"));
+    const line = (d: string) => JSON.stringify({ i: "123456789", d, n: 4, t0: 1, t1: 2, bbox: [0, 0, 1, 1], pl: [[0, 0]] }) + "\n";
+    fs.writeFileSync(path.join(dir, "vessels_tracks", "2026-12-01.jsonl.gz"), zlib.gzipSync(line("2026-12-01")));
+    fs.writeFileSync(path.join(dir, "vessels_tracks", "2026-12-02.jsonl.gz"), Buffer.from("this is not gzip at all"));
+    fs.writeFileSync(path.join(dir, "vessels_tracks", "2026-12-03.jsonl.gz"), zlib.gzipSync(line("2026-12-03")));
+    const r = await vesselHistoryProbe({ mmsi: "123456789", from: "2026-12-01", to: "2026-12-03" }, { baseDir: dir, client: null }) as any;
+    assert.deepEqual(r.days.error, ["2026-12-02"]);
+    assert.equal(r.days.local, 2);
+    assert.equal(r.vessels["123456789"].rows, 2);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
