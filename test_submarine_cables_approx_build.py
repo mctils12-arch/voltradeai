@@ -53,3 +53,19 @@ def test_manifest_inputs_are_read_from_the_file():
     assert m["coverage"] == {"approx_total_km": doc["approx_total_km"], "reference_items": doc["counts"]["reference_items"]}
     assert sum(s["feature_count"] for s in m["sources"]) == len(doc["features"])
     assert {s["as_of"] for s in m["sources"]} == {doc["retrieved_date"]}
+
+
+def test_every_source_is_read_fresh_so_none_carries_its_own_age_limit_and_the_clock_is_the_retrieved_date():
+    """Stale-on-arrival check (lead, 2026-12-09): both sources (the Wikipedia infobox landing points and the
+    Wikidata landing items) are read at build time, so neither may carry its own max_age_h: the dataset's clock
+    is the retrieved date, and the served manifest's ages view says so."""
+    dm = _load("dataset_manifest")
+    doc = _committed()
+    srcs = A.manifest_inputs(doc)["sources"]
+    assert all("max_age_h" not in s and "max_age_note" not in s for s in srcs)
+    assert dm.oldest_as_of(srcs) == doc["retrieved_date"]
+    with open(os.path.join(HERE, "datacore", "dataset_ages.json"), encoding="utf-8") as fh:
+        row = json.load(fh)["datasets"]["submarine_cables_approx"]
+    assert row["source_date"] == doc["retrieved_date"] and not row.get("source_limits")
+    reg = {d["id"]: d for d in dm.load_registry()["datasets"]}["submarine_cables_approx"]
+    assert 0 < reg["rebuild_every_h"] < reg["max_age_h"] <= 24 * 30, "a weekly Wikidata read is stale after a month, not later"
