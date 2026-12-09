@@ -88,15 +88,35 @@ def test_storage_config_and_system_config_point_at_the_sessions_own_directory():
     assert "DATA_DIR" in conftest.REPOINTED_STORAGE_NAMES and "CACHE_DIR" in conftest.REPOINTED_STORAGE_NAMES
     # each repointed name is in the session's directory, or in a narrower per-test temp dir an older fixture set
     # (dealer gamma's state and decisions), never on a real root
-    for k in conftest.REPOINTED_STORAGE_NAMES:
-        v = getattr(storage_config, k)
-        assert not v.startswith(conftest._REAL_ROOTS) or v.startswith(d), (k, v)
+    assert conftest.names_on_real_state() == {}
     leaked = {k: v for k, v in vars(storage_config).items()
               if isinstance(v, str) and k.isupper() and v.startswith(("/data/voltrade", "/tmp/voltrade_alt_cache"))}
     assert not leaked, leaked
     # the paths the measured run wrote on main
     for k in ("HEALTH_LOG_PATH", "INSIDER_CACHE_PATH", "FILLS_PATH", "TRADE_FEEDBACK_PATH", "POSITION_MGMT_LOG_PATH"):
         assert getattr(storage_config, k).startswith(d + os.sep), k
+
+
+def test_real_state_is_told_from_a_temp_path_on_a_machine_whose_default_is_tmp():
+    # CI, 2026-12-09 (#2048): the runner has no /data, so the default data directory is /tmp, which is also the
+    # parent of the session's directory and of every pytest tmp_path. The first form of the check used a prefix
+    # and called dealer gamma's own per-test file "real state".
+    import conftest
+
+    real = conftest.is_real_state
+    ci = dict(real_dir="/tmp", session_dir="/tmp/voltrade-test-data-py-abc")
+    orig = "/tmp/voltrade_dealer_gamma_decisions.jsonl"
+    assert real("/tmp/pytest-of-runner/pytest-0/dealer_gamma0/decisions.jsonl", orig, **ci) is False
+    assert real("/tmp/voltrade-test-data-py-abc/voltrade_dealer_gamma_decisions.jsonl", orig, **ci) is False
+    assert real(orig, orig, **ci) is True                              # put back to what it was: real
+    assert real("/tmp/voltrade_alt_cache/x.json", "/tmp/voltrade_alt_cache", **ci) is True
+    # a machine with a volume: anything under it is real, a temp path is not
+    vol = dict(real_dir="/data/voltrade", session_dir="/tmp/voltrade-test-data-py-abc")
+    orig = "/data/voltrade/voltrade_fills.json"
+    assert real(orig, orig, **vol) is True
+    assert real("/data/voltrade/somewhere_else.json", orig, **vol) is True
+    assert real("/tmp/pytest-of-x/pytest-0/t0/fills.json", orig, **vol) is False
+    assert real("/tmp/voltrade-test-data-py-abc/voltrade_fills.json", orig, **vol) is False
 
 
 def test_a_module_importing_a_name_after_conftest_gets_the_repointed_value(tmp_path):

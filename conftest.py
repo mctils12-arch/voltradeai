@@ -73,6 +73,36 @@ def _rebased(value):
 REPOINTED_STORAGE_NAMES = sorted(
     k for k, v in vars(_storage_config).items()
     if k.isupper() and isinstance(v, str) and v.startswith(_REAL_ROOTS))
+# what each name was before the repoint: the one sure description of "the machine's real state"
+ORIGINAL_STORAGE_VALUES = {k: getattr(_storage_config, k) for k in REPOINTED_STORAGE_NAMES}
+
+
+def is_real_state(value, original, real_dir, session_dir):
+    """Is `value` (a repointed name's current value) back on the machine's real state?
+
+    Its original value always is. Anything else under the real data directory is too, but only where that directory
+    can be told from a temp directory. Where /data does not exist (a CI runner) the real directory is /tmp itself,
+    the parent of the session's directory and of every pytest tmp_path, so a prefix test would call another test's
+    own temp path "real" (CI on #2048, 2026-12-09: dealer gamma's per-test decisions file). There only the original
+    value and the fixed /tmp alt cache count."""
+    if value == original:
+        return True
+    if value == session_dir or value.startswith(session_dir.rstrip("/") + "/"):
+        return False
+    if value.startswith("/tmp/voltrade_alt_cache"):
+        return True
+    real = real_dir.rstrip("/")
+    real_is_an_ancestor_of_temp = session_dir.startswith(real + "/")
+    return (not real_is_an_ancestor_of_temp) and (value == real or value.startswith(real + "/"))
+
+
+def names_on_real_state():
+    """The repointed storage_config names that are on real state right now ({} when none)."""
+    d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    return {k: getattr(_storage_config, k) for k in REPOINTED_STORAGE_NAMES
+            if is_real_state(getattr(_storage_config, k), ORIGINAL_STORAGE_VALUES[k], _REAL_DATA_DIR, d)}
+
+
 for _k in REPOINTED_STORAGE_NAMES:
     setattr(_storage_config, _k, _rebased(getattr(_storage_config, _k)))
 os.makedirs(_storage_config.DATA_DIR, exist_ok=True)
@@ -110,8 +140,7 @@ def _hermetic_data_dir():
     assert storage_config.DATA_DIR == d and system_config.DATA_DIR == d, (storage_config.DATA_DIR, system_config.DATA_DIR)
     yield d
     # at session end: nothing put a repointed name back on a real root
-    back = {k: getattr(storage_config, k) for k in REPOINTED_STORAGE_NAMES
-            if getattr(storage_config, k).startswith(_REAL_ROOTS) and not getattr(storage_config, k).startswith(d)}
+    back = names_on_real_state()
     assert not back and system_config.DATA_DIR == d, f"a test put the real directory back: {back} {system_config.DATA_DIR}"
 
 
