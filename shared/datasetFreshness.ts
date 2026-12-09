@@ -14,6 +14,9 @@
 //   fresh  age <= max_age_h (a rebuild may already be due: rebuild_every_h)
 //   stale  age >  max_age_h
 //   dead   no manifest at all (nothing says what is served)
+//   unjudged  max_age_h is null: a closed historical catalogue, a hand-curated
+//          list or a rarely released reference; shown with its date, not aged
+// A dataset with no builder (builder null) says so: it cannot be rebuilt.
 // A stale dataset is still drawn: the alarm tells, it never hides. On the
 // server it only DEGRADES (the freshness block never gates; healthGate.ts).
 
@@ -22,9 +25,14 @@ export interface DatasetDecl {
   label: string;
   layer: string;
   storage: "repo" | "r2";
-  builder: string;
-  rebuild_every_h: number;
-  max_age_h: number;
+  /** null: no build script in the repo (builder_note says what is known) */
+  builder: string | null;
+  builder_note?: string;
+  /** null: never scheduled (no builder, or an input outside the repo) */
+  rebuild_every_h: number | null;
+  /** null: not aged (max_age_note says why) */
+  max_age_h: number | null;
+  max_age_note?: string;
 }
 
 /** the fields of a voltrade.dataset_manifest/1 this judgement reads */
@@ -34,6 +42,8 @@ export interface DatasetManifestLite {
   built_at: string;
   source_date: string | null;
   feature_count: number;
+  /** what feature_count counts when it is not features (a raster archive counts tiles) */
+  count_unit?: string;
 }
 
 export interface RefusedBuild { version: string; built_at: string; reason: string | null }
@@ -41,7 +51,7 @@ export interface RefusedBuild { version: string; built_at: string; reason: strin
 /** the cadence scheduler's last run (scripts/dataset_scheduler.py record_run) */
 export interface LastRun { started_at: string; finished_at: string; outcome: "published" | "unchanged" | "refused" | "failed" | "timeout"; version: string | null; reason: string | null }
 
-export type DatasetStatus = "fresh" | "stale" | "dead";
+export type DatasetStatus = "fresh" | "stale" | "dead" | "unjudged";
 
 export interface DatasetAge {
   status: DatasetStatus;
@@ -73,11 +83,11 @@ export function datasetAge(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_
   if (t == null) return { status: "dead", age_h: null, basis: null, as_of: null, rebuild_due: false, version: m.version };
   const age = Math.max(0, Math.round(((nowMs - t) / H) * 10) / 10);
   return {
-    status: age > decl.max_age_h ? "stale" : "fresh",
+    status: decl.max_age_h == null ? "unjudged" : age > decl.max_age_h ? "stale" : "fresh",
     age_h: age,
     basis,
     as_of: new Date(t).toISOString(),
-    rebuild_due: age > decl.rebuild_every_h,
+    rebuild_due: decl.rebuild_every_h != null && age > decl.rebuild_every_h,
     version: m.version,
   };
 }
@@ -88,14 +98,16 @@ function days(h: number): string {
 }
 
 /** The sentence a freshness-table row and a layer status line both carry. */
-export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h">, a: DatasetAge, refused?: RefusedBuild | null, lastRun?: LastRun | null): string {
+export function datasetAgeSentence(decl: Pick<DatasetDecl, "max_age_h" | "rebuild_every_h"> & Partial<Pick<DatasetDecl, "builder" | "max_age_note">>, a: DatasetAge, refused?: RefusedBuild | null, lastRun?: LastRun | null): string {
   if (a.status === "dead") return "no manifest recorded: what is served is not described (scripts/dataset_manifest.py)";
   const basis = a.basis === "built_at" ? "built" : "data as of";
   const parts = [
     `${basis} ${a.as_of!.slice(0, 10)}, ${days(a.age_h!)} old`,
-    a.status === "stale" ? `STALE: past its ${days(decl.max_age_h)} limit` : `stale after ${days(decl.max_age_h)}`,
+    decl.max_age_h == null ? `not aged: ${decl.max_age_note ?? "no age limit declared"}`
+      : a.status === "stale" ? `STALE: past its ${days(decl.max_age_h)} limit` : `stale after ${days(decl.max_age_h)}`,
   ];
-  if (a.rebuild_due) parts.push(`rebuild due (every ${days(decl.rebuild_every_h)})`);
+  if (a.rebuild_due) parts.push(`rebuild due (every ${days(decl.rebuild_every_h!)})`);
+  if (decl.builder === null) parts.push("cannot be rebuilt: no build script in the repo");
   if (refused) parts.push(`last rebuild refused ${refused.built_at.slice(0, 10)}: ${refused.reason ?? "no reason recorded"}`);
   if (lastRun && lastRun.outcome !== "refused") {
     const why = (lastRun.outcome === "failed" || lastRun.outcome === "timeout") && lastRun.reason

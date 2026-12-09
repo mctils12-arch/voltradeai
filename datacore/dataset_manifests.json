@@ -1,6 +1,668 @@
 {
  "_doc": "The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped in the repo, and the last refused rebuild of each that has one (cleared when a build passes). Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.",
  "datasets": {
+  "boundaries": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "boundaries",
+   "version": "20260704T213214Z-95828f37",
+   "status": "published",
+   "built_at": "2026-07-04T21:32:14Z",
+   "builder": {
+    "script": null,
+    "git_sha": "6106b3b3b169507ed53c8c21840158492ac72b50",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Natural Earth 1:110m admin-0",
+     "as_of": "2026-07-04",
+     "licence": "public domain",
+     "id": "ne",
+     "as_of_from": "_doc text"
+    }
+   ],
+   "source_date": "2026-07-04",
+   "licence": "public domain (Natural Earth)",
+   "attribution": "Natural Earth",
+   "feature_count": 177,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/boundaries/ne_110m_admin0.json",
+     "bytes": 254098,
+     "sha256": "9edc4b9e20a3f4989b4b613ab413fe38a8863b603197b8411354d5994bc2875d"
+    }
+   ],
+   "bytes": 254098,
+   "content_hash": "sha256:95828f37db592b1c44db88e227c42e84d9ba16c0500912c2c6c2d794ed4228a1",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "boundaries_admin1": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "boundaries_admin1",
+   "version": "20260718T010513Z-4a84ffa4",
+   "status": "published",
+   "built_at": "2026-07-18T01:05:13Z",
+   "builder": {
+    "script": "scripts/boundaries_admin1_build.py",
+    "git_sha": "f99fbb431e1e9b99c67af48fbd36b22a874b40b3",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Natural Earth 1:50m admin-1 lines",
+     "as_of": "2026-07-18",
+     "licence": "public domain",
+     "id": "ne",
+     "as_of_from": "_doc text"
+    }
+   ],
+   "source_date": "2026-07-18",
+   "licence": "public domain (Natural Earth)",
+   "attribution": "Natural Earth",
+   "feature_count": 581,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/boundaries/ne_50m_admin1_lines.json",
+     "bytes": 385529,
+     "sha256": "63116a9d082dcf3be8183d0b299cdaa980d5067308bc1af8d054ab685e7c0dc6"
+    }
+   ],
+   "bytes": 385529,
+   "content_hash": "sha256:4a84ffa4dd851a115d20ea907051086260c73ef01bf5016328bd1ebccd95810c",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "cancerrates": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cancerrates",
+   "version": "20260811T132000Z-928c0b19",
+   "status": "published",
+   "built_at": "2026-08-11T13:20:00Z",
+   "builder": {
+    "script": "scripts/cdc_cancer_rates.py",
+    "git_sha": "0ccebb104610b02726429f1df7a3cf5a0f3f2945",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "NCI State Cancer Profiles",
+     "as_of": "2026-08-11T13:20:00Z",
+     "licence": "public domain",
+     "id": "nci"
+    },
+    {
+     "name": "US Census county boundaries (us-atlas counties-10m)",
+     "as_of": null,
+     "licence": "public domain",
+     "id": "census"
+    }
+   ],
+   "source_date": "2026-08-11T13:20:00Z",
+   "licence": "public domain (NCI / US Census)",
+   "attribution": "National Cancer Institute, State Cancer Profiles (statecancerprofiles.cancer.gov) — SEER+NPCR county of residence data, public domain",
+   "feature_count": 3143,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/cdc_cancer/county_rates.json",
+     "bytes": 1401180,
+     "sha256": "d10118b031dd90d0ae04ac191b933c33e88f2035a93530fc7b62f7555eefbe5d"
+    },
+    {
+     "path": "datacore/cdc_cancer/counties-10m.topo.json",
+     "bytes": 842143,
+     "sha256": "145aaf5d1433352a6a1d8e86b5f149c7c653f9171baf14aaf75ee66575def1b0"
+    }
+   ],
+   "bytes": 2243323,
+   "content_hash": "sha256:928c0b194dfb30f1e2da35eab11735e9b3651dbcb894fcc3686d8aa19dca3022",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_chemicals": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_chemicals",
+   "version": "20260707T030626Z-bb2d118e",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:26.583372+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 868,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/gem/chemicals.json",
+     "bytes": 655597,
+     "sha256": "347bfac133d602a3a1b69948d08626c8717cccb2d885dc5f663ae388f186bfa1"
+    }
+   ],
+   "bytes": 655597,
+   "content_hash": "sha256:bb2d118e922070e1963750d6e486454e26e5482505bb5726979b8aa590074b11",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_coal_mine_features": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_coal_mine_features",
+   "version": "20260707T023138Z-806f8c43",
+   "status": "published",
+   "built_at": "2026-07-07T02:31:38Z",
+   "builder": {
+    "script": "scripts/gem_ingest.py",
+    "git_sha": "9515dc71af109eeda0ebdf58ef00bd7f63a017b1",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, Coal Mine Boundaries and Methane Sources v1.0.2",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 2116,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/gem/coal_mine_features.geojson.gz",
+     "bytes": 345454,
+     "sha256": "6ed67828392537098096fe20346b153047748b1cad06f99af39ce0ab1f993b24"
+    }
+   ],
+   "bytes": 345454,
+   "content_hash": "sha256:806f8c4359c5e0828c25b6e294e9350496413f92cc2b7e735ed87de36ef63a19",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "gem_coal_terminals": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_coal_terminals",
+   "version": "20260707T030610Z-61b7261a",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:10.378840+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 521,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/gem/coal_terminals.json",
+     "bytes": 307185,
+     "sha256": "fd96adbf028c6be0f0b1f6c2d4f6b776c1885ebd4d61657f906a92895efcfc14"
+    }
+   ],
+   "bytes": 307185,
+   "content_hash": "sha256:61b7261ab446fdbe16d3a0c7cae1a3c292b596bff0b200344df264e5c11d031f",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_iron_ore_mines": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_iron_ore_mines",
+   "version": "20260707T030626Z-b3f1bdb8",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:26.380613+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 949,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/gem/iron_ore_mines.json",
+     "bytes": 884644,
+     "sha256": "ef561f0404f24438dabd88037bbdacba5dc502d319f520644ea9202642ac69fe"
+    }
+   ],
+   "bytes": 884644,
+   "content_hash": "sha256:b3f1bdb82af770a32fec33a663b1cc7ed6a0fdfb41fd42116615848554196c7c",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_iron_steel_plants": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_iron_steel_plants",
+   "version": "20260707T030623Z-5e178d6d",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:23.444524+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 1293,
+   "coverage": {
+    "capacities": 1845,
+    "production": 1393
+   },
+   "artifacts": [
+    {
+     "path": "datacore/gem/iron_steel_plants.json",
+     "bytes": 3817813,
+     "sha256": "097b37b5e6280df72b7db31c96dc44d894840bc9f78bd8f0a0cefacf1bd02d02"
+    }
+   ],
+   "bytes": 3817813,
+   "content_hash": "sha256:5e178d6d774a9bda73da2e6c0925d844cc0fea8d89a3fb31c1c0f4aa27b33d5e",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_lng_carriers": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_lng_carriers",
+   "version": "20260707T030619Z-2f41fa20",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:19.039050+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 1143,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/gem/lng_carriers.json",
+     "bytes": 1859417,
+     "sha256": "7637485d36958184c7d5c015ee39de231d459dbf12ebb50b40c4c407d42a60cc"
+    }
+   ],
+   "bytes": 1859417,
+   "content_hash": "sha256:2f41fa2031c114346f840f96bc17cfde232d835853730013901f147ddfeca1a3",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_methane_emitters": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_methane_emitters",
+   "version": "20260707T030620Z-d17a250f",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:20.770330+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 23835,
+   "coverage": {
+    "coal_mines": 5424,
+    "extraction_areas": 7396,
+    "plumes": 3474
+   },
+   "artifacts": [
+    {
+     "path": "datacore/gem/methane_emitters.json.gz",
+     "bytes": 1873709,
+     "sha256": "e97e93daba657e5165f16303e67359604f0ec6b035018db81f725affd10ea8fb"
+    }
+   ],
+   "bytes": 1873709,
+   "content_hash": "sha256:d17a250f9afd5f7d7f628ec685c27491c7adb44048cc99ca9e1320f143f8d13b",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "gem_steel_raw_materials": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "gem_steel_raw_materials",
+   "version": "20260707T030626Z-e2d3ad22",
+   "status": "published",
+   "built_at": "2026-07-07T03:06:26.668105+00:00",
+   "builder": {
+    "script": "scripts/gem_suite_ingest.py",
+    "git_sha": "1783fc7f094bb3b1ac280ae15f22e639bc360c61",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Global Energy Monitor, release: see the file's provenance.release",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gem",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+   "attribution": "Global Energy Monitor",
+   "feature_count": 252,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/gem/steel_raw_materials.json",
+     "bytes": 97211,
+     "sha256": "d79f6afd24b50f8c856a0dd1c6c62d1143ec45ede93d4814750300014762624a"
+    }
+   ],
+   "bytes": 97211,
+   "content_hash": "sha256:e2d3ad227996fabeaa39a452d9262538c4d0013af35b752ba6ca66102047252f",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "military_installations": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "military_installations",
+   "version": "20260717-694f4558",
+   "status": "published",
+   "built_at": "2026-07-17",
+   "builder": {
+    "script": "scripts/military_installations_build.py",
+    "git_sha": "8567fb2e5502fb0b124895926d4eea0de8308f2f",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "OpenStreetMap + US DoD open data",
+     "as_of": "2026-07-17",
+     "licence": "ODbL 1.0",
+     "id": "osm",
+     "commercial_use": true,
+     "share_alike": true
+    }
+   ],
+   "source_date": "2026-07-17",
+   "licence": "ODbL 1.0 (OpenStreetMap); public domain (US DoD)",
+   "attribution": "© OpenStreetMap contributors (ODbL); US DoD open data (public domain); cited government publications",
+   "feature_count": 3024,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/military_installations.json",
+     "bytes": 2561284,
+     "sha256": "5f7797f6a0371647006ee907b68c015cf594c0f36dde801940fb15adfdfd26ca"
+    }
+   ],
+   "bytes": 2561284,
+   "content_hash": "sha256:694f4558b69ac7c91fdded3f9647ba06762a887d6f245580ef3210c6153193a8",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
+  "nucleartests": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "nucleartests",
+   "version": "20260928T145442Z-fe265de2",
+   "status": "published",
+   "built_at": "2026-09-28T14:54:42Z",
+   "builder": {
+    "script": null,
+    "git_sha": "d823cbb33f96d3ae02e59e9014d35fbd8f90ad2d",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "SIPRI / Johnston archive nuclear explosions catalogue",
+     "as_of": "2026-07-11",
+     "licence": "public factual data",
+     "id": "sipri",
+     "as_of_from": "_doc text"
+    }
+   ],
+   "source_date": "2026-07-11",
+   "licence": "public factual data",
+   "attribution": "SIPRI / Johnston archive nuclear explosions catalog (public factual data)",
+   "feature_count": 2027,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/nuclear_tests.json",
+     "bytes": 247632,
+     "sha256": "f57f33e7e35a6ca1540043ff6880d620e3db6fb8211e4d15e6243b540a186fc6"
+    }
+   ],
+   "bytes": 247632,
+   "content_hash": "sha256:fe265de21a431b58d7c30e6e563cbf7696a7e66264f1fb57f63e0291eec3a4c4",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "nukeaccidents": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "nukeaccidents",
+   "version": "20260712T211947Z-b649fdb3",
+   "status": "published",
+   "built_at": "2026-07-12T21:19:47Z",
+   "builder": {
+    "script": null,
+    "git_sha": "e543672900fa18a4b64c3b60460e7d63fef0a299",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Wikidata",
+     "as_of": "2026-07-12",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "as_of_from": "_doc text"
+    }
+   ],
+   "source_date": "2026-07-12",
+   "licence": "CC0 1.0 (Wikidata)",
+   "attribution": "Wikidata (CC0 1.0)",
+   "feature_count": 46,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/nuclear_accidents.json",
+     "bytes": 9711,
+     "sha256": "f483da1457325ebf54879baff7ecb674c2d8d205b98809f63f224247297cc4c4"
+    }
+   ],
+   "bytes": 9711,
+   "content_hash": "sha256:b649fdb3ff53b7da1df34ee884a494203e3d353bc93047bafcd08bf6ad639b64",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "nukefacilities": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "nukefacilities",
+   "version": "20260718T023201Z-ac322325",
+   "status": "published",
+   "built_at": "2026-07-18T02:32:01Z",
+   "builder": {
+    "script": null,
+    "git_sha": "690ffd728d9d472c274ea2426b83ced49a0165f1",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Wikidata",
+     "as_of": "2026-07-12",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "as_of_from": "_doc text"
+    }
+   ],
+   "source_date": "2026-07-12",
+   "licence": "CC0 1.0 (Wikidata)",
+   "attribution": "Wikidata (CC0 1.0)",
+   "feature_count": 66,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/nuclear_facilities.json",
+     "bytes": 9318,
+     "sha256": "b319aaa0447d67d422adade5ed60daefd3198cc8706142fdd014afdb7f7248b7"
+    }
+   ],
+   "bytes": 9318,
+   "content_hash": "sha256:ac322325c3bc54556a77a809354bd9f0de89e051ead8efaa44452add75179d77",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
   "offshore_platforms": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "offshore_platforms",
@@ -101,6 +763,49 @@
     "reason": null
    }
   },
+  "pfas": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "pfas",
+   "version": "20260715T001735Z-bb3baec4",
+   "status": "published",
+   "built_at": "2026-07-15T00:17:35.027323+00:00",
+   "builder": {
+    "script": "scripts/pfas_ucmr5.py",
+    "git_sha": "17f5a49700a1362b0767af6638e6763fdaff47bd",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "EPA UCMR 5 occurrence data",
+     "as_of": "2026-07-15T00:17:35.027323+00:00",
+     "licence": "public domain",
+     "id": "ucmr5"
+    }
+   ],
+   "source_date": "2026-07-15T00:17:35.027323+00:00",
+   "licence": "public domain (US EPA)",
+   "attribution": "U.S. EPA UCMR 5 (public domain); service-area boundaries: EPA Community Water System Service Areas",
+   "feature_count": 3417,
+   "coverage": {
+    "detection_rows": 37546
+   },
+   "artifacts": [
+    {
+     "path": "datacore/pfas/ucmr5_detections.json",
+     "bytes": 2338480,
+     "sha256": "57b84bf49868c0a50ed5ce4c67355eadcc4137be02aecbe8441a57f35642c554"
+    }
+   ],
+   "bytes": 2338480,
+   "content_hash": "sha256:bb3baec43208dff782539bfd5d95e8bde53ad78ac542154ae79c174fc64ffed1",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "pipelines": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "pipelines",
@@ -177,6 +882,291 @@
     "override_reason": null,
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
+  },
+  "places": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "places",
+   "version": "20260711T034225Z-855c7653",
+   "status": "published",
+   "built_at": "2026-07-11T03:42:25Z",
+   "builder": {
+    "script": null,
+    "git_sha": "f226c6b0bf0518417d56e273ed96f5a65b653c47",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "GeoNames",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "geonames",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (GeoNames)",
+   "attribution": "GeoNames (CC BY 4.0)",
+   "feature_count": 372788,
+   "coverage": {
+    "addressed_tiles": 101155
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/places.pmtiles",
+     "bytes": 60956874,
+     "sha256": "45acad93495399ffd5e6583e99151d1658aa205a74adced3efd6d43bda617f5b"
+    }
+   ],
+   "bytes": 60956874,
+   "content_hash": "sha256:855c76537814d2aaa1d7d1387a2c1aa90d4b661c4543b7c8c74653fdc1ea218a",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "powerplants": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "powerplants",
+   "version": "20260914T003420Z-4a101b66",
+   "status": "published",
+   "built_at": "2026-09-14T00:34:20Z",
+   "builder": {
+    "script": "scripts/build_powerplants.py",
+    "git_sha": "bc584cfe856da6bd95c496b92ded5d6888cb1899",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "WRI Global Power Plant Database v1.3.0",
+     "as_of": null,
+     "licence": "CC BY 4.0",
+     "id": "gppd"
+    },
+    {
+     "name": "EIA-860 / EIA-860M",
+     "as_of": null,
+     "licence": "public domain",
+     "id": "eia860"
+    }
+   ],
+   "source_date": null,
+   "licence": "CC BY 4.0 (WRI GPPD); public domain (EIA-860)",
+   "attribution": "Global Power Plant Database v1.3.0 (WRI, CC BY 4.0) + EIA-860",
+   "feature_count": 14428,
+   "coverage": {
+    "verified": 100
+   },
+   "artifacts": [
+    {
+     "path": "datacore/powerplants/us_power_plants.json",
+     "bytes": 1179557,
+     "sha256": "63da9479b0fb56bc379c8437748aec7e9bb5ac8b08e304f5120ad04d6a8580f9"
+    }
+   ],
+   "bytes": 1179557,
+   "content_hash": "sha256:4a101b66df89ff0685e5a69381ac091f88f9ab075a0ec644a76143d871484067",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "quakehistory": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "quakehistory",
+   "version": "20260712T043527Z-d070aa19",
+   "status": "published",
+   "built_at": "2026-07-12T04:35:27Z",
+   "builder": {
+    "script": null,
+    "git_sha": "92a7e03cfd556346593ddbb7684e8ac429d11dba",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "USGS ANSS ComCat",
+     "as_of": "2026-07-12",
+     "licence": "public domain",
+     "id": "usgs",
+     "as_of_from": "_doc text"
+    }
+   ],
+   "source_date": "2026-07-12",
+   "licence": "public domain (USGS)",
+   "attribution": "USGS ANSS Comprehensive Catalog (ComCat), public domain",
+   "feature_count": 14492,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/quake_history.json",
+     "bytes": 1595243,
+     "sha256": "bb365b77fbd0264a5b39e81d2122185fdad304813591ad73ea02a3e70dc1e303"
+    }
+   ],
+   "bytes": 1595243,
+   "content_hash": "sha256:d070aa19683e467e479d7d09dec1d14b3290ee8dcc8f0da8fdc32b1bd7d8b362",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "radnet_stations": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "radnet_stations",
+   "version": "20260713T010053Z-49acf7bc",
+   "status": "published",
+   "built_at": "2026-07-13T01:00:53Z",
+   "builder": {
+    "script": null,
+    "git_sha": "d68ac7edd59d8427636112684515bea0452ae26b",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "EPA RadNet city list",
+     "as_of": "2026-07-12",
+     "licence": "public domain",
+     "id": "radnet",
+     "as_of_from": "_doc text"
+    },
+    {
+     "name": "US Census 2023 Places Gazetteer",
+     "as_of": null,
+     "licence": "public domain",
+     "id": "gazetteer"
+    }
+   ],
+   "source_date": "2026-07-12",
+   "licence": "public domain (EPA, US Census)",
+   "attribution": "EPA RadNet city list + US Census 2023 Gazetteer (public domain)",
+   "feature_count": 76,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/radnet_stations.json",
+     "bytes": 6574,
+     "sha256": "14c283eda971870d95b4e3260895e357bc9f549ac69e4cf670435092cddbdfbf"
+    }
+   ],
+   "bytes": 6574,
+   "content_hash": "sha256:49acf7bca5fa4602a2248b0fe076201b1f161c0757c03b4f03762813f3d24e06",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
+  "seafloor_gebco_mariana": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "seafloor_gebco_mariana",
+   "version": "20260716T035027Z-812fe0e8",
+   "status": "published",
+   "built_at": "2026-07-16T03:50:27Z",
+   "builder": {
+    "script": "scripts/gebco_seafloor_tiles.py",
+    "git_sha": "9329ed129117433a9faa11fba0c896d013dc76f2",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "GEBCO_2026 Grid (bathymetry + TID), download.gebco.net subset",
+     "as_of": "2026-07-16T03:50:27Z",
+     "licence": "public domain (GEBCO terms of use)",
+     "id": "gebco",
+     "commercial_use": true,
+     "share_alike": false
+    }
+   ],
+   "source_date": "2026-07-16T03:50:27Z",
+   "licence": "GEBCO Grid terms (public domain, attribution required)",
+   "attribution": "GEBCO Bathymetric Compilation Group 2026(2026). The GEBCO_2026 Grid - a continuous terrain model for oceans and land at 15 arc-second intervals. NERC EDS British Oceanographic Data Centre NOC. doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa",
+   "feature_count": 221,
+   "coverage": {
+    "tid_addressed_tiles": 221
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/seafloor_gebco_mariana.pmtiles",
+     "bytes": 22448621,
+     "sha256": "8f3dd45cf0fd0b98eae9f854ffd82f79aa4edaba627d7e9b2e2efa3e4a36f545"
+    },
+    {
+     "path": "client/public/tiles/seafloor_tid_mariana.pmtiles",
+     "bytes": 361758,
+     "sha256": "c512eab4eedbc74ac37f34cd6e45a58c63dd4de3791915e9b03d6adac1ebf7ce"
+    },
+    {
+     "path": "client/public/tiles/seafloor_gebco_mariana.provenance.json",
+     "bytes": 2663,
+     "sha256": "2e104b73aea4dc11b8de19b7857c8c7193732a3c2c53c3d4ee82d3733285e63a"
+    }
+   ],
+   "bytes": 22813042,
+   "content_hash": "sha256:812fe0e86a8478a30afab4861ef04c5e7f01d2b28056412d77097971063f88d3",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "count_unit": "raster tiles (bathymetry archive)"
+  },
+  "strategic_sites": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "strategic_sites",
+   "version": "20260704T003908Z-21999a99",
+   "status": "published",
+   "built_at": "2026-07-04T00:39:08Z",
+   "builder": {
+    "script": null,
+    "git_sha": "880123e8216b1f48835fb71f6a1dc30ec5c82e21",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "hand-curated (see the file's _doc)",
+     "as_of": null,
+     "licence": "our own compilation"
+    }
+   ],
+   "source_date": null,
+   "licence": "our own compilation",
+   "attribution": null,
+   "feature_count": 16,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "datacore/sites/strategic_sites.json",
+     "bytes": 6879,
+     "sha256": "44a0272384c87b2f8fede3bd70eb9f31d947250f9ea9fc47b3bcb6ca88a06982"
+    }
+   ],
+   "bytes": 6879,
+   "content_hash": "sha256:21999a9934f6a9acedee1e82641350917033df6dff533224ef4915059745c1ba",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
   },
   "submarine_cables": {
    "schema": "voltrade.dataset_manifest/1",
@@ -383,6 +1373,47 @@
     "override_reason": null,
     "reason": null
    }
+  },
+  "timezones": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "timezones",
+   "version": "20260811T223245Z-b319f995",
+   "status": "published",
+   "built_at": "2026-08-11T22:32:45Z",
+   "builder": {
+    "script": null,
+    "git_sha": "717188b13e76cc1d59d1838ed41f2c18611f51f4",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "unknown: the file names no source",
+     "as_of": null,
+     "licence": null
+    }
+   ],
+   "source_date": null,
+   "licence": "unknown (not stated in the file)",
+   "attribution": null,
+   "feature_count": 129,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "client/public/tz/timezone_lines.json",
+     "bytes": 876442,
+     "sha256": "59fe4764068f37ba9d7c9f8b40287a6b418f59aac2c7a0845f11478d0c9a265e"
+    }
+   ],
+   "bytes": 876442,
+   "content_hash": "sha256:b319f99520e5f09534f994cb010fcd8d5d235be4bdb5d8286fcbb81cbba0878b",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
   }
  },
  "refused": {}

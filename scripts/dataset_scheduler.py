@@ -107,6 +107,11 @@ def due(registry, served, last_runs, now_ms, tilesets=None):
         lr = last_runs.get(d["id"])
         item = {"id": d["id"], "storage": d["storage"], "due": False, "reason": "", "built_age_h": None,
                 "overdue_h": None}
+        if d.get("builder") is None or d.get("rebuild_every_h") is None:
+            item["reason"] = ("cannot be rebuilt: no builder" if d.get("builder") is None else "not scheduled") + \
+                (f" ({d['builder_note']})" if d.get("builder_note") else "")
+            out.append(item)
+            continue
         if d["storage"] == "r2" and tilesets is None:
             item["reason"] = "unknown: no tileset pointer handed in (--tilesets); never run blind"
             out.append(item)

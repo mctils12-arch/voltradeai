@@ -21,7 +21,7 @@ ISO = lambda ms: ds.dm.datetime.fromtimestamp(ms / 1000, ds.dm.timezone.utc).str
 
 
 def _reg(*decls):
-    return {"datasets": [dict({"storage": "repo", "rebuild_every_h": 720, "max_age_h": 2160, "budget_s": 60}, **d)
+    return {"datasets": [dict({"storage": "repo", "builder": "scripts/x_build.py", "rebuild_every_h": 720, "max_age_h": 2160, "budget_s": 60}, **d)
                          for d in decls]}
 
 
@@ -123,7 +123,9 @@ def test_run_one_within_budget_and_record(tmp_path, mode, expected, reason_has):
 
 def test_every_declared_repo_dataset_can_be_scheduled():
     reg = ds.dm.load_registry()
-    for d in reg["datasets"]:
+    scheduled = [d for d in reg["datasets"] if d.get("builder") and d.get("rebuild_every_h") is not None]
+    assert len(scheduled) >= 3
+    for d in scheduled:
         assert isinstance(d["budget_s"], int) and 60 <= d["budget_s"] <= 4 * 3600, d["id"]
         assert d["rebuild_every_h"] * 3600 > d["budget_s"]
         if d["storage"] == "repo":
