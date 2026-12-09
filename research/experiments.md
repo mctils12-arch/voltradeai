@@ -123916,8 +123916,8 @@ NOT DONE: no existing dataset is changed here. The enrichment PR marks the FCC s
 TESTS: test_dataset_manifest.py +6 (the clock ignores a limited source, control without the limit, the ages view carries it, five refused shapes); server/datasetFreshness.test.ts +1 (fresh inside the limit, stale by the source alone, stale by the clock alone, a not-aged dataset alarms through a source, control without limits).
 PRIOR: none stated before; this was found, not planned.
 STARVED: no.
-## 2026-12-08 — [PIPELINE] Submarine cables enrichment join: Wikipedia infobox facts and FCC records on the cables we hold, every feature stamped with source and confidence (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [PIPELINE] Submarine cables enrichment join: Wikipedia infobox facts and FCC records on the cables we hold, every feature stamped with source and confidence (v1.0.1657)
+VERSION: v1.0.1657 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 2.
 - New: scripts/submarine_cables_enrich.py and test_submarine_cables_enrich.py.
 - Changed: scripts/submarine_cables_build.py (stage 2 in --enrich-existing and in the full build); client/public/cables/submarine_cables.json (the stage's output); client/src/lib/submarineCables.ts (+ test); datacore/LICENSING_AUDIT.md (2 rows).
@@ -123964,3 +123964,4 @@ TESTS:
 SHRINK GUARD (main v1.0.1637; --enrich-existing now writes a candidate and publishes through it, like a full build): verdict passed, 19 checks, version 20261208T222909Z-693984ee (builder git_dirty true: run mid-rebase). feature_count 8,764 -> 8,764, approx_total_km 290,351 -> 290,351, systems 74 -> 74, every by_type count unchanged; new coverage metrics wikipedia_facts 18 and fcc_joins 9 (no previous value). The manifest now names Wikipedia (CC BY-SA 4.0) and FCC (public domain) as sources.
 CONTROL (the card branch's build script, file and lib with the new tests): `FAILED test_submarine_cables_build.py::test_stamp_provenance_marks_osm_ways_and_never_overwrites` (+2 more), and `not ok 17 - card (Part 3 item 2): Wikipedia infobox facts fill what OSM and Wikidata lack, each labelled with its source` (+1). Without the new module, test_submarine_cables_enrich.py fails to import.
 STARVED: no (next: missing cables as approximate paths, item 3; then the proxies, item 5).
+LEAD REVIEW (2026-12-09): recorded as an ordinary source, the FCC report's date (2025-12-17) set the dataset's clock: the cables layer would have read STALE (357 days against 90) the day this shipped. The source now carries its own limit (`max_age_h` 13140 = 18 months, with its reason; the rule is v1.0.1656). The served manifest's source_date is 2026-12-07 and its ages row lists `source_limits: fcc`. The layer line names such a source only once it is stale (`brief`); the Data quality row always lists it. Tests: test_submarine_cables_build.py +1 (with a control: without the limit the report is the oldest source), client/src/lib/datasetAge.test.ts +1.
