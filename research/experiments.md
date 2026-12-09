@@ -123620,6 +123620,41 @@ FIX:
 - The fixture now counts touched hours like foldUnits; its gap is min(3, past - 1) hours.
 TESTS: worldReplay.test.ts +2: a count that does not add up is never printed, and the ragged range plus the aligned and singular sentences. The existing assertions are unchanged.
 HARNESS: the REPLAY FLIGHT battery now fails on any negative count, and fails unless a ragged range says it counts the hours it touches. It read "Planes: 1 of the 3 archive hours this window touches recorded (the first and last only in part)" at 1440, 390 and S24. Full `--page data`: 0 hard failures.
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + test, client/src/lib/panelLayout.ts, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1647 (set at the lead's call).
+ASK (the lead): floating panels on /data must not cover each other or leave the window (Standing UI Law, Rendering & Motion Law checklist). Evidence in tonight's 1440 harness screenshots: the Legend over the open Time Machine and the altitude profile; the collapsed Legend chip over an open card; at 768 with the layers panel open, the compass and pan pad over an open card. Reproduce first, then fix with the existing layout machinery; keep a user's own dragged position unless it collides or is off-page; no fixed pixel hacks per width.
+PRIOR: a handful of pairs at 1440/768. Expected: the phone sheets would be clean.
+REPRODUCED (new PANELS APART battery, main's client at d8cf797): 84 failures at 1440 / 768 / 390 / S24, plus the default page at 1440 and 768. Combinations: the page as it opens (Legend open, with and without the layers panel); card + Legend open / collapsed; card + layers panel (768+); folded card + Time Machine + Legend; Time Machine + Legend.
+- the altitude profile (a bottom dock) under the card (352x130 at 1440), the Time Machine (300x145), the nav cluster (140x35) and the Legend;
+- the Legend over the card (222x411 open at 1440);
+- at 768 with the layers panel, the nav cluster over the card (140x363), and on the default page the Legend 12 px into the pan pad;
+- the profile over the scale/date status bar;
+- on phones: the card sheet's last 51 px under the profile bar; the sheet over the layers button and the left rail; the folded card's pill over the layers and compass buttons; the Legend chip over the pill.
+Prior wrong about phones.
+FIX: lib/panelArbiter.ts.
+- Ranked panels:
+  1. an open rail menu;
+  2. the profile dock;
+  3. the open card (only shortened);
+  4. the layers / compass buttons, rail and status bar (stepped aside under a sheet);
+  5. the layers panel;
+  6. the Time Machine (shortened or moved);
+  7. the folded pill (moved);
+  8. the nav cluster;
+  9. the Legend (moved, shortened, stepped aside).
+  4 px between panels.
+- Each lower panel that meets a higher one, or leaves the window, is first shortened in place (shrinkToClear). Otherwise it is moved to the nearest clear spot (placeClear), else moved shorter, else stepped aside (data-vt-crowded, hidden).
+- Every pass starts from home: only the properties the arbiter wrote, and nothing else changed since, go back. A displacement is never saved, so the user's own spot stands whenever it is clear (the battery asserts it at 1440 and 768).
+- DOM-driven, once a frame at most, only when a panel's drawn box changed. Never during a hand drag (panelLayout.isPanelDragging); a hand on a moved panel takes it from where it is. No map events.
+- The existing per-width !important docking rules stay as the panels' home spots; the arbiter overrides them only while a collision lasts.
+RESULT: PANELS APART: 0 failures on the branch, 84 on main.
+Full `--page data` on the final branch: 0 hard failures. The full runs caught four problems the battery then learned (each its own commit):
+- a moved panel held at its collapsed height drew its content past the window;
+- the Legend landed on the status bar;
+- the Legend sat under an open style menu;
+- the map controls stepped aside behind the layers panel.
+LEFT OUT: transient toasts (the software-renderer notice) are not arbitrated; they still lie over panels for their few seconds.
+TESTS: panelArbiter.test.ts (7): intersection / inside; the measured 1440 Legend case placed right of the card above the profile; clear-spot, no-room, off-page; shrinkToClear cases; the ranking; isPanelDragging from press to release.
 STARVED: no.
 
 ## 2026-12-08 — [PRODUCT] Submarine cables card: opens compact on Owners · Since · Countries · Length chips, answers in the owner's order, and says in plain words why a section stops at sea and which chart it was drawn from (v1.0.1644)
@@ -123667,3 +123702,21 @@ DOWNSTREAM: (1) no row has storage "r2" yet, so the route answers an empty set a
 NO UI in this change: no layer reads it yet. The first consumer brings its status line and Legend.
 ROLLBACK TRIGGER: none at runtime until a layer uses it; then a tileset layer that says "no tileset" while its pointer is readable in the bucket.
 STARVED: yes (publishing is waiting on the bucket's account id in the session; places, pipelines, wells and events are baked and waiting).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + watch test, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt) — #2000 follow-up
+VERSION: v1.0.1647 (same PR as the arbiter).
+ASK (the lead's review of #2000): the arbiter may do NO layout read on a frame where no panel appeared, went, moved or changed size. It observed the whole map page, and the page mutates every frame while the camera moves.
+PRIOR: tens of reads per second during a pan.
+MEASURED (new harness step, 1440, Legend and card open, 3 s camera pan, getBoundingClientRect calls on arbitrated panels):
+- 112 reads on the branch before the change (about 37 per second);
+- 0 after.
+FIX: observers on the panels themselves:
+- one subtree childList observer that acts only when an added or removed node is or contains a panel;
+- a ResizeObserver on each panel and its parts;
+- attribute observers (class/style/open) on the panel elements and on the page root;
+- transitionend / animationend on the panels;
+- pointerup and window resize.
+Once-per-frame coalescing and disconnect-while-writing are kept. No polling was needed.
+TESTS: panelArbiter.watch.test.ts, a counting fake DOM:
+- 120 frames of churn elsewhere give 0 passes and 0 layout reads;
+- each panel change gives exactly one pass.
+STARVED: no.

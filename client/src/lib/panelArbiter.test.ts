@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { boxesIntersect, boxInside, placeClear, shrinkToClear, PANEL_GAP, SHRINK_MIN_PX, DATA_PANELS } from "./panelArbiter.ts";
+import { isPanelDragging, panelDragProps } from "./panelLayout.ts";
+
+const B = (left: number, top: number, width: number, height: number) => ({ left, top, width, height });
+// the map page at 1440 x 900 under the 56 px top bar
+const PAGE = B(0, 56, 1440, 844);
+
+test("boxesIntersect / boxInside: touching edges do not overlap; the gap counts", () => {
+  assert.equal(boxesIntersect(B(0, 0, 10, 10), B(10, 0, 10, 10)), false);
+  assert.equal(boxesIntersect(B(0, 0, 10, 10), B(9, 0, 10, 10)), true);
+  assert.equal(boxesIntersect(B(0, 0, 10, 10), B(12, 0, 10, 10), 4), true);
+  assert.equal(boxInside(B(0, 56, 10, 10), PAGE), true);
+  assert.equal(boxInside(B(1435, 60, 10, 10), PAGE), false);
+});
+
+test("placeClear: the measured 1440 case — the open Legend over the open card goes to the nearest clear spot", () => {
+  // harness on main: legend 18..290 x 422..836, card 68..420 x 68..833, altitude profile 0..1440 x 703..900
+  const card = B(68, 68, 352, 765 - 130 - 8); // the card after it ends above the profile
+  const profile = B(0, 703, 1440, 197);
+  const legend = B(18, 422, 272, 414);
+  const spot = placeClear(legend, [profile, card], PAGE)!;
+  assert.ok(spot, "a spot exists");
+  const at = { ...legend, left: spot.left, top: spot.top };
+  assert.ok(![profile, card].some((o) => boxesIntersect(at, o)), JSON.stringify(spot));
+  assert.ok(boxInside(at, PAGE));
+  // nearest: right of the card, just above the profile
+  assert.equal(spot.left, 68 + 352 + PANEL_GAP);
+  assert.equal(spot.top, 703 - 414 - PANEL_GAP);
+});
+
+test("placeClear: where it is when nothing is in the way; null when there is no room", () => {
+  const legend = B(500, 300, 272, 200);
+  assert.deepEqual(placeClear(legend, [B(0, 56, 300, 300)], PAGE), { left: 500, top: 300 });
+  // a phone with the sheet over all of it
+  const phone = B(0, 56, 390, 788);
+  assert.equal(placeClear(B(64, 60, 92, 46), [B(0, 56, 390, 788)], phone), null);
+  // bigger than the page
+  assert.equal(placeClear(B(0, 0, 2000, 10), [], PAGE), null);
+});
+
+test("placeClear: an off-page panel comes back inside", () => {
+  const spot = placeClear(B(1300, 800, 272, 200), [], PAGE)!;
+  assert.deepEqual(spot, { left: 1440 - 272, top: 900 - 200 });
+});
+
+test("shrinkToClear: a panel ends above what is below it; never under the minimum; not for an overlap above", () => {
+  const profile = B(0, 703, 1440, 197);
+  // the card 68..833 over the profile: it keeps its top and ends 8 px above it
+  assert.equal(shrinkToClear(B(68, 68, 352, 765), [profile], PAGE), 703 - PANEL_GAP - 68);
+  // the Time Machine 218..848 over the profile
+  assert.equal(shrinkToClear(B(64, 218, 300, 630), [profile], PAGE), 703 - PANEL_GAP - 218);
+  // too little room left: null
+  assert.equal(shrinkToClear(B(64, 600, 300, 250), [profile], PAGE), null);
+  // the obstacle is at its top (shrinking cannot help)
+  assert.equal(shrinkToClear(B(64, 218, 300, 630), [B(0, 200, 400, 60)], PAGE), null);
+  // only the page's bottom
+  assert.equal(shrinkToClear(B(64, 218, 300, 800), [], PAGE), 900 - 218);
+  assert.ok(SHRINK_MIN_PX >= 120);
+});
+
+test("the ranking: the profile dock and the open card first; buttons under a sheet step aside; the Legend last", () => {
+  const sel = DATA_PANELS.map((p) => p.selector);
+  assert.deepEqual(sel, [".vt-rail-menu-open .vt-rail-flyout", "[data-vt-flight-profile]", ".vt-site-card:not(.vt-site-card-min)", ".vt-map-fab", "[data-vt-nav-fab]", "[data-vt-rail-btn]", ".vt-map-statusbar", ".vt-layer-panel",
+    "[data-vt-timescrub-panel]", ".vt-site-card-min", "[data-vt-nav]", "[data-vt-legend-float]"]);
+  const at = (q: string) => DATA_PANELS.find((p) => p.selector === q)!;
+  assert.equal(at(".vt-site-card:not(.vt-site-card-min)").move, undefined, "the card the user reads is never moved");
+  assert.equal(at(".vt-site-card-min").move, true, "its folded pill is");
+  assert.equal(at("[data-vt-legend-float]").hide, true);
+  assert.equal(at("[data-vt-nav]").phone, undefined, "the map controls are not moved on phones");
+});
+
+test("isPanelDragging: true from a grip press until release (the arbiter waits for the hand)", () => {
+  const g = globalThis as { window?: unknown };
+  const had = "window" in g;
+  g.window = { innerWidth: 1440 };
+  try {
+    const el = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 10, height: 10 }), offsetParent: null, style: {} } as unknown as HTMLElement;
+    const d = panelDragProps("t", () => el, () => false);
+    const ev = { clientX: 1, clientY: 1, pointerId: 1, target: null, preventDefault() {} };
+    assert.equal(isPanelDragging(), false);
+    d.onPointerDown(ev);
+    assert.equal(isPanelDragging(), true);
+    d.onPointerCancel(ev);
+    assert.equal(isPanelDragging(), false);
+  } finally {
+    if (!had) delete g.window;
+  }
+});
