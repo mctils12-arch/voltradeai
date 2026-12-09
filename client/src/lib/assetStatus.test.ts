@@ -8,7 +8,7 @@ import path from "node:path";
 import {
   ASSET_STATUS_ORDER, ASSET_STATUS_LABEL, ASSET_STATUS_TOKEN, ASSET_STATUS_COLOR, ASSET_STATUS_DASH, ASSET_STATUS_LINE_OPACITY,
   ASSET_STATUS_LEGEND_BORDER, SODIR_PHASE_STATUS, sodirPhaseStatus, sodirPhaseExpression, isAssetStatus, sinceWords,
-  WELL_STATUS_ORDER, WELL_STATUS_COLOR, WELL_STATUS_TOKEN, WELL_STATUS_LABEL, isWellStatus,
+  WELL_STATUS_ORDER, WELL_STATUS_COLOR, WELL_STATUS_TOKEN, WELL_STATUS_LABEL, isWellStatus, STATUS_MARK, statusIconName,
 } from "./assetStatus.ts";
 import { DESIGN_TOKEN_VALUE } from "./designTokens.ts";
 
@@ -92,6 +92,32 @@ test("Sodir phase decode: the table, any case, and anything else is unknown (nev
   const e = sodirPhaseExpression("ph");
   for (const [k, v] of Object.entries(SODIR_PHASE_STATUS)) assert.equal(e[e.indexOf(k) + 1], v);
   assert.equal(e[e.length - 1], "unknown");
+});
+
+/** Pairs of statuses in one point layer that a reader cannot tell apart: colour contrast under 3:1 AND the same mark. */
+function indistinguishable(order: readonly string[], color: Record<string, string>, mark: Record<string, string>): string[] {
+  const bad: string[] = [];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = i + 1; j < order.length; j++) {
+      const [a, b] = [order[i], order[j]];
+      const r = contrast(color[a], color[b]);
+      if (r < 3 && mark[a] === mark[b]) bad.push(`${a}/${b} ${r.toFixed(2)}`);
+    }
+  }
+  return bad;
+}
+
+test("every two statuses in one point layer differ by 3:1 or by their mark (lead's rule 2026-12-08)", () => {
+  // the control: colour alone (every mark the same) fails, e.g. completed #7cc4ff vs construction #4d9fff at 1.45
+  const noMarks = Object.fromEntries(WELL_STATUS_ORDER.map((s) => [s, "none"]));
+  const colourOnly = indistinguishable(WELL_STATUS_ORDER, WELL_STATUS_COLOR, noMarks);
+  assert.ok(colourOnly.some((p) => p.startsWith("construction/completed") || p.startsWith("completed/construction")), colourOnly.join(", "));
+  // the rule holds with the marks, for platforms (six classes) and wells (seven)
+  assert.deepEqual(indistinguishable(ASSET_STATUS_ORDER, ASSET_STATUS_COLOR, STATUS_MARK), []);
+  assert.deepEqual(indistinguishable(WELL_STATUS_ORDER, WELL_STATUS_COLOR, STATUS_MARK), []);
+  assert.equal(new Set(WELL_STATUS_ORDER.map((s) => STATUS_MARK[s])).size, WELL_STATUS_ORDER.length, "one mark per status");
+  assert.equal(STATUS_MARK.unknown, "none");
+  assert.equal(statusIconName("vt-well-development", "abandoned"), "vt-well-development--abandoned");
 });
 
 test("sinceWords reads a year from a source date and nothing from nothing", () => {

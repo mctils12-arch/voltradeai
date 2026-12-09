@@ -23,7 +23,7 @@ import { fmtKm, fmtMillimeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
 import {
   ASSET_STATUS_DASH, ASSET_STATUS_LABEL, ASSET_STATUS_LEGEND_BORDER, ASSET_STATUS_LINE_OPACITY, ASSET_STATUS_ORDER, APPROXIMATE_DASH,
-  isAssetStatus, sodirPhaseExpression, sodirPhaseStatus, type AssetStatus,
+  isAssetStatus, sodirPhaseExpression, sodirPhaseStatus, dashSwatch, type AssetStatus,
 } from "./assetStatus.ts";
 
 export type PipeSubstance = "crude" | "oil" | "products" | "gas" | "ngl" | "oil_gas" | "co2" | "hydrogen";
@@ -186,9 +186,10 @@ export function pipeOpacityExpression(): unknown[] {
 }
 /** Legend rows for the status dimension, from the same tables as the map (CLAUDE.md SYMBOLS NOT DOTS).
  *  The two merged codes of the current build are listed only while such tiles are served. */
-export function pipeStatusLegendRows(legacyTiles = true): { status: PipeStatusClass; label: string; border: string; opacity: number }[] {
+export function pipeStatusLegendRows(legacyTiles = true): { status: PipeStatusClass; label: string; border: string; opacity: number; swatch: string }[] {
   return PIPE_STATUS_CLASS_ORDER.filter((s) => legacyTiles || (s !== "inactive_unsplit" && s !== "planned_unsplit"))
-    .map((st) => ({ status: st, label: PIPE_STATUS_CLASS_LABEL[st], border: PIPE_STATUS_CLASS_BORDER[st], opacity: PIPE_STATUS_CLASS_OPACITY[st] }));
+    .map((st) => ({ status: st, label: PIPE_STATUS_CLASS_LABEL[st], border: PIPE_STATUS_CLASS_BORDER[st], opacity: PIPE_STATUS_CLASS_OPACITY[st],
+      swatch: dashSwatch(PIPE_STATUS_CLASS_DASH[st], "#cbd5e1", PIPE_STATUS_CLASS_OPACITY[st]) }));
 }
 
 export function pipelineLayerDef(contractTiles = false): Record<string, unknown> {

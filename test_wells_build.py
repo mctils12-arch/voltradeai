@@ -89,7 +89,7 @@ def test_feature_shape_and_per_row_ids(tmp_path):
     recs, _ = wb.boem_records(boem_zip([boem_row("9", "DRL"), boem_row("9", "PA")]))
     counts = wb.write_contract(recs, str(tmp_path), {"boem": "2026-12-08", "sodir": "2026-12-08", "nsta": "2026-12-08"})
     feats = [json.loads(line) for line in open(tmp_path / "wells.geojsonl")]
-    assert counts == {"boem": 2} and len({f["id"] for f in feats}) == 2
+    assert counts == {"boem": 2, "registers_agg": 4} and len({f["id"] for f in feats}) == 2
     p = feats[0]["properties"]
     assert p["source"] == "boem" and p["confidence"] == "source" and p["zg"] == 0 and "tippecanoe" not in feats[0]
     assert feats[1]["properties"]["zg"] == 8 and feats[1]["properties"]["sid"] == "9#2"
@@ -100,7 +100,7 @@ def test_feature_shape_and_per_row_ids(tmp_path):
     spec = json.load(open(tmp_path / "spec.json"))
     assert spec["contract"] == 1 and spec["id"] == "wells"
     assert all(s["commercial_use"] is True and s["licence_clause"] for s in spec["sources"])
-    sub = spec["sublayers"][0]
+    sub = next(s for s in spec["sublayers"] if s["id"] == "wells")
     assert sub["fields"]["status"]["enum"] == list(wb.STATUSES)
     assert sorted({r["minzoom"] for r in sub["lod"]}) == sorted(set(wb.GATE.values()))
 
@@ -115,3 +115,27 @@ def test_tables_equal_the_client_registry():
     assert list(wb.KINDS) == re.findall(r'"([a-z_]+)"', kinds)
     assert re.search(r"WELL_MAX_FEATURES = (\d+)", wells).group(1) == str(wb.MAX_FEATURES)
     assert set(wb.GATE) == set(wb.STATUSES)
+    levels = re.search(r"WELL_AGG_LEVELS: [^=]+= \[(.+?)\];", wells).group(1)
+    assert [(int(a), float(b)) for a, b in re.findall(r"\[(\d+), (\d+(?:\.\d+)?)\]", levels)] == list(wb.AGG_LEVELS)
+
+
+def test_aggregate_counts_exactly_the_wells_not_drawn_individually_at_each_zoom():
+    import random
+    rnd = random.Random(7)
+    recs = [{"source": "boem", "sid": str(i), "lon": rnd.uniform(-98, 10), "lat": rnd.uniform(20, 62),
+             "status": rnd.choice(wb.STATUSES), "code": "x", "kind": "development"} for i in range(3000)]
+    agg = wb.aggregate_features(recs)
+    for z in range(0, 6):
+        level = wb.level_for_zoom(z)
+        total = sum(f["properties"]["point_count"] for f in agg if f["properties"]["zl"] == level)
+        individual = sum(1 for r in recs if wb.GATE[r["status"]] <= z)
+        assert total + individual == len(recs), f"z{z}: {total} + {individual}"
+    for f in agg:
+        p = f["properties"]
+        assert p["confidence"] == "derived" and p["source"] == wb.AGG_SOURCE and p["zg"] == p["zl"]
+        assert p["point_count"] == sum(p.get(f"c_{s}", 0) for s in wb.STATUSES)
+        assert "c_construction" not in p and "c_proposed" not in p      # drawn individually from z0, never counted
+        deg = p["cell_deg"]
+        lon, lat = f["geometry"]["coordinates"]
+        assert abs(((lon + 180) / deg) % 1 - 0.5) < 1e-6 and abs(((lat + 90) / deg) % 1 - 0.5) < 1e-6   # the cell centre
+    assert len({f["id"] for f in agg}) == len(agg)

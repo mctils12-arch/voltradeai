@@ -8,6 +8,7 @@ import { WELL_STATUS_ORDER, WELL_STATUS_COLOR, ASSET_STATUS_ORDER } from "./asse
 import {
   WELL_KIND_ORDER, WELL_KIND_ICON, WELL_KIND_LABEL, WELL_LAYER_ID, WELL_SOURCE_ID, WELL_SOURCE_LAYER,
   wellLayerDef, wellIconExpression, wellColorExpression, addWellLayer, removeWellLayer, wellDetail, wellLegendRows, wellStatusNote,
+  wellAggLayerDefs, wellAggDetail, WELL_AGG_LEVELS, WELL_AGG_ICON,
 } from "./wells.ts";
 
 const facts = (c: { facts: { label: string; value: string }[] }) => Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
@@ -53,7 +54,7 @@ test("add then remove leaves nothing behind (teardown on toggle-off); the source
   };
   addWellLayer(map, { type: "vector", url: "pmtiles:///tiles-r2/wells_v.pmtiles" });
   addWellLayer(map, { type: "vector", url: "pmtiles:///tiles-r2/wells_v.pmtiles" });
-  assert.deepEqual([...layers.keys()], [WELL_LAYER_ID]);
+  assert.deepEqual([...layers.keys()], ["wells-agg-0", "wells-agg-2", "wells-agg-4", "wells-agg-5", WELL_LAYER_ID]);
   assert.equal(sources.get(WELL_SOURCE_ID)?.url, "pmtiles:///tiles-r2/wells_v.pmtiles");
   assert.match(String(sources.get(WELL_SOURCE_ID)?.attribution), /OGA/);
   assert.equal(removeWellLayer(map), true);
@@ -94,4 +95,53 @@ test("status line names every register, its count and its age (Law V)", () => {
   assert.match(n, /BOEM 56,502 \(as of 2026-12-08\)/);
   assert.match(n, /Sodir 9,671/);
   assert.match(wellStatusNote(null), /no tileset served/);
+});
+
+test("the map draws purpose + status mark: every (purpose, status) icon the expression can name is in the registry", () => {
+  const names = new Set(iconNames());
+  for (const k of WELL_KIND_ORDER) for (const s of WELL_STATUS_ORDER) assert.ok(names.has(`${WELL_KIND_ICON[k]}--${s}`), `${k}--${s}`);
+  const e = JSON.stringify((wellLayerDef() as { layout: Record<string, unknown> }).layout["icon-image"]);
+  assert.ok(e.startsWith('["concat"') && e.includes('"--"'));
+  for (const r of wellLegendRows().statuses) assert.ok(names.has(r.icon), r.icon);
+});
+
+test("the z0-z5 aggregate: one layer per level, zoom ranges that tile 0..6 without overlap, valid, labelled as an aggregate", () => {
+  const defs = wellAggLayerDefs() as { id: string; minzoom: number; maxzoom: number; filter: unknown[]; layout: Record<string, unknown> }[];
+  assert.deepEqual(defs.map((d) => [d.minzoom, d.maxzoom]), [[0, 2], [2, 4], [4, 5], [5, 6]]);
+  for (const [i, d] of defs.entries()) assert.deepEqual(d.filter, ["==", ["get", "zl"], WELL_AGG_LEVELS[i][0]]);
+  assert.ok(iconNames().includes(WELL_AGG_ICON));
+  const style = { version: 8 as const, glyphs: "https://x/{fontstack}/{range}.pbf",
+    sources: { wells: { type: "vector" as const, url: "pmtiles:///tiles-r2/wells_x.pmtiles" } }, layers: defs };
+  assert.deepEqual(validateStyleMin(style as never).map((e: { message: string }) => e.message), []);
+  const c = wellAggDetail({ point_count: 1204, zl: 4, cell_deg: 2, c_abandoned: 800, c_completed: 404 });
+  assert.equal(c.title, "1,204 wells in this area; zoom in for each well");
+  assert.match(JSON.stringify(c.facts), /cell's centre, not a well/);
+  assert.equal(c.sourceTag, "AGGREGATE");
+  assert.deepEqual(c.facts.slice(0, 2).map((f) => [f.label, f.value]), [["Completed", "404"], ["Abandoned or decommissioned", "800"]]);
+});
+
+test("Law IV: declared cap and VRAM budget, module dispose() tears down what was added; status line from the tileset entry and the clock", async () => {
+  const mod = await import("./wells.ts");
+  const { verifyLayerContract } = await import("../render/layerContract.ts");
+  assert.deepEqual(verifyLayerContract("wells", mod as never), []);
+  const layers = new Map<string, unknown>(); const sources = new Map<string, unknown>();
+  const map = {
+    getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, s); },
+    removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
+    addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+  };
+  mod.addWellLayer(map, { type: "vector", url: "pmtiles:///tiles-r2/wells_x.pmtiles" });
+  assert.ok(layers.size > 0);
+  mod.dispose();
+  mod.dispose();
+  assert.equal(layers.size + sources.size, 0);
+  const now = Date.parse("2026-12-10T12:00:00Z");
+  const entry = { held: null, manifest: { built_at: "2026-12-08T21:37:20Z", source_date: "2026-12-08",
+    tileset: { sublayers: [{ id: "wells_agg", feature_count: 601 }, { id: "wells", feature_count: 79568 }] } } };
+  const line = mod.wellStatusLine(entry, now);
+  assert.match(line, /79,568 \(BOEM, Sodir, NSTA\)/);
+  assert.match(line, /registers as of 2026-12-08 \(2 days ago\)/);
+  assert.match(line, /built 1 day ago/);
+  assert.match(mod.wellStatusLine({ ...entry, held: { since: 1, reason: "x" } }, now), /last one it read/);
+  assert.match(mod.wellStatusLine(null, now), /no tileset is served yet/);
 });

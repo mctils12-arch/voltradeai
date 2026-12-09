@@ -124130,3 +124130,31 @@ TESTS:
 OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry row and a manifest): scripts/cable_faults_build.py now has DATASET_ID cable_faults, --manifest-only, and publishes through the shrink guard. datacore/datasets.json row (rebased onto the cadence scheduler #2019 and stale alarm #2018, which require a numeric cadence): rebuild_every_h 168 (a cheap no-op rebuild from the committed record: there is no upstream to poll, a session adds a fault and runs the builder), max_age_h 720 measured from the record's compiled date (a fault list nobody has reviewed for 30 days is called stale), budget_s 60; the builder accepts the scheduler's --cache and fetches nothing; shrink feature_count 0.1, faults 0.1, with_marker 0.1, so losing one of the 9 reported faults is refused unless --allow-shrink says why; `open` is recorded and not judged (a repaired fault closes). The manifest is recorded with --manifest-only on a clean checkout, in its own commit after this one: first version, builder git_dirty false.
 CLOCK AND HONESTY (lead, 2026-12-09, stale-on-arrival check): the dataset's clock is the record's new `reviewed` field (2026-12-08: the day every row was checked against its source and new reports were searched for), stated by whoever reviews it; the builder refuses a record without it and never uses the build date. The reports' own dates are facts about each fault and do not age the dataset (the oldest, 2026-07-01, would make it stale on arrival against 720 h); no report gets its own limit and max_age_h is unchanged. Found during the check: PEACE's stated end, 2026-12-10, is a SCHEDULED repair window ("1-10 Dec"), after the review date, yet the card said "repaired". A fault is now open unless the source reported an end on or before the review date; the card says "end scheduled by the source; not reported done". The status line and Legend now also say the list is not complete (status line: last reviewed date). Tests: test_cable_faults_build.py 4 -> 6 (the clock is the review date, a record without one is refused; a later end is scheduled), cableFaults.test.ts adds the scheduled-end and not-complete assertions (the status-line regex now requires the longer sentence).
 STARVED: no (next: the cable-ships RAW overlay, MMSIs from Wikidata cable-layer items; the vessel_history probe's first reading after deploy).
+## 2026-12-08 [PRODUCT] — same wells branch, follow-up (lead's two asks): statuses told apart by SHAPE as well as colour; the z0-z5 wells aggregate
+VERSION: v1.0.1662.
+1. DISTINGUISHABLE STATUSES. Lead's rule: any two status colours in one layer differ by at least 3:1 against each other, or the two classes differ in shape.
+PRIOR: the token colours cannot all differ by 3:1, because they are all light colours on a dark map, so shape must carry status.
+MEASURED (pairwise contrast between the status tokens):
+| | operating | construction | proposed | shut_in | abandoned | unknown | completed |
+| operating #4ade80 | 1 | 1.56 | 1.52 | 1.04 | 2.34 | 1.04 | 1.08 |
+| construction #4d9fff | | 1 | 1.03 | 1.50 | 1.50 | 1.51 | 1.45 |
+| proposed #c084fc | | | 1 | 1.46 | 1.54 | 1.46 | 1.41 |
+| shut_in #fbb24c | | | | 1 | 2.24 | 1.00 | 1.03 |
+| abandoned #6680a0 | | | | | 1 | 2.25 | 2.17 |
+| unknown #b3c2d8 | | | | | | 1 | 1.04 |
+No pair reaches 3:1, and no other token set would: --text-primary against abandoned is the best pair at 3.65.
+FIX:
+- Points (platforms and wells): every status carries its own mark on the symbol, in the top-right corner, cut free of the silhouette. The marks are: operating disc, completed ring, construction triangle, proposed plus, shut_in bar, abandoned cross, unknown none (most points; a mark would claim something). The registry draws "<kind icon>--<status>" for the 5 platform and 5 well kinds. The map's icon-image is concat(kind, "--", status), and the Legend shows each status on the neutral silhouette with its mark. Colours stay the tokens.
+- Lines (pipelines): colour is commodity, so the dash is the shape. Every class must have its own dash. Today operating and unknown were both solid; unknown is now [10, 0.8] (near-solid with a short break; sub-pixel on thin low-zoom lines). The Legend draws each line status as an SVG swatch of the same dash (dashSwatch), replacing the CSS border approximation.
+TEST: assetStatus.test.ts adds the pairwise rule. The colour-only control inside the test reports completed/construction 1.45 (among others), and the rule passes with the marks for platforms (6) and wells (7). pipelines.test.ts adds: all 8 line classes have distinct dashes, unknown included. wells.test.ts adds: every (purpose, status) icon the expression can name is in the registry. CONTROL (old assetStatus.ts): "does not provide an export named 'STATUS_MARK'".
+2. WELLS AGGREGATE. Sublayer `wells_agg` in the same tileset; no bake change was needed.
+- Levels (first zoom served, cell size): (0, 10°), (2, 5°), (4, 2°), (5, 1°).
+- Each feature is a point at the CELL CENTRE (not a well). It carries point_count, a count per status class, `zl`, `cell_deg` and confidence "derived".
+- It counts only wells not drawn individually at that zoom. The page draws level zl from its zoom to the next level's (four symbol layers with a zl filter): a dashed-square aggregate symbol with its count.
+- Card: "1,204 wells in this area; zoom in for each well".
+VERIFIED on the real build: at every zoom 0-5, aggregate point_count (79,470) + wells individually present (98) = 79,568, all wells. Cells per level: z0-1 30, z2-3 58, z4 166, z5 347 (601 features).
+RE-BAKE: wells_20261208t213720z_c70c64a5.pmtiles, 16,531,821 B, z0-10, 80,169 features.
+- wells_agg: z0 7,657 B / 30; z2 4,533 B / 88; z4 3,673 B / 254; z5 4,171 B / 601 (tile sizes include both sublayers).
+- wells: unchanged from z6 (z8 largest 491,223 B).
+- Aggregate features stop at z5 (sublayer maxzoom).
+RESULT vs PRIOR: as expected on both.

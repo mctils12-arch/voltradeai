@@ -18,7 +18,7 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/offshorePlatforms.test.ts`.
 
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
-import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, type AssetStatus } from "./assetStatus.ts";
+import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, statusIconExpression, statusIconName, type AssetStatus } from "./assetStatus.ts";
 
 export type PlatformKind = "fixed" | "floating" | "subsea" | "loading" | "unstated";
 /** Status = the shared six-class decode (lib/assetStatus.ts), written by the builder as `st`. */
@@ -42,6 +42,10 @@ export const PLATFORM_KIND_ICON: Readonly<Record<PlatformKind, string>> = {
 export const PLATFORM_STATUS_LABEL: Readonly<Record<PlatformStatus, string>> = ASSET_STATUS_LABEL;
 /** DESIGN.md theme tokens, one per status (lib/assetStatus.ts ASSET_STATUS_TOKEN). */
 export const PLATFORM_STATUS_COLOR: Readonly<Record<PlatformStatus, string>> = ASSET_STATUS_COLOR;
+/** Legend icon per status: the neutral platform silhouette carrying that status's mark (the map draws kind + mark). */
+export const PLATFORM_STATUS_ICON: Readonly<Record<PlatformStatus, string>> = Object.fromEntries(
+  ASSET_STATUS_ORDER.map((s) => [s, statusIconName("vt-plat-unstated", s)]),
+) as Record<PlatformStatus, string>;
 export const PLATFORM_SOURCE_LABEL: Readonly<Record<PlatformSource, string>> = {
   boem: "BOEM platform register (US Gulf; public information)",
   sodir: "Norwegian Offshore Directorate FactPages (NLOD 2.0)",
@@ -78,7 +82,7 @@ export function platformLayerDef(): Record<string, unknown> {
   return {
     id: PLATFORM_LAYER_ID, type: "symbol", source: PLATFORM_SOURCE_ID,
     layout: {
-      "icon-image": platformIconExpression(),
+      "icon-image": statusIconExpression(platformIconExpression(), PLATFORM_STATUS_ORDER, "st"),   // kind silhouette + status mark
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.3, 6, 0.42, 10, 0.6, 14, 0.75],
       // both off below the declutter zoom, so platforms collide with each other and the sort key decides
       "icon-allow-overlap": ["step", ["zoom"], false, PLATFORM_DECLUTTER_BELOW_ZOOM, true],

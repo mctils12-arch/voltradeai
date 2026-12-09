@@ -16,7 +16,8 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/wells.test.ts`.
 
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
-import { WELL_STATUS_COLOR, WELL_STATUS_LABEL, WELL_STATUS_ORDER, isWellStatus, type WellStatus } from "./assetStatus.ts";
+import { tokenColor } from "./designTokens.ts";
+import { WELL_STATUS_COLOR, WELL_STATUS_LABEL, WELL_STATUS_ORDER, isWellStatus, statusIconExpression, statusIconName, type WellStatus } from "./assetStatus.ts";
 
 export type WellKind = "exploration" | "development" | "injection" | "other" | "unstated";
 export type WellSource = "boem" | "sodir" | "nsta";
@@ -69,7 +70,7 @@ export function wellLayerDef(): Record<string, unknown> {
   return {
     id: WELL_LAYER_ID, type: "symbol", source: WELL_SOURCE_ID, "source-layer": WELL_SOURCE_LAYER,
     layout: {
-      "icon-image": wellIconExpression(),
+      "icon-image": statusIconExpression(wellIconExpression(), WELL_STATUS_ORDER),   // purpose mark + status mark
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.22, 8, 0.3, 12, 0.42, 15, 0.55],
       "icon-allow-overlap": ["step", ["zoom"], false, WELL_DECLUTTER_BELOW_ZOOM, true],
       "icon-ignore-placement": ["step", ["zoom"], false, WELL_DECLUTTER_BELOW_ZOOM, true],
@@ -90,13 +91,73 @@ export interface WellMap {
 }
 
 /** `source` = the tileset's vector source spec from lib/tileset.ts (pmtiles url from the served manifest). */
+// ── the aggregate at z0-z5 (sublayer `wells_agg`, scripts/wells_build.py AGG_LEVELS) ──
+/** (first zoom, cell degrees) of each aggregate level; level zl is drawn from its zoom up to the next level's. */
+export const WELL_AGG_LEVELS: readonly (readonly [number, number])[] = [[0, 10], [2, 5], [4, 2], [5, 1]];
+export const WELL_AGG_ICON = "vt-agg-cell";
+export const WELL_AGG_COLOR = WELL_STATUS_COLOR.unknown;   // neutral: an aggregate has no single status
+export const WELL_AGG_LAYER_PREFIX = "wells-agg-";
+export const WELL_AGG_LEGEND_LABEL = "Wells counted per area (zoomed out; zoom in for each well)";
+
+export function wellAggLayerDefs(): Record<string, unknown>[] {
+  return WELL_AGG_LEVELS.map(([zl], i) => ({
+    id: `${WELL_AGG_LAYER_PREFIX}${zl}`, type: "symbol", source: WELL_SOURCE_ID, "source-layer": "wells_agg",
+    minzoom: zl, maxzoom: i + 1 < WELL_AGG_LEVELS.length ? WELL_AGG_LEVELS[i + 1][0] : WELL_ZOOMS.standing,
+    filter: ["==", ["get", "zl"], zl],
+    layout: {
+      "icon-image": WELL_AGG_ICON,
+      "icon-size": ["interpolate", ["linear"], ["get", "point_count"], 1, 0.45, 100, 0.7, 5000, 1.1],
+      "icon-allow-overlap": true, "text-allow-overlap": true,
+      "text-field": ["case", [">=", ["get", "point_count"], 1000],
+        ["concat", ["to-string", ["/", ["round", ["/", ["get", "point_count"], 100]], 10]], "k"], ["to-string", ["get", "point_count"]]],
+      "text-font": ["Open Sans Semibold"], "text-size": 11,
+    },
+    paint: { "icon-color": WELL_AGG_COLOR, "icon-opacity": 0.85, "text-color": tokenColor("--text-secondary"), "text-halo-color": "#0b1220", "text-halo-width": 1.2 },
+  }));
+}
+
+export function wellAggDetail(p: WellProps): WellCard {
+  const n = Number(p.point_count) || 0;
+  const deg = Number(p.cell_deg);
+  const facts: { label: string; value: string }[] = [];
+  for (const s of WELL_STATUS_ORDER) {
+    const c = Number(p[`c_${s}`]);
+    if (Number.isFinite(c) && c > 0) facts.push({ label: WELL_STATUS_LABEL[s].split(" (")[0], value: c.toLocaleString("en-US") });
+  }
+  facts.push({ label: "Area", value: Number.isFinite(deg) ? `a ${deg}° × ${deg}° cell; the mark is the cell's centre, not a well` : "a grid cell" });
+  facts.push({ label: "Source", value: "Count of the BOEM, Sodir and NSTA registers' wells (derived)" });
+  return {
+    title: `${n.toLocaleString("en-US")} wells in this area; zoom in for each well`,
+    subtitle: "Aggregate · derived count",
+    body: "Wells being drilled or permitted now are drawn individually at every zoom and are not in this count.",
+    facts, sourceTag: "AGGREGATE", sourceUrl: "https://www.data.boem.gov/Well/Borehole/Default.aspx",
+  };
+}
+
+// ── Law IV (RENDERING & MOTION LAW): declared cap, VRAM budget, teardown ─────
+/** Feature cap = the build's MAX_FEATURES (the bake refuses more). */
+export const maxFeatures = WELL_MAX_FEATURES;
+/** VRAM budget in MB: vector tiles in view (largest tile 491 KB at z8) plus the symbol atlas; MapLibre's tile
+ *  cache, not this layer, holds the tiles, so the budget is the share this layer can add on screen. */
+export const vramBudget = 24;
+let attached: WellMap | null = null;
+/** Teardown on toggle-off: removes this layer's style layers and source from the map it was added to. Idempotent. */
+export function dispose(): void {
+  if (attached) removeWellLayer(attached);
+  attached = null;
+}
+
+/** `source` = tilesetSource(entry) from lib/tileset.ts (pmtiles url from the served manifest). */
 export function addWellLayer(map: WellMap, source: Record<string, unknown>): void {
+  attached = map;
   if (!map.getSource(WELL_SOURCE_ID)) map.addSource(WELL_SOURCE_ID, { ...source, attribution: WELL_ATTRIBUTION });
+  for (const def of wellAggLayerDefs()) if (!map.getLayer(def.id as string)) map.addLayer(def);
   if (!map.getLayer(WELL_LAYER_ID)) map.addLayer(wellLayerDef());
 }
 
 export function removeWellLayer(map: WellMap): boolean {
   try {
+    for (const [zl] of WELL_AGG_LEVELS) if (map.getLayer(`${WELL_AGG_LAYER_PREFIX}${zl}`)) map.removeLayer(`${WELL_AGG_LAYER_PREFIX}${zl}`);
     if (map.getLayer(WELL_LAYER_ID)) map.removeLayer(WELL_LAYER_ID);
     if (map.getSource(WELL_SOURCE_ID)) map.removeSource(WELL_SOURCE_ID);
     return true;
@@ -106,10 +167,10 @@ export function removeWellLayer(map: WellMap): boolean {
 }
 
 /** Legend rows, from the same tables the map draws. */
-export function wellLegendRows(): { kinds: { kind: WellKind; icon: string; label: string }[]; statuses: { status: WellStatus; color: string; label: string }[] } {
+export function wellLegendRows(): { kinds: { kind: WellKind; icon: string; label: string }[]; statuses: { status: WellStatus; icon: string; color: string; label: string }[] } {
   return {
     kinds: WELL_KIND_ORDER.map((k) => ({ kind: k, icon: WELL_KIND_ICON[k], label: WELL_KIND_LABEL[k] })),
-    statuses: WELL_STATUS_ORDER.map((s) => ({ status: s, color: WELL_STATUS_COLOR[s], label: WELL_STATUS_LABEL[s] })),
+    statuses: WELL_STATUS_ORDER.map((s) => ({ status: s, icon: statusIconName("vt-well-unstated", s), color: WELL_STATUS_COLOR[s], label: WELL_STATUS_LABEL[s] })),
   };
 }
 
@@ -164,6 +225,38 @@ export function wellDetail(p: WellProps, units: UnitSystem = getUnits()): WellCa
     WELL_NOT_SHOWN_NOTE,
   ].filter(Boolean).join("\n\n");
   return { title, subtitle, body, facts, sourceTag: src.toUpperCase(), sourceUrl };
+}
+
+/** The served tileset entry, as lib/tileset.ts's TilesetEntryView gives it (only the fields read here). */
+export interface WellTilesetEntry {
+  manifest: {
+    built_at: string;
+    source_date?: string | null;
+    sources?: Array<{ name: string; as_of?: string | null }>;
+    tileset: { sublayers: Array<{ id: string; feature_count: number }> };
+  };
+  held: { since: number; reason: string } | null;
+}
+const DAY_MS = 86_400_000;
+const ago = (iso: string | null | undefined, nowMs: number): string | null => {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const d = Math.max(0, Math.floor((nowMs - t) / DAY_MS));
+  return d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`;
+};
+/** The layer's status line (Law V) from the tileset entry the server serves and the clock: how many wells, the
+ *  registers' data date, the build date, and when the server is holding an older version. */
+export function wellStatusLine(e: WellTilesetEntry | null | undefined, nowMs: number): string {
+  if (!e) return "Offshore oil and gas wells: no tileset is served yet.";
+  const wells = e.manifest.tileset.sublayers.filter((s) => s.id === "wells").reduce((n, s) => n + (s.feature_count || 0), 0);
+  const src = ago(e.manifest.source_date, nowMs), built = ago(e.manifest.built_at, nowMs);
+  return [
+    `Offshore oil and gas wells: ${wells.toLocaleString("en-US")} (BOEM, Sodir, NSTA)`,
+    src ? `registers as of ${String(e.manifest.source_date).slice(0, 10)} (${src})` : "the registers' dates are not stated",
+    built ? `built ${built}` : null,
+    e.held ? "the server could not re-read the published version; this is the last one it read" : null,
+    "symbol = purpose + status mark, colour = status; zoomed out, counts per area",
+  ].filter(Boolean).join(" · ");
 }
 
 /** Status line from the served manifest: counts by source and each register's age (Law V). */
