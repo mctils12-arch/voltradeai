@@ -22,6 +22,20 @@
    "source_date": "2026-12-08",
    "feature_count": 9
   },
+  "cable_ships": {
+   "dataset_id": "cable_ships",
+   "version": "20261208-ee31cfea",
+   "built_at": "2026-12-08",
+   "source_date": "2026-12-08",
+   "feature_count": 26,
+   "source_limits": [
+    {
+     "id": "icpc",
+     "as_of": "2026-12-08",
+     "max_age_h": 720
+    }
+   ]
+  },
   "cancerrates": {
    "dataset_id": "cancerrates",
    "version": "20260811T132000Z-928c0b19",

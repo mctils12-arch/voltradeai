@@ -144,6 +144,65 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "cable_ships": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_ships",
+   "version": "20261208-ee31cfea",
+   "status": "published",
+   "built_at": "2026-12-08",
+   "builder": {
+    "script": "scripts/cable_ships_build.py",
+    "git_sha": "49cd242dbd87df6b572c7079f33499fecb178293",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Wikidata: instance of cable layer (Q348741) with MMSI (P587)",
+     "as_of": "2026-12-08",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 26
+    },
+    {
+     "name": "ICPC Cableships of the World (names only; never drawn)",
+     "as_of": "2026-12-08",
+     "licence": "facts only (names)",
+     "id": "icpc",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 49,
+     "max_age_h": 720,
+     "max_age_note": "ICPC's names are hand-kept in the cable-faults record and re-read at its review (30 days); they only list which named ships have no MMSI and never draw one, so they are judged on their own and do not age the list the map draws, which is Wikidata read at every build"
+    }
+   ],
+   "source_date": "2026-12-08",
+   "licence": "CC0 1.0 (Wikidata)",
+   "attribution": "Wikidata (CC0)",
+   "feature_count": 26,
+   "coverage": {
+    "items": 61,
+    "left_out": 35,
+    "ships": 26
+   },
+   "artifacts": [
+    {
+     "path": "datacore/cable_ships.json",
+     "bytes": 7363,
+     "sha256": "a677a05fb20ec7648d26542d0a550dc75223a661fa05d4c3b1a59461adb55e12"
+    }
+   ],
+   "bytes": 7363,
+   "content_hash": "sha256:ee31cfea4b7932c8ab12251bed2ad085c9058f3f5c3efa52a4f9658fa408638d",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "cancerrates": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "cancerrates",
