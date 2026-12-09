@@ -118,6 +118,8 @@ export interface CableWikidata {
   approx?: { placed: { name: string; how: string; place?: string }[]; reference?: string };
 }
 export interface CableDoc {
+  /** Natural Earth country name -> ISO 3166-1 alpha-2, for the countries the file's ends reach. */
+  country_iso?: Record<string, string>;
   systems?: CableSystem[];
   groups?: CableGroup[];
   wikidata?: Record<string, CableWikidata>;
@@ -178,6 +180,9 @@ export interface CableCard {
   title: string;
   subtitle: string;
   body: string;
+  /** Link-outs only, never copied data: each landing country's live connectivity
+   *  pages (IODA, Cloudflare Radar), whose data is not licensed for our use. */
+  links: { label: string; href: string }[];
   /** The compact card (≤4 chips, always visible): the owner's first questions,
    *  answered in short form; the full answers are in `facts` behind DETAILS. */
   stats: { label: string; value: string }[];
@@ -203,6 +208,11 @@ export const CABLE_APPROX_NOTE =
 export const CABLE_APPROX_DASH = [3, 2.2];
 export const CABLE_APPROX_SOURCE_ID = "submarine-cables-approx";
 export const CABLE_APPROX_LAYER_ID = "submarine-cables-approx";
+/** The FCC report every capacity value comes from (a US government work, public domain). */
+export const FCC_CAPACITY_SOURCE = "FCC DA 25-1072, released 17 Dec 2025";
+export const CAPACITY_WITHHELD = `reported to the FCC, withheld at the filer's request (${FCC_CAPACITY_SOURCE})`;
+/** How many landing countries get link-outs (the card stays compact). */
+export const LINK_COUNTRIES_MAX = 4;
 export const CABLE_TRAFFIC_NOTE = "Not public: no source publishes live traffic on any submarine cable.";
 /** The audit of 2026-12-08 (research/experiments.md): every open-water end whose
  *  way names a source cites a coastal chart or notice, and the line stops where
@@ -341,6 +351,13 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     add("Design capacity", fmtDesignCapacity(wd?.design_gbps) ? `${fmtDesignCapacity(wd?.design_gbps)} (Wikidata; design capacity, not traffic)`
       : fmtDesignCapacity(wd?.wp?.design_gbps) ? `${fmtDesignCapacity(wd?.wp?.design_gbps)} (Wikipedia; design capacity, not traffic)` : NOT_IN_SOURCES);
     add("Traffic", CABLE_TRAFFIC_NOTE);
+    const f = wd?.fcc;
+    if (f && (f.available_gbps != null || f.withheld)) {
+      add("Lit capacity (FCC)", f.available_gbps != null
+        ? `${fmtDesignCapacity(f.available_gbps) || "0 Gbit/s"} available capacity reported to the FCC at 31 Dec 2024 (lit capacity, not traffic; ${FCC_CAPACITY_SOURCE})`
+        : CAPACITY_WITHHELD);
+      if (f.planned_gbps != null) add("Planned capacity (FCC)", `${fmtDesignCapacity(f.planned_gbps) || "0 Gbit/s"} planned for 31 Dec 2026 (${FCC_CAPACITY_SOURCE})`);
+    }
   }
   const volt = fmtVoltageTag(p.v) || fmtVoltageTag(sys?.voltage)
     || (wd?.voltage_v ? `${fmtVoltageTag(wd.voltage_v)} (Wikidata)` : null);
@@ -396,17 +413,29 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const subtitle = [CABLE_TYPE_SHORT[t], approx ? "approximate path" : null, status === "disused" ? "disused" : status === "planned" ? "planned" : null,
     oe > 0 ? "mapped section ends at sea" : null].filter(Boolean).join(" · ");
   const wp = wikipediaUrl(p.wp) || wikipediaUrl(sys?.wikipedia);
+  // live connectivity of the landing countries: link-outs only (IODA and Cloudflare Radar data are not
+  // licensed for our use; research/wishlist.md 2026-12-08), never shown as this cable's traffic
+  const links: { label: string; href: string }[] = [];
+  if (telecom) {
+    for (const c of reach.slice(0, LINK_COUNTRIES_MAX)) {
+      const iso = doc?.country_iso?.[c];
+      if (!iso || !/^[A-Z]{2}$/.test(iso)) continue;
+      links.push({ label: `${c}: connectivity (IODA)`, href: `https://ioda.inetintel.cc.gatech.edu/country/${iso}` });
+      links.push({ label: `${c}: traffic (Cloudflare Radar)`, href: `https://radar.cloudflare.com/${iso.toLowerCase()}` });
+    }
+  }
   const body = [
     sys ? `Part of OSM relation ${sys.rel}: https://www.openstreetmap.org/relation/${sys.rel}` : null,
     qid && wd ? `Wikidata item: https://www.wikidata.org/wiki/${qid}` : null,
     wp ? `Wikipedia article (linked, not copied; CC BY-SA): ${wp}` : null,
     wd?.tg_id ? `TeleGeography's page for this system (a link only; their data is licensed and not used here): https://www.submarinecablemap.com/submarine-cable/${wd.tg_id}` : null,
+    links.length ? "The country links open each landing country's live internet connectivity on IODA and Cloudflare Radar: a country can be served by many cables, so those pages are context, never this cable's traffic." : null,
     approx ? null : CABLE_COVERAGE_NOTE,
     approx ? `Facts from Wikidata (CC0)${wd?.wp ? ` and the Wikipedia article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}; not charted in OpenStreetMap.` :
     `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${wd?.wp ? `; facts marked Wikipedia from the article "${wd.wp.title}" (revision ${wd.wp.revid}, CC BY-SA 4.0)` : ""}${wd?.fcc ? "; facts marked FCC from US government records (public domain)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
   ].filter(Boolean).join("\n\n");
   const sourceTag = approx ? (wd?.wp ? "WIKIDATA · WIKIPEDIA · APPROX." : "WIKIDATA · APPROX.") : wd ? "OSM · WIKIDATA" : "OSM";
-  return { title, subtitle, body, stats, facts, sourceTag, sourceUrl };
+  return { title, subtitle, body, stats, facts, links, sourceTag, sourceUrl };
 }
 
 /** The open-water section ends as a point collection for the symbol layer

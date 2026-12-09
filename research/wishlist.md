@@ -5527,3 +5527,34 @@ NOT SCHEDULED, AND WHY (each row's builder_note says it):
 - The 171 power-grid archives are built one Geofabrik extract at a time and uploaded by hand.
 
 THE ASK: whether to activate a daily routine running the command above (about 1 build a day at most, about 3 a month in normal running). It needs no keys or spend: Overpass, BOEM, Sodir, EIA and Wikidata are free and keyless. Without it, the cables, platforms and pipelines rows turn STALE 90 days after their source dates (2027-03-07 for the first two, 2027-03-08 for pipelines). Power plants is not scheduled and reaches its 90-day limit on 2026-12-13 unless its EIA-860M refresh (scripts/eia860m_refresh_registry.py) runs and is committed.
+
+## 2026-12-08 — SUBMARINE CABLES, "what data is flowing": three internet-measurement feeds are free to read but not licensed for a site that will sell data; asking permission is the cheap step (map work order Part 3, Agent B)
+
+THE ASK FROM THE OWNER (2026-12-07): "what data they have flowing". No source publishes the traffic on a submarine cable. The card now says so, and it shows only labelled proxies.
+
+FREE, LAWFUL AND USED (US government work, public domain):
+- The FCC circuit-capacity report (47 CFR 43.82): available capacity per US-international cable at 31 December 2024, planned capacity for 2026, the year-by-year trend since 2007, and foreign landing countries.
+- Gaps:
+  - Filers may ask for confidentiality, and most do. For those cables the report prints "*" and the card says "withheld at the filer's request".
+  - The report covers only cables that land in the US.
+  - Available capacity is lit capacity, not traffic.
+
+FREE BUT NOT LICENSED FOR OUR USE (licences read at the source 2026-12-08):
+1. Cloudflare Radar.
+   - The API data: "Data available via Radar API endpoints or direct download from radar.cloudflare.com is made available under the CC BY-NC 4.0 license" (radar.cloudflare.com/about, Licensing Policies 2). Non-commercial: NO.
+   - Its embeddable charts are CC BY 4.0. The card links out to a landing country's Radar page and copies no data.
+   - Permission: radar@cloudflare.com ("would like to request an exception"). The price is not published.
+2. RIPE Atlas.
+   - Service Terms v3.5, article 4.5: "Any commercial use of the RIPE Atlas Data is subject to prior permission by the RIPE NCC." That is "prior permission", not a fee schedule, so the owner can simply ask (atlas@ripe.net). With permission, the per-country probe connect/disconnect counts would be a free outage proxy for each landing country.
+   - Rate limits: 429 above about 300 queries per second over the API (RIPE NCC, January 2023 announcement). This is far above what we would need.
+3. IODA (Georgia Tech).
+   - It publishes no licence. Every API answer carries "This data is Copyright (c) 2021-2025 Georgia Tech Research Corporation. All Rights Reserved." Without a licence: NO.
+   - The card links out to the country's IODA dashboard. Contact: ioda-info@cc.gatech.edu.
+
+BUILD-FIRST ANALYSIS:
+(1) Raw material: we already receive none of these measurements.
+(2) Accumulation: our own active probing would be a measurement network of our own. Real, but many sessions of work, and it would see only our own vantage points.
+(3) Inference: the FCC capacity trend plus each country's count of landing cables, labelled as estimates. This is shipped.
+(4) Paid or permission: the three permissions above. RIPE's is the most likely to be granted for the asking.
+
+THE ASK (optional, owner's call): send one email to atlas@ripe.net asking permission for commercial display of per-country RIPE Atlas probe-connectivity counts, attributed. If it is granted, a session wires the outage proxy and the fault signal's second input.

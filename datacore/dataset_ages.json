@@ -226,7 +226,7 @@
   },
   "submarine_cables": {
    "dataset_id": "submarine_cables",
-   "version": "20261207-e8ae35ab",
+   "version": "20261207-5eb0c3ef",
    "built_at": "2026-12-07",
    "source_date": "2026-12-07",
    "feature_count": 8764,

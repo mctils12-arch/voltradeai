@@ -1376,6 +1376,26 @@ def enrich_facts(doc, cache_dir=None):
     return counts
 
 
+def country_iso_table(doc, countries_fc):
+    """{Natural Earth name: ISO 3166-1 alpha-2} for every country the file's ends
+    reach (`lc` on features, `cc` on groups): the card's link-outs to each landing
+    country's IODA / Cloudflare Radar page. ISO_A2_EH first (Natural Earth's
+    'everything has a code' column, e.g. France and Norway, whose ISO_A2 is -99)."""
+    names = {c for f in doc["features"] for c in f["properties"].get("lc", [])}
+    names |= {c for g in doc.get("groups", []) for c in g.get("cc", [])}
+    out = {}
+    for f in (countries_fc or {}).get("features", []):
+        pr = f.get("properties") or {}
+        name = pr.get("NAME_EN") or pr.get("NAME")
+        if name in names:
+            for k in ("ISO_A2_EH", "ISO_A2"):
+                v = pr.get(k)
+                if isinstance(v, str) and re.fullmatch(r"[A-Z]{2}", v):
+                    out[name] = v
+                    break
+    return dict(sorted(out.items()))
+
+
 ATTRIBUTION = ("© OpenStreetMap contributors, ODbL; Wikidata (CC0); Wikipedia infobox facts (CC BY-SA 4.0); "
                "FCC records (public domain)")
 
@@ -1404,6 +1424,7 @@ def enrich_existing(path=OUT, cache_dir=None, facts=True, publish=None):
         enr.pop("missing_cables", None)  # its own dataset now: scripts/submarine_cables_approx_build.py
         doc["attribution"] = ATTRIBUTION
     stamp_provenance(doc)
+    doc["country_iso"] = country_iso_table(doc, load_natural_earth(cache_dir).get("countries"))
     enr.update({
         "chart_sources": {"ways_with_open_end": len(ids), "ways_naming_a_source": n,
                           "fetched_osm_base": (res.get("osm3s") or {}).get("timestamp_osm_base"),
@@ -1505,6 +1526,7 @@ def main(argv=None):
         doc["sources"]["enrichment"] = {"facts": enrich_facts(doc, args.cache)}
         doc["attribution"] = ATTRIBUTION
     stamp_provenance(doc)
+    doc["country_iso"] = country_iso_table(doc, ne.get("countries"))
     # the candidate is written beside the served file and replaces it only once the shrink guard passes
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".candidate"

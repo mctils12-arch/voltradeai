@@ -6788,12 +6788,12 @@
   "submarine_cables": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "submarine_cables",
-   "version": "20261207-e8ae35ab",
+   "version": "20261207-5eb0c3ef",
    "status": "published",
    "built_at": "2026-12-07",
    "builder": {
     "script": "scripts/submarine_cables_build.py",
-    "git_sha": "3bf41489df21152804805ff23ec17f938963f4f7",
+    "git_sha": "9eff2302f6e008e55a34d36bf582e0da4f1ab6ea",
     "git_dirty": false
    },
    "sources": [
@@ -6862,13 +6862,13 @@
    "artifacts": [
     {
      "path": "client/public/cables/submarine_cables.json",
-     "bytes": 3944267,
-     "sha256": "a6c7d90e8a6e6cd049e4f1461963a092eb55259020beab917da1b8e1e2fc6778"
+     "bytes": 3945848,
+     "sha256": "036ae5ecac57f646d4e298604fdceee9a8ec38c8d8f576559ef8d28e6a3ec4ba"
     }
    ],
-   "bytes": 3944267,
-   "content_hash": "sha256:e8ae35ab8e37536998fdf82ceb4fe89b83b5af696de386ca7f3371cdaf5f938c",
-   "previous_version": "20261207-693984ee",
+   "bytes": 3945848,
+   "content_hash": "sha256:5eb0c3efea690110e943d8eaa8c1e86d14ac068a18dd6dbda9845ea87481993c",
+   "previous_version": "20261207-e8ae35ab",
    "guard": {
     "verdict": "passed",
     "checks": [
