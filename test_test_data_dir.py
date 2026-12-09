@@ -22,6 +22,7 @@ ALLOWED = {
     "server/diag.test.ts": "diag's source checks the volume path first",
     "server/durability.test.ts": "the persistence convention, as an allowlist table",
     "server/eventStudy.test.ts": "a pure cache-plan function given the volume root as input",
+    "server/nasrRefresh.test.ts": "a pure command-string builder given the volume path as input (merged 2026-12-09, after this ratchet was written)",
     "server/exitRecorder.test.ts": "an in-memory filesystem fake keyed by the production path",
     "server/fatalReport.test.ts": "the resolver's production default, with an injected exists()",
     "server/scanTimingHistory.test.ts": "the resolver's production default, asserted as a string",
