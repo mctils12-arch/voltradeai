@@ -24,7 +24,7 @@
 // Hermetic (no React, no maplibre import): unit-testable with
 // `npx tsx --test client/src/lib/submarineCables.test.ts`.
 
-import { fmtKm, type UnitSystem, getUnits, KM_PER_MI } from "./units.ts";
+import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, splitUnit } from "./units.ts";
 
 export type CableType = "fibre" | "telephone" | "telecom" | "power" | "other" | "untagged";
 export type CableStatus = "disused" | "planned";
@@ -167,6 +167,9 @@ export interface CableCard {
   title: string;
   subtitle: string;
   body: string;
+  /** The compact card (≤4 chips, always visible): the owner's first questions,
+   *  answered in short form; the full answers are in `facts` behind DETAILS. */
+  stats: { label: string; value: string }[];
   facts: { label: string; value: string }[];
   sourceTag: string;
   sourceUrl: string;
@@ -183,6 +186,15 @@ export const CABLE_END_LABEL = "Mapped section ends at sea; the cable continues 
 export const CABLE_END_ICON = "vt-cable-break";
 export const CABLE_END_COLOR = "#e2e8f0";
 export const CABLE_TRAFFIC_NOTE = "Not public: no source publishes live traffic on any submarine cable.";
+/** The audit of 2026-12-08 (research/experiments.md): every open-water end whose
+ *  way names a source cites a coastal chart or notice, and the line stops where
+ *  that chart's coverage stops. Said in plain words on every such section. */
+export const CABLE_WHY_IT_STOPS =
+  "This line was drawn from a public nautical chart or notice and stops where that chart stops. The cable itself continues; we do not know its route beyond this point, so nothing is drawn past it.";
+/** The world total, quoted with its source and used only as a quoted number
+ *  (TeleGeography's data is not licensed to us; the build script cites the same figure). */
+export const WORLD_CABLE_KM = 1_500_000;
+export const WORLD_CABLE_KM_SOURCE = "TeleGeography's public headline figure, early 2026";
 const TELECOM_TYPES: readonly CableType[] = ["fibre", "telephone", "telecom"];
 
 /** Design capacity in Gbit/s -> "12.8 Tbit/s" | "280 Mbit/s". */
@@ -215,12 +227,35 @@ export function wikipediaUrl(tag: unknown): string | null {
   return m ? `https://${m[1]}.wikipedia.org/wiki/${encodeURIComponent(m[2].trim().replace(/ /g, "_"))}` : null;
 }
 
+/** A chip value is at most CHIP_MAX_CHARS characters: the chip row is four
+ *  ~70 px cells at every width (measured by the cables battery, 2026-12-08), so a
+ *  name never fits; names live in DETAILS, chips carry counts, years and lengths. */
+export const CHIP_MAX_CHARS = 7;
+
+/** A length short enough for a chip (at most CHIP_MAX_CHARS): "454 mi", "1.2k km", "12k mi", "3.3 km". */
+export function chipLength(km: number, units: UnitSystem = getUnits()): string {
+  const f = fmtKm(km, km < 10 ? 1 : 0, units);
+  const { num, unit } = splitUnit(f);
+  const n = Number(num.replace(/,/g, ""));
+  if (!unit || !Number.isFinite(n) || n < 999.5) return f;
+  const k = n / 1000;
+  return `${k < 9.95 ? k.toFixed(1) : Math.round(k)}k ${unit}`;
+}
+
 /** The click card for one cable section, describing its whole cable system
- *  where the build joined sections into one. The asked-for fields (owners,
- *  ready for service, length, landing points, design capacity) always show,
- *  reading "not in our sources" when no source we hold states them; every
- *  other field appears only when the file has it. Each value names its source
- *  when that is not OSM. */
+ *  where the build joined sections into one.
+ *
+ *  Compact card (owner 2026-12-08: "who owner them where they go … if they just
+ *  randomly end"): up to four chips, always visible: Owners (how many are
+ *  named), Since (ready-for-service year), Nations (how many countries its ends reach; "Countries" was cut by 2 px in the ~70 px chip cell),
+ *  Length (whole system) or Mapped (our mapped length). A chip appears only when
+ *  a source states its value; a card with no chip opens with DETAILS expanded.
+ *  DETAILS lists the full answers in the owner's order of questions: what it is,
+ *  who owns it, where it lands (every named landing point), when it entered
+ *  service, its design capacity, what an open-water section end is; then the
+ *  remaining facts. The asked-for rows always show, reading "not in our
+ *  sources" when no source we hold states them; every other row appears only
+ *  when the file has it. Each value names its source when that is not OSM. */
 export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, units: UnitSystem = getUnits()): CableCard {
   const t: CableType = isCableType(p.t) ? p.t : "untagged";
   const sysIdx = num(p.s);
@@ -239,21 +274,30 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
 
+  // 1. what it is
   const basis = str(p.tb);
   add("Type", CABLE_TYPE_LABEL[t]);
   if (basis) add("Type from", TYPE_BASIS_WORDS[basis] || `OSM tag ${basis}`);
   if (segName && segName !== title) add("This section", segName);
-  const segKm = num(p.km);
-  if (grp) add("Mapped in our source", `${grp.sec} sections, ${fmtKm(grp.km, 0, units)} (OSM)`);
-  else if (segKm != null) add("Mapped in our source", `1 section, ${fmtKm(segKm, segKm < 10 ? 1 : 0, units)} (OSM)`);
-  add("Reference", str(p.ref) || sys?.ref || null);
   if (status) add("Status", CABLE_STATUS_LABEL[status]);
+  add("Reference", str(p.ref) || sys?.ref || null);
 
+  // 2. who owns it
   const owner = str(p.ow) || sys?.owner || null;
+  const owners = owner ? owner.split(";").map((s) => s.trim()) : (wd?.owners || []);
   add("Owners", owner || (wd?.owners ? `${list(wd.owners)} (Wikidata)` : NOT_IN_SOURCES));
   const op = str(p.op) || sys?.operator || null;
   add("Operator", op || (wd?.operators ? `${list(wd.operators)} (Wikidata)` : null));
 
+  // 3. where it lands: every named landing point, then the countries its mapped ends reach
+  const osmEnds = [sys?.from, sys?.to].filter((x): x is string => !!x);
+  const wdEnds = [...(wd?.connects || []), ...(wd?.ends || [])];
+  const landing = osmEnds.length === 2 ? `${osmEnds[0]} to ${osmEnds[1]} (OSM)` : wdEnds.length ? `${list(wdEnds)} (Wikidata)` : null;
+  add("Landing points", landing || NOT_IN_SOURCES);
+  const reach = grp?.cc?.length ? grp.cc : arr(p.lc);
+  if (reach.length) add("Mapped ends reach land in", `${reach.join(", ")} (Natural Earth coastlines)`);
+
+  // 4. when it entered service
   const osmStart = yearOf(p.sd) || yearOf(sys?.start_date);
   const wdStart = wd?.service_year || wd?.opened_year;
   add("Ready for service", osmStart || (wdStart ? `${wdStart} (Wikidata)` : NOT_IN_SOURCES));
@@ -261,38 +305,55 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const retired = yearOf(p.ed) || ((wd?.retired_year || wd?.demolished_year) ? `${wd.retired_year || wd.demolished_year} (Wikidata)` : null);
   add("Retired", retired);
 
-  add("Length", wd?.length_km ? `${fmtKm(wd.length_km, 0, units)} (Wikidata, whole system)` : NOT_IN_SOURCES);
-  const segLen = parseOsmLengthKm(p.len);
-  if (segLen != null) add("Length (OSM tag)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
-
-  const named = sys?.from && sys?.to ? `${sys.from} to ${sys.to} (OSM)`
-    : (wd?.connects || wd?.ends) ? `${list([...(wd.connects || []), ...(wd.ends || [])])} (Wikidata)` : null;
-  add("Landing points", named || NOT_IN_SOURCES);
-  const reach = grp?.cc?.length ? grp.cc : arr(p.lc);
-  if (reach.length) add("Mapped ends reach land in", `${reach.join(", ")} (Natural Earth coastlines)`);
-  const oe = num(p.oe) || 0;
-  const groupOpen = grp?.open || 0;
-  if (oe > 0) add("Where the map stops", `${oe === 1 ? "One end stops" : "Both ends stop"} where the source stops charting; the cable continues, its route is not in our source.`);
-  else if (groupOpen > 0) add("Where the map stops", `${groupOpen} end${groupOpen === 1 ? "" : "s"} of this system's mapped sections stop at sea: the cable continues there, route not in our source.`);
-  const se = arr(p.se).map((w) => STRUCTURE_WORDS[w] || w);
-  if (se.length) add("Ends at", `${list(se)} at sea (OSM)`);
-
+  // 5. design capacity (telecom) / rating (power); traffic is never published
   if (telecom) {
     add("Design capacity", fmtDesignCapacity(wd?.design_gbps) ? `${fmtDesignCapacity(wd?.design_gbps)} (Wikidata; design capacity, not traffic)` : NOT_IN_SOURCES);
     add("Traffic", CABLE_TRAFFIC_NOTE);
   }
   const volt = fmtVoltageTag(p.v) || fmtVoltageTag(sys?.voltage)
     || (wd?.voltage_v ? `${fmtVoltageTag(wd.voltage_v)} (Wikidata)` : null);
-  add("Voltage", volt);
   // a multi-circuit relation lists one value per circuit ("250 MW;250 MW;440 MW"): shown as a list, not summed
   const rating = sys?.rating ? sys.rating.split(";").map((s) => s.trim()).filter(Boolean).join(" / ") : null;
   const ratingVal = rating || (wd?.power_mw ? `${wd.power_mw.toLocaleString("en-US")} MW (Wikidata)` : null);
   if (t === "power") add("Rating (design)", ratingVal || NOT_IN_SOURCES);
   else add("Rating", ratingVal);
+  add("Voltage", volt);
+
+  // 6. what an open-water end is
+  const oe = num(p.oe) || 0;
+  const groupOpen = grp?.open || 0;
+  if (oe > 0) add("Where the map stops", `${oe === 1 ? "One end stops" : "Both ends stop"} where the source stops charting; the cable continues, its route is not in our source.`);
+  else if (groupOpen > 0) add("Where the map stops", `${groupOpen} end${groupOpen === 1 ? "" : "s"} of this system's mapped sections stop at sea: the cable continues there, route not in our source.`);
+  if (oe > 0) {
+    add("Why it stops here", CABLE_WHY_IT_STOPS);
+    const src = str(p.src);
+    add("Drawn from", src ? `${src} (this OSM way's source tag)` : "not named: this OSM way has no source tag");
+  }
+  const se = arr(p.se).map((w) => STRUCTURE_WORDS[w] || w);
+  if (se.length) add("Ends at", `${list(se)} at sea (OSM)`);
+
+  // the rest
+  const segKm = num(p.km);
+  if (grp) add("Mapped in our source", `${grp.sec} sections, ${fmtKm(grp.km, 0, units)} (OSM)`);
+  else if (segKm != null) add("Mapped in our source", `1 section, ${fmtKm(segKm, segKm < 10 ? 1 : 0, units)} (OSM)`);
+  add("Length", wd?.length_km ? `${fmtKm(wd.length_km, 0, units)} (Wikidata, whole system)` : NOT_IN_SOURCES);
+  const segLen = parseOsmLengthKm(p.len);
+  if (segLen != null) add("Length (OSM tag)", fmtKm(segLen, segLen < 10 ? 1 : 0, units));
   add("Capacity (OSM tag)", str(p.cap));
   add("Circuits", str(p.ci) || sys?.circuits || null);
   add("Cables", str(p.cb));
   if (qid && wd) add("Wikidata", qid);
+
+  // compact chips: short answers to the first questions (full answers in DETAILS)
+  const mappedKm = grp ? grp.km : segKm;
+  const year = osmStart || (wdStart ? String(wdStart) : null);
+  const stats: { label: string; value: string }[] = [];
+  const ownerN = new Set(owners.filter(Boolean)).size;
+  if (ownerN) stats.push({ label: "Owners", value: String(ownerN) });
+  if (year) stats.push({ label: "Since", value: year });
+  if (reach.length) stats.push({ label: "Nations", value: String(reach.length) });
+  if (wd?.length_km) stats.push({ label: "Length", value: chipLength(wd.length_km, units) });
+  else if (mappedKm != null) stats.push({ label: "Mapped", value: chipLength(mappedKm, units) });
 
   const id = str(p.id);
   const sourceUrl = id ? `https://www.openstreetmap.org/way/${id}` : "https://www.openstreetmap.org/copyright";
@@ -307,7 +368,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
     CABLE_COVERAGE_NOTE,
     `© OpenStreetMap contributors (ODbL)${wd ? "; facts marked Wikidata from Wikidata (CC0)" : ""}${reach.length ? "; coastlines Natural Earth (public domain)" : ""}.`,
   ].filter(Boolean).join("\n\n");
-  return { title, subtitle, body, facts, sourceTag: wd ? "OSM · WIKIDATA" : "OSM", sourceUrl };
+  return { title, subtitle, body, stats, facts, sourceTag: wd ? "OSM · WIKIDATA" : "OSM", sourceUrl };
 }
 
 /** The open-water section ends as a point collection for the symbol layer
@@ -408,8 +469,16 @@ export function removeCableLayers(map: CableMap): boolean {
   }
 }
 
+/** A long round length ("235,000 km" | "146,000 mi"): fmtKm converts, then the
+ *  number is rounded to the nearest thousand in the user's unit and grouped. */
+export function fmtLongLength(km: number, units: UnitSystem = getUnits()): string {
+  const { num, unit } = splitUnit(fmtKm(km, 0, units));
+  const n = Number(num.replace(/,/g, ""));
+  return Number.isFinite(n) && unit ? `${(Math.round(n / 1000) * 1000).toLocaleString("en-US")} ${unit}` : fmtKm(km, 0, units);
+}
+
 /** Status line for the layers panel, from the file's own counts. */
-export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number }>; osm_base?: string | null; retrieved_date?: string; ends?: { open?: number } } | null): string {
+export function cableStatusNote(doc: { count?: number; by_type?: Record<string, { segments: number; km?: number }>; osm_base?: string | null; retrieved_date?: string; ends?: { open?: number } } | null, units: UnitSystem = getUnits()): string {
   const bt = doc?.by_type;
   const power = bt?.power?.segments;
   const untagged = bt?.untagged?.segments;
@@ -419,5 +488,11 @@ export function cableStatusNote(doc: { count?: number; by_type?: Record<string, 
   const asOf = (doc?.osm_base || doc?.retrieved_date || "").slice(0, 10);
   const open = doc?.ends?.open;
   const ends = open ? ` ${open.toLocaleString("en-US")} mapped sections stop at sea where the source stops charting (marked; the cables continue).` : "";
-  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends} Coverage skewed to Europe / NE Atlantic.`;
+  // coverage honesty (audit 2026-12-08): how much telecom cable is mapped, against the quoted world figure
+  const telKm = TELECOM_TYPES.reduce((s, t) => s + (bt?.[t]?.km || 0), 0);
+  const share = telKm > 0 ? Math.round((telKm / WORLD_CABLE_KM) * 100) : 0;
+  const cover = telKm > 0
+    ? ` About ${fmtLongLength(telKm, units)} of telecom cable is mapped from public charts: a part of the world's network (about ${share}% of the over ${fmtLongLength(WORLD_CABLE_KM, units)} in service, ${WORLD_CABLE_KM_SOURCE}).`
+    : "";
+  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends}${cover} Coverage skewed to Europe / NE Atlantic.`;
 }

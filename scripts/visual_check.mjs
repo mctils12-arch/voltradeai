@@ -9530,6 +9530,11 @@ async function main() {
       const r = c.getBoundingClientRect();
       return {
         title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        chips: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => {
+          const v = el.querySelector(".vt-card-stat-v");
+          const l = el.querySelector(".vt-card-stat-l");
+          return { l: l?.textContent || "", v: v?.textContent || "", cut: Math.max(v ? v.scrollWidth - v.clientWidth : 0, l ? l.scrollWidth - l.clientWidth : 0) };
+        }),
         facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
         open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
         left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
@@ -9571,15 +9576,26 @@ async function main() {
       if (!card) { fail(`clicking way ${spot.id} opened no card`); return null; }
       return spot;
     };
+    const openDetails = async () => {
+      const btn = page.locator('.vt-site-card[role="dialog"] .vt-card-details-toggle').first();
+      if (await btn.isVisible().catch(() => false)) await btn.click({ timeout: 2000 }).catch(() => {});
+      else await page.locator('.vt-site-card[role="dialog"] .vt-card-handle').first().click({ timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(350);
+      return readCard();
+    };
     const checkCard = async (w, spot) => {
       let c = await readCard();
       if (!c) { fail(`${w}: the card is gone`); return; }
-      if (!c.open) {
-        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
-        await page.waitForTimeout(250);
-        c = await readCard();
-      }
-      scInfo[`card${w}`] = { title: c.title, cat: c.cat, facts: Object.keys(c.facts) };
+      // owner 2026-12-08: the card opens COMPACT on its chips (Owners / Since / Countries / Length-or-Mapped, each only
+      // when a source states it), no chip cut off at any width
+      const chipLabels = (c.chips || []).map((x) => x.l);
+      if (!chipLabels.length) fail(`${w}: the cable card has no chip row`);
+      else if (c.open) fail(`${w}: the card opened expanded; it should open compact on its chips`);
+      const order = ["Owners", "Since", "Nations", "Length", "Mapped"];
+      if (chipLabels.some((l) => !order.includes(l)) || chipLabels.map((l) => order.indexOf(l)).some((i, k, a) => k > 0 && i <= a[k - 1])) fail(`${w}: chips read ${JSON.stringify(c.chips)}`);
+      for (const ch of c.chips || []) if (ch.cut > 1) fail(`${w}: chip "${ch.l}: ${ch.v}" is cut by ${ch.cut}px`);
+      if (!c.open) c = await openDetails();
+      scInfo[`card${w}`] = { title: c.title, cat: c.cat, chips: c.chips, facts: Object.keys(c.facts) };
       if (!c.facts.Type) fail(`${w}: the card has no Type fact (${JSON.stringify(c.facts)})`);
       if (spot.t === "power" && !/^Power cable/.test(c.facts.Type || "")) fail(`${w}: a power segment's Type reads "${c.facts.Type}"`);
       if (spot.t === "power" && !/Power cable/.test(c.cat)) fail(`${w}: a power segment's second line reads "${c.cat}"`);
@@ -9658,15 +9674,13 @@ async function main() {
         await page.mouse.click(spot.x, spot.y);
         if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a section end opened no card`); return; }
         let c = await readCard();
-        if (c && !c.open) {
-          await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
-          await page.waitForTimeout(250);
-          c = await readCard();
-        }
+        if (c && !c.open) c = await openDetails();
         scInfo[`end${w}`] = { id: spot.id, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
         if (!/mapped section ends at sea/.test(c?.cat || "")) fail(`${w}: the end card's second line reads "${c?.cat}"`);
         if (!/continues, its route is not in our source/.test(c?.facts["Where the map stops"] || "")) fail(`${w}: "Where the map stops" reads "${c?.facts["Where the map stops"]}"`);
         for (const k of ["Owners", "Ready for service", "Length", "Landing points"]) if (!c?.facts[k]) fail(`${w}: the end card has no ${k} row`);
+        if (!/stops where that chart stops/.test(c?.facts["Why it stops here"] || "")) fail(`${w}: "Why it stops here" reads "${c?.facts["Why it stops here"]}"`);
+        if (!c?.facts["Drawn from"]) fail(`${w}: the end card does not say which chart the section was drawn from`);
         if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the end card`);
         if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the end card leaves the window`);
         await page.waitForTimeout(700);
