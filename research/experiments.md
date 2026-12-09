@@ -124471,4 +124471,5 @@ REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (10c6f5d) was replayed on
   - Counter ratchet OK; tsc 6 <= 6.
   - npm run build OK, the three bundled tables staged in dist/datacore/aircraft. Deploy-gate smoke PASS (/api/health 200 in 2.2 s).
 - STILL OPEN (this entry's FOLLOW-UP): research_state_check's nasr_cycle WARN judges the committed file, not the served cycle.
+LEAD REVIEW (2026-12-09, before the slot): the job unpacks on the volume that also holds the archives, and only the download was capped (80 MB). The six CSVs it reads now have a limit on what they unpack to, 400 MB (measured on the 2026-11-26 bundle: 29.9 MB); a bundle that declares more is rejected before a byte is unpacked, and Python's zipfile never yields more than an entry declares. One test with a control.
 STARVED: no (next: G.4 cycle badges, then H after #1972's probe runs).
