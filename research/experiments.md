@@ -124644,3 +124644,47 @@ LEAD REVIEW CHANGES (2026-12-09, Agent A; one more commit on the replay). The re
   - Counter ratchet OK (assertions 49833 -> 49884); tsc 6 <= 6.
   - npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.6 s).
 STARVED: no (next: G.3 freshness table on /api/health + the Data quality panel; NASR automatic rollover after G.3).
+## 2026-12-09 [RULE-REVIEW] — measurement, scripts/research_state_check.py only: "the last ten tagged entries" are the ten most recently written; addenda are not sessions (lh-1)
+VERSION: v1.0.1678 (set at the lead's call).
+TERRITORY: scripts/research_state_check.py + test_research_state_check.py; research/* (shared, this entry and the lh-1 mark). Measurement code, its own PR, nothing else in it.
+WHY: research/open_questions.md (lh-1). Within one date the check read entries top-down, so on a day of many entries appended at the end of the file "the last ten" were the ten written FIRST that day. It also counted an ADDENDUM to an entry as a session.
+PRIOR (stated before measuring): on today's file the ten picked change in order and in which older entries fill the window; the ratio moves by at most one or two.
+DECISION 1, the ordering: by date, then by position in the direction of the region the entry sits in. Not by position alone.
+- The file has two regions. Above its OLDEST entry (2026-07-03, header 808 of 1,795) sessions were PREPENDED, per the file's own "Newest at top": newer is higher, the top is 2026-11-27. From the oldest entry down, sessions were APPENDED: newer is lower, the end is 2026-12-09.
+- Position alone would rank every head entry as the oldest, and keep-both merges (KNOWN BROKEN #36) put whole same-day blocks in the wrong place; the date is the one field a merge does not move. So the date still decides across dates. Within a date: appended entries first, bottom-up; then prepended ones, top-down. The boundary is the position of the oldest dated header, found from the file, not hardcoded.
+- An entry inserted in the middle of the file ranks under its own date. Within that date it reads as written after the same-dated entries above it and before those below it (tail), or the reverse (head). Its position never lifts it past a newer date.
+DECISION 2, addenda: an ADDENDUM is not a session, for both the thrash ratio and the starvation scan. Recognised only by the header's own framing: the parenthetical after the date ("(same session, ADDENDUM)", "(scheduled-routine session, same-day addendum after PR #... merged)"), "ADDENDUM" right after the date, a tag written "[NO-ACTION addendum, ...]", or a title starting "ADDENDUM" right after the tag. 19 of 1,795 headers match (7 routine same-day addenda, 6 "(same session, ADDENDUM)", 4 "— ADDENDUM" titles, 1 "[NO-ACTION addendum", 1 "## 2026-12-09 ADDENDUM [REPAIR]"). I read all 19 and the 2 headers that mention an addendum without matching: both are entries. The match is reliable on this file; a future addendum written in a new form would still count as a session, which is the old behaviour, not a new error.
+BEFORE / AFTER on identical input (research/experiments.md at main ac34277, before this entry; header cut to 80 characters, file line):
+BEFORE (old ordering, addenda counted): 6/10 REPAIR, OK.
+- 123757 ## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its fir
+- 123820 ## 2026-12-09 [REPAIR] — lead, /data speed (owner report 2026-12-07 "slow with m
+- 123898 ## 2026-12-09 ADDENDUM [REPAIR] — aircraft write cadence (v1.0.1652): measured o
+- 123909 ## 2026-12-09 [RULE-REVIEW] — lead, stale alarm: a source can carry its own age
+- 124162 ## 2026-12-09 [REPAIR] — lead, test isolation: server/eventStudy.test.ts wrote t
+- 124220 ## 2026-12-09 [PIPELINE] — lead, Map Master Prompt Part 1: scripts/tileset_publi
+- 124231 ## 2026-12-09 [REPAIR] — T-DATACORE (new server/gunzipStream.ts + gunzipStream.t
+- 124288 ## 2026-12-09 (Wed, ~09:40Z, lead) [REPAIR] — test_memory_census.py only + share
+- 123189 ## 2026-12-08 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts
+- 123305 ## 2026-12-08 (05:25Z; Tuesday 00:25 ET, market closed, deploy window open) [RES
+AFTER (new ordering, addenda excluded): 5/10 REPAIR, OK.
+- 124288 ## 2026-12-09 (Wed, ~09:40Z, lead) [REPAIR] — test_memory_census.py only + share
+- 124231 ## 2026-12-09 [REPAIR] — T-DATACORE (new server/gunzipStream.ts + gunzipStream.t
+- 124220 ## 2026-12-09 [PIPELINE] — lead, Map Master Prompt Part 1: scripts/tileset_publi
+- 124162 ## 2026-12-09 [REPAIR] — lead, test isolation: server/eventStudy.test.ts wrote t
+- 123909 ## 2026-12-09 [RULE-REVIEW] — lead, stale alarm: a source can carry its own age
+- 123820 ## 2026-12-09 [REPAIR] — lead, /data speed (owner report 2026-12-07 "slow with m
+- 123757 ## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its fir
+- 124190 ## 2026-12-08 — [PRODUCT] Cable ships as a RAW overlay: our AIS feed filtered on
+- 124171 ## 2026-12-08 [PIPELINE] — scripts + T-CLIENT lib, Map Master Prompt Agent C (Pa
+- 124134 ## 2026-12-08 [PRODUCT] — same wells branch, follow-up (lead's two asks): status
+SPLIT of the change: the ordering alone gives 6/10 (the same eight 12-09 headers, reversed; the two 12-08 fillers become the last-written 12-08 entries 124190/124171 instead of the first-written 123189/123305). Dropping the addendum gives 5/10. Starvation: 0 at the front before and after.
+RESULT vs PRIOR: as stated; ratio moved by one, all of it from the addendum. Today's file has only eight 12-09 headers, so the "busy day" error does not show in today's ratio; the twenty-entry test is where it shows (old 0/10 REPAIR, new 10/10 on the same text). lh-1's "7 of 10" was measured on an earlier state of the file.
+BIAS DIRECTION, plainly:
+- The old ordering could hide a run of late repairs behind the same day's earlier entries (a false all-clear). That is fixed.
+- The new ordering can hide one: today's entries PREPENDED at the head rank after today's entries appended at the tail, even if written later. A run of head-prepended repairs on a busy day would be under-counted. No entry has been prepended since 2026-11-27, so the case is not live, but it is real.
+- An entry written today with an older date (a replay, a PR held under the cap and merged later, e.g. the 12-06 entry at line 124272) ranks under its own date, so a run of replayed repairs does not count as today's. The old ordering did the same.
+- An entry dated before 2026-07-03 written anywhere moves the boundary. Written at the end, every entry reads top-down (the old behaviour); written at the top, every entry reads bottom-up. A bad date in the header changes the window, not the dates.
+- Excluding addenda can only lower the count of the tag an addendum carried (of the 19: 7 [RULE-REVIEW], 4 [RESEARCH], 2 [NO-ACTION], 1 [REPAIR], 5 with no recognised tag, which the old check counted as untagged). Only one is a [REPAIR], and it is today's; the measured effect is -1 REPAIR.
+OTHER READERS of the ordering (git grep): only parse_session_tags (thrash ratio) and parse_starved_flags (starvation signal), both in this script, and test_research_state_check.py. The audits register and the progress floor do not use it. session_health_check.py and snapshot_refresh.py import nothing from it that reads entries (snapshot tests use its archive-freshness helpers). No workflow, gated_tests.sh or server code calls it. Routine prompts are not in the repo, so I could not check them; they run the script and read its output.
+TESTS (test_research_state_check.py, 71 pass): twenty same-dated appended entries, last ten differ from the first ten: new picks 20..11, ALARM; control: the old ordering on the same text picks 01..10, OK. A back-dated entry written last ranks under its own date. Same-date appended entries rank before a prepended one. Five addendum forms match; two non-addendum headers do not; an addendum drops out of both the ratio and the starvation scan (with the old ordering as control). The existing same-date tiebreak test keeps its assertion; its fixture gained an older anchor entry below the pair, because without one the pair are the file's oldest entries and read bottom-up. That is a fixture change, not a weakened assertion.
+STARVED: no (lh-1 done; the lead holds the queue).

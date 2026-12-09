@@ -208,12 +208,115 @@ def test_parse_session_tags_sorts_by_date_not_physical_position():
 
 
 def test_parse_session_tags_same_date_ties_break_by_file_order():
+    # lh-1 (2026-12-09): top-down order is the write order only ABOVE the
+    # file's oldest entry (the prepended, "newest at top" region). The older
+    # anchor entry below the pair puts them in that region, as in the
+    # file's head; without it the pair would themselves be the oldest
+    # entries and read bottom-up (the appended region). Assertion unchanged.
     text = (
         "## 2026-08-20 — [PRODUCT] first physically, same date\n\nbody\n\n"
-        "## 2026-08-20 — [REPAIR] second physically, same date\n\nbody\n"
+        "## 2026-08-20 — [REPAIR] second physically, same date\n\nbody\n\n"
+        "## 2026-07-03 — [PIPELINE] older anchor, the file's first entry\n\nbody\n"
     )
-    tags = rsc.parse_session_tags(text, window=10)
+    tags = rsc.parse_session_tags(text, window=2)
     assert tags == ["PRODUCT", "REPAIR"]
+
+
+def _old_order_tags(text, window=10):
+    """The ordering before lh-1, kept only as the control: date
+    descending, then file position top-down, addenda counted."""
+    blocks = sorted(rsc._sorted_session_blocks(text), key=lambda e: (-e[0].toordinal(), e[1]))
+    out = []
+    for _, _, header, _ in blocks[:window]:
+        m = rsc._TAG_RE.search(header)
+        out.append(m.group(1) if m else None)
+    return out
+
+
+def _appended_day(n, day="2026-12-09"):
+    """The shape of research/experiments.md's tail on 2026-12-09: an old
+    first entry, then n same-dated entries appended below it in the order
+    they were written. Entries 1..n/2 are [PRODUCT], the later half
+    [REPAIR], so the first ten and the last ten differ."""
+    parts = ["# Experiment Log\n\n## 2026-07-03 — [PIPELINE] the file's first entry\n\nbody\n"]
+    for k in range(1, n + 1):
+        tag = "PRODUCT" if k <= n // 2 else "REPAIR"
+        parts.append(f"\n## {day} — [{tag}] entry {k:02d} written that day\n\nbody\n")
+    return "".join(parts)
+
+
+def test_last_ten_are_the_ten_written_last_on_a_busy_appended_day():
+    text = _appended_day(20)
+    blocks = rsc._session_blocks(text)
+    titles = [b[2].split("entry ")[1][:2] for b in blocks[:10]]
+    assert titles == [f"{k:02d}" for k in range(20, 10, -1)]
+    assert rsc.parse_session_tags(text, window=10) == ["REPAIR"] * 10
+    f = rsc.check_thrash_ratio(rsc.parse_session_tags(text, window=10))
+    assert f["severity"] == rsc.ALARM
+
+
+def test_control_the_old_ordering_reads_the_first_ten_written():
+    # The control for the test above: the pre-lh-1 ordering on the same
+    # text picks entries 01..10, all [PRODUCT], and misses a 10/10 run.
+    text = _appended_day(20)
+    assert _old_order_tags(text, window=10) == ["PRODUCT"] * 10
+    assert rsc.check_thrash_ratio(_old_order_tags(text, window=10))["severity"] == rsc.OK
+
+
+def test_a_back_dated_entry_written_last_counts_under_its_own_date():
+    # A replayed entry appended at the very end, dated two days back, is
+    # ordered by its date: today's entries stay ahead of it, and it sits
+    # first among the entries of its own date (it was written after them).
+    text = (
+        "# Experiment Log\n\n## 2026-07-03 — [PIPELINE] first entry\n\nbody\n"
+        "\n## 2026-12-07 — [RESEARCH] written 12-07\n\nbody\n"
+        "\n## 2026-12-09 — [PRODUCT] written 12-09 morning\n\nbody\n"
+        "\n## 2026-12-09 — [PIPELINE] written 12-09 noon\n\nbody\n"
+        "\n## 2026-12-07 — [REPAIR] replay, dated 12-07, written 12-09 evening\n\nbody\n"
+    )
+    assert rsc.parse_session_tags(text, window=5) == ["PIPELINE", "PRODUCT", "REPAIR", "RESEARCH", "PIPELINE"]
+
+
+def test_appended_entries_of_a_date_rank_before_prepended_ones():
+    # A same-dated entry in the prepended head and two in the appended tail:
+    # the tail is read bottom-up and ranks first; the head entry follows.
+    text = (
+        "# Experiment Log\n\n## 2026-12-09 — [RESEARCH] prepended at the head\n\nbody\n"
+        "\n## 2026-07-03 — [PIPELINE] first entry\n\nbody\n"
+        "\n## 2026-12-09 — [PRODUCT] appended first\n\nbody\n"
+        "\n## 2026-12-09 — [REPAIR] appended second\n\nbody\n"
+    )
+    assert rsc.parse_session_tags(text, window=4) == ["REPAIR", "PRODUCT", "RESEARCH", "PIPELINE"]
+
+
+def test_addendum_headers_are_not_sessions():
+    assert rsc.is_addendum_header("## 2026-08-21 (same session, ADDENDUM) [NO-ACTION] — close-out")
+    assert rsc.is_addendum_header(
+        "## 2026-09-22 (scheduled-routine session, same-day addendum after PR #1149 merged) [RULE-REVIEW] — x")
+    assert rsc.is_addendum_header("## 2026-07-13 [NO-ACTION addendum, folded into the entry above] — x")
+    assert rsc.is_addendum_header("## 2026-10-20 (interactive session, ~21:50Z) [RESEARCH] — ADDENDUM: the residual")
+    assert rsc.is_addendum_header("## 2026-12-09 ADDENDUM [REPAIR] — aircraft write cadence")
+    # A title that only mentions an addendum is an entry.
+    assert not rsc.is_addendum_header(
+        "## 2026-09-19 (scheduled-routine [PRODUCT] session, session-start finding) [REPAIR] — the addendum check")
+    assert not rsc.is_addendum_header("## 2026-12-09 — [REPAIR] an entry")
+    text = (
+        "# Experiment Log\n\n## 2026-07-03 — [PIPELINE] first entry\n\nbody\n"
+        "\n## 2026-12-09 — [PRODUCT] the entry\n\nbody\n"
+        "\n## 2026-12-09 ADDENDUM [REPAIR] — to the entry above\n\nbody\n"
+    )
+    assert rsc.parse_session_tags(text, window=10) == ["PRODUCT", "PIPELINE"]
+    # The control counts it.
+    assert _old_order_tags(text, window=10) == ["PRODUCT", "REPAIR", "PIPELINE"]
+
+
+def test_the_starvation_scan_skips_addenda_too():
+    text = (
+        "# Experiment Log\n\n## 2026-07-03 — [PIPELINE] first entry\n\nbody\nSTARVED: no\n"
+        "\n## 2026-12-09 — [PRODUCT] the entry\n\nbody\nSTARVED: yes\n"
+        "\n## 2026-12-09 (same session, ADDENDUM) [NO-ACTION] — note\n\nbody\nSTARVED: no\n"
+    )
+    assert rsc.parse_starved_flags(text) == ["yes", "no"]
 
 
 def test_check_thrash_ratio_reflects_misordered_dates_not_physical_position():
