@@ -123754,8 +123754,10 @@ RESULT: 5 new tests (byte-for-byte equality of status, headers and body against 
 DOWNSTREAM (two steps): (1) a content-named tileset's toggle draws its first tiles one bucket round trip sooner per archive after the first viewer since the last restart; (2) the counters show whether the edge-cache decision in the wishlist is still worth taking for the tile ranges, which this cache does not cover.
 NOT VERIFIED: production behaviour (no content-named archive is live yet). A restart empties the cache: it is memory only, by design.
 STARVED: no.
-## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its first frame; the intermittent phone `cables` failure ("the card opened expanded") was a real one-frame expanded flash on every card, not a harness race (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its first frame; the intermittent phone `cables` failure ("the card opened expanded") was a real one-frame expanded flash on every card, not a harness race (v1.0.1649)
+VERSION: v1.0.1649 (the lead sets it at the merge slot).
+## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its first frame; the intermittent phone `cables` failure ("the card opened expanded") was a real one-frame expanded flash on every card, not a harness race (v1.0.1649)
+VERSION: v1.0.1649 (the lead sets it at the merge slot).
 TERRITORY: Agent B, at the lead's request. Files: client/src/pages/datamap.tsx (the card's compact/expanded state, ~12 lines), scripts/visual_check.mjs (the cables battery). Branch claude/loving-gauss-fvz23c-cables-card-open, from main 9a001a7 (v1.0.1646).
 REPORT (lead, 2026-12-09): on main the `cables` battery failed now and then, only at s24 and 390, with "the card opened expanded; it should open compact on its chips". Run 1 failed and run 2 passed on the same build. The lead asked: (a) a product bug, or (b) a harness race?
 PRIOR: (b), a race between the battery's read and a card that has not settled.
