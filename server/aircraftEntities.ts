@@ -7,8 +7,8 @@
  *    per distinct icao24 — first/last seen, point count, callsigns seen
  *    (capped), most recent type designator. This is the join key list the
  *    session-side FAA build script consumes; it is NOT the spine itself.
- *    The scan is expensive on a big archive, so it runs at most once per
- *    TTL window and is cached (stale served while a refresh runs).
+ *    The scan is expensive on a big archive, so it runs in the background
+ *    (aircraftArchiveWarm.ts, every 6 h) and the route serves the held list.
  *
  * 2. SPINE SERVING: the committed derived artifact
  *    datacore/aircraft/entity_spine.json (built session-side by
@@ -102,24 +102,11 @@ export async function distinctArchivedAircraft(base = archiveBaseDir()): Promise
   return hexSummaries(acc);
 }
 
-// ── cached enumeration ──────────────────────────────────────────────────────
-const TTL_MS = 6 * 60 * 60_000;
+// ── held list ───────────────────────────────────────────────────────────────
+// Built and installed only by aircraftArchiveWarm.ts's background pass (every
+// 6 h). 2026-12-09: archivedAircraftCached (scan-on-first-request, 6 h TTL)
+// was removed with its last caller; the route reads peekAircraftHexes().
 let cache: { at: number; hexes: HexSummary[] } | null = null;
-let inflight: Promise<HexSummary[]> | null = null;
-
-export async function archivedAircraftCached(base = archiveBaseDir(), nowMs = Date.now()): Promise<{ hexes: HexSummary[]; as_of: string }> {
-  if (!cache || nowMs - cache.at > TTL_MS) {
-    if (!inflight) {
-      inflight = distinctArchivedAircraft(base).then((hexes) => {
-        cache = { at: Date.now(), hexes };
-        inflight = null;
-        return hexes;
-      });
-    }
-    if (!cache) await inflight; // first call waits; later calls serve stale
-  }
-  return { hexes: cache?.hexes ?? [], as_of: cache ? new Date(cache.at).toISOString() : "" };
-}
 
 /** The held list without ever starting a scan: null until a pass has
  *  installed one (2026-12-09: /api/data/aircraft/hexes answers 503 warming
@@ -133,7 +120,7 @@ export function installAircraftHexes(at: number, hexes: HexSummary[]): void {
   cache = { at, hexes };
 }
 
-export function _resetAircraftEntityCache() { cache = null; inflight = null; spine = undefined; }
+export function _resetAircraftEntityCache() { cache = null; spine = undefined; }
 
 // ── spine artifact ──────────────────────────────────────────────────────────
 let spine: Record<string, SpineRecord> | null | undefined;

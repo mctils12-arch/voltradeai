@@ -124785,3 +124785,53 @@ HARNESS: the `fleetutilization` battery: 0 hard failures at 390/768/1440. Screen
 - The warming line has no harness fixture.
 
 STARVED: no.
+
+
+## 2026-12-09 [REPAIR] — cold-scan follow-up (same PR, second commit; T-CLIENT lib/fleetWarming.ts + scripts/visual_check.mjs + T-DATACORE dead-code removal + scripts/build_entity_spine.py): the gaps the first commit left
+VERSION: v__TBD__ (the same PR as the cold-scan entry above).
+WHY: the lead's review of the first commit asked for four things: a client test and harness coverage for the fleet page's building line; harness coverage of the map row's ?top=1 poll and its building note; removal of the two functions only their own tests still called (CLAUDE.md STALENESS); and the spine script's handling of the 503.
+CHANGE:
+1. Fleet page wording, now in client/src/lib/fleetWarming.ts.
+   - classifyFleetAnswer(status, Retry-After, body) returns warming, error or ok.
+   - fleetWarmingLine writes the page's line. FLEET_ROW_WARMING_NOTE is the row's note.
+   - The page and the row both use them; the wording is unchanged.
+   - client/src/lib/fleetWarming.test.ts (6 tests): 503 with a start time still ahead (named); 503 without one, and with one already past (not claimed); Retry-After missing or nonsense (60 s), and tiny (floored to 5 s); another error, including a 503 without warming_up; a normal answer; the row note.
+2. Harness, `fleetutilization` battery. The page fixture now first answers 503 + Retry-After 5 + warming_up (page fixtures may now carry `__headers`). At each of 390, 768 and 1440 the check asserts:
+   - the building line, word for word;
+   - inside the window, with no sideways scroll;
+   - no table and no "No owners" line while warming.
+   The fixture then answers 200, and the table must appear (screenshot `fleetutilization-<w>-table.png`) and the line must go. 0 hard failures.
+   - CONTROL: I swapped origin/main's fleetUtilization.tsx (the page before this PR) in place of the new one, rebuilt, and ran the same battery. It fails at all three widths on "no building line on the 503 + Retry-After answer", "the empty-table line is shown for a warming answer" and "the table never appeared after the fixture answered 200": the old page renders the error body as an empty table and never asks again. I then put the new page back and rebuilt.
+3. Harness, new `fleetrow` battery (also part of `data`). No existing battery switches a filings-group row on against its own route, so this is a small one, built like the cable-ships battery:
+   - the page boots with all layers off and the layer is switched on;
+   - the route answers the warming 503 first: the row reads "building from the aircraft archive after a restart — asking again in 5 min" and its state is loading;
+   - it then answers 200: the badge reads "2 owners";
+   - the next poll asks ?top=1 only, no full request follows (as_of did not move), and the badge still reads "2 owners".
+   The row's 5-min poll is shortened to 3 s in this battery only, by a setInterval shim for exactly 300000 ms. Calls seen: full (503), full (200), ?top=1. 0 hard failures.
+4. Dead code removed.
+   - REMOVED: aircraftEntities.archivedAircraftCached (with its TTL constant and in-flight promise) and fleetUtilization.fleetSeriesCached (likewise). No caller is left in either language.
+   - ASSERTIONS MOVED: the only test of either function was aircraftEntities.test.ts "archivedAircraftCached: scans once per TTL window". fleetSeriesCached had no test. Its assertions now run on the shared pass in aircraftArchiveWarm.test.ts, "the held copy: new archive data is not seen until the next pass, then it is":
+     - (a) the first build holds the one archived hex;
+     - (b) a file written after the build is not served until the next build (the held list keeps 1 hex);
+     - (c) the held as_of does not move between builds; for the fleet series too, which is new.
+   - ADDED: the next pass picks the new file up (2 hexes) with a new as_of.
+   - What the old test pinned that has no direct successor: the 6 h TTL in the function itself. It is replaced by WARM_INTERVAL_MS. The boot-schedule test pins that a pass runs when due, and the routes' source pin shows no route can start a scan.
+5. scripts/build_entity_spine.py, on the route's 503:
+   - waits as Retry-After says, capped at 300 s; 60 s when the header is absent or not a number;
+   - asks at most 10 times, then raises the server's HTTPError (never returns an empty set);
+   - raises any other error at once.
+   About 15 lines plus two imports. 3 tests in test_entity_spine.py (stubbed urlopen, recorded sleeps). hx-1 records the half that is done and the paging half that stays open.
+TESTS:
+- server: aircraftArchiveWarm (9), aircraftEntities, fleetUtilization and operatorResolution pass.
+- client: fleetWarming (6) passes.
+- Python: test_entity_spine passes (10).
+- tsc 6 <= 6.
+- Tests that read the changed files: 456 tests across 47 files pass.
+- Counters: tests_run_in_ci and tests_gating_merge 1078 -> 1079, assertions 49769 -> 49813, harness_rules_checked 157 -> 158.
+
+HARNESS:
+- `fleetutilization`: 0 hard failures at 390/768/1440.
+- `fleetrow`: 0 hard failures.
+- Full `data`, run once: 0 hard failures (31 passes, data-fleetrow included).
+- Screenshots reviewed: the building line at 390, and the row's building note at 1440.
+STARVED: no.

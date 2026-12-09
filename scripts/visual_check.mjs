@@ -1209,7 +1209,15 @@ const PAGES = {
   secftd: { route: "/app#/data/ftd", map: false },
   // Corporate/LLC aircraft fleet utilization — same Phase 5 ratchet rule as
   // streams/secftd above.
-  fleetutilization: { route: "/app#/data/fleet-utilization", map: false },
+  // [REPAIR 2026-12-09, cold scan] the page first meets the server's warming
+  // answer (503 + Retry-After 5 + warming_up), shows the building line (the
+  // screenshot), then the check below lets the fixture answer 200 and waits
+  // for the table. FLEET_WARM is reset per width by that check.
+  fleetutilization: { route: "/app#/data/fleet-utilization", map: false, fixtures: {
+    "/api/data/fleet-utilization": () => (FLEET_WARM.on
+      ? { __status: 503, __headers: { "Retry-After": "5" }, __body: { error: "warming up — first archive scan in progress", warming_up: true, pass_running: true, first_pass_due_at: null, deferred: null } }
+      : FIXTURES["/api/data/fleet-utilization"]),
+  } },
   // EIA-930 hourly electric grid demand — same Phase 5 ratchet rule as
   // fleetutilization/streams/secftd above.
   griddemand: { route: "/app#/data/grid-demand", map: false },
@@ -1451,6 +1459,8 @@ const reEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // while that page renders. The bot page is owner-gated, so its entry
 // overrides /api/auth/me with the owner identity (fixture person only).
 let PAGE_FIXTURES = {};
+/** fleetutilization battery: whether the fixture answers the warming 503 (reset per width). */
+const FLEET_WARM = { on: true };
 const FIXTURES = {
   "/api/auth/me": { authenticated: false },
   // /admin owner report (server/siteReport.ts shape). Fixture people only.
@@ -3911,6 +3921,7 @@ function startServer() {
         if (body && typeof body === "object" && "__status" in body) {
           status = body.__status;
           if (body.__setCookie) head["set-cookie"] = body.__setCookie;
+          if (body.__headers) Object.assign(head, body.__headers); // e.g. Retry-After on a 503 (fleetutilization)
           body = body.__body;
         }
         res.writeHead(status, head);
@@ -4890,6 +4901,34 @@ async function main() {
         if (!/78th percentile/.test(g.body)) fail("the composite of demand (82nd) and weather (74th) is not the 78th percentile");
         if (/NaN|undefined|\bnull\b/.test(g.body)) fail("a bare NaN / undefined / null on the page");
         if (g.over > 1) fail("the withheld tile runs past the window");
+      }
+      // ── FLEET PAGE WARMING ([REPAIR] 2026-12-09, cold scan): the building line on the server's 503, inside the
+      // window, then the table once the fixture answers 200 (the page asks again after Retry-After).
+      if (name === "fleetutilization") {
+        const fail = (m) => checks.failures.push("fleet warming: " + m);
+        const w = await page.evaluate(() => {
+          const el = document.querySelector("[data-fleet-warming]");
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { text: (el.textContent || "").replace(/\s+/g, " ").trim(), left: r.left, right: r.right, vw: window.innerWidth,
+                   over: document.documentElement.scrollWidth - window.innerWidth, table: !!document.querySelector(".vt-filings-table") };
+        });
+        if (!w) fail("no building line on the 503 + Retry-After answer");
+        else {
+          if (!/^Building the fleet series from the aircraft archive after a server restart — asked at \d{1,2}:\d{2}( ?[AP]M)?; asking again in 5 s\.$/.test(w.text)) fail(`the building line reads "${w.text}"`);
+          if (w.left < 0 || w.right > w.vw + 0.5) fail(`the building line runs outside the window (${Math.round(w.left)}..${Math.round(w.right)} of ${w.vw})`);
+          if (w.over > 1) fail(`the page scrolls sideways by ${w.over}px while building`);
+          if (w.table) fail("a table is drawn while the server is building");
+        }
+        if (/No owners with 2\+ tracked airframes/.test(await page.evaluate(() => document.body.innerText))) fail("the empty-table line is shown for a warming answer");
+        FLEET_WARM.on = false;
+        const ok = await page.waitForSelector(".vt-filings-table", { timeout: 15000 }).then(() => true).catch(() => false);
+        if (!ok) fail("the table never appeared after the fixture answered 200");
+        else {
+          if (await page.locator("[data-fleet-warming]").count()) fail("the building line stays after the table arrived");
+          await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-table.png`) });
+        }
+        FLEET_WARM.on = true;
       }
       if (name === "firesnodata") {
         const fail = (m) => checks.failures.push("fires, no detections: " + m);
@@ -9084,6 +9123,92 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-airwrite", width: 1440, label: "aircraft-write-cadence", screenshot: path.join(OUT, "data-airwrite-1440.png"),
                    tti: null, perf: {}, failures: awFailures, warnings: [], info: { airWrite: awInfo } });
+  }
+
+  // ── FLEET ROW battery ([REPAIR] 2026-12-09, cold scan; datamap.tsx fleet_utilization row) ──
+  // The /data layer row of fleet_utilization switched on against a route that first answers the server's warming
+  // 503: the row says it is building. Then 200: the badge shows the fixture's count. The next poll asks ?top=1 only,
+  // the as_of has not moved, and the badge keeps the same count with no second full request. The row's 5-min poll
+  // is shortened to 3 s for this page only (a setInterval shim for exactly 300000 ms). `--page fleetrow` alone.
+  if (!only || only === "data" || only === "fleetrow") {
+    const frFailures = [];
+    const fail = (m) => frFailures.push("fleet row: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const frErrors = [];
+    page.on("pageerror", (e) => frErrors.push(e.message));
+    try {
+      await page.addInitScript(() => {
+        const si = window.setInterval.bind(window);
+        window.setInterval = (fn, ms, ...a) => si(fn, ms === 300000 ? 3000 : ms, ...a);
+      });
+      const FX = FIXTURES["/api/data/fleet-utilization"];
+      let warm = true;
+      const calls = [];
+      await page.route("**/api/data/fleet-utilization**", (route) => {
+        const u = new URL(route.request().url());
+        calls.push(u.pathname + u.search);
+        if (warm) return route.fulfill({ status: 503, contentType: "application/json", headers: { "Retry-After": "60" },
+          body: JSON.stringify({ error: "warming up — first archive scan in progress", warming_up: true, pass_running: true, first_pass_due_at: null, deferred: null }) });
+        const top = Number(u.searchParams.get("top"));
+        const body = top ? { ...FX, count: Math.min(top, FX.count), owners: FX.owners.slice(0, top) } : FX;
+        return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+      });
+      await page.reload({ waitUntil: "load" });
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(1500);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (let round = 0; round < 8; round++) {
+        const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+        if (!(await head.count())) break;
+        await head.click().catch(() => {});
+        await page.waitForTimeout(100);
+      }
+      for (let round = 0; round < 8; round++) {
+        const more = page.locator(".vt-layer-showmore").first();
+        if (!(await more.count())) break;
+        await more.click().catch(() => {});
+        await page.waitForTimeout(120);
+      }
+      const row = () => page.evaluate(() => {
+        const r = document.querySelector('[data-vt-layer="fleet_utilization"]');
+        return r ? { rt: r.getAttribute("data-vt-rt"), text: (r.textContent || "").replace(/\s+/g, " ").trim() } : null;
+      });
+      if (!(await flip("fleet_utilization", true))) fail("the fleet_utilization switch never turned on");
+      let r0 = null;
+      for (let i = 0; i < 40; i++) { r0 = await row(); if (r0 && /building from the aircraft archive/.test(r0.text)) break; await page.waitForTimeout(250); }
+      if (!r0) fail("no fleet_utilization row");
+      else {
+        if (!/building from the aircraft archive after a restart — asking again in 5 min/.test(r0.text)) fail(`on the 503 the row reads "${r0.text}"`);
+        if (r0.rt !== "loading") fail(`on the 503 the row state is ${r0.rt}, not loading`);
+      }
+      await page.screenshot({ path: path.join(OUT, "data-fleetrow-warming-1440.png") });
+      warm = false;
+      let r1 = null;
+      for (let i = 0; i < 40; i++) { r1 = await row(); if (r1 && r1.rt === "active") break; await page.waitForTimeout(250); }
+      const want = `${FX.count.toLocaleString()} owners`;
+      if (!r1 || r1.rt !== "active") fail(`the row never became active after the 200 (${r1 && r1.text})`);
+      else if (!r1.text.includes(want)) fail(`the badge reads "${r1.text}", not "${want}"`);
+      const fullAt = calls.length;
+      for (let i = 0; i < 40 && !calls.slice(fullAt).some((c) => /top=1/.test(c)); i++) await page.waitForTimeout(250);
+      await page.waitForTimeout(500);
+      const after = calls.slice(fullAt);
+      if (!after.some((c) => /[?&]top=1\b/.test(c))) fail(`the poll after the full answer did not ask top=1 (asked: ${after.join(", ") || "nothing"})`);
+      if (after.some((c) => c === "/api/data/fleet-utilization")) fail(`a full request followed although as_of did not move (${after.join(", ")})`);
+      const r2 = await row();
+      if (!r2 || !r2.text.includes(want)) fail(`after the top=1 poll the badge reads "${r2 && r2.text}", not "${want}"`);
+      await page.screenshot({ path: path.join(OUT, "data-fleetrow-1440.png") });
+      if (frErrors.length) fail("page errors: " + frErrors.slice(0, 3).join(" | "));
+      console.log(`[fleetrow] calls: ${calls.join(" ")}`);
+    } catch (e) {
+      fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
+    }
+    await ctx.close();
+    results.push({ page: "data-fleetrow", width: 1440, label: "fleet-row", screenshot: path.join(OUT, "data-fleetrow-1440.png"),
+                   tti: null, perf: {}, failures: frFailures, warnings: [], info: {} });
   }
 
   // ── CABLE SHIPS battery (2026-12-09; client/src/lib/cableShips.ts over GET /api/data/cable_ships) ──

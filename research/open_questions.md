@@ -25802,3 +25802,4 @@ Also not scheduled although a builder exists: the GEM set (8 files under datacor
   - build_entity_spine.py loops over the pages.
   - A TS test: the pages concatenated equal the full list.
   - A Python test: fetch_hexes paged equals unpaged against a stub server.
+- UPDATE 2026-12-09 (same cold-scan PR, second commit): the 503 half is DONE, not filed. On a 503, `fetch_hexes` now waits as the route's Retry-After says, capped at 300 s, and uses 60 s when the header is absent or not a number. It asks at most 10 times and then raises the server's HTTPError, so a 503 is never read as an empty list. Any other error is raised at once without retrying. The change is about 15 lines plus two imports; tests are in test_entity_spine.py. The paging half (since= / limit / cursor) stays open as above.

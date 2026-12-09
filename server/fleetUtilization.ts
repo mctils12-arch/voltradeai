@@ -18,8 +18,8 @@
  *    labels owners as REGISTRANTS, never "the company flying it";
  *  - weeks with no archive coverage are absent, not zero.
  *
- * Same expensive-scan discipline as aircraftEntities: at most one fold
- * per TTL window, stale served during refresh.
+ * Same expensive-scan discipline as aircraftEntities: built in the
+ * background (aircraftArchiveWarm.ts, every 6 h), the held copy served.
  */
 import fs from "fs";
 import path from "path";
@@ -275,24 +275,11 @@ export async function preserveWeeklyBeforeRollup(base = archiveBaseDir(), nowMs 
   return { filesFolded: toFold.length, ownersTouched: touched.size };
 }
 
-// ── cached assembly ─────────────────────────────────────────────────────────
-const TTL_MS = 6 * 60 * 60_000;
+// ── held series ─────────────────────────────────────────────────────────────
+// Built and installed only by aircraftArchiveWarm.ts's background pass (every
+// 6 h). 2026-12-09: fleetSeriesCached (scan-on-first-request, 6 h TTL) was
+// removed with its last callers; the routes read peekFleetSeries().
 let cache: { at: number; series: OwnerSeries[] } | null = null;
-let inflight: Promise<OwnerSeries[]> | null = null;
-
-export async function fleetSeriesCached(base = archiveBaseDir(), nowMs = Date.now()): Promise<{ series: OwnerSeries[]; as_of: string }> {
-  if (!cache || nowMs - cache.at > TTL_MS) {
-    if (!inflight) {
-      inflight = buildFleetSeries(base).then((series) => {
-        cache = { at: Date.now(), series };
-        inflight = null;
-        return series;
-      });
-    }
-    if (!cache) await inflight; // first call waits; later calls serve stale
-  }
-  return { series: cache?.series ?? [], as_of: cache ? new Date(cache.at).toISOString() : "" };
-}
 
 /** The held series without ever starting a scan: null until a pass has
  *  installed one (2026-12-09: the fleet routes answer 503 warming instead of
@@ -306,4 +293,4 @@ export function installFleetSeries(at: number, series: OwnerSeries[]): void {
   cache = { at, series };
 }
 
-export function _resetFleetCache() { cache = null; inflight = null; }
+export function _resetFleetCache() { cache = null; }

@@ -499,6 +499,7 @@ function ensureSatcat(): Promise<void> {
 // package.json renamed the 2.1 MB entry chunk on every deploy
 // (lib/clientVersion.ts).
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
+import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
 
 /**
  * /data — the data-intelligence map (v2).
@@ -14204,8 +14205,9 @@ export default function DataMapPage() {
         const r = await fetch("/api/data/fleet-utilization");
         const d = await r.json();
         if (stop) return;
-        if (r.status === 503 && d.warming_up) { setStatus("fleet_utilization", "loading", undefined, "building from the aircraft archive after a restart — asking again in 5 min"); return; }
-        if (!r.ok) throw new Error(String(r.status));
+        const a = classifyFleetAnswer(r.status, r.headers.get("Retry-After"), d);
+        if (a.kind === "warming") { setStatus("fleet_utilization", "loading", undefined, FLEET_ROW_WARMING_NOTE); return; }
+        if (a.kind === "error") throw new Error(String(r.status));
         shown = { count: d.count, asOf: d.as_of };
         setStatus("fleet_utilization", "active", d.count);
       } catch {

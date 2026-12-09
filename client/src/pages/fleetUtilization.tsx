@@ -9,6 +9,7 @@
 // (atsSummary.tsx precedent) — no new styles.
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
+import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
 
 interface OwnerRow {
   owner: string;
@@ -33,12 +34,6 @@ interface FleetResponse {
   warming_up?: boolean;
   first_pass_due_at?: string | null;
 }
-
-/** While the server builds the series it answers 503 + Retry-After; the page
- *  says so and asks again after that many seconds (never a silent spinner). */
-const WARM_RETRY_S_DEFAULT = 60;
-
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 const num = (n: number) => n.toLocaleString();
 
@@ -76,13 +71,15 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
         const r = await fetch("/api/data/fleet-utilization");
         const d: FleetResponse = await r.json();
         if (stop) return;
-        if (r.status === 503 && d.warming_up) {
-          const retryS = Math.max(5, Number(r.headers.get("Retry-After")) || WARM_RETRY_S_DEFAULT);
-          setWarming({ retryS, dueAt: d.first_pass_due_at ?? null, askedAt: Date.now() });
-          again = setTimeout(() => setAsk((n) => n + 1), retryS * 1000);
+        // while the server builds the series it answers 503 + Retry-After:
+        // said in words (lib/fleetWarming.ts), asked again after that long
+        const a = classifyFleetAnswer(r.status, r.headers.get("Retry-After"), d);
+        if (a.kind === "warming") {
+          setWarming({ retryS: a.retryS, dueAt: a.dueAt, askedAt: Date.now() });
+          again = setTimeout(() => setAsk((n) => n + 1), a.retryS * 1000);
           return;
         }
-        if (!r.ok) { setError(true); return; }
+        if (a.kind === "error") { setError(true); return; }
         setWarming(null);
         setData(d);
       } catch {
@@ -117,10 +114,8 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
 
       {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
       {!error && !data && warming && (
-        <div className="vt-filings-state" role="status">
-          Building the fleet series from the aircraft archive after a server restart
-          {warming.dueAt && Date.parse(warming.dueAt) > warming.askedAt ? ` (the build starts at ${clock(warming.dueAt)})` : ""}
-          {" "}— asked at {clock(new Date(warming.askedAt).toISOString())}; asking again in {warming.retryS} s.
+        <div className="vt-filings-state" role="status" data-fleet-warming>
+          {fleetWarmingLine(warming, warming.askedAt)}
         </div>
       )}
       {!error && !data && !warming && <div className="vt-filings-state">Loading…</div>}

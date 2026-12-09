@@ -161,6 +161,25 @@ test("boot schedules the pass, it runs once when due, and a second boot is a no-
   }
 });
 
+// MOVED 2026-12-09 from aircraftEntities.test.ts "archivedAircraftCached: scans
+// once per TTL window" (the function is removed): data that arrives after a
+// pass is NOT seen and the held as_of does not move until the next pass; the
+// next pass picks it up. The TTL itself is replaced by WARM_INTERVAL_MS.
+test("the held copy: new archive data is not seen until the next pass, then it is", async () => {
+  const { base, spineFp } = syntheticArchive(1, 1, 1);
+  await runAircraftArchivePass(base, spineFp, () => 1_000_000);
+  const first = peekAircraftHexes()!;
+  assert.equal(first.hexes.length, 1);
+  fs.writeFileSync(path.join(base, "aircraft", "2026-07-01-01.jsonl"), JSON.stringify({ t: 2, i: "bbb222" }) + "\n");
+  const second = peekAircraftHexes()!;
+  assert.equal(second.hexes.length, 1, "between passes the held list is served");
+  assert.equal(second.as_of, first.as_of);
+  assert.equal(peekFleetSeries()!.as_of, first.as_of);
+  await runAircraftArchivePass(base, spineFp, () => 2_000_000);
+  assert.equal(peekAircraftHexes()!.hexes.length, 2, "the next pass sees the new file");
+  assert.notEqual(peekAircraftHexes()!.as_of, first.as_of);
+});
+
 test("refresh is single-flight and records what it did", async () => {
   const { base, spineFp } = syntheticArchive(3, 30, 2);
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "acwarm-state-"));
