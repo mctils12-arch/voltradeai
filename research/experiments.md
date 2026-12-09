@@ -124187,8 +124187,8 @@ TESTS: test_asset_events_build.py 4 (raw record without personal names, the seri
 FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/events_contract/.
 RESULT vs PRIOR: as expected.
 
-## 2026-12-08 — [PRODUCT] Cable ships as a RAW overlay: our AIS feed filtered on the server to Wikidata's cable-layer MMSIs, drawn through the generic live-points layer (v1.0.1663)
-VERSION: v1.0.1663 (the lead sets it at the merge slot).
+## 2026-12-08 — [PRODUCT] Cable ships as a RAW overlay: our AIS feed filtered on the server to Wikidata's cable-layer MMSIs, drawn through the generic live-points layer (v1.0.1665)
+VERSION: v1.0.1665 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 item 6 (the lead's item 2 of 2026-12-08: "CABLE SHIPS as a RAW overlay … Match by MMSI or IMO number, never by name alone").
 - New: scripts/cable_ships_build.py + test, datacore/cable_ships.json, server/cableShips.ts + test, client/src/lib/cableShips.ts + test, a registry symbol vt-cable-ship.
 - Wiring: a few-line route registration in server/routes.ts; the registry row in datacore/layers.json (renderKind point-symbol, an lod envelope); UI_COVERAGE.md regenerated. datamap.tsx: the generic's `id` union widened by "cable_ships" (type only, approved by the lead), one wireLivePoints call site, LAYER_GROUP, and a Legend entry.
