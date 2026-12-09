@@ -9583,9 +9583,31 @@ async function main() {
         });
       }
       if (!spot) { fail("no rendered cable segment could be clicked in the North Sea view"); return null; }
+      // 2026-12-09 root cause of the intermittent phone failure "the card opened expanded": the compact/expanded
+      // choice ran in an effect AFTER the new card's first commit, so every card committed an expanded body for a
+      // frame (6-16 ms after the click, measured at every width) and the check read it only when it landed in that
+      // window. A MutationObserver sees every commit, so this catches the flash on every run, not by luck: any
+      // expanded body committed inside a chip card between the click and the card settling fails the battery.
+      await page.evaluate(() => {
+        window.__vtCardFlash = [];
+        const t0 = performance.now();
+        const mo = new MutationObserver((recs) => {
+          for (const r of recs) for (const n of r.addedNodes) {
+            if (!(n instanceof Element)) continue;
+            const body = n.matches(".vt-card-detbody") ? n : n.querySelector(".vt-card-detbody");
+            const card = body && body.closest('.vt-site-card[role="dialog"]');
+            if (card && card.querySelector(".vt-card-stat")) window.__vtCardFlash.push({ ms: Math.round(performance.now() - t0), title: card.getAttribute("aria-label") });
+          }
+        });
+        mo.observe(document.body, { childList: true, subtree: true });
+        window.__vtCardFlashStop = () => mo.disconnect();
+      });
       await page.mouse.click(spot.x, spot.y);
       const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null);
       if (!card) { fail(`clicking way ${spot.id} opened no card`); return null; }
+      await page.waitForTimeout(400);
+      const flash = await page.evaluate(() => { window.__vtCardFlashStop?.(); return window.__vtCardFlash || []; });
+      if (flash.length) fail(`${page.viewportSize()?.width}px: the card committed an expanded body ${flash[0].ms} ms after the click before settling compact ("${flash[0].title}"); it must open compact from its first frame`);
       return spot;
     };
     const openDetails = async () => {

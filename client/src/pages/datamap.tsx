@@ -3039,6 +3039,19 @@ export default function DataMapPage() {
   // INSIDE the card, never past the viewport. On phone the same flag doubles
   // as the bottom sheet's collapsed/expanded state (design 1c↔1d).
   const [detailsOpen, setDetailsOpen] = useState(false);
+  // The compact-or-expanded choice is made WHILE RENDERING a new card, never in
+  // an effect after it: an effect let the new card's first commit carry the
+  // previous card's (or the close's) expanded state, so every card painted
+  // expanded for a frame and then snapped compact (measured 2026-12-09: an
+  // expanded body committed 6-16 ms after every cable click, at every width;
+  // the phone battery read it intermittently). Same key as before: title + kind,
+  // so async enrichments of the same card never yank the expander.
+  const detailOpenKey = detail ? `${detail.kind}|${detail.title ?? ""}` : null;
+  const [detailsOpenKey, setDetailsOpenKey] = useState<string | null>(detailOpenKey);
+  if (detailsOpenKey !== detailOpenKey) {
+    setDetailsOpenKey(detailOpenKey);
+    setDetailsOpen(!(detail?.stats && detail.stats.length > 0));
+  }
   // bottom-sheet drag handle (phone): drag up = expand, drag down = collapse
   // (a second down-drag dismisses), tap = toggle.
   const sheetDragY = useRef<number | null>(null);
@@ -3079,10 +3092,9 @@ export default function DataMapPage() {
   const bumpCardScale = useCallback((dir: number) => setCardScale(stepPanelScale("site-card", dir)), []);
   useEffect(() => {
     setDetailMin(false);
-    // compact by default when the card has a chip row; expanded otherwise
-    // (deps stay title/kind so async enrichments — dossier/trail merges —
-    // never yank the expander or the dragged position out from the user)
-    setDetailsOpen(!(detailRef.current?.stats && detailRef.current.stats.length > 0));
+    // compact-or-expanded is chosen while rendering (detailsOpenKey above);
+    // deps stay title/kind so async enrichments — dossier/trail merges —
+    // never move the dragged position out from the user
     const el = detailCardRef.current;
     if (el && !applyPanelPos(el, "site-card")) clearPanelPos(el);
     applyPanelScale(el, "site-card", "top left");

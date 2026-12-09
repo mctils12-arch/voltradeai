@@ -123754,3 +123754,37 @@ RESULT: 5 new tests (byte-for-byte equality of status, headers and body against 
 DOWNSTREAM (two steps): (1) a content-named tileset's toggle draws its first tiles one bucket round trip sooner per archive after the first viewer since the last restart; (2) the counters show whether the edge-cache decision in the wishlist is still worth taking for the tile ranges, which this cache does not cover.
 NOT VERIFIED: production behaviour (no content-named archive is live yet). A restart empties the cache: it is memory only, by design.
 STARVED: no.
+## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its first frame; the intermittent phone `cables` failure ("the card opened expanded") was a real one-frame expanded flash on every card, not a harness race (v1.0.1649)
+VERSION: v1.0.1649 (the lead sets it at the merge slot).
+## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its first frame; the intermittent phone `cables` failure ("the card opened expanded") was a real one-frame expanded flash on every card, not a harness race (v1.0.1649)
+VERSION: v1.0.1649 (the lead sets it at the merge slot).
+TERRITORY: Agent B, at the lead's request. Files: client/src/pages/datamap.tsx (the card's compact/expanded state, ~12 lines), scripts/visual_check.mjs (the cables battery). Branch claude/loving-gauss-fvz23c-cables-card-open, from main 9a001a7 (v1.0.1646).
+REPORT (lead, 2026-12-09): on main the `cables` battery failed now and then, only at s24 and 390, with "the card opened expanded; it should open compact on its chips". Run 1 failed and run 2 passed on the same build. The lead asked: (a) a product bug, or (b) a harness race?
+PRIOR: (b), a race between the battery's read and a card that has not settled.
+MEASURED (battery instrumented; all builds through heavy_run.sh):
+- 10 runs, sampling the card's open state at 0 / 30 / 80 / 200 / 500 ms after it appears: 10/10 passed, every sample compact. Sampling alone cannot see a flash shorter than one page round trip.
+- 3 runs with a MutationObserver installed before each cable click, recording every commit of an expanded body inside a card that has chips:
+  - every card open, 12 of 12 at all four widths, committed an expanded body 5-16 ms after the click and then went compact;
+  - at 390 the 0-ms sample read it expanded in all 3 runs.
+- What differs between a pass and a fail: only whether the battery's single read lands inside that window. That is why the failure was intermittent and showed at the phone widths.
+CAUSE: the choice (compact when the card has chips) ran in a useEffect keyed on detail.title/kind, AFTER the new card's first commit. That commit carried the previous state:
+- closing a card (Escape / ✕, detail = null) sets "expanded" (no stats);
+- the battery had also expanded the previous card through DETAILS.
+So a user saw it too: every chip card painted expanded for a frame and snapped compact. On a phone that is the bottom sheet jumping.
+RESULT vs PRIOR: wrong. It was (a), a product bug, which the harness saw by timing.
+FIX:
+- The choice is made while rendering a new card: state keyed by `kind|title` and adjusted during render, so the stale state never commits.
+- Async enrichments of the same card keep the same key, so the expander is still never yanked, as before.
+- The effect keeps only the min/position/scale work.
+REGRESSION ASSERTION (the cables battery): the MutationObserver stays. Any expanded body committed inside a chip card between a cable click and the card settling fails the battery with its width, delay and title.
+CONTROL: the new assertion against the unfixed build fails 3/3 runs at all four widths (1440 / 768 / 390 / s24; 5-13 ms), deterministically, not by luck.
+COUNTS:
+- Before the fix: the lead's runs failed intermittently (run 1 of 2 on main; 2 of 2 on the arbiter branch). My 10 instrumented runs passed 10/10, but the observer showed the flash in every card open.
+- After the fix: 10/10 runs pass, with the observer assertion on and 0 flashes.
+CHECKS:
+- 35 TS test files that read datamap.tsx: 331 pass.
+- 4 Python files: 25 pass.
+- tsc ratchet 6 <= 6, TS2304 0.
+- npm run build exits 0 (through heavy_run.sh).
+DOWNSTREAM: every card with chips, not only cables (aircraft, vessels, plants...), now opens compact from its first frame. Cards without chips still open expanded. A new card from the same title/kind does not reset the expander (unchanged).
+STARVED: no (next: the cables chain, rebased behind this).
