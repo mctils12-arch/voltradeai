@@ -124306,7 +124306,7 @@ BEFORE / AFTER on identical inputs: no metric changes; this is test isolation. I
 LOOP HEALTH: this is another [REPAIR] in the last ten. It is the recurrence rule doing its job on one file, not a new subsystem breaking.
 STARVED: no.
 ## 2026-12-07 [RESEARCH] — research/* only (research/spinout_api.md, this entry) + package.json — Workstream E of the GridVision Map Overhaul directive: the list of what the trading bot reads from the map/data side today, as the basis of the API between the two products
-VERSION: v__TBD__ (set at the lead's call). No code or constant changed.
+VERSION: v1.0.1669 (set at the lead's call). No code or constant changed.
 TERRITORY: research/* (shared, docs only). Lead session.
 WHY: the owner's directive (2026-12-06, Workstream E): "Do not start the split in this pass. Prepare it so it is cheap later", and item 2: write `research/spinout_api.md`, "the list of endpoints the trading bot reads from the map/data side today ... each with its request/response shape".
 PRIOR (stated before the scan): the bot would read a handful of data-side HTTP routes, with the diag probes as the main coupling.
