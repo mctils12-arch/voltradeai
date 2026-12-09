@@ -550,3 +550,40 @@ def test_the_bundled_ages_view_is_the_index_s_own():
     with open(os.path.join(HERE, "datacore", "dataset_ages.json")) as f:
         assert json.load(f) == json.loads(json.dumps(dm.ages_of(dm.load_index())))
     assert os.path.getsize(os.path.join(HERE, "datacore", "dataset_ages.json")) < 40_000  # the page carries this, not every artifact list
+
+
+# 2026-12-09: a source with its own age limit (an annual report joined onto a register read fresh)
+def test_a_source_with_its_own_limit_does_not_set_the_clock_and_travels_in_the_ages_view(tmp_path):
+    fresh = {"id": "osm", "name": "OpenStreetMap", "as_of": "2026-12-07T18:18:46Z", "licence": "ODbL 1.0"}
+    annual = {"id": "fcc", "name": "FCC DA 25-1072", "as_of": "2025-12-17", "licence": "public domain",
+              "max_age_h": 13140, "max_age_note": "an annual report; the newest edition published"}
+    # control: without its own limit the old report IS the oldest source and sets the clock
+    plain = {k: v for k, v in annual.items() if not k.startswith("max_age")}
+    assert dm.oldest_as_of([fresh, plain]) == "2025-12-17"
+    assert dm.oldest_as_of([fresh, annual]) == "2026-12-07T18:18:46Z"
+    m = _manifest(tmp_path, sources=[fresh, annual])
+    assert m["source_date"] == "2026-12-07T18:18:46Z"
+    assert dm.validate_manifest(m) == []
+    assert dm.source_limits_of(m) == [{"id": "fcc", "as_of": "2025-12-17", "max_age_h": 13140}]
+    ages = dm.ages_of({"datasets": {"cables_x": m}})
+    assert ages["datasets"]["cables_x"]["source_limits"] == [{"id": "fcc", "as_of": "2025-12-17", "max_age_h": 13140}]
+    # a manifest with no such source has no source_limits key at all
+    assert "source_limits" not in dm.ages_of({"datasets": {"cables_x": _manifest(tmp_path, sources=[fresh])}})["datasets"]["cables_x"]
+
+
+@pytest.mark.parametrize("breakit,needle", [
+    (lambda s: s.update(max_age_h=0), "max_age_h must be a positive number"),
+    (lambda s: s.update(max_age_h="13140"), "max_age_h must be a positive number"),
+    (lambda s: s.pop("max_age_note"), "needs a max_age_note"),
+    (lambda s: s.update(max_age_note="  "), "needs a max_age_note"),
+    (lambda s: s.update(as_of=None), "needs a stated as_of"),
+])
+def test_a_source_limit_that_cannot_be_judged_is_refused(tmp_path, breakit, needle):
+    fresh = {"id": "osm", "name": "OpenStreetMap", "as_of": "2026-12-07", "licence": "ODbL 1.0"}
+    annual = {"id": "fcc", "name": "FCC DA 25-1072", "as_of": "2025-12-17", "licence": "public domain",
+              "max_age_h": 13140, "max_age_note": "an annual report"}
+    m = _manifest(tmp_path, sources=[fresh, annual])
+    breakit(m["sources"][1])
+    m["source_date"] = dm.oldest_as_of(m["sources"])
+    problems = dm.validate_manifest(m)
+    assert any(needle in p for p in problems), problems

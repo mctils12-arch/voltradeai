@@ -207,3 +207,36 @@ test("with nothing replaced, the live rows read the pointer module's snapshot", 
     assert.equal(liveDatasetRows().find((r) => r.id === `dataset:${d.id}`)!.status, "idle", d.id);
   }
 });
+
+// 2026-12-09: a source with its own limit (an annual report joined onto a register read fresh)
+test("a source with its own limit does not age the dataset, and alarms by its own limit", () => {
+  const withFcc: DatasetManifestLite = { ...M, source_limits: [{ id: "fcc", as_of: "2025-12-17", max_age_h: 13140 }] };
+  // the dataset's clock is one day old; the report is 350 days old and inside its 18 months: fresh
+  const now = SRC + 24 * H;
+  const a = datasetAge(DECL, withFcc, now);
+  assert.equal(a.status, "fresh");
+  assert.equal(a.clock_stale, false);
+  assert.deepEqual(a.sources!.map((x) => [x.id, x.stale]), [["fcc", false]]);
+  const row = datasetRows([DECL], { wells: withFcc }, {}, null, now)[0];
+  assert.equal(row.status, "fresh");
+  assert.match(row.note!, /data as of 2026-12-01, 1 d old; stale after 90 d; source fcc as of 2025-12-17 \(its own limit 548 d\)$/);
+  // the report passes its own limit while the clock is still young: stale, and the sentence says which
+  const later = Date.UTC(2027, 5, 20); // 550 days after 2025-12-17
+  const young: DatasetManifestLite = { ...withFcc, source_date: "2027-06-19" };
+  const b = datasetAge(DECL, young, later);
+  assert.equal(b.status, "stale");
+  assert.equal(b.clock_stale, false);
+  assert.match(datasetAgeSentence(DECL, b), /stale after 90 d; STALE source fcc: as of 2025-12-17, past its own 548 d limit$/);
+  // the clock passes its limit while the report is fine: stale by the clock, said as before
+  const c = datasetAge(DECL, withFcc, SRC + 100 * 24 * H);
+  assert.equal(c.status, "stale");
+  assert.equal(c.clock_stale, true);
+  assert.match(datasetAgeSentence(DECL, c), /STALE: past its 90 d limit; source fcc as of 2025-12-17/);
+  // a dataset that is not aged still alarms when a limited source passes its limit
+  const notAged = { ...DECL, max_age_h: null, max_age_note: "a closed catalogue" };
+  assert.equal(datasetAge(notAged, withFcc, now).status, "unjudged");
+  assert.equal(datasetAge(notAged, young, later).status, "stale");
+  // control: without source_limits nothing changes
+  assert.equal(datasetAge(DECL, M, now).sources, undefined);
+  assert.doesNotMatch(datasetAgeSentence(DECL, datasetAge(DECL, M, now)), /source /);
+});
