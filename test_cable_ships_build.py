@@ -45,3 +45,27 @@ def test_committed_list_is_well_formed():
     assert len(mmsis) == len(set(mmsis)) > 0
     assert all(s["source"] == "wikidata" and s["confidence"] == "source" and s["qid"].startswith("Q") for s in doc["ships"])
     assert doc["built"] and doc["source"].startswith("Wikidata")
+
+
+def test_the_clock_is_the_wikidata_read_and_the_hand_kept_icpc_names_carry_their_own_limit():
+    """Stale-on-arrival (lead, 2026-12-09): the list the map draws is Wikidata read at every build, so the dataset's
+    clock is `built`. The ICPC names are a hand-kept input dated by the cable-faults record's stated review; they
+    carry their own 720 h limit (the review cycle of the record they live in) and never move the drawn list's clock."""
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "scripts"))
+    import dataset_manifest as dm
+    with open(B.OUT) as f:
+        doc = json.load(f)
+    with open(B.FAULTS) as f:
+        rec = json.load(f)
+    srcs = B.manifest_inputs(doc)["sources"]
+    wd = [s for s in srcs if s["id"] == "wikidata"][0]
+    icpc = [s for s in srcs if s["id"] == "icpc"][0]
+    assert "max_age_h" not in wd and wd["as_of"] == doc["built"], "Wikidata is read fresh: no limit of its own"
+    assert icpc["as_of"] == doc["icpc_reviewed"] == rec["reviewed"]
+    assert icpc["max_age_h"] == 720 and icpc["max_age_note"].strip()
+    assert dm.oldest_as_of(srcs) == doc["built"]
+    # control: a later build with an older ICPC review would age the drawn list without the limit
+    s2 = B.manifest_inputs(dict(doc, built="2027-01-05", icpc_reviewed="2026-12-08"))["sources"]
+    assert dm.oldest_as_of(s2) == "2027-01-05"
+    assert dm.oldest_as_of([{k: v for k, v in s.items() if not k.startswith("max_age")} for s in s2]) == "2026-12-08"

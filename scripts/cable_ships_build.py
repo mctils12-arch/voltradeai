@@ -95,11 +95,27 @@ DATASET_ID = "cable_ships"
 OUT_REL = "datacore/cable_ships.json"
 
 
+ICPC_MAX_AGE_H = 720
+ICPC_MAX_AGE_NOTE = ("ICPC's names are hand-kept in the cable-faults record and re-read at its review (30 days); they only "
+                     "list which named ships have no MMSI and never draw one, so they are judged on their own and do not "
+                     "age the list the map draws, which is Wikidata read at every build")
+
+
 def manifest_inputs(doc):
-    """What the dataset manifest records about the written list, read from the file itself."""
-    return {"sources": [{"id": "wikidata", "name": "Wikidata: instance of cable layer (Q348741) with MMSI (P587)",
-                         "as_of": doc.get("built"), "licence": "CC0 1.0", "commercial_use": True, "share_alike": False,
-                         "feature_count": len(doc.get("ships") or [])}],
+    """What the dataset manifest records about the written list, read from the file itself.
+
+    The clock is the Wikidata read at build time (`built`): that is the list the map draws. The ICPC names
+    (`icpc_without_identifier`) are a second, hand-kept input: dated by the cable-faults record's review
+    (`icpc_reviewed`), judged against their own limit, never moving the drawn list's clock."""
+    sources = [{"id": "wikidata", "name": "Wikidata: instance of cable layer (Q348741) with MMSI (P587)",
+                "as_of": doc.get("built"), "licence": "CC0 1.0", "commercial_use": True, "share_alike": False,
+                "feature_count": len(doc.get("ships") or [])}]
+    if "icpc_without_identifier" in doc:
+        sources.append({"id": "icpc", "name": "ICPC Cableships of the World (names only; never drawn)",
+                        "as_of": doc.get("icpc_reviewed"), "licence": "facts only (names)", "commercial_use": True,
+                        "share_alike": False, "feature_count": len(doc.get("icpc_without_identifier") or []),
+                        "max_age_h": ICPC_MAX_AGE_H, "max_age_note": ICPC_MAX_AGE_NOTE})
+    return {"sources": sources,
             "licence": "CC0 1.0 (Wikidata)", "attribution": "Wikidata (CC0)",
             "feature_count": len(doc.get("ships") or []),
             "coverage": {"ships": len(doc.get("ships") or []), "items": int(doc.get("items") or 0),
@@ -144,7 +160,8 @@ def main(argv=None):
                           "languages": "en"}, args.cache, f"ents_{i}_{len(ids)}")["entities"])
     ships, left = ship_rows(ents)
     with open(FAULTS) as f:
-        icpc = json.load(f)["cable_ships"]["names"]
+        rec = json.load(f)
+    icpc = rec["cable_ships"]["names"]
     have = {norm(s["name"]) for s in ships}
     doc = {"_doc": ("Cable ships for the RAW overlay: Wikidata items P31=Q348741 (cable layer, CC0) in service with "
                     "one MMSI (P587). The live vessel feed is matched on MMSI exactly; a name alone never draws a ship. "
@@ -152,7 +169,9 @@ def main(argv=None):
            "source": "Wikidata (CC0): instance of cable layer (Q348741), MMSI (P587), IMO (P458)",
            "built": time.strftime("%Y-%m-%d", time.gmtime()),
            "items": len(ents), "ships": ships, "left_out": left,
-           "icpc_without_identifier": sorted(n for n in icpc if norm(n) not in have)}
+           "icpc_without_identifier": sorted(n for n in icpc if norm(n) not in have),
+           # the names' own date: the cable-faults record's stated review (None when it states none; never the build date)
+           "icpc_reviewed": rec.get("reviewed")}
     with open(OUT, "w") as f:
         json.dump(doc, f, ensure_ascii=False, indent=0)
     print(json.dumps({"items": len(ents), "ships": len(ships), "left_out": len(left),

@@ -51,6 +51,10 @@ export function cableShipsSnapshot(positions: Map<string, Pos>, statics: Map<str
     count: vessels.length, listed: list.ships.length, seen_worldwide: seen,
     list_source: list.source ?? null, list_built: list.built ?? null,
     note: `${seen} of ${list.ships.length} listed cable ships are in our AIS feed now (matched by MMSI); positions as received.`,
+    // the page's generic live-points layer shows `filter_note` on the layer's status line (the operator-filter
+    // disclosure): how many listed ships are received now, and that a ship not received is not drawn
+    filter_note: `${seen} of ${list.ships.length} listed cable ships received in the last ${Math.round(VESSEL_FRESH_MS / 60_000)} min; ` +
+      "a listed ship we have not received is not drawn (no last-known position)",
     vessels,
   };
 }

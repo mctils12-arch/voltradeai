@@ -39,6 +39,9 @@ test("matched on MMSI only, fresh positions only, the vessels route's row shape 
   });
   assert.equal(d.time, String(NOW - 60_000), "time = the newest position shown: the delta cursor moves only when a ship moves");
   assert.match(d.note, /1 of 2 listed cable ships are in our AIS feed now \(matched by MMSI\)/);
+  // the status line (the generic layer reads filter_note): received now, and a ship not received is not drawn
+  assert.equal(d.filter_note, "1 of 2 listed cable ships received in the last 20 min; a listed ship we have not received is not drawn (no last-known position)");
+  assert.ok(!d.vessels.some((v: any) => v.mmsi === "265098000"), "the ship last received 3 h ago is not drawn");
 });
 
 test("the bbox narrows what is drawn, never what is counted as seen", () => {
