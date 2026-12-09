@@ -150,6 +150,22 @@ def check_audits_overdue(register, today):
 
 
 _SESSION_HEADER_RE = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\b")
+# An ADDENDUM to an entry is not a session (lh-1, 2026-12-09). It is recognised
+# ONLY where the header says so in its own framing: the parenthetical right
+# after the date ("(same session, ADDENDUM)", "(scheduled-routine session,
+# same-day addendum after PR #1149 merged)"), a tag written "[NO-ACTION
+# addendum, ...]", the word "ADDENDUM" right after the date ("## 2026-12-09
+# ADDENDUM [REPAIR] ..."), or a title that starts with "ADDENDUM" right after
+# the tag. A title that merely mentions an addendum elsewhere is an entry.
+# Measured on research/experiments.md 2026-12-09: 19 of 1,795 headers.
+_ADDENDUM_RE = re.compile(
+    r"^##\s+\d{4}-\d{2}-\d{2}\s*(?:\([^)]*\baddendum\b[^)]*\)|ADDENDUM\b|\[[A-Z-]+ addendum\b)|\]\s*[\u2014-]+\s*ADDENDUM\b",
+    re.IGNORECASE,
+)
+
+
+def is_addendum_header(header_line):
+    return bool(_ADDENDUM_RE.search(header_line))
 _TAG_RE = re.compile(r"\[(" + "|".join(re.escape(t) for t in VALID_TAGS) + r")\]")
 
 
@@ -166,11 +182,10 @@ def _sorted_session_blocks(experiments_md_text):
     reliably carry is an accurate `YYYY-MM-DD` date (sessions get the date
     right; only physical placement drifts under concurrent merges) — so
     this scans the WHOLE file, parses each header's date, and sorts
-    newest-date-first regardless of physical position. Original top-down
-    file order is used only as a tiebreaker among headers sharing the same
-    calendar date (the one residual ambiguity plain-text dates can't
-    resolve — same-day session order — versus the multi-day
-    misordering this replaces).
+    newest-date-first regardless of physical position. Among headers
+    sharing a calendar date, file position breaks the tie in the direction
+    of the region the header sits in (see WRITE ORDER WITHIN A DATE below,
+    lh-1): bottom-up in the appended region, top-down in the prepended one.
 
     Returns a list of (header_date, idx, header_line, block_text) sorted
     newest-first, where block_text spans from a session's own header line
@@ -199,8 +214,31 @@ def _sorted_session_blocks(experiments_md_text):
             print(f"[research_state_check] WARNING: unparseable date in header: {header_line!r}", file=sys.stderr)
             header_date = date.min
         entries.append((header_date, i, header_line, block_text))
-    entries.sort(key=lambda e: (-e[0].toordinal(), e[1]))
+    # WRITE ORDER WITHIN A DATE (lh-1, 2026-12-09). The file has two regions:
+    # above its OLDEST entry, sessions PREPENDED (the header's "Newest at top":
+    # newer is higher); from the oldest entry down, sessions APPENDED (newer is
+    # lower; since July nearly every session appends). Measured 2026-12-09: the
+    # oldest entry (2026-07-03) sits at header 808 of 1,795, with 2026-11-27
+    # entries above it and 2026-12-09 at the end. Across dates the header date
+    # still decides (it is what places a prepended 11-27 entry among appended
+    # ones); within one date the region's own direction decides, appended
+    # entries before prepended ones. The old tiebreak read every same-date tie
+    # top-down, so on a day of twenty appended entries "the last ten" were the
+    # ten written FIRST that day.
+    dated = [e for e in entries if e[0] != date.min]
+    boundary = min(dated, key=lambda e: (e[0], e[1]))[1] if dated else 0
+
+    def recency(e):
+        appended = e[1] >= boundary
+        return (-e[0].toordinal(), 0 if appended else 1, -e[1] if appended else e[1])
+
+    entries.sort(key=recency)
     return entries
+
+
+def _session_blocks(experiments_md_text):
+    """The sorted blocks without addenda: an addendum to an entry is not a session."""
+    return [e for e in _sorted_session_blocks(experiments_md_text) if not is_addendum_header(e[2])]
 
 
 def parse_session_tags(experiments_md_text, window=THRASH_WINDOW):
@@ -208,7 +246,7 @@ def parse_session_tags(experiments_md_text, window=THRASH_WINDOW):
     no recognizable [TAG] on its own line is recorded as None (counted as
     "untagged", not silently dropped, so a malformed entry cannot hide
     from the ratio)."""
-    blocks = _sorted_session_blocks(experiments_md_text)
+    blocks = _session_blocks(experiments_md_text)
     tags = []
     for _, _, header_line, _ in blocks[:window]:
         tag_m = _TAG_RE.search(header_line)
@@ -235,7 +273,7 @@ def parse_starved_flags(experiments_md_text, max_scan=STARVATION_MAX_SCAN):
     not observed in practice as of this writing, but a reason this stays
     advisory rather than a hard gate."""
     out = []
-    for _, _, _, block_text in _sorted_session_blocks(experiments_md_text)[:max_scan]:
+    for _, _, _, block_text in _session_blocks(experiments_md_text)[:max_scan]:
         m = _STARVED_RE.search(block_text)
         out.append(m.group(1).lower() if m else None)
     return out
