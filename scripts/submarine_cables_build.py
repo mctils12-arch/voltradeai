@@ -1282,7 +1282,12 @@ def manifest_inputs(doc):
                         "share_alike": True, "feature_count": facts.get("wikipedia_facts")})
         sources.append({"id": "fcc", "name": "FCC DA 25-1072, circuit capacity data at 31 Dec 2024",
                         "as_of": "2025-12-17", "licence": "US government work (public domain)", "commercial_use": True,
-                        "share_alike": False, "feature_count": facts.get("fcc")})
+                        "share_alike": False, "feature_count": facts.get("fcc"),
+                        # an annual report: its newest edition is as new as this source gets, so it does not
+                        # set the dataset's clock (scripts/dataset_manifest.py, a source with its own limit).
+                        # 18 months = one publication cycle plus six: past that a newer edition should exist.
+                        "max_age_h": 13140,
+                        "max_age_note": "published once a year; stale once a newer edition should exist (18 months)"})
         coverage["wikipedia_facts"] = facts.get("wikipedia_facts") or 0
         coverage["fcc_joins"] = facts.get("fcc") or 0
     return {"sources": sources,

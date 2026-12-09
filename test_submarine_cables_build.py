@@ -499,3 +499,28 @@ def test_committed_file_joined_facts_keep_where_they_came_from():
             assert not re.fullmatch(r"(?i)consortium|\d+ companies", o)
     for i in fcc:
         assert i["fcc"]["report"].startswith("FCC DA 25-1072") and i["fcc"]["join"] == "name"
+
+
+# 2026-12-09 (lead): the FCC report is published once a year. As an ordinary source its date (2025-12-17)
+# made the whole cables dataset 357 days old against a 90 day limit: STALE the day the enrichment shipped.
+def test_the_annual_fcc_report_carries_its_own_age_limit_and_does_not_age_the_dataset():
+    import importlib.util as _u
+    _s = _u.spec_from_file_location("dataset_manifest", os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "dataset_manifest.py"))
+    dm = _u.module_from_spec(_s); _s.loader.exec_module(dm)
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "client", "public", "cables", "submarine_cables.json"), encoding="utf-8") as fh:
+        doc = json.load(fh)
+    srcs = cables.manifest_inputs(doc)["sources"]
+    fcc = [s for s in srcs if s.get("id") == "fcc"]
+    assert len(fcc) == 1 and fcc[0]["as_of"] == "2025-12-17"
+    assert fcc[0]["max_age_h"] == 13140 and fcc[0]["max_age_note"].strip()
+    # the dataset's clock is the register read fresh, never the report
+    clock = dm.oldest_as_of(srcs)
+    assert clock is not None and not clock.startswith("2025-12-17") and clock >= "2026-12-07"
+    # control: without the limit the report IS the oldest source
+    plain = [{k: v for k, v in s.items() if not k.startswith("max_age")} for s in srcs]
+    assert dm.oldest_as_of(plain) == "2025-12-17"
+    # and the served manifest was recorded that way
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "datacore", "dataset_ages.json"), encoding="utf-8") as fh:
+        row = json.load(fh)["datasets"]["submarine_cables"]
+    assert row["source_limits"] == [{"id": "fcc", "as_of": "2025-12-17", "max_age_h": 13140}]
+    assert not row["source_date"].startswith("2025")
