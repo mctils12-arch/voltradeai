@@ -124284,3 +124284,24 @@ FIX: every census call in the file goes through `_census`, which holds the clock
 REGRESSION TEST: `test_the_naming_tests_do_not_depend_on_how_fast_the_machine_is`. The same walk with a clock that reads one second per call stops on `budget_sec`, which reproduces the reported failure. Through `_census` the same walk completes and names `_chain_cache` with more than 100,000 objects.
 TESTS: test_memory_census.py 16 pass (was 15).
 STARVED: no.
+
+## 2026-12-09 (Wed, ~09:40Z, lead) [REPAIR] — test_memory_census.py only + shared (package.json, research/experiments.md) — a whole-heap memory-census test is asked of a fresh interpreter, so what the rest of the suite leaves alive cannot change its answer (v1.0.1669)
+VERSION: v1.0.1669.
+TERRITORY: tests only (T-BOT-adjacent: memory_census.py and the daemon are unchanged).
+RECURRENCE (CLAUDE.md HEALTH OF THE LOOP ITSELF rule 4): second break in this file in three days, so this entry is a root-cause analysis and not a second patch. The 2026-12-06 entry (v1.0.1668) fixed one path, the clock. Both breaks have one generator, named below, and this change removes the generator.
+REPORT: CI on a documents-only PR (#2037, head fe0f9da, base = main 6efde76) failed its `test` check on `test_memory_census.py::test_the_longest_unreached_container_gets_its_owner_chain`; 5,680 other Python tests passed. The same Python tree had passed an hour earlier on #2036. The failing census returned three rows: a set of 36,864, a list of 7,970 and a dict of 3,000. The test's own list of 20,000 was not among them.
+ROOT CAUSE (read, then reproduced):
+- Without `root`, `census()` walks every object the process holds. This test passes `modules={"keeper_mod": <empty>}`, so every module-level container of every imported library counts as unreached, and the test asks for the 3 longest of them.
+- The census gives one row per owner: a container whose owner chain ends on the same last step as a longer one already listed is skipped (`if held_by[-1] in owners: continue`). A chain is at most 8 steps, so two holders of the same shape in two different modules end on the same step.
+- Reproduced in a clean interpreter: with a longer set held by `module -> instance -> cache dict`, the same shape as the test's holder, the test's list loses its row. Alone, it is listed.
+- NOT established: which object in the suite's process was the set of 36,864. The CI log gives only its type and length. A second path to the same failure, the list being reached from a closure or frame of another test, is not excluded. Both paths have the same generator.
+- GENERATOR: ten tests in this file take a whole-heap census inside the shared pytest process. Their answer is a fact about that process: its size (2026-12-06, the time budget) and its contents (today). Neither is the code under test.
+FIX: those ten tests run in a child pytest of this file alone (`_in_a_fresh_interpreter`), one child per session, about 4 s. In the full suite the test of each name passes when the child's did, and a failure prints the child's output. The test bodies and every assertion are unchanged. The five tests that ask the daemon or read source stay in the suite's process; they assert only that a census answers.
+- Downstream, two steps: (1) the suite gains one child process of ~4 s and loses ten in-process walks of the suite's own heap; (2) a real regression in `memory_census.py` still fails the same ten named tests, now with the child's traceback.
+- Not changed: the one-row-per-owner rule in `memory_census.py`. In the daemon `modules` is `sys.modules`, so module-level containers are reached by name and do not meet this rule. Whether two different holders that end on the same generic step ("builtin_function_or_method") should share a row is a question about the instrument, filed as mc-1.
+REGRESSION TESTS (2 new, 18 in the file):
+- `test_what_else_the_process_holds_cannot_change_a_whole_heap_test` plants the longer same-shape set in the running process. Control: the unwrapped body then fails, which is the CI failure. The test as the suite runs it still passes.
+- `test_a_whole_heap_test_the_child_did_not_pass_fails_in_the_suite`: a name the child did not pass fails, so a child that crashes cannot turn the ten green.
+BEFORE / AFTER on identical inputs: no metric changes; this is test isolation. In a clean process all ten bodies give the same results as before (the child runs them unchanged).
+LOOP HEALTH: this is another [REPAIR] in the last ten. It is the recurrence rule doing its job on one file, not a new subsystem breaking.
+STARVED: no.

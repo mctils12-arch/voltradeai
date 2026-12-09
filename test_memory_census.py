@@ -13,13 +13,17 @@ These tests build each of those holders and require the census to name it,
 to stay inside its limits, to emit no value, and to be reachable only the
 way the daemon and the diag route say.
 """
+import functools
 import inspect
 import itertools
 import os
 import re
+import subprocess
 import sys
 import threading
 import types
+
+import pytest
 
 import memory_census as mc
 import voltrade_daemon as vd
@@ -51,6 +55,52 @@ def _census(*a, **kw):
     return mc.census(*a, **kw)
 
 
+# ── a census of the whole heap is asked of a fresh interpreter ───────────
+#
+# Without `root`, the census walks every object the process holds and ranks
+# what it finds, so its answer is a fact about the whole process. Inside the
+# full suite that process also holds whatever 5,000 other tests and their
+# libraries left alive. 2026-12-09 CI: the owner-chain test below asked for
+# the three longest containers nothing reaches, the suite's process held a
+# longer one (a set of 36,864) whose chain ended on the same owner as the
+# test's list, and the census gives one row per owner, so the list was not
+# among the rows. 2026-12-06 was the same generator through the clock: the
+# walk over a heap that size passed the time budget.
+#
+# So each test that takes a whole-heap census runs in a child pytest of this
+# file alone, where the heap is this file's own and the same on every run.
+# In the full suite the test of that name passes when the child's did. The
+# bodies and every assertion are unchanged.
+
+_CLEAN = "VOLTRADE_CENSUS_CLEAN_PROCESS"
+_child = {}
+
+
+def _clean_run():
+    """One child pytest of this file per session: {'passed': names, 'out': text}."""
+    if not _child:
+        env = dict(os.environ)
+        env[_CLEAN] = "1"
+        p = subprocess.run(
+            [sys.executable, "-m", "pytest", "-q", "-rA", "-p", "no:cacheprovider", os.path.basename(__file__)],
+            cwd=HERE, env=env, capture_output=True, text=True, timeout=600)
+        _child["out"] = p.stdout + p.stderr
+        _child["passed"] = set(re.findall(r"^PASSED \S+::(\w+)", p.stdout, re.M))
+    return _child
+
+
+def _in_a_fresh_interpreter(fn):
+    if os.environ.get(_CLEAN):
+        return fn
+
+    @functools.wraps(fn)
+    def asked_of_the_child(*_a, **_kw):
+        run = _clean_run()
+        assert fn.__name__ in run["passed"], run["out"][-6000:]
+    return asked_of_the_child
+
+
+@_in_a_fresh_interpreter
 def test_a_short_cache_of_large_values_is_named_first():
     # The shape the length-ranked instrument misses: 50 keys, 100,000 objects.
     m, mods = _fake()
@@ -67,6 +117,7 @@ def test_a_short_cache_of_large_values_is_named_first():
     assert out["stopped_early"] is None
 
 
+@_in_a_fresh_interpreter
 def test_the_naming_tests_do_not_depend_on_how_fast_the_machine_is():
     # REGRESSION 2026-12-06: the test above once failed under full-suite load
     # on `stopped_early == "budget_sec"` and passed 5 of 5 alone. The same walk
@@ -85,6 +136,7 @@ def test_the_naming_tests_do_not_depend_on_how_fast_the_machine_is():
     assert top["name"] == "fake_scanner_mod._chain_cache" and top["objects"] > 100_000
 
 
+@_in_a_fresh_interpreter
 def test_an_instance_attribute_a_class_attribute_and_a_closure_are_named():
     m, mods = _fake()
 
@@ -112,6 +164,7 @@ def test_an_instance_attribute_a_class_attribute_and_a_closure_are_named():
     assert closure and closure[0]["objects"] > 10_000 and closure[0]["len"] == 5000
 
 
+@_in_a_fresh_interpreter
 def test_a_running_threads_local_is_named_by_its_function():
     ready, release = threading.Event(), threading.Event()
 
@@ -133,6 +186,7 @@ def test_a_running_threads_local_is_named_by_its_function():
         t.join(5)
 
 
+@_in_a_fresh_interpreter
 def test_an_object_is_counted_under_one_name_only():
     m, mods = _fake()
     shared = _chain(2000, "S")
@@ -160,6 +214,7 @@ def test_root_descends_one_level_and_ranks_the_keys():
     assert "error" in _census(root="nomodule.attr", modules=mods)
 
 
+@_in_a_fresh_interpreter
 def test_limits_cut_the_walk_and_say_so():
     m, mods = _fake()
     m.huge = [[float(i) + 0.5] for i in range(40_000)]
@@ -176,6 +231,7 @@ def test_limits_cut_the_walk_and_say_so():
     assert out["stopped_early"] == "budget_sec"
 
 
+@_in_a_fresh_interpreter
 def test_the_longest_unreached_container_gets_its_owner_chain():
     # Held by an instance that no module-level name, closure or frame reaches
     # from the modules given: the chain climbs to whatever does hold it.
@@ -204,6 +260,46 @@ def test_the_longest_unreached_container_gets_its_owner_chain():
     assert {"type", "count"} == set(out["types"][0])
 
 
+def test_what_else_the_process_holds_cannot_change_a_whole_heap_test():
+    # The 2026-12-09 failure, rebuilt: a module of some library holds an
+    # instance whose cache holds a set longer than the test's 20,000-row
+    # list. Both chains climb the same way to the same owner.
+    def plant():   # no local of this frame may hold the set
+        class Seen:
+            pass
+        holder = Seen()
+        holder.cache = {"ids": set(range(100_000, 136_864))}
+        mod = types.ModuleType("census_noise_mod")
+        mod.singleton = holder
+        return mod
+
+    body = inspect.unwrap(test_the_longest_unreached_container_gets_its_owner_chain)
+    sys.modules["census_noise_mod"] = plant()
+    try:
+        # Control: the same body in a process that holds the longer set loses
+        # its row, which is what the suite's process did to it.
+        with pytest.raises(AssertionError):
+            body()
+        if not os.environ.get(_CLEAN):
+            # The test as the suite runs it does not see this process's heap.
+            test_the_longest_unreached_container_gets_its_owner_chain()
+            assert "test_the_longest_unreached_container_gets_its_owner_chain" in _clean_run()["passed"]
+    finally:
+        del sys.modules["census_noise_mod"]
+    if os.environ.get(_CLEAN):
+        body()   # without the set, the fresh interpreter gives the row again
+
+
+def test_a_whole_heap_test_the_child_did_not_pass_fails_in_the_suite():
+    if os.environ.get(_CLEAN):
+        return   # the child runs the bodies themselves
+    def test_no_such_test():
+        pass
+    with pytest.raises(AssertionError):
+        _in_a_fresh_interpreter(test_no_such_test)()
+
+
+@_in_a_fresh_interpreter
 def test_no_value_is_emitted_and_url_keys_are_reported_by_length():
     m, mods = _fake()
     secret = "sk-live-DO-NOT-PRINT-0123456789"
@@ -222,6 +318,7 @@ def test_no_value_is_emitted_and_url_keys_are_reported_by_length():
     assert secret not in full
 
 
+@_in_a_fresh_interpreter
 def test_the_walk_never_runs_the_code_of_what_it_measures():
     # Found while building: a MagicMock standing in for a function answered
     # len(), __sizeof__ and every attribute read, and the walk ran out of
@@ -265,6 +362,7 @@ def test_the_walk_never_runs_the_code_of_what_it_measures():
     json.dumps(out)   # plain JSON types only
 
 
+@_in_a_fresh_interpreter
 def test_a_namespace_is_never_billed_to_the_name_that_reaches_it():
     # An instance that keeps a reference to a module's globals (compiled
     # functions and some library objects do) must not claim the module.
