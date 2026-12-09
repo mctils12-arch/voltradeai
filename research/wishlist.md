@@ -5720,3 +5720,9 @@ CHECK: scripts/research_state_check.py warns when a new [RESEARCH], [PIPELINE] o
 CHECK: a test that holds a list of measurement paths (backtest_v2.py, the fills/slippage model, the counterfactual logger, scripts/visual_check.mjs's rule sections, shared/datasetFreshness.ts, scripts/dataset_manifest.py's guard, research_state_check.py). A commit whose subject is not [RULE-REVIEW] and that touches one of them fails. It runs in the existing gated suite (no workflow edit).
 PROPOSED: no rule text changes. File both checks as their own [RULE-REVIEW] PRs.
 PRESERVES: both rules. DROPS: nothing. RESOLVES: "prose is not enforcement" for two more rules.
+
+## 2026-12-09 (evening) — CONSTITUTIONAL AUDIT follow-up, P10: the pre-push Python run should see the machine as CI does (one more proposal; CLAUDE.md not edited)
+CURRENT (PROMOTION RULES 1, a frozen section): "1. All existing tests pass locally (`python3 -m pytest -q`)."
+LIVE CASE: on 2026-12-09 four pushes failed CI on Python tests that passed locally under exactly that command. The runner uses Python 3.11 and has no /data; the session machine had Python 3.13 and a /data directory. `scripts/pytest_like_ci.py` (shipped with this entry) reproduces both differences.
+PROPOSED: "1. All existing tests pass locally as CI will run them (`python3 scripts/pytest_like_ci.py -q`: CI's Python version where one is installed, and no /data volume)."
+PRESERVES: the rule (tests pass before a push). DROPS: nothing; the plain command still works and the script says when it could not use CI's version. RESOLVES: the gap between "passes locally" and "passes on the runner" that cost four CI rounds in one day.
