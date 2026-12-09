@@ -29,3 +29,19 @@ test("an undeclared id leaves the note untouched; a declared one without a manif
 test("the Data quality table names the new kind", () => {
   assert.equal(FRESH_GROUP_LABEL.dataset, "built map dataset");
 });
+
+// 2026-12-09: the cables file now joins an annual FCC report that carries its own 18-month limit
+test("a source with its own limit is named on the layer line only once it is stale", () => {
+  const d = datasetDecl("submarine_cables")!;
+  const m = { dataset_id: "submarine_cables", version: "v", built_at: "2026-12-07", source_date: "2026-12-07", feature_count: 8764,
+    source_limits: [{ id: "fcc", as_of: "2025-12-17", max_age_h: 13140 }] };
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+  // inside its limit: the line is the dataset's own clock and nothing else
+  assert.equal(datasetAgeNote(d, m, day("2026-12-09")), "Data as of 2026-12-07, 2 d old; stale after 90 d.");
+  // past its limit while the register is fresh: the line says STALE and names the source
+  const later = { ...m, source_date: "2027-06-19", built_at: "2027-06-19" };
+  assert.equal(datasetAgeNote(d, later, day("2027-06-20")),
+    "Data as of 2027-06-19, 1 d old; stale after 90 d; STALE source fcc: as of 2025-12-17, past its own 548 d limit.");
+  // and the committed cables manifest is read that way through the bundled view
+  assert.match(withDatasetAge("Cables.", "submarine_cables", day("2026-12-09")), /^Cables\. Data as of 2026-12-07, 2 d old; stale after 90 d\.$/);
+});
