@@ -103,7 +103,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/procedures/status` | procedures loader status |
 | route | `GET /robots.txt` | crawler file |
 | route | `GET /api/data/aircraft/global_scopes` | internal scope list for the world feed |
-| route | `GET /api/data/aircraft/hexes` | internal lookup |
+| route | `GET /api/data/aircraft/hexes` | internal lookup for scripts/build_entity_spine.py; built in the background, 503 warming until the first archive pass |
 | route | `GET /api/debug/finnhub-insider/:ticker` | debug route for one data provider |
 | route | `GET /api/debug/ml-diagnostics` | debug route for the model |
 | route | `POST /api/ml/toggle` | operator action |
