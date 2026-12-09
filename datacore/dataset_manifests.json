@@ -87,6 +87,63 @@
    },
    "built_at_from": "commit"
   },
+  "cable_faults": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_faults",
+   "version": "20261208-80b97c96",
+   "status": "published",
+   "built_at": "2026-12-08",
+   "builder": {
+    "script": "scripts/cable_faults_build.py",
+    "git_sha": "da81cbc542a972d7bfbdd0cc2cc5428f7f8486cc",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Publicly reported cable faults, each row naming its source and the page it was read at",
+     "as_of": "2026-12-08",
+     "licence": "facts only (each row cites its source)",
+     "id": "reports",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 9
+    },
+    {
+     "name": "Wikidata coordinates (P625) of the place a report names (marker anchor)",
+     "as_of": "2026-12-08",
+     "licence": "CC0 1.0",
+     "id": "wikidata",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 4
+    }
+   ],
+   "source_date": "2026-12-08",
+   "licence": "facts only (reports cited per row); CC0 (Wikidata anchors)",
+   "attribution": "Reported by the source named on each fault; Wikidata (CC0)",
+   "feature_count": 9,
+   "coverage": {
+    "faults": 9,
+    "open": 6,
+    "with_marker": 4
+   },
+   "artifacts": [
+    {
+     "path": "client/public/cables/cable_faults.json",
+     "bytes": 5940,
+     "sha256": "258db137502651d6c9f64daec336888d0cbde1b921c9674f4a8e84902cb26451"
+    }
+   ],
+   "bytes": 5940,
+   "content_hash": "sha256:80b97c96d22a714c90c9eda7ef9fb7dcc065c2ba6fa0c3b5e5818301a54282b9",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "cancerrates": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "cancerrates",
