@@ -303,6 +303,7 @@ import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addWellLayer, removeWellLayer, wellDetail, wellAggDetail, wellStatusLine, wellLegendRows, WELL_LAYER_ID, WELL_AGG_LEVELS, WELL_AGG_LAYER_PREFIX, WELL_AGG_ICON, WELL_AGG_COLOR, WELL_AGG_LEGEND_LABEL, WELL_NOT_SHOWN_NOTE, type WellProps } from "@/lib/wells";
 import { loadTilesets, tilesetSource, tilesetFeatureCount } from "@/lib/tileset";
+import { addAssetEventLayers, removeAssetEventLayers, incidentDetail, changeDetail, assetEventStatusLine, assetEventLegendRows, INCIDENT_LAYER_ID, CHANGE_LAYER_ID, type EventProps } from "@/lib/assetEvents";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { addCableLayers, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
@@ -546,7 +547,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "pipeline" | "well";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "pipeline" | "well" | "assetevent";
   title: string;
   subtitle: string;
   body: string;
@@ -1022,6 +1023,7 @@ const LAYER_GROUP: Record<string, string> = {
   pipelines: "facilities",
   offshore_platforms: "facilities",
   wells: "facilities",
+  asset_events: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
   powergrid_ct: "grid", powergrid_de: "grid", powergrid_dc: "grid", powergrid_fl: "grid", powergrid_ga: "grid", powergrid_hi: "grid",
   powergrid_id: "grid", powergrid_il: "grid", powergrid_in: "grid", powergrid_ia: "grid", powergrid_ks: "grid", powergrid_ky: "grid",
@@ -1840,7 +1842,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.wells || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.wells || enabled.asset_events || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -1900,6 +1902,14 @@ const LegendPanel = memo(function LegendPanel({
                     ))}
                     <span className="vt-legend-item" data-vt-well-agg="1" data-vt-icon={WELL_AGG_ICON}><img src={iconDataURL(WELL_AGG_ICON, WELL_AGG_COLOR)} width={15} height={15} alt="" aria-hidden /> {WELL_AGG_LEGEND_LABEL}</span>
                     <span className="vt-legend-note">Offshore wells: BOEM (US OCS), Norwegian Offshore Directorate (NLOD), NSTA (Contains information provided by the OGA). Symbol = purpose + status mark, colour = status as the register states it. Wells being drilled are active drilling per the register, not live rig positions. {WELL_NOT_SHOWN_NOTE}</span>
+                  </>
+                )}
+                {enabled.asset_events && (
+                  <>
+                    {assetEventLegendRows().map((r) => (
+                      <span key={r.key} className="vt-legend-item" data-vt-event-row={r.key} data-vt-icon={r.icon}><img src={iconDataURL(r.icon, r.color)} width={15} height={15} alt="" aria-hidden /> {r.label}</span>
+                    ))}
+                    <span className="vt-legend-note">Pipeline incidents: US PHMSA operator reports since 2010 (public domain), shown as filed: raw records, nothing inferred.</span>
                   </>
                 )}
                 {enabled.plant_operations && (
@@ -9035,6 +9045,46 @@ export default function DataMapPage() {
     );
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.wells, mapReady, setStatus]);
+
+  // ── events on oil and gas assets (RAW; US PHMSA pipeline incident reports since 2010,
+  // and status changes between two of our builds when the tileset carries them; compiled
+  // by scripts/asset_events_build.py into the `asset_events` tileset, served from the bucket).
+  // Layer defs, Legend, cards and the status line in lib/assetEvents.ts. Zero cost when off. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.asset_events) {
+      removeAssetEventLayers(map);
+      setStatus("asset_events", "off");
+      return;
+    }
+    setStatus("asset_events", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const t = await loadTilesets();
+        if (signal.aborted) return;
+        const e = t.tilesets.asset_events;
+        if (!e) { setStatus("asset_events", "error", undefined, assetEventStatusLine(undefined, Date.now(), t.unavailable.asset_events)); return; }
+        const withChanges = tilesetFeatureCount(e, "status_changes") > 0;
+        addAssetEventLayers(map, tilesetSource(e), withChanges);
+        detach.push(attachLayerInteractions(map, INCIDENT_LAYER_ID, (ev: { features?: Array<{ properties: EventProps }> }) => {
+          const f = ev.features?.[0]; if (!f) return;
+          setDetail({ kind: "assetevent", ...incidentDetail(f.properties) });
+        }));
+        if (withChanges) {
+          detach.push(attachLayerInteractions(map, CHANGE_LAYER_ID, (ev: { features?: Array<{ properties: EventProps }> }) => {
+            const f = ev.features?.[0]; if (!f) return;
+            setDetail({ kind: "assetevent", ...changeDetail(f.properties) });
+          }));
+        }
+        setStatus("asset_events", "active", tilesetFeatureCount(e), assetEventStatusLine(e, Date.now()));
+      },
+      (failures) => setStatus("asset_events", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.asset_events, mapReady, setStatus]);
 
   // ── weather radar (RAW; NOAA nowCOAST WMS — geospatial Tier-1(b), licensing
   // register 2026-07-04: public domain, no key, US-only. Honest gap stated in
