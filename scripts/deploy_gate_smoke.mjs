@@ -159,11 +159,18 @@ if (last?.status === 200) {
   const gates = last.json?.serving?.gates?.join("+") ?? "?";
   const status = last.json?.status ?? "?";
   const dark = last.json?.checks?.bot?.liveness?.dark;
-  log(`PASS: /api/health answered 200 in ${elapsed}s (status=${status}, serving gates=${gates}, liveness.dark=${dark})`);
+  const botStatus = last.json?.checks?.bot?.status;
+  log(`PASS: /api/health answered 200 in ${elapsed}s (status=${status}, serving gates=${gates}, liveness.dark=${dark}, bot.status=${botStatus})`);
   if (dark !== true) {
     // the fixture did not take: the test proved nothing about the case that
     // took the site down. Loud, not green.
     fail(2, "fixture did not apply — liveness.dark is not true, so the Sept-10 case was not exercised (did the fallback paths change?)");
+  }
+  // 2026-12-09: the planted kill switch must be READ too, or a 200 proves nothing about a latched container. Before
+  // this only liveness was checked; a boot whose state directory moved (a redirected DATA_DIR, a path change)
+  // could answer 200 from empty state and pass. Both planted halts must show in the payload.
+  if (botStatus !== "killed") {
+    fail(2, `fixture did not apply — checks.bot.status is ${JSON.stringify(botStatus)}, not "killed", so the latched kill switch the smoke planted was not read (did the state paths change?)`);
   }
   process.exit(0);
 }

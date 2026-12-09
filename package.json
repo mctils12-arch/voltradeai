@@ -8,7 +8,7 @@
     "build": "tsx script/build.ts",
     "start": "node --max-old-space-size=512 dist/index.cjs",
     "check": "tsc",
-    "test:node": "tsx --test server/*.test.ts",
+    "test:node": "NODE_OPTIONS=\"--import ./scripts/testDataDir.mjs\" tsx --test server/*.test.ts",
     "visual": "node scripts/visual_check.mjs"
   },
   "dependencies": {
