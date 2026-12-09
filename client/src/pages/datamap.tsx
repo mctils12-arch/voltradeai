@@ -163,6 +163,8 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { frameCore, PRIORITY } from "@/render/frameCore";
+import { bump as bumpPerf } from "@/render/perfMetrics";
+import { SOURCE_WRITE_METRIC } from "@/lib/sourceWrite";
 import { createAircraftFeed, feedFixTimeSec, STALE_ALT_COLOR, STALE_BAND_COLORS } from "@/lib/air/globalFeed";
 // SESSION BREADCRUMBS (2026-07-18 "the data is cut off"): while a plane's
 // card is open, each live poll appends its REAL fix so the 3D trail +
@@ -274,7 +276,7 @@ import { startLongTaskWatchdog, longTaskWatchdogArmed } from "@/lib/longTasks";
 // PERF session #2 (user-reported lag/freezes): pure, tested guards for the
 // live-points tick pipeline — vector-build gating below visibility,
 // count quantization so the render bail engages, redundant-refetch skip.
-import { shouldBuildVectors, quantizeLiveCount, fetchFootprint, needsRefetch, type FetchFootprint } from "@/lib/livePoints";
+import { shouldBuildVectors, quantizeLiveCount, fetchFootprint, needsRefetch, liveWriteHoldMs, shouldWriteLivePoints, heldWriteIsDue, AIR_MAX_GROUND_SPEED_MPS, type FetchFootprint, type LiveWriteMark } from "@/lib/livePoints";
 // EARTH TWIN E1: the global time axis — the Time Machine publishes, the
 // dated GIBS layers subscribe (one scrubber moves the whole world).
 import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxisInstant } from "@/lib/timeAxis";
@@ -9412,6 +9414,13 @@ export default function DataMapPage() {
      *  everything. At the default z3.6 view, 10k overlapping icons were
      *  pure overdraw. */
     lowZoom?: { splitZoom: number; keepFraction: number };
+    /** SCREEN-SPACE WRITE CADENCE (2026-12-09, lib/livePoints (d)): the
+     *  fastest ground speed this layer plans for. With it set, a poll's
+     *  features are written to the source only when its fastest feature
+     *  could have moved 2 px since the drawn positions were received (never
+     *  held past a minute; a new view, a change of feed state or a jump in
+     *  the count is written at once). Unset = every changed poll is written. */
+    maxSpeedMps?: number;
     /** DEAD-RECKONING GLIDE (2026-07-18, "planes stopped moving"): between
      *  polls, re-ship the source at stepMs with each row extrapolated along
      *  its BROADCAST velocity (velOf; null = frozen — never a guessed
@@ -9502,6 +9511,15 @@ export default function DataMapPage() {
     let glideAnchor: number | null = null;
     let lastGlideDt = -1;
     let lastGlideEmpty = false;
+    // write cadence (opts.maxSpeedMps): what the source holds (when those
+    // positions were received, for which view and feed state), and whether
+    // a newer polled payload is being held back from it
+    let drawnMark: LiveWriteMark | null = null;
+    let heldNewer = false;
+    let heldMark: LiveWriteMark | null = null;
+    const writeHoldMs = () => {
+      try { return liveWriteHoldMs(map.getZoom(), map.getCenter().lat, opts.maxSpeedMps); } catch { return 0; }
+    };
 
     // add-or-update the velocity-vector source/layer from a payload — shared
     // by the tick path (zoom high enough) and the zoomend lazy build.
@@ -9635,9 +9653,27 @@ export default function DataMapPage() {
         const features = opts.toFeatures(dd);
         const fc = { type: "FeatureCollection", features };
         const src: any = map.getSource(srcId);
+        // what this answer would draw: received now, for this view, in this feed state
+        const mark: LiveWriteMark = {
+          at: Date.now(), view, count: features.length,
+          state: `${outcome.kind}|${d.partial === true}|${!!dd.stale}|${dd.global === true}|${dd.filter_note ?? ""}`,
+        };
         if (src) {
-          src.setData(fc);
+          // SCREEN-SPACE WRITE CADENCE: at wide zooms a poll moves every icon
+          // by less than a pixel, and a write re-tiles and re-lays-out the
+          // whole source (production 2026-12-08, z4.2: 13 writes of 2.8 MB in
+          // 120 s, 0.7-1.9 s each). The payload is kept (lastPayload above)
+          // and written once it could be SEEN to differ.
+          if (shouldWriteLivePoints(drawnMark, mark, writeHoldMs(), normalMs())) {
+            src.setData(fc);
+            drawnMark = mark; heldNewer = false; heldMark = null;
+            bumpPerf(SOURCE_WRITE_METRIC.written);
+          } else {
+            heldNewer = true; heldMark = mark;
+            bumpPerf(SOURCE_WRITE_METRIC.held);
+          }
         } else {
+          drawnMark = mark; heldNewer = false; heldMark = null;
           map.addSource(srcId, { type: "geojson", data: fc as any });
           const lz = opts.lowZoom;
           map.addLayer({
@@ -9822,9 +9858,25 @@ export default function DataMapPage() {
     // step during a zoom was a fetch. Same 400ms pattern the wx-grid effect
     // already used.
     let moveDebounce: number | undefined;
+    /** write cadence: a payload held back at a wider view is written when the
+     *  camera settles on a view that shows its motion. Not when a new ask is
+     *  about to go out (its answer is drawn at once, as a new view), so a
+     *  settle never writes twice. Runs from the settle debounce (a timer). */
+    const writeHeldAtSettle = () => {
+      if (!lastPayload || !heldMark || !heldWriteIsDue(drawnMark, heldNewer, writeHoldMs(), Date.now())) return;
+      const c = map.getCenter();
+      const nb = map.getBounds();
+      if (needsRefetch(lastFetch, fetchFootprint(c.lat, c.lng, map.getZoom(), nb.getNorth(), nb.getSouth(), nb.getEast(), nb.getWest()))) return;
+      const hsrc = map.getSource(srcId) as maplibregl.GeoJSONSource | undefined;
+      if (!hsrc) return;
+      hsrc.setData({ type: "FeatureCollection" as const, features: opts.toFeatures(lastPayload) });
+      drawnMark = heldMark; heldNewer = false; heldMark = null;
+      bumpPerf(SOURCE_WRITE_METRIC.written);
+    };
     const onMove = () => {
       window.clearTimeout(moveDebounce);
       moveDebounce = window.setTimeout(() => {
+        try { writeHeldAtSettle(); } catch (e) { console.warn(`[${id}] held write at settle failed:`, e); }
         // PERF session #2: a jitter pan inside the last fetch's served
         // coverage re-downloaded the SAME 250nm circle under a new cache
         // key (full parse + rebuild for nothing). Skip until the camera
@@ -9914,6 +9966,9 @@ export default function DataMapPage() {
       fastIntervalMs: 2_000,
       rearmRef: airPollRearmRef,
       lowZoom: { splitZoom: 4.5, keepFraction: AIR_LOW_ZOOM_KEEP },
+      // write cadence: at wide zooms the 10k-icon source is rewritten only
+      // when a plane could have moved 2 px (lib/livePoints (d))
+      maxSpeedMps: AIR_MAX_GROUND_SPEED_MPS,
       // E3: icons cap at the hand-off zoom; the 3D silhouettes take over
       iconMaxZoom: AIR_3D_MIN_ZOOM,
       // O6-4: operator filter — one pass feeds symbols, vectors AND the 3D
