@@ -59,7 +59,17 @@ export interface CadenceSpec {
   /** months (1-12, UTC) the source is out of season and silent by design */
   quietMonths?: number[];
   note?: string;
+  /** [RULE-REVIEW] 2026-12-09: the archive writes only on change, so its age
+   *  says nothing about whether the poller runs. The row keeps the newest
+   *  archived change as `newest`, but its status is judged on the poller's own
+   *  heartbeat (STREAM_HEARTBEATS below), at the poll interval as cadence. */
+  heartbeat?: boolean;
 }
+
+/** secftd's spec, shared: settlementstress writes a date only once the SEC
+ *  fails-to-deliver half-month file covering it has landed, so it runs on
+ *  secftd's clock (derived, never restated, so the two cannot drift). */
+const SECFTD_SPEC: CadenceSpec = { mode: "polled", cadenceH: 16 * DAY, note: "half-month files" };
 
 /** Every archived stream (datacore/manifests/<stream>.json), its cadence as a
  *  number. A ratchet test requires one entry per manifest and no entry
@@ -92,7 +102,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   eugenmix: { mode: "polled", cadenceH: 2 * H },
   euload: { mode: "polled", cadenceH: 2 * H },
   eumacro: { mode: "polled", cadenceH: BUSINESS_DAY },
-  faastatus: { mode: "polled", cadenceH: 1 * H },
+  faastatus: { mode: "polled", cadenceH: 1 * H, heartbeat: true, note: "writes only when a program starts or changes" },
   fda: { mode: "polled", cadenceH: BUSINESS_DAY },
   fdicfailures: { mode: "event", note: "bank failures as they occur" },
   filings: { mode: "polled", cadenceH: BUSINESS_DAY, note: "EDGAR business days" },
@@ -127,7 +137,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   pipeline_health: { mode: "polled", cadenceH: 1 * H, note: "written as /api/health is polled" },
   railep724: { mode: "polled", cadenceH: WEEK },
   satellites: { mode: "polled", cadenceH: 6 * H },
-  secftd: { mode: "polled", cadenceH: 16 * DAY, note: "half-month files" },
+  secftd: SECFTD_SPEC,
   secmidas: { mode: "polled", cadenceH: QUARTER },
   sentinel1chips: { mode: "session", note: "session-run per scene" },
   sentinel1readings: { mode: "session", note: "frozen at the gate-1 corpus" },
@@ -135,7 +145,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   sentinel2chips: { mode: "session", note: "per usable scene" },
   sentinel2sitechips: { mode: "session", note: "session-run, ad hoc" },
   sentinel2v2: { mode: "session", note: "per usable scene, session-run" },
-  settlementstress: { mode: "polled", cadenceH: BUSINESS_DAY },
+  settlementstress: { mode: "polled", cadenceH: SECFTD_SPEC.cadenceH, note: "waits for the SEC fails-to-deliver half-month file (secftd's cadence)" },
   spaceweather: { mode: "polled", cadenceH: 1 * H },
   squeeze_gex: { mode: "polled", cadenceH: BUSINESS_DAY },
   trains: { mode: "polled", cadenceH: 1 * H },
@@ -177,7 +187,29 @@ export function cadenceStatus(ageH: number | null, cadenceH: number): FreshStatu
 
 export interface StreamFact { stream: string; age_hours: number | null; newest_file: string | null }
 
-export function archiveRows(streams: readonly StreamFact[], nowMs: number): FreshRow[] {
+/** A change-written stream's poller heartbeat: when its last poll SUCCEEDED
+ *  (null = none since this process started), when the process started, how
+ *  often it polls, and what the last poll saw (a short phrase). */
+export interface Heartbeat { lastOkMs: number | null; bootMs: number; pollEveryMs: number; standing: string | null }
+
+const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
+
+/** The row of a heartbeat-judged stream (see CadenceSpec.heartbeat). */
+export function heartbeatRow(base: Omit<FreshRow, "status" | "note" | "cadence_h">, hb: Heartbeat | undefined, nowMs: number, what: string): FreshRow {
+  const cadence = hb ? hb.pollEveryMs / 3_600_000 : 0.25;
+  if (!hb) return { ...base, cadence_h: cadence, status: "idle", note: `${what}; the poller's heartbeat is not wired, not judged` };
+  if (hb.lastOkMs == null) {
+    if (nowMs - hb.bootMs <= hb.pollEveryMs) {
+      return { ...base, cadence_h: cadence, status: "idle", note: `${what}; no poll has finished since the server started at ${hhmm(hb.bootMs)} UTC, not judged until ${hhmm(hb.bootMs + hb.pollEveryMs)} UTC` };
+    }
+    const st = cadenceStatus(round1((nowMs - hb.bootMs) / 3_600_000), hb.pollEveryMs / 3_600_000);
+    return { ...base, cadence_h: cadence, status: st === "fresh" ? "late" : st, note: `${what}; no poll has succeeded since the server started at ${hhmm(hb.bootMs)} UTC` };
+  }
+  const st = cadenceStatus(round1((nowMs - hb.lastOkMs) / 3_600_000), hb.pollEveryMs / 3_600_000);
+  return { ...base, cadence_h: cadence, status: st, note: `${what}; last polled ${hhmm(hb.lastOkMs)} UTC${hb.standing ? `; ${hb.standing}` : ""}` };
+}
+
+export function archiveRows(streams: readonly StreamFact[], nowMs: number, heartbeats: Readonly<Record<string, Heartbeat>> = {}): FreshRow[] {
   const month = new Date(nowMs).getUTCMonth() + 1;
   return streams.map((s): FreshRow => {
     const spec = STREAM_CADENCE[s.stream];
@@ -186,6 +218,7 @@ export function archiveRows(streams: readonly StreamFact[], nowMs: number): Fres
     const base = { id: `archive:${s.stream}`, group: "archive" as const, label: s.stream, newest, age_h: age };
     if (!spec) return { ...base, cadence_h: null, status: age == null ? "dead" : "stale", note: "no cadence registered (server/freshnessTable.ts)" };
     if (spec.mode !== "polled") return { ...base, cadence_h: null, status: spec.mode, note: spec.note ?? null };
+    if (spec.heartbeat) return heartbeatRow(base, heartbeats[s.stream], nowMs, spec.note ?? "writes only on change");
     const st = cadenceStatus(age, spec.cadenceH!);
     if (st !== "fresh" && spec.quietMonths?.includes(month)) return { ...base, cadence_h: spec.cadenceH!, status: "off", note: spec.note ?? "out of season" };
     return { ...base, cadence_h: spec.cadenceH!, status: st, note: spec.note ?? null };
@@ -283,11 +316,11 @@ export interface FreshnessTable {
 
 const ORDER: Record<FreshStatus, number> = { dead: 0, stale: 1, late: 2, idle: 3, fresh: 4, off: 5, event: 6, session: 7 };
 
-export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[] }, nowMs: number): FreshnessTable {
+export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[]; heartbeats?: Readonly<Record<string, Heartbeat>> }, nowMs: number): FreshnessTable {
   const missing: string[] = [];
   if (!inp.streams) missing.push("archive streams (the inventory's first scan has not landed)");
   if (!inp.jobs) missing.push("job heartbeats");
-  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? [])]
+  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs, inp.heartbeats ?? {}) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? [])]
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   const counts = { fresh: 0, late: 0, stale: 0, dead: 0, idle: 0, event: 0, session: 0, off: 0 } as Record<FreshStatus, number>;
   for (const r of rows) counts[r.status]++;
@@ -308,6 +341,16 @@ export function freshnessHealthBlock(t: FreshnessTable): FreshnessTable & { rows
 }
 
 // ── live inputs (wired once at boot by the modules that own them) ──────────
+const heartbeatSources = new Map<string, () => Heartbeat>();
+/** A change-written stream's module registers its poller's heartbeat here. */
+export function setHeartbeatSource(stream: string, fn: (() => Heartbeat) | null): void {
+  if (fn) heartbeatSources.set(stream, fn); else heartbeatSources.delete(stream);
+}
+export function heartbeatsNow(): Record<string, Heartbeat> {
+  const out: Record<string, Heartbeat> = {};
+  heartbeatSources.forEach((fn, k) => { try { out[k] = fn(); } catch (e) { console.error("[freshness] heartbeat", k, e instanceof Error ? e.message : e); } });
+  return out;
+}
 type DtppStatus = { loaded: boolean; cycle: string | null };
 let dtppStatusSource: (() => DtppStatus) | null = null;
 /** server/procedures.ts registers its d-TPP store's status here. */
@@ -328,5 +371,5 @@ export function liveFreshnessTable(jobs: readonly JobFact[] | null, nowMs = Date
   const serving = (() => { try { return servingRows(servingStats(), nowMs); } catch (e) { console.error("[freshness] serving:", e instanceof Error ? e.message : e); return []; } })();
   // which NASR copy is served (the nightly rollover, nasrTables.ts): it names the FAA NASR row
   const nasrOrigin = (() => { try { return nasrChoice(nowMs).origin; } catch { return null; } })();
-  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving }, nowMs);
+  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving, heartbeats: heartbeatsNow() }, nowMs);
 }

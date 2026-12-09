@@ -146,7 +146,7 @@ import { bootReactorStatusPoll, latestReactorStatus } from "./nrcReactorStatus";
 import { bootAttentionPoll, latestAttention, lastAttentionCycle, lookupTickerHistory, readAggregateHistory, ARTICLES as WIKI_ARTICLES } from "./wikiAttention";
 import { computeWikiAttentionSignal } from "./wikiAttentionSignal";
 import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts";
-import { bootFaaPoll, latestFaaStatus } from "./faaStatus";
+import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup } from "./fleetUtilization";
@@ -195,7 +195,7 @@ import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, r
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
 import { bootGdeltPoll, latestGdeltEvents } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
-import { liveFreshnessTable } from "./freshnessTable";
+import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerFreshness } from "./layerFreshness";
 import {
   buildStreamHealthSummary as buildQualityStreamHealth,
@@ -3738,6 +3738,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Ground stops / GDPs / delays / closures; an empty list is a real
   // state (clear NAS), not an error.
   bootFaaPoll();
+  // the freshness row judges the change-written faastatus archive on this poller's heartbeat ([RULE-REVIEW] 2026-12-09)
+  setHeartbeatSource("faastatus", () => faaPollHeartbeat());
   app.get("/api/data/airport-status", (_req, res) => {
     const hit = latestFaaStatus();
     if (!hit) {

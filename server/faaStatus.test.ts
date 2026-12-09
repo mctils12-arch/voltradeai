@@ -9,8 +9,9 @@ import path from "node:path";
 import {
   parseFaaStatus, fetchFaaStatus, archiveFaaEvents, gzipOldFaaDays,
   refreshFaaStatus, latestFaaStatus, backfillFaaEventsFromArchive,
-  _resetFaaCacheForTests,
+  _resetFaaCacheForTests, faaPollHeartbeat, FAA_POLL_INTERVAL_MS,
 } from "./faaStatus";
+
 
 // Trimmed from the LIVE response captured 2026-07-05 (thunderstorm day).
 const XML = `<AIRPORT_STATUS_INFORMATION><Update_Time>Sun Jul 5 20:08:26 2026 GMT</Update_Time>
@@ -138,6 +139,36 @@ test("refreshFaaStatus: a cold cache backfills from disk on a transport failure,
     const empty = latestFaaStatus();
     assert.ok(empty, "a real empty snapshot is still cached");
     assert.equal(empty!.events.length, 0, "the live empty state is trusted, not replaced by the disk archive");
+  } finally {
+    _resetFaaCacheForTests();
+    if (prevDataDir === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = prevDataDir;
+  }
+});
+
+// [RULE-REVIEW] 2026-12-09: the poller's heartbeat for the freshness table.
+// Only a SUCCESSFUL poll beats; a failed poll (even one that backfills the
+// cache from disk) does not; nothing beats before the first poll.
+test("heartbeat: set by a successful poll with what it saw, never by a failed one", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "faa-hb-"));
+  const prevDataDir = process.env.DATA_DIR;
+  process.env.DATA_DIR = base;
+  _resetFaaCacheForTests();
+  try {
+    assert.equal(faaPollHeartbeat().lastOkMs, null, "no poll yet: no heartbeat");
+    assert.equal(faaPollHeartbeat().standing, null);
+    assert.equal(faaPollHeartbeat().pollEveryMs, FAA_POLL_INTERVAL_MS);
+    const err = async () => ({ ok: false, status: 503, text: async () => "" });
+    await refreshFaaStatus(err as any, Date.parse("2026-12-09T13:00:00Z"));
+    assert.equal(faaPollHeartbeat().lastOkMs, null, "a failed poll does not beat");
+    const ok = async () => ({ ok: true, status: 200, text: async () => XML });
+    await refreshFaaStatus(ok as any, Date.parse("2026-12-09T13:41:45Z"));
+    assert.equal(faaPollHeartbeat().lastOkMs, Date.parse("2026-12-09T13:41:45Z"));
+    assert.equal(faaPollHeartbeat().standing, "4 programs standing");
+    await refreshFaaStatus(err as any, Date.parse("2026-12-09T13:56:45Z"));
+    assert.equal(faaPollHeartbeat().lastOkMs, Date.parse("2026-12-09T13:41:45Z"), "a later failure keeps the last good beat");
+    const empty = async () => ({ ok: true, status: 200, text: async () => `<AIRPORT_STATUS_INFORMATION><Update_Time>Wed Dec 9 14:00:00 2026 GMT</Update_Time></AIRPORT_STATUS_INFORMATION>` });
+    await refreshFaaStatus(empty as any, Date.parse("2026-12-09T14:11:45Z"));
+    assert.equal(faaPollHeartbeat().standing, "no programs standing (a clear airspace)");
   } finally {
     _resetFaaCacheForTests();
     if (prevDataDir === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = prevDataDir;

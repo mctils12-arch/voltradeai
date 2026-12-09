@@ -1105,6 +1105,11 @@ const PAGES = {
       const rows = [
         r("archive:satellites", "archive", "satellites", null, 6, "dead"),
         r("archive:airquality", "archive", "airquality", 1413.8, 3, "stale"),
+        // [RULE-REVIEW] 2026-12-09: the change-written FAA status archive judged on its poller's heartbeat; the
+        // longest note the new rule writes inline (a poller with no successful poll since a restart)
+        r("archive:faastatus", "archive", "faastatus", 7.7, 0.25, "late",
+          "writes only when a program starts or changes; no poll has succeeded since the server started at 13:50 UTC"),
+        r("archive:settlementstress", "archive", "settlementstress", 207.5, 384, "fresh", "waits for the SEC fails-to-deliver half-month file (secftd's cadence)"),
         r("faa:chart:sectional", "faa", "FAA sectional chart", 2340, 1344, "stale", "serving 2026-09-03; 2026-10-29 has been in effect for 924 h"),
         r("faa:chart:ifrlow", "faa", "FAA ifrlow chart", 2340, 1344, "stale", "serving 2026-09-03; 2026-10-29 has been in effect for 924 h"),
         r("job:lazy_prices_weekly", "job", "Lazy Prices weekly test", 3.6, null, "late", "Sun 16:00-18:00 ET"),
@@ -4734,6 +4739,25 @@ async function main() {
         }
       }
       if (name === "quality") {
+        // [RULE-REVIEW] 2026-12-09: the longest new freshness note (faastatus judged on its poller) reads in full
+        // under its row and stays inside the window
+        {
+          const ff = (m) => checks.failures.push("data quality, freshness note: " + m);
+          const n = await page.evaluate(() => {
+            const row = document.querySelector('[data-vt-fresh="archive:faastatus"]');
+            const why = row?.querySelector("[data-vt-fresh-why]");
+            if (!why) return null;
+            const r = why.getBoundingClientRect();
+            return { text: (why.textContent || "").trim(), left: r.left, right: r.right, vw: window.innerWidth,
+                     over: document.documentElement.scrollWidth - window.innerWidth };
+          });
+          if (!n) ff("no note under the faastatus row");
+          else {
+            if (n.text !== "writes only when a program starts or changes; no poll has succeeded since the server started at 13:50 UTC") ff(`the note reads "${n.text}"`);
+            if (n.left < 0 || n.right > n.vw + 0.5) ff(`the note runs outside the window (${Math.round(n.left)}..${Math.round(n.right)} of ${n.vw})`);
+            if (n.over > 1) ff(`the page scrolls sideways by ${n.over}px`);
+          }
+        }
         const fail = (m) => checks.failures.push("data quality, archive checks: " + m);
         await page.waitForSelector("[data-vt-quality-checks] li", { timeout: 8000 }).catch(() => {});
         const lines = await page.$$eval("[data-vt-quality-checks] li", (els) => els.map((e) => e.textContent));
