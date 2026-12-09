@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   WORLD_CHOICE, replayKindsFor, replayLayerId, worldCountsText,
-  manifestBbox, replayManifestUrl, asReplayManifest, coverageSegments, coverageLine, coverageRowLabel,
+  manifestBbox, replayManifestUrl, asReplayManifest, coverageSegments, coverageLine, coverageRowLabel, saneUnits,
   type ReplayManifestLayer,
 } from "./worldReplay.ts";
 
@@ -111,4 +111,33 @@ test("counts line names every kind and says when a cap hid some", () => {
   assert.equal(worldCountsText([{ kind: "aircraft", shown: 800, seen: 812 }, { kind: "vessels", shown: 340, seen: 340 }]),
     "800 aircraft (of 812) · 340 vessels");
   assert.equal(worldCountsText([null, { kind: "vessels", shown: 3, seen: 3 }]), "3 vessels");
+});
+
+// 2026-12-08 (seen in the harness for a "Replay this flight" range, 02:14 to
+// 04:27 UTC): the panel read "Planes: -1 of 2 hours recorded". A count is
+// never negative, and a range not on hour boundaries says what it counts.
+test("coverage line: a count that does not add up is never printed", () => {
+  const bad = layer({ units: { past: 2, held: -1, local: -1, r2: 0, missing: 3, expired: 0, future: 0 } });
+  const line = coverageLine(bad)!;
+  assert.doesNotMatch(line, /-\d/, line);
+  assert.equal(line, "Planes: partly recorded; the gaps are marked on the bar (the archive's hour count for this window does not add up, so it is not shown).");
+  for (const u of [
+    { past: 2, held: 3, local: 3, r2: 0, missing: 0, expired: 0, future: 0 },
+    { past: 2, held: 1.5, local: 1, r2: 0, missing: 0, expired: 0, future: 0 },
+    { past: 2, held: 1, local: 1, r2: 0, missing: 1, expired: 3, future: 0 },
+  ]) assert.equal(saneUnits(u), null, JSON.stringify(u));
+  assert.equal(saneUnits(null), null);
+});
+
+test("coverage line: a range off the hour boundaries counts the archive hours it touches", () => {
+  const from = Date.UTC(2026, 11, 7, 2, 14) / 1000, to = Date.UTC(2026, 11, 7, 4, 27) / 1000;
+  // the server's answer for such a range: the 02, 03 and 04 hour files (foldUnits)
+  const l = layer({ units: { past: 3, held: 2, local: 2, r2: 0, missing: 1, expired: 0, future: 0 } });
+  assert.equal(coverageLine(l, { from, to }),
+    "Planes: 2 of the 3 archive hours this window touches recorded (the first and last only in part); the gaps are marked on the bar.");
+  // on the hour boundaries the sentence is the plain count
+  assert.equal(coverageLine(l, { from: from - 14 * 60, to: to + 33 * 60 }), "Planes: 2 of 3 hours recorded; the gaps are marked on the bar.");
+  // one unit: singular
+  assert.equal(coverageLine(layer({ units: { past: 1, held: 0, local: 0, r2: 0, missing: 0, expired: 1, future: 0 } })),
+    "Planes: 0 of 1 hour recorded, 1 hour past the replay retention; the gaps are marked on the bar.");
 });

@@ -3619,8 +3619,13 @@ function startServer() {
         const params = new URLSearchParams(qs || "");
         const to = parseInt(params.get("to") || "0", 10) || Math.floor(Date.now() / 1000);
         const from = parseInt(params.get("from") || String(to - 86400), 10) || to - 86400;
-        const H = 3600, past = Math.max(1, Math.round((to - from) / H));
-        const g0 = from + Math.floor((to - from) * 0.4 / H) * H;
+        // counted like server/replayWindow.ts foldUnits: every archive hour the
+        // window TOUCHES (a 02:14-04:27 replay touches 3); the gap is at most
+        // 3 hours and never all of them, so held is never negative (2026-12-08:
+        // a 2.2 h replay got past 2, held -1 here)
+        const H = 3600, past = Math.max(1, Math.ceil(to / H) - Math.floor(from / H));
+        const gapH = Math.min(3, past - 1);
+        const g0 = Math.max(Math.floor(from / H) * H, from + Math.floor((to - from) * 0.4 / H) * H);
         const row = (layer, label, over) => ({
           layer, label, grain: "hour", coverage: "known",
           source: { endpoint: `/api/data/aircraft/window?kind=${layer}`, reads: "window", tiers_read: ["local", "r2"], provenance: "fixture" },
@@ -3636,10 +3641,10 @@ function startServer() {
             : l === "tfr"
             ? { ...row(l, "Flight restrictions", { status: "partial", holds: { from: to - 86400 * 13, to }, units: { past: Math.ceil(past / 24), held: Math.max(1, Math.ceil(past / 24) - 1), local: Math.max(1, Math.ceil(past / 24) - 1), r2: 0, missing: 1, expired: 0, future: 0 }, gaps: [{ from, to: from + 86400, reason: "missing" }] }), grain: "day" }
             : l === "gnss"
-            ? row(l, "GPS integrity", { status: "partial", holds: { from, to }, units: { past, held: past - 3, local: past - 3, r2: 0, missing: 3, expired: 0, future: 0 }, gaps: [{ from: g0, to: g0 + 3 * H, reason: "missing" }] })
+            ? row(l, "GPS integrity", { status: gapH ? "partial" : "full", holds: { from, to }, units: { past, held: past - gapH, local: past - gapH, r2: 0, missing: gapH, expired: 0, future: 0 }, gaps: gapH ? [{ from: g0, to: g0 + gapH * H, reason: "missing" }] : [] })
             : l === "vessels"
             ? row(l, "Ships", { status: "none", holds: null, units: { past, held: 0, local: 0, r2: 0, missing: past, expired: 0, future: 0 }, gaps: [{ from, to, reason: "missing" }], note: "no ships recorded in this window" })
-            : row(l, "Aircraft", { status: "partial", holds: { from, to }, units: { past, held: past - 3, local: past - 3, r2: 0, missing: 3, expired: 0, future: 0 }, gaps: [{ from: g0, to: g0 + 3 * H, reason: "missing" }] })),
+            : row(l, "Aircraft", { status: gapH ? "partial" : "full", holds: { from, to }, units: { past, held: past - gapH, local: past - gapH, r2: 0, missing: gapH, expired: 0, future: 0 }, gaps: gapH ? [{ from: g0, to: g0 + gapH * H, reason: "missing" }] : [] })),
           generated_at: new Date().toISOString(), how_to_read: "fixture",
         }));
       }
@@ -10265,6 +10270,10 @@ async function main() {
         checkWhole(fo, "after the window re-read at the head");
         // a track focus is not a close approach: the pair-focus note must not claim "Pair shown"
         if (/Pair shown/.test(await page.evaluate(() => document.querySelector("[data-vt-timescrub-panel]")?.textContent || ""))) fail(`@${tag}: the panel says a pair is shown for a one-flight replay`);
+        const covText = await page.evaluate(() => document.querySelector("[data-vt-timescrub-coverage]")?.textContent || "");
+        if (/-\d+ of \d+/.test(covText)) fail(`@${tag}: the coverage line prints a negative count ("${covText.slice(0, 120)}")`);
+        if (!/Planes: \d+ of the \d+ archive hours this window touches recorded/.test(covText)) fail(`@${tag}: the coverage line does not say what it counts for a range off the hour boundaries ("${covText.slice(0, 160)}")`);
+        rfInfo[`coverage_${tag}`] = covText.slice(0, 200);
         const line = await page.evaluate(() => document.querySelector("[data-vt-timescrub-focus-line]")?.textContent || "");
         if (!new RegExp(`whole flight shown: ${N_FIX} archived positions`).test(line)) fail(`@${tag}: the panel does not say the whole flight is shown ("${line}")`);
         await page.screenshot({ path: path.join(OUT, `data-replayflight-${tag}.png`) }).catch(() => {});
