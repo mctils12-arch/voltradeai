@@ -23,7 +23,6 @@
  */
 import fs from "fs";
 import path from "path";
-import zlib from "zlib";
 import readline from "readline";
 import { archiveBaseDir } from "./datacoreArchive";
 // [REPAIR 2026-07-05] The runtime Docker image copies dist/ but NOT
@@ -37,6 +36,7 @@ import { archiveBaseDir } from "./datacoreArchive";
 // aircraftEntities.test.ts still pins "serves with no datacore/ under cwd".
 // The fp-based disk path below remains for tests only.
 import { LAZY_TABLES } from "./lazyAssets";
+import { openFileStream } from "./gunzipStream";
 
 export interface HexSummary {
   i: string;            // icao24 (lowercase hex)
@@ -85,8 +85,8 @@ export function foldLine(acc: Map<string, HexSummary>, line: string): void {
 function foldFile(acc: Map<string, HexSummary>, fp: string): Promise<void> {
   return new Promise((resolve) => {
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(fp);
-      if (fp.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(fp);
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => { if (l.trim()) foldLine(acc, l); });
       rl.on("close", () => resolve());

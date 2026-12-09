@@ -43,9 +43,9 @@
  */
 import fs from "fs";
 import path from "path";
-import zlib from "zlib";
 import readline from "readline";
 import { archiveBaseDir } from "./datacoreArchive";
+import { openFileStream } from "./gunzipStream";
 
 export type FoldMode = "full" | "shadow" | "incremental";
 export const FOLD_MODES: readonly FoldMode[] = ["full", "shadow", "incremental"];
@@ -150,8 +150,8 @@ export function streamVesselFile(fp: string, cutoff: number, nowSec: number,
     let ok = true, badLines = 0;
     const done = () => resolve({ ok, badLines });
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(fp);
-      if (fp.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(fp);
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (line) => {
         if (!line) return;

@@ -29,6 +29,7 @@ import readline from "readline";
 import { pipeline } from "stream/promises";
 import { intentOf, IntentArchiveEncoder } from "./aircraftIntent";
 import { registerHeapGauge } from "./heapDiag";
+import { gunzipStream } from "./gunzipStream";
 
 // 7 -> 30 (human directive 2026-08-11: "store all the data some how for up
 // to a month for all planes... this should be for all thing track like
@@ -984,7 +985,9 @@ export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: strin
   return new Promise<boolean>((resolve) => {
     let src: fs.ReadStream;
     try { src = fs.createReadStream(fp); } catch { resolve(false); return; }
-    const input = isGz ? src.pipe(zlib.createGunzip()) : src;
+    // pipeline, never .pipe() (server/gunzipStream.ts): a failure of either stream destroys both and
+    // reaches `input`'s 'error' (bail below); src keeps its own listener for the plain-file case
+    const input = isGz ? gunzipStream(src) : src;
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     // Return value: true = the file streamed to completion with no error;
     // false = it bailed partway (corrupt/truncated gz, vanished file) — a
