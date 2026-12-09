@@ -123966,8 +123966,8 @@ CONTROL (the card branch's build script, file and lib with the new tests): `FAIL
 STARVED: no (next: missing cables as approximate paths, item 3; then the proxies, item 5).
 LEAD REVIEW (2026-12-09): recorded as an ordinary source, the FCC report's date (2025-12-17) set the dataset's clock: the cables layer would have read STALE (357 days against 90) the day this shipped. The source now carries its own limit (`max_age_h` 13140 = 18 months, with its reason; the rule is v1.0.1656). The served manifest's source_date is 2026-12-07 and its ages row lists `source_limits: fcc`. The layer line names such a source only once it is stale (`brief`); the Data quality row always lists it. Tests: test_submarine_cables_build.py +1 (with a control: without the limit the report is the oldest source), client/src/lib/datasetAge.test.ts +1.
 
-## 2026-12-08 — [PRODUCT] Submarine cables our map source lacks: drawn as DASHED approximate paths between their published landing points, labelled as not surveyed (v__TBD__)
-VERSION: v__TBD__ (the lead sets it at the merge slot).
+## 2026-12-08 — [PRODUCT] Submarine cables our map source lacks: drawn as DASHED approximate paths between their published landing points, labelled as not surveyed (v1.0.1658)
+VERSION: v1.0.1658 (the lead sets it at the merge slot).
 TERRITORY: Agent B, map work order Part 3 (cables), item 3.
 - New: client/public/cables/submarine_cables_approx.json.
 - Changed: scripts/submarine_cables_build.py (stage 3), scripts/submarine_cables_enrich.py (+ test), client/src/lib/submarineCables.ts (+ test), the cables harness battery, and a few wiring lines in client/src/pages/datamap.tsx (last commit).
