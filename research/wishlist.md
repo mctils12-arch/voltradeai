@@ -5645,3 +5645,78 @@ MONETIZATION TRIPWIRE: billing being on does not change the storage or permitted
 - server/providerCompliance.ts checks only the aircraft provider chain, so it would not flag this.
 
 THE ASK (owner): pick one of options 1 to 4, and say whether to delete the 1.1 MB archive under <DATA_DIR>/datacore_archive/airquality/. A session implements the chosen option as one PR.
+## 2026-12-09 — CONSTITUTIONAL AUDIT 2026-12-09 (fifth run; due 2026-12-08) — 9 proposals for the owner, ranked by how much attention the debt costs (nothing in CLAUDE.md was edited)
+
+Filed per CLAUDE.md AUDITS & DEBT item 2: the audit never changes a rule; each proposal below quotes the current text exactly and gives the replacement exactly. Scope read: CLAUDE.md in full against VISION.md, GIP.md, DESIGN.md, UI_COVERAGE.md, OPEN_PR_TRIAGE.md, research/*_program.md, grid_vision.md, console_charter.md, execution_layer_program.md, tileset_contract.md, the Railway/CI config, and the agent rules in force tonight. Approved ones ship as one docs PR.
+
+CHECKED AND NOT A CONFLICT (dropped):
+- DEPLOY WINDOW vs docs-only PRs: a docs-only merge DOES restart the bot. railway.json and railway.toml carry no watch paths, so every push to main builds and deploys (measured 2026-10-15, wishlist "EVERY DEPLOY CANCELS EVERY OPEN ORDER"). The window rightly covers documents and tests.
+- REPAIR MANDATE vs the 7-of-10 thrash alarm: the two rules agree. Tonight's 7/10 came from the checker's ordering (open_questions lh-1) and from an addendum counted as a session; see P4.
+- PROMOTION RULE 4 for a research-only PR: since that merge deploys, a version still separates the deploy in code_version. Not a conflict; see P1 for when the bump is made.
+
+### P1 (conflict, live every merge tonight). WORKSTREAM PARTITION, MERGE-ORDER PROTOCOL (2) vs how versions are actually set
+CURRENT (WORKSTREAM PARTITION): "(2) version = read-and-increment at commit time, never planned ahead;"
+LIVE CASE: from 2026-12-07 every agent branch carries `VERSION: v__TBD__` and leaves package.json alone. The lead reads and increments the version once, at the merge slot (v1.0.1657 to v1.0.1669 tonight). A branch that bumped at its own commit time conflicted with every merge ahead of it.
+PROPOSED: "(2) a branch leaves package.json's version alone and writes `VERSION: v__TBD__` in its entry; the version is read and incremented once, by whoever merges, in the commit that merges, never planned ahead;"
+PRESERVES: one version per deploy (PROMOTION RULE 4), so code_version attribution is unchanged. DROPS: the per-branch bump. RESOLVES: the package.json conflict on every concurrent merge, and makes the written rule match practice.
+
+### P2 (conflict). WORKSTREAM PARTITION T-CLIENT vs every datacore layer's UI wiring
+CURRENT (WORKSTREAM PARTITION): "SHARED (any session, serialize + minimize): server/routes.ts, datacore/layers.json, package.json, research/*."
+LIVE CASE: UI INTEGRATION requires a new data layer's UI "in the same PR". For a /data layer that means client/src/pages/datamap.tsx, which T-CLIENT owns. A T-DATACORE session therefore has to edit another territory. The agent rules in force tonight fill the gap outside CLAUDE.md: "datamap.tsx has ONE owner at a time … keep your datamap.tsx change to a few wiring lines in your LAST commit".
+PROPOSED: "SHARED (any session, serialize + minimize): server/routes.ts, datacore/layers.json, client/src/pages/datamap.tsx (wiring lines only: a layer's logic lives in its own module under client/src/lib/ with its tests), package.json, research/*."
+PRESERVES: T-CLIENT's ownership of datamap.tsx's own logic, and UI INTEGRATION. DROPS: nothing. RESOLVES: the territory conflict, and moves the unwritten "few wiring lines, last commit" practice into the constitution.
+
+### P3 (conflict). SESSION BUDGET fall-through vs FINISH WHAT WAS STARTED's open-PR cap
+CURRENT (SESSION BUDGET): "Hard limits: each action is its own PR and log entry; read-before-write rigor never relaxes for later actions; [NO-ACTION] is correct only when the queue is empty AND research would duplicate filed work; the anti-churn rule stands — padding to look busy remains forbidden."
+CURRENT (STANDING BEHAVIORS, FINISH WHAT WAS STARTED): "Total open PRs stay under 10 across the repo; at the cap no new PR is opened until existing ones merge."
+CASE: at the cap, a session with queued work must keep working (fall-through) but may not open a PR, and neither rule says what to do. Tonight a five-branch chain sat pushed and unopened for exactly this reason. Open PRs right now: 5.
+PROPOSED (appended to the SESSION BUDGET hard limits): "At the open-PR cap, fall-through work is finishing an open PR, or work committed to a pushed branch without a PR (it counts as work in progress under FINISH WHAT WAS STARTED); [NO-ACTION] is correct when neither exists."
+PRESERVES: the cap and the fall-through. DROPS: nothing. RESOLVES: what a capped session does.
+
+### P4 (exposed tonight). HEALTH OF THE LOOP rule 1: an addendum counts as a session
+CURRENT (HEALTH OF THE LOOP ITSELF): "1. TAG EVERY SESSION. Each experiments.md entry starts with a type: [REPAIR], [RESEARCH], [RULE-REVIEW], [PIPELINE], [PRODUCT], or [NO-ACTION]. [PRODUCT] counts as [PIPELINE] for progress-floor and thrash-ratio purposes."
+LIVE CASE: the aircraft write-cadence ADDENDUM (production numbers for the same change) carried a [REPAIR] header and counted as a seventh repair session. The checker's within-day ordering is the other half; it is a ruler defect filed as open_questions lh-1, and needs no rule change.
+PROPOSED: "1. TAG EVERY SESSION. Each experiments.md entry starts with a type: [REPAIR], [RESEARCH], [RULE-REVIEW], [PIPELINE], [PRODUCT], or [NO-ACTION]. [PRODUCT] counts as [PIPELINE] for progress-floor and thrash-ratio purposes. An addendum to an earlier entry (later readings of the same change) is headed ADDENDUM with no type: it belongs to that entry's session and is not counted again."
+PRESERVES: every count the ratio is built from. DROPS: double counting. RESOLVES: half of tonight's false 7/10. The checker change goes with lh-1, in its own PR.
+
+### P5 (exposed tonight, recurrence). REPAIRS MUST RATCHET: tests that read the machine's real state or speed
+CURRENT (HEALTH OF THE LOOP ITSELF): "3. REPAIRS MUST RATCHET. Every repair ships with a regression test that would have caught the break. A fix without a test is not a completed repair. This makes the broken-pool monotonically shrink."
+LIVE CASE: one generator broke tests three times in about a day.
+- The event-study boot test counted runs in the real /data/voltrade heartbeat file, which sits at its 12-run cap on this machine (#2032).
+- The memory-census tests depended first on machine speed (#2036), then on what the rest of the suite held (#2038).
+Rule 4 (RECURRENCE) applies to the class, not the file.
+PROPOSED (appended to rule 3): "A test never reads or writes the machine's real state or depends on its speed: a shared setup points DATA_DIR at a fresh temporary directory for every test process (node: an --import setup file in the test scripts; pytest: an autouse fixture in conftest.py), and a source ratchet fails any test file that names /data/voltrade."
+PRESERVES: every test. DROPS: nothing. RESOLVES: the generator, mechanically, instead of the next instance.
+
+### P6 (exposed tonight). Destructive jobs default to a dry run
+CURRENT: no rule. scripts/tileset_publish.py is dry-run by default (--apply writes), which is the right shape. The only standing deleter is the archive expiry in server/archiveOffload.ts: with R2 configured it deletes raw archive/<kind>/<date>/ objects past the replay window on every daily run, bounded to 5,000 keys a run, by design. GOAL 1 says "an archive gap never refills".
+PROPOSED (STANDING BEHAVIORS, new line): "DESTRUCTIVE BY SWITCH ONLY: a script or job that deletes or overwrites data in the bucket or on the volume does nothing destructive without an explicit switch (--apply, or a named setting that is off by default), states its delete set before acting, and has a test that pins the default. A deletion the platform needs by design (the archive's replay-window expiry) is listed in KNOWN STATE with what it deletes and what keeps the history (the permanent per-day rollups)."
+PRESERVES: the expiry's design, if the owner keeps it. DROPS: nothing. RESOLVES: a delete-by-default job can no longer ship unnoticed; the owner decides the expiry knowingly.
+
+### P7 (stale facts). KNOWN STATE and CODEBASE MAP lines the repo contradicts
+(a) CURRENT (KNOWN STATE): "- PRODUCTION DEPLOY FREEZE (2026-07-22 ~14:09Z to some point between 2026-07-24 and 2026-07-25T18:23Z) is RESOLVED — CORRECTED 2026-07-26 …" (about 20 lines, resolved four and a half months ago).
+PROPOSED: "- PRODUCTION DEPLOY FREEZE 2026-07-22 to 07-25: resolved; history in research/wishlist.md. Routine: check `server_version` via `/api/data/layers` before assuming a merged fix is live."
+(b) CURRENT (CODEBASE MAP): "- `server/bot.ts` (247KB) — THE ORCHESTRATOR."
+The file is 675,801 bytes today.
+PROPOSED: "- `server/bot.ts` (about 680 KB) — THE ORCHESTRATOR."
+(c) CURRENT (KNOWN STATE, RunPod): "5 GPU jobs (gv-div1 through gv-div5) already ran from sessions between 07-08 and 07-10 (ledger: datacore/runpod/ledger.jsonl)."
+The ledger holds 40 lines and 20 distinct job ids today (gv-detector-v0/v1, gv-div*, gv-eaug-*, and others).
+PROPOSED: "GPU jobs have run since 07-08; the ledger (datacore/runpod/ledger.jsonl) is the count, not this file."
+PRESERVES: every fact that is still true. DROPS: about 20 lines of resolved history and two wrong numbers. RESOLVES: KNOWN STATE is pure, current fact again. Dated revisit triggers checked: none has passed (composite score v2's kill date is 2027-02-05).
+
+### P8 (redundant). "One logical change" is said four times
+CURRENT:
+- AUTONOMY AUTHORIZATION: "never bundle multiple logical changes into one PR".
+- PROMOTION RULES 5: "One logical change per commit/PR. Never bundle a parameter tune with a new data source — attribution dies when changes are bundled."
+- SESSION BUDGET: "Hard limits: each action is its own PR and log entry".
+- DEPLOY WINDOW: "one change per deploy".
+PROPOSED: keep PROMOTION RULES 5 (a frozen section) as the rule. In AUTONOMY AUTHORIZATION replace "never bundle multiple logical changes into one PR" with "never bundle (PROMOTION RULE 5)". In SESSION BUDGET replace "each action is its own PR and log entry" with "each action is its own PR (PROMOTION RULE 5) and log entry". DEPLOY WINDOW's line quotes the owner, so it is unchanged.
+PRESERVES: the rule's force. DROPS: two restatements. RESOLVES: one place to amend.
+
+### P9 (no enforcement). Two rules with only prose behind them
+(a) CURRENT (REASONING STANDARD 10): "Every experiment entry in research/experiments.md records the expected result BEFORE running."
+CHECK: scripts/research_state_check.py warns when a new [RESEARCH], [PIPELINE] or [RULE-REVIEW] entry has no "PRIOR" line. It warns only; it never fails.
+(b) CURRENT (MEASUREMENT INTEGRITY): "Changes to measurement code are their own PR, never combined with a strategy change, tagged [RULE-REVIEW]".
+CHECK: a test that holds a list of measurement paths (backtest_v2.py, the fills/slippage model, the counterfactual logger, scripts/visual_check.mjs's rule sections, shared/datasetFreshness.ts, scripts/dataset_manifest.py's guard, research_state_check.py). A commit whose subject is not [RULE-REVIEW] and that touches one of them fails. It runs in the existing gated suite (no workflow edit).
+PROPOSED: no rule text changes. File both checks as their own [RULE-REVIEW] PRs.
+PRESERVES: both rules. DROPS: nothing. RESOLVES: "prose is not enforcement" for two more rules.
