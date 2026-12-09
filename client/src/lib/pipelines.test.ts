@@ -167,8 +167,17 @@ test("cards for the national registers added to the contract build: NSTA (UK) an
 
 test("BC Energy Regulator segments: commodity 'not stated' is its own class and colour, never inferred; 'New' keeps the register's word", async () => {
   const { pipeSubstanceLegendRows, PIPE_SUBSTANCE_UNSTATED_COLOR } = await import("./pipelines.ts");
-  const e = pipeColorExpression() as unknown[];
+  // the class exists only in the contract tiles: the map's expression and the Legend carry it only when those are served
+  const e = pipeColorExpression(true) as unknown[];
   assert.equal(e[e.indexOf("unstated") + 1], PIPE_SUBSTANCE_UNSTATED_COLOR);
+  assert.ok(!(pipeColorExpression() as unknown[]).includes("unstated"), "the legacy file's map expression has no 'unstated' class");
+  for (const contract of [false, true]) {
+    const ex = pipeColorExpression(contract) as unknown[];
+    const pairs: string[] = []; for (let i = 2; i + 1 < ex.length; i += 2) pairs.push(String(ex[i]));
+    assert.deepEqual(pairs, pipeSubstanceLegendRows(contract).map((r) => r.c), `map and Legend order agree (contract=${contract})`);
+    const def = pipelineLayerDef(contract) as { paint: Record<string, unknown> };
+    assert.deepEqual(def.paint["line-color"], ex);
+  }
   assert.equal(PIPE_SUBSTANCE_UNSTATED_COLOR, "#6680a0");          // DESIGN.md --text-tertiary
   assert.ok(!(PIPE_SUBSTANCE_ORDER as readonly string[]).includes("unstated"), "the current tiles' order is unchanged");
   assert.deepEqual(pipeSubstanceLegendRows(false).map((r) => r.c), [...PIPE_SUBSTANCE_ORDER]);

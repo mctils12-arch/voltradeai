@@ -119,6 +119,9 @@ export const PIPELINE_SOURCE_ID = "pipelines";
 export const PIPELINE_LAYER_ID = "pipelines-line";
 export const PIPELINE_SOURCE_LAYER = "pipelines";
 export const PIPELINE_TILES = "pipelines.pmtiles";
+/** Whether the file the page serves is the contract tileset. The legacy file is served today: false. The commit that
+ *  switches the source to tilesetSource("pipelines") sets this true, which flips the map expression AND the Legend. */
+export const PIPELINE_TILES_ARE_CONTRACT = false;
 export const PIPELINE_ATTRIBUTION = "US EIA · Norwegian Offshore Directorate (NLOD) · Contains information provided by the OGA (NSTA) · Geoscience Australia (CC BY 4.0) · © OpenStreetMap contributors (ODbL)";
 export const NOT_IN_SOURCES = "not in our sources";
 export const PIPELINE_FLOW_NOTE =
@@ -137,15 +140,21 @@ export function isStatus(v: unknown): v is PipeStatus {
 export const PIPE_SUBSTANCE_UNSTATED = "unstated";
 export const PIPE_SUBSTANCE_UNSTATED_LABEL = "Commodity not stated by the source";
 export const PIPE_SUBSTANCE_UNSTATED_COLOR = tokenColor("--text-tertiary");
-/** Legend rows for the commodity dimension; the "not stated" row only when the served tiles can carry it. */
-export function pipeSubstanceLegendRows(contractTiles = false): { c: string; label: string; color: string }[] {
+/** THE commodity classes the served tiles can carry, in order: the ONE table both the map's colour expression and
+ *  the Legend read, so they cannot disagree. The legacy file (client/public/tiles/pipelines.pmtiles, served today) has
+ *  the eight classes; the contract tileset adds "not stated". The page passes `contractTiles` true only once it loads
+ *  the contract tileset, which flips the map and the Legend together. */
+export function pipeSubstanceRows(contractTiles = false): { c: string; label: string; color: string }[] {
   return [...PIPE_SUBSTANCE_ORDER.map((c) => ({ c: c as string, label: PIPE_SUBSTANCE_LABEL[c], color: PIPE_SUBSTANCE_COLOR[c] })),
     ...(contractTiles ? [{ c: PIPE_SUBSTANCE_UNSTATED, label: PIPE_SUBSTANCE_UNSTATED_LABEL, color: PIPE_SUBSTANCE_UNSTATED_COLOR }] : [])];
 }
+/** Legend rows for the commodity dimension (the same table as the map). */
+export function pipeSubstanceLegendRows(contractTiles = false): { c: string; label: string; color: string }[] {
+  return pipeSubstanceRows(contractTiles);
+}
 
-export function pipeColorExpression(): unknown[] {
-  return ["match", ["get", "c"], ...PIPE_SUBSTANCE_ORDER.flatMap((s) => [s, PIPE_SUBSTANCE_COLOR[s]]),
-    PIPE_SUBSTANCE_UNSTATED, PIPE_SUBSTANCE_UNSTATED_COLOR, PIPE_SUBSTANCE_COLOR.oil_gas];
+export function pipeColorExpression(contractTiles = false): unknown[] {
+  return ["match", ["get", "c"], ...pipeSubstanceRows(contractTiles).flatMap((r) => [r.c, r.color]), PIPE_SUBSTANCE_COLOR.oil_gas];
 }
 /** Status class of a tile feature, as an expression. A tile built to the tileset contract carries
  *  `status` (a shared class); the current tiles carry the build's code `st`, and Sodir lines their
@@ -182,14 +191,14 @@ export function pipeStatusLegendRows(legacyTiles = true): { status: PipeStatusCl
     .map((st) => ({ status: st, label: PIPE_STATUS_CLASS_LABEL[st], border: PIPE_STATUS_CLASS_BORDER[st], opacity: PIPE_STATUS_CLASS_OPACITY[st] }));
 }
 
-export function pipelineLayerDef(): Record<string, unknown> {
+export function pipelineLayerDef(contractTiles = false): Record<string, unknown> {
   // trunk lines (tr=1) heavier; zoom may only drive a top-level interpolate (style-spec rule)
   const stop = (major: number, trunk: number, local: number) => ["match", ["get", "tr"], 2, major, 1, trunk, local];
   return {
     id: PIPELINE_LAYER_ID, type: "line", source: PIPELINE_SOURCE_ID, "source-layer": PIPELINE_SOURCE_LAYER,
     layout: { "line-cap": "butt", "line-join": "round" },
     paint: {
-      "line-color": pipeColorExpression(),
+      "line-color": pipeColorExpression(contractTiles),
       "line-width": ["interpolate", ["linear"], ["zoom"], 2, stop(1.1, 0.7, 0.4), 7, stop(2.2, 1.6, 0.9), 12, stop(3.4, 2.8, 1.8)],
       "line-opacity": pipeOpacityExpression(),
       "line-dasharray": pipeDashExpression(),
@@ -206,12 +215,13 @@ export interface PipelineMap {
   removeLayer(id: string): void;
 }
 
-/** `tileUrl` is the page's own path for the file (datamap.tsx tilePath()). */
-export function addPipelineLayer(map: PipelineMap, tileUrl: string): void {
+/** `tileUrl` is the page's own path for the file (datamap.tsx tilePath()). `contractTiles` true only when the served
+ *  file is the contract tileset (then the Legend must read pipeSubstanceLegendRows(true) too). */
+export function addPipelineLayer(map: PipelineMap, tileUrl: string, contractTiles = false): void {
   if (!map.getSource(PIPELINE_SOURCE_ID)) {
     map.addSource(PIPELINE_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: PIPELINE_ATTRIBUTION });
   }
-  if (!map.getLayer(PIPELINE_LAYER_ID)) map.addLayer(pipelineLayerDef());
+  if (!map.getLayer(PIPELINE_LAYER_ID)) map.addLayer(pipelineLayerDef(contractTiles));
 }
 
 export function removePipelineLayer(map: PipelineMap): boolean {
