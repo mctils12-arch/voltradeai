@@ -130,3 +130,71 @@ test("wiring: /api/health carries the block without touching the top-level statu
   const proc = fs.readFileSync(path.join(here, "procedures.ts"), "utf8");
   assert.match(proc, /setDtppStatusSource\(\(\) => \{ const s = ctx\(\)\.dtpp\.status\(\)/);
 });
+
+// ── [RULE-REVIEW] 2026-12-09: archives judged by a cadence that is not how they write ──
+// faastatus writes only when a program starts or changes: its row is judged on
+// the poller's heartbeat. settlementstress writes a date only once the SEC
+// fails-to-deliver half-month file covering it lands: it runs on secftd's clock.
+
+const T = Date.parse("2026-12-09T13:55:50.967Z"); // the production payload read 2026-12-09
+const HB = (lastOk: string | null, standing: string | null = "6 programs standing", boot = "2026-12-09T09:00:00Z") =>
+  ({ lastOkMs: lastOk ? Date.parse(lastOk) : null, bootMs: Date.parse(boot), pollEveryMs: 15 * 60_000, standing });
+
+test("faastatus: a quiet archive with a live poller is fresh; newest stays the archived change; the note says why", () => {
+  const [r] = archiveRows([{ stream: "faastatus", age_hours: 7.7, newest_file: "x" }], T, { faastatus: HB("2026-12-09T13:41:45Z") });
+  assert.equal(r.status, "fresh");
+  assert.equal(r.age_h, 7.7, "age is still the archive's");
+  assert.equal(r.newest, new Date(T - 7.7 * 3_600_000).toISOString());
+  assert.equal(r.cadence_h, 0.25, "judged at the 15-min poll interval");
+  assert.equal(r.note, "writes only when a program starts or changes; last polled 13:41 UTC; 6 programs standing");
+});
+
+test("faastatus CONTROL: a dead poller still reads not-fresh, then stale, whatever the archive says", () => {
+  const at = (lastOk: string) => archiveRows([{ stream: "faastatus", age_hours: 0.1, newest_file: "x" }], T, { faastatus: HB(lastOk) })[0].status;
+  assert.equal(at("2026-12-09T13:26:00Z"), "fresh", "30 min since the last poll (2 polls)");
+  assert.equal(at("2026-12-09T12:55:00Z"), "late", "an hour without a poll is late");
+  assert.equal(at("2026-12-09T12:40:00Z"), "stale", "more than 75 min (5 polls) without one is stale");
+  // even a just-written archive does not rescue a silent poller
+  assert.equal(at("2026-12-09T08:00:00Z"), "stale");
+});
+
+test("faastatus after a restart: not judged for one poll interval (labelled), then late/stale if no poll succeeds", () => {
+  const boot = "2026-12-09T13:50:00Z";
+  const first = archiveRows([{ stream: "faastatus", age_hours: 7.7, newest_file: "x" }], T, { faastatus: HB(null, null, boot) })[0];
+  assert.equal(first.status, "idle");
+  assert.equal(first.note, "writes only when a program starts or changes; no poll has finished since the server started at 13:50 UTC, not judged until 14:05 UTC");
+  const later = (min: number) => archiveRows([{ stream: "faastatus", age_hours: 7.7, newest_file: "x" }], Date.parse(boot) + min * 60_000, { faastatus: HB(null, null, boot) })[0];
+  assert.equal(later(20).status, "late", "past the first interval with no successful poll: never fresh");
+  assert.match(String(later(20).note), /no poll has succeeded since the server started at 13:50 UTC/);
+  assert.equal(later(80).status, "stale");
+  // no heartbeat wired at all: shown, labelled, not judged
+  const unwired = archiveRows([{ stream: "faastatus", age_hours: 7.7, newest_file: "x" }], T)[0];
+  assert.equal(unwired.status, "idle");
+  assert.match(String(unwired.note), /heartbeat is not wired/);
+});
+
+test("settlementstress runs on secftd's clock, derived from secftd's spec", () => {
+  assert.equal(STREAM_CADENCE.settlementstress.cadenceH, STREAM_CADENCE.secftd.cadenceH);
+  assert.equal(STREAM_CADENCE.settlementstress.mode, "polled");
+  const src = fs.readFileSync(path.join(here, "freshnessTable.ts"), "utf8");
+  assert.match(src, /settlementstress: \{ mode: "polled", cadenceH: SECFTD_SPEC\.cadenceH,/, "derived, not restated");
+  assert.match(src, /secftd: SECFTD_SPEC,/);
+  const [r] = archiveRows([{ stream: "settlementstress", age_hours: 207.5, newest_file: "x" }], T);
+  assert.equal(r.status, "fresh");
+  assert.equal(r.note, "waits for the SEC fails-to-deliver half-month file (secftd's cadence)");
+});
+
+test("settlementstress CONTROL: if secftd stops landing, settlementstress turns late and stale on secftd's own clock", () => {
+  const c = STREAM_CADENCE.secftd.cadenceH!;
+  const st = (h: number) => archiveRows([{ stream: "secftd", age_hours: h, newest_file: "x" }, { stream: "settlementstress", age_hours: h, newest_file: "x" }], T)
+    .map((r) => r.status);
+  assert.deepEqual(st(2 * c + 1), ["late", "late"]);
+  assert.deepEqual(st(5 * c + 1), ["stale", "stale"]);
+});
+
+test("the live table carries registered heartbeats; routes.ts registers the FAA poller's", () => {
+  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  assert.match(routes, /setHeartbeatSource\("faastatus", \(\) => faaPollHeartbeat\(\)\)/);
+  const t = buildFreshnessTable({ streams: [{ stream: "faastatus", age_hours: 7.7, newest_file: "x" }], faa: noFaa, jobs: [], heartbeats: { faastatus: HB("2026-12-09T13:41:45Z") } }, T);
+  assert.ok(!t.not_fresh.includes("archive:faastatus"));
+});

@@ -124962,4 +124962,72 @@ TESTS: test_pytest_like_ci.py (4): the probe sees no /data in the process and in
 NOT DONE HERE: making the run mandatory. PROMOTION RULE 1 names `python3 -m pytest -q` and that section is frozen, so the wording change is filed as a proposal in research/wishlist.md (P10, beside today's audit). Until then the lead's slot recipe calls this script.
 DOWNSTREAM (two steps): (1) a Python test change is run once as the runner sees it before the push, about 3.5 minutes, against 15 minutes per failed CI round; (2) fewer red runs on PRs that touch no Python at all, which is how a flaky Python test showed up today (on a documents-only PR and on the NASR PR).
 A FIFTH CI FAILURE, ON THIS VERY CHANGE: the first push failed the counter ratchet (silent_py_handlers 243 -> 244): the new script had an `except` whose body was only `continue`. The lead's slot recipe had printed that failure and the lead read past it. Both fixed: a candidate interpreter that is not used is now named with its reason in the script's last line (and tested), and the slot recipe prints a ratchet failure between two banner lines. This one was not a runner difference: the same check failed here.
+
+## 2026-12-09 [RULE-REVIEW] — measurement, server/freshnessTable.ts (+ faaStatus.ts heartbeat accessor, routes.ts wiring, a quality-battery fixture row): two archives judged by a cadence that is not how they write
+VERSION: v1.0.1684 (set at the lead's call).
+TERRITORY: T-DATACORE (server/freshnessTable.ts, server/faaStatus.ts) + shared (server/routes.ts, two lines; scripts/visual_check.mjs, one fixture row and one check; research/*). Measurement code: its own PR, tagged [RULE-REVIEW], nothing else in it.
+WHY: on the production freshness payload read 2026-12-09T13:55:50.967Z (v1.0.1678), archive:faastatus read "stale" (7.7 h, cadence 1 h) and archive:settlementstress read "late" (207.5 h, cadence 72 h). Neither writer had stopped; each was judged by a clock it does not write on.
+CHANGE:
+1. settlementstress takes secftd's cadence (16 d).
+   - It is derived from a shared SECFTD_SPEC constant, not restated, so the two cannot drift.
+   - Note: "waits for the SEC fails-to-deliver half-month file (secftd's cadence)".
+2. faastatus is judged on its poller's heartbeat.
+   - The heartbeat: server/faaStatus.ts keeps the time of the last SUCCESSFUL poll and the count it saw. faaPollHeartbeat() reads them; it is a pure read with no fetch.
+   - A failed poll does not beat, including one that backfills the cache from disk.
+   - Wiring: routes.ts registers the accessor with freshnessTable.setHeartbeatSource, and liveFreshnessTable passes the heartbeats to buildFreshnessTable.
+   - The row:
+     - `newest` and `age_h` stay the newest archived change.
+     - The status is cadenceStatus(time since the last successful poll, the 15-min poll interval): fresh up to 30 min, late up to 75 min, stale beyond.
+     - The note reads "writes only when a program starts or changes; last polled HH:MM UTC; N programs standing", or "no programs standing (a clear airspace)".
+   - After a restart the heartbeat is in memory only, so it is lost:
+     - for one poll interval the row reads `idle` ("not loaded" on the page), with "no poll has finished since the server started at HH:MM UTC, not judged until HH:MM UTC";
+     - after that, with no successful poll, it reads late, then stale, never fresh: "no poll has succeeded since the server started at HH:MM UTC".
+   - A heartbeat that is not wired at all reads `idle` with "the poller's heartbeat is not wired, not judged".
+   - Event mode was NOT used: it would stop the row from ever detecting a dead poller.
+MEASUREMENT INTEGRITY — the same payload replayed through the new archive rules; FAA, job, dataset and serving rows are unchanged by construction.
+- BEFORE, as production computed it: status degraded. not_fresh: archive:satellites, archive:airquality, archive:faastatus, faa:chart:ifrhigh, faa:chart:ifrlow, faa:chart:sectional, faa:chart:tac, job:earnings_qoq_weekly, job:plate_rollover_nightly, job:nasr_refresh_nightly, archive:settlementstress (11).
+- AFTER: status degraded. not_fresh: archive:satellites, archive:airquality, faa:chart:ifrhigh, faa:chart:ifrlow, faa:chart:sectional, faa:chart:tac, job:earnings_qoq_weekly, job:plate_rollover_nightly, job:nasr_refresh_nightly (9).
+  - The faastatus heartbeat in the replay is the poll the production route reported: GET /api/data/airport-status, `time` 2026-12-09T13:41:45.855Z, 6 events.
+- CHANGED ROWS:
+  - archive:faastatus: stale -> fresh ("writes only when a program starts or changes; last polled 13:41 UTC; 6 programs standing").
+  - archive:settlementstress: late -> fresh ("waits for the SEC fails-to-deliver half-month file (secftd's cadence)").
+- BIAS DIRECTION: both rows move from not-fresh to fresh, which is the direction to distrust. The independent justification for each:
+  - faastatus.
+    - CODE: refreshFaaStatus polls every 15 min, and archiveFaaEvents appends only events whose identity (type|airport|reason|numbers) is new. A standing program is written once.
+    - PRODUCTION: the route held a poll from 13:41:45Z. The feed's own Update_Time was 13:41:36 GMT. It showed 6 standing closures (SNA, LAX, HNL x2, SAN, LAS), already archived, so nothing new was written from 06:13Z.
+    - The old row could not tell this quiet from a dead poller. The new one can.
+  - settlementstress.
+    - CODE: refreshSettlementStress writes a date only when that day's ORF short-volume file AND the SEC fails-to-deliver period covering it are archived.
+    - PRODUCTION: its newest write (2026-11-30T22:25:50Z) is the same instant as secftd's newest file. The other inputs were fresh: finrashortvolotc 15.4 h, finrathreshold 11.3 h.
+    - It is waiting on the SEC's second-half-November file.
+- CONTROLS, in server/freshnessTable.test.ts:
+  - faastatus with a just-written archive but no poll: an hour reads late; more than 75 min reads stale; 6 h reads stale.
+  - No successful poll after a restart never reads fresh.
+  - A secftd that stops landing turns settlementstress late at 2x and stale at 5x of secftd's own 16 d, with the same status as secftd itself.
+- HONEST LIMIT: "a dead poller (no poll for an hour)" reads LATE, not stale. Stale needs more than 75 min (5 missed polls) under the table's own 2x/5x rule at a 15-min cadence; I did not invent a third threshold. Both are not-fresh, so both are in the not_fresh list and degrade /api/health's freshness block.
+SWEEP — every stream registered as polled, read for "writes only on change" or "writes only after another stream lands". I read each manifest's storage/written_by/cadence text, then the writer where the text said dedup or derived.
+- Fixed here: faastatus, settlementstress.
+- Same kind, already handled before this PR:
+  - appstore ("a new line only when a chart changes", 1 d cadence for a 6 h poll).
+  - chokepoints and gnss_cells_hourly (derived from the vessel/aircraft archives; their notes give the derived lag).
+  - flightrestrictions and xbrlframes (a run line every run, so the archive beats).
+- Checked and NOT the defect:
+  - Dedup on an observation key whose upstream publishes new observations on schedule, so a live poller always finds new rows: eudayaheadprices, eugenmix, euload, griddemand, gridgeneration, nrcreactorstatus (date|unit, new date daily), nhtsacomplaints, fredmacro, eumacro.
+  - The same for cropconditions (dedup; quiet months handled) and airquality (dead upstream, real).
+  - Whole-file rebuilds every run: eiaweekly, jodi, railep724, cpcdegreedays.
+  - squeeze_gex: derived, but recomputed every poll from its own file, not after another stream.
+  - satellites: dead upstream (CelesTrak firewall), left alone.
+- LISTED, NOT CHANGED (judgment, not the one-line kind):
+  - earthquakes and nwsalerts dedup by event id at a 1 h cadence. A quiet hour nationwide could read late without a dead poller. Neither did on the payload (both 0.2-0.4 h), so there is no evidence of the defect today.
+  - The heartbeat mechanism added here is the fix if they ever do.
+UI: none needed. The Data quality page shows a row's note inline only for late/stale/no-record rows; `idle` shows "not loaded" with the note in the row's title.
+- The quality battery's freshness fixture gained the faastatus row with the longest new inline note and a settlementstress row.
+- A new check requires that note word for word under its row, inside the window, with no sideways scroll.
+- `quality` battery: 0 hard failures at 390/768/1440.
+TESTS:
+- server/freshnessTable.test.ts: 6 new tests (14 pass).
+- server/faaStatus.test.ts: 1 new test (7 pass).
+- The 100 test files that read routes.ts, freshnessTable, faaStatus or visual_check.mjs: 1,380 tests pass.
+- Python route, health and UI-coverage tests pass.
+- tsc 6 <= 6. Counter pins: assertions 50173 -> 50207, harness_rules_checked 157 -> 158.
 STARVED: no.
