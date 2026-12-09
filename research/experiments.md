@@ -124227,3 +124227,44 @@ FOUND: the bucket's public address answers 403 to urllib's default User-Agent, w
 PRIOR: none stated beyond "the dry run should say first publication"; it did.
 STARVED: no.
 LEAD REVIEW (2026-12-09): the layer had no harness check of its own: the shared registry fixture does not list it, so the full map-page run never switched it on. New battery `cableships` (`--page cableships`): the real registry entry plus a route answering as the server does (2 of 26 listed ships). It checks the symbol layer and the registry shape, the status line's "N of 26 ... a listed ship we have not received is not drawn", the Legend row, the card at 1440 / 768 / 390 / S24 (identity by MMSI, AIS name, knots, "as received at", "no repair or fault is inferred", inside the window), and that switching off removes the source and stops the requests. First run failed at the two phone widths: the battery, not the product (the collapsed phone sheet hides DETAILS by design and is expanded by its handle; the battery now does that). Full map-page run on this build: 0 hard failures.
+
+## 2026-12-09 [REPAIR] — T-DATACORE (new server/gunzipStream.ts + gunzipStream.test.ts; 12 readers moved to it: aircraftEntities, archiveOffload, datacoreArchive, dtccIdsStore x2, fleetUtilization, gnssIntegrityDaily, gridStress, platformStats, queryEngine, shadowFleet, siteTimeline, vesselArchiveFold; server/streamCrash.test.ts one ratchet) + shared (research/experiments.md, research/open_questions.md, ci/counter_baseline.txt) — gz-1: NO FILE READ THROUGH ZLIB CAN END THE PROCESS: every bare `.pipe()` of a file into gunzip (and the one into gzip) is joined with stream.pipeline, and a ratchet keeps the bare form out
+VERSION: v__TBD__ (the lead sets it at the slot).
+WHAT COULD BREAK (research/open_questions.md 2026-12-09, gz-1): `fs.createReadStream(f).pipe(zlib.createGunzip())` leaves the SOURCE stream with no 'error' listener of ours. The readers listened on the gunzip stream and the line reader, not on the file stream. A read failing part-way (a disk error, a file removed under the reader) was therefore an uncaught exception, and on the server that restarts the container, the trading loop with it. 13 places had the shape; none has been seen failing in production (the open question rates it low-likelihood, high-cost).
+THE FIX: server/gunzipStream.ts, four small typed functions:
+- `pipeThrough(src, transform, onDone?)`: stream.pipeline, returns the transform to read from.
+- `gunzipStream` and `gzipStream`.
+- `openFileStream(fp, gunzip = fp.endsWith(".gz"))`.
+A failure of either stream destroys both and arrives as an 'error' on the stream the consumer already reads, so each consumer's existing error handling now actually runs. On the happy path the bytes, their order and the back-pressure are .pipe()'s: pipeline uses it. Same convention as streamSafety.ts's pipeWebBody, which this does not duplicate (that one writes a fetch body into a writable).
+CALL SITES (each read before it was changed; error behaviour BEFORE -> AFTER):
+- Nine event-style readline scans: gnssIntegrityDaily:119 readLinesFromFile, platformStats:82 countFileLines, aircraftEntities:89 foldFile, vesselArchiveFold:154 streamVesselFile, queryEngine:190, fleetUtilization:82 scanFile, siteTimeline:127, gridStress:86, shadowFleet:368.
+  - Before: a corrupt gzip resolved through their stream/rl 'error' handlers; a SOURCE read failure was uncaught (process exit).
+  - After: both resolve through the same handlers, each as documented: platformStats 0; gnss the lines read so far; vesselArchiveFold ok:false; the folds skip that file.
+  - The 2-line open became `const stream = openFileStream(x)`. The unused zlib import was dropped in four files.
+- datacoreArchive:987 streamJsonlLines.
+  - Before: it already listened on src, so no crash, but the gunzip stream was left undestroyed on a source failure.
+  - After: both are destroyed; it still resolves false ("do not delete this file").
+- dtccIdsStore:142 gzipLineBatches and :184 countGzipLines (for-await consumers).
+  - Before: uncaught on a source failure.
+  - After: the for-await rejects. ensureReadyAsync's existing catches take over: an unreadable count rebuilds from the day files, a failed batch read goes to failBackfill.
+- archiveOffload:320 gzBodyFor, the GZIP (write) direction building an upload body ('data' consumer).
+  - Before: it listened on both src and the gzip stream, so no crash, and it rejected. A source failure left the gzip stream open.
+  - After: gzipStream, both destroyed, the same rejection.
+LEFT AS IT IS: secMidas.ts:339 `gz.pipe(out)`. It is the opposite shape: our gzip stream written into a file, both streams already listened (gz 'error' and out 'error' both reject `done`). It cannot raise an uncaught exception, and it is not a read through zlib. A pipeline there would also close `out` on a gzip error; filed in the open question rather than bundled here.
+RATCHET: server/streamCrash.test.ts fails on `.pipe(` into any zlib create* transform (Gunzip, Gzip, Unzip, Inflate, Deflate, Brotli; qualified or not) in any non-test module under server/, recursively, ignoring // comments. Control on main's sources (the 12 files checked out from origin/main, run, restored): it names exactly the 13: aircraftEntities.ts:89, archiveOffload.ts:320, datacoreArchive.ts:987, dtccIdsStore.ts:142, dtccIdsStore.ts:184, fleetUtilization.ts:82, gnssIntegrityDaily.ts:119, gridStress.ts:86, platformStats.ts:82, queryEngine.ts:190, shadowFleet.ts:368, siteTimeline.ts:127, vesselArchiveFold.ts:154.
+PRIOR: not written down before the tests ran, so none is claimed. What I expected: the helper tests pass at once, and against main the failing-source consumer tests die with an uncaught 'EIO'. Not expected: the ratchet's first run named the helper's own doc comment, which quoted the bare form. Reworded; the ratchet strips only // comments, not block comments, on purpose.
+TESTS: server/gunzipStream.test.ts, 6 tests, each also asserting no uncaught exception during the run:
+- the helper: a source that pushes 100 bytes and then fails rejects; a corrupt gzip rejects; intact bytes read to the end; the gzip direction round-trips and rejects on a failing source; both streams are destroyed and onDone hears the failure; a missing file is an 'error', not a throw.
+- a readline scan (platformStats.countFileLines -> 0);
+- two partial-read reporters (datacoreArchive.streamJsonlLines -> false, vesselArchiveFold.streamVesselFile -> ok:false);
+- the 'data' consumer (archiveOffload.gzBodyFor rejects);
+- the DTCC index reads (countGzipLines and gzipLineBatches reject).
+Each has an intact-file control. Mid-file failure is made by replacing fs.createReadStream for one path only.
+CONTROL: with the five consumer files at origin/main, 3 of the 6 fail with the uncaught error, "not ok 3 - readline consumer (platformStats.countFileLines) ...", "not ok 4 - readline consumers that report a partial read ...", "not ok 6 - DTCC index reads ...", each `error: 'EIO: read failed'`. gzBodyFor passes on main too, as expected (it already listened on its source).
+OTHER CHECKS:
+- Every test file that reads a touched module: 57 files, 797 tests, 796 pass. The 1 failure is dtccSwapsStall.test.ts's loop-gap timing bench under --test-concurrency=2 (a 267.9 ms gap against a 209 ms sync block). Run alone it passes twice (gaps 6.3 and 5.2 ms). It does not read a changed module; dtccSwaps' own pipeline is untouched.
+- Counter ratchet OK (tests 1075 -> 1076, assertions 49681 -> 49711; ts_any and empty_ts_catch not raised).
+- tsc 6 <= 6. npm run build OK; deploy-gate smoke PASS (/api/health 200 in 3.3 s).
+HEALTH OF THE LOOP: this [REPAIR] entry is the 7th of the last 10 tagged entries, so scripts/research_state_check.py now raises its thrash ALARM (6/10 on main before it). The repair is a review-found hardening, not a recurrence. Whether the loop pauses for the meta-diagnosis is the lead's call; the tag is not changed to dodge the count.
+NOT VERIFIED: Node 20 (the image's `FROM node:20-slim`). This machine has Node 22 and 24 only, and fetching a Node 20 binary was refused here. The helper does not depend on readline forwarding input errors: every line consumer listens on the stream itself, which is the Node 20-safe form.
+STARVED: no.

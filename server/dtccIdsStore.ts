@@ -47,6 +47,7 @@ import path from "path";
 import zlib from "zlib";
 import { StringDecoder } from "string_decoder";
 import { archiveBaseDir } from "./datacoreArchive";
+import { gunzipStream } from "./gunzipStream";
 
 export type DtccIdsMode = "memory" | "dual" | "sqlite";
 
@@ -139,7 +140,7 @@ function errText(e: unknown): string {
  *  nothing). */
 export async function* gzipLineBatches(file: string): AsyncGenerator<string[]> {
   const decoder = new StringDecoder("utf8");
-  const src = fs.createReadStream(file).pipe(zlib.createGunzip());
+  const src = gunzipStream(fs.createReadStream(file)); // pipeline: a read failing part-way rejects this loop, never uncaught
   let leftover = "";
   for await (const chunk of src) {
     const text = leftover + decoder.write(chunk as Buffer);
@@ -181,7 +182,7 @@ export function countNonEmptyLines(chunk: Buffer, state: { lineHasBytes: boolean
 /** Non-empty line count of a gzipped file, streamed (the boot-time index
  *  count: one pass, constant memory). */
 export async function countGzipLines(file: string): Promise<number> {
-  const src = fs.createReadStream(file).pipe(zlib.createGunzip());
+  const src = gunzipStream(fs.createReadStream(file)); // pipeline: a read failing part-way rejects this loop, never uncaught
   const state = { lineHasBytes: false };
   let n = 0;
   for await (const chunk of src) n += countNonEmptyLines(chunk as Buffer, state);

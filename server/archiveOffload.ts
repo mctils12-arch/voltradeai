@@ -49,7 +49,6 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import zlib from "zlib";
 import crypto from "crypto";
 import type { Express } from "express";
 import { archiveBaseDir, RAW_RETENTION_DAYS, rollupDayAsync, setColdDayFileSource, type ArchiveKind } from "./datacoreArchive";
@@ -61,6 +60,7 @@ import { preserveWeeklyBeforeRollup } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup } from "./gnssIntegrityDaily";
 import { foldIntentDays } from "./aircraftIntentDaily";
 import { setR2ProbeSource } from "./r2ArchiveVerify";
+import { gzipStream } from "./gunzipStream";
 
 // ── constants ───────────────────────────────────────────────────────────────
 const DAY_MS = 86_400_000;
@@ -317,7 +317,10 @@ export function isOffloaded(u: LocalUnit, m: OffloadManifest): boolean {
 export function gzBodyFor(fp: string, flavor: "gz" | "plain"): Promise<{ body: Buffer; sha256: string }> {
   return new Promise((resolve, reject) => {
     const src = fs.createReadStream(fp);
-    const stream: NodeJS.ReadableStream = flavor === "plain" ? src.pipe(zlib.createGzip()) : src;
+    // gzip joined by stream.pipeline (server/gunzipStream.ts): a read failure now also destroys the
+    // gzip stream instead of leaving it open; `fail` below already listened on both, so the promise
+    // rejects as before
+    const stream: NodeJS.ReadableStream = flavor === "plain" ? gzipStream(src) : src;
     const hash = crypto.createHash("sha256");
     const chunks: Buffer[] = [];
     let settled = false;

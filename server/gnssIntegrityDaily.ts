@@ -64,6 +64,7 @@ import readline from "readline";
 import { archiveBaseDir, RAW_RETENTION_DAYS } from "./datacoreArchive";
 import { aggregateGnssIntegrity, mergeCells, type ArchiveAircraftRow, type IntegrityCell } from "./gnssIntegrityQuery";
 import { CANDIDATE_BBOX, CONTROL_BBOX } from "./gnssIntegritySignal";
+import { openFileStream } from "./gunzipStream";
 
 const GNSS_DAILY_ARCHIVE_NAME = "gnss_integrity_daily.json.gz";
 // Files this old are certainly already deleted by rollupOldDaysAsync's own
@@ -115,8 +116,8 @@ function readLinesFromFile(fp: string): Promise<string[]> {
   return new Promise((resolve) => {
     const lines: string[] = [];
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(fp);
-      if (fp.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(fp);
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => { if (l.trim()) lines.push(l); });
       rl.on("close", () => resolve(lines));

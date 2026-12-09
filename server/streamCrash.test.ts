@@ -163,6 +163,31 @@ test("proxy: a client that leaves mid-response cancels the upstream body at once
   assert.equal(cancelled, true, "the upstream fetch body is cancelled when the client goes away");
 });
 
+// gz-1 (2026-12-09): the same defect class for files read through zlib. `src.pipe(zlib.createGunzip())`
+// leaves `src` with no error listener: a read failing part-way was an uncaught exception (13 readers had
+// it). server/gunzipStream.ts joins the two with stream.pipeline; this keeps the bare form from coming back.
+const BARE_ZLIB_PIPE = /\.pipe\(\s*(?:zlib\.)?create(?:Gunzip|Gzip|Unzip|Inflate|InflateRaw|Deflate|DeflateRaw|BrotliDecompress|BrotliCompress)\s*\(/;
+test("ratchet: no server module pipes a stream into zlib with a bare .pipe() (use server/gunzipStream.ts)", () => {
+  const offenders: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (e.name !== "node_modules") walk(p); continue; }
+      if (!e.name.endsWith(".ts") || e.name.endsWith(".test.ts")) continue;
+      fs.readFileSync(p, "utf8").split("\n").forEach((line, k) => {
+        if (BARE_ZLIB_PIPE.test(line.replace(/\/\/.*$/, ""))) offenders.push(`${path.relative(here, p)}:${k + 1}`);
+      });
+    }
+  };
+  walk(here);
+  assert.deepEqual(offenders, [], "join the source and the zlib stream with stream.pipeline (server/gunzipStream.ts)");
+  // the pattern itself: each bare form is caught, the helper's form is not
+  for (const bad of ["s.pipe(zlib.createGunzip())", "s.pipe(createGunzip())", "s.pipe( zlib.createGzip() )", "s.pipe(zlib.createInflate())"]) {
+    assert.ok(BARE_ZLIB_PIPE.test(bad), bad);
+  }
+  for (const ok of ["gunzipStream(s)", "pipeline(s, zlib.createGunzip(), cb)", "gz.pipe(out)"]) assert.ok(!BARE_ZLIB_PIPE.test(ok), ok);
+});
+
 test("ratchet: no server module pipes a fetch body with .pipe() (its source would have no error listener)", () => {
   const offenders: string[] = [];
   for (const f of fs.readdirSync(here)) {

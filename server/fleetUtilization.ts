@@ -28,6 +28,7 @@ import readline from "readline";
 import { archiveBaseDir, RAW_RETENTION_DAYS } from "./datacoreArchive";
 import { loadEntitySpine, type SpineRecord } from "./aircraftEntities";
 import { resolveOperator, isTrusteeRegistrant, operatorGroup } from "./operatorResolution";
+import { openFileStream } from "./gunzipStream";
 
 export const SESSION_GAP_MIN = 45;
 const CORPORATE_TYPES = new Set(["corporation", "llc"]);
@@ -78,8 +79,8 @@ interface HexAcc { times: number[]; calls: string[] }
 function scanFile(fp: string, acc: Map<string, HexAcc>): Promise<void> {
   return new Promise((resolve) => {
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(fp);
-      if (fp.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(fp);
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => {
         if (!l.trim()) return;
