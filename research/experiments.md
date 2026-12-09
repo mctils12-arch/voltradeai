@@ -124707,7 +124707,7 @@ TESTS: server/tiles3dRoutes.test.ts, 12 tests over HTTP. The gate test fails if 
 NOT DONE: calling the root. The owner's one request after this ships reads Google's reason (3d-1 NEXT).
 
 ## 2026-12-09 [REPAIR] — T-DATACORE (server/aircraftArchivePass.ts + aircraftArchiveWarm.ts new; aircraftEntities.ts, fleetUtilization.ts) + T-CLIENT (datamap.tsx fleet row fetch, fleetUtilization.tsx) + shared (routes.ts, UI_COVERAGE): the 25 s cold scans run in the background, once, from one pass
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1679 (set at the lead's call).
 WHY: on production v1.0.1669 (2026-12-09 10:16Z), each route asked once right after a deploy:
 - /api/data/aircraft/hexes: 25.97 s to first byte; 6,648,522 bytes, 78,156 hexes.
 - /api/data/fleet-utilization: 25.90 s to first byte; 42,077 bytes, 20,596 owners.
@@ -124788,7 +124788,7 @@ STARVED: no.
 
 
 ## 2026-12-09 [REPAIR] — cold-scan follow-up (same PR, second commit; T-CLIENT lib/fleetWarming.ts + scripts/visual_check.mjs + T-DATACORE dead-code removal + scripts/build_entity_spine.py): the gaps the first commit left
-VERSION: v__TBD__ (the same PR as the cold-scan entry above).
+VERSION: v1.0.1679 (the same PR as the cold-scan entry above).
 WHY: the lead's review of the first commit asked for four things: a client test and harness coverage for the fleet page's building line; harness coverage of the map row's ?top=1 poll and its building note; removal of the two functions only their own tests still called (CLAUDE.md STALENESS); and the spine script's handling of the 503.
 CHANGE:
 1. Fleet page wording, now in client/src/lib/fleetWarming.ts.
