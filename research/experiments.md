@@ -124528,3 +124528,119 @@ CHECKS:
 - tsc 6 <= 6; npm run build 0.
 - Harness, 0 hard failures each: `--page data`; streams, pipelinehealth, plantsunderalerts, flightrestrictions; the same four with `--late 150`.
 STARVED: no.
+## 2026-12-06 (Sun, ~22:30Z, built locally; held by the lead under the 10-PR cap) [PIPELINE] — T-DATACORE (server/procCycleRollover.ts + test, new; server/dtpp.ts, server/cifp.ts + test; server/procedures.ts registration + status field; datacore/aircraft/airport_rank_faa_cy2025.json, new; script/build.ts one staged file) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — GridVision overhaul G.2b: proactive AIRAC rollover for procedures and plates, plus a budgeted R2 plate pre-warm and old-cycle expiry (v1.0.1598)
+VERSION: v1.0.1677 (built as v1.0.1598 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot; queued after G.2a #1968, which it does not depend on).
+TERRITORY: T-DATACORE, agent 5.
+WHAT ALREADY EXISTED (G.2a's entry says so too; do not re-fix it): the stores reload lazily. DtppStore.get() and CifpStore.get() re-check cycleAt(now) and keep the old index until the new one parses.
+WHAT THAT LEFT, read in code:
+- the first request after 0901Z waited on a 16,233,650-byte metafile and a 9,071,392-byte CIFP zip from the FAA (sizes from the FAA's own headers for 2613);
+- every plate of a new cycle was first fetched from the FAA by a user;
+- R2's plates/<cycle>/ prefixes were never removed.
+MEASURED: the FAA publishes both of the next cycle's files about 3 weeks early. 2613 (effective 2026-12-24) was posted 2026-12-03 (d-TPP Last-Modified 14:31Z, CIFP 12:40Z), so staging days ahead is possible.
+PRIOR (stated before building): with the next cycle staged on disk, the 0901Z swap reads no FAA bytes. The pre-warm makes the first user's plate at the top airports an R2 hit, and stays within its budgets. P 0.8. The risk is whether FAA timing holds every cycle, so a failed stage is logged and the old on-demand path remains.
+FIX: one unref'd job. First tick 10 minutes after boot, so it never runs during boot; then every 5 minutes.
+- STAGE: within 7 days of the next cycle, its d-TPP metafile and CIFP file are downloaded to the container's /tmp. They never go to the /data volume, and no second index is held in memory.
+  - The metafile is kept only if it parses to that very cycle with airports.
+  - A failure is logged loudly and retried hourly.
+  - Pruning keeps the served cycle and the next one, and nothing else.
+- SWAP: once a loaded store's cycle is no longer in force, the job calls get(). The index is built from the staged file with no FAA call.
+  - Unchanged: the old index serves until the new one parses.
+  - A store still on the old cycle after the change is a logged error and appears in status.
+- WARM (R2 only): the order comes from the top 200 airports by FAA final CY2025 enplanements (datacore/aircraft/airport_rank_faa_cy2025.json, public domain; all 200 are in the 2612 metafile). First every airport's diagram, then approaches airport by airport.
+  - Each plate is HEADed first. Only a missing plate is fetched from the FAA and PUT, one at a time, with a 250 ms pause.
+  - Hard budgets:
+    - 200 MB of R2 per cycle;
+    - 20 minutes and 600 files per run (it resumes where it stopped);
+    - 5 consecutive errors stop the run.
+  - The current cycle is warmed first, then the staged next one.
+  - The /tmp backend (no R2) is not warmed, and status says so.
+  - Sizing, measured at ATL in 2612: diagram about 470 KB, approaches about 300 KB. The top 200 hold 199 diagrams and 2,530 approaches, so the budget covers every diagram plus roughly the top 25-30 airports' approaches.
+- EXPIRE (daily): R2 plates/<c>/ is deleted for every cycle older than the previous one, so a cycle's plates stay one cycle after it stops being served.
+  - Only plates/<4 digits>/ prefixes are considered, and at most 5,000 deletions per run.
+  - R2 holds at most 600 MB of pre-warmed plates (previous + current + next).
+- LAW V: /api/data/procedures/status gains `rollover`:
+  - the cycle in force;
+  - the next cycle and when it stages;
+  - the stage result;
+  - the last swaps;
+  - per-cycle pre-warm counters and why each stopped;
+  - the expiry result and the last error.
+  - Plus `dtpp.staged`.
+  - The status route stays plumbing; G.3's freshness table is the user-facing surface.
+DOWNSTREAM (two steps):
+- On deploy, 10 minutes after boot, the current cycle (2612) starts warming in R2: HEADs for plates users already pulled, FAA fetches for the rest, up to 200 MB over a few bounded runs. Then 2613 stages from 2026-12-17 0901Z, and its pre-warm follows. At 2026-12-24 0901Z the swap happens within 5 minutes, from disk.
+- Memory: the plan is built from a transient parse once per cycle; no second index is resident. Disk: about 16 MB plus the CIFP file per staged cycle in /tmp.
+- R2: below the 10 GB free tier with the archive (about 3.5 GB) and tiles (about 1.35 GB).
+TESTS:
+- server/procCycleRollover.test.ts (9):
+  - the rank file;
+  - plan order (diagrams, then approaches by rank; deleted and unranked charts skipped);
+  - stage writes only a parsed, matching cycle and never swaps, idempotently;
+  - outside the lead window nothing stages; inside it, both stores stage;
+  - after 0901Z the swap reads disk with 0 FAA calls;
+  - a bad staged file plus an unreachable FAA keeps the OLD cycle serving, with a loud error;
+  - the pre-warm HEADs a held plate and does not download it, PUTs the rest, pauses after each FAA fetch, and never warms a finished cycle again;
+  - the byte budget ends it, the time budget resumes without refetching, and 5 consecutive errors stop it with nothing stored;
+  - expiry deletes only cycles older than the previous one and never other keys, once a day;
+  - status carries `rollover`, and registration can leave the timer off.
+- server/cifp.test.ts +1: CIFP stage, no index built, not fetched twice, survives the prune, and a failed stage leaves nothing behind.
+- cifp, dtpp, procedures and repoFiles suites pass (47 + 6). The build-staging ratchet sees the new data file.
+- Ratchets: counters OK (the assertions pin is raised 46093 → 46119), tsc 6 ≤ 6.
+REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (b382623) was replayed onto origin/main 6efde76.
+- CONFLICTS:
+  - server/procedures.ts: both sides kept. Main's G.3 import and setDtppStatusSource, beside this branch's import and the rollover registration.
+  - research/experiments.md: both sides kept; this entry's VERSION now reads v1.0.1677.
+  - package.json and ci/counter_baseline.txt: main's taken. Pins re-measured and raised: tests 1077 -> 1078, assertions 49751 -> 49833.
+- ADDED: datacore/LICENSING_AUDIT.md had no FAA row. It now has one for d-TPP, CIFP and NASR, recording US government work as the modules do. The FAA's pages served no licence text to a non-JavaScript reader on 2026-12-09, so the row says it was not re-read at a source and is to be re-verified at switch.
+- WHAT IT WRITES TO THE BUCKET:
+  - R2_ARCHIVE_BUCKET (the archive bucket, beside archive/ and permanent/), keys plates/<4-digit cycle>/<PDF>. One PUT per plate the FAA serves that R2 does not hold (HEAD first). Per cycle it is bounded by the 200 MB budget: about 650 plates of 300-470 KB, the 199 diagrams first, out of a 2,729-plate plan for 2612.
+  - It never overwrites: a held object is only HEADed.
+  - DELETES: once a day, every plates/<c>/ with c older than the previous cycle (at most 5,000 keys a run).
+  - After the FAA stops hosting a superseded cycle, those R2 objects may be the only copy of those plates. They are superseded charts and the deletion is by design, but it is irreversible. That is a decision for the owner, not a bug fix.
+  - Without the four R2 variables (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ARCHIVE_BUCKET), the plate cache is the /tmp LRU: pre-warm says so in status and does nothing, expiry returns at once, and boot is unaffected.
+- FOOTPRINT: in-process in Node (no child process, no nice level), one unref'd timer.
+  - Measured here on the real 2612 metafile (16,137,781 bytes, downloaded in 0.6 s): parseDtppMetafile blocks the event loop for 142 ms and adds about 28 MB RSS while the parse is held.
+  - The job parses it when it stages a cycle and again when it builds a pre-warm plan: once each per cycle per process.
+  - The swap's parse (0901Z = 04:01 ET in winter) existed before, on the first request after the rollover.
+  - Pre-warm buffers one plate at a time.
+- BUDGETS:
+  - Pre-warm: 20 min, 600 files and 200 MB per cycle, a 250 ms pause per FAA fetch, 5 consecutive errors stop the run; each is enforced in the loop, and a stopped run resumes next tick.
+  - Staging: 16 MB metafile + 9 MB CIFP per cycle, to /tmp only; a failure retries hourly.
+  - Per tick every 5 min: swap check, stage check, at most one pre-warm run, the daily expiry.
+- NO TIME WINDOW: the ticks run all day, so staging (and its 142 ms parse) and the pre-warm's FAA fetches and R2 PUTs can happen during NYSE hours. Each deploy also restarts the in-memory pre-warm state (re-HEADs from the top) and the 10-minute first tick.
+- NO HEARTBEAT JOB AND NO VOLTRADE_* SWITCH: the job is not in server/jobHeartbeat.ts, so the freshness table and Pipeline health have no row for it. It can be left off only through registerProcedureRoutes' opts.
+- VOLUME: nothing on /data. Staged files go to the container's /tmp (served + next cycle, about 50 MB at most), lost on each deploy and re-staged within the 7-day lead.
+- DATA HEALTH: the served d-TPP cycle already has its FAA cycle row in the freshness table (main's setDtppStatusSource, kept). The plate cache is a cache of FAA PDFs, not a built dataset, so no registry row.
+- UI: /api/data/procedures/status gains `rollover` (plumbing; the route is already registered). The user-facing surface is the freshness table's FAA d-TPP row. ui_coverage --check ok.
+- CHECKS:
+  - Every test file reading a touched file: 15 files, 142 tests, all pass.
+  - test_ui_coverage + test_research_state_check: 73 passed.
+  - Counter ratchet OK; tsc 6 <= 6.
+  - npm run build OK (airport_rank_faa_cy2025.json staged in dist). Deploy-gate smoke PASS (/api/health 200 in 2.3 s).
+LEAD REVIEW CHANGES (2026-12-09, Agent A; one more commit on the replay). The replay as first pushed did not ship: it deleted from the archive bucket, ran at any hour, had no switch or job row, and had no shrink guard.
+- EXPIRY OFF: VOLTRADE_PLATE_EXPIRY, default off. Off, the daily expiry issues no delete. It reads one LIST of plates/ and one LIST page per older cycle and reports what it WOULD remove (cycle, objects, bytes, "at least" when a page did not hold it all), with the note "expiry off (owner decision, VOLTRADE_PLATE_EXPIRY)". The deleting code and its test stay, run with the switch on.
+- NIGHT WINDOW (server/plateRolloverFlags.ts decidePlateWork, pure):
+  - Staging and pre-warm start only between 00:00 and 04:00 ET.
+  - The pre-warm loop checks the window on every item, so a run still going at 04:00 stops ("the 00:00-04:00 ET window ended; resumes next night") and resumes the next night.
+  - The swap is attempted inside the window or within 2 hours after the change (0901Z + 2 h = 06:01 ET in winter, 07:01 in summer). A failed or refused swap is therefore not re-fetched and re-parsed every 10 minutes through the trading day. Outside those hours the stores reload lazily on a request, as on main.
+- SWITCH + HEARTBEAT: VOLTRADE_PLATE_ROLLOVER, default on. Off: start() sets no timer, a tick does nothing, and the d-TPP store has no shrink guard, so the stores behave as on main. The job plate_rollover_nightly is in server/jobHeartbeat.ts, after the snapshot refresh job; no other row moved. It beats once per ET night (first tick in the window), and its detail names the staging, the pre-warm and any refusal. Switched off it reads not_due "disabled" and its freshness row "off".
+- SHRINK GUARD (server/dtpp.ts checkShrink): a new cycle's metafile listing fewer than 90% of the served cycle's distinct plates (PLATE_MIN_SHARE, NASR's share) is refused at staging (not written) and at the on-demand load (the served cycle stays). The refusal is in /api/data/procedures/status (dtpp.shrinkGuard and rollover.shrinkGuard) and in the job's finish detail.
+- THE 142 ms PARSE, after these changes: staging and the pre-warm plan parse only between 00:00 and 04:00 ET, and the job's swap only up to 2 h after 0901Z. Inside 09:30-16:00 ET the metafile is parsed only by the stores' own lazy load on a user request (after a deploy, or when the swap has not happened yet), which main already does.
+- LICENSING ROW kept, still marked not re-read at source. Checked: the plate PDF answers (/api/data/plates/:airport/:pdf and the /cycle/ form) and their JSON error answers do not carry NOT_FOR_NAVIGATION; the procedure and georef answers do. Not fixed here.
+- WISHLIST: "Plate cache: delete superseded cycles from the archive bucket?" with the facts: 200 MB per cycle, 13 cycles a year, and the FAA URL check (2611 still served, 2608 and 2601 answer 404).
+- TESTS:
+  - server/procCycleRollover.test.ts is now 15 tests (+6):
+    - expiry off across six days: zero delete calls, the would-remove report, also for "0"/"off"/"maybe";
+    - the day walked in 5-minute steps, on and off, with a summer-time check;
+    - a pre-warm stopped at 04:00 and resumed the next night, with nothing fetched by day;
+    - switch off: no timer, no fetch, no beat, the row reads "off" (the control: on and never run reads missing); on: one beat pair per night;
+    - the shrink guard with a cut metafile: refused, not staged, the old cycle and its full index stay, the job row error; controls: an intact file stages, and with the guard off the cut file loads as on main;
+    - a failed swap retried at the change and not by day.
+  - The 4 earlier mechanics tests run with an always-open window (and expiry on, for the deletion test), since the window has its own tests.
+  - Controls, each run with one change reverted: expiry default on fails the expiry test; the loop's window check removed fails the 04:00 test; the guard disabled fails the guard test; the unbounded swap fails the retry test.
+- CHECKS:
+  - Every test file reading a touched file: 39 files, 444 tests, all pass.
+  - test_ui_coverage + test_research_state_check: 73 passed.
+  - Counter ratchet OK (assertions 49833 -> 49884); tsc 6 <= 6.
+  - npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.6 s).
+STARVED: no (next: G.3 freshness table on /api/health + the Data quality panel; NASR automatic rollover after G.3).

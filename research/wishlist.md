@@ -5578,3 +5578,18 @@ BUILD-FIRST ANALYSIS:
 (4) Paid or permission: the three permissions above. RIPE's is the most likely to be granted for the asking.
 
 THE ASK (optional, owner's call): send one email to atlas@ripe.net asking permission for commercial display of per-country RIPE Atlas probe-connectivity counts, attributed. If it is granted, a session wires the outage proxy and the fault signal's second input.
+
+## 2026-12-09 — Plate cache: delete superseded cycles from the archive bucket? (owner decision; facts only)
+
+WHAT: the d-TPP plate rollover (server/procCycleRollover.ts, branch claude/loving-gauss-fvz23c-plate-rollover) keeps FAA approach plates and airport diagrams in the archive bucket (R2_ARCHIVE_BUCKET, keys plates/<AIRAC cycle>/<PDF>). The plates users open are cached there too. The code that would delete superseded cycles (every cycle older than the previous one, once a day) ships switched OFF. It only reports what it would remove.
+
+THE FACTS:
+- Kept per cycle by the pre-warm: up to 200 MB, its budget. That is about 650 plates of 300-470 KB: every diagram of the top 200 US airports by FAA CY2025 enplanements, then approaches in rank order. Plates users opened add to that; that part is not bounded.
+- Growth with expiry off: 13 AIRAC cycles a year, so up to 2.6 GB a year of pre-warmed plates plus what users opened. The archive bucket shares the account's 10 GB free tier with the archives (about 3.5 GB) and the tiles (about 1.35 GB) per the branch's entry. Above the free tier, R2 storage is $0.015 per GB-month (Cloudflare's published rate, not re-read today), about $0.04 a month for each year's 2.6 GB.
+- Superseded FAA plates may not be downloadable again. Checked 2026-12-09 on the d-TPP metafile URL: the previous cycle (2611, superseded 2026-11-26) still answered 206; 2608 and 2601 answered 404. Once a cycle drops off the FAA, the bucket's copy can be the only one we can get.
+- Superseded plates are not current: they are kept only as a record, and every procedure response says NOT FOR NAVIGATION.
+- With expiry on, the bucket keeps the previous, current and next cycles (up to about 600 MB pre-warmed) and deletes the rest, at most 5,000 objects a run.
+
+THE SWITCH: VOLTRADE_PLATE_EXPIRY (default off; "1"/"on" turns deletion on). The job's status (/api/data/procedures/status, `rollover.expiry`) lists the cycles, objects and bytes expiry would remove while it is off.
+
+THE ASK: keep every cycle's plates (switch stays off), or delete superseded cycles (set the switch).

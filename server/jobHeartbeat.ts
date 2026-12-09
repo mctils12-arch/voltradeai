@@ -451,6 +451,21 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_NASR_REFRESH off",
   },
   {
+    // procCycleRollover.ts (2026-12-09 replay): 5-min tick; staging the next
+    // AIRAC cycle's d-TPP + CIFP and the R2 plate pre-warm run only inside
+    // 00:00-04:00 ET, and the first tick of each night beats once. The detail
+    // names the staging, the pre-warm and any shrink-guard refusal.
+    id: "plate_rollover_nightly", label: "FAA d-TPP plates + CIFP: next-cycle staging and plate pre-warm (nightly, 00:00-04:00 ET)",
+    source: "server/procCycleRollover.ts", kind: "daily", tz: "America/New_York", dueMin: 0,
+    graceMs: 90 * MIN, maxRunMs: 30 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_PLATE_ROLLOVER;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_PLATE_ROLLOVER off",
+  },
+  {
     // dtccTrsPanel.ts bootDtccTrsPanel: 20-min tick, acts 20:00-04:00 ET only
     // (the hours with no Tier-2 scan). One run per night
     // (dtcc_trs_panel_job.py: the vendor's newest dated equity-swap file folded

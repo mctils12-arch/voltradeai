@@ -51,6 +51,8 @@ import { recentTrackCached } from "./datacoreArchive";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
+import { createProcRollover } from "./procCycleRollover";
+import { beat } from "./jobHeartbeat";
 
 export const NOT_FOR_NAVIGATION = "NOT FOR NAVIGATION — FAA CIFP/d-TPP data drawn for situational awareness only.";
 export const APPROACH_HONESTY =
@@ -248,7 +250,7 @@ const GEOREF_CACHE_MAX = 300;
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const cycleOut = (c: AiracCycle) => ({ ident: c.ident, effective: c.effective, expires: c.expires });
 
-export function registerProcedureRoutes(app: Express, ctxIn?: Partial<ProceduresContext>): void {
+export function registerProcedureRoutes(app: Express, ctxIn?: Partial<ProceduresContext>, opts: { rollover?: boolean } = {}): void {
   let lazy: ProceduresContext | null = null;
   const ctx = (): ProceduresContext => {
     if (lazy) return lazy;
@@ -267,6 +269,10 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
   const georefCache = new Map<string, GeorefResult>();
   // G.3 (2026-12-06): the freshness table reads which d-TPP cycle is served (server/freshnessTable.ts)
   setDtppStatusSource(() => { const s = ctx().dtpp.status(); return { loaded: s.loaded, cycle: s.cycle }; });
+  // G.2b (2026-12-06): stage the next cycle, swap at 0901Z, pre-warm and
+  // expire R2 plates (server/procCycleRollover.ts); unref'd, first tick 10 min after boot
+  const rollover = createProcRollover({ stores: () => ctx(), beat: (job, phase, status, detail) => beat(job, phase, status, detail) });
+  if (opts.rollover !== false) rollover.start();
 
   /** CIFP index (required) + d-TPP index (optional — charts degrade to none) */
   const load = async (res: Response) => {
@@ -347,7 +353,7 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
 
   app.get("/api/data/procedures/status", (_req: Request, res: Response) => {
     const c = ctx();
-    res.json({ cifp: c.cifp.status(), dtpp: c.dtpp.status(), plates: { backend: c.plates.backend, ...c.plates.counters }, georefCached: georefCache.size });
+    res.json({ cifp: c.cifp.status(), dtpp: c.dtpp.status(), plates: { backend: c.plates.backend, ...c.plates.counters }, georefCached: georefCache.size, rollover: rollover.status() });
   });
 
   app.get("/api/data/procedures/flight/:callsign", async (req: Request, res: Response) => {

@@ -969,11 +969,34 @@ export class CifpStore {
     }
   }
 
+  /** STAGING (2026-12-06, G.2b): download a cycle's FAACIFP18 to disk ahead
+   *  of its effective date, so the rollover builds the index from disk.
+   *  Never touches the index being served and builds no index here (the
+   *  file only; no second copy in memory). Idempotent. */
+  async stage(c: AiracCycle): Promise<{ ok: boolean; already?: boolean; bytes?: number; error?: string }> {
+    const file = path.join(this.dir, c.ident, "FAACIFP18");
+    if (fs.existsSync(file)) return { ok: true, already: true };
+    try {
+      await this.download(c, file);
+      return { ok: true, bytes: fs.statSync(file).size };
+    } catch (e: unknown) {
+      return { ok: false, error: `stage ${c.ident}: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
+  /** cycles whose FAACIFP18 is on disk, oldest first */
+  stagedIdents(): string[] {
+    try { return fs.readdirSync(this.dir).filter((n) => /^\d{4}$/.test(n) && fs.existsSync(path.join(this.dir, n, "FAACIFP18"))).sort(); } catch { return []; }
+  }
+  isLoaded(): boolean { return !!this.idx; }
+
   private pruneOld(keep: string): void {
     let names: string[] = [];
     try { names = fs.readdirSync(this.dir); } catch (e: unknown) { console.warn("[cifp] prune list:", e instanceof Error ? e.message : e); return; }
+    // the cycle in service reads its file by range; the next one may be staged
+    const next = this.idxCycle && this.idxCycle.ident === keep ? cycleAt(this.idxCycle.effectiveMs, 1).ident : null;
     for (const n of names) {
-      if (n === keep || !/^\d{4}$/.test(n)) continue;
+      if (n === keep || n === next || !/^\d{4}$/.test(n)) continue;
       try { fs.rmSync(path.join(this.dir, n), { recursive: true, force: true }); } catch (e: unknown) { console.warn("[cifp] prune:", e instanceof Error ? e.message : e); }
     }
   }
