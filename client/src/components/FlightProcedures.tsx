@@ -24,7 +24,7 @@ import { frameCore } from "@/render/frameCore";
 import { registerIcons, iconDataURL } from "@/lib/mapIcons";
 import {
   cycleBadge, fetchFlightProcedures, fetchPlateGeoref, fetchProcedurePath, filedLabel, flightProceduresUrl,
-  plateCornersUsable, plateGeorefUrl, procedurePathUrl, windText,
+  plateCornersUsable, plateCycleText, plateGeorefUrl, procedurePathUrl, windText,
   type ChartRef, type FlightProcedures as FlightProceduresData, type PlateGeoref,
 } from "@/lib/air/procedures";
 import { PLATE_MAX_PX, ProcedureLayer, type ProcMapLike } from "@/lib/air/procedureLayer";
@@ -257,6 +257,13 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
               )}
               {plate.s === "viewer" && <div>plate not placed on the map: {plate.reason}</div>}
               {plate.s === "error" && <div style={{ color: "var(--accent-orange)" }}>plate unavailable: {plate.msg}</div>}
+              {sel.chart && (
+                <div data-vt-plate-notice style={{ marginTop: 4 }} title="the plate's FAA d-TPP cycle — charts change every 28 days">
+                  {/* beside the plate, not only at the panel's top (which scrolls away): the warning leads, the cycle
+                      follows, and it wraps rather than ellipsizes — the dates are the point (a 322px card cut them) */}
+                  <span style={{ color: "var(--accent-orange)", fontWeight: 700 }}>NOT FOR NAVIGATION</span> · {plateCycleText(data.dtppCycle)}
+                </div>
+              )}
               {sel.chart && (
                 <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
                   <button className="vt-flight-follow" style={{ margin: 0, minHeight: btnH, padding: "0 10px" }}

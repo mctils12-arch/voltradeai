@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { CifpIndex, CifpStore, cycleAt } from "./cifp";
 import { DtppStore, PlateCache, parseDtppMetafile } from "./dtpp";
 import {
-  APPROACH_HONESTY, NOT_FOR_NAVIGATION, findFiledProcedures, parseMetarWind, registerProcedureRoutes, runwayHeadings,
+  APPROACH_HONESTY, NOT_FOR_NAVIGATION, NOT_FOR_NAVIGATION_HEADER, findFiledProcedures, parseMetarWind, registerProcedureRoutes, runwayHeadings,
   runwayWinds, suggestApproaches, summarize, type Wind,
   plateUrl, plateCacheControl, cycleBoundedCacheControl, PLATE_IMMUTABLE,
 } from "./procedures";
@@ -310,3 +310,90 @@ test("cycle rolls while the process stays up: the URL handed out changes, the ol
   }
 });
 
+
+// ── 2026-12-09: the not-for-navigation notice on every plate answer ─────────────────────────────────────
+// The JSON routes carried notForNavigation; the PDF answers, the redirect and the JSON errors of the two
+// plate routes did not, so a plate opened in a new tab, saved or forwarded travelled without it.
+test("every answer of both plate routes carries the not-for-navigation notice, and the PDF its d-TPP cycle", async () => {
+  const now = Date.UTC(2026, 8, 30, 12);
+  const cycle = cycleAt(now);
+  const notice = (r: Response, what: string) => {
+    assert.equal(r.headers.get("x-not-for-navigation"), NOT_FOR_NAVIGATION_HEADER, `${what}: X-Not-For-Navigation`);
+  };
+  const withCycle = (r: Response, what: string) => {
+    notice(r, what);
+    assert.equal(r.headers.get("x-faa-cycle"), cycle.ident, `${what}: X-FAA-Cycle`);
+    assert.equal(r.headers.get("x-faa-cycle-effective"), `${cycle.effective}/${cycle.expires}`, `${what}: X-FAA-Cycle-Effective`);
+  };
+  const jsonNotice = async (r: Response, status: number, what: string) => {
+    assert.equal(r.status, status, what);
+    notice(r, what);
+    assert.equal((await r.json()).notForNavigation, NOT_FOR_NAVIGATION, `${what}: the JSON error's notForNavigation field`);
+  };
+
+  // the header value is the same notice, in ASCII (a header cannot carry the em dash)
+  assert.ok(/^[\x20-\x7e]+$/.test(NOT_FOR_NAVIGATION_HEADER));
+  assert.equal(NOT_FOR_NAVIGATION_HEADER, NOT_FOR_NAVIGATION.replace("—", "-"));
+
+  await withServer(async (base) => {
+    const pinned = `${base}/api/data/plates/cycle/${cycle.ident}/KAUS/00556IL18L.PDF`;
+    const legacy = `${base}/api/data/plates/KAUS/00556IL18L.PDF`;
+    const miss = await fetch(pinned);
+    assert.equal(miss.status, 200);
+    assert.equal(miss.headers.get("x-plate-source"), "faa");
+    withCycle(miss, "pinned, cache miss");
+    const hit = await fetch(pinned);
+    assert.equal(hit.headers.get("x-plate-source"), "tmp");
+    withCycle(hit, "pinned, cache hit");
+    const lhit = await fetch(legacy);
+    assert.equal(lhit.status, 200);
+    withCycle(lhit, "cycle-less URL");
+    // a conditional request: the server never answers 304 (res.end, no validator); it answers 200 with the notice
+    const cond = await fetch(pinned, { headers: { "if-none-match": "*", "if-modified-since": new Date(now).toUTCString() } });
+    assert.equal(cond.status, 200);
+    withCycle(cond, "conditional request");
+    // the redirect from another cycle to the served one
+    const red = await fetch(`${base}/api/data/plates/cycle/2610/KAUS/00556IL18L.PDF`, { redirect: "manual" });
+    assert.equal(red.status, 302);
+    withCycle(red, "redirect to the served cycle");
+    // errors
+    await jsonNotice(await fetch(`${base}/api/data/plates/cycle/26x9/KAUS/00556IL18L.PDF`), 400, "bad cycle");
+    await jsonNotice(await fetch(`${base}/api/data/plates/KAUS/not-a-pdf`), 400, "bad name");
+    await jsonNotice(await fetch(`${base}/api/data/plates/cycle/${cycle.ident}/KAUS/bad%20name.PDF`), 400, "bad name, pinned");
+    const nf = await fetch(`${base}/api/data/plates/KAUS/00999XX.PDF`);
+    assert.equal(nf.headers.get("x-faa-cycle"), cycle.ident, "a 404 names the cycle it looked in");
+    await jsonNotice(nf, 404, "not a chart");
+    await jsonNotice(await fetch(`${base}/api/data/plates/cycle/${cycle.ident}/KAUS/00999XX.PDF`), 404, "not a chart, pinned");
+  });
+
+  // 503 (d-TPP unavailable) and 502 (the plate fetch fails)
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "proc-notice-"));
+  const down = (async () => new Response("down", { status: 503 })) as typeof fetch;
+  const cifp = new CifpStore({ now: () => now, fetchImpl: down });
+  cifp._setIndex(idx, cycle);
+  const noDtpp = new DtppStore({ dir: path.join(dir, "none"), now: () => now, fetchImpl: down });
+  const okDtpp = new DtppStore({ dir: path.join(dir, "ok"), now: () => now, fetchImpl: down });
+  okDtpp._setIndex(dtpp, cycle);
+  const serve = async (d: DtppStore, fn: (base: string) => Promise<void>) => {
+    const app = express();
+    const plates = new PlateCache({ r2: null, dir: fs.mkdtempSync(path.join(dir, "p-")), fetchImpl: down });
+    registerProcedureRoutes(app, { cifp, dtpp: d, plates, now: () => now, filedPlan: () => null, metar: async () => null }, { rollover: false });
+    const srv = app.listen(0);
+    await new Promise<void>((r) => srv.once("listening", () => r()));
+    try { await fn(`http://127.0.0.1:${(srv.address() as AddressInfo).port}`); } finally { srv.close(); }
+  };
+  try {
+    await serve(noDtpp, async (base) => {
+      await jsonNotice(await fetch(`${base}/api/data/plates/KAUS/00556IL18L.PDF`), 503, "d-TPP unavailable");
+      await jsonNotice(await fetch(`${base}/api/data/plates/cycle/${cycle.ident}/KAUS/00556IL18L.PDF`), 503, "d-TPP unavailable, pinned");
+    });
+    await serve(okDtpp, async (base) => {
+      const r = await fetch(`${base}/api/data/plates/cycle/${cycle.ident}/KAUS/00556IL18L.PDF`);
+      assert.equal(r.headers.get("x-faa-cycle"), cycle.ident);
+      await jsonNotice(r, 502, "plate fetch failed");
+      await jsonNotice(await fetch(`${base}/api/data/plates/KAUS/00556IL18L.PDF`), 502, "plate fetch failed, cycle-less");
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
