@@ -4,7 +4,7 @@ import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers } from "../../render/layerContract.ts";
 import { FleetReplayController, framingOffset, playRateSecPerSec, springEase, type FocusDebug, type ReplayState } from "./fleetReplayController.ts";
 import type { FleetReplayLayer } from "./fleetReplayLayer.ts";
-import { HEAD_STRIDE, LOD_FULL } from "./fleetModel.ts";
+import { HEAD_STRIDE, LOD_FULL, headAt, type FleetTrack } from "./fleetModel.ts";
 import type { CloseApproachEntry } from "./closeApproachView.ts";
 import type maplibregl from "maplibre-gl";
 
@@ -546,12 +546,14 @@ test("focusTrack: the focused flight survives the feature cap; a range change re
   await flush();
   assert.equal(last!.focusFullRes, "failed");
   assert.equal(last!.focusTrackFixes, 0);
-  // a vessel replay has no whole-track read (focus works on the window's own track)
+  // a vessel replay never reads the AIRCRAFT track endpoint for an MMSI; since 2026-12-10 ("Replay
+  // this voyage") it reads the ship's own vessel track instead (its own test below)
   c.setQuery({ kind: "vessels", fromSec: from, toSec: to, stepSec: 300 });
   c.focusTrack("366999001", { fly: false });
   step(16);
   assert.equal(f.pending.filter((p) => p.url.includes("/api/data/track/aircraft/366999001")).length, 0);
-  assert.equal(focusOf(c).load, null);
+  assert.equal(f.pending.filter((p) => p.url === `/api/data/track/vessels/366999001?from=${from}&to=${to}`).length, 1);
+  assert.equal(focusOf(c).load, "loading");
   c.dispose();
 });
 
@@ -575,5 +577,95 @@ test("a close-approach focus after a track focus drops the flight's whole-range 
   assert.ok(!ids().includes("abc123"), "not window data: gone with its focus");
   step(16, 3);
   assert.equal(f.pending.filter((p) => p.url.startsWith("/api/data/track/aircraft/abc123")).length, 1, "and never read again");
+  c.dispose();
+});
+
+// ── "Replay this voyage" (2026-12-10): the focused SHIP, from our vessel archive only ─────────────────
+/** a ship's archived voyage: open-water fixes every 10 min (the archive's cadence), with one 3 h coverage hole */
+function voyage(from: number, n = 60, holeAfter = 30, holeSec = 3 * 3600) {
+  const pts = [];
+  let t = from;
+  for (let k = 0; k < n; k++) {
+    pts.push({ t, la: 29.5 + k * 0.01, lo: -94.6 + k * 0.012 });
+    t += k === holeAfter - 1 ? holeSec : 600;
+  }
+  return pts;
+}
+
+test("focusTrack on a ship: its own vessel track over the range, the archive's cadence drawn whole, a coverage hole left a hole", async () => {
+  const map = fakeMap({ lng: -94, lat: 29, zoom: 7, pitch: 0, bearing: 0 });
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  let last: ReplayState | null = null;
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: (s) => { last = s; }, onPlayhead: () => {} });
+  const from = T0, to = T0 + 14 * 3600;
+  c.setQuery({ kind: "vessels", fromSec: from, toSec: to, stepSec: 300 });
+  c.focusTrack("366999001");
+  step(16);
+  assert.match(f.pending[0].url, /^\/api\/data\/aircraft\/window\?.*kind=vessels/);
+  const tr = f.pending.find((p) => p.url.startsWith("/api/data/track/"));
+  assert.ok(tr, "the focused ship is read on its own");
+  assert.equal(tr!.url, `/api/data/track/vessels/366999001?from=${from}&to=${to}`, "the vessel archive, never the aircraft track route");
+  // the window read does not hold the ship
+  f.respond(f.pending[0], { ...windowPayload({ from, to, hexes: 4 }), kind: "vessels" });
+  await flush();
+  assert.equal(focusOf(c).inFleet, false);
+  const pts = voyage(from);
+  // a point outside the range and a broken one are dropped, never drawn
+  f.respond(tr!, { points: [...pts, { t: to + 600, la: 30, lo: -94 }, { t: from + 30, la: null, lo: -94 }] });
+  await flush();
+  step(16, 3);
+  const d = focusOf(c);
+  assert.equal(d.id, "366999001");
+  assert.equal(d.inFleet, true);
+  assert.equal(d.fixes, 60, "every archived position of the voyage, nothing added");
+  assert.equal(d.firstT, from);
+  assert.equal(d.lastT, pts[59].t);
+  assert.ok(d.slot != null && d.slot >= 0 && d.hlA === d.slot, "highlighted");
+  assert.equal(last!.focusFullRes, "ok");
+  assert.equal(last!.focusTrackFixes, 60);
+  assert.equal(last!.focusTrackCapped, false);
+  assert.equal(last!.focusKey, "track:366999001");
+  assert.equal(map.calls.easeTo.length, 1, "the camera flew to the ship");
+  // the gap rule: 10-min open-water fixes are one line; the 3 h hole is the only gap
+  const ship = (c as unknown as { tracks: FleetTrack[] }).tracks.find((x) => x.id === "366999001")!;
+  const gapAt = Array.from(ship.gapBefore).flatMap((g, k) => (g ? [k] : []));
+  assert.deepEqual(gapAt, [30], "one gap, at the coverage hole");
+  // no invented position inside the hole: the ship is held at its last fix briefly, then not drawn
+  const holeMid = (ship.t[29] + ship.t[30]) / 2;
+  assert.equal(headAt(ship, holeMid), null, "nothing drawn where the archive holds nothing");
+  const between = headAt(ship, from + 300);
+  assert.ok(between && Math.abs(between.lat - 29.505) < 1e-6, "between two 10-min fixes the ship is on the line between them");
+  c.dispose();
+});
+
+test("focusTrack on a ship: an empty read says so; a read at the server's cap is flagged", async () => {
+  const map = fakeMap();
+  const { loop, step } = manualLoop();
+  const f = fakeFetch();
+  let last: ReplayState | null = null;
+  const c = new FleetReplayController({ map: map.asMap(), loop, fetchImpl: f.impl, tier: "full", onState: (s) => { last = s; }, onPlayhead: () => {} });
+  const from = T0, to = T0 + 3 * 86400;
+  c.setQuery({ kind: "vessels", fromSec: from, toSec: to, stepSec: 900 });
+  c.focusTrack("366999002", { fly: false });
+  step(16);
+  f.respond(f.pending.find((p) => p.url.startsWith("/api/data/track/vessels/366999002"))!, { points: [] });
+  await flush();
+  assert.equal(last!.focusFullRes, "failed");
+  assert.equal(last!.focusTrackFixes, 0);
+  // another ship: 2000 fixes is the server's cap (it keeps the newest 2000) — the panel is told
+  c.focusTrack("366999003", { fly: false });
+  step(16);
+  const many = Array.from({ length: 2000 }, (_, k) => ({ t: to - (2000 - k) * 120, la: 29 + k * 1e-4, lo: -94 }));
+  f.respond(f.pending.find((p) => p.url.startsWith("/api/data/track/vessels/366999003"))!, { points: many });
+  await flush();
+  assert.equal(last!.focusFullRes, "ok");
+  assert.equal(last!.focusTrackFixes, 2000);
+  assert.equal(last!.focusTrackCapped, true);
+  c.clearFocus();
+  await flush();
+  step(16, 2);
+  assert.equal(last!.focusTrackCapped, false, "a cleared focus is no longer capped");
+  assert.equal(last!.focusTrackFixes, null);
   c.dispose();
 });
