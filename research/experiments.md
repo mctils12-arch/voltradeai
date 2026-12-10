@@ -125142,3 +125142,64 @@ AS A ROUTINE (not created):
 - Cost: 139 GETs (138 routes and /api/health), about 50 s of wall time and about 67 MB of download per run, all served from caches. It spends nothing upstream because the skip list holds every route that does.
 LEAD, AT THE SLOT: the hand sweep of this morning asked four routes this script refuses to ask: /api/data/aircraft with no bbox (a worldwide refresh against the providers' daily quotas), /api/data/aircraft/global (marks worldwide demand), and the two OpenWeatherMap routes, once each, plus /api/data/3dtiles/root (Google refused it; nothing was spent). One request each; the provider budget was not exceeded (health stayed ok), but it is the reason the skip table exists and why a sweep is a script and not a habit. The slow route the baseline found, /api/data/aircraft/fleet (9.49 s to the first byte), is filed as fl-1 in research/open_questions.md.
 STARVED: no.
+
+
+## 2026-12-10 [REPAIR] — T-DATACORE (server/aircraftTrackData.ts fleet route + its tests) + docs/aircraft_app_data_contract.md section 4 + UI_COVERAGE note: no /api/data/aircraft/fleet request waits for an archive scan (fl-1)
+VERSION: v__TBD__ (set at the lead's call).
+WHY: research/open_questions.md (fl-1). The first run of scripts/data_route_sweep.py (production v1.0.1685, 2026-12-10 00:52Z, server up 18 min) found GET /api/data/aircraft/fleet at 9.49 s to the first byte.
+MEASURED FIRST, production v1.0.1685, server up 26 min, one request at a time:
+- 01:00:47Z, no tails: 0.83 s to the first byte, 7,826 bytes.
+- 01:00:57Z (10 s later), no tails: 0.09 s, 7,744 bytes.
+- 01:01:12Z, `?tails=N685GD`: 0.19 s, 7,733 bytes.
+- The tracked list holds ONE aircraft (N685GD), so the cost is not resolving a long list. It is the history read: readFleetHistories streams every local hour file (22+ days) for the asked hexes, inside the request.
+- That read is cached per hex for 5 minutes (FLEET_CACHE_MS); the second request is the warm one.
+- 9.49 s at 18 minutes after boot against 0.83 s now: the same read with a cold disk page cache and the boot-time jobs running (the 7-min aircraft archive pass, among others). It is paid once per hex per 5-minute window, by whichever request comes first.
+CALLERS: none in client/ and none in server/ (the analyst has no fleet tool). Its reader is the mobile app (docs/aircraft_app_data_contract.md section 4, "Built for the mobile app"), which is outside this repository, and now the route sweep.
+EVENT LOOP: not the problem. Synthetic archive (240 hour files, 3,000 aircraft, 4.32 M lines), two tracked hexes, perf_hooks loop delay at 1 ms resolution:
+
+| code | run | first answer | history ready | second answer | loop p99 | loop max |
+|---|---|---|---|---|---|---|
+| old (origin/main) | 1 | 2,939 ms (200) | 2,939 ms | 2 ms | 1.5 ms | 5.2 ms |
+| old (origin/main) | 2 | 2,403 ms (200) | 2,403 ms | 2 ms | 1.3 ms | 4.9 ms |
+| new | 1 | 27 ms (503) | 2,711 ms | 2 ms | 1.4 ms | 6.7 ms |
+| new | 2 | 24 ms (503) | 2,843 ms | 2 ms | 1.5 ms | 6.7 ms |
+
+- The scan streams and yields; the cost was the request WAITING for it.
+WHY NOT A THIRD VISITOR ON aircraftArchivePass:
+- that pass runs 7 min after boot and then every 6 h, while this route promises a history at most 5 minutes old (`history_cache_s: 300` in every answer);
+- its hex set (the tracked list or any asked hex) is not known when the pass runs;
+- it also reads the tracked tails' permanent log for what is older than the hour files.
+Feeding it from the pass would change what the answer means. The contained alternative keeps the read and moves it out of the request.
+CHANGE:
+- The registration scan (scanArchiveForRegs) and the history read (readFleetHistories) run in the BACKGROUND, still one at a time on the route's own `serial` queue, de-duplicated per hex and per tail.
+- What a request gets:
+  - a held history, even one older than 5 minutes, is answered at once with its true `history_as_of`, and a refresh is queued;
+  - only an aircraft with nothing held (a first ask, or the first after a boot), or a tail with no registration lookup yet, makes the answer 503 with Retry-After 10 and the archive routes' body {"error":"warming up — first archive scan in progress","warming_up":true,"pending":N}.
+- The tracked list (the parameterless fleet) is read in the background 9 min after boot (FLEET_WARM_DELAY_MS, clear of the 7-min aircraft pass and the 5-min jobs), so the parameterless request is answered without a 503 from then on.
+- The 200 answer's shape is unchanged. `coverage.hour_files` is now the stats of the last background read rather than of a read done in this request; it was null on every cached answer before.
+- docs/aircraft_app_data_contract.md section 4 now documents the 503 + Retry-After, the stale-while-refreshing answer and the 9-min warm. The mobile app should show "building" on the 503; whether it does cannot be checked from this repository.
+- No web page calls the route, so no web UI changed; the UI_COVERAGE note says so.
+TRACE, two steps:
+1. A request.
+   - Before: the first request per hex in each 5-min window waited for a full read of the local hour files (9.49 s on production after a boot, 2.4-2.9 s on the synthetic archive).
+   - After: every request is answered from memory in milliseconds (200 with what is held, or 503 for a first ask), and the read happens once in the background.
+2. Disk and CPU. The same read, the same `serial` queue, the same caps. Two differences:
+   - a refresh is queued only when a request finds the history older than 5 min, not more often;
+   - one extra read of the tracked list 9 min after boot.
+   No concurrent reads: the queue still serializes them.
+PARITY: on the synthetic archive the 200 answer of the new route equals the old route's byte for byte, once `at`, `history_as_of` and `coverage.hour_files` are blanked: sha256 prefix d7dc4ab69a63b2ef for both, in all four runs.
+TESTS (server/aircraftTrackData.test.ts, 33 pass):
+- The existing fleet tests keep every assertion. Two of their fetches go through `fleetWhenWarm`, which ASSERTS the first answer is the 503 warming body with Retry-After 10, then asks again until the background read lands; the existing data assertions then run on that answer.
+- New:
+  - a stale history is served at once (200, the old flight count, the old history_as_of) while the refresh runs, and the refresh lands with a newer history_as_of;
+  - parity of the route's flights and archive fields with readFleetHistories run directly;
+  - the boot warm makes the parameterless request answer 200;
+  - a source pin: the handler awaits no scan (serial, readFleetHistories, scanArchiveForRegs, scanArchiveRows).
+- CONTROL: the first ask for an aircraft with nothing held is a 503, never an empty 200 (fleetWhenWarm asserts it in every test that uses it).
+- 1,331 tests in the 98 server test files that read aircraftTrackData, routes.ts or the contract pass. The route sweep's tests (test_data_route_sweep.py) pass unchanged on Python 3.11 through scripts/pytest_like_ci.py.
+- tsc 6 <= 6. assertions pin 50379 -> 50399.
+SWEEP VERDICT for the real route after this ships:
+- the first ask between boot and about 9 min plus the read: "warming" (503 + Retry-After inside the 15-min boot window);
+- afterwards: "ok", first byte in milliseconds.
+- A tracked tail added later and asked before its first read would read "5xx" outside the boot window. That is an honest result: the sweep would catch a tail that never warms.
+STARVED: no.

@@ -38,7 +38,7 @@ import {
   parseTrackQuery, parseFleetQuery, resolveTail, faaHexForReg, scanArchiveForRegs, readHexFixes,
   readFleetHistories, archiveReach, fleetLive, mergeTrackedLogFixes, readTrackedLogFixes,
   TRACK_FIELDS, TRACK_UNITS, TRACK_GAP_S, TRACK_MAX_WINDOW_S, TRACK_MAX_POINTS, DERIVED_VR_MAX_DT_S,
-  FLEET_MAX_AIRCRAFT, LIVE_MAX_AGE_S,
+  FLEET_MAX_AIRCRAFT, LIVE_MAX_AGE_S, FLEET_CACHE_MS,
   type TrackFix, type TrackRow,
 } from "./aircraftTrackData";
 
@@ -619,6 +619,26 @@ function writeFlight(base: string, startMs: number, hex: string): { first: numbe
   return { first, last };
 }
 
+/** fl-1 (2026-12-09): a fleet request for aircraft with nothing held answers
+ *  503 "warming" and reads the archive in the background; this asks once,
+ *  requires that 503 (the request never waits for the scan), then asks again
+ *  until the background read has landed. */
+async function fleetWhenWarm(u: string): Promise<Response> {
+  const first = await fetch(u);
+  assert.equal(first.status, 503, "a first ask is answered at once with warming, not after the scan");
+  assert.equal(first.headers.get("retry-after"), "10");
+  const w = (await first.json()) as { warming_up?: boolean; error?: string };
+  assert.equal(w.warming_up, true);
+  assert.equal(w.error, "warming up — first archive scan in progress");
+  for (let i = 0; i < 250; i++) {
+    await new Promise((r) => setTimeout(r, 20));
+    const r = await fetch(u);
+    if (r.status !== 503) return r;
+    await r.body?.cancel();
+  }
+  throw new Error("the background fleet read never landed");
+}
+
 async function withTrackApp(
   fn: (ctx: { url: string; base: string; clock: { t: number }; live: { state: Map<string, SnapRow> } }) => Promise<void>,
   o: { tracked?: TrackedPlane[]; faa?: Record<string, string> } = {},
@@ -778,7 +798,7 @@ test("GET /api/data/aircraft/fleet — flights per tail from the archive, live o
       { t: T0 / 1000 - 8880, i: "a5a5a5", la: 30.2, lo: -90, al: 3200, rg: "N55RG" },
     ]);
     live.state.set("ab8c8f", { hex: "ab8c8f", lon: -83.5, lat: 36.5, altFt: 12000, gsKt: 250, trk: 45, callsign: "N843S", type: "FA7X", cat: "A3", gnd: false, reg: "N843S", src: "adsblol", via: "tracked", seenAt: T0 - 20_000 });
-    const r = await fetch(`${url}/api/data/aircraft/fleet?tails=N843S,N55RG,N1A,N404XX&hexes=A0DEAD`);
+    const r = await fleetWhenWarm(`${url}/api/data/aircraft/fleet?tails=N843S,N55RG,N1A,N404XX&hexes=A0DEAD`);
     assert.equal(r.status, 200);
     assert.match(r.headers.get("cache-control") || "", /max-age=30/);
     const d = (await r.json()) as FleetBody;
@@ -1035,7 +1055,7 @@ test("GET /fleet lists a tracked tail's flights from before the local hour files
     const recent = writeFlight(base, T0 - 40 * 60_000, "ab8c91");
     // the log also holds today's flight (as it would live): only its part older than the hour files is read
     logFlight(base, T0 - 40 * 60_000, "ab8c91");
-    const d = (await (await fetch(`${url}/api/data/aircraft/fleet`)).json()) as FleetBody;
+    const d = (await (await fleetWhenWarm(`${url}/api/data/aircraft/fleet`)).json()) as FleetBody;
     const a = d.aircraft[0];
     assert.equal(a.hex, "ab8c91");
     assert.equal(a.flight_count, 2, "the flight of 40 days ago and today's");
@@ -1053,4 +1073,85 @@ test("GET /fleet lists a tracked tail's flights from before the local hour files
   assert.equal(r.byHex.get("ab8c8e")?.archive.first_fix_t, fl.first);
   assert.equal(r.byHex.get("ab8c8e")?.tracked_log_lines, 9);
   assert.equal(r.byHex.get("a0dead")?.tracked_log_lines, 0);
+});
+
+// ── fl-1 (2026-12-09): no fleet request waits for an archive scan ─────────────
+
+test("fleet: a held history is served at once after it goes stale, with its true age, while a refresh runs; the refresh lands", async () => {
+  const tracked: TrackedPlane[] = [{ reg: "N843S", added_at: T0 - 86_400_000, hex: "ab8c93", last_seen: T0 - 3_600_000 }];
+  await withTrackApp(async ({ url, base, clock }) => {
+    writeFlight(base, T0 - 5 * 3_600_000, "ab8c93");
+    const warm = (await (await fleetWhenWarm(`${url}/api/data/aircraft/fleet`)).json()) as FleetBody;
+    assert.equal(warm.aircraft[0].flight_count, 1);
+    const asOf = (warm.aircraft[0] as unknown as { history_as_of: number }).history_as_of;
+    // the cache window passes and a new flight lands in the archive
+    clock.t = T0 + FLEET_CACHE_MS + 60_000;
+    writeFlight(base, T0 - 2 * 3_600_000, "ab8c93");
+    const t0 = Date.now();
+    const r = await fetch(`${url}/api/data/aircraft/fleet`);
+    assert.equal(r.status, 200, "a stale history is served, not a 503");
+    const stale = (await r.json()) as FleetBody;
+    assert.ok(Date.now() - t0 < 2000);
+    assert.equal(stale.aircraft[0].flight_count, 1, "what was held, not a new read");
+    assert.equal((stale.aircraft[0] as unknown as { history_as_of: number }).history_as_of, asOf, "its true age");
+    let fresh: FleetBody | null = null;
+    for (let i = 0; i < 250 && !fresh; i++) {
+      await new Promise((res) => setTimeout(res, 20));
+      const d = (await (await fetch(`${url}/api/data/aircraft/fleet`)).json()) as FleetBody;
+      if (d.aircraft[0].flight_count === 2) fresh = d;
+    }
+    assert.ok(fresh, "the background refresh landed");
+    assert.ok((fresh!.aircraft[0] as unknown as { history_as_of: number }).history_as_of > asOf);
+  }, { tracked });
+});
+
+test("fleet: the answer after warming equals the archive read done directly (parity)", async () => {
+  const tracked: TrackedPlane[] = [{ reg: "N843S", added_at: T0 - 86_400_000, hex: "ab8c94", last_seen: T0 - 3_600_000 }];
+  await withTrackApp(async ({ url, base }) => {
+    writeFlight(base, T0 - 5 * 3_600_000, "ab8c94");
+    writeFlight(base, T0 - 3 * 3_600_000, "ab8c94");
+    const d = (await (await fleetWhenWarm(`${url}/api/data/aircraft/fleet?hexes=ab8c94`)).json()) as FleetBody;
+    const nearest = (la: number) => (la < 36.01 ? { id: "KTYS", n: "McGhee Tyson", dist_km: 1.2, el: 300 } : la > 36.39 ? { id: "KTRI", n: "Tri-Cities", dist_km: 2, el: 460 } : null);
+    const direct = await readFleetHistories(["ab8c94"], base, nearest as never);
+    const h = direct.byHex.get("ab8c94")!;
+    assert.deepEqual(d.aircraft[0].flights, h.flights);
+    assert.equal(d.aircraft[0].flight_count, h.flight_count);
+    assert.deepEqual(d.aircraft[0].archive, h.archive);
+  }, { tracked });
+});
+
+test("fleet: the tracked list is warmed after boot, so the parameterless first ask is answered without a 503", async () => {
+  const base = tmp("fleetwarm");
+  writeFlight(base, T0 - 5 * 3_600_000, "ab8c95");
+  const app = express();
+  registerAircraftTrackDataRoutes(app, {
+    baseDir: base, now: () => T0, env: {} as NodeJS.ProcessEnv, live: () => null,
+    tracked: () => [{ reg: "N843S", added_at: T0 - 86_400_000, hex: "ab8c95" }],
+    nearest: () => null, faaByReg: () => null, fleetWarmDelayMs: 0,
+  });
+  const srv = app.listen(0);
+  try {
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    let r: Response | null = null;
+    for (let i = 0; i < 250; i++) {
+      await new Promise((res) => setTimeout(res, 20));
+      r = await fetch(`${url}/api/data/aircraft/fleet`);
+      if (r.status === 200) break;
+      await r.body?.cancel();
+    }
+    assert.equal(r!.status, 200);
+    assert.equal(((await r!.json()) as FleetBody).aircraft[0].flight_count, 1);
+  } finally {
+    srv.close();
+  }
+});
+
+test("fleet: no request path awaits an archive scan (source pin)", () => {
+  const src = fs.readFileSync(path.join(here, "aircraftTrackData.ts"), "utf8");
+  const at = src.indexOf('app.get("/api/data/aircraft/fleet"');
+  assert.ok(at > 0);
+  const body = src.slice(at, src.indexOf("\n  });", at));
+  assert.doesNotMatch(body, /await\s+(serial|readFleetHistories|scanArchiveForRegs|scanArchiveRows)\b/);
+  assert.match(body, /refreshHistories\(stale\)/);
+  assert.match(body, /res\.status\(503\)\.set\("Retry-After"/);
 });

@@ -15,7 +15,7 @@
   ],
   "GET /api/data/aircraft/fleet": [
    "partial",
-   "Past flights for saved tail numbers. Built for the mobile app (docs/aircraft_app_data_contract.md, section 4). CORRECTED 2026-11-20 (was 'missing'): the web flight card lists the same flight objects for one plane through /api/data/aircraft/trips/:hex. What the web lacks is the all-saved-tails view in one answer. Whether the app shows it cannot be checked from this repository."
+   "Past flights for saved tail numbers. Built for the mobile app (docs/aircraft_app_data_contract.md, section 4). CORRECTED 2026-11-20 (was 'missing'): the web flight card lists the same flight objects for one plane through /api/data/aircraft/trips/:hex. What the web lacks is the all-saved-tails view in one answer. Whether the app shows it cannot be checked from this repository. Since 2026-12-09 (fl-1) a first history is read in the background and the route answers 503 + Retry-After meanwhile (contract section 4 updated); no web page calls it, so no web UI changed."
   ],
   "POST /api/auth/reset-request": [
    "legacy",

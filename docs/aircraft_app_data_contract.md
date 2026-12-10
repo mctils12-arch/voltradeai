@@ -176,9 +176,18 @@ no history. `coverage.archive` on endpoint 2 says so (`enabled: false`,
 - Neither parameter: the server's tracked list (endpoint 6) is used.
 - `Cache-Control: public, max-age=30`. Each aircraft's flight list is
   recomputed at most every 5 minutes (`history_as_of`).
-- The first request for an aircraft reads every local hour file once and can
-  take from seconds to more than a minute on a full archive. Later requests are
-  served from the 5-minute cache. Show a loading state.
+- CHANGED 2026-12-09 (fl-1): no request waits for the archive. An aircraft's
+  history (and a tail's registration lookup) is read from the local hour files
+  in the BACKGROUND. While any aircraft in the request has nothing held yet
+  (its first request, or the first after a server restart) the answer is
+  HTTP 503 with `Retry-After: 10` and
+  `{"error": "warming up — first archive scan in progress", "warming_up": true, "pending": N}`.
+  Ask again after Retry-After; show "building" meanwhile, not an error.
+  A history older than 5 minutes is answered at once with its true
+  `history_as_of` while a refresh runs; the next request after the refresh
+  gets the new one. The tracked list (no parameters) is read about 9 minutes
+  after each server start, so the parameterless request is answered without a
+  503 once that has finished.
 
 Per aircraft:
 

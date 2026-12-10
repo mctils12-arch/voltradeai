@@ -84,6 +84,12 @@ export const FLEET_MAX_AIRCRAFT = TRACKED_CAP;
 /** flights listed per aircraft (newest first); the total is always stated */
 export const FLEET_MAX_FLIGHTS = 200;
 export const FLEET_CACHE_MS = 5 * 60_000;
+/** fl-1 (2026-12-09): the tracked list's histories are read in the background
+ *  this long after boot (9 min: clear of the 7-min aircraft archive pass and
+ *  the 5-min offload and intent fold), so the parameterless request never
+ *  waits; and what a 503 "warming" tells the client to wait. */
+export const FLEET_WARM_DELAY_MS = 9 * 60_000;
+export const FLEET_RETRY_AFTER_S = 10;
 export const TRACK_CACHE_MS = 30_000;
 /** fixes held across ALL cached track reads (about 200 bytes each); entries
  *  past their 30 s are dropped on the next request, the oldest first above this */
@@ -906,6 +912,9 @@ export interface TrackDataDeps {
   tracked?: () => TrackedPlane[];
   nearest?: NearestAirportFn;
   faaByReg?: (reg: string) => string | null;
+  /** when the tracked list's fleet histories are warmed after boot (default
+   *  FLEET_WARM_DELAY_MS); null = never (tests that drive it themselves) */
+  fleetWarmDelayMs?: number | null;
 }
 
 interface Cached<T> { at: number; data: T }
@@ -1089,6 +1098,67 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
     scanChain = p.catch(() => undefined);
     return p;
   };
+  // [REPAIR] 2026-12-09 (fl-1): no request waits for an archive scan. The
+  // registration scan and the history pass run in the BACKGROUND (still one at
+  // a time, on `serial`). A request is answered from what is held: a history
+  // older than FLEET_CACHE_MS is served with its true history_as_of while a
+  // refresh runs; only an aircraft with nothing held at all (a first ask, or
+  // the first after a boot) gets 503 + Retry-After and the archive routes'
+  // "warming up" body. Production 2026-12-10 00:52Z: 9.49 s to the first byte
+  // on a cold history, in the request.
+  const pendingRegs = new Set<string>();
+  const pendingHex = new Set<string>();
+  let lastHistScan: ArchiveScanStats | null = null;
+  const refreshHistories = (hexes: readonly string[]): void => {
+    const fresh = hexes.filter((h) => !pendingHex.has(h));
+    if (!fresh.length) return;
+    for (const h of fresh) pendingHex.add(h);
+    void serial(async () => {
+      try {
+        const still = fresh.filter((h) => { const c = histCache.get(h); return !c || now() - c.at > FLEET_CACHE_MS; });
+        if (!still.length) return;
+        const r = await readFleetHistories(still, base(), nearest);
+        for (const [h, hist] of r.byHex) cacheSet(histCache, h, { at: now(), data: hist }, 64);
+        lastHistScan = r.scan;
+      } catch (e) {
+        console.error("[aircraft-track-data] fleet history refresh:", e instanceof Error ? e.message : String(e));
+      } finally {
+        for (const h of fresh) pendingHex.delete(h);
+      }
+    });
+  };
+  const refreshRegs = (regs: readonly string[]): void => {
+    const fresh = regs.filter((r) => !pendingRegs.has(r));
+    if (!fresh.length) return;
+    for (const r of fresh) pendingRegs.add(r);
+    void serial(async () => {
+      try {
+        const scan = await scanArchiveForRegs(new Set(fresh), base());
+        lastRegScan = { files_scanned: scan.files_scanned, bytes_scanned: scan.bytes_scanned, oldest_hour_t: scan.oldest_hour_t };
+        for (const reg of fresh) cacheSet(regCache, reg, { at: now(), data: scan.found.get(reg) ?? null }, 256);
+        // a tail just resolved has no history yet: fetch it in the same queue
+        const found = fresh.map((reg) => scan.found.get(reg)?.hex).filter((h): h is string => !!h && !histCache.has(h));
+        if (found.length) refreshHistories(found);
+      } catch (e) {
+        console.error("[aircraft-track-data] fleet registration scan:", e instanceof Error ? e.message : String(e));
+      } finally {
+        for (const r of fresh) pendingRegs.delete(r);
+      }
+    });
+  };
+  // the tracked list is the default fleet: warm it once after boot so the
+  // parameterless request is answered from the first ask
+  if (deps.fleetWarmDelayMs !== null) {
+    const warm = setTimeout(() => {
+      try {
+        const hexes = tracked().slice(0, FLEET_MAX_AIRCRAFT).map((p) => (p.hex ? p.hex.toLowerCase() : null)).filter((h): h is string => !!h);
+        if (hexes.length) refreshHistories(hexes);
+      } catch (e) {
+        console.error("[aircraft-track-data] fleet warm:", e instanceof Error ? e.message : String(e));
+      }
+    }, deps.fleetWarmDelayMs ?? FLEET_WARM_DELAY_MS);
+    warm.unref?.();
+  }
 
   app.get("/api/data/aircraft/fleet", async (req, res) => {
     const parsed = parseFleetQuery(req.query as Record<string, unknown>);
@@ -1109,19 +1179,19 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
       const resolved = asks.map((a): { ask: FleetAsk; r: TailResolution } => (a.hex
         ? { ask: a, r: { hex: a.hex, resolved_by: "given", basis: RESOLVE_BASIS.given } }
         : { ask: a, r: resolveTail(a.tail as string, src) }));
-      // tails nothing cheap resolved: ONE bounded scan of the newest hour files
-      const need = new Set<string>();
+      // tails nothing cheap resolved: ONE bounded scan of the newest hour
+      // files, in the background; a tail asked before is answered from what
+      // that scan found last time while a new one runs
+      const needRegs: string[] = [];
+      let waiting = 0;
       for (const x of resolved) {
         if (x.r.hex || !x.ask.tail) continue;
         const c = regCache.get(x.ask.tail);
         if (c && t - c.at <= (c.data ? REG_FOUND_TTL_MS : REG_MISS_TTL_MS)) continue;
-        need.add(x.ask.tail);
+        needRegs.push(x.ask.tail);
+        if (!c) waiting++;
       }
-      if (need.size) {
-        const scan = await serial(() => scanArchiveForRegs(need, base()));
-        lastRegScan = { files_scanned: scan.files_scanned, bytes_scanned: scan.bytes_scanned, oldest_hour_t: scan.oldest_hour_t };
-        for (const reg of need) cacheSet(regCache, reg, { at: now(), data: scan.found.get(reg) ?? null }, 256);
-      }
+      if (needRegs.length) refreshRegs(needRegs);
       for (const x of resolved) {
         if (x.r.hex || !x.ask.tail) continue;
         const c = regCache.get(x.ask.tail)?.data ?? null;
@@ -1132,19 +1202,21 @@ export function registerAircraftTrackDataRoutes(app: Express, deps: TrackDataDep
             basis: `unresolved: not in the tracked list with a learned hex, no live row carries this registration, not in the FAA registry spine, and no archived fix in the newest ${lastRegScan ? lastRegScan.files_scanned : REG_SCAN_MAX_FILES} hour files carries it (older hours are not searched). Pass the hex in hexes= if you know it, or add the tail to the tracked list so its hex is learned when it next broadcasts`,
           };
       }
-      // history: ONE pass over the local archive for every hex not cached
+      // history: ONE pass over the local archive for every hex not fresh, in
+      // the background; served from what is held meanwhile
       const hexes = Array.from(new Set(resolved.map((x) => x.r.hex).filter((h): h is string => !!h)));
       const stale = hexes.filter((h) => { const c = histCache.get(h); return !c || t - c.at > FLEET_CACHE_MS; });
-      let scanStats: ArchiveScanStats | null = null;
-      if (stale.length) {
-        scanStats = await serial(async () => {
-          const still = stale.filter((h) => { const c = histCache.get(h); return !c || now() - c.at > FLEET_CACHE_MS; });
-          if (!still.length) return null;
-          const r = await readFleetHistories(still, base(), nearest);
-          for (const [h, hist] of r.byHex) cacheSet(histCache, h, { at: now(), data: hist }, 64);
-          return r.scan;
+      if (stale.length) refreshHistories(stale);
+      waiting += hexes.filter((h) => !histCache.has(h)).length;
+      if (waiting) {
+        res.status(503).set("Retry-After", String(FLEET_RETRY_AFTER_S)).json({
+          error: "warming up — first archive scan in progress", warming_up: true,
+          pending: waiting,
+          note: "the first history of an aircraft (or the first registration lookup of a tail) is read from the archive in the background; ask again after Retry-After",
         });
+        return;
       }
+      const scanStats: ArchiveScanStats | null = lastHistScan;
       const aircraft = resolved.map((x) => {
         const hex = x.r.hex;
         const tp = trackedPlanes.find((p) => (x.ask.tail && p.reg === x.ask.tail) || (hex && p.hex && p.hex.toLowerCase() === hex)) ?? null;
