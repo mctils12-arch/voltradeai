@@ -134,7 +134,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   nwsalerts: { mode: "polled", cadenceH: 1 * H },
   occvolume: { mode: "polled", cadenceH: BUSINESS_DAY },
   optionchains: { mode: "polled", cadenceH: BUSINESS_DAY, note: "once per NYSE trading day" },
-  pipeline_health: { mode: "polled", cadenceH: 1 * H, note: "written as /api/health is polled" },
+  pipeline_health: { mode: "polled", cadenceH: 1 * H, note: "a sample every hour from the server's own timer, more while /api/health is asked" },
   railep724: { mode: "polled", cadenceH: WEEK },
   satellites: { mode: "polled", cadenceH: 6 * H },
   secftd: SECFTD_SPEC,
