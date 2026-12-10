@@ -125283,7 +125283,7 @@ OTHER CHECKS:
 - server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` empty).
 STARVED: no.
 
-## 2026-12-10 [REPAIR] — T-DATACORE (server/edgarDailyIndex.ts new, server/edgar13fCompleteness.ts, server/edgarForm4Completeness.ts, fixtures under server/__fixtures__/edgar_daily_index/): both EDGAR completeness passes read a day from the company index when EDGAR has not published its form index (v__TBD__)
+## 2026-12-10 [REPAIR] — T-DATACORE (server/edgarDailyIndex.ts new, server/edgar13fCompleteness.ts, server/edgarForm4Completeness.ts, fixtures under server/__fixtures__/edgar_daily_index/): both EDGAR completeness passes read a day from the company index when EDGAR has not published its form index (v1.0.1690)
 
 CAUSE (read-only diagnosis the same morning):
 - job:filings13f_completeness_nightly errored at 2026-12-10 11:03:16Z after 1.3 s. Its detail was "0 day(s) read; ... stopped: EDGAR refused requests".
