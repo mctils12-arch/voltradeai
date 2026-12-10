@@ -178,7 +178,7 @@ test("REGRESSION deadline Monday 2026-11-16: the filings the poll missed are fet
   assert.ok(!asked.some((u) => u.includes("000121465926014210")));
   assert.ok(!asked.some((u) => u.includes("000091957426007847")));
   assert.deepEqual(ledger.days["2026-11-16"], {
-    status: "checked", index_13f: 5, held: 5, unparsed: 0, failed: 0, deferred: 0, attempts: 1,
+    status: "checked", index_source: "form", index_13f: 5, held: 5, unparsed: 0, failed: 0, deferred: 0, attempts: 1,
     complete: true, settled: true, checked_at: new Date(TUE).toISOString(),
   });
   // a settled day is not read again

@@ -1,0 +1,31 @@
+Description:           Daily Index of EDGAR Dissemination Feed by Company Name
+Last Data Received:    Dec 9, 2026
+Comments:              webmaster@sec.gov
+Anonymous FTP:         ftp://ftp.sec.gov/edgar/
+ 
+ 
+ 
+ 
+Company Name                                                  Form Type   CIK
+      Date Filed  File Name
+-------------------------------------------------------------------------------------------------------------------------------------------------
+ABBAS GIZMAN I                                                4                1543090     20261209    edgar/data/1543090/0001628280-26-078143.txt
+ADI GLOBAL DISTRIBUTION INC.                                  4                2105139     20261209    edgar/data/2105139/0002145573-26-000002.txt
+ADMA BIOLOGICS, INC.                                          4                1368514     20261209    edgar/data/1368514/0001140361-26-047587.txt
+AFLAC INC                                                     4                4977        20261209    edgar/data/4977/0000004977-26-000109.txt
+ALPHA SOLUTIONS INVESTMENT ADVISORS LLC                       13F-HR           2167672     20261209    edgar/data/2167672/0002167672-26-000011.txt
+ALPHA SOLUTIONS INVESTMENT ADVISORS LLC                       13F-HR           2167672     20261209    edgar/data/2167672/0002167672-26-000012.txt
+AMOS DANIEL P                                                 4                1075275     20261209    edgar/data/1075275/0000004977-26-000109.txt
+Advyzon Investment Management, LLC                            13F-HR/A         2011872     20261209    edgar/data/2011872/0001986152-26-000213.txt
+Bluescape Energy Partners LLC                                 13F-HR/A         1629283     20261209    edgar/data/1629283/0001172661-26-005488.txt
+Hamrick Investment Counsel, llc                               13F-HR           2126147     20261209    edgar/data/2126147/0002126147-26-000004.txt
+Kohler Terry                                                  4                1872285     20261209    edgar/data/1872285/0001140361-26-047587.txt
+Mirabaud Asset Management Ltd                                 13F-HR/A         1680493     20261209    edgar/data/1680493/0001680493-26-000027.txt
+Olender James                                                 4                2145573     20261209    edgar/data/2145573/0002145573-26-000002.txt
+P.A.W. CAPITAL CORP                                           13F-HR/A         949853      20261209    edgar/data/949853/0000949853-26-000017.txt
+P.A.W. CAPITAL CORP                                           13F-HR/A         949853      20261209    edgar/data/949853/0000949853-26-000018.txt
+Sterneck Capital Management, LLC                              13F-HR           1438574     20261209    edgar/data/1438574/0001438574-26-000005.txt
+Talen Energy Corp                                             4                1622536     20261209    edgar/data/1622536/0001628280-26-078143.txt
+Weiss Asset Management LP                                     13F-HR/A         1357550     20261209    edgar/data/1357550/0001357550-26-000043.txt
+Weiss Asset Management LP                                     13F-HR/A         1357550     20261209    edgar/data/1357550/0001357550-26-000044.txt
+World Investment Advisors                                     13F-HR           1652594     20261209    edgar/data/1652594/0001062993-26-006455.txt
