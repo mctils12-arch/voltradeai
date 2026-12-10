@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 292 | 5 | 2 | 27 | 11 |
+| HTTP routes | 293 | 5 | 2 | 28 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -82,7 +82,7 @@ layers are not listed one by one here.
 | route | `GET /api/shorts/dashboard` | `server/routes.ts` | pre-refocus route; no page reads it. Removal candidate. |
 | route | `GET /api/trades/history` | `server/routes.ts` | pre-refocus route. Removal candidate. |
 
-## Plumbing: not user features (41)
+## Plumbing: not user features (42)
 
 | Kind | Item | Why |
 |---|---|---|
@@ -100,6 +100,7 @@ layers are not listed one by one here.
 | route | `POST /api/bot/refresh-signals` | operator action |
 | route | `GET /api/data/aircraft/plan-status` | flight-plan pipeline status; belongs in Pipeline health if anywhere |
 | route | `GET /api/data/aircraft/intent-coverage` | coverage counters for the intent join |
+| route | `GET /api/data/polar/status` | What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10). |
 | route | `GET /api/data/procedures/status` | procedures loader status |
 | route | `GET /robots.txt` | crawler file |
 | route | `GET /api/data/aircraft/global_scopes` | internal scope list for the world feed |
@@ -128,7 +129,7 @@ layers are not listed one by one here.
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (336)
+## Surfaced (337)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -196,6 +197,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/aircraft/live/:hex` | `server/globalAircraft.ts` | a page calls it |
 | route | `GET /api/newsletter/issues` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/newsletter/issues/:slug` | `server/newsletter.ts` | a page calls it |
+| route | `GET /api/data/polar/:pole` | `server/polarImagery.ts` | a page calls it |
 | route | `GET /api/data/procedures/runway` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/flight/:callsign` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport` | `server/procedures.ts` | a page calls it |

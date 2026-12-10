@@ -217,6 +217,7 @@ import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { flightRestrictionHistoryAnswer } from "./swimCapture";
+import { bootPolarImagery, registerPolarImageryRoutes } from "./polarImagery";
 
 const execAsync = promisify(exec);
 
@@ -1156,6 +1157,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerReplayGridRoute(app); // GET /api/data/replay/grid: EIA-930 demand and forecast per balancing authority as of the playhead (server/replayGrid.ts)
   registerReplayChokepointsRoute(app); // GET /api/data/replay/chokepoints: strait gate-line crossings as of the playhead, from the record (server/replayChokepoints.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)
+  bootPolarImagery(registerPolarImageryRoutes(app)); // GET /api/data/polar/:pole + /status: the globe's pole caps, NASA Blue Marble + VIIRS daily baked every 6 h (server/polarImagery.ts)
 
   // Fires × facilities cross-tie (worldview-globe Pillar 6, backend inference).
   // Joins live NASA active-fire detections to our strategic-facility archive:

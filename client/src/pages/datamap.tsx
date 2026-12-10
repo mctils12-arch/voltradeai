@@ -3488,10 +3488,51 @@ export default function DataMapPage() {
       }
     };
   }, [mapReady]);
+  // REAL POLAR IMAGERY (human 2026-12-10: "it must work seamlessly with the
+  // map and get updated with the sat imagery"): the cap drapes the server's
+  // baked polar image (server/polarImagery.ts, rebaked every 6 h), in the
+  // variant that matches the base it joins: under Esri, NASA's cloud-free
+  // Blue Marble colour-matched to Esri's palette ("map"); under the
+  // NASA-daily base, the SAME day's VIIRS pass matched to that day's tiles
+  // ("daily"). The old image stays up
+  // until the new one has decoded (never a blank cap); the client re-asks
+  // every 3 h so a long-open map follows the daily bake. Night / minimal /
+  // imagery off → the dark cap.
+  const [polarInfo, setPolarInfo] = useState<Partial<Record<"north" | "south", { date: string; daily: number; variant: "map" | "daily" }>>>({});
+  const [polarTick, setPolarTick] = useState(0);
   useEffect(() => {
-    // night / minimal hide the base imagery: the cap goes dark with it
-    poleCapRef.current?.setDark(!(mapPreset === "natural" || mapPreset === "terrain"));
-  }, [mapPreset, mapReady]);
+    const t = window.setInterval(() => setPolarTick((n) => n + 1), 3 * 3_600_000);
+    return () => window.clearInterval(t);
+  }, []);
+  useEffect(() => {
+    const cap = poleCapRef.current;
+    if (!cap || !mapReady) return;
+    const showImagery = !!enabled.imagery && (mapPreset === "natural" || mapPreset === "terrain" || mapPreset === "daily");
+    cap.setDark(!showImagery);
+    if (!showImagery) return;
+    const ac = new AbortController();
+    const q = mapPreset === "daily" ? `?variant=daily&date=${encodeURIComponent(dailyImageryDate)}` : "?variant=map";
+    for (const pole of ["north", "south"] as const) {
+      fetch(`/api/data/polar/${pole}${q}`, { signal: ac.signal })
+        .then(async (r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const date = r.headers.get("X-Polar-Date") || "";
+          const daily = Number(r.headers.get("X-Polar-Daily-Fraction") || 0);
+          const blob = await r.blob();
+          // shared-memory GPUs get half-size textures (Law IV: ~6 MB, not ~22 MB, per pole)
+          const bmp = INTEGRATED_GPU
+            ? await createImageBitmap(blob, { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: "high" })
+            : await createImageBitmap(blob);
+          if (ac.signal.aborted) { bmp.close(); return; }
+          cap.setImage(pole, bmp);
+          setPolarInfo((prev) => ({ ...prev, [pole]: { date, daily, variant: mapPreset === "daily" ? "daily" : "map" } }));
+        })
+        .catch((err) => {
+          if (!ac.signal.aborted) console.warn(`[VT] ${pole} polar imagery unavailable — the edge-colour cap stays (Law V):`, err);
+        });
+    }
+    return () => ac.abort();
+  }, [mapPreset, dailyImageryDate, enabled.imagery, mapReady, polarTick]);
 
   // Style-preset base look (worldview-globe G1). Switches the BASE imagery on the
   // one globe — real-first geographic presets, never a tactical filter:
@@ -15912,11 +15953,18 @@ export default function DataMapPage() {
                 ? `NASA GIBS VIIRS (NOAA-20) true color for ${dailyImageryDate}: one global image per day at 250 m, clouds included. Follows the Time Machine's date; yesterday when live.`
                 : night ? "NASA VIIRS Black Marble, the 2016 annual composite of Earth at night."
                 : (imageryCaptureTitle || "Esri World Imagery capture date at the view centre (varies within a view and by zoom)");
+              // the poles (above 85°) are their own picture: say which and how fresh (Law V)
+              const pInfo = polarInfo.north || polarInfo.south;
+              const polarNote = night || !pInfo ? ""
+                : pInfo.variant === "daily"
+                  ? ` · Poles above 85°: the VIIRS pass of ${pInfo.date} in NASA's polar projection` +
+                    ` (north ${Math.round((polarInfo.north?.daily ?? 0) * 100)}%, south ${Math.round((polarInfo.south?.daily ?? 0) * 100)}% from that pass; Blue Marble where the satellite saw no daylight), colour-matched to the map's tiles for that day.`
+                  : " · Poles above 85°: NASA Blue Marble shaded relief (cloud-free monthly mosaic, polar projection), colour-matched to this imagery at the 85° edge.";
               return (
                 <>
                   <span className="vt-statusbar-sep">·</span>
                   <span className={`vt-statusbar-date${known ? "" : " vt-statusbar-date-unknown"}`}
-                        data-vt-imagery-base={mapPreset} title={title}>
+                        data-vt-imagery-base={mapPreset} title={title + polarNote}>
                     {label}
                   </span>
                 </>
