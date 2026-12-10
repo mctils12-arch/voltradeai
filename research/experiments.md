@@ -125067,7 +125067,7 @@ STARVED: no.
 
 
 ## 2026-12-09 [PIPELINE] — tooling, scripts/data_route_sweep.py (+ test_data_route_sweep.py, server/dataRouteSweep.test.ts): the hand sweep of the data routes, compiled
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1686 (set at the lead's call).
 TERRITORY: scripts/ pipeline tooling and its tests. No server, client or route code changed.
 WHY: the lead swept every parameterless GET /api/data/* route by hand twice on 2026-12-09. Those sweeps found three defects nothing else was watching:
 - a public route that could start a billable Google session (/api/data/3dtiles/root, fixed in v1.0.1679);
