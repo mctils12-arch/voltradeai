@@ -194,7 +194,7 @@ import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
 import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, readGithubActivityAggregateHistory } from "./githubOrgActivity";
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
-import { bootGdeltPoll, latestGdeltEvents } from "./gdeltEvents";
+import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerFreshness } from "./layerFreshness";
@@ -1979,6 +1979,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // city/ADM-approximate (stated); CAMEO can't see industrial accidents
   // (FIRMS is the fire sensor). Attribution required by license.
   bootGdeltPoll();
+  // the change-written gdelt archive is judged on its poller's heartbeat (gdelt cursor [REPAIR] 2026-12-10)
+  setHeartbeatSource("gdelt", () => gdeltPollHeartbeat());
   app.get("/api/data/facility-events", (_req, res) => {
     const hit = latestGdeltEvents();
     if (!hit) {

@@ -121,7 +121,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   flightrestrictions: { mode: "polled", cadenceH: 1 * DAY, note: "a run line every day" },
   fmcsaoos: { mode: "polled", cadenceH: 1 * DAY },
   fredmacro: { mode: "polled", cadenceH: BUSINESS_DAY },
-  gdelt: { mode: "polled", cadenceH: 1 * H },
+  gdelt: { mode: "polled", cadenceH: 1 * H, heartbeat: true, note: "writes only when an unrest event falls near a tracked site; judged on its poller's last success" },
   gem: { mode: "session", note: "GEM releases about twice a year; session-run re-ingest" },
   github_activity: { mode: "polled", cadenceH: WEEK, note: "weekly-granularity metric" },
   gnss_cells_hourly: { mode: "polled", cadenceH: 2 * H, note: "one line per closed hour, within ~25 min of its end (newest first; 1 hour a pass during the US session)" },
