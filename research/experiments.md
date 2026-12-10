@@ -125351,3 +125351,24 @@ TESTS:
 
 ROLLBACK: revert the commit. The ledgers stay readable: `index_source` is optional, and old rows lack it.
 STARVED: no.
+
+## 2026-12-10 — [PRODUCT] /data map: click any line for what it is, pole caps on the globe, one world on the flat map (v1.0.1691)
+TERRITORY: T-CLIENT (client/src/lib/linePick.ts, client/src/lib/poleCapLayer.ts, client/src/lib/mapInteractions.ts, client/src/pages/datamap.tsx); shared: package.json, ci/counter_baseline.txt, this file.
+HUMAN ASK (2026-12-10, three screenshots): "i want to see what these lines are so with power lines or these you click on it and it tell you what it is and then the north and south pole problem … the 2d map should just be not duplicated".
+LINES:
+- Cause 1, tolerance: layer-scoped clicks only fire on painted pixels; 0.8–1.6 px lines (cables, pipelines, HIFLD lines, airspace) were nearly unhittable, so lines WITH cards read as dead.
+- Cause 2, no card: the OSM power grid on every continent (the generic addGrid sublayers), country/state borders and the time-zone lines had no click handler at all. Only HIFLD lines had one.
+- Fix: an unclaimed click (no __vtAirClaim/__vtFeatClaim, no card change) is retried as a growing box query (3/6/10 px; 6/12/18 on a coarse pointer) over the rendered LINE layers. The hit goes to that layer's own handler through a new click-target registry in mapInteractions (attachLayerInteractions registers every handler it binds), so a near-miss opens the same card an exact hit does. Outline strokes route to their fill/point sibling.
+- New cards from the features' own fields: OSM power lines (voltage parsed from the OSM volts tag, circuits, cables, operator, name/ref; "untagged" never guessed), borders (both country names at a shared border, Natural Earth), state lines (country), time-zone lines (the clocks on each side, sampled 18 px around the click: tz-lookup + the browser's IANA db, local time now). Any other line gets a generic card: its layer name and its non-styling fields.
+- A heading-vector line on aircraft/vessels opens that craft's card.
+- The Starlink coverage report yields when a line is within tolerance.
+POLES:
+- Cause: mercator imagery ends at ±85.0511°; MapLibre's globe extends each edge tile to a pole vertex, stretching every edge pixel into a wedge — the radial fan.
+- Fix: PoleCapLayer (custom WebGL layer, globe only, drawn right above the base imagery): a cap from 85.05° to the pole whose edge colour is the imagery's own edge row (sampled once from the level-0 tile), smoothed across longitude poleward and converging on the edge mean. Dark when night/minimal hide the imagery. Far side clipped with MapLibre's own clipping-plane z; fades with globeness through the morph. Reconciled on styledata (projection change rebuilds the style). Law IV: dispose(), maxFeatures 2, vramBudget 1 MB. Honest: a smoothed continuation of real edge colour, no invented polar detail.
+ONE WORLD:
+- renderWorldCopies: false on the map constructor. The flat map shows one planet; no repeated continents or half-loaded copy strips. The globe never repeated.
+TESTS: client/src/lib/linePick.test.ts (11), client/src/lib/poleCapLayer.test.ts (5); mapInteractions.test.ts unchanged and passing.
+OTHER CHECKS: tsc 6 <= 6; counter ratchet OK (pins raised: tests 1094 -> 1096, law_iv_scanned_files 10 -> 11, assertions 50555 -> 50614); client suite 2,175 pass, 1 fail pre-existing on main (deviceTier surfacePixelRatio, fails identically without this change); the 9 server test files that read client code pass; Law IV audit tests pass; npm run build OK.
+VISUAL (PROMOTION RULE 6): npm run visual --page data, 390/768/1440: no check failures logged; data-flat-1440 shows a single world copy. Base tiles do not load in the offline harness, so the pole cap and line cards need a live look after deploy. The harness ended with a Playwright browserContext.close protocol error after all pages ran (exit 0, --soft).
+LAW I: no camera-event handlers added; click and styledata only.
+STARVED: no.

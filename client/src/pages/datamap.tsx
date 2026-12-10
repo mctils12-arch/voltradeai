@@ -301,7 +301,10 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // Reliability (BUG 4): six hand-rolled layers stacked click/hover listeners
 // across toggle cycles. attachLayerInteractions binds them with named handlers
 // and returns a detach() the effect cleanup calls — no more stacking.
-import { attachLayerInteractions } from "@/lib/mapInteractions";
+import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/lib/mapInteractions";
+import type { MapMouseEvent } from "maplibre-gl";
+import { PoleCapLayer, sampleEdgeRows } from "@/lib/poleCapLayer";
+import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
@@ -550,7 +553,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "pipeline";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "pipeline" | "boundary" | "timezone" | "line";
   title: string;
   subtitle: string;
   body: string;
@@ -740,6 +743,12 @@ const BOOT_REPORT = bootBegin(BOOT_STORE, BOOT_STARTED_AT,
  *  persisted configuration is not trusted this time. ?safe=1 forces it. */
 const BOOT_SAFE = shouldRunSafe(BOOT_REPORT) || BOOT_QS.get("safe") === "1" || BOOT_QS.get("reset") === "1";
 let BOOT_LAST_STEP = "module-eval";
+/** line-pick tap tolerance: a finger needs a wider box than a mouse */
+function linePickRadii(): readonly number[] {
+  const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+  return coarse ? PICK_RADII_COARSE : PICK_RADII_FINE;
+}
+
 function bmark(step: string, extra: Record<string, unknown> = {}): void {
   BOOT_LAST_STEP = step;
   bbMark(BOOT_STORE, BOOT_STARTED_AT, Date.now(), step, extra);
@@ -3440,6 +3449,50 @@ export default function DataMapPage() {
     }
   }, [globeOn, mapReady, globeSupport]);
 
+  // POLE CAPS (human 2026-12-10, the Arctic "fan" screenshot): mercator
+  // imagery ends at ±85.05°, and MapLibre's globe closes the hole by
+  // stretching each edge pixel into a wedge that meets at the pole. A cap
+  // drawn right above the base imagery covers that region with a smoothed
+  // continuation of the imagery's own edge colour (lib/poleCapLayer.ts).
+  // Added once and RECONCILED on styledata (a projection change rebuilds the
+  // style — render/freshness.ts) — a lifecycle event, not a camera event.
+  const poleCapRef = useRef<PoleCapLayer | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const cap = poleCapRef.current ?? (poleCapRef.current = new PoleCapLayer("pole-caps"));
+    const ensure = () => {
+      try {
+        if (map.getLayer("pole-caps")) return;
+        const ids = (map.getStyle().layers || []).map((l: { id: string }) => l.id);
+        const i = ids.indexOf("imagery");
+        map.addLayer(cap as any, i >= 0 ? ids[i + 1] : undefined);
+      } catch (err) {
+        // style mid-swap: the next styledata retries
+        console.debug("[VT] pole caps deferred to the next styledata:", err);
+      }
+    };
+    ensure();
+    map.on("styledata", ensure);
+    const ac = new AbortController();
+    void sampleEdgeRows(IMAGERY_TILES.replace("{z}", "0").replace("{y}", "0").replace("{x}", "0"), ac.signal)
+      .then((rows) => { if (!ac.signal.aborted) cap.setEdgeRows(rows); });
+    return () => {
+      ac.abort();
+      map.off("styledata", ensure);
+      cap.dispose();
+      try {
+        if (map.getLayer("pole-caps")) map.removeLayer("pole-caps");
+      } catch (err) {
+        console.debug("[VT] pole caps already gone with the style:", err);
+      }
+    };
+  }, [mapReady]);
+  useEffect(() => {
+    // night / minimal hide the base imagery: the cap goes dark with it
+    poleCapRef.current?.setDark(!(mapPreset === "natural" || mapPreset === "terrain"));
+  }, [mapPreset, mapReady]);
+
   // Style-preset base look (worldview-globe G1). Switches the BASE imagery on the
   // one globe — real-first geographic presets, never a tactical filter:
   //   natural  = Esri World Imagery (default)
@@ -4017,6 +4070,12 @@ export default function DataMapPage() {
           // round-17 "square tiles building" regression without crash relief,
           // revert to 8 and pursue proposal C instead.
           maxTileCacheZoomLevels: INTEGRATED_GPU ? 5 : 8,
+          // ONE WORLD (human 2026-12-10: "the 2d map should just be not
+          // duplicated"): the flat map shows a single copy of the planet —
+          // no repeated continents (and no half-loaded black strips where
+          // the extra copies' tiles had not arrived) when zoomed out. The
+          // globe is unaffected (it never repeats).
+          renderWorldCopies: false,
           // Rendering & Motion Law (Law II) — fadeDuration (symbol fade),
           // maxTileCacheSize (hard tile ceiling, the integrated-GPU
           // context-loss lever above only bounds LEVELS, not total tiles)
@@ -4206,6 +4265,67 @@ export default function DataMapPage() {
     };
     map.on("click", onClick);
     return () => { try { map.off("click", onClick); } catch {} };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+
+  // LINE PICK (human 2026-12-10: "i want to see what these lines are … you
+  // click on it and it tell you what it is"). A click no layer claimed is
+  // retried as a small box query for the nearest LINE (lib/linePick.ts):
+  // a near-miss on a 1px cable/pipeline/airspace line reaches that layer's
+  // own card handler (mapInteractions' click-target registry); a line with
+  // no card of its own (OSM power grid, borders, time zones, anything new)
+  // gets one from its own catalogued fields. Runs at 0ms — before the
+  // tap-away dismisser (60ms), which then sees the new card and stands down.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    let downX = 0, downY = 0;
+    const canvasEl = (() => { try { return map.getCanvas(); } catch { return null; } })();
+    const onDown = (ev: PointerEvent) => { downX = ev.clientX; downY = ev.clientY; };
+    canvasEl?.addEventListener("pointerdown", onDown, { capture: true });
+    const onClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      // a drag that surfaced as a click (nav rig) is navigation, not a pick
+      if (oe && Math.abs((oe.clientX ?? downX) - downX) + Math.abs((oe.clientY ?? downY) - downY) > 6) return;
+      const seq = detailSeqRef.current;
+      window.setTimeout(() => {
+        try {
+          if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return; // a feature handler won
+          if (detailSeqRef.current !== seq) return;          // something opened/closed a card
+          if (spaceActiveRef.current) return;
+          const hit = pickLine(map as any, point, linePickRadii());
+          if (!hit) return;
+          for (const id of clickTargetCandidates(hit.layerId)) {
+            const h = clickTargetFor(map, id);
+            if (h) { h({ ...e, features: hit.features, originalEvent: oe }); return; }
+          }
+          let tzSides;
+          if (hit.layerId === "tz-borders" || hit.layerId === "tz-dateline") {
+            // sample a ring around the click: the line's two sides
+            const ring: Array<{ lng: number; lat: number }> = [];
+            for (const [dx, dy] of [[-18, 0], [18, 0], [0, -18], [0, 18], [-13, -13], [13, 13], [-13, 13], [13, -13]]) {
+              const ll = map.unproject([point.x + dx, point.y + dy]);
+              ring.push({ lng: ll.lng, lat: ll.lat });
+            }
+            tzSides = tzSidesAt(ring);
+          }
+          const card = describeLine(hit.layerId, hit.features, { tzSides });
+          if (!card) return;
+          if (oe) oe.__vtFeatClaim = true;
+          setDetail(card);
+        } catch (err) {
+          // style mid-swap: the click stays a no-op, but say so (Law V)
+          console.warn("[VT] line pick skipped:", err);
+        }
+      }, 0);
+    };
+    map.on("click", onClick);
+    return () => {
+      map.off("click", onClick);
+      canvasEl?.removeEventListener("pointerdown", onDown, { capture: true } as any);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady]);
 
@@ -8105,6 +8225,9 @@ export default function DataMapPage() {
         let atPoint: unknown[] = [];
         try { atPoint = map.queryRenderedFeatures(e.point) ?? []; } catch { /* style mid-swap */ }
         if (!coverageQueryAllowed(atPoint)) return;
+        // a thin line within tap tolerance is a feature too: the line picker
+        // (lib/linePick.ts) owns that click, not the coverage report
+        if (pickLine(map as any, e.point, linePickRadii())) return;
         // O7 STARLINK COVERAGE: reuse this tick's already-propagated buffer
         // to answer "does Starlink cover this ground point right now" rather
         // than leaving the click a pure no-op.
@@ -9494,8 +9617,10 @@ export default function DataMapPage() {
     const onEnter = () => { map.getCanvas().style.cursor = "pointer"; };
     const onLeave = () => { map.getCanvas().style.cursor = ""; };
 
+    let unregisterVec: (() => void) | undefined;
     const teardown = () => {
       stop = true;
+      unregisterVec?.(); unregisterVec = undefined;
       // Clear the delta cursor: a re-enabled layer must fetch a FULL
       // snapshot. With a stale ?since= the server answers {unchanged:true}
       // and the early return skips addSource/addLayer entirely — the layer
@@ -9711,6 +9836,24 @@ export default function DataMapPage() {
               layout: opts.iconLayout, paint: opts.iconPaint,
             });
           }
+          // a heading-vector line opens ITS craft's card (line picker):
+          // the vector starts at the craft, so the symbol under that end
+          // is the one it belongs to
+          unregisterVec?.();
+          unregisterVec = registerClickTarget(map, vecLayer, (raw: unknown) => {
+            const ev = raw as { features?: Array<{ geometry?: { coordinates?: unknown } }> };
+            const coords = ev.features?.[0]?.geometry?.coordinates;
+            const c = Array.isArray(coords) ? coords[0] : null;
+            if (!Array.isArray(c)) return;
+            const live = [layerId, loLayerId].filter((l) => map.getLayer(l));
+            try {
+              const pt = map.project(c as [number, number]);
+              const craft = map.queryRenderedFeatures([[pt.x - 10, pt.y - 10], [pt.x + 10, pt.y + 10]], { layers: live });
+              if (craft[0]) onClickLayer({ ...ev, features: [craft[0]] });
+            } catch (err) {
+              console.warn("[VT] heading-line pick skipped:", err);
+            }
+          });
           for (const l of lz ? [layerId, loLayerId] : [layerId]) {
             map.on("click", l, onClickLayer);
             map.on("mouseenter", l, onEnter);
