@@ -125282,3 +125282,72 @@ OTHER CHECKS:
 - Counter pins: empty_ts_catch 477 -> 475, ts_any 1183 -> 1182.
 - server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` empty).
 STARVED: no.
+
+## 2026-12-10 [REPAIR] — T-DATACORE (server/edgarDailyIndex.ts new, server/edgar13fCompleteness.ts, server/edgarForm4Completeness.ts, fixtures under server/__fixtures__/edgar_daily_index/): both EDGAR completeness passes read a day from the company index when EDGAR has not published its form index (v1.0.1690)
+
+CAUSE (read-only diagnosis the same morning):
+- job:filings13f_completeness_nightly errored at 2026-12-10 11:03:16Z after 1.3 s. Its detail was "0 day(s) read; ... stopped: EDGAR refused requests".
+- EDGAR did not refuse anything. The listing https://www.sec.gov/Archives/edgar/daily-index/2026/QTR4/ (read 12:13Z) has `form.`, `master.`, `crawler.` and `sitemap.` files up to 20261204 only. For 12-07, 12-08 and 12-09 it has only `company.<day>.idx` and `index.<day>.json`, posted at about 22:07 ET each evening.
+- form.20261208.idx and form.20261209.idx answer 403 with the archive storage's `<Code>AccessDenied</Code>` XML. form.20261201.idx answers 200 with the same client name.
+- The pass counts three weekdays in a row without a form index as a refusal (FILINGS13F_COMPLETENESS_NO_INDEX_STOP = 3), and 12-07..12-09 are three such weekdays.
+- The Form 4 pass reads the same file. Its 10:31Z run says "ok" with 12-07, 12-08 and 12-09 as "no_index (form.<day>.idx -> 403)", so three days were silently unchecked.
+- No merge caused this. `git log --since=2026-12-05` touches neither pass file. The zlib pipeline move (#2035) did not touch them.
+- Three business days with the company index posted and no form/master/crawler index look like a change in what EDGAR publishes, not a late file.
+
+CHANGE:
+- One shared reader, `readDailyIndex`. It reads form.<day>.idx first. Only when EDGAR answers that this file does not exist (404, or 403 with the storage's AccessDenied/NoSuchKey XML) does it read company.<day>.idx. Both files parse to the same row shape (form, company, CIK, date filed, file name). The column order comes from each file's own header line.
+  - In the company layout, the split sits at the header's own "Form Type" column (62).
+  - In the form layout, the data lines do not sit under the header's columns. The form type is what precedes the first run of two or more spaces, as the passes always read it.
+- Answers are told apart by status and body:
+  - EDGAR's fair-access page ("Request Rate Threshold Exceeded" / "Undeclared Automated Tool") or a 429 is a refusal. The walk stops at once and the job errors.
+  - Any other 403 is "unclear" and keeps the old rule: three in a row is a refusal.
+  - A network failure or another status is a failed index read.
+- Honest labels:
+  - Each ledger row records `index_source` ("form" | "company").
+  - The detail line says "; index: form N, company M" and "; K day(s) not published yet".
+  - A day with neither index is "not published yet". It is not an error and not a refusal.
+- The walk:
+  - Days with neither index no longer stop it. It goes on to older unsettled days and stops after 10 weekdays in a row without either index (FILINGS13F_COMPLETENESS_UNPUBLISHED_WALK_STOP / FORM4_REFILL_UNPUBLISHED_WALK_STOP). That stop is ok, not an error.
+  - One or two such weekdays between read days are still holidays, settled once 3 days old.
+  - A run of 3 or more is recorded no_index and never settled as "closed".
+  - Each unread day costs at most 2 index requests, with the pass's existing 400 ms pause between them.
+  - Per-filing pause, per-run caps, refusal stop and windows are unchanged.
+- index.<day>.json was not chosen. It is structured JSON, but it exists for no day that also has a form index (12-01..12-04 have none), so it cannot be proven equal. One fallback, the provable one.
+
+PARITY (2026-12-01, the day both files exist; whole files read 2026-12-10):
+- 4,784 rows each, 4,729 distinct (form, CIK, accession, company, date), the same set.
+- The first-listed filer per accession is identical for all 490 Form 4/4A filings and all 11 13F-HR/13F-HR/A filings.
+- company.20261209.idx: all 3,553 data lines parse, giving 12 13F filings and 585 Form 4 filings.
+- Fixtures cut from the real files, headers kept, are in server/__fixtures__/edgar_daily_index/ (form/company 20261201, company 20261209).
+
+NEXT WINDOWS (on this code):
+- Form 4, 02:00 ET 12-11:
+  - recent days 12-04..12-10: 12-04 read from form (1 request); 12-07..12-09 from company (2 each); 12-10 from whichever exists (1-2);
+  - so about 9 index requests, plus 2 requests per missing Form 4 at the existing pace.
+- 13F, 06:00 ET 12-11: unsettled 12-10, 12-09, 12-08, 12-07 at 2 requests each, so about 8 index requests, plus 3 per missing 13F (12 listed on 12-09).
+- Expected: both rows ok, with "index: company" in the detail.
+
+MEASUREMENT: this turns an errored job row ok and turns three "no_index" Form 4 days into checked days. The justification is the files' presence on EDGAR: the listing above, the fixtures, and the URLs in server/edgarDailyIndex.test.ts. A day is counted complete only against an index EDGAR published, and the source of that index is named on the row.
+
+TESTS:
+- server/edgarDailyIndex.test.ts, 14 tests:
+  - layout headers;
+  - PARITY on the 12-01 pair;
+  - the real 12-09 company index;
+  - answers: missing file, rate-limit block (403 page and 429), unclear 403, network failure;
+  - the 13F REGRESSION on EDGAR as it answered 12-10 (ok; form 1, company 3; 7 requests);
+  - CONTROL: unclear 403 three days in a row still errors as refused;
+  - not published / holiday / block / network failure on the 13F pass;
+  - the Form 4 REGRESSION;
+  - the refill walking past an unpublished run without settling it.
+- Main's own 13F reader, staged in a scratch copy against the same EDGAR stand-in (real AccessDenied bodies), reproduced production's detail word for word: "0 day(s) read; index 0, held 0, backfilled 0, unparsed 0, failed 0, deferred 0; stopped: EDGAR refused requests" after 3 requests.
+- Existing tests: two exact ledger-row expectations gained `index_source: "form"`. Nothing else changed.
+- Checks:
+  - full node suite: 4,916 of 4,916 pass;
+  - tsc 6 <= 6;
+  - counters at or better than baseline;
+  - build + deploy-gate smoke pass (200 in 2.2 s).
+- server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` is empty).
+
+ROLLBACK: revert the commit. The ledgers stay readable: `index_source` is optional, and old rows lack it.
+STARVED: no.
