@@ -3617,6 +3617,28 @@ FIXTURES["/api/data/aircraft/global"] = (() => {
   return { at, count: rows.length, full: true, scope: "world", fields, rows,
            coverage: { opensky: { enabled: false } }, honesty: "fixture worldwide snapshot for the visual harness" };
 })();
+// "TAKE ME THERE" ON AN AIRLINE (2026-12-10): GET /api/data/aircraft/group
+// for any prefix answers one fixed fleet — 40 over the US, 25 over Europe, 6
+// over Tokyo, one over Honolulu, one over Sydney — so the battery can see the
+// camera end on the densest cluster and the control read "1 of 5 · 40 planes".
+FIXTURES["/api/data/aircraft/group"] = (req) => {
+  const prefix = String(new URL(req.url, "http://x").searchParams.get("prefix") || "AAL").toUpperCase();
+  const rows = [];
+  const put = (n, lat, lon, dLat, dLon) => {
+    for (let i = 0; i < n; i++) rows.push([+(lon + ((i * 37) % 13 - 6) / 6 * dLon).toFixed(2), +(lat + ((i * 53) % 11 - 5) / 5 * dLat).toFixed(2), `${prefix}${100 + rows.length}`, 8]);
+  };
+  put(40, 38.5, -95, 4, 6);
+  put(25, 50, 8, 3, 4);
+  put(6, 35.6, 139.7, 0.4, 0.4);
+  rows.push([-157.9, 21.3, `${prefix}901`, 8], [151.2, -33.9, `${prefix}902`, 8]);
+  return {
+    at: 1790000000000, prefix, match: "callsign_prefix",
+    snapshot: { rows: 10000, last_ingest_at: new Date(1790000000000 - 4000).toISOString(), age_s: 4, state: "live", note: null },
+    matched: rows.length + 2, left_out_stale: 2, max_position_age_s: 120, matched_fresh: rows.length,
+    returned: rows.length, cap: 1500, sampled: false, sources: { adsblol: rows.length },
+    fields: ["lon", "lat", "callsign", "age_s"], rows, honesty: "fixture",
+  };
+};
 // the fixture tables are built: the clock may be read again (see the top of the file)
 unsealClock();
 
@@ -7768,6 +7790,86 @@ async function main() {
           await page.screenshot({ path: path.join(OUT, `${name}-legend-${vp.w}.png`) });
         } catch (e) {
           checks.failures.push("legend-parity: driver error — " + (e?.message || e));
+        }
+        // ── TAKE ME THERE ON AN AIRLINE (2026-12-10; owner: "Tapping American must filter to American flights AND
+        // move the camera to where most of them are, anywhere in the world"). The fixture fleet's densest cluster is
+        // the US (40), then Europe (25). Picking the chip must end the camera on the US and read "1 of 5 · 40
+        // planes"; Next must end on Europe and read "2 of 5 · 25 planes"; the Next control is a 44px target on a
+        // phone, inside the screen and not covered. The chip is turned off again afterwards.
+        try {
+          const fail = (m) => checks.failures.push("take-me-there: " + m);
+          const km = (a, b) => {
+            const R = Math.PI / 180; const h = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lng - a.lng) * R / 2) ** 2;
+            return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+          };
+          const settle = async () => {
+            await page.waitForTimeout(1500);
+            await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 6000 }).catch(() => {});
+            await page.waitForTimeout(200);
+          };
+          const read = () => page.evaluate(() => {
+            const lab = document.querySelector('[data-testid="fleet-nav-label"]');
+            const nxt = document.querySelector('[data-testid="fleet-nav-next"]');
+            const c = window.__vtMap?.getCenter();
+            let covered = null, box = null;
+            if (nxt) {
+              nxt.scrollIntoView({ block: "nearest" });
+              const r = nxt.getBoundingClientRect(); box = { top: r.top, left: r.left, right: r.right, bottom: r.bottom, h: r.height, w: r.width };
+              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              covered = hit && !(hit === nxt || nxt.contains(hit)) ? String(hit.className).slice(0, 40) : null;
+            }
+            return { label: lab ? lab.textContent : null, words: nxt ? (nxt.textContent || "").trim() : null, note: document.querySelector('[data-testid="fleet-nav-note"]')?.textContent || null,
+                     center: c ? { lng: c.lng, lat: c.lat } : null, box, covered, vw: innerWidth, vh: innerHeight };
+          });
+          // the camera is put back afterwards, so the batteries below start from the same view
+          const view0 = await page.evaluate(() => { const m = window.__vtMap; return m ? { center: m.getCenter().toArray(), zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() } : null; });
+          const chip = page.locator(".vt-legend-airlines button", { hasText: "American" }).first();
+          await chip.scrollIntoViewIfNeeded({ timeout: 1500 });
+          await chip.click({ timeout: 1500 });
+          await page.waitForSelector('[data-testid="fleet-nav-label"]', { timeout: 5000 });
+          await settle();
+          const a = await read();
+          if (a.label !== "1 of 5 · 40 planes") fail(`after picking American the control reads "${a.label}", expected "1 of 5 · 40 planes"`);
+          if (!a.center || km(a.center, { lat: 38.56, lng: -95.15 }) > 150) fail(`the camera ended at ${JSON.stringify(a.center)}, not on the densest cluster (38.56, -95.15)`);
+          if (!/^73 AAL\* callsigns the server can see now/.test(a.note || "")) fail(`the note reads "${a.note}"`);
+          if (!a.box) fail("no Next cluster control");
+          else {
+            if (vp.w <= 767 && a.box.h < 44) fail(`the Next control is ${Math.round(a.box.h)}px tall at ${vp.w}px (44px floor)`);
+            if (a.box.left < 0 || a.box.right > a.vw || a.box.top < 0 || a.box.bottom > a.vh) fail(`the Next control is off screen: ${JSON.stringify(a.box)}`);
+            if (a.covered) fail(`the Next control is covered by .${a.covered}`);
+          }
+          await page.screenshot({ path: path.join(OUT, `${name}-take-me-there-${vp.w}.png`) });
+          await page.click('[data-testid="fleet-nav-next"]', { timeout: 1500 });
+          await settle();
+          const b = await read();
+          if (b.label !== "2 of 5 · 25 planes") fail(`after Next the control reads "${b.label}", expected "2 of 5 · 25 planes"`);
+          if (!b.center || km(b.center, { lat: 50.05, lng: 8.11 }) > 150) fail(`Next ended the camera at ${JSON.stringify(b.center)}, not on the second cluster (50.05, 8.11)`);
+          await page.screenshot({ path: path.join(OUT, `${name}-take-me-there-next-${vp.w}.png`) });
+          // MOUNTING IS NOT A PICK (lead review 2026-12-10): the Legend's body unmounts when the Legend is closed. Opened
+          // again with American still picked, the control must show the count and a "Take me there" button and leave
+          // the camera where the user left it (Europe); the tap then goes to the cluster the control shows (the US).
+          await page.click(".vt-legend-head", { timeout: 1500 });
+          await page.waitForSelector('[data-testid="fleet-nav-label"]', { state: "detached", timeout: 3000 });
+          await page.click(".vt-legend-head", { timeout: 1500 });
+          await page.waitForSelector('[data-testid="fleet-nav-label"]', { timeout: 5000 });
+          await settle();
+          const c = await read();
+          if (c.label !== "1 of 5 · 40 planes") fail(`reopened, the control reads "${c.label}", expected "1 of 5 · 40 planes"`);
+          if (c.words !== "Take me there ›") fail(`reopened, the button reads "${c.words}", expected "Take me there ›"`);
+          if (!c.center || !b.center || km(c.center, b.center) > 5) fail(`reopening the Legend moved the camera from ${JSON.stringify(b.center)} to ${JSON.stringify(c.center)}`);
+          await page.click('[data-testid="fleet-nav-next"]', { timeout: 1500 });
+          await settle();
+          const d = await read();
+          if (d.label !== "1 of 5 · 40 planes") fail(`after "Take me there" the control reads "${d.label}", expected "1 of 5 · 40 planes"`);
+          if (d.words !== "Next cluster ›") fail(`after "Take me there" the button reads "${d.words}", expected "Next cluster ›"`);
+          if (!d.center || km(d.center, { lat: 38.56, lng: -95.15 }) > 150) fail(`"Take me there" ended the camera at ${JSON.stringify(d.center)}, not on the cluster shown (38.56, -95.15)`);
+          checks.info.takeMeThereReopen = `reopened: "${c.words}", camera moved ${c.center && b.center ? km(c.center, b.center).toFixed(1) : "?"} km; tap -> ${d.center ? `${d.center.lat.toFixed(2)},${d.center.lng.toFixed(2)}` : "?"}, "${d.words}"`;
+          checks.info.takeMeThere = `${a.label} -> ${b.label}; camera ${a.center ? `${a.center.lat.toFixed(2)},${a.center.lng.toFixed(2)}` : "?"} -> ${b.center ? `${b.center.lat.toFixed(2)},${b.center.lng.toFixed(2)}` : "?"}; next ${a.box ? Math.round(a.box.h) : "?"}px`;
+          await chip.click({ timeout: 1500 }).catch(() => {});
+          if (view0) await page.evaluate((v) => window.__vtMap?.jumpTo(v), view0);
+          await page.waitForTimeout(200);
+        } catch (e) {
+          checks.failures.push("take-me-there: driver error — " + (e?.message || e));
         }
         // ── PHONE LEGEND ([PRODUCT] 2026-11-26; owner: "optimize the mobile site on the sizing of the page ...
         // the data map page with how you have the legend"). Measured on production at 390 px before the fix: the

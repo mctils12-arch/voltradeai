@@ -125420,3 +125420,73 @@ CHECKS:
 - tsc 6 <= 6.
 - No server, client or bot code changed; server/bot.ts and frozen paths are untouched (empty diff).
 STARVED: no.
+
+## 2026-12-10 [PRODUCT] — T-CLIENT + one datacore route (server/aircraftGroupFind.ts new; client/src/lib/air/fleetClusters.ts, fleetGroupNav.ts, components/AirlineGroupNav.tsx new; a one-line registration in globalAircraft.ts; the legend wiring in datamap.tsx): "Take me there" on an airline (GridVision overhaul, Workstream C item 4) (v1.0.1694)
+
+OWNER'S ASK: "Tapping 'American' must filter to American flights AND move the camera to where most of them are, anywhere in the world." Before this, airFilter.ts filtered only the rows already loaded in the viewport, so it could not find planes outside the view.
+
+PRIOR (written 2026-12-10 ~22:30Z, before the harness run):
+- With the fixture fleet (40 over the US, 25 over Europe, 6 over Tokyo, one over Honolulu, one over Sydney), picking American will end the camera within ~1° of (38.6, -95.2) and the control will read "1 of 5 · 40 planes".
+- Next will end within ~1° of (50.1, 8.1) and read "2 of 5 · 25 planes".
+- The likeliest failures:
+  - at 390 px the legend's two-line note clamp cuts the honest note, or the Next button sits below the legend's scroll fold;
+  - the camera spring is still moving when the battery reads the centre.
+
+BUILT:
+- **Route.** GET /api/data/aircraft/group?prefix=AAL reads the worldwide snapshot the server already holds.
+  - No upstream request. It does not set lastGlobalRequestAt, the mark that drives the failover sweep, and it notes no viewer interest.
+  - The answer carries:
+    - the snapshot's size, age and state (live / old / empty, with a note that nothing was fetched);
+    - matched, left_out_stale (position over 120 s old), matched_fresh, returned, the cap (1,500) and whether the rows are sampled;
+    - the providers of the matched rows.
+  - Rows are lon/lat (2 decimals), callsign and age only.
+  - When a match is larger than the cap, the answer is an even sample by hex, never the first N.
+- **Clustering.** fleetClusters.ts is a grid DBSCAN on the sphere; the rule is stated in its header.
+  - 4° equal-area-ish cells.
+  - Core cells hold at least max(2, 1% of n) planes.
+  - Neighbours are cells whose centres are within 667 km on the great circle (antimeridian- and pole-safe).
+  - Core components form the clusters; sparse cells attach to their nearest core and never bridge two cores. Sparse cells with no core neighbour cluster among themselves.
+  - Clusters are ranked by count. The centre is the mean of the members' unit vectors; the radius is the 90th-percentile distance from it.
+- **Control.** AirlineGroupNav sits under the airline chips in the legend.
+  - Picking a chip flies to the densest cluster.
+  - "Next cluster ›" steps through the rest, reading "2 of 5 · 25 planes".
+  - The note says what the count is ("N AAL* callsigns the server can see now (worldwide snapshot 4 s old, 10,000 planes held) — not the whole fleet; 2 left out: position over 2 min old"), or that there is no match, with the snapshot's age.
+  - The camera move is one easeTo from the user's pick or tap (Law I).
+- **Wiring.** datamap.tsx: +14 lines, the last code commit.
+
+BOUNDS AND COST:
+- Prefix validated to 2-4 letters or digits.
+- At most 1,500 rows of 4 fields.
+- One cached body per prefix and snapshot version (5 s), Cache-Control max-age=10.
+- Measured on a 25,000-row fixture (SNAPSHOT_CAP): 1.45 ms per call, 30.6 KB for 1,292 rows.
+- The public /global route already serves every row with 13 fields in one request, so this route cannot get more of the snapshot out, or faster.
+- The route sweep lists it as REVIEWED_SAFE. It may call it: with no prefix it answers 400.
+
+RESULT:
+- **Visual harness** (data page, one run, 0 hard failures, 31 results PASS). The take-me-there battery read the same at 390, 768 and 1440: "1 of 5 · 40 planes", camera at 38.56,-95.15, then Next gave "2 of 5 · 25 planes" at 50.05,8.11. The prior held exactly.
+- **Next control size:** 44 px tall at 390 and 25 px at 768 and 1440. The 44 px floor applies below 768 px.
+- **Screenshots:**
+  - 390: the open legend shows the American chip on, the filter note, "1 of 5 · 40 planes" and a full-width "Next cluster ›" button inside the legend, above the scale bar. The button does not cover the bottom nav or the compass.
+  - 1440: "2 of 5 · 25 planes" and Next under the chip grid.
+  - The basemap is black, as in every harness run (tiles are blocked). The honest note sits below the label and needs the legend's own scroll on a phone.
+- **Tests:**
+  - server/aircraftGroupFind.test.ts, 8 tests: prefix validation, match with stale counting, no match, empty and old snapshot, cap with an even sample, the route with Cache-Control, the wiring with ZERO upstream requests and no demand mark, and the 25k cost.
+  - client/src/lib/air/fleetClusters.test.ts, 6 tests: two continents plus an ocean stream plus outliers, the antimeridian, the North Pole, ranking, zoom, and the control's words.
+  - globalAircraft, globalSnapshot and dataRouteSweep tests pass.
+  - test_data_route_sweep.py: 12 pass. test_ui_coverage.py: 8 pass; the route is "surfaced", because a page calls it.
+- **Ratchets:** tsc 6 <= 6. Counters at or better than baseline. The first run caught dup_precise_literal 3 -> 4, a copy of the Web Mercator circumference; it now imports WEB_MERCATOR_CIRCUMFERENCE_M from lib/lod.ts.
+- server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+NOT DONE / LATER SLICES:
+- operator (needs a callsign-to-operator table or operatorResolution's registry over the snapshot's reg/hex);
+- type (the snapshot carries `type`: a `type=` parameter on the same route);
+- ship class (the vessel snapshot and its class decode, a sibling route).
+- AIRLINE_PRESETS is unchanged: the owner's sentence about it was cut off.
+LEAD REVIEW (same PR, before merge):
+- FOUND: the control lives in the Legend's body, which unmounts when the Legend is closed, the aircraft layer is switched off, or the Moon view is entered. Mounted again with an airline still picked, it flew the camera again. Opening the Legend must not move the map.
+- FIX: only a prefix that changed while the control was on screen is the user's pick (fleetGroupNav.isUsersPick). A control that mounts on an airline already picked shows the count and a "Take me there ›" button; the first tap goes to the cluster it shows, later taps step on (nextFleetStep, fleetStepWords).
+- FOUND: the worldwide route runs the provider compliance check on every request (providerCompliance.complianceAuditTick); the new route serves rows of the same providers and did not. It does now, on refused requests too.
+- TESTS ADDED: one unit test for the pick rule and the button's steps, one route test for the compliance check (16 tests in the two files, all pass). Harness: after Next, the Legend is closed and opened again; at 390, 768 and 1440 the button read "Take me there ›", the camera had moved 0.0 km, and the tap ended on 38.56,-95.15 with "Next cluster ›". Whole data page: 31 results PASS, 0 hard failures. Python suite as CI runs it: 5,722 passed.
+- SCREENSHOT READ BY THE LEAD (390): the open Legend with American on, "1 of 5 · 40 planes" and a full-height "Next cluster ›" button, inside the Legend, clear of the compass and the bottom nav.
+- NOT MEASURED YET: whether production's snapshot is filled when the map is zoomed in and nobody has the worldwide feed open. The route reads the snapshot only and is safe to call; the reading goes into an addendum after deploy.
+STARVED: no.

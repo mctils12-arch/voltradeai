@@ -2625,6 +2625,12 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    phone the control is a full 44px tap target */
 .vt-satfinder-chip:disabled { cursor: default; opacity: 0.7; }
 @media (max-width: 767px) { .vt-replay-flight-chip { min-height: 44px; } }
+/* "Take me there" on an airline: the cluster readout and its Next control
+   under the airline chips (AirlineGroupNav.tsx); 44px tap target on a phone */
+.vt-fleet-nav { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.vt-fleet-nav-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vt-fleet-nav-count { color: var(--text-primary); font-size: 11px; font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) { .vt-legend-float .vt-satfinder-chip.vt-fleet-nav-next, .vt-fleet-nav-next { min-height: 44px; } }
 .vt-satfinder-chip-on {
   color: #0b1220; background: var(--accent, #4d9fff); border-color: var(--accent, #4d9fff);
   font-weight: 600;
