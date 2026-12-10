@@ -125379,3 +125379,44 @@ GDELT POLLER (v1.0.1689): asking over https works from Railway. Row at 12:11Z: f
 EDGAR INDEX FALLBACK (v1.0.1690): the 13F completeness job ran again at 13:46:14Z to 13:46:39Z (08:46 ET, inside its window, on the new server) and finished ok; at 11:03Z on the old code it had errored "refused" in 1.3 s. So Railway receives the same missing-file answer the session machine did, which was the stated risk. INFERRED, not read: that 12-07 to 12-09 were read from the company index (the public job view has no detail line). The Form 4 pass runs on it for the first time at 02:00 ET on 12-11.
 GRID GENERATION (gg-1): fresh again at 21:03Z, newest record 2026-12-10T13:15Z. EIA posted; nothing was changed on our side. The longest gap seen is now about 25 h (12-09T12:24Z to 12-10T13:15Z), against the "7-9 h" in the row's note.
 NOT FRESH AT 21:03Z (7 rows, none new): satellites (CelesTrak firewall), airquality (the Google API is off on the key's project), the four FAA chart rows (the bake needs the bucket settings), and job:earnings_qoq_weekly (filed below as jw-1).
+## 2026-12-10 [PIPELINE] — tooling (scripts/job_windows.ts new, server/jobWindows.test.ts): before a merge, which scheduled job windows would the deploy cut (jw-1 option (b)) (v__TBD__)
+
+WHY: a merge restarts the server, which cuts any run in progress. Nightly jobs recover on their next tick inside their window. Six weekly jobs keep "attempted this week" in memory and lose a week when the cut lands late in their window (jw-1; 2026-12-06 earnings_qoq_weekly). Option (a), a rerun, is HELD for the owner because it spends the bot's Alpaca budget on a weekday. Option (b) tells the person merging and spends nothing.
+
+WHAT: `npx tsx scripts/job_windows.ts [--at ISO] [--deploy-min 20] [--base URL] [--strict]`:
+- Lists the jobs whose window is open at any minute of [at, at + 20 min] (merge to live measured 13-19 min). Weekly jobs come first, and the six that do not recover are marked "LOSES A WEEK IF CUT".
+- With --base, lists the jobs the public job view shows as running (one GET of /api/data/pipeline-health-dashboard).
+- Gives the next moment a deploy that long opens no losing weekly window.
+- Exits 0 by default (advice). With --strict it exits 1 when a losing weekly window is open or a weekly job is running.
+
+ONE SOURCE:
+- The job list is JOB_REGISTRY.
+- Each window is the job module's OWN exported predicate: inEarningsQoqWindow, inDtccTrsGate2Window, inWalkforwardWindow, inEdgeP2Window, inLazyPricesWindow, inEventStudyWindow, inGithubGate2Window, the Form 4 / 13F / clusters / snapshot / NASR / plate / price-panel / lazy-backfill predicates, the DTCC panel's exported constants, and optionsChainArchive.shouldRunNow.
+- "Weekly" is derived from the registry (an interval job with cadence >= 7 days). The six that lose a week, and github_gate2_weekly (which recovers through gateCatchup.ts), are an explicit list with citations. A ratchet test requires every weekly registry job to be classified exactly once.
+- Daily jobs whose window lives only inside their module or bot.ts are shown with the registry's due time + grace and the words "window not in the registry": shadow_backfill and its 3 sibling slots, shadow_backfill_exit_aligned, daily_reset, fires_completeness_daily and xbrl_frames_nightly.
+- No registry field was added. The work order allows no server changes, so moving those windows into the registry is left for a server PR.
+
+WHAT IT WOULD HAVE SAID on Sunday 2026-12-06 at 18:50 ET (`--at 2026-12-06T23:50:00Z`):
+  LOSES A WEEK IF CUT    dtcc_trs_gate2_weekly  (window open from Sun 2026-12-06 18:50 ET)
+  LOSES A WEEK IF CUT    earnings_qoq_weekly    (window open from Sun 2026-12-06 18:50 ET)
+  weekly, recovers       github_gate2_weekly    (window open from Sun 2026-12-06 19:00 ET)
+  Next clear moment: Sun 2026-12-06 19:15 ET
+
+THE MERGE RECIPE: one line before each merge: `npx tsx scripts/job_windows.ts --base https://voltradeai-production.up.railway.app`. If it prints "LOSES A WEEK IF CUT" or a [WEEKLY] running job, hold the merge until the printed clear moment. `--strict` makes that a non-zero exit for an automated merger.
+
+TESTS: server/jobWindows.test.ts, 8 tests against the real registry:
+- Sunday 18:30 ET: earnings_qoq_weekly and dtcc_trs_gate2_weekly are LOSES A WEEK.
+- The 12-06 18:50 ET regression: wait until 19:15 ET.
+- Tuesday 05:00 ET: only daily jobs (daily_reset, 13F clusters, Form 4).
+- A 17:50 ET Sunday deploy is flagged because it is still restarting at 18:00 (a 5-minute deploy is not).
+- Next clear moments: Saturday noon -> 16:00 ET; Sunday 10:00 -> 19:15 ET.
+- Daylight saving on 2026-11-01 and 2027-03-14.
+- The weekly-classification ratchet.
+- Running jobs from the public view.
+
+CHECKS:
+- jobHeartbeat tests untouched and passing (29 with the new file);
+- counters OK;
+- tsc 6 <= 6.
+- No server, client or bot code changed; server/bot.ts and frozen paths are untouched (empty diff).
+STARVED: no.
