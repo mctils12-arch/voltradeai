@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 292 | 5 | 2 | 27 | 11 |
+| HTTP routes | 293 | 5 | 2 | 27 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -128,13 +128,14 @@ layers are not listed one by one here.
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (336)
+## Surfaced (337)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
 | route | `GET /tiles/aero/:chart/:z/:x/:y` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aero/status` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
+| route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
