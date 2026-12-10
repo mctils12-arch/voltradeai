@@ -27,12 +27,14 @@
 //     distance of its members from that centre (outliers in it do not widen
 //     the view).
 
+import { WEB_MERCATOR_CIRCUMFERENCE_M } from "../lod";
+
 export const CELL_DEG = 4;
 export const CORE_MIN = 2;
 export const CORE_SHARE = 0.01;
 const KM_PER_DEG = 111.195;
 export const ADJ_KM = 1.5 * CELL_DEG * KM_PER_DEG;
-const R_KM = 6371.0088;
+const R_KM = 6371; // mean Earth radius; clustering needs no more
 const RAD = Math.PI / 180;
 
 export interface FleetPoint { lon: number; lat: number }
@@ -151,7 +153,7 @@ export function clusterFleet(points: readonly FleetPoint[]): FleetCluster[] {
  *  side of a `minPx` viewport at the cluster's latitude (web mercator). */
 export function clusterZoom(c: Pick<FleetCluster, "radiusKm" | "center">, minPx: number): number {
   const r = Math.max(150, c.radiusKm);
-  const kmPerPxAtZ0 = (40075.017 * Math.cos(Math.min(85, Math.abs(c.center.lat)) * RAD)) / 512;
+  const kmPerPxAtZ0 = ((WEB_MERCATOR_CIRCUMFERENCE_M / 1000) * Math.cos(Math.min(85, Math.abs(c.center.lat)) * RAD)) / 512;
   const z = Math.log2((kmPerPxAtZ0 * Math.max(200, minPx)) / (2.6 * r));
   return Math.max(1.5, Math.min(9, Math.round(z * 4) / 4));
 }
