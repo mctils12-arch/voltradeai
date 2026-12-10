@@ -25803,3 +25803,11 @@ Also not scheduled although a builder exists: the GEM set (8 files under datacor
   - A TS test: the pages concatenated equal the full list.
   - A Python test: fetch_hexes paged equals unpaged against a stub server.
 - UPDATE 2026-12-09 (same cold-scan PR, second commit): the 503 half is DONE, not filed. On a 503, `fetch_hexes` now waits as the route's Retry-After says, capped at 300 s, and uses 60 s when the header is absent or not a number. It asks at most 10 times and then raises the server's HTTPError, so a 503 is never read as an empty list. Any other error is raised at once without retrying. The change is about 15 lines plus two imports; tests are in test_entity_spine.py. The paging half (since= / limit / cursor) stays open as above.
+
+
+## 2026-12-09 — SERVING: /api/data/aircraft/fleet takes 9.5 s with no tails given (found by the first run of scripts/data_route_sweep.py)
+- [OPEN] (fl-1) Baseline on production v1.0.1685, 2026-12-10T00:52Z, server up 18 minutes: `GET /api/data/aircraft/fleet` answered 200 after 9.49 s to the first byte, 7,825 bytes. Every other of the 138 routes asked answered its first byte in under 5 s (median 0.07 s).
+- WHAT IT DOES (read, not yet measured in parts): with no tails in the query it resolves the server's whole tracked list and runs one scan of the newest hour files (server/aircraftTrackData.ts).
+- NOT KNOWN: who calls it without tails (a page, the analyst tool, nobody), whether the 9.5 s is a cold cost paid once per boot like the two fixed in v1.0.1680 or paid on every request, and its event-loop cost while it scans.
+- NEXT, own PR: ask it twice in a row on production (cold against warm), read its callers in client/ and server/, then either hold its answer like the fleet series (background pass, 503 + Retry-After while warming) or require tails. TESTABLE FORM: second request under 1 s; the sweep's verdict for the route turns ok.
+- Also from the sweep's own limits: the 45 key-gated /api/v1/data routes are never asked, so the sweep cannot see one hang; sweeping them needs a test key (owner's call).
