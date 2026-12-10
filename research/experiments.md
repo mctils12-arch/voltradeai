@@ -125421,7 +125421,7 @@ CHECKS:
 - No server, client or bot code changed; server/bot.ts and frozen paths are untouched (empty diff).
 STARVED: no.
 
-## 2026-12-10 [PRODUCT] — T-CLIENT + one datacore route (server/aircraftGroupFind.ts new; client/src/lib/air/fleetClusters.ts, fleetGroupNav.ts, components/AirlineGroupNav.tsx new; a one-line registration in globalAircraft.ts; the legend wiring in datamap.tsx): "Take me there" on an airline (GridVision overhaul, Workstream C item 4) (v__TBD__)
+## 2026-12-10 [PRODUCT] — T-CLIENT + one datacore route (server/aircraftGroupFind.ts new; client/src/lib/air/fleetClusters.ts, fleetGroupNav.ts, components/AirlineGroupNav.tsx new; a one-line registration in globalAircraft.ts; the legend wiring in datamap.tsx): "Take me there" on an airline (GridVision overhaul, Workstream C item 4) (v1.0.1694)
 
 OWNER'S ASK: "Tapping 'American' must filter to American flights AND move the camera to where most of them are, anywhere in the world." Before this, airFilter.ts filtered only the rows already loaded in the viewport, so it could not find planes outside the view.
 
@@ -125482,4 +125482,11 @@ NOT DONE / LATER SLICES:
 - type (the snapshot carries `type`: a `type=` parameter on the same route);
 - ship class (the vessel snapshot and its class decode, a sibling route).
 - AIRLINE_PRESETS is unchanged: the owner's sentence about it was cut off.
+LEAD REVIEW (same PR, before merge):
+- FOUND: the control lives in the Legend's body, which unmounts when the Legend is closed, the aircraft layer is switched off, or the Moon view is entered. Mounted again with an airline still picked, it flew the camera again. Opening the Legend must not move the map.
+- FIX: only a prefix that changed while the control was on screen is the user's pick (fleetGroupNav.isUsersPick). A control that mounts on an airline already picked shows the count and a "Take me there ›" button; the first tap goes to the cluster it shows, later taps step on (nextFleetStep, fleetStepWords).
+- FOUND: the worldwide route runs the provider compliance check on every request (providerCompliance.complianceAuditTick); the new route serves rows of the same providers and did not. It does now, on refused requests too.
+- TESTS ADDED: one unit test for the pick rule and the button's steps, one route test for the compliance check (16 tests in the two files, all pass). Harness: after Next, the Legend is closed and opened again; at 390, 768 and 1440 the button read "Take me there ›", the camera had moved 0.0 km, and the tap ended on 38.56,-95.15 with "Next cluster ›". Whole data page: 31 results PASS, 0 hard failures. Python suite as CI runs it: 5,722 passed.
+- SCREENSHOT READ BY THE LEAD (390): the open Legend with American on, "1 of 5 · 40 planes" and a full-height "Next cluster ›" button, inside the Legend, clear of the compass and the bottom nav.
+- NOT MEASURED YET: whether production's snapshot is filled when the map is zoomed in and nobody has the worldwide feed open. The route reads the snapshot only and is safe to call; the reading goes into an addendum after deploy.
 STARVED: no.
