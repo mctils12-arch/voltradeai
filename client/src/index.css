@@ -6152,4 +6152,79 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 @media (prefers-reduced-motion: reduce) {
   /* no animated fade: they still hide, at once */
   .vt-map-page :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) { transition: none; }
+/* ── the map's one search field (GridVision Workstream C item 3, first slice,
+   2026-12-10; components/MapSearch.tsx). Top left, right of the button rail
+   and left of the layers button; its sheet opens under it. While the sheet is
+   open the floating Legend steps aside (its "?" brings it back), and below
+   1280px the nav cluster folds to its north-lock button, as it does for the
+   analyst pane, so the sheet never sits on it. Targets are 44px. */
+.vt-map-search {
+  position: absolute; top: 12px; left: 68px; z-index: 13;
+  width: min(360px, calc(100% - 136px));
+  font-family: var(--font-body);
+}
+.vt-map-search-field {
+  display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 4px 0 12px;
+  background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.25); border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.vt-map-search-field:focus-within { border-color: var(--accent, #4d9fff); }
+.vt-map-search-glass { color: var(--text-tertiary); flex: none; }
+.vt-map-search-field input {
+  flex: 1 1 auto; min-width: 0; height: 40px; background: transparent; border: none; outline: none;
+  color: var(--text-primary); font-size: 14px; font-family: var(--font-body);
+}
+.vt-map-search-field input::-webkit-search-cancel-button { display: none; }
+.vt-map-search-clear, .vt-map-search-close, .vt-map-search-key {
+  flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: none; color: var(--text-secondary); cursor: pointer; border-radius: 8px;
+}
+.vt-map-search-clear:hover, .vt-map-search-close:hover, .vt-map-search-key:hover { color: var(--text-primary); }
+.vt-map-search-key { font-family: var(--font-mono); font-size: 15px; font-weight: 700; border: 1px solid rgba(77, 159, 255, 0.25); width: 36px; height: 36px; border-radius: 50%; }
+.vt-map-search-sheet {
+  margin-top: 8px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(8, 16, 30, 0.97); border: 1px solid rgba(77, 159, 255, 0.2); border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); padding: 4px 8px 8px;
+}
+.vt-map-search-head {
+  display: flex; align-items: center; gap: 4px; padding: 0 0 0 6px;
+  color: var(--text-tertiary); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase;
+}
+.vt-map-search-head > span { flex: 1 1 auto; }
+.vt-map-search-sheet .vt-fleet-nav { padding: 0 6px 6px; }
+.vt-map-search-list, .vt-map-search-list ul { list-style: none; margin: 0; padding: 0; }
+.vt-map-search-group { margin-top: 6px; }
+.vt-map-search-group-head {
+  display: flex; align-items: center; gap: 8px; padding: 4px 6px;
+  color: var(--text-secondary); font-size: 12px; font-weight: 600;
+}
+.vt-map-search-group-head > span:nth-child(2) { flex: 1 1 auto; }
+.vt-map-search-count {
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary);
+  border: 1px solid rgba(77, 159, 255, 0.2); border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums;
+}
+.vt-map-search-noicon { width: 16px; text-align: center; color: var(--text-tertiary); }
+.vt-map-search-note { padding: 0 6px 4px; color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
+.vt-map-search-unavailable { margin-top: 6px; border-top: 1px solid rgba(77, 159, 255, 0.12); padding-top: 6px; }
+.vt-map-search-opt {
+  display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 4px 8px;
+  border-radius: 8px; cursor: pointer;
+}
+.vt-map-search-opt-on { background: rgba(77, 159, 255, 0.14); }
+.vt-map-search-opt-title { color: var(--text-primary); font-size: 13px; }
+.vt-map-search-opt-sub { color: var(--text-tertiary); font-size: 11px; }
+.vt-map-search-status {
+  margin-top: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.4;
+  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary); border: 1px solid rgba(77, 159, 255, 0.15);
+}
+.vt-map-page[data-vt-search-open="true"] .vt-legend-float { display: none; }
+@media (max-width: 1279px) {
+  .vt-map-page[data-vt-search-open="true"] .vt-nav-fab { display: flex; }
+  .vt-map-page[data-vt-search-open="true"] .vt-nav-cluster { display: none; }
+}
+/* phone: the sheet stops above the north-lock button and the scale bar */
+@media (max-width: 767px) {
+  .vt-map-search { width: calc(100% - 136px); }
+  .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
+  .vt-map-search-opt-title { font-size: 14px; }
 }
