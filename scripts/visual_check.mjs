@@ -7818,7 +7818,7 @@ async function main() {
               const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
               covered = hit && !(hit === nxt || nxt.contains(hit)) ? String(hit.className).slice(0, 40) : null;
             }
-            return { label: lab ? lab.textContent : null, note: document.querySelector('[data-testid="fleet-nav-note"]')?.textContent || null,
+            return { label: lab ? lab.textContent : null, words: nxt ? (nxt.textContent || "").trim() : null, note: document.querySelector('[data-testid="fleet-nav-note"]')?.textContent || null,
                      center: c ? { lng: c.lng, lat: c.lat } : null, box, covered, vw: innerWidth, vh: innerHeight };
           });
           // the camera is put back afterwards, so the batteries below start from the same view
@@ -7845,6 +7845,25 @@ async function main() {
           if (b.label !== "2 of 5 · 25 planes") fail(`after Next the control reads "${b.label}", expected "2 of 5 · 25 planes"`);
           if (!b.center || km(b.center, { lat: 50.05, lng: 8.11 }) > 150) fail(`Next ended the camera at ${JSON.stringify(b.center)}, not on the second cluster (50.05, 8.11)`);
           await page.screenshot({ path: path.join(OUT, `${name}-take-me-there-next-${vp.w}.png`) });
+          // MOUNTING IS NOT A PICK (lead review 2026-12-10): the Legend's body unmounts when the Legend is closed. Opened
+          // again with American still picked, the control must show the count and a "Take me there" button and leave
+          // the camera where the user left it (Europe); the tap then goes to the cluster the control shows (the US).
+          await page.click(".vt-legend-head", { timeout: 1500 });
+          await page.waitForSelector('[data-testid="fleet-nav-label"]', { state: "detached", timeout: 3000 });
+          await page.click(".vt-legend-head", { timeout: 1500 });
+          await page.waitForSelector('[data-testid="fleet-nav-label"]', { timeout: 5000 });
+          await settle();
+          const c = await read();
+          if (c.label !== "1 of 5 · 40 planes") fail(`reopened, the control reads "${c.label}", expected "1 of 5 · 40 planes"`);
+          if (c.words !== "Take me there ›") fail(`reopened, the button reads "${c.words}", expected "Take me there ›"`);
+          if (!c.center || !b.center || km(c.center, b.center) > 5) fail(`reopening the Legend moved the camera from ${JSON.stringify(b.center)} to ${JSON.stringify(c.center)}`);
+          await page.click('[data-testid="fleet-nav-next"]', { timeout: 1500 });
+          await settle();
+          const d = await read();
+          if (d.label !== "1 of 5 · 40 planes") fail(`after "Take me there" the control reads "${d.label}", expected "1 of 5 · 40 planes"`);
+          if (d.words !== "Next cluster ›") fail(`after "Take me there" the button reads "${d.words}", expected "Next cluster ›"`);
+          if (!d.center || km(d.center, { lat: 38.56, lng: -95.15 }) > 150) fail(`"Take me there" ended the camera at ${JSON.stringify(d.center)}, not on the cluster shown (38.56, -95.15)`);
+          checks.info.takeMeThereReopen = `reopened: "${c.words}", camera moved ${c.center && b.center ? km(c.center, b.center).toFixed(1) : "?"} km; tap -> ${d.center ? `${d.center.lat.toFixed(2)},${d.center.lng.toFixed(2)}` : "?"}, "${d.words}"`;
           checks.info.takeMeThere = `${a.label} -> ${b.label}; camera ${a.center ? `${a.center.lat.toFixed(2)},${a.center.lng.toFixed(2)}` : "?"} -> ${b.center ? `${b.center.lat.toFixed(2)},${b.center.lng.toFixed(2)}` : "?"}; next ${a.box ? Math.round(a.box.h) : "?"}px`;
           await chip.click({ timeout: 1500 }).catch(() => {});
           if (view0) await page.evaluate((v) => window.__vtMap?.jumpTo(v), view0);

@@ -87,6 +87,21 @@ async function serve(snapshot: GlobalSnapshot, fn: (base: string) => Promise<voi
   try { await fn(`http://127.0.0.1:${(srv.address() as AddressInfo).port}`); } finally { srv.close(); }
 }
 
+test("every request runs the provider compliance check the worldwide route runs, a refused one included", async () => {
+  const snap = new GlobalSnapshot();
+  let ticks = 0;
+  const app = express();
+  registerAircraftGroupRoute(app, { snapshot: snap, now: () => NOW, onRequest: () => { ticks++; } });
+  const srv = app.listen(0);
+  try {
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    assert.equal((await fetch(`${base}/api/data/aircraft/group?prefix=AAL`)).status, 200);
+    assert.equal(ticks, 1);
+    assert.equal((await fetch(`${base}/api/data/aircraft/group?prefix=*`)).status, 400);
+    assert.equal(ticks, 2);
+  } finally { srv.close(); }
+});
+
 test("route: 400 on a bad prefix; Cache-Control; one body per prefix and snapshot version", async () => {
   const snap = new GlobalSnapshot();
   snap.ingest({ provider: "adsblol", origin: "sweep-type", fetchedAt: NOW, upstreamNowMs: NOW, aircraft: [

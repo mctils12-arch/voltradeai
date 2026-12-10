@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { clusterFleet, clusterZoom, greatCircleKm, sphericalCenter, type FleetPoint } from "./fleetClusters.js";
-import { buildFleetNav, clusterLabel, fleetNote, flyTargetOf, type FleetGroupAnswer } from "./fleetGroupNav.js";
+import { buildFleetNav, clusterLabel, fleetNote, fleetStepWords, flyTargetOf, isUsersPick, nextFleetStep, type FleetGroupAnswer } from "./fleetGroupNav.js";
 
 /** deterministic pseudo-random (LCG) */
 function rng(seed: number) {
@@ -90,4 +90,32 @@ test("the control's words: '2 of 5 · 14 planes', the honest note, and the empty
   assert.equal(fleetNote(none), "No AAL* callsigns with a current position in the worldwide snapshot 12 s old, 11,842 planes held.");
   const empty = buildFleetNav(answer({ rows: [], matched: 0, matched_fresh: 0, returned: 0, snapshot: { rows: 0, last_ingest_at: null, age_s: null, state: "empty", note: "The server holds no worldwide aircraft snapshot right now. Nothing was fetched for this request." } }));
   assert.match(fleetNote(empty), /^The server holds no worldwide aircraft snapshot/);
+});
+
+test("the camera moves on the user's pick only: a control that mounts on an airline already picked waits for a tap", () => {
+  // the Legend reopened (or the aircraft layer toggled back on) with American still picked
+  assert.equal(isUsersPick("AAL", "AAL", false), false, "mounting is not a pick");
+  // no airline at mount, then the user picks one
+  assert.equal(isUsersPick(null, "AAL", true), true);
+  // mounted on American, the user switches to Delta, then back to American
+  assert.equal(isUsersPick("AAL", "DAL", true), true);
+  assert.equal(isUsersPick("AAL", "AAL", true), true, "picked again after a change is a pick");
+  // nothing picked never flies
+  assert.equal(isUsersPick("AAL", null, true), false);
+  assert.equal(isUsersPick(null, null, false), false);
+
+  // the waiting control: the first tap goes to the cluster it shows, not past it
+  const waiting = { index: 0, flown: false };
+  assert.equal(fleetStepWords(waiting, 5), "Take me there ›");
+  assert.equal(fleetStepWords(waiting, 1), "Take me there ›", "one cluster still needs a way to go there");
+  assert.deepEqual(nextFleetStep(waiting, 5), { index: 0, flown: true });
+  // after that it steps and wraps
+  assert.equal(fleetStepWords({ index: 0, flown: true }, 5), "Next cluster ›");
+  assert.deepEqual(nextFleetStep({ index: 0, flown: true }, 5), { index: 1, flown: true });
+  assert.deepEqual(nextFleetStep({ index: 4, flown: true }, 5), { index: 0, flown: true });
+  // one cluster, already there: nothing left for the button to do
+  assert.equal(fleetStepWords({ index: 0, flown: true }, 1), null);
+  // no match: no button, no step
+  assert.equal(fleetStepWords(waiting, 0), null);
+  assert.deepEqual(nextFleetStep(waiting, 0), waiting);
 });

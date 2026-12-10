@@ -520,7 +520,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
 
   // "Take me there" on an airline: a callsign prefix over this snapshot only
   // (no upstream request, no demand mark — aircraftGroupFind.ts)
-  registerAircraftGroupRoute(app, { snapshot, now });
+  registerAircraftGroupRoute(app, { snapshot, now, onRequest: complianceAuditTick });
 
   // ONE aircraft's live row — the SELECTED/WATCHED aircraft's lookup + fast
   // lane (field bugs 2026-09-30: a watched plane opened off-viewport got a

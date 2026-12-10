@@ -63,6 +63,32 @@ function ageWords(s: number | null): string {
   return `${Math.round(s / 3600)} h old`;
 }
 
+/** WHEN THE CAMERA MAY MOVE (lead review 2026-12-10). The control lives in
+ *  the Legend, which unmounts and mounts again (Legend closed and reopened,
+ *  the aircraft layer toggled, the Moon view entered and left) while an
+ *  airline stays picked. Mounting is not a pick: only a prefix that CHANGED
+ *  while the control was on screen flies the camera. A control that mounted
+ *  on an airline already picked shows the count and a "Take me there" button
+ *  instead, so the view the user left is never moved for them. */
+export function isUsersPick(prefixAtMount: string | null, prefix: string | null, changedSinceMount: boolean): boolean {
+  return !!prefix && (changedSinceMount || prefix !== prefixAtMount);
+}
+
+export interface FleetStep { index: number; flown: boolean }
+/** The control's button: the first tap of a control that has not moved the
+ *  camera yet goes to the cluster it SHOWS; after that each tap steps on. */
+export function nextFleetStep(s: FleetStep, clusterCount: number): FleetStep {
+  if (clusterCount <= 0) return s;
+  if (!s.flown) return { index: s.index, flown: true };
+  return { index: (s.index + 1) % clusterCount, flown: true };
+}
+/** The button's words; null when there is nothing for it to do. */
+export function fleetStepWords(s: FleetStep, clusterCount: number): string | null {
+  if (clusterCount <= 0) return null;
+  if (!s.flown) return "Take me there ›";
+  return clusterCount > 1 ? "Next cluster ›" : null;
+}
+
 /** "2 of 5 · 14 planes" */
 export function clusterLabel(nav: FleetNav, index: number): string {
   const c = nav.clusters[index];

@@ -147,10 +147,17 @@ export function findGroup(rows: Iterable<SnapRow>, prefix: string, nowMs: number
   };
 }
 
-export function registerAircraftGroupRoute(app: Express, deps: { snapshot: GlobalSnapshot; now?: () => number }): void {
+export function registerAircraftGroupRoute(app: Express, deps: {
+  snapshot: GlobalSnapshot; now?: () => number;
+  /** runs on every request, valid or not: the worldwide route's provider
+   *  compliance check (providerCompliance.complianceAuditTick). This route
+   *  serves rows of the same providers, so it is audited the same way. */
+  onRequest?: () => void;
+}): void {
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { at: number; body: string }>();
   app.get("/api/data/aircraft/group", (req, res) => {
+    deps.onRequest?.();
     const prefix = parseGroupPrefix((req.query as Record<string, unknown>).prefix);
     if (!prefix) {
       return res.status(400).json({ error: "prefix: 2-4 letters or digits (an ICAO airline code, e.g. AAL)" });
