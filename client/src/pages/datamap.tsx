@@ -145,6 +145,8 @@ import { SatFinder } from "@/components/SatFinder";
 import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
 import { loadRealModel, realModelLabel } from "@/lib/orbital/realMesh";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
+import { AirlineGroupNav } from "@/components/AirlineGroupNav";
+import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 // EARTH TWIN E4-1 (identity before models): SATCAT metadata + the curated
 // operator→ticker map turn a clicked point into "small payload, CubeSat-class
 // size, owned by X, launched Y" — formatting lives in lib/orbital/identity
@@ -1663,6 +1665,8 @@ interface LegendPanelProps {
   wlTick: number;
   onFindPlane: (q: string, setNote: (note: string | null) => void) => string | null;
   onOpenWatched: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null }) => void;
+  /** "Take me there" on an airline (2026-12-10): stable parent callback */
+  onFleetFly: (t: FlyTarget) => void;
 }
 
 const LegendPanel = memo(function LegendPanel({
@@ -1675,7 +1679,7 @@ const LegendPanel = memo(function LegendPanel({
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
-  wlTick, onFindPlane, onOpenWatched,
+  wlTick, onFindPlane, onOpenWatched, onFleetFly,
 }: LegendPanelProps) {
   // plane search feedback is legend-local state (memo-safe)
   const [airSearchMiss, setAirSearchMiss] = useState<string | null>(null);
@@ -1770,6 +1774,7 @@ const LegendPanel = memo(function LegendPanel({
                     {airFilter && (
                       <span className="vt-legend-note">showing only callsigns {airFilter}* (broadcast flight IDs — the operator's ICAO code; charters/GA under other callsigns won't match)</span>
                     )}
+                    <AirlineGroupNav prefix={airFilter} onFly={onFleetFly} />
                     {/* plane-tracking T3 (2026-08-08): find a plane by tail
                         number / callsign / hex / type over the CURRENT
                         snapshot, and the persistent watchlist. Parent handles
@@ -5839,6 +5844,13 @@ export default function DataMapPage() {
    *  lives — the search/watchlist paths reuse the exact plane-click path */
   const airClickRef = useRef<((p: any, lngLat: any) => void | Promise<void>) | null>(null);
   const findAbortRef = useRef<AbortController | null>(null);
+  // "Take me there" on an airline (2026-12-10): the legend's cluster control
+  // asks for a camera move on the user's pick or tap — never a map event (Law I)
+  const fleetFlyCb = useCallback((t: FlyTarget) => {
+    try { mapRef.current?.easeTo({ center: [t.lon, t.lat], zoom: t.zoom, duration: 1200 }); } catch (e) {
+      bmark("fleet-fly-failed", { err: String(e).slice(0, 80) });
+    }
+  }, []);
   const findPlaneCb = useCallback((q: string, setNote: (note: string | null) => void): string | null => {
     const Q = q.trim().toUpperCase();
     findAbortRef.current?.abort(); // a newer search supersedes a pending one
@@ -17021,6 +17033,7 @@ export default function DataMapPage() {
             applySatGroup={applySatGroup} setSatGroupOrbits={setSatGroupOrbits}
             onFindSat={findSat} seafloorConfShares={seafloorConfShares}
             wlTick={wlTick} onFindPlane={findPlaneCb} onOpenWatched={openWatchedCb}
+            onFleetFly={fleetFlyCb}
           />
         </div>
       )}
