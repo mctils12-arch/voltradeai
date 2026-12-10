@@ -223,6 +223,22 @@ export function cycleBadge(c: CycleInfo | null | undefined): string {
   return `CIFP ${c.ident}${to}`;
 }
 
+/** d-TPP edition dates arrive as the metafile writes them ("0901Z  09/03/26"). */
+function dtppDate(s: string | null | undefined): string | null {
+  const m = /(\d{2})(\d{2})Z\s+(\d{2})\/(\d{2})\/(\d{2})/.exec(s ?? "");
+  if (!m) return null;
+  const d = new Date(Date.UTC(2000 + Number(m[5]), Number(m[3]) - 1, Number(m[4]), Number(m[1]), Number(m[2])));
+  return Number.isFinite(d.getTime()) ? d.toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) : null;
+}
+
+/** "d-TPP 2609 · effective Sep 3 – Oct 1" — the plate's own cycle, shown next
+ *  to the plate (the panel's top line can scroll away from it). */
+export function plateCycleText(c: CycleInfo | null | undefined): string {
+  if (!c?.ident) return "d-TPP cycle unknown";
+  const from = dtppDate(c.from), to = dtppDate(c.to);
+  return `d-TPP ${c.ident}${from && to ? ` · effective ${from} – ${to}` : ""}`;
+}
+
 export function filedLabel(kind: "DP" | "STAR", p: FiledProc): string {
   const tr = p.transition ? ` · ${p.transition} transition` : "";
   const v = p.versionMismatch && p.filedAs ? ` (filed ${p.filedAs})` : "";

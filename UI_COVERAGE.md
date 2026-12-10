@@ -200,7 +200,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/procedures/flight/:callsign` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport/:procId/path` | `server/procedures.ts` | a page calls it |
-| route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf` | `server/procedures.ts` | the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06 |
+| route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf` | `server/procedures.ts` | the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06; since 2026-12-09 every answer carries X-Not-For-Navigation (and the PDF and redirect X-FAA-Cycle + X-FAA-Cycle-Effective), and the selected procedure shows 'NOT FOR NAVIGATION · d-TPP <cycle> · effective <from> – <to>' beside View plate / Open PDF (data-vt-plate-notice) |
 | route | `GET /api/data/plates/:airport/:pdf` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef` | `server/procedures.ts` | the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |

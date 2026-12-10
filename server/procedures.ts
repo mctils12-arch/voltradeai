@@ -55,6 +55,18 @@ import { createProcRollover } from "./procCycleRollover";
 import { beat } from "./jobHeartbeat";
 
 export const NOT_FOR_NAVIGATION = "NOT FOR NAVIGATION — FAA CIFP/d-TPP data drawn for situational awareness only.";
+/** The same notice as an HTTP header value: header values must be ASCII
+ *  (Node refuses the em dash), so the dash is a hyphen. Sent on every answer
+ *  of the plate routes, PDF, redirect and error alike (2026-12-09). */
+export const NOT_FOR_NAVIGATION_HEADER = NOT_FOR_NAVIGATION.replace(/—/g, "-");
+/** The plate's d-TPP cycle on the PDF answer: ident, and its effective
+ *  interval (ISO start/end) so a saved or forwarded PDF still says when it was valid. */
+export function setPlateNotice(res: Response, cycle: AiracCycle | null): void {
+  res.setHeader("X-Not-For-Navigation", NOT_FOR_NAVIGATION_HEADER);
+  if (!cycle) return;
+  res.setHeader("X-FAA-Cycle", cycle.ident);
+  res.setHeader("X-FAA-Cycle-Effective", `${cycle.effective}/${cycle.expires}`);
+}
 export const APPROACH_HONESTY =
   "Approaches are assigned by ATC, not filed: these are SUGGESTIONS from the destination's runways and the latest METAR wind — the aircraft may fly any of them, or a visual.";
 
@@ -456,12 +468,12 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
   const plateFor = async (req: Request, res: Response) => {
     const id = normAirport(String(req.params.airport));
     const pdf = String(req.params.pdf || "").toUpperCase();
-    if (!id || !/^[A-Z0-9_]{2,40}\.PDF$/.test(pdf)) { res.status(400).json({ error: "airport and plate PDF name required" }); return null; }
+    if (!id || !/^[A-Z0-9_]{2,40}\.PDF$/.test(pdf)) { res.status(400).json({ error: "airport and plate PDF name required", notForNavigation: NOT_FOR_NAVIGATION }); return null; }
     let d: { idx: DtppIndex; cycle: AiracCycle };
-    try { d = await ctx().dtpp.get(); } catch (e: unknown) { res.status(503).json({ error: `FAA d-TPP unavailable: ${errMsg(e)}` }); return null; }
+    try { d = await ctx().dtpp.get(); } catch (e: unknown) { res.status(503).json({ error: `FAA d-TPP unavailable: ${errMsg(e)}`, notForNavigation: NOT_FOR_NAVIGATION }); return null; }
     const dap = d.idx.airports.get(id) ?? d.idx.airports.get(id.replace(/^K/, ""));
     const chart = dap?.charts.find((c) => c.pdf.toUpperCase() === pdf);
-    if (!chart) { res.status(404).json({ error: `${pdf} is not a ${id} chart in d-TPP cycle ${d.cycle.ident}` }); return null; }
+    if (!chart) { setPlateNotice(res, d.cycle); res.status(404).json({ error: `${pdf} is not a ${id} chart in d-TPP cycle ${d.cycle.ident}`, notForNavigation: NOT_FOR_NAVIGATION }); return null; }
     return { id, pdf, chart, cycle: d.cycle };
   };
 
@@ -472,10 +484,12 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
       res.setHeader("Cache-Control", plateCacheControl(requestedCycle, p.cycle.ident));
       res.setHeader("X-Plate-Cycle", p.cycle.ident);            // Law V: the response says which cycle it is
       res.setHeader("X-Plate-Source", got.source);
+      setPlateNotice(res, p.cycle);                              // hit or miss: the bytes never travel without the notice
       res.setHeader("Content-Disposition", `inline; filename="${p.pdf}"`);
       res.end(got.body);
     } catch (e: unknown) {
-      res.status(502).json({ error: `plate fetch failed: ${errMsg(e)}` });
+      setPlateNotice(res, p.cycle);
+      res.status(502).json({ error: `plate fetch failed: ${errMsg(e)}`, notForNavigation: NOT_FOR_NAVIGATION });
     }
   };
 
@@ -489,16 +503,18 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
     const q = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Plate-Cycle", p.cycle.ident);
+    setPlateNotice(res, p.cycle);
     res.redirect(302, `${plateUrl(p.id, p.pdf, p.cycle.ident)}${suffix}${q}`);
     return true;
   };
   const badCycle = (req: Request, res: Response): boolean => {
     if (/^\d{4}$/.test(String(req.params.cycle))) return false;
-    res.status(400).json({ error: "cycle must be a 4-digit AIRAC ident" });
+    res.status(400).json({ error: "cycle must be a 4-digit AIRAC ident", notForNavigation: NOT_FOR_NAVIGATION });
     return true;
   };
 
   app.get("/api/data/plates/cycle/:cycle/:airport/:pdf", async (req: Request, res: Response) => {
+    setPlateNotice(res, null);   // every answer, error included, before the cycle is known
     if (badCycle(req, res)) return;
     const p = await plateFor(req, res);
     if (!p || pinnedMismatch(req, res, p, "")) return;
@@ -507,6 +523,7 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
 
   // legacy cycle-less URL (handed out before 2026-12-06): the served cycle, short-cached
   app.get("/api/data/plates/:airport/:pdf", async (req: Request, res: Response) => {
+    setPlateNotice(res, null);
     const p = await plateFor(req, res);
     if (!p) return;
     await sendPlate(res, p, null);

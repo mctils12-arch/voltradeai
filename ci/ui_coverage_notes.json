@@ -91,7 +91,7 @@
   ],
   "GET /api/data/plates/cycle/:cycle/:airport/:pdf": [
    "surfaced",
-   "the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06"
+   "the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06; since 2026-12-09 every answer carries X-Not-For-Navigation (and the PDF and redirect X-FAA-Cycle + X-FAA-Cycle-Effective), and the selected procedure shows 'NOT FOR NAVIGATION · d-TPP <cycle> · effective <from> – <to>' beside View plate / Open PDF (data-vt-plate-notice)"
   ],
   "GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef": [
    "surfaced",

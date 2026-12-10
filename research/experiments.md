@@ -125031,3 +125031,36 @@ TESTS:
 - Python route, health and UI-coverage tests pass.
 - tsc 6 <= 6. Counter pins: assertions 50173 -> 50207, harness_rules_checked 157 -> 158.
 STARVED: no.
+
+## 2026-12-09 [REPAIR] — the not-for-navigation notice travels with the plate PDF (server/procedures.ts, client FlightProcedures.tsx + lib/air/procedures.ts, a replayflight battery check) (VERSION v1.0.1685)
+WHAT WAS WRONG (found by the plate-rollover replay's licensing row, 2026-12-09):
+- The procedure and georef JSON answers carried `notForNavigation`.
+- The plate PDF answers (`/api/data/plates/:airport/:pdf` and `/api/data/plates/cycle/:cycle/:airport/:pdf`) carried only X-Plate-Cycle and X-Plate-Source. The 302 to the served cycle and every JSON error (400 bad name or cycle, 404 not a chart, 503 d-TPP down, 502 plate fetch failed) carried no notice either.
+- So a plate opened with "Open PDF" in a new tab, saved or forwarded travelled with nothing from us saying not for navigation or which cycle it was.
+- In the panel, NOT FOR NAVIGATION and the cycle sat only on the panel's top line. That line scrolls out of view in a 38vh panel, ellipsizes the d-TPP ident on a narrow card, and never showed the d-TPP effective dates.
+WHAT CHANGED:
+- Server:
+  - Every answer of both plate routes now carries `X-Not-For-Navigation`. That is the same notice, with an ASCII hyphen for the em dash, because Node refuses a non-ASCII header value.
+  - The PDF (cache hit and miss), the 302 and the 404/502 errors also carry `X-FAA-Cycle` (ident) and `X-FAA-Cycle-Effective` (ISO start/end).
+  - Every JSON error of those routes now has `notForNavigation`. Because plateFor and badCycle are shared, the georef routes' plateFor/badCycle errors gain it too.
+  - X-Plate-Cycle is kept.
+- 304: these routes answer with res.end and no validator, so the server never answers 304. A conditional request gets a 200 with the notice, and the test pins that. No CDN fronts them in this repo. PlateCache reads R2 objects into the body, so no R2 or proxy headers pass through.
+- Client:
+  - The selected procedure now shows "NOT FOR NAVIGATION · d-TPP 2609 · effective Sep 3 – Oct 1" right above View plate / Open PDF (`data-vt-plate-notice`). The warning is orange, as on the panel's top line.
+  - The line wraps rather than ellipsizes: at the 322px card width an ellipsis cut the dates, which the first harness run caught.
+  - The dates come from the d-TPP metafile's from/to edition dates (new `plateCycleText`). With no dates it shows the ident only, never invented dates.
+TESTS:
+- server/procedures.test.ts, 1 new test covering every answer path of both routes: miss, hit, cycle-less, conditional request, 302, 400 x3, 404 x2, 503 x2, 502 x2. It also checks that the header is ASCII.
+- CONTROL: main's procedures.ts plus only the exported constant fails the test (X-Not-For-Navigation is null on the first PDF answer).
+- client procedures.test.ts: plateCycleText with dates, without dates, with a garbled date, and null.
+- 46/46 across procedures, procCycleRollover, dtpp and the client procedures tests.
+- `replayflight` battery: a new 2b step opens the card's Procedures row on a filed-STAR fixture. It requires the line's exact text inside the selected-procedure block and before the Open PDF control, inside the panel and the window, not cut off, and at most 2 lines.
+  - The step fails on the first (ellipsized) version: full=false at 1440 and 390.
+  - It now has 0 hard failures at 1440/390/S24. Screenshots: .visual/data-replayflight-platenotice-{1440,390,s24}.png.
+- tsc 6 <= 6. counter_ratchet OK (assertions 50323 -> 50342).
+DOCS:
+- datacore/LICENSING_AUDIT.md FAA row updated.
+- UI_COVERAGE.md is regenerated from ci/ui_coverage_notes.json (plates/cycle row).
+NOT DONE / NOTED:
+- At 1440 the floating Legend covers the card's lower half, including this panel, in the harness screenshot. This predates this change: the battery's own comment records it.
+STARVED: no.

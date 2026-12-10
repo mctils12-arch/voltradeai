@@ -10874,6 +10874,25 @@ async function main() {
       page.on("pageerror", (e) => rfErrors.push(e.message));
       await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
       await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+      // the procedures row of the same card (2026-12-09): a filed STAR with its FAA plate, so the plate notice
+      // line ("NOT FOR NAVIGATION · d-TPP <cycle> · effective <from> – <to>") can be read beside the plate controls
+      await page.route("**/api/data/procedures/**", (route) => {
+        const u = new URL(route.request().url());
+        if (u.pathname.startsWith("/api/data/procedures/flight/")) {
+          const chart = { name: "BLEWE FIVE", code: "STAR", pdf: "00556BLEWE.PDF", url: "/api/data/plates/cycle/2609/KAUS/00556BLEWE.PDF", amdt: null, amdtDate: null };
+          return json(route, {
+            callsign: "N252QS", planSource: "FILED_FAA", departure: { icao: "KSEA", name: null }, arrival: { icao: "KAUS", name: null },
+            filed: { dp: null, star: { id: "BLEWE5", kind: "STAR", name: "BLEWE FIVE", runway: null, typeName: null, transitions: [], runways: [], charts: [chart], transition: "ACT", filedAs: null, versionMismatch: false, airport: "KAUS" }, note: "" },
+            suggestedApproaches: [], wind: null,
+            cycle: { ident: "2609", effective: "2026-09-03T09:01:00.000Z", expires: "2026-10-01T09:01:00.000Z" },
+            dtppCycle: { ident: "2609", from: "0901Z  09/03/26", to: "0901Z  10/01/26" }, dtppError: null,
+            approachHonesty: "Approaches are assigned by ATC.", notForNavigation: "NOT FOR NAVIGATION",
+          });
+        }
+        if (u.pathname.endsWith("/path")) return json(route, { type: "FeatureCollection", features: [] });
+        return route.fulfill({ status: 404, contentType: "application/json", body: "{}" });
+      });
+      await page.route("**/api/data/plates/**", (route) => json(route, { georeferenced: false, reason: "fixture: not georeferenced", rmsNm: null, maxResidualNm: null, controlPoints: [], scaleNmPerInch: null, page: { width: 400, height: 600, rotate: 0 }, planView: null, corners: null, embeddedGeoPdf: false, embeddedAgreementNm: null }));
       await page.route("**/api/data/track/aircraft/**", (route) => {
         const u = new URL(route.request().url());
         const hex = u.pathname.split("/").pop();
@@ -11012,6 +11031,29 @@ async function main() {
         if (w < 640 && card.btn.h < 44) fail(`@${tag}: the control is ${card.btn.h}px tall (44 on a phone)`);
         await page.locator('[data-testid="plane-watch-trips"]').scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({ path: path.join(OUT, `data-replayflight-card-${tag}.png`) }).catch(() => {});
+        // 2b ── the procedures row: the plate notice beside the plate controls, inside the panel and the window
+        await page.click("[data-vt-procedures-toggle]", { timeout: 3000 }).catch(() => {});
+        const pn = await page.waitForSelector("[data-vt-plate-notice]", { timeout: 8000 }).catch(() => null);
+        if (!pn) fail(`@${tag}: a selected procedure with a plate shows no not-for-navigation line beside the plate controls`);
+        else {
+          const nt = await page.evaluate(() => {
+            const el = document.querySelector("[data-vt-plate-notice]");
+            const panel = el.closest("[data-vt-procedures-panel]");
+            const a = el.getBoundingClientRect(), b = panel.getBoundingClientRect();
+            return { text: (el.textContent || "").trim(), full: el.scrollWidth <= el.clientWidth + 1, lines: Math.round(a.height / (parseFloat(getComputedStyle(el).lineHeight) || 16)), l: a.left, r: a.right, pl: b.left, pr: b.right, vw: window.innerWidth,
+              inSel: !!el.closest("[data-vt-proc-selected]"), beforeButtons: !!(el.nextElementSibling && el.nextElementSibling.querySelector("a[href$='.PDF']")) };
+          });
+          rfInfo[`platenotice_${tag}`] = nt;
+          if (!/^NOT FOR NAVIGATION · d-TPP 2609 · effective Sep 3 – Oct 1$/.test(nt.text)) fail(`@${tag}: the plate notice reads "${nt.text}"`);
+          if (!nt.inSel || !nt.beforeButtons) fail(`@${tag}: the plate notice is not beside the View plate / Open PDF controls ${JSON.stringify(nt)}`);
+          if (nt.l < nt.pl - 1 || nt.r > nt.pr + 1 || nt.r > nt.vw + 1) fail(`@${tag}: the plate notice leaves the panel or the window ${JSON.stringify(nt)}`);
+          if (!nt.full) fail(`@${tag}: the plate notice is cut off ("${nt.text}"): the cycle dates must be readable`);
+          if (nt.lines > 2) fail(`@${tag}: the plate notice takes ${nt.lines} lines (2 at most)`);
+          await page.locator("[data-vt-plate-notice]").scrollIntoViewIfNeeded().catch(() => {});
+          await page.screenshot({ path: path.join(OUT, `data-replayflight-platenotice-${tag}.png`) }).catch(() => {});
+        }
+        await page.click("[data-vt-procedures-toggle]", { timeout: 3000 }).catch(() => {});
+        await page.waitForSelector("[data-vt-procedures-panel]", { state: "detached", timeout: 3000 }).catch(() => {});
 
         // 3 ── click: the Time Machine on that flight's range
         const clickAt = Math.floor(Date.now() / 1000);
