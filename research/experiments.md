@@ -125032,7 +125032,7 @@ TESTS:
 - tsc 6 <= 6. Counter pins: assertions 50173 -> 50207, harness_rules_checked 157 -> 158.
 STARVED: no.
 
-## 2026-12-09 [REPAIR] — the not-for-navigation notice travels with the plate PDF (server/procedures.ts, client FlightProcedures.tsx + lib/air/procedures.ts, a replayflight battery check) (VERSION v__TBD__)
+## 2026-12-09 [REPAIR] — the not-for-navigation notice travels with the plate PDF (server/procedures.ts, client FlightProcedures.tsx + lib/air/procedures.ts, a replayflight battery check) (VERSION v1.0.1685)
 WHAT WAS WRONG (found by the plate-rollover replay's licensing row, 2026-12-09):
 - The procedure and georef JSON answers carried `notForNavigation`.
 - The plate PDF answers (`/api/data/plates/:airport/:pdf` and `/api/data/plates/cycle/:cycle/:airport/:pdf`) carried only X-Plate-Cycle and X-Plate-Source. The 302 to the served cycle and every JSON error (400 bad name or cycle, 404 not a chart, 503 d-TPP down, 502 plate fetch failed) carried no notice either.
