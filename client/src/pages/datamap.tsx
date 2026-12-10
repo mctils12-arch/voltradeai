@@ -92,6 +92,8 @@ const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
+import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
+import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu } from "@/lib/deviceTier";
@@ -580,6 +582,8 @@ interface Detail {
   /** "Replay this flight" (2026-12-08): the flight the card's own track read
    *  returned (lib/replay/flightReplay), for the aircraft id it was read for */
   trailFlight?: CardFlightSummary & { id: string };
+  /** "Replay this voyage" (2026-12-10): the voyage in the ship card's own track read (lib/replay/voyageReplay) */
+  trailVoyage?: CardVoyageSummary & { id: string };
   /** Epoch seconds of the newest archived position — drives the freshness
    *  chip so trail gaps (coverage/sampling) are distinguishable from a
    *  stale feed ([REPAIR 2026-07-05]: trails were a static snapshot). */
@@ -5798,6 +5802,11 @@ export default function DataMapPage() {
         // the flight this read returned is what "Replay this flight" replays — no second read
         const tf = { ...summarizeCardTrack(d), id: id.toLowerCase() };
         setDetail((prev) => (prev && String(prev.trailId || "").toLowerCase() === tf.id ? { ...prev, trailFlight: tf } : prev));
+      }
+      if (kind === "vessels" && !range) {
+        // the voyage this read holds is what "Replay this voyage" replays — no second read
+        const tv = { ...summarizeCardVoyage(d), id: String(id) };
+        setDetail((prev) => (prev && String(prev.trailId || "") === tv.id ? { ...prev, trailVoyage: tv } : prev));
       }
       archivedTrackRef.current = { kind, id, raw };
       // a historical trip replay never merges the live tail — it is history
@@ -17387,6 +17396,9 @@ export default function DataMapPage() {
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>
             </div>
+          )}
+          {detail.kind === "vessel" && detail.trailId && (
+            <VoyageReplayRow mmsi={String(detail.trailId)} voyage={detail.trailVoyage} onOpened={() => setDetailMin(true)} />
           )}
           {/* plane-tracking T3 (2026-08-08): watch toggle + archived trips.
               wlTick re-renders on watchlist mutation from anywhere. */}
