@@ -125282,3 +125282,19 @@ OTHER CHECKS:
 - Counter pins: empty_ts_catch 477 -> 475, ts_any 1183 -> 1182.
 - server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` empty).
 STARVED: no.
+
+## 2026-12-09 [REPAIR] — ADDENDUM to the test data directory entry above: the two bot-module edits, for the owner (manual-review; never merged by a session)
+VERSION: v__TBD__ (the owner merges or not).
+TERRITORY: storage_config.py and system_config.py, the trading bot's path modules. That is why this is on its own branch, claude/loving-gauss-fvz23c-test-data-dir-bot, one commit on top of the test-only branch.
+WHAT IT ADDS: both modules read VOLTRADE_TEST_DATA_DIR first. Only the test harnesses set it.
+- With this, a python process a NODE test starts (server/accountActivities.test.ts's `python3 -c`) is isolated too. Tracer: 0 events under the real dirs, against os.makedirs of /data/voltrade and form4_bulk without it.
+- storage_config's import-time os.makedirs(FORM4_BULK_DIR) now lands in the throwaway directory.
+- Both entries leave the NOT YET ISOLATED list. One remains on it: test_diagnostic_false_positives' own /tmp cache file.
+GUARD: on the server, the variable is IGNORED. The test is any RAILWAY_* variable: Railway injects them in every deployed container, and it is the marker bot_engine.py's survival-mode comment already names. Each module then prints a line on stderr saying it ignored the variable and is using the volume, so the bot can never read an empty temp directory as its kill-switch or drawdown state.
+TESTS (test_test_data_dir.py):
+- production resolution unchanged without the variable;
+- with the variable AND RAILWAY_ENVIRONMENT set: the volume is kept, and both stderr lines are present;
+- a python child inherits the throwaway directory.
+CHECKS: full pytest (3.13) 5,693 passed, 1 skipped; server/accountActivities.test.ts 4/4 under the setup; counter pin and version left to the owner's merge.
+RESTACKED 2026-12-09 onto main 0fcc842 (#2048 merged), so the branch shows only this commit. With the modules honouring the variable, conftest.py's real-state check (main's is_real_state, which compares each name with its value before the repoint) would have taken the session directory itself as "real": every name was flagged at session teardown. conftest now takes the real description from storage_config's production rule (/data/voltrade if /data exists, else /tmp) and maps a value the module already put in the session directory back to its production value. The child-interpreter tests read /data in the child. Full pytest on Python 3.11: normal 5,710 passed, 1 skipped; as on a machine with no volume (scratchpad pytest_no_data.py) 5,709 passed, 1 failed: test_durability's fresh-interpreter test, the simulation's known artifact (its child still sees the real /data).
+STARVED: no.
