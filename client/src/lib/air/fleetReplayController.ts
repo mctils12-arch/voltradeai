@@ -158,6 +158,8 @@ export interface FocusDebug {
   lastT: number | null;
   /** the whole-range read: wanted | loading | ok | empty | failed | null */
   load: string | null;
+  /** honest gaps in the focused track as drawn (holes never bridged) */
+  gaps: number;
 }
 
 /** soft failures the replay tolerates (teardown races, style reloads, a
@@ -1011,6 +1013,7 @@ export class FleetReplayController {
       id, slot: id != null ? this.slotOf.get(id) ?? null : null, hlA: this.layer.getUniforms().hlA,
       inFleet: !!tr, fixes: tr ? tr.n : 0, firstT: tr && tr.n ? tr.t[0] : null, lastT: tr && tr.n ? tr.t[tr.n - 1] : null,
       load: this.trackLoad ? this.trackLoad.state : null,
+      gaps: tr ? tr.gapBefore.reduce((n, g) => n + g, 0) : 0,
     };
   }
 

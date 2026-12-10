@@ -631,6 +631,7 @@ test("focusTrack on a ship: its own vessel track over the range, the archive's c
   const ship = (c as unknown as { tracks: FleetTrack[] }).tracks.find((x) => x.id === "366999001")!;
   const gapAt = Array.from(ship.gapBefore).flatMap((g, k) => (g ? [k] : []));
   assert.deepEqual(gapAt, [30], "one gap, at the coverage hole");
+  assert.equal(focusOf(c).gaps, 1, "the diagnostics report the same one gap");
   // no invented position inside the hole: the ship is held at its last fix briefly, then not drawn
   const holeMid = (ship.t[29] + ship.t[30]) / 2;
   assert.equal(headAt(ship, holeMid), null, "nothing drawn where the archive holds nothing");
