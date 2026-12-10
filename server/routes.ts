@@ -147,6 +147,7 @@ import { bootAttentionPoll, latestAttention, lastAttentionCycle, lookupTickerHis
 import { computeWikiAttentionSignal } from "./wikiAttentionSignal";
 import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts";
 import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
+import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup } from "./fleetUtilization";
@@ -3738,6 +3739,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Ground stops / GDPs / delays / closures; an empty list is a real
   // state (clear NAS), not an error.
   bootFaaPoll();
+  // the pipeline-health history's hourly sample: one /api/health request over
+  // loopback (server/pipelineHealthSampler.ts; ph-1, 2026-12-10). The bot's
+  // handler writes the line; VOLTRADE_HEALTH_SAMPLER=0 turns this off.
+  bootHealthSampler(httpServer);
   // the freshness row judges the change-written faastatus archive on this poller's heartbeat ([RULE-REVIEW] 2026-12-09)
   setHeartbeatSource("faastatus", () => faaPollHeartbeat());
   app.get("/api/data/airport-status", (_req, res) => {

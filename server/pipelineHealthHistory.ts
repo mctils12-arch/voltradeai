@@ -7,7 +7,8 @@
  * states / compliance status" panel needs its own capture, per the R6(c)
  * roadmap note this session found unbuilt in research/open_questions.md.
  *
- * Design choice: no new poller/timer. /api/health is already the single
+ * Design choice (2026-07-31; since 2026-12-10, ph-1, server/pipelineHealthSampler.ts
+ * also asks /api/health once an hour over loopback): no new poller/timer. /api/health is already the single
  * place that computes every check (database/alpaca/python/bot/scanner/
  * licensing) each time it is hit, and Railway (plus any external monitor)
  * already polls it on a steady cadence for platform health — so
@@ -101,6 +102,39 @@ export function recordHealthSnapshot(
     console.error("[pipeline-health] record:", e?.message || e);
     return false;
   }
+}
+
+// ── bound and newest line (ph-1, [RULE-REVIEW] 2026-12-10) ──────────────────
+// server/pipelineHealthSampler.ts asks /api/health once an hour over loopback
+// so the history has a line each hour even when nobody else asks.
+
+/** Lines a day file can hold at most: one per 5-min throttle window (the
+ *  sampler's hourly request goes through the same throttle). */
+export const MAX_LINES_PER_DAY = Math.ceil(86_400_000 / DEFAULT_MIN_INTERVAL_MS);
+
+/** Epoch ms of the newest recorded line (today's file, else yesterday's), or
+ *  null when neither has one. Reads one or two small files. */
+export function newestHealthLineMs(baseDir?: string, nowMs?: number): number | null {
+  const dir = healthDir(baseDir);
+  const now = nowMs ?? Date.now();
+  for (const d of [0, 1]) {
+    let text = "";
+    try {
+      text = fs.readFileSync(dayFile(dir, new Date(now - d * 86400_000)), "utf8");
+    } catch {
+      continue; // no file for that day: try the day before
+    }
+    const lines = text.trimEnd().split("\n");
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const t = Number(JSON.parse(lines[i]).t);
+        if (Number.isFinite(t)) return t * 1000;
+      } catch {
+        continue; // a torn last line: look at the one before
+      }
+    }
+  }
+  return null;
 }
 
 /** Reads every snapshot from the last `days` UTC calendar days (today

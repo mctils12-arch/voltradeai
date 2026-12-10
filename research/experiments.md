@@ -125149,3 +125149,66 @@ PLATE ROLLOVER: started 05:02:54Z (00:02 ET), status ok. Pre-warm of cycle 2612:
 EXPIRY: off, and nothing was deleted. It reports what it would remove: cycle 2609, 1 object, 319,545 bytes; cycle 2610, 2 objects, 784,619 bytes. Those are plates users opened in earlier cycles; the decision stays with the owner (research/wishlist.md).
 AGAINST THE PRIOR: both jobs behaved as their entries predicted. One prediction was wrong in a small way: the plate entry estimated "about 650 plates" for 200 MB; it was 752 (the average plate is 279 KB, not 300-470 KB).
 ALSO SEEN ON THE SAME READ, not caused by these jobs (filed in research/open_questions.md as ph-1 and gg-1): the pipeline_health archive row reads stale 7.8 h, and gridgeneration reads late at 21.1 h.
+
+## 2026-12-10 [RULE-REVIEW] — measurement input, server/pipelineHealthSampler.ts (new) + pipelineHealthHistory.ts + routes.ts boot line + the pipeline_health manifest and cadence note: the health history gets an hourly sample (ph-1)
+VERSION: v__TBD__ (set at the lead's call).
+REWORKED: the first build of this change (1ccdedf) edited server/bot.ts. It moved the /api/health computation into a function and added a timer inside the trading bot's orchestrator. This program's standing rule is that the trading bot is not touched, so it was reworked. server/bot.ts is now byte-identical to main (`git diff origin/main -- server/bot.ts` is empty), and the hourly sample asks /api/health from outside the bot's code.
+WHY: research/open_questions.md (ph-1, filed on #2056).
+- At 09:30Z archive:pipeline_health read stale, 7.8 h against a 1 h cadence, newest 01:42Z. On my read at 09:38:42Z: 8.0 h, newest 01:38Z.
+- A line was written ONLY when someone asked /api/health (server/bot.ts calls recordHealthSnapshot inside the handler, throttled to one line per 5 min). Railway probes /api/health only while a deploy comes up.
+- So the history had holes whenever nobody was looking, and its freshness row measured who was asking.
+WHY MY 2026-12-09 SWEEP MISSED IT:
+- That sweep keyed on manifest text for two classes: writes-only-on-change ("only when", "changes", "event-identity", "vintage") and writes-after-another-stream ("join", "derived").
+- pipeline_health is a third class: written on someone else's REQUEST. Its manifest says "on every hit ... no dedicated poller/timer ... driven by whatever cadence /api/health is actually polled at", and its cadence note says "written as /api/health is polled".
+- Neither keyword set matched, and I did not read the cadence notes.
+RE-RUN WITH THE GAP CLOSED:
+1. Manifest and cadence-note text for all 67 polled streams, keyed on request-driven wording (hit, request, asked, viewer, visitor, "polled at", "no dedicated poller", "called from inside", "per request", lazy).
+   - Hits: pipeline_health, plus appstore, dtccswaps, faastatus, fda, fires and usgswater.
+   - In the last six the words name their own upstream requests or re-asks by their own timer, so they are timer-driven.
+2. Code: every GET/POST handler in server/*.ts, scanned with scripts/data_route_sweep.py's comment-aware scanner, for archive writes.
+   - Only /api/health writes one (recordHealthSnapshot).
+   - The other matches are reads.
+- Result: pipeline_health is the only polled stream written by requests.
+READ: server/pipelineHealthHistory.ts.
+- A line is ~150-260 bytes: t, status, six check booleans, scanner failures, bot status, liveness flag, heap, rss.
+- One file per UTC day under <archive>/pipeline_health/, at most 288 lines a day (5-min throttle).
+- Reader: GET /api/data/pipeline-health-dashboard (8 days read; 24 h and 7 d summaries: uptime % = ok samples / samples, a 200-point timeline). The page is #/data/pipeline-health ("each bar is one recorded check").
+- No analyst tool and no /api/v1 route reads it.
+CHANGE:
+- server/pipelineHealthSampler.ts (new) asks this server's own GET /api/health at http://127.0.0.1:<port>.
+  - The port is read from the HTTP server at tick time (server.address()); index.ts listens on PORT, default 5000.
+  - The existing handler computes the checks and writes the line through its existing 5-min throttle.
+  - The load is one ordinary /api/health request an hour, the same thing any visitor or monitor does.
+- Timing: first tick 12 min after boot (the boot-time jobs hold 1.5-5, 7 and 10 min), then hourly; timers unref'd.
+- Skips: a tick is skipped when the newest line (today's file, else yesterday's) is under 55 min old, because somebody already asked.
+- Failures: 10 s timeout. A failed or non-200 answer is counted (healthSamplerState) and logged with its reason, and writes nothing, so a dead server still reads late/stale.
+- Switch: VOLTRADE_HEALTH_SAMPLER=0/false/off turns it off, and the history is then written exactly as before.
+- Boot: nothing runs at import. bootHealthSampler(httpServer) is called once, from registerRoutes (server/routes.ts), next to the other datacore pollers.
+- pipelineHealthHistory.ts gains newestHealthLineMs (the skip test) and MAX_LINES_PER_DAY (288; the sampler's request goes through the same throttle).
+- TWO LINES IN ONE HOUR: the dashboard counts samples, so the 24 h uptime % leans toward hours when someone was asking (up to 12 samples) over quiet hours (1 sample).
+  - That was already true; the sampler only fills hours that had no sample.
+  - Weighting by hour would be its own measurement change; not made.
+- Cadence note and manifest now say what writes the stream ("a sample every hour from the server's own timer, more while /api/health is asked"). The cadence stays 1 h, now true.
+MEASUREMENT INTEGRITY:
+- THE RULER IS UNCHANGED: same cadence (1 h), same 2x/5x rule, only the note text changed. On the identical payload (production /api/data/freshness, 2026-12-10T09:38:42.888Z) the row reads stale BEFORE and AFTER (8.0 h).
+  - BEFORE not_fresh (10): archive:satellites, archive:airquality, archive:pipeline_health, faa:chart:ifrhigh, faa:chart:ifrlow, faa:chart:sectional, faa:chart:tac, job:earnings_qoq_weekly, archive:gdelt, archive:gridgeneration.
+  - AFTER on the same input: the same 10.
+- WHAT CHANGES IS THE INPUT: once the sampler runs, the archive holds a line at least every hour while the server is up, so the row reads fresh. That is the suspect direction (not-fresh to fresh).
+  - Justification: the history really is sampled hourly; the row is fresh because a sample exists each hour, not because the ruler moved.
+- CONTROL (tested): with the sampler dead, or /api/health failing, no line is written, and the row reads late after 2 h and stale after 5 h, as before.
+TESTS:
+- server/pipelineHealthSampler.test.ts, 8 tests. A tiny local http server stands in for /api/health and records through the real recordHealthSnapshot. They check:
+  - one loopback GET per tick, and the handler's line appears;
+  - the skip when a line is under 55 min old, and the ask at 56 min;
+  - a 503, a refused connection and "not listening yet" each counted with a reason, with no line written;
+  - the switch, off and on;
+  - no timer at import, first tick at 12 min, then hourly (mocked timers);
+  - the deploy-gate smoke's server lives at most HEALTHCHECK_TIMEOUT_S + BOOT_GRACE_S (90 s, read from scripts/deploy_gate_smoke.mjs), shorter than the first tick, so the smoke is unchanged;
+  - booted only from routes.ts, and bot.ts does not mention the sampler;
+  - the freshness row control.
+- server/pipelineHealthHistory.test.ts keeps the day-file bound test: a request every 30 s all day plus the hourly sample writes exactly 288 lines, each under 400 bytes.
+- The 263 server test files that read bot.ts, routes.ts, the history modules or the freshness table pass (2,602 tests).
+- tsc 6 <= 6. scripts/deploy_gate_smoke.mjs passes after a build (200 in 3.9 s). assertions pin 50379 -> 50384.
+- No client-visible number changes in this build (the page reads whatever lines exist), so the pipelinehealth battery was not re-run. It passed at 390/768/1440 on the first build.
+NOT INVESTIGATED HERE: archive:gdelt is newly not-fresh on the 09:38Z read.
+STARVED: no.

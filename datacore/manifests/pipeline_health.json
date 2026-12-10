@@ -1,7 +1,7 @@
 {
  "stream": "pipeline_health",
  "storage": "append-only JSONL day-files under <archive>/pipeline_health/, one line per recorded snapshot (no gzip — plain rows stay tiny, ~150 bytes each)",
- "written_by": "server/pipelineHealthHistory.ts recordHealthSnapshot(), called from inside the existing /api/health handler (server/bot.ts) on every hit, throttled in-memory to one write per DEFAULT_MIN_INTERVAL_MS (5 min) — no dedicated poller/timer",
+ "written_by": "server/pipelineHealthHistory.ts recordHealthSnapshot(), called from inside the /api/health handler (server/bot.ts) on every hit, throttled in-memory to one write per DEFAULT_MIN_INTERVAL_MS (5 min); since 2026-12-10 (ph-1) server/pipelineHealthSampler.ts asks /api/health over loopback once an hour (first 12 min after boot, skipped when a line under 55 min old exists), so the history has a line every hour",
  "source": "the same /api/health computation the endpoint already returns to callers (Railway platform health checks + any external monitor) — this stream is a flattened snapshot of that response, not a separate fetch from anywhere",
  "license": "internal operational telemetry, no third-party terms",
  "attribution": "n/a (self-generated)",
@@ -20,6 +20,6 @@
  "entity_key": "t (one row per recorded instant; no other stream to join against)",
  "sentiment": null,
  "started": "2026-07-31",
- "cadence": "throttled to at most one write per 5 minutes, driven by whatever cadence /api/health is actually polled at",
+ "cadence": "at least one line an hour from the server timer; up to one per 5 minutes while /api/health is being asked",
  "_note": "Closes the R6 dashboard trio (R6(a) signal-strength + R6(b) data-quality shipped 2026-07-30 were pure joins over already-computed state; this one needed an actual time-series capture, which research/open_questions.md's roadmap note flagged as the reason (c) stayed unbuilt). Served at /api/data/pipeline-health-dashboard, rendered at #/data/pipeline-health."
 }
