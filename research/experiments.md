@@ -125212,3 +125212,73 @@ TESTS:
 - No client-visible number changes in this build (the page reads whatever lines exist), so the pipelinehealth battery was not re-run. It passed at 390/768/1440 on the first build.
 NOT INVESTIGATED HERE: archive:gdelt is newly not-fresh on the 09:38Z read.
 STARVED: no.
+
+
+## 2026-12-10 [REPAIR] — T-DATACORE (server/gdeltEvents.ts, its manifest, server/freshnessTable.ts gdelt spec, routes.ts heartbeat line): the GDELT poller reads every 15-minute export with a durable cursor, https first, and the freshness row is judged on the poller
+VERSION: v1.0.1689 (set at the lead's call).
+WHY: archive:gdelt read late at 09:30Z and 10:49Z (newest record 07:25Z, 3.4 h against 1 h).
+- The poll read ONLY the newest export named in lastupdate.txt, over plain http, so a failed poll lost that 15-minute window for good.
+- Railway's deploy logs show "[datacore] gdelt refresh: export -> 404" on most 15-min polls, plus an occasional "fetch failed", from the oldest log Railway keeps (2026-12-07 18:53Z) to 2026-12-10 10:33Z. The polls that do not log an error are the ones that read a file.
+- GDELT itself was current: lastupdate.txt listed the 10:45 files at 10:50Z.
+- The plain-http address now answers 301 to https://data.gdeltproject.org:443/...; from this session the 10:45 export answered 200 (86,655 bytes) over https five minutes after publication.
+WHY 404 FROM RAILWAY — NOT ESTABLISHED:
+- Established: from this session, http 301 -> https 200 five minutes after publication; from Railway, 404 on most polls since at least 2026-12-07 18:53Z, with some polls succeeding (for example 06:22, 06:52, 07:22, 08:22 and 09:22 on 12-10).
+- Not established: the cause. The certificate GDELT serves cannot be seen from here, because the agent proxy terminates TLS, so whether asking https directly avoids the 404 is not known.
+- With this change every failure line names the URL asked, the final URL after redirects, the status, the scheme and the slot, so the first night's logs will show it. No cause is claimed here.
+CHANGE (server/gdeltEvents.ts):
+- TRANSPORT: https first. If the TLS handshake itself fails (an error whose code or message names a certificate/SSL/TLS failure), the same path over http, logged as such. A 404 or any other status is never retried over http.
+- CURSOR: <archive>/gdelt/_cursor.json holds:
+  - `cursor`: every 15-min slot at or before it is resolved;
+  - `done`: slots after the cursor already read out of order;
+  - `absent`: every slot recorded absent upstream, with its time and reason; the last 500 are kept.
+  - It sits beside the day files on the Railway volume (archiveBaseDir), so it survives a deploy. It is written atomically (tmp + rename).
+  - The inventory and the freshness table ignore files starting with "_" (datacoreArchive.newestDataFile), so the file never makes the stream look fresh.
+- WALK: each poll reads lastupdate.txt, then the NEWEST slot first (the live window never waits behind a backlog), then every unresolved slot after the cursor, oldest first.
+  - At most GDELT_MAX_FILES_PER_POLL = 24 files a poll, with a 400 ms pause and an event-loop turn between files.
+  - One poll at a time (single flight).
+  - Measured cost of one file: 86,655 bytes zipped, 568,021 bytes of CSV, 1,407 rows; unzip + parse + facility filter 5.1 ms median, 15.2 ms max; about 60 ms download from here.
+  - So 24 files is about 2 MB and a few seconds, mostly waiting.
+- 404: a slot answering 404 stays pending and is asked again on later polls; the cursor does not move past it. It is recorded "absent upstream" (time, reason, logged) only when both hold:
+  - it is older than GDELT_ABSENT_AFTER_MS = 6 h;
+  - a LATER slot was read in the same poll.
+  - So a transport problem (everything 404) can never be booked as a gap.
+  - I found no GDELT statement on how missing slots look. GDELT publishes within minutes, so six hours of 404 while later files read is treated as a gap.
+- rt is now the 15-min file's own UTC time (its slot), for live and backfilled rows alike. It used to be the time the poll fetched it, a few minutes later.
+  - The schema is unchanged (the same fields), and rows still go to the file of the ingest day.
+  - Dedup by GlobalEventID is now seeded from the whole backfill window (32 days of day files, KB-scale), so a slot read twice writes nothing twice.
+- CACHE: the 48 h window is by rt; it is now sorted newest first after every merge. It was only sorted when rebuilt from disk. Backfilled rows older than 48 h stay in the archive and out of the window.
+- HEARTBEAT: gdeltPollHeartbeat() records when the last poll that read GDELT finished: it read a file, or there was nothing new to read. A poll whose lastupdate fails, or whose every export fails, does not beat.
+THE HOLE:
+- When the failures began is not known: the 404s run back to the oldest log Railway keeps (2026-12-07 18:53Z).
+- Lines per gdelt day file (diag archive probe, one request a day, 2026-11-10..12-10): 66, 34, 85, 79, 34, 19, 83, 46, 75, 66, 74, 65, 68, 112, 107, 76, 45, 32, 2, 8, 25, 9, 23, 25, 66, 87, 69, 135, 212, 186, 20. There is no clean cliff.
+- So the first run starts GDELT_MAX_BACKFILL_DAYS = 30 back: 2,880 slots.
+- Slots already read by earlier successful polls are re-read and write nothing (dedup).
+- Cost: about 2,880 x 86 KB = 0.25 GB of downloads (exports vary by hour, so up to roughly twice that), at 23 backlog files a poll = about 125 polls = about 31 h of catch-up, with the newest slot read on every poll throughout.
+FRESHNESS ROW:
+- gdelt is heartbeat-judged like faastatus: status from the poller's last success at its 15-min interval (late after 30 min, stale after 75 min without one).
+- The note: "writes only when an unrest event falls near a tracked site; judged on its poller's last success; last polled HH:MM UTC; catching up: N slots behind", or "up to date with GDELT's HH:MM UTC file".
+- MEASUREMENT INTEGRITY, on the 10:50:15Z payload: before, late (archive age 3.4 h against 1 h); after, STALE (last successful poll 09:22Z per the logs, 88 min against a 15-min heartbeat).
+  - The change makes the row stricter, not looser: the suspect direction (not-fresh to fresh) is absent here.
+  - The archive-age reading could also never tell a quiet hour from a failing poller: 2026-12-10 03-05Z was three natural zero hours on successful polls.
+READERS of the archive or cache:
+- /api/data/facility-events serves the cache, now sorted newest first by rt and bounded to 48 h by rt.
+- client/src/pages/facilityEvents.tsx groups by article and sorts by mentions (cameoEvents.groupByArticle), so order of arrival does not matter to it.
+- No analyst tool, /api/v1 route or map layer reads this archive.
+- No client file changed, so no harness run.
+TESTS: server/gdeltCursor.test.ts, 8 tests.
+- The walk with a 404 in the middle: newest first, then oldest first; the cursor waits; the next poll asks only the missing slot and reaches the newest.
+- rt = the slot for live and backfilled rows in the same schema; a 3-day-old backfilled row stays out of the 48 h window.
+- Absent upstream: recorded at 7 h with a later read; not at 2 h; not when everything 404s.
+- https first; http only after a TLS failure; a 404 is not retried; the failure line text.
+- No double write after a lost cursor plus a restart.
+- The heartbeat: no beat on a failed lastupdate or an all-404 poll; a beat with "catching up: 10 slots behind"; the freshness row's note; the production reading stale.
+- CONTROL: main's newest-only poller loses the window that answered 404; this poller reads it on the next poll.
+- The pure helpers.
+- server/gdeltEvents.test.ts: all 10 existing tests pass unchanged; parseLastUpdate still returns the http URL, and the transport upgrades it. Two of its refresh tests now take about 9 s each (a 30-day first run with the default 400 ms pause); they were not edited.
+OTHER CHECKS:
+- 1,408 tests in the server files that read gdelt, routes.ts, freshnessTable or the manifests pass.
+- 297 Python tests touching manifests pass on 3.11 through scripts/pytest_like_ci.py.
+- tsc 6 <= 6. Build + deploy-gate smoke pass (200 in 2.2 s).
+- Counter pins: empty_ts_catch 477 -> 475, ts_any 1183 -> 1182.
+- server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` empty).
+STARVED: no.
