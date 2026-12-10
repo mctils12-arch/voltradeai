@@ -125215,7 +125215,7 @@ STARVED: no.
 
 
 ## 2026-12-10 [REPAIR] — T-DATACORE (server/gdeltEvents.ts, its manifest, server/freshnessTable.ts gdelt spec, routes.ts heartbeat line): the GDELT poller reads every 15-minute export with a durable cursor, https first, and the freshness row is judged on the poller
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1689 (set at the lead's call).
 WHY: archive:gdelt read late at 09:30Z and 10:49Z (newest record 07:25Z, 3.4 h against 1 h).
 - The poll read ONLY the newest export named in lastupdate.txt, over plain http, so a failed poll lost that 15-minute window for good.
 - Railway's deploy logs show "[datacore] gdelt refresh: export -> 404" on most 15-min polls, plus an occasional "fetch failed", from the oldest log Railway keeps (2026-12-07 18:53Z) to 2026-12-10 10:33Z. The polls that do not log an error are the ones that read a file.
