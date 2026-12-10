@@ -125379,3 +125379,88 @@ GDELT POLLER (v1.0.1689): asking over https works from Railway. Row at 12:11Z: f
 EDGAR INDEX FALLBACK (v1.0.1690): the 13F completeness job ran again at 13:46:14Z to 13:46:39Z (08:46 ET, inside its window, on the new server) and finished ok; at 11:03Z on the old code it had errored "refused" in 1.3 s. So Railway receives the same missing-file answer the session machine did, which was the stated risk. INFERRED, not read: that 12-07 to 12-09 were read from the company index (the public job view has no detail line). The Form 4 pass runs on it for the first time at 02:00 ET on 12-11.
 GRID GENERATION (gg-1): fresh again at 21:03Z, newest record 2026-12-10T13:15Z. EIA posted; nothing was changed on our side. The longest gap seen is now about 25 h (12-09T12:24Z to 12-10T13:15Z), against the "7-9 h" in the row's note.
 NOT FRESH AT 21:03Z (7 rows, none new): satellites (CelesTrak firewall), airquality (the Google API is off on the key's project), the four FAA chart rows (the bake needs the bucket settings), and job:earnings_qoq_weekly (filed below as jw-1).
+
+## 2026-12-10 [REPAIR] — T-DATACORE (server/jobRerun.ts new, server/earningsQoq.ts): a scheduled run cut by a restart may run again once; earnings_qoq_weekly opts in (jw-1) (v__TBD__)
+
+FACT: job:earnings_qoq_weekly started at 2026-12-06 23:57:19Z (Sunday 18:57 ET, inside its 18:00-19:00 ET window). A merge restarted the server mid-run, and the heartbeat closed the run as "interrupted". The scheduler keeps "attempted this ISO week" in memory and makes its first tick 30 min after boot. The new process first ticked at about 19:27 ET, outside the window, so nothing could run until Sunday 12-13: a week of "errored".
+
+MEASURED, every job in JOB_REGISTRY: what a process death mid-run does today. Read from each boot/tick function this session; "safe" cites the write path.
+
+| job | window | once per | state that survives a restart | after an interrupted run | rerun safe? |
+|---|---|---|---|---|---|
+| tier1_reflex, position_sync, daemon_liveness | market hours / always | 45 s / 60 s / 5 min tick | none needed | next tick | n/a (bot.ts) |
+| tier2_scan | 04:00-20:00 ET | 1-15 min | none | next scan | n/a (bot.ts) |
+| tier3_strategic | always | hour (+30 s after boot) | none | 30 s after boot | n/a (bot.ts) |
+| ml_retrain | always | model >24 h old | model file age | next Tier 3 hour | n/a (bot.ts) |
+| shadow_backfill, lookup_ledger_backfill, dossier_ledger_score, instrument_cf_backfill | 22:00 UTC hour | day | in-memory done flag | next 5-min poll inside 22:00 UTC, else next night | n/a (bot.ts) |
+| shadow_backfill_exit_aligned | 22-23 UTC | day, 3 attempts | in-memory | next poll inside 22-23 UTC | n/a (bot.ts) |
+| daily_reset | from 04:00 ET | day | day CLAIMED on disk before the work (claimDailyMaintenance) | NEVER that day (by design); next day | not assessed: bot.ts, and a second reset+retrain+backup is not a replace |
+| options_chain_archive | 16:30-18:30 ET trading days | day | `_captured` sidecar written only after success | next 5-min tick in window | already reruns |
+| options_oi_archive | same | day | captured marker after success | next tick in window | already reruns |
+| price_panel_build | 20:15-04:00 ET | night | in-memory lastAttemptNight; resumable build | next 15-min tick in window | already reruns |
+| form4_completeness_nightly | 02:00-06:00 ET | night | in-memory lastNight; day ledger | next 30-min tick in window | already reruns (archive minus held, append-only) |
+| filings13f_completeness_nightly | 06:00-09:00 ET | morning | in-memory; day ledger | next 30-min tick in window | already reruns (same) |
+| xbrl_frames_nightly | 02:00-05:00 ET | night | run file attempt_day/attempts | "tried once more inside the window" | already reruns |
+| filings13f_clusters_nightly | 05:00-06:00 ET | day | last_run.json finished_at (end of run only) | next 20-min tick in window | already reruns |
+| snapshot_refresh_nightly | 01:00-03:00 ET | day | last_run.json finished_at (end only) | next 20-min tick in window | already reruns |
+| nasr_refresh_nightly | 00:00-01:00 ET | day | last_run.json finished_at (end only) | next 20-min tick in window | already reruns |
+| plate_rollover_nightly | 00:00-04:00 ET | 5-min ticks | in-memory stage state | next tick | already reruns |
+| dtcc_trs_panel_daily | 20:00-04:00 ET | night + catch-up | in-memory night flag | next 20-min tick in window | already reruns |
+| fires_completeness_daily | from 06:00 UTC | UTC day | ledger last_run_day written at END | next 30-min tick | already reruns |
+| faa_tfr_list, chokepoint_transits, gnss_cells_hourly | always | 30 / 10 / 10 min | own stores | next tick (90 s / 3 min / 4 min after boot) | n/a |
+| lazy_prices_backfill_nightly | 21:00-03:10 ET | night PER PROCESS | in-memory | next tick (first one 2 min after boot) | already reruns |
+| walkforward_weekly | Sat/Sun 06:00-16:00 ET | ISO week | in-memory lastAttemptWeek | next 30-min tick IF still inside the window, else NEXT WEEK | not verified |
+| edge_p2_weekly | Sun 10:00-16:00 ET | ISO week | in-memory | same: in-window or next week | not verified (registered look; 1.5 GB, hours) |
+| lazy_prices_weekly | Sun 16:00-18:00 ET | ISO week | in-memory | same | not verified (registered look; panel reader) |
+| event_study_weekly | Sat 07:00-15:00 ET | ISO week | in-memory + its own in-week retry record | same | not verified |
+| dtcc_trs_gate2_weekly | Sun 18:00-19:15 ET | ISO week, until verdict | in-memory; `final` verdict file | same | not verified (single pre-registered look) |
+| github_gate2_weekly | Sun 19:00-20:00 ET | ISO week | heartbeat (gateCatchup.ts) | its own Mon/Tue catch-up for an errored Sunday run | covered already |
+| earnings_qoq_weekly | Sun 18:00-19:00 ET | ISO week | in-memory lastAttemptWeek | in-window only if the first tick (30 min after boot) lands before 19:00; otherwise NEXT WEEK | SAFE (below) |
+
+WHY earnings_qoq_weekly IS SAFE TO RUN TWICE:
+- earnings_language_qoq_gate2.py writes latest.json, samples_latest.json and last_run.json only at the end, each through `_write_atomic` (tmp + os.replace).
+- An error never replaces the last good latest.json.
+- `first_sufficient_run`, the registered verdict, is carried forward from the previous latest.json, so a second run cannot change it.
+- A cut run that had already written its result reads "fresh" (decideEarningsQoq) and skips.
+- COST: the same ~1,000 Alpaca/Yahoo daily-bar requests as its Sunday run. fetch_bars has no limiter of its own and its cache sits in the container, so a redeploy loses it.
+- CONFLICT WITH AN EARLIER DECISION: gateCatchup.ts (2026-11-16) kept this job out of a weekday catch-up because of the 200/min account limit the live bot shares "on a weekday evening". Two things blunt that:
+  - the weekday rerun waits while options_chain_archive / options_oi_archive (Alpaca, 16:30-18:30 ET) have an open run;
+  - Tier 2 scans run 04:00-20:00 ET on Sundays too, so the Sunday run already shares the lane.
+  The human may still prefer weekends only: the window is one constant in RERUN_OPT_IN.
+
+CHANGE:
+- `interruptedSince(file, jobId, bootMs)` (pure) returns the job's LAST run when it started before this process booted and either is still open in the stored file or was closed on load as "interrupted: the process exited before this run finished". It returns null for ok, skipped, errored-on-its-own, and runs started after boot (still running).
+- `rerunDecision` grants a rerun when all of these hold:
+  - now is inside the job's daily clock window;
+  - the day is the cut run's own day or one of the next 6, counted from the first of a trailing streak of cut runs, so cut reruns cannot walk the date on;
+  - the job has not been rerun in this process.
+  A cut rerun may rerun in the next process.
+- Opt-in is a per-job table with the safety citation (RERUN_OPT_IN). Every other job is in RERUN_NOT_OPTED with its reason, and a ratchet test pins that the two lists cover the registry, don't overlap, and that the opt-in list is exactly ["earnings_qoq_weekly"].
+- earningsQoq.ts:
+  - The rerun lifts only the Sunday and once-a-week gates; the disk and fresh checks stay.
+  - An out-of-window rerun does not mark the week.
+  - The row's detail starts "rerun after an interrupted run at [date ]HH:MM UTC".
+
+WHAT THE OWNER WILL SEE: after this ships, the next time a deploy cuts the Sunday run, the job row stays "errored (interrupted)" until the first 18:00-19:00 ET window a later process ticks in: the same evening if the first tick lands before 19:00, else Monday (or the first later weekday up to Saturday). The row then reads ok or skipped, with "rerun after an interrupted run at …". A rerun on Monday-Saturday makes the next Sunday read "fresh" (< 6 days) and skip, so the full read after it is the Sunday after. The run cut on 12-06 is more than six days old by the time this can ship, so Sunday 2026-12-13 runs it normally. No route was called and nothing was triggered by hand.
+
+MEASUREMENT: none changed. The heartbeat's verdicts are untouched; only the earnings job's own scheduling and detail text change.
+
+TESTS: server/jobRerun.test.ts, 7 tests:
+- interruptedSince over a heartbeat fixture: finished ok, errored on its own, skipped, open before boot, closed-as-interrupted, started after boot, history;
+- the 12-06 REGRESSION: the 19:27 ET first tick is not due, Monday 18:00 ET is due, once per process, Saturday is due, the next Sunday is not, and a same-evening restart is due at once;
+- a cut rerun reruns in the next process within the six days, and a finished rerun ends it;
+- the earnings decide (the rerun lifts the gate; fresh, disk and off stay);
+- CONTROL: main's decide over every 30-min tick from the first post-deploy tick to Saturday night runs nothing;
+- the detail prefix;
+- the opt-in RATCHET.
+
+CHECKS:
+- full node suite 4,923 of 4,923;
+- tsc 6 <= 6;
+- counters OK;
+- test_ui_coverage passes;
+- build + deploy-gate smoke pass (200 in 6.8 s).
+- server/bot.ts and every frozen path are untouched (empty diff).
+
+ROLLBACK: revert the commit; the earnings scheduler returns to Sunday-only.
+STARVED: no (the four "not verified" weekly jobs are the follow-up; each needs its own read of what a second run spends).

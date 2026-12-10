@@ -28,10 +28,19 @@
  * CIK, company or price (Alpaca data licence). The bars disk cache stays in
  * the repo dir (container), never the volume.
  * FLAG: VOLTRADE_EARNINGS_QOQ, default ON; present env var wins.
+ *
+ * RERUN ([REPAIR] 2026-12-10, jw-1): a run cut by a restart (the heartbeat
+ * closes it as "interrupted") runs again ONCE in a later process, in the
+ * same 18:00-19:00 ET clock window, that evening or on one of the next six
+ * days (jobRerun.ts), after the post-close options archives are done. The
+ * detail starts "rerun after an interrupted run at HH:MM UTC". A rerun's
+ * result makes the following Sunday read "fresh" (< 6 days) and skip.
  */
 import fs from "fs";
 import path from "path";
-import { beat, zonedParts } from "./jobHeartbeat";
+import { beat, heartbeatStore, zonedParts } from "./jobHeartbeat";
+import { RERUN_OPT_IN, processBootMs, rerunDecision } from "./jobRerun";
+import { busyPanelReader } from "./eventStudy";
 import { execGroupKill } from "./pythonExec";
 import { WALKFORWARD_ENV_CAPS, isoWeekKey, type RunOutcome, type WalkforwardExec } from "./walkforward";
 import { version as pkgVersion } from "../package.json";
@@ -48,6 +57,9 @@ export const EARNINGS_QOQ_WINDOW_END_MIN = 19 * 60;
 export const EARNINGS_QOQ_MIN_FREE_BYTES = 64_000_000;
 const ET = "America/New_York";
 const DAY_MS = 86_400_000;
+/** Jobs a weekday rerun (jobRerun.ts) waits for: the post-close archives that
+ *  read Alpaca until 18:30 ET. The Sunday window has neither. */
+export const EARNINGS_QOQ_RERUN_WAITS_FOR = ["options_chain_archive", "options_oi_archive"] as const;
 
 export function earningsQoqFlag(env: Record<string, string | undefined>): { value: string; source: "env" | "default"; on: boolean } {
   const raw = env.VOLTRADE_EARNINGS_QOQ;
@@ -80,11 +92,15 @@ export type EarningsQoqDecision =
 /** Pure: what this tick should do. */
 export function decideEarningsQoq(nowMs: number, s: {
   enabled: boolean; latest: EarningsQoqLatest | null; lastAttemptWeek: string; codeVersion: string; freeBytes: number | null;
+  /** jobRerun.rerunDecision said a run cut by a restart may run again now
+   *  (its 18:00-19:00 ET clock window, up to 6 days later): the Sunday and
+   *  once-a-week gates are lifted; the disk and fresh-result checks are not. */
+  rerunDue?: boolean;
 }): EarningsQoqDecision {
   if (!s.enabled) return { action: "idle", reason: "VOLTRADE_EARNINGS_QOQ off" };
-  if (!inEarningsQoqWindow(nowMs)) return { action: "idle", reason: "outside Sunday 18:00-19:00 ET" };
+  if (!inEarningsQoqWindow(nowMs) && !s.rerunDue) return { action: "idle", reason: "outside Sunday 18:00-19:00 ET" };
   const week = isoWeekKey(zonedParts(nowMs, ET).date);
-  if (s.lastAttemptWeek === week) return { action: "idle", reason: `already attempted ${week}` };
+  if (s.lastAttemptWeek === week && !s.rerunDue) return { action: "idle", reason: `already attempted ${week}` };
   if (s.freeBytes !== null && s.freeBytes < EARNINGS_QOQ_MIN_FREE_BYTES) {
     return { action: "skip", week, reason: `only ${Math.floor(s.freeBytes / 1e6)} MB free on the volume (< ${EARNINGS_QOQ_MIN_FREE_BYTES / 1e6} MB)` };
   }
@@ -175,25 +191,35 @@ export function bootEarningsQoq(env: NodeJS.ProcessEnv = process.env): void {
   booted = true;
   let running = false;
   let lastAttemptWeek = "";
+  let rerunThisProcess = false;
+  const bootMs = processBootMs();
   const tick = async () => {
     if (running) return;
+    const now = Date.now();
     const root = earningsQoqRoot(env);
     let free: number | null = null;
     try { const s = fs.statfsSync(root.startsWith("/data") ? "/data" : path.dirname(root)); free = Number(s.bavail) * Number(s.bsize); } catch { free = null; }
-    const d = decideEarningsQoq(Date.now(), {
-      enabled: earningsQoqFlag(env).on, latest: earningsQoqLatest(root), lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free,
+    const snapshot = heartbeatStore().snapshot();
+    const rr = rerunDecision(now, { file: snapshot, jobId: "earnings_qoq_weekly", bootMs, window: RERUN_OPT_IN.earnings_qoq_weekly.window, rerunThisProcess });
+    // a weekday rerun waits while the post-close options archives use the Alpaca lane
+    if (rr.due && !inEarningsQoqWindow(now) && busyPanelReader(snapshot, now, EARNINGS_QOQ_RERUN_WAITS_FOR)) return;
+    const d = decideEarningsQoq(now, {
+      enabled: earningsQoqFlag(env).on, latest: earningsQoqLatest(root), lastAttemptWeek, codeVersion: pkgVersion, freeBytes: free, rerunDue: rr.due,
     });
     if (d.action === "idle") return;
-    lastAttemptWeek = d.week;
+    // an out-of-window rerun does not mark the week: the next Sunday is its own
+    if (inEarningsQoqWindow(now)) lastAttemptWeek = d.week;
+    const prefix = rr.due ? `${rr.detailPrefix}; ` : "";
+    if (rr.due) rerunThisProcess = true;
     if (d.action === "skip") {
-      beat("earnings_qoq_weekly", "finish", "skipped", d.reason);
+      beat("earnings_qoq_weekly", "finish", "skipped", `${prefix}${d.reason}`);
       return;
     }
     running = true;
     beat("earnings_qoq_weekly", "start");
     try {
       const out = await runEarningsQoq(env);
-      beat("earnings_qoq_weekly", "finish", out.status === "error" ? "error" : out.status === "ok" ? "ok" : "skipped", `${out.status}: ${out.detail}`);
+      beat("earnings_qoq_weekly", "finish", out.status === "error" ? "error" : out.status === "ok" ? "ok" : "skipped", `${prefix}${out.status}: ${out.detail}`);
     } catch (e) {
       beat("earnings_qoq_weekly", "finish", "error", e instanceof Error ? e.message : String(e));
     } finally {
