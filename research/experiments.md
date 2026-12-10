@@ -125151,7 +125151,7 @@ AGAINST THE PRIOR: both jobs behaved as their entries predicted. One prediction 
 ALSO SEEN ON THE SAME READ, not caused by these jobs (filed in research/open_questions.md as ph-1 and gg-1): the pipeline_health archive row reads stale 7.8 h, and gridgeneration reads late at 21.1 h.
 
 ## 2026-12-10 [RULE-REVIEW] — measurement input, server/pipelineHealthSampler.ts (new) + pipelineHealthHistory.ts + routes.ts boot line + the pipeline_health manifest and cadence note: the health history gets an hourly sample (ph-1)
-VERSION: v__TBD__ (set at the lead's call).
+VERSION: v1.0.1688 (set at the lead's call).
 REWORKED: the first build of this change (1ccdedf) edited server/bot.ts. It moved the /api/health computation into a function and added a timer inside the trading bot's orchestrator. This program's standing rule is that the trading bot is not touched, so it was reworked. server/bot.ts is now byte-identical to main (`git diff origin/main -- server/bot.ts` is empty), and the hourly sample asks /api/health from outside the bot's code.
 WHY: research/open_questions.md (ph-1, filed on #2056).
 - At 09:30Z archive:pipeline_health read stale, 7.8 h against a 1 h cadence, newest 01:42Z. On my read at 09:38:42Z: 8.0 h, newest 01:38Z.
