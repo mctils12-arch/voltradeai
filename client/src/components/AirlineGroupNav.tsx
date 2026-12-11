@@ -8,7 +8,7 @@
 // onFly (map.easeTo) — never from a map event (Law I), and never because the
 // Legend mounted again with an airline still picked (isUsersPick).
 import { memo, useEffect, useRef, useState } from "react";
-import { buildFleetNav, clusterLabel, fetchFleetGroup, fleetNote, fleetStepWords, flyTargetOf, isUsersPick, nextFleetStep, type FleetNav, type FlyTarget } from "@/lib/air/fleetGroupNav";
+import { buildFleetNav, claimFleetFly, clusterLabel, fetchFleetGroupShared, fleetNote, fleetStepWords, flyTargetOf, isUsersPick, nextFleetStep, type FleetNav, type FlyTarget } from "@/lib/air/fleetGroupNav";
 
 export interface AirlineGroupNavProps {
   /** the chosen callsign prefix (null: no airline picked) */
@@ -41,7 +41,9 @@ export const AirlineGroupNav = memo(function AirlineGroupNav({ prefix, onFly }: 
     if (!prefix) { setSt({ kind: "idle" }); return; }
     const ac = new AbortController();
     setSt({ kind: "loading", prefix });
-    void fetchFleetGroup(prefix, { signal: ac.signal }).then((ans) => {
+    // one request shared with any other airline control on screen (the
+    // Legend's and the search sheet's), and one camera move for the pick
+    void fetchFleetGroupShared(prefix, { signal: ac.signal }).then((ans) => {
       if (ac.signal.aborted) return;
       if (!ans) { setSt({ kind: "error", prefix }); return; }
       const nav = buildFleetNav(ans);
@@ -49,7 +51,7 @@ export const AirlineGroupNav = memo(function AirlineGroupNav({ prefix, onFly }: 
       // airline already picked: show the count and wait for the tap.
       const t = picked ? flyTargetOf(nav, 0, viewportMinPx()) : null;
       setSt({ kind: "ready", nav, index: 0, flown: !!t });
-      if (t) flyRef.current(t);
+      if (t && claimFleetFly(ans)) flyRef.current(t);
     });
     return () => ac.abort();
   }, [prefix]);
