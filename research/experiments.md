@@ -125662,7 +125662,7 @@ LEAD REVIEW AND SLOT (same PR):
 - KNOWN, NEXT SLICE (in build): ships by name or MMSI, the "Replay" entry, and one request instead of two when the Legend's airline control and the sheet's are both mounted.
 STARVED: no.
 
-## 2026-12-11 [PRODUCT] — the layers panel is closed by default at every width (target layout; T-CLIENT: lib/panelLayout.ts, datamap.tsx initialiser, scripts/visual_check.mjs) (VERSION v__TBD__)
+## 2026-12-11 [PRODUCT] — the layers panel is closed by default at every width (target layout; T-CLIENT: lib/panelLayout.ts, datamap.tsx initialiser, scripts/visual_check.mjs) (VERSION v1.0.1698)
 OWNER'S WORDS (target layout): "Layers button, top right: opens the layers sheet (Live tracking and Base first). Closed by default."
 WHY NOW: the auto-hide branch found that at 768 px and above the panel opened by default, and an open panel holds the controls, so on tablet and desktop the fade never happened until the user closed the panel once.
 BEFORE (read this session):
@@ -125697,4 +125697,8 @@ RESULT (the prior held for the batteries):
 - Node: 369/369 across the 41 test files that read visual_check.mjs, datamap.tsx or panelLayout.
 - tsc 6 <= 6. assertions 50674 -> 50680.
 - Python: 24 passed.
+LEAD SLOT NOTE (same PR):
+- The branch was cut from the auto-hide branch before it merged; the lead moved it onto main by hand (one conflict, the counter pins, taken from main and re-measured). It now sits on v1.0.1697, which also has the "legend-touch" hold and the search field, neither of which this branch was built against.
+- On the slot: counters, tsc 6 <= 6, the whole client suite (2,207 pass) and the Python suite as CI runs it (5,722 pass). The whole data page on the combined build runs before the merge; its result is in the PR.
+- WHAT A RETURNING VISITOR SEES: someone who never touched the panel on a desktop had it open (nothing was saved) and now finds it closed, with the layers button at the top right. Someone who had closed or reopened it keeps their choice.
 STARVED: no.
