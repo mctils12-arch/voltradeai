@@ -1441,7 +1441,11 @@ async function wakeChrome(page) {
   if (!p) return;
   await page.mouse.move(p.x, p.y + 1);
   await page.mouse.move(p.x, p.y);
-  await page.waitForFunction(() => document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome") !== "hidden", null, { timeout: 2000 }).catch(() => {});
+  await page.waitForFunction(() => {
+    if (document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome") === "hidden") return false;
+    const b = document.querySelector("[data-vt-rail-btn]");
+    return !b || Number(getComputedStyle(b).opacity) >= 0.99; // the 250 ms fade-in has finished
+  }, null, { timeout: 2000 }).catch(() => {});
 }
 
 // ── REACHED LATE (2026-12-07) ───────────────────────────────────────────────
@@ -4531,6 +4535,10 @@ async function main() {
                  passes, renderedAircraft: rendered };
       });
       const shot = path.join(OUT, `${name}-${vp.w}.png`);
+      // the map page's controls fade at rest (lib/chromeAutoHide.ts): the page checks below are about the
+      // controls' layout, so they run with the controls shown, as a person who moved toward them sees it
+      // (the faded rest state has its own batteries: chromefade, layerspanel)
+      if (cfg.map) await wakeChrome(page);
       await page.screenshot({ path: shot });
       const checks = await page.evaluate(CHECKS_SNIPPET(vp.w, vp.touch, cfg.map));
       checks.failures.push(...errors);
@@ -11439,6 +11447,117 @@ async function main() {
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });
   }
 
+  // ── THE LAYERS PANEL IS CLOSED BY DEFAULT (target layout, 2026-12-11; lib/panelLayout
+  // layersPanelInitiallyOpen). A fresh visitor at 390 / 768 / 1440 sees the panel closed and the layers
+  // button; opening it with the button and reloading keeps it open; closing it and reloading keeps it
+  // closed (the saved choice wins both ways). At 1440 a fresh visit with nothing touched reaches the
+  // faded controls after the idle time (the open-by-default panel used to hold them forever).
+  // `--page layerspanel` runs this battery alone.
+  if (!only || only === "data" || only === "layerspanel") {
+    const lpFailures = [];
+    const lpInfo = {};
+    const fail = (m) => lpFailures.push("layers panel: " + m);
+    for (const [w, h] of [[390, 844], [768, 1024], [1440, 900]]) {
+      const tag = String(w);
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 640 });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+      const ready = async () => {
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+          await page.waitForTimeout(250);
+        }
+      };
+      const state = () => page.evaluate(() => {
+        const fab = document.querySelector(".vt-map-fab");
+        const r = fab?.getBoundingClientRect();
+        let saved = null;
+        try { saved = (JSON.parse(localStorage.getItem("vt-panel-layout-v1") || "{}")["layers-panel"] || {}).min ?? null; } catch {}
+        return { panel: !!document.querySelector(".vt-layer-panel"), attr: document.querySelector("[data-vt-map]")?.getAttribute("data-vt-panel-open"),
+          fab: !!fab && !!r && r.width > 0 && r.right <= innerWidth + 1 && r.top >= 0, saved };
+      });
+      try {
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        // the first paint: the panel is never in the DOM, not even for a frame before an effect closes it
+        const firstPaint = await page.evaluate(() => new Promise((res) => {
+          let seen = !!document.querySelector(".vt-layer-panel");
+          const mo = new MutationObserver(() => { if (document.querySelector(".vt-layer-panel")) seen = true; });
+          mo.observe(document.body, { childList: true, subtree: true });
+          setTimeout(() => { mo.disconnect(); res(seen); }, 3000);
+        }));
+        await ready();
+        const s0 = await state();
+        lpInfo[`fresh_${tag}`] = { ...s0, flashedOpen: firstPaint };
+        if (s0.panel || s0.attr !== "false") fail(`@${tag}: a fresh visitor sees the layers panel open`);
+        if (firstPaint) fail(`@${tag}: the panel appeared during the first load (a flash open)`);
+        if (!s0.fab) fail(`@${tag}: a fresh visitor has no layers button on screen`);
+        if (s0.saved !== null) fail(`@${tag}: a fresh visit saved a panel choice (${s0.saved}) without the visitor making one`);
+        await page.screenshot({ path: path.join(OUT, `data-layerspanel-first-${tag}.png`) }).catch(() => {});
+        if (w === 1440) {
+          // nothing touched: the controls fade after the idle time (the chrome-fade rule, lib/chromeAutoHide.ts)
+          const t0 = Date.now();
+          let attr = null;
+          while (Date.now() - t0 < 6000) {
+            attr = await page.evaluate(() => document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome"));
+            if (attr === "hidden") break;
+            await page.waitForTimeout(100);
+          }
+          lpInfo.fadeAtRest1440 = attr;
+          if (attr !== "hidden") fail(`@1440: with the panel closed by default the controls did not fade at rest (${attr})`);
+        }
+        // open it the way a person does, then reload: still open
+        await page.click(".vt-map-fab", { timeout: 3000 });
+        await page.waitForSelector(".vt-layer-panel", { timeout: 3000 }).catch(() => null);
+        const s1 = await state();
+        if (!s1.panel) fail(`@${tag}: the layers button did not open the panel`);
+        if (s1.saved !== false) fail(`@${tag}: opening the panel did not save "open" (saved min=${s1.saved})`);
+        if (w >= 768) {
+          // the nav cluster slides inboard of the opened panel (index.css, 0.2 s): once it has settled the two
+          // must not overlap — on a first desktop visit the panel used to be open before the cluster was laid out
+          await page.waitForFunction(() => {
+            const c = document.querySelector(".vt-nav-cluster");
+            return !c || getComputedStyle(c).right === "348px";
+          }, null, { timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(250); // the 0.2 s slide
+          const ov = await page.evaluate(() => {
+            const p = document.querySelector(".vt-layer-panel")?.getBoundingClientRect();
+            const kids = Array.from(document.querySelectorAll(".vt-nav-cluster > *")).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0);
+            if (!p) return null;
+            return kids.filter((r) => r.right > p.left + 1 && r.left < p.right - 1 && r.bottom > p.top + 1 && r.top < p.bottom - 1).length;
+          });
+          lpInfo[`navOverPanel_${tag}`] = ov;
+          if (ov) fail(`@${tag}: ${ov} nav cluster control(s) overlap the opened layers panel`);
+        }
+        if (w === 1440) await page.screenshot({ path: path.join(OUT, `data-layerspanel-open-${tag}.png`) }).catch(() => {});
+        await page.reload({ waitUntil: "load" });
+        await ready();
+        const s2 = await state();
+        lpInfo[`reloadOpen_${tag}`] = s2;
+        if (!s2.panel) fail(`@${tag}: left open, the panel came back closed after a reload`);
+        // close it, reload: still closed
+        await page.click('.vt-layer-panel [aria-label="Collapse layers panel"]', { timeout: 3000 });
+        await page.waitForTimeout(200);
+        const s3 = await state();
+        if (s3.panel || s3.saved !== true) fail(`@${tag}: closing the panel did not close it or save "closed" (${JSON.stringify(s3)})`);
+        await page.reload({ waitUntil: "load" });
+        await ready();
+        const s4 = await state();
+        lpInfo[`reloadClosed_${tag}`] = s4;
+        if (s4.panel) fail(`@${tag}: left closed, the panel came back open after a reload`);
+        if (!s4.fab) fail(`@${tag}: no layers button after the reload`);
+      } catch (e) {
+        fail(`@${tag}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+      }
+      for (const e of errs) fail(`@${tag}: pageerror: ` + e);
+      await ctx.close();
+    }
+    console.log("\n[LAYERS PANEL] " + JSON.stringify(lpInfo) + (lpFailures.length ? "\n  ✗ " + lpFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-layerspanel", width: 1440, label: "layerspanel", screenshot: path.join(OUT, "data-layerspanel-first-1440.png"),
+                   tti: null, perf: {}, failures: lpFailures, warnings: [], info: { layerspanel: lpInfo } });
+  }
+
   // ── AUTO-HIDING MAP CONTROLS (GridVision Workstream C item 1, 2026-12-10; lib/chromeAutoHide.ts) ──
   // At 390 / 768 / 1440 / S24 (412x915), with every layer off and the layers panel closed:
   //   - at rest, after the idle time (3 s), the rail buttons, the style-preset slot, the Legend and the
@@ -11536,8 +11655,9 @@ async function main() {
           if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap && !!document.querySelector(".vt-legend-float"))) break;
           await page.waitForTimeout(250);
         }
-        // the layers panel opens by default at tablet and desktop widths: it is a hold, so close it first
-        await page.click('[aria-label="Collapse layers panel"]', { timeout: 1500 }).catch(() => {});
+        // the layers panel is closed by default at every width (2026-12-11): no click needed — a fresh visit
+        // must reach the faded state with nothing done. An open panel here is a failure, not a thing to close.
+        if (await page.locator(".vt-layer-panel").count()) fail(`@${tag}: the layers panel is open on a first visit`);
         // 1 ── at rest
         if (await fadeNow("at rest")) {
           await assertFaded("at rest");
