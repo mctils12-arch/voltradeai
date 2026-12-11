@@ -125661,3 +125661,76 @@ LEAD REVIEW AND SLOT (same PR):
 - SCREENSHOTS READ BY THE LEAD: at 390 the field sits between the rail and the layers button; "American" shows "1 of 5 · 40 planes", Next cluster, the "not the whole fleet" note, the Airlines group with its icon and count, and the "Not searchable here: ships" line. At 1440 "TST0" shows the Planes group "1 in view (the planes the map has loaded here, not the world)".
 - KNOWN, NEXT SLICE (in build): ships by name or MMSI, the "Replay" entry, and one request instead of two when the Legend's airline control and the sheet's are both mounted.
 STARVED: no.
+
+## 2026-12-11 [PRODUCT] — map search, second slice: ships by name or MMSI (server/vesselFind.ts new, one line in routes.ts), the "Replay" entry (lib/search/searchReplay.ts), one request and one camera move for two airline controls (lib/air/fleetGroupNav.ts), the search wiring (MapSearch.tsx, mapSearch.ts, a 17-line change in datamap.tsx) (v__TBD__)
+
+PRIOR (for the extended battery, written before its first run):
+- Ship by name and by MMSI will pass at all widths.
+- Replay is the likeliest failure: the Time Machine's focus needs its own window reads, which the battery's fixtures may not serve.
+What happened on the first run:
+- The ship cases passed. The ship Replay passed.
+- The plane Replay failed because the Time Machine refused the shared fixture's plane id "fx0", which is not an icao24. The sheet said so in plain words: "TST0: the Time Machine refused (an aircraft id is a 6-digit icao24 hex)".
+- So the search now offers no Replay for a plane without a real hex (the card's button would be refused the same way), and the battery's plane case uses a plane with a real hex.
+
+SHIPS — the route GET /api/data/vessels/find?q=:
+- **Reads:** the vesselPositions / vesselStatics maps /api/data/vessels reads, and nothing else. It does not call ensureVesselStream (no socket redial) and makes no request. A source test pins this.
+- **Query:** a name fragment of 3-40 characters, a 9-digit MMSI, or its first 5-8 digits; anything else gets 400.
+- **Fields:** mmsi, name, lon, lat, shiptype, age_s, a subset of /vessels's fields.
+- **Age:**
+  - A position inside the layer's own 20-minute window but older than 5 min is returned with its age, so a ship at anchor is not dropped.
+  - A position older than 20 min is counted ("left_out_older_than_window") and not returned, because /api/data/vessels does not serve it either.
+- **Bounds:** 50 rows; one cached body per query for 5 s; max-age=10.
+- **Cost:** 5.2 ms per call on 20,000 held positions (the feed's hard cap in routes.ts).
+- **Route sweep:** REVIEWED_SAFE. The sweep may call it; with no q it answers 400.
+
+LICENCE:
+- Providers: the maps are filled by aisstream.io (socket) and Fintraffic/Digitraffic (Finnish waters, CC BY 4.0, commercial use with credit), the same two that /api/data/vessels serves publicly.
+- No note in the repo forbids a name search.
+- The open item stands as before: aisstream's redistribution terms are marked "re-read at switch" (wishlist 2026-07-04 checklist) and are still not re-read. This route adds no exposure beyond /vessels.
+
+CLIENT SHIP KIND:
+- **When it asks:** only for 5-9 digits, or 4-40 characters with a letter; 1-3 letters never ask (airline and airport codes are answered locally). It asks after the text has been still 350 ms, and a newer query aborts the older one.
+- **Results:** each carries its class's registry symbol (VESSEL_ICON via classifyVessel, the layer's own decode) and says "live" or "position N min old".
+- **Picking a ship:** it flies to the ship and opens its card through the vessels layer's own click handler (held in vesselClickRef; no second card). With the vessels layer never switched on, it flies and says so.
+
+REPLAY RULE:
+- **When it shows:** the entry appears only when the results hold exactly one plane in view with a real icao24, or exactly one ship.
+- **What a press does:** it makes ONE read of the card's own track read (GET /api/data/track/aircraft|vessels/<id>, no range) and runs the cards' own asks (flightReplayAsk on summarizeCardTrack, voyageReplayAsk on summarizeCardVoyage).
+- **Outcome:** it opens the Time Machine only on an ok ask. A refusal shows the card's own reason ("No archived flight to replay" / "No archived voyage to replay").
+- **No reads while typing:** the battery counts zero track reads before the press, and exactly one unranged read per press.
+
+ONE REQUEST, ONE MOVE (two airline controls, the Legend's hidden one and the sheet's):
+- fetchFleetGroupShared keeps one in-flight request per prefix and aborts it only when every waiting control has aborted (each control's own AbortController releases only its share).
+- claimFleetFly lets the first control holding the shared answer object move the camera.
+- Unit-tested: two callers make one request and get the same answer, with one fly; one abort leaves the request running and the last abort cancels it.
+
+RESULT: the whole data page on the final build: 0 hard failures, 32 PASS. The map-search battery passed at 1440, 768 and 390:
+- every first-slice case as before;
+- ship by name: "GULF VOY" read "MMSI 366123456 · cargo · live" with its registry symbol, card "⚓ GULF VOYAGER", camera 28.50, -90.20;
+- MMSI: "538001234" put STENA OHIO first, and Enter opened its card;
+- Replay plane (RPL123 / a1b2c3): the Time Machine opened focused on a1b2c3 after one unranged track read;
+- Replay ship (GULF VOYAGER): the Time Machine opened focused on 366123456 after one unranged read; a ranged read followed from the Time Machine itself.
+Unit tests:
+- server/vesselFind.test.ts, 7 tests;
+- client/src/lib/search/shipFind.test.ts, 5 tests;
+- client/src/lib/search/mapSearch.test.ts, 10 tests;
+- client/src/lib/air/fleetGroupShared.test.ts, 2 tests;
+- 381 client tests in lib/search and lib/air pass.
+Checks:
+- test_data_route_sweep.py and test_ui_coverage.py pass; the route counts as surfaced (a page calls it);
+- counters OK; tsc 6 <= 6.
+server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+REPLAY THIS VIEW (lead addition):
+- The sheet's standing way into the Time Machine, so the rail's button can go later.
+- **When it shows:** with the field focused and nothing typed, and for text starting "replay" or "time machine" (3+ letters).
+- **What it opens:** openReplay kind "world", the map's current box, the last 6 hours. Six hours is the longest span the Time Machine still steps at 1 minute (openReplay.stepForSpan), its finest step; the archive holds 30 days.
+- **The box:** left out when openReplay would not take it (across the antimeridian, or the whole globe).
+- **Layout fix:** the whole-page run showed the field over the Time Machine's "historical" banner at 390 and 768. Below 1280 px the field now steps aside while the Time Machine is open (the analyst-pane precedent). The battery checks that the search covers neither the banner nor the panel.
+
+FINAL BUILD (rebased on main 2ac9690, the first slice as merged):
+- the whole data page: 0 hard failures, 33 PASS;
+- the map-search battery passed at 1440, 768 and 390, every case above plus "Replay this view" (the Time Machine opened, the slider spanning 21,600 s);
+- the whole client suite: 2,216 of 2,216; the whole server suite: 4,940 of 4,940;
+- counters OK; tsc 6 <= 6.
+STARVED: no.
