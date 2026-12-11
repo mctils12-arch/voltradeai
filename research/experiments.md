@@ -125596,7 +125596,7 @@ LEAD REVIEW (same PR, before merge):
 - FIX: a ninth hold, "legend-touch": the Legend's body expanded while the last pointer input was a touch keeps the controls. Collapsing the Legend, or any mouse input, ends it (chromeAutoHide.holdsFrom, chromeAutoHideDom lastWasTouch).
 - TESTS ADDED: the holds unit test covers the new hold; harness case 6b at 390, 768, 1440 and S24: Legend opened by a tap, held past the idle time with the page reporting "legend-touch"; collapsed by a tap, the controls faded 3.18 to 3.24 s later with no other input. chromefade battery on the slot: 0 failures.
 - KNOWN AND LEFT FOR THE NEXT CHANGE: at 768 px and above the layers panel opens by default and an open panel is a hold, so there the controls fade only after the panel has been closed once. The owner's target layout has the layers sheet closed by default; that is its own change, in build.
-## 2026-12-11 [PRODUCT] — T-CLIENT (client/src/lib/search/mapSearch.ts, components/MapSearch.tsx new; index.css; scripts/visual_check.mjs; a 15-line mount in datamap.tsx): one search field on the map, first slice (GridVision overhaul, Workstream C item 3) (v__TBD__)
+## 2026-12-11 [PRODUCT] — T-CLIENT (client/src/lib/search/mapSearch.ts, components/MapSearch.tsx new; index.css; scripts/visual_check.mjs; a 15-line mount in datamap.tsx): one search field on the map, first slice (GridVision overhaul, Workstream C item 3) (v1.0.1697)
 
 OWNER'S ASK: "One search field at the top of the map, the single place to find anything … Results show type icon + count. The symbol key becomes a small '?' inside that search sheet." This slice adds the field and its sheet. Nothing is removed.
 
@@ -125655,4 +125655,9 @@ BEFORE THE LEGEND CAN GO:
 - PR #2014, which moves the Legend, must have landed, so the removal does not collide.
 
 NOT IN THIS SLICE: ships, places and facilities (above); the "Replay" entry. The vessel-replay branch has not merged, and the plane's Replay lives on its card, which the plane pick opens.
+LEAD REVIEW AND SLOT (same PR):
+- REBASED BY THE LEAD: the branch was cut from the take-me-there branch before it merged; moved onto main (v1.0.1696) by hand. One real conflict, in client/src/index.css (this change and the auto-hide change both add a block at the end of the file). The join lost the closing brace of the auto-hide change's reduced-motion block; repaired and checked: the file is byte-for-byte main plus this change's block, braces balanced.
+- WITH THE AUTO-HIDING CONTROLS (v1.0.1696): the search field is not in the fade list (the owner's rest state keeps it), and a focused text field holds the other controls. On the combined build the map-search battery (1440, 768, 390) and the chromefade battery (390, 768, 1440, S24) both ran with 0 failures.
+- SCREENSHOTS READ BY THE LEAD: at 390 the field sits between the rail and the layers button; "American" shows "1 of 5 · 40 planes", Next cluster, the "not the whole fleet" note, the Airlines group with its icon and count, and the "Not searchable here: ships" line. At 1440 "TST0" shows the Planes group "1 in view (the planes the map has loaded here, not the world)".
+- KNOWN, NEXT SLICE (in build): ships by name or MMSI, the "Replay" entry, and one request instead of two when the Legend's airline control and the sheet's are both mounted.
 STARVED: no.
