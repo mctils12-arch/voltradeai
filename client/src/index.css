@@ -6136,3 +6136,20 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .sentiment-badge,
   .vt-map-statusbar { font-size: 11px; }
 }
+
+/* AUTO-HIDING MAP CONTROLS (GridVision Workstream C item 1, 2026-12-10;
+   rule + DOM: lib/chromeAutoHide.ts, lib/chromeAutoHideDom.ts). The page root
+   carries data-vt-chrome="shown" | "hidden"; the selector list below is
+   CHROME_FADE_SELECTOR (a test keeps them equal). Hidden = transparent and
+   not hit-testable (the elements are also `inert`, so not focusable). The
+   nav cluster and the layers button are not in the list: they never fade. */
+.vt-map-page :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) {
+  transition: opacity 250ms ease;
+}
+.vt-map-page[data-vt-chrome="hidden"] :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) {
+  opacity: 0; pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* no animated fade: they still hide, at once */
+  .vt-map-page :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) { transition: none; }
+}
