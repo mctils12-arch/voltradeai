@@ -125543,3 +125543,52 @@ READ on production, GET /api/data/aircraft/group (snapshot only; no provider req
 - 18:49 ET, about four minutes later: 9,506 planes held, 36 s old. AAL 522 matched, 21 left out (position over 2 minutes old), 501 returned. BAW 40 / 1 / 39. DLH 25 / 2 / 23. UAE 50 / 6 / 44. No answer was a sample (the cap is 1,500).
 WHAT IT MEANS: the background sweep fills the snapshot on its own, so the control works from a zoomed-in view. For the first minutes after every deploy the snapshot is thin (1,255 of about 9,500), and a pick in that time flies to a cluster drawn from a fraction of the fleet. The note under the control states the number of planes held, so the reading is honest; it does not say "still filling".
 NOT DONE: a "still filling after a restart" wording for the first minutes of a process (the route knows the snapshot's size but not what size is normal). Filed here; small.
+## 2026-12-11 [PRODUCT] — the map's controls fade when the map is left alone (GridVision Workstream C item 1; T-CLIENT: lib/chromeAutoHide.ts + chromeAutoHideDom.ts, hooks/useChromeAutoHide.ts, index.css, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v__TBD__)
+OWNER'S WORDS: "Auto-hiding control rail. The left rail (fullscreen, 2D/3D, analyst, Time Machine, style presets) and the Legend are always on screen. Make them fade out after ~3 s with no pointer or touch over the map, and come back on any touch, mouse move near the edge, or tap on empty map. Never hide while a panel is open or a control is focused. Same behavior on desktop and phone." Target layout: the bottom-left status line "fades with the controls". The touch controls (MapNavCluster) stay.
+WHAT FADES: the rail buttons ([data-vt-rail-btn]: fullscreen, globe 2D/3D, analyst, Time Machine), the style-preset rail slot (.vt-rail-menu), the floating Legend (.vt-legend-float) and the status line (.vt-map-statusbar).
+WHAT DOES NOT FADE:
+- The nav cluster (the owner keeps it).
+- The layers button, top right. It is not in the owner's list, it sits on the opposite edge from the rail, and it is the only way into the layers panel.
+- Cards, panels, the Time Machine, banners and the aeronautical chart card.
+THE RULE (lib/chromeAutoHide.ts):
+- Idle time is 3000 ms. The clock restarts on any pointer move over the map page while the controls are shown, and on a touch, a key press, a press, or focus entering a control.
+- While faded, a mouse in the middle of the map leaves them faded. A mouse within 64 px of a faded control's box, a touch, a key (Tab brings them back before focus moves), focus, or a press brings them back.
+- A press within 4 px of a faded control's box only brings them back. Every event of that gesture is stopped in the capture phase, so the map never sees it.
+- Holds, which keep the controls shown and restart the clock:
+  - the layers panel, the analyst or the Time Machine is open;
+  - a detail card is open (its minimized pill does not count);
+  - a rail menu is open;
+  - another dialog is open;
+  - keyboard focus is on a control (:focus-visible), or a text field has focus;
+  - a press began on a control (the Legend drag);
+  - a mouse is resting over a control.
+- A hold that appears while faded brings the controls back.
+- Hidden means opacity 0, pointer-events none and `inert`.
+- The fade lasts 250 ms. Under prefers-reduced-motion it is not animated, but the controls still hide.
+- One attribute, data-vt-chrome on the page root, is written from pointer, touch, key and focus events and a 200 ms timer. No map event is used (Law I).
+NO OFF SWITCH: the units preference shows the pattern (lib/units.ts get/set/subscribe plus a row in the layers panel). A switch would add a module, a persisted key and a layers-panel row in datamap.tsx, which is more than a few lines in a file three sessions edit. It is left out.
+PRIOR (before the full data-page run):
+- Most existing batteries press rail buttons and the Legend with Playwright's page.click. That moves the mouse onto the control first, which brings it back before the press, so I expected them to pass without changes.
+- The risks: a battery that hit-tests or screenshots the Legend or status line after sitting idle for more than 3 s, and the layers panel being open by default at 768 and 1440. That panel is a hold, so desktop batteries should see no fade at all.
+RESULT:
+- New `chromefade` battery at 390, 768, 1440 and S24: 0 hard failures. The touch cases run at every width, since 1440 gets a touch screen too.
+  - At rest after 3 s: 5 or more fading controls at opacity 0, not hit-testable and inert; the nav cluster and the layers button at opacity 1.
+  - A mouse in the middle of the map: the controls stay faded.
+  - A mouse near the rail, a touch on the map, a click on empty map, and a tap on the faded fullscreen button each bring them back in 1-22 ms. The tap did not press the button and no card opened.
+  - Tab brings them back and never focuses an inert control.
+  - Holds, each held past the idle time with the named hold reported: layers panel, Time Machine, rail menu, Legend drag (768 and 1440; the grip bar is hidden on phones), an airline chip with keyboard focus (Shift+Tab from the plane finder), and a card open (the plane finder opens TST5).
+- Full `--page data` run: first attempt 31 PASS, 1 FAIL (`data @ 390`), 5 hard failures. The prior was wrong about phones.
+  - At 390 the layers panel is closed by default, so the controls faded while the battery sat idle.
+  - Playwright then could not press the faded globe, analyst and Time Machine buttons: it checks the hit target before it moves the mouse, and an inert control is not a hit target.
+  - Its touch press on the style button was swallowed: a first tap on a faded control only brings the controls back, as designed.
+  - Fix in the harness, not the design: wakeChrome(page) moves the pointer up to the rail before a battery presses a rail control after a quiet stretch, which is what a person does first. It is not a sleep; the idle clock starts again from that move. It is used at 7 places in the data page's globe, analyst, Time Machine and rail-menu drivers.
+  - Second run: 32 PASS (the 31 earlier entries plus chromefade), 0 hard failures.
+- Node: 412/412 across the 50 test files that read index.css, datamap.tsx, visual_check.mjs and RailMenu.
+- tsc 6 <= 6. Counters: tests_run_in_ci and tests_gating_merge 1097 -> 1098, assertions 50644 -> 50674. ts_any and empty_ts_catch did not move.
+- Python: 62 passed.
+WHAT FIGHTS THE FADE:
+- The layers panel is open by default at 768 and above, and its state is remembered. On a tablet or desktop the controls fade only after the user closes the panel once.
+- A rail button left with keyboard focus (Escape out of the style menu returns focus to its button) holds the controls until focus moves.
+- RailMenu's obstacle walk skips opacity-0 elements. A menu opened in the 250 ms while the Legend is still fading in could be placed over it. I did not observe this.
+NO UI_COVERAGE ROW: this is a presentation behaviour, not a backend feature.
+STARVED: no.

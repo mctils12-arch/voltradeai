@@ -1427,6 +1427,23 @@ const only = process.argv.includes("--page")
   ? process.argv[process.argv.indexOf("--page") + 1]
   : null;
 
+// AUTO-HIDING MAP CONTROLS (2026-12-10, lib/chromeAutoHide.ts): the rail, the Legend and the status line fade
+// after 3 s with nothing happening, and a faded control cannot be pressed (inert; a tap where it sits only
+// brings the controls back). A battery that goes on to press a rail control after a quiet stretch does what
+// a person does first: moves the pointer up to the rail, which brings the controls back. Two moves, so a
+// pointer already resting there still makes a move; it waits for the page to say they are back. Not a
+// sleep that keeps them visible: the clock starts again from this move, as it would for a person.
+async function wakeChrome(page) {
+  const p = await page.evaluate(() => {
+    const r = document.querySelector("[data-vt-rail-btn]")?.getBoundingClientRect();
+    return r && r.width ? { x: Math.round(r.right + 20), y: Math.round(r.top + r.height / 2) } : null;
+  }).catch(() => null);
+  if (!p) return;
+  await page.mouse.move(p.x, p.y + 1);
+  await page.mouse.move(p.x, p.y);
+  await page.waitForFunction(() => document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome") !== "hidden", null, { timeout: 2000 }).catch(() => {});
+}
+
 // ── REACHED LATE (2026-12-07) ───────────────────────────────────────────────
 // `--late <seconds>`: every page that states how old its data is (CLOCKED_PAGES and the flight-restrictions battery)
 // runs with its clock that many seconds ahead of the harness's. That is what such a page sees when it is reached, or
@@ -6986,6 +7003,7 @@ async function main() {
         await page.evaluate(() => window.__vtMap.jumpTo({ center: [-96.77, 30], zoom: 1.3 }));
         await page.waitForTimeout(900);
         await page.screenshot({ path: path.join(OUT, `${name}-globe-${vp.w}.png`) });
+        await wakeChrome(page);
         await globeBtn.click();
         await page.waitForTimeout(700);
         const p1 = await projOf();
@@ -6995,6 +7013,7 @@ async function main() {
         const pressed1 = await globeBtn.getAttribute("aria-pressed");
         if (pressed1 !== "false") checks.failures.push(`globe: toggle aria-pressed '${pressed1}' desynced from flat state`);
         await page.screenshot({ path: path.join(OUT, `${name}-flat-${vp.w}.png`) });
+        await wakeChrome(page);
         await globeBtn.click();
         await page.waitForTimeout(700);
         const p2 = await projOf();
@@ -7026,6 +7045,7 @@ async function main() {
           checks.failures.push("analyst: [data-vt-analyst] control missing");
           throw { skip: true };
         }
+        await wakeChrome(page);
         await aBtn.click();
         // the pane is a lazy chunk: wait past the Suspense fallback for the
         // real input, not just the panel shell
@@ -7129,6 +7149,7 @@ async function main() {
           checks.failures.push("timescrub: [data-vt-timescrub] control missing");
           throw { skip: true };
         }
+        await wakeChrome(page);
         await tsBtn.click();
         const tsPanel = await page.waitForSelector("[data-vt-timescrub-panel]", { timeout: 8000 }).catch(() => null);
         const tsSlider = await page.waitForSelector("[data-vt-timescrub-slider]", { timeout: 8000 }).catch(() => null);
@@ -7491,11 +7512,13 @@ async function main() {
           for (const sc of panels) {
             const who = `railmenu ${id}${sc.tag}`;
             if (sc.open) {
+              await wakeChrome(page);
               await page.click(sc.open, { timeout: 2000 }).catch(() => {});
               await page.waitForSelector(sc.ready, { timeout: 8000 }).catch(() => null);
               await page.waitForTimeout(450); // the panel's 0.18s entry animation
               if (!(await page.locator(sc.panel).count())) { checks.failures.push(`${who}: the panel did not open, so the combination was not checked`); continue; }
             }
+            await wakeChrome(page);
             const base = await railSnap(id);
             const btn = base.rail[id];
             if (!btn) { checks.failures.push(`${who}: its button carries no [data-vt-rail-btn="${id}"]`); continue; }
@@ -7708,6 +7731,7 @@ async function main() {
         if (vp.w > 639 && vp.w <= 1279) {
           const aBtnCombo = page.locator("[data-vt-analyst]");
           if (await aBtnCombo.count()) {
+            await wakeChrome(page);
             await aBtnCombo.click().catch(() => {});
             const aPanelCombo = await page.waitForSelector("[data-vt-analyst-panel]", { timeout: 4000 }).catch(() => null);
             if (aPanelCombo) {
@@ -11413,6 +11437,235 @@ async function main() {
     console.log("\n[REPLAY FLIGHT] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-replayflight", width: 1440, label: "replayflight", screenshot: path.join(OUT, "data-replayflight-1440.png"),
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });
+  }
+
+  // ── AUTO-HIDING MAP CONTROLS (GridVision Workstream C item 1, 2026-12-10; lib/chromeAutoHide.ts) ──
+  // At 390 / 768 / 1440 / S24 (412x915), with every layer off and the layers panel closed:
+  //   - at rest, after the idle time (3 s), the rail buttons, the style-preset slot, the Legend and the
+  //     status line are at opacity 0, not hit-testable (elementFromPoint at their centre is not them) and
+  //     inert; the nav cluster and the layers button are still there;
+  //   - a mouse in the middle of the map leaves them faded; a mouse near a faded control (desktop) and a
+  //     touch (phone) each bring them back within the fade time; a Tab brings them back;
+  //   - a tap on empty map while faded brings them back and opens no card; a tap where a faded rail
+  //     button sits only brings them back (the button is not pressed, the map gets nothing);
+  //   - they never fade while: the layers panel, a rail menu or the Time Machine is open, the Legend is
+  //     being dragged (desktop), a Legend airline chip has keyboard focus, a card is open (each asserted
+  //     by the hold the page reports AND the controls staying at opacity 1 past the idle time).
+  // `--page chromefade` runs this battery alone.
+  if (!only || only === "data" || only === "chromefade") {
+    const cfFailures = [];
+    const cfInfo = {};
+    const fail = (m) => cfFailures.push("chrome fade: " + m);
+    const IDLE = 3000, FADE = 250;
+    const FADES = "[data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar";
+    for (const [w, h] of [[390, 844], [768, 1024], [1440, 900], [412, 915]]) {
+      const tag = w === 412 ? "s24" : String(w);
+      const phone = w < 640;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w === 412 ? 2 : 1, hasTouch: true }); // a touch screen at every width (touch laptops too): the touch cases run everywhere
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+      await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+      const chrome = () => page.evaluate((sel) => {
+        const root = document.querySelector("[data-vt-map]");
+        const els = Array.from(document.querySelectorAll(sel)).filter((el) => !el.parentElement?.closest(sel));
+        const rows = els.map((el) => {
+          const r = el.getBoundingClientRect();
+          const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+          const hit = r.width > 0 && cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight ? document.elementFromPoint(cx, cy) : null;
+          return { cls: (el.getAttribute("data-vt-rail-btn") || el.className.toString().split(" ")[0]), op: Number(getComputedStyle(el).opacity),
+            hit: !!hit && el.contains(hit), inert: el.hasAttribute("inert"), w: Math.round(r.width) };
+        }).filter((x) => x.w > 0);
+        const nav = document.querySelector("[data-vt-nav], [data-vt-nav-fab]");
+        const fab = document.querySelector(".vt-map-fab");
+        const st = window.__vtChrome ? window.__vtChrome.state() : null;
+        return { attr: root?.getAttribute("data-vt-chrome") ?? null, rows, holds: st ? st.holds : null,
+          nav: nav ? Number(getComputedStyle(nav).opacity) : null, fab: fab ? Number(getComputedStyle(fab).opacity) : null,
+          card: !!document.querySelector(".vt-site-card:not(.vt-site-card-min)") };
+      }, FADES);
+      const waitAttr = async (v, ms) => {
+        const t0 = Date.now();
+        for (;;) {
+          const a = await page.evaluate(() => document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome"));
+          if (a === v) return Date.now() - t0;
+          if (Date.now() - t0 > ms) return null;
+          await page.waitForTimeout(50);
+        }
+      };
+      const assertFaded = async (when) => {
+        await page.waitForTimeout(FADE + 100);
+        const c = await chrome();
+        cfInfo[`faded_${tag}_${when}`] = c;
+        if (c.attr !== "hidden") return fail(`@${tag} ${when}: not faded (data-vt-chrome=${c.attr}, holds ${JSON.stringify(c.holds)})`);
+        if (c.rows.length < 5) fail(`@${tag} ${when}: only ${c.rows.length} fading controls found (${c.rows.map((r) => r.cls).join(",")})`);
+        for (const r of c.rows) {
+          if (r.op > 0.01) fail(`@${tag} ${when}: ${r.cls} at opacity ${r.op}`);
+          if (r.hit) fail(`@${tag} ${when}: ${r.cls} is still hit-testable`);
+          if (!r.inert) fail(`@${tag} ${when}: ${r.cls} is not inert (focusable while invisible)`);
+        }
+        if (!(c.nav > 0.99)) fail(`@${tag} ${when}: the nav cluster faded (opacity ${c.nav})`);
+        if (!(c.fab > 0.99)) fail(`@${tag} ${when}: the layers button faded (opacity ${c.fab})`);
+      };
+      const assertShown = async (when, withinMs) => {
+        const dt = await waitAttr("shown", withinMs);
+        if (dt == null) { const c = await chrome(); return fail(`@${tag} ${when}: the controls did not come back within ${withinMs} ms (${c.attr})`); }
+        await page.waitForTimeout(FADE + 50);
+        const c = await chrome();
+        cfInfo[`shown_${tag}_${when}`] = { dt, ops: c.rows.map((r) => r.op) };
+        for (const r of c.rows) if (r.op < 0.99 || r.inert) fail(`@${tag} ${when}: ${r.cls} back at opacity ${r.op}${r.inert ? ", still inert" : ""}`);
+      };
+      /** the hold case: shown past the idle time with the named hold reported */
+      const assertHeld = async (when, hold) => {
+        await page.waitForTimeout(IDLE + 1200);
+        const c = await chrome();
+        cfInfo[`held_${tag}_${when}`] = { attr: c.attr, holds: c.holds };
+        if (c.attr !== "shown") fail(`@${tag} ${when}: the controls faded (holds ${JSON.stringify(c.holds)})`);
+        if (!c.holds || !c.holds.includes(hold)) fail(`@${tag} ${when}: the page reports holds ${JSON.stringify(c.holds)}, not "${hold}"`);
+        for (const r of c.rows) if (r.op < 0.99) fail(`@${tag} ${when}: ${r.cls} at opacity ${r.op} while held`);
+      };
+      const fadeNow = async (when) => {
+        await page.mouse.move(Math.round(w * 0.6), Math.round(h * 0.45)).catch(() => {});
+        const dt = await waitAttr("hidden", IDLE + 2500);
+        if (dt == null) { const c = await chrome(); fail(`@${tag} ${when}: never faded (holds ${JSON.stringify(c.holds)})`); return false; }
+        return true;
+      };
+      try {
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap && !!document.querySelector(".vt-legend-float"))) break;
+          await page.waitForTimeout(250);
+        }
+        // the layers panel opens by default at tablet and desktop widths: it is a hold, so close it first
+        await page.click('[aria-label="Collapse layers panel"]', { timeout: 1500 }).catch(() => {});
+        // 1 ── at rest
+        if (await fadeNow("at rest")) {
+          await assertFaded("at rest");
+          await page.screenshot({ path: path.join(OUT, `data-chromefade-faded-${tag}.png`) }).catch(() => {});
+          // a mouse wandering over the middle of the map leaves it clear
+          await page.mouse.move(Math.round(w * 0.55), Math.round(h * 0.5));
+          await page.mouse.move(Math.round(w * 0.65), Math.round(h * 0.4));
+          await page.waitForTimeout(400);
+          if ((await chrome()).attr !== "hidden") fail(`@${tag}: a mouse in the middle of the map brought the controls back`);
+        }
+        // 2 ── a mouse near a faded control (any width has a mouse)
+        const railBox = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="fullscreen"]').getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; });
+        await page.mouse.move(Math.round(railBox.x + 40), Math.round(railBox.y));
+        await assertShown("mouse near the rail", FADE);
+        await page.screenshot({ path: path.join(OUT, `data-chromefade-shown-${tag}.png`) }).catch(() => {});
+        // 3 ── a touch
+        if (await fadeNow("before touch")) {
+          await page.touchscreen.tap(Math.round(w * 0.6), Math.round(h * 0.45)).catch((e) => fail(`@${tag}: touch failed: ${e.message}`));
+          await assertShown("touch on the map", FADE);
+          const c = await chrome();
+          if (c.card) fail(`@${tag}: a tap on empty map opened a card`);
+        }
+        // 4 ── a click on empty map (mouse) while faded: back, no card
+        if (await fadeNow("before click on empty map")) {
+          await page.mouse.click(Math.round(w * 0.6), Math.round(h * 0.45));
+          await assertShown("click on empty map", FADE);
+          if ((await chrome()).card) fail(`@${tag}: a click on empty map opened a card`);
+        }
+        // 5 ── a press where a faded rail button sits: back, and the button was NOT pressed
+        if (await fadeNow("before press on a faded button")) {
+          const fs0 = await page.evaluate(() => document.querySelector('[data-vt-rail-btn="fullscreen"]').getAttribute("aria-pressed"));
+          const b = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="fullscreen"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          // straight down at the button with no approach (a tap)
+          await page.touchscreen.tap(Math.round(b.x), Math.round(b.y)).catch(() => {});
+          await assertShown("tap on a faded button", FADE);
+          const fs1 = await page.evaluate(() => document.querySelector('[data-vt-rail-btn="fullscreen"]').getAttribute("aria-pressed"));
+          if (fs1 !== fs0) fail(`@${tag}: the tap on the faded fullscreen button pressed it (${fs0} -> ${fs1})`);
+          if ((await chrome()).card) fail(`@${tag}: the tap on a faded button opened a card`);
+        }
+        // 6 ── Tab while faded: back before focus moves
+        if (await fadeNow("before Tab")) {
+          await page.keyboard.press("Tab");
+          const a = await page.evaluate(() => document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome"));
+          if (a !== "shown") fail(`@${tag}: Tab did not bring the controls back (${a})`);
+          const inertFocus = await page.evaluate(() => !!document.activeElement?.closest("[inert]"));
+          if (inertFocus) fail(`@${tag}: Tab focused an inert control`);
+          await page.evaluate(() => document.activeElement?.blur?.());
+        }
+        // 7 ── holds
+        // the layers panel open
+        await page.click(".vt-map-fab", { timeout: 3000 }).catch((e) => fail(`@${tag}: layers button: ${e.message.split("\n")[0]}`));
+        await page.mouse.move(Math.round(w * 0.3), Math.round(h * 0.5)).catch(() => {});
+        await assertHeld("layers panel open", "layers-panel");
+        await page.click('[aria-label="Collapse layers panel"]', { timeout: 3000 }).catch(() => {});
+        // the Time Machine open
+        await page.mouse.move(Math.round(railBox.x + 30), Math.round(railBox.y));
+        await page.click("[data-vt-timescrub]", { timeout: 3000 }).catch((e) => fail(`@${tag}: Time Machine button: ${e.message.split("\n")[0]}`));
+        await page.mouse.move(Math.round(w * 0.75), Math.round(h * 0.3)).catch(() => {});
+        await assertHeld("Time Machine open", "time-machine");
+        await page.screenshot({ path: path.join(OUT, `data-chromefade-held-tm-${tag}.png`) }).catch(() => {});
+        await page.click("[data-vt-timescrub]", { timeout: 3000 }).catch(() => {});
+        // a rail menu open (the pointer stays on it: a mouse leaving closes it by design)
+        await page.click(".vt-preset-chip", { timeout: 3000 }).catch((e) => fail(`@${tag}: style button: ${e.message.split("\n")[0]}`));
+        await assertHeld("rail menu open", "rail-menu");
+        await page.keyboard.press("Escape");
+        // the Legend being dragged (its grip bar shows on desktop only)
+        if (!phone) {
+          const bar = await page.evaluate(() => { const r = document.querySelector(".vt-legend-float-bar")?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+          if (bar) {
+            await page.mouse.move(bar.x, bar.y);
+            await page.mouse.down();
+            await page.mouse.move(bar.x + 6, bar.y - 4);
+            await assertHeld("Legend drag in progress", "pressed");
+            await page.mouse.up();
+            await page.evaluate(() => { try { localStorage.removeItem("vt-panel-pos-legend-float"); } catch {} });
+          } else fail(`@${tag}: no Legend grip bar at desktop width`);
+        }
+        // the aircraft layer on: the Legend's airline chips and the plane finder appear
+        await page.click(".vt-map-fab", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        for (let round = 0; round < 6; round++) {
+          const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+          if (!(await btn.count())) break;
+          await btn.click().catch(() => {});
+          await page.waitForTimeout(100);
+        }
+        const sw = page.locator('[data-vt-layer="aircraft"] [role="switch"]').first();
+        for (let a = 0; a < 3 && (await sw.getAttribute("aria-checked").catch(() => null)) !== "true"; a++) {
+          await page.evaluate(() => document.querySelector('[data-vt-layer="aircraft"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+          await sw.click({ timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(600);
+        }
+        await page.click('[aria-label="Collapse layers panel"]', { timeout: 3000 }).catch(() => {});
+        // the Legend open (a collapsed Legend shows no chips)
+        const legOpen = await page.evaluate(() => !!document.querySelector(".vt-legend-float .vt-legend-body"));
+        if (!legOpen) await page.click(".vt-legend-float .vt-legend-head", { timeout: 2000 }).catch(() => {});
+        const chips = await page.waitForSelector(".vt-legend-airlines button", { timeout: 8000, state: "attached" }).catch(() => null);
+        if (!chips) fail(`@${tag}: no airline chips in the Legend with the aircraft layer on`);
+        else {
+          // keyboard focus on an airline chip: focus the finder below them, then Shift+Tab back onto the last chip
+          await page.focus(".vt-legend-float input[aria-label='Find plane']").catch(() => {});
+          await page.keyboard.press("Shift+Tab");
+          const onChip = await page.evaluate(() => !!document.activeElement?.closest(".vt-legend-airlines"));
+          if (!onChip) fail(`@${tag}: Shift+Tab from the plane finder did not land on an airline chip`);
+          await page.mouse.move(Math.round(w * 0.75), Math.round(h * 0.25)).catch(() => {});
+          await assertHeld("airline chip keyboard-focused", "focus");
+          await page.evaluate(() => document.activeElement?.blur?.());
+        }
+        // a card open: the plane finder opens TST5's card
+        await page.fill(".vt-legend-float input[aria-label='Find plane']", "TST5").catch(() => {});
+        await page.press(".vt-legend-float input[aria-label='Find plane']", "Enter").catch(() => {});
+        await page.evaluate(() => document.activeElement?.blur?.());
+        const card = await page.waitForSelector(".vt-site-card:not(.vt-site-card-min)", { timeout: 8000 }).catch(() => null);
+        if (!card) fail(`@${tag}: the plane finder opened no card (the card hold went untested)`);
+        else {
+          await page.mouse.move(Math.round(w * 0.9), Math.round(h * 0.15)).catch(() => {});
+          await assertHeld("card open", "card");
+          await page.screenshot({ path: path.join(OUT, `data-chromefade-held-card-${tag}.png`) }).catch(() => {});
+        }
+      } catch (e) {
+        fail(`@${tag}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+      }
+      for (const e of errs) fail(`@${tag}: pageerror: ` + e);
+      await ctx.close();
+    }
+    console.log("\n[CHROME FADE] " + JSON.stringify(cfInfo).slice(0, 6000) + (cfFailures.length ? "\n  ✗ " + cfFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-chromefade", width: 1440, label: "chromefade", screenshot: path.join(OUT, "data-chromefade-faded-1440.png"),
+                   tti: null, perf: {}, failures: cfFailures, warnings: [], info: { chromefade: cfInfo } });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
