@@ -6170,7 +6170,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.25); border-radius: 10px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
 }
-.vt-map-search-field:focus-within { border-color: var(--accent, #4d9fff); }
+.vt-map-search-field:focus-within { border-color: var(--accent); }
 .vt-map-search-glass { color: var(--text-tertiary); flex: none; }
 .vt-map-search-field input {
   flex: 1 1 auto; min-width: 0; height: 40px; background: transparent; border: none; outline: none;
