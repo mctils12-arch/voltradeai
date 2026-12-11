@@ -13532,6 +13532,10 @@ async function main() {
   //   airport   "JFK": Enter flies the camera to the airport
   //   airline   "American": picking it filters and flies to the fixture fleet's densest cluster, "1 of 5 · 40 planes"
   //   key       "?" closes the sheet and opens the Legend
+  //   ship      (second slice, 2026-12-11; GET /api/data/vessels/find answered from the battery's ship list) a name
+  //             fragment and an MMSI each open the ship's card through the vessels layer's click path
+  //   replay    one plane in view and one ship each show "Replay": pressing it reads that object's track once and
+  //             opens the Time Machine focused on it
   // `--page mapsearch` runs this battery alone.
   if (!only || only === "data" || only === "mapsearch") {
     const msFailures = [];
@@ -13546,7 +13550,24 @@ async function main() {
     if (!reg.layers.some((l) => l.id === "orbital_sats")) {
       reg.layers.push({ id: "orbital_sats", name: "Satellites (CelesTrak, live SGP4)", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "CelesTrak GP (fixture sample)", description: "Satellites." });
     }
+    for (const l of reg.layers) if (l.id === "vessels") l.status = "live";
     PAGE_FIXTURES = { "/api/data/layers": reg };
+    // ships: the layer's rows and the find route, from one list (the find route answers as server/vesselFind.ts does)
+    const NOW_S = () => Math.floor(Date.now() / 1000);
+    const SHIPS = [
+      { mmsi: 366123456, name: "GULF VOYAGER", lat: 28.5, lon: -90.2, cog: 56, sog: 11.2, shiptype: 70, destination: "HOUSTON", age: 20 },
+      { mmsi: 366999002, name: "OHIO RIVER", lat: 29.6, lon: -94.8, cog: 0, sog: 0, shiptype: 80, destination: "", age: 600 },
+      { mmsi: 538001234, name: "STENA OHIO", lat: 51.9, lon: 4.1, cog: 90, sog: 9, shiptype: 70, destination: "ROTTERDAM", age: 15 },
+    ];
+    const findShips = (q) => {
+      const t = String(q || "").trim().toUpperCase();
+      const hits = SHIPS.filter((v) => (/^\d+$/.test(t) ? String(v.mmsi).startsWith(t) : v.name.includes(t)));
+      return { at: Date.now(), query: t, match: /^\d{9}$/.test(t) ? "mmsi" : /^\d+$/.test(t) ? "mmsi_prefix" : "name", enabled: true,
+        snapshot: { held: SHIPS.length, fresh: SHIPS.length, newest_at: new Date().toISOString(), age_s: 15, window_s: 1200 },
+        matched: hits.length, left_out_older_than_window: 0, returned: hits.length, cap: 50, recent_s: 300,
+        fields: ["mmsi", "name", "lon", "lat", "shiptype", "age_s"], rows: hits.map((v) => [String(v.mmsi), v.name, v.lon, v.lat, v.shiptype, v.age]),
+        note: "fixture" };
+    };
     const km = (a, b) => {
       const R = Math.PI / 180; const h = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lng - a.lng) * R / 2) ** 2;
       return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
@@ -13560,10 +13581,35 @@ async function main() {
       page.on("pageerror", (e) => errs.push(e.message));
       try {
         await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+        const jsonOk = (route, body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+        const trackReads = [];
+        await page.route("**/api/data/vessels**", (route) => {
+          const u = new URL(route.request().url());
+          if (u.pathname === "/api/data/vessels/find") return jsonOk(route, findShips(u.searchParams.get("q")));
+          if (u.pathname !== "/api/data/vessels") return route.continue();
+          return jsonOk(route, { enabled: true, time: String(Date.now()), count: SHIPS.length,
+            vessels: SHIPS.map(({ age, ...v }) => v) });
+        });
+        // the cards' own track read: a flight for the fixture plane, a voyage for the first ship
+        await page.route("**/api/data/track/**", (route) => {
+          const u = new URL(route.request().url());
+          const [, , , , kind, id] = u.pathname.split("/");
+          trackReads.push(`${kind}/${id}${u.search}`);
+          const now = NOW_S();
+          if (kind === "aircraft") {
+            const pts = Array.from({ length: 40 }, (_, i) => ({ t: now - 3600 + i * 90, la: 30 + i * 0.05, lo: -40 + i * 0.05, a: 10000 }));
+            return jsonOk(route, { kind, id, points: pts, count: pts.length, flight: { start_t: now - 3600, end_t: now - 30, fixes: 40, in_progress: true } });
+          }
+          if (kind === "vessels" && id === "366123456") {
+            const pts = Array.from({ length: 30 }, (_, i) => ({ t: now - 7200 + i * 240, la: 28 + i * 0.02, lo: -90.8 + i * 0.02 }));
+            return jsonOk(route, { kind, id, points: pts, count: pts.length });
+          }
+          return jsonOk(route, { kind, id, points: [], count: 0 });
+        });
         await page.addInitScript(({ recs }) => {
           try {
             sessionStorage.setItem("vt-gov-off", "1");
-            localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["aircraft", "orbital_sats"], camera: { lng: -40, lat: 30, zoom: 2.2, bearing: 0, pitch: 0 } }));
+            localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["aircraft", "orbital_sats", "vessels"], camera: { lng: -40, lat: 30, zoom: 2.2, bearing: 0, pitch: 0 } }));
             window.__vtOrbitalGpFixture = recs;
           } catch {}
         }, { recs: gpRecs });
@@ -13719,6 +13765,64 @@ async function main() {
         });
         if (!key.legend || key.sheet) fail(`"?" left the legend ${key.legend ? "open" : "closed"} and the sheet ${key.sheet ? "open" : "closed"}`);
         await page.screenshot({ path: path.join(OUT, `data-mapsearch-key-${vp.w}.png`) });
+
+        // SHIP by name: a fragment, the Ships group with its registry symbol, the card through the layer's click path
+        await boot();
+        await typeInto("GULF VOY");
+        await page.waitForSelector('[data-testid="map-search-opt-ship:366123456"]', { timeout: 5000 }).catch(() => {});
+        const shipSub = await page.locator('[data-testid="map-search-opt-ship:366123456"] .vt-map-search-opt-sub').textContent({ timeout: 1500 }).catch(() => null);
+        const shipIcon = await page.locator('[data-testid="map-search-opt-ship:366123456"] img').count();
+        if (!shipSub) fail("typing GULF VOY gave no ship result");
+        else if (!/^MMSI 366123456 · cargo · live$/.test(shipSub)) fail(`the ship result reads "${shipSub}"`);
+        if (!shipIcon) fail("the ship result carries no registry symbol");
+        g = await geometry();
+        if (g.over.length) fail(`the sheet with ships covers ${g.over.join(", ")}`);
+        if (phone && g.small.length) fail(`targets under 44 px with ships: ${g.small.slice(0, 4).join("; ")}`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-ship-${vp.w}.png`) });
+        await page.locator('[data-testid="map-search-opt-ship:366123456"]').click({ timeout: 2000 }).catch(() => {});
+        const shipCard = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 6000 }).then((h) => h.getAttribute("aria-label")).catch(() => null);
+        if (!shipCard || !/GULF VOYAGER/.test(shipCard)) fail(`picking the ship opened card "${shipCard}"`);
+        await settle();
+        const sc = await page.evaluate(() => { const c = window.__vtMap.getCenter(); return { lng: c.lng, lat: c.lat }; });
+        if (km(sc, { lat: 28.5, lng: -90.2 }) > 50) fail(`the camera ended at ${sc.lat.toFixed(2)},${sc.lng.toFixed(2)}, not on the ship`);
+        msInfo[`ship_${vp.w}`] = `"${shipSub}", card "${shipCard}", camera ${sc.lat.toFixed(2)},${sc.lng.toFixed(2)}`;
+
+        // SHIP by MMSI: Enter on the first result
+        await boot();
+        await typeInto("538001234");
+        await page.waitForSelector('[data-testid="map-search-opt-ship:538001234"]', { timeout: 5000 }).catch(() => {});
+        const mmsiFirst = await page.locator('[role="option"][aria-selected="true"]').getAttribute("data-testid").catch(() => null);
+        await page.keyboard.press("Enter");
+        const mmsiCard = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 6000 }).then((h) => h.getAttribute("aria-label")).catch(() => null);
+        if (mmsiFirst !== "map-search-opt-ship:538001234" || !mmsiCard || !/STENA OHIO/.test(mmsiCard)) fail(`MMSI 538001234: first result ${mmsiFirst}, card "${mmsiCard}"`);
+        msInfo[`mmsi_${vp.w}`] = `first ${mmsiFirst}, card "${mmsiCard}"`;
+
+        // REPLAY a plane: one plane in view -> Replay -> the Time Machine on that plane
+        const replayCase = async (q, expectId, label) => {
+          await boot();
+          const before = trackReads.length;
+          await typeInto(q);
+          const btn = page.locator('[data-testid="map-search-replay"]');
+          if (!(await btn.waitFor({ timeout: 5000 }).then(() => true).catch(() => false))) { fail(`${label}: no Replay entry for ${q}`); return; }
+          if (trackReads.length !== before) fail(`${label}: the track was read ${trackReads.length - before} time(s) before Replay was pressed`);
+          if (phone) {
+            const bh = (await btn.boundingBox())?.height ?? 0;
+            if (bh < 44) fail(`${label}: the Replay entry is ${Math.round(bh)} px tall`);
+          }
+          await page.screenshot({ path: path.join(OUT, `data-mapsearch-replay-${label}-${vp.w}.png`) });
+          await btn.click({ timeout: 2000 });
+          const panel = await page.waitForSelector("[data-vt-timescrub-replaying]", { timeout: 12000 }).catch(() => null);
+          let fo = null;
+          for (let i = 0; i < 40 && panel; i++) { fo = await page.evaluate(() => { const d = window.__vtFleetReplay; return d && d.focus ? d.focus() : null; }); if (fo && fo.id) break; await page.waitForTimeout(250); }
+          const reads = trackReads.slice(before);
+          if (!panel) fail(`${label}: Replay did not open the Time Machine`);
+          else if (!fo || String(fo.id) !== expectId) fail(`${label}: the Time Machine focused ${JSON.stringify(fo && fo.id)}, not ${expectId}`);
+          if (reads.filter((r) => !r.includes("from=")).length !== 1) fail(`${label}: ${reads.length} track read(s) for one press (${reads.join(" ")})`);
+          await page.screenshot({ path: path.join(OUT, `data-mapsearch-replay-${label}-open-${vp.w}.png`) });
+          msInfo[`replay_${label}_${vp.w}`] = `panel ${!!panel}, focus ${fo && fo.id}, reads ${reads.join(" ")}`;
+        };
+        await replayCase(planeQ, "fx0", "plane");
+        await replayCase("GULF VOYAGER", "366123456", "ship");
         if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
       } catch (e) {
         fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
