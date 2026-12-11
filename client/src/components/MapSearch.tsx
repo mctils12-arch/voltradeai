@@ -25,7 +25,7 @@ import { iconDataURL } from "@/lib/mapIcons";
 import { AIRPORT_COORDS } from "@/lib/faaAirports";
 import { flatResults, isSearchHotkey, moveActive, searchMap, type PlaneRowLike, type SearchAnswer, type SearchResult } from "@/lib/search/mapSearch";
 import { SHIP_DEBOUNCE_MS, fetchShipFind, shipHits, shipNote, shipQueryOf, type ShipFindAnswer, type ShipHit } from "@/lib/search/shipFind";
-import { askSearchReplay, replayTargetOf } from "@/lib/search/searchReplay";
+import { VIEW_REPLAY_SPAN_SEC, askSearchReplay, isReplayViewQuery, replayTargetOf, viewReplayAsk } from "@/lib/search/searchReplay";
 import { openReplay } from "@/lib/replay/openReplay";
 import type { GpRecord } from "@/lib/orbital/tle";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
@@ -50,6 +50,8 @@ export interface MapSearchProps {
   onOpenKey: () => void;
   /** fly to a ship and open its card (the vessels layer's click path); returns a note or null */
   onOpenShip: (h: ShipHit) => string | null;
+  /** the map's current view [west, south, east, north], for "Replay this view" */
+  getViewBbox: () => [number, number, number, number] | null;
 }
 
 export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
@@ -120,6 +122,14 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     });
   };
   useEffect(() => () => replayAbortRef.current?.abort(), []);
+  // "Replay this view": the Time Machine on the current view, the last 6 h
+  const showViewReplay = isReplayViewQuery(text);
+  const doViewReplay = () => {
+    const res = openReplay(viewReplayAsk(pRef.current.getViewBbox(), Date.now() / 1000));
+    if (!res.ok) { setNote(`Replay: the Time Machine refused (${res.error})`); return; }
+    setNote(null);
+    close();
+  };
   useEffect(() => { setActive(flat.length ? 0 : -1); }, [flat]);
 
   // "/" and Ctrl/Cmd-K
@@ -233,6 +243,12 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
             </button>
           </div>
           <AirlineGroupNav prefix={p.airFilter} onFly={p.onFly} />
+          {showViewReplay && (
+            <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay-view"
+                    onClick={doViewReplay} title="Open the Time Machine on what this view shows, over the last 6 hours">
+              {`▶ Replay this view (last ${VIEW_REPLAY_SPAN_SEC / 3600} h)`}
+            </button>
+          )}
           {replayTarget && (
             <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay"
                     disabled={replayBusy} onClick={doReplay}

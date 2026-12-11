@@ -80,3 +80,19 @@ test("Replay uses the card's own track read and the cards' own decision", async 
   const down = (async () => { throw new Error("boom"); }) as unknown as typeof fetch;
   assert.deepEqual(await askSearchReplay(PLANE, { fetchImpl: down, nowSec: NOW }), { ok: false, reason: "The archive could not be read just now" });
 });
+
+test("Replay this view: shown for nothing typed and for 'replay' / 'time machine'; the last 6 h over the view's box", async () => {
+  const { isReplayViewQuery, viewReplayAsk, VIEW_REPLAY_SPAN_SEC } = await import("./searchReplay.js");
+  const { openReplay } = await import("../replay/openReplay.js");
+  for (const t of ["", "  ", "rep", "Replay", "replay the gulf", "time", "Time Machine"]) assert.equal(isReplayViewQuery(t), true, t);
+  for (const t of ["re", "ti", "AAL", "N123AA", "repair", "timer"]) assert.equal(isReplayViewQuery(t), false, t);
+  assert.equal(VIEW_REPLAY_SPAN_SEC, 21600);
+  const a = viewReplayAsk([-100.12345, 25, -80, 35], NOW);
+  assert.deepEqual(a, { kind: "world", from: NOW - 21600, to: NOW, bbox: [-100.1234, 25, -80, 35] });
+  // across the antimeridian or invalid: no box (the world)
+  assert.equal(viewReplayAsk([170, 10, -170, 20], NOW).bbox, undefined);
+  assert.equal(viewReplayAsk(null, NOW).bbox, undefined);
+  // the Time Machine takes it, at its finest step
+  const r = openReplay(a, { nowSec: NOW });
+  assert.ok(r.ok && r.replay.stepSec === 60 && r.replay.toSec - r.replay.fromSec === 21600);
+});

@@ -60,3 +60,35 @@ export function replayTargetOf(results: ReadonlyArray<{ kind: string; scope?: st
   if (candidates.length !== 1) return null;
   return candidates[0].replay ?? null;
 }
+
+// ── "Replay this view": the sheet's standing way into the Time Machine ──────
+// (lead addition 2026-12-11: the owner's target layout drops the rail's Time
+// Machine button, so the sheet must open a replay of the view by itself).
+// Shown with the field focused and nothing typed, and for text that starts
+// "replay" or "time machine" (3+ letters).
+
+/** The view replay's span: the last 6 hours. Up to 6 h the Time Machine
+ *  steps 1 minute (openReplay.stepForSpan), its finest step, so this is the
+ *  longest span that keeps full detail; the archive holds 30 days. */
+export const VIEW_REPLAY_SPAN_SEC = 6 * 3600;
+
+export function isReplayViewQuery(text: string): boolean {
+  const q = text.trim().toLowerCase().replace(/\s+/g, " ");
+  if (!q) return true;
+  if (q.length < 3) return false;
+  return "replay".startsWith(q) || q.startsWith("replay") || "time machine".startsWith(q) || q.startsWith("time machine");
+}
+
+/** The ask for the current view: kind "world" over the view's box, the last
+ *  VIEW_REPLAY_SPAN_SEC. A box openReplay would not take (across the
+ *  antimeridian, or the whole globe) is left out: the replay then covers the
+ *  world, which the Time Machine reads by the camera anyway. */
+export function viewReplayAsk(bbox: readonly number[] | null, nowSec: number): OpenReplayRequest {
+  const to = Math.floor(nowSec);
+  const ask: OpenReplayRequest = { kind: "world", from: to - VIEW_REPLAY_SPAN_SEC, to };
+  if (bbox && bbox.length === 4) {
+    const [w, s, e, n] = bbox.map((x) => Math.round(x * 1e4) / 1e4);
+    if (w >= -180 && e <= 180 && s >= -90 && n <= 90 && w < e && s < n) ask.bbox = [w, s, e, n];
+  }
+  return ask;
+}
