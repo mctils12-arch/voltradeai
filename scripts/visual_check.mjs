@@ -13648,7 +13648,7 @@ async function main() {
           if (!root) return { missing: true };
           const boxes = [root.querySelector(".vt-map-search-field"), root.querySelector(".vt-map-search-sheet")].filter(Boolean).map((e) => e.getBoundingClientRect());
           const over = [];
-          for (const sel of [".vt-map-fs-btn", "[data-vt-rail-btn]", ".vt-rail-menu", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", "nav"]) {
+          for (const sel of [".vt-map-fs-btn", "[data-vt-rail-btn]", ".vt-rail-menu", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", ".vt-time-axis-badge", "[data-vt-timescrub-panel]", "nav"]) {
             for (const e of document.querySelectorAll(sel)) {
               if (root.contains(e) || e.contains(root)) continue;
               const cs = getComputedStyle(e); const q = e.getBoundingClientRect();
@@ -13858,6 +13858,9 @@ async function main() {
           if (!panel) fail('"Replay this view" did not open the Time Machine');
           else if (!span || Math.abs(span[1] - span[0] - 21600) > 120 || Math.abs(span[1] - clickAt) > 120) fail(`the view replay spans ${JSON.stringify(span)}, not the last 6 h before ${clickAt}`);
           await page.screenshot({ path: path.join(OUT, `data-mapsearch-replay-view-open-${vp.w}.png`) });
+          // with the Time Machine open, the search covers none of it (below 1280 px it steps aside)
+          const gt = await geometry();
+          if (gt.over.length) fail(`with the Time Machine open the search covers ${gt.over.join(", ")}`);
           msInfo[`replay_view_${vp.w}`] = `panel ${!!panel}, span ${span ? span[1] - span[0] : null} s`;
         }
         if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
