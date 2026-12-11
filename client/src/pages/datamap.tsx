@@ -115,6 +115,7 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // not a side viewer): the followed satellite resolves to a lit, tumbling
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
+import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { RailMenu } from "@/components/RailMenu";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
 import { ArcLayer } from "@/lib/orbital/arcLayer";
@@ -2893,6 +2894,8 @@ export default function DataMapPage() {
       return next;
     });
   }, []);
+  // auto-hiding map controls (lib/chromeAutoHide.ts): the page root carries data-vt-chrome
+  const chromeRef = useChromeAutoHide();
   const legendFloatRef = useRef<HTMLDivElement | null>(null);
   const legendDrag = useMemo(
     () => panelDragProps("legend-float", () => legendFloatRef.current, () => false,
@@ -15694,6 +15697,7 @@ export default function DataMapPage() {
 
   return (
     <div
+      ref={chromeRef}
       className={`vt-map-page${detail?.kind === "aircraft" && flightProfile && !spaceActive ? " vt-profile-open" : ""}`}
       data-vt-map
       data-vt-panel-open={panelOpen ? "true" : "false"}
