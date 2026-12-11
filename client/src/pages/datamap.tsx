@@ -149,6 +149,7 @@ import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
 import { loadRealModel, realModelLabel } from "@/lib/orbital/realMesh";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
 import { AirlineGroupNav } from "@/components/AirlineGroupNav";
+import { MapSearch } from "@/components/MapSearch";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 // EARTH TWIN E4-1 (identity before models): SATCAT metadata + the curated
 // operator→ticker map turn a clicked point into "small payload, CubeSat-class
@@ -5863,6 +5864,13 @@ export default function DataMapPage() {
       bmark("fleet-fly-failed", { err: String(e).slice(0, 80) });
     }
   }, []);
+  // the map search's reads of what the page already holds, and its "?" (the Legend)
+  const getPlaneRowsCb = useCallback(() => airPayloadRef.current || [], []);
+  const getSatCatalogCb = useCallback(() => orbitalGpRef.current, []);
+  const openKeyCb = useCallback(() => {
+    setLegendOpenPersist(true);
+    requestAnimationFrame(() => document.querySelector("[data-vt-legend-float]")?.scrollIntoView({ block: "nearest" }));
+  }, [setLegendOpenPersist]);
   const findPlaneCb = useCallback((q: string, setNote: (note: string | null) => void): string | null => {
     const Q = q.trim().toUpperCase();
     findAbortRef.current?.abort(); // a newer search supersedes a pending one
@@ -15950,6 +15958,13 @@ export default function DataMapPage() {
           </div>
         );
       })()}
+
+      {/* the one search field (GridVision C3, first slice, 2026-12-10) */}
+      {mapReady && !spaceActive && (
+        <MapSearch getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
+                   airFilter={airFilter} setAirFilter={setAirFilter}
+                   onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb} />
+      )}
 
       {/* v2.3 fullscreen: hide the site nav for a full-viewport map */}
       <button className="vt-map-fs-btn" data-vt-fullscreen data-vt-rail-btn="fullscreen"
