@@ -6236,3 +6236,9 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 .vt-map-search-replay { margin: 4px 6px 2px; min-height: 36px; padding: 6px 14px; font-size: 12px; }
 @media (max-width: 767px) { .vt-map-search-replay { min-height: 44px; } }
 .vt-map-search-opt-icon { vertical-align: -2px; margin-right: 6px; }
+/* the Time Machine's "historical" banner sits across the top of the map: below 1280px the search steps aside
+   while the Time Machine is open, as it does for the analyst pane (the 2026-12-11 harness caught the field over
+   the banner's "Back to live" at 390 and 768) */
+@media (max-width: 1279px) {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-map-search { display: none; }
+}
