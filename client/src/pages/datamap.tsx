@@ -150,6 +150,7 @@ import { loadRealModel, realModelLabel } from "@/lib/orbital/realMesh";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
 import { AirlineGroupNav } from "@/components/AirlineGroupNav";
 import { MapSearch } from "@/components/MapSearch";
+import type { ShipHit } from "@/lib/search/shipFind";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 // EARTH TWIN E4-1 (identity before models): SATCAT metadata + the curated
 // operator→ticker map turn a clicked point into "small payload, CubeSat-class
@@ -5856,6 +5857,8 @@ export default function DataMapPage() {
   /** assigned inside the aircraft wiring effect where the click handler
    *  lives — the search/watchlist paths reuse the exact plane-click path */
   const airClickRef = useRef<((p: any, lngLat: any) => void | Promise<void>) | null>(null);
+  // the vessels layer's click handler, armed while that layer is wired: the map search opens a ship's card with it
+  const vesselClickRef = useRef<typeof airClickRef.current>(null);
   const findAbortRef = useRef<AbortController | null>(null);
   // "Take me there" on an airline (2026-12-10): the legend's cluster control
   // asks for a camera move on the user's pick or tap — never a map event (Law I)
@@ -5867,6 +5870,20 @@ export default function DataMapPage() {
   // the map search's reads of what the page already holds, and its "?" (the Legend)
   const getPlaneRowsCb = useCallback(() => airPayloadRef.current || [], []);
   const getSatCatalogCb = useCallback(() => orbitalGpRef.current, []);
+  // the view "Replay this view" replays: [west, south, east, north] of the camera now
+  const getViewBboxCb = useCallback((): [number, number, number, number] | null => {
+    const b = mapRef.current?.getBounds();
+    return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
+  }, []);
+  const openShipCb = useCallback((h: ShipHit): string | null => {
+    try { mapRef.current?.easeTo({ center: [h.lon, h.lat], zoom: Math.max(mapRef.current.getZoom(), 8), duration: 1200 }); } catch (e) {
+      bmark("ship-fly-failed", { err: String(e).slice(0, 80) });
+    }
+    const open = vesselClickRef.current;
+    if (!open) return `${h.name}: the map is centred on its last position; turn on the vessels layer to open its card.`;
+    void open({ cls: classifyVessel(h.shiptype), name: h.name, mmsi: h.mmsi, kts: null, heading: 0, destination: "" }, { lng: h.lon, lat: h.lat });
+    return null;
+  }, []);
   const openKeyCb = useCallback(() => {
     setLegendOpenPersist(true);
     requestAnimationFrame(() => document.querySelector("[data-vt-legend-float]")?.scrollIntoView({ block: "nearest" }));
@@ -10601,7 +10618,8 @@ export default function DataMapPage() {
         "icon-ignore-placement": true,
       },
       iconPaint: { "icon-color": ["get", "color"], "icon-opacity": 0.95 },
-      onClick: async (p, lngLat) => {
+      // the map search opens a ship's card through this same handler (vesselClickRef)
+      onClick: (vesselClickRef.current = async (p, lngLat) => {
         const cls = VESSEL_CLASS_LABEL[(p.cls || "other") as keyof typeof VESSEL_CLASS_LABEL] || "Vessel";
         const flag = mmsiFlag(p.mmsi);
         const dossierKey = `vessel:${p.mmsi}:${Date.now()}`;
@@ -10630,7 +10648,7 @@ export default function DataMapPage() {
         fetchDossier(dossierKey, `vessel:${p.mmsi}`, lngLat?.lat, lngLat?.lng);
         const { note, lastT } = await showTrail("vessels", p.mmsi);
         setDetail(prev => prev && prev.trailId === p.mmsi ? { ...prev, trailNote: note, trailLastT: lastT } : prev);
-      },
+      }),
     });
   }, [enabled.vessels, mapReady, layers, wireLivePoints, setStatus]);
 
@@ -15963,7 +15981,8 @@ export default function DataMapPage() {
       {mapReady && !spaceActive && (
         <MapSearch getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
                    airFilter={airFilter} setAirFilter={setAirFilter}
-                   onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb} />
+                   onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb}
+                   onOpenShip={openShipCb} getViewBbox={getViewBboxCb} />
       )}
 
       {/* v2.3 fullscreen: hide the site nav for a full-viewport map */}
