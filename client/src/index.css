@@ -6228,3 +6228,5 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
   .vt-map-search-opt-title { font-size: 14px; }
 }
+/* the analyst pane docks in the same top-left slot: the search steps aside while it is open */
+.vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; }

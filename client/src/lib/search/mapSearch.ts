@@ -29,6 +29,7 @@
 
 import { AIRLINE_PRESETS, type AirlinePreset } from "../air/airFilter";
 import { AIRCRAFT_ICON } from "../mapIcons";
+import { tokenColor } from "../designTokens";
 import { searchSats } from "../orbital/satFind";
 import type { GpRecord } from "../orbital/tle";
 import type { AirportCoord } from "../faaAirports";
@@ -175,10 +176,10 @@ function satelliteResults(q: string, gp: readonly GpRecord[]): SearchResult[] {
 }
 
 const GROUP_META: Record<SearchKind, { label: string; icon: string | null; color: string }> = {
-  airline: { label: "Airlines", icon: AIRCRAFT_ICON.jet, color: "#4d9fff" },
-  plane: { label: "Planes", icon: AIRCRAFT_ICON.unknown, color: "#4d9fff" },
-  airport: { label: "Airports", icon: "vt-airport", color: "#9fb3c8" },
-  satellite: { label: "Satellites", icon: null, color: "#c9b6ff" },
+  airline: { label: "Airlines", icon: AIRCRAFT_ICON.jet, color: tokenColor("--accent") },
+  plane: { label: "Planes", icon: AIRCRAFT_ICON.unknown, color: tokenColor("--accent") },
+  airport: { label: "Airports", icon: "vt-airport", color: tokenColor("--text-secondary") },
+  satellite: { label: "Satellites", icon: null, color: tokenColor("--accent-purple") },
 };
 
 /** The ranked groups for the typed text. */
