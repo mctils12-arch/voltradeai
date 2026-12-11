@@ -13521,6 +13521,216 @@ async function main() {
                      tti: null, perf: {}, failures: poFailures, warnings: [], info: { panelOrder: poInfo } });
     }
   }
+  // ── MAP SEARCH battery (2026-12-10; GridVision Workstream C item 3, first slice; components/MapSearch.tsx over
+  // lib/search/mapSearch.ts). Aircraft (the 10,000-row fixture) and Satellites (678 real CelesTrak GP records through
+  // the __vtOrbitalGpFixture seam) on, at 1440, 768 and 390:
+  //   geometry  the field is on screen and covers none of the map's controls; its sheet too, and under 768 px every
+  //             option and button in it is a 44 px target
+  //   keyboard  "/" focuses the field and opens the sheet; Escape closes it; Ctrl-K focuses it again; arrows + Enter pick
+  //   plane     a fixture callsign in view: picking it opens the plane's card through the Legend finder's path
+  //   satellite a catalogue name: picking it focuses the satellite (its card opens)
+  //   airport   "JFK": Enter flies the camera to the airport
+  //   airline   "American": picking it filters and flies to the fixture fleet's densest cluster, "1 of 5 · 40 planes"
+  //   key       "?" closes the sheet and opens the Legend
+  // `--page mapsearch` runs this battery alone.
+  if (!only || only === "data" || only === "mapsearch") {
+    const msFailures = [];
+    const msInfo = {};
+    // the seam takes PARSED records (lib/orbital/tle.ts GpRecord, as parseGp makes them from CelesTrak OMM JSON)
+    const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    const gpRecs = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "gp_sample.json"), "utf8")).records
+      .filter((o) => num(o.NORAD_CAT_ID) != null)
+      .map((o) => ({ noradId: num(o.NORAD_CAT_ID), name: o.OBJECT_NAME ?? null, epoch: o.EPOCH ?? null, inclination: num(o.INCLINATION), raan: num(o.RA_OF_ASC_NODE),
+                     ecc: num(o.ECCENTRICITY), argp: num(o.ARG_OF_PERICENTER), meanAnomaly: num(o.MEAN_ANOMALY), meanMotion: num(o.MEAN_MOTION), bstar: num(o.BSTAR) }));
+    const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+    if (!reg.layers.some((l) => l.id === "orbital_sats")) {
+      reg.layers.push({ id: "orbital_sats", name: "Satellites (CelesTrak, live SGP4)", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "CelesTrak GP (fixture sample)", description: "Satellites." });
+    }
+    PAGE_FIXTURES = { "/api/data/layers": reg };
+    const km = (a, b) => {
+      const R = Math.PI / 180; const h = Math.sin((b.lat - a.lat) * R / 2) ** 2 + Math.cos(a.lat * R) * Math.cos(b.lat * R) * Math.sin((b.lng - a.lng) * R / 2) ** 2;
+      return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+    };
+    for (const vp of [{ w: 1440, h: 900 }, { w: 768, h: 1024 }, { w: 390, h: 844 }]) {
+      const fail = (m) => msFailures.push(`map search @${vp.w}: ${m}`);
+      const phone = vp.w < 768;
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: 1, isMobile: vp.w < 640, hasTouch: vp.w < 640 });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+        await page.addInitScript(({ recs }) => {
+          try {
+            sessionStorage.setItem("vt-gov-off", "1");
+            localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["aircraft", "orbital_sats"], camera: { lng: -40, lat: 30, zoom: 2.2, bearing: 0, pitch: 0 } }));
+            window.__vtOrbitalGpFixture = recs;
+          } catch {}
+        }, { recs: gpRecs });
+        const boot = async () => {
+          // a fresh document each time: a card left open by the previous case would follow its plane and move the camera
+          if (page.url().startsWith(`http://127.0.0.1:${port}/app`)) await page.reload({ waitUntil: "load", timeout: 30000 });
+          else await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+          for (let i = 0; i < 80; i++) {
+            if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton") && !!document.querySelector("[data-vt-map-search]"))) break;
+            await page.waitForTimeout(250);
+          }
+          await page.waitForTimeout(3500); // the aircraft rows and the satellite catalogue arrive
+        };
+        await boot();
+        const settle = async () => {
+          await page.waitForTimeout(1500);
+          await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 6000 }).catch(() => {});
+          await page.waitForTimeout(200);
+        };
+        // what the search covers: the field (and its sheet when open) against every visible map control
+        const geometry = () => page.evaluate((isPhone) => {
+          const root = document.querySelector("[data-vt-map-search]");
+          if (!root) return { missing: true };
+          const boxes = [root.querySelector(".vt-map-search-field"), root.querySelector(".vt-map-search-sheet")].filter(Boolean).map((e) => e.getBoundingClientRect());
+          const over = [];
+          for (const sel of [".vt-map-fs-btn", "[data-vt-rail-btn]", ".vt-rail-menu", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", "nav"]) {
+            for (const e of document.querySelectorAll(sel)) {
+              if (root.contains(e) || e.contains(root)) continue;
+              const cs = getComputedStyle(e); const q = e.getBoundingClientRect();
+              if (cs.display === "none" || cs.visibility === "hidden" || q.width < 2 || q.height < 2) continue;
+              for (const b of boxes) if (!(q.right <= b.left || q.left >= b.right || q.bottom <= b.top || q.top >= b.bottom)) over.push(sel);
+            }
+          }
+          const off = boxes.some((b) => b.left < 0 || b.top < 0 || b.right > innerWidth || b.bottom > innerHeight);
+          const small = [];
+          if (isPhone) {
+            for (const e of root.querySelectorAll("button, [role='option'], input")) {
+              const r = e.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0 && (r.height < 44 || r.width < 36)) small.push(`${e.tagName.toLowerCase()}${e.getAttribute("aria-label") ? `[${e.getAttribute("aria-label")}]` : ""} ${Math.round(r.width)}x${Math.round(r.height)}`);
+            }
+          }
+          const ae = document.activeElement;
+          return { over: [...new Set(over)], off, small, sheet: !!root.querySelector(".vt-map-search-sheet"), focused: ae === root.querySelector("input"), boxes: boxes.map((b) => [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]) };
+        });
+        let g = await geometry();
+        if (g.missing) { fail("no search field on the map page"); throw new Error("no field"); }
+        if (g.over.length) fail(`the closed field covers ${g.over.join(", ")}`);
+        if (g.off) fail(`the field is off screen ${JSON.stringify(g.boxes)}`);
+        // keyboard: "/" opens, Escape closes, Ctrl-K focuses again
+        await page.mouse.click(Math.round(vp.w / 2), Math.round(vp.h - 140)).catch(() => {});
+        await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
+        await page.keyboard.press("/");
+        await page.waitForTimeout(250);
+        g = await geometry();
+        if (!g.focused || !g.sheet) fail(`"/" did not focus the field and open the sheet (focused ${g.focused}, sheet ${g.sheet})`);
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+        g = await geometry();
+        if (g.sheet || g.focused) fail(`Escape left the sheet open (${g.sheet}) or the field focused (${g.focused})`);
+        await page.keyboard.press("Control+k");
+        await page.waitForTimeout(200);
+        g = await geometry();
+        if (!g.focused) fail("Ctrl-K did not focus the field");
+        const typeInto = async (q) => {
+          const input = page.locator('[data-testid="map-search-input"]');
+          await input.click();
+          await input.fill("");
+          await input.type(q, { delay: 20 });
+          await page.waitForTimeout(400);
+        };
+        const opt = (key) => page.locator(`[data-testid="map-search-opt-${key}"]`);
+        const cardOpen = () => page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 6000 }).then(() => true).catch(() => false);
+
+        // PLANE: a fixture callsign the map has loaded
+        const call = await page.evaluate(() => {
+          try {
+            const f = window.__vtMap.querySourceFeatures("aircraft").find((x) => /^TST\d+$/.test(String(x.properties?.callsign || "")));
+            return f ? String(f.properties.callsign) : null;
+          } catch { return null; }
+        });
+        const planeQ = call || "TST1";
+        await typeInto(planeQ);
+        g = await geometry();
+        if (g.over.length) fail(`the open sheet covers ${g.over.join(", ")}`);
+        if (g.off) fail(`the open sheet is off screen ${JSON.stringify(g.boxes)}`);
+        if (phone && g.small.length) fail(`targets under 44 px: ${g.small.slice(0, 4).join("; ")}`);
+        const planeCount = await page.locator('[data-testid="map-search-count-plane"]').textContent({ timeout: 2000 }).catch(() => null);
+        const planeOpt = page.locator('.vt-map-search-opt[data-kind="plane"]').first();
+        const planeSub = await planeOpt.locator(".vt-map-search-opt-sub").textContent({ timeout: 2000 }).catch(() => null);
+        if (!planeCount) fail(`typing ${planeQ} gave no Planes group`);
+        else if (!/in view|anywhere/.test(planeSub || "")) fail(`the first plane result does not say where it was found ("${planeSub}")`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-plane-${vp.w}.png`) });
+        await planeOpt.click({ timeout: 2000 }).catch(() => {});
+        const planeCard = await cardOpen();
+        if (!planeCard) fail(`picking the plane ${planeQ} opened no card`);
+        msInfo[`plane_${vp.w}`] = `${planeQ}: ${planeCount} result(s), "${(planeSub || "").slice(0, 60)}", card ${planeCard}`;
+
+        // SATELLITE
+        await boot();
+        await typeInto("STARLINK-1153");
+        // the catalogue arrives a few seconds after boot (the Satellites layer loads it): ask again until it is there
+        let satCount = null;
+        for (let i = 0; i < 12 && satCount === null; i++) {
+          satCount = await page.locator('[data-testid="map-search-count-satellite"]').textContent({ timeout: 800 }).catch(() => null);
+          if (satCount === null) { await page.keyboard.press("Escape"); await page.waitForTimeout(1000); await typeInto("STARLINK-1153"); }
+        }
+        // the sample holds STARLINK-1153, STARLINK-11531 [DTC] and STARLINK-11538 [DTC]: the exact name ranks first
+        const satFirst = await page.locator('.vt-map-search-opt[data-kind="satellite"] .vt-map-search-opt-title').first().textContent({ timeout: 800 }).catch(() => null);
+        if (satCount !== "3" || satFirst !== "STARLINK-1153") fail(`STARLINK-1153 gave satellite count "${satCount}" (expected 3) with "${satFirst}" first`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-satellite-${vp.w}.png`) });
+        await page.keyboard.press("ArrowDown");
+        const satActive = await page.locator('[role="option"][aria-selected="true"]').getAttribute("data-kind").catch(() => null);
+        await page.locator('.vt-map-search-opt[data-kind="satellite"]').first().click({ timeout: 2000 }).catch(() => {});
+        const satCard = await cardOpen();
+        if (!satCard) fail("picking the satellite opened no card");
+        msInfo[`satellite_${vp.w}`] = `count ${satCount}, arrow lands on ${satActive}, card ${satCard}`;
+
+        // AIRPORT: Enter picks the first result and flies there
+        await boot();
+        await typeInto("JFK");
+        const firstKind = await page.locator('[role="option"][aria-selected="true"]').getAttribute("data-kind").catch(() => null);
+        if (firstKind !== "airport") fail(`the first result for JFK is ${firstKind}, not the airport`);
+        await page.keyboard.press("Enter");
+        await settle();
+        const ap = await page.evaluate(() => { const m = window.__vtMap; const c = m.getCenter(); return { lng: c.lng, lat: c.lat, zoom: m.getZoom() }; });
+        if (km(ap, { lat: 40.6413, lng: -73.7781 }) > 30) fail(`Enter on JFK ended the camera at ${JSON.stringify(ap)}`);
+        msInfo[`airport_${vp.w}`] = `camera ${ap.lat.toFixed(2)},${ap.lng.toFixed(2)} z${ap.zoom.toFixed(1)}`;
+
+        // AIRLINE: take me there through the sheet
+        await typeInto("American");
+        await opt("airline:AAL").click({ timeout: 2000 });
+        await page.waitForSelector('[data-testid="map-search-sheet"] [data-testid="fleet-nav-label"]', { timeout: 6000 }).catch(() => {});
+        await settle();
+        const al = await page.evaluate(() => {
+          const lab = document.querySelector('[data-testid="map-search-sheet"] [data-testid="fleet-nav-label"]');
+          const c = window.__vtMap.getCenter();
+          return { label: lab ? lab.textContent : null, lng: c.lng, lat: c.lat };
+        });
+        if (al.label !== "1 of 5 · 40 planes") fail(`after picking American the sheet reads "${al.label}"`);
+        if (km(al, { lat: 38.56, lng: -95.15 }) > 150) fail(`the camera ended at ${al.lat.toFixed(2)},${al.lng.toFixed(2)}, not on the densest cluster`);
+        g = await geometry();
+        if (g.over.length) fail(`the sheet with the cluster control covers ${g.over.join(", ")}`);
+        if (phone && g.small.length) fail(`targets under 44 px with the cluster control: ${g.small.slice(0, 4).join("; ")}`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-airline-${vp.w}.png`) });
+        msInfo[`airline_${vp.w}`] = `${al.label}; camera ${al.lat.toFixed(2)},${al.lng.toFixed(2)}`;
+
+        // KEY: "?" closes the sheet and opens the Legend
+        await page.click('[data-testid="map-search-key"]', { timeout: 2000 });
+        await page.waitForTimeout(400);
+        const key = await page.evaluate(() => {
+          const f = document.querySelector("[data-vt-legend-float]");
+          return { legend: !!f && getComputedStyle(f).display !== "none" && !!f.querySelector(".vt-legend-body"), sheet: !!document.querySelector('[data-testid="map-search-sheet"]') };
+        });
+        if (!key.legend || key.sheet) fail(`"?" left the legend ${key.legend ? "open" : "closed"} and the sheet ${key.sheet ? "open" : "closed"}`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-key-${vp.w}.png`) });
+        if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
+      } catch (e) {
+        fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
+      }
+      await ctx.close();
+    }
+    PAGE_FIXTURES = {};
+    console.log(`[mapsearch] ${JSON.stringify(msInfo)}`);
+    results.push({ page: "data-mapsearch", width: 1440, label: "map-search", screenshot: path.join(OUT, "data-mapsearch-airline-1440.png"),
+                   tti: null, perf: {}, failures: msFailures, warnings: [], info: msInfo });
+  }
+
   // ── LIVE POLL BACKS OFF ([REPAIR] 2026-12-06; production 2026-12-04: one
   // session asked GET /api/data/aircraft every ~2 s for hours while it
   // answered 502, about 8,800 requests). The poll (datamap.tsx wireLivePoints)
