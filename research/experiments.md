@@ -125661,3 +125661,40 @@ LEAD REVIEW AND SLOT (same PR):
 - SCREENSHOTS READ BY THE LEAD: at 390 the field sits between the rail and the layers button; "American" shows "1 of 5 · 40 planes", Next cluster, the "not the whole fleet" note, the Airlines group with its icon and count, and the "Not searchable here: ships" line. At 1440 "TST0" shows the Planes group "1 in view (the planes the map has loaded here, not the world)".
 - KNOWN, NEXT SLICE (in build): ships by name or MMSI, the "Replay" entry, and one request instead of two when the Legend's airline control and the sheet's are both mounted.
 STARVED: no.
+
+## 2026-12-11 [PRODUCT] — the layers panel is closed by default at every width (target layout; T-CLIENT: lib/panelLayout.ts, datamap.tsx initialiser, scripts/visual_check.mjs) (VERSION v__TBD__)
+OWNER'S WORDS (target layout): "Layers button, top right: opens the layers sheet (Live tracking and Base first). Closed by default."
+WHY NOW: the auto-hide branch found that at 768 px and above the panel opened by default, and an open panel holds the controls, so on tablet and desktop the fade never happened until the user closed the panel once.
+BEFORE (read this session):
+- The initialiser was: under 768 px, closed whatever was saved; at 768 px and up, open unless saved `min: true`.
+- An explicit open WAS saved: the layers button writes `min: false`, the collapse button `min: true`. So "open" was already remembered on desktop.
+- On a phone a saved "open" was ignored at load.
+AFTER:
+- layersPanelInitiallyOpen(prefs) = `prefs.min === false`: closed at every width with nothing saved, and a saved choice wins both ways at every width.
+- The initial state is still decided in the useState initialiser, so the panel cannot flash open.
+- The two phone-only automatic closes (Escape, and locking onto a satellite) now save "closed" too. Otherwise a phone visitor who opened the panel once would get it open on every load after those closes.
+WHAT DEPENDED ON THE OPEN DEFAULT (searched datamap.tsx, panelLayout, railFlyout, index.css):
+- No first-run hint.
+- The `vt-layers-all-off` path resets layers, not the panel.
+- The Legend's default spot (left: 18px, bottom: 64px) does not depend on the panel. Its avoid rules only hide it under the panel on phones and move it with the Time Machine + panel combination; both still apply when someone opens the panel.
+- Keyboard order: the layers button is in the tab order where the panel used to be.
+- The harness: batteries open the panel with `if (!panel) click(.vt-map-fab)` almost everywhere. Several unconditional `.vt-map-fab` clicks used to be no-ops at desktop, because the button does not exist while the panel is open. Now they open it, which is what those batteries meant.
+PRIOR (stated before running): the full data page and zoom3d pass with at most a few batteries needing an "open the panel first" step. The scale battery's open time is now a real open rather than a 1.5 s timeout. chromefade no longer needs its collapse click.
+RESULT (the prior held for the batteries):
+- Full `--page data`: 33 PASS, 0 hard failures. This is the 31 earlier entries plus chromefade plus the new layerspanel.
+- zoom3d: PASS.
+- clipcheck does not touch the app.
+- No existing battery needed an "open the panel first" step. Every battery that uses the panel already opens it with the layers button when it is missing.
+- The scale battery's panel-open time is now a real open (265-284 ms, against a 1.5 s click timeout before, when the button did not exist at desktop).
+- New `layerspanel` battery at 390/768/1440:
+  - A fresh visitor sees the panel closed, the layers button on screen, and no saved choice. The panel never appeared during the first load (MutationObserver from first paint).
+  - Open with the button: "open" is saved, and a reload keeps it open.
+  - Close: "closed" is saved, and a reload keeps it closed.
+  - At 768 and 1440 the nav cluster, once its 0.2 s slide has settled, does not overlap the opened panel (0 controls).
+  - At 1440 a fresh visit fades the controls at rest with nothing touched.
+- chromefade: the collapse click is gone. A fresh visit with the panel open is now a failure there.
+- Harness change found while reading the screenshots: the page entry's main screenshot and its layout checks (CHECKS_SNIPPET) ran after the multi-second perf pans. With the panel closed they now ran on faded controls, which would quietly stop checking the rail, Legend and status line. They now call wakeChrome first and run with the controls shown; the faded rest state is covered by chromefade and layerspanel. wakeChrome also waits for the 250 ms fade-in to finish. This belongs with the auto-hide change: on that branch the 390 main screenshot was already faded.
+- Node: 369/369 across the 41 test files that read visual_check.mjs, datamap.tsx or panelLayout.
+- tsc 6 <= 6. assertions 50674 -> 50680.
+- Python: 24 passed.
+STARVED: no.
