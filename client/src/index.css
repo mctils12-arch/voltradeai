@@ -6152,6 +6152,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 @media (prefers-reduced-motion: reduce) {
   /* no animated fade: they still hide, at once */
   .vt-map-page :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) { transition: none; }
+}
+
 /* ── the map's one search field (GridVision Workstream C item 3, first slice,
    2026-12-10; components/MapSearch.tsx). Top left, right of the button rail
    and left of the layers button; its sheet opens under it. While the sheet is
