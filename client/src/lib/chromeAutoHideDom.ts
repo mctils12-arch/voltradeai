@@ -33,6 +33,8 @@ export function attachChromeAutoHide(root: HTMLElement, opts: { now?: () => numb
   let hoverEl: Element | null = null;
   let pressedOnControl = false;
   let swallowUntil = 0;
+  /** the last pointer input was a touch (a finger cannot hover: see the legend-touch hold) */
+  let lastWasTouch = false;
 
   const fading = (): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CHROME_FADE_SELECTOR))
     // a rail menu's flyout lives inside its slot: only the top-level fading elements
@@ -76,10 +78,12 @@ export function attachChromeAutoHide(root: HTMLElement, opts: { now?: () => numb
       focusInControl,
       pressedOnControl,
       mouseOverControl: isControl(hoverEl),
+      legendOpenAfterTouch: lastWasTouch && !!root.querySelector(".vt-legend-float .vt-legend-body"),
     });
   };
 
   const onMove = (e: PointerEvent) => {
+    lastWasTouch = e.pointerType === "touch";
     if (e.pointerType === "touch") { act({ kind: "touch" }); return; }
     hoverEl = e.target as Element | null;
     act({ kind: "mouse-move", near: st.shown || nearAny(e.clientX, e.clientY, boxes()) });
@@ -87,6 +91,7 @@ export function attachChromeAutoHide(root: HTMLElement, opts: { now?: () => numb
   const onOver = (e: PointerEvent) => { if (e.pointerType !== "touch") hoverEl = e.target as Element | null; };
   const onLeave = () => { hoverEl = null; };
   const onDown = (e: PointerEvent) => {
+    lastWasTouch = e.pointerType === "touch";
     if (swallowTap(st, e.clientX, e.clientY, boxes())) {
       // a press on a faded control: the controls come back, the map never sees the press
       e.preventDefault();

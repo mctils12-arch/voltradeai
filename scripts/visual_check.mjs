@@ -11586,6 +11586,30 @@ async function main() {
           if (inertFocus) fail(`@${tag}: Tab focused an inert control`);
           await page.evaluate(() => document.activeElement?.blur?.());
         }
+        // 6b ── the Legend opened by a finger is being read (lead review 2026-12-10): a finger cannot rest over a
+        // panel the way a mouse does, so an expanded Legend holds the controls while the last input was a touch;
+        // collapsing it with a tap lets them fade again. The Legend is put back as it was found.
+        {
+          const wasOpen = await page.evaluate(() => !!document.querySelector(".vt-legend-float .vt-legend-body"));
+          const head = async () => page.evaluate(() => { const r = document.querySelector(".vt-legend-float .vt-legend-head").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          await page.touchscreen.tap(Math.round(w * 0.6), Math.round(h * 0.45)).catch(() => {}); // controls shown, last input a touch
+          await page.waitForTimeout(150);
+          if (!wasOpen) { const p = await head(); await page.touchscreen.tap(Math.round(p.x), Math.round(p.y)).catch(() => {}); }
+          if (!(await page.waitForSelector(".vt-legend-float .vt-legend-body", { timeout: 2000 }).catch(() => null))) fail(`@${tag}: a tap on the Legend's head did not open it`);
+          else {
+            await assertHeld("Legend open after a touch", "legend-touch");
+            const p = await head();
+            await page.touchscreen.tap(Math.round(p.x), Math.round(p.y)).catch(() => {});
+            const dt = await waitAttr("hidden", IDLE + 2500);
+            if (dt == null) { const c = await chrome(); fail(`@${tag}: with the Legend collapsed by a tap the controls never faded (holds ${JSON.stringify(c.holds)})`); }
+            cfInfo[`legend_touch_${tag}`] = { fadedAfterCollapseMs: dt };
+            if (wasOpen) {
+              await page.mouse.move(Math.round(railBox.x + 40), Math.round(railBox.y));
+              await waitAttr("shown", 1000);
+              await page.click(".vt-legend-float .vt-legend-head", { timeout: 2000 }).catch(() => {});
+            }
+          }
+        }
         // 7 ── holds
         // the layers panel open
         await page.click(".vt-map-fab", { timeout: 3000 }).catch((e) => fail(`@${tag}: layers button: ${e.message.split("\n")[0]}`));

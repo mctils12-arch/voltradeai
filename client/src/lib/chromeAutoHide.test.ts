@@ -14,6 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const none: ChromeSnapshot = {
   panelOpen: false, analystOpen: false, timeMachineOpen: false, cardOpen: false, railMenuOpen: false,
   dialogOpen: false, focusInControl: false, pressedOnControl: false, mouseOverControl: false,
+  legendOpenAfterTouch: false,
 };
 const T = 1_000_000;
 
@@ -64,6 +65,8 @@ test("holds: never fades while any applies; a hold that appears while faded brin
   }
   assert.deepEqual(holdsFrom(none), []);
   assert.deepEqual(holdsFrom({ ...none, panelOpen: true, mouseOverControl: true }), ["layers-panel", "hover"]);
+  // a phone: the Legend opened by a finger is being read, and a finger cannot hover over it
+  assert.deepEqual(holdsFrom({ ...none, legendOpenAfterTouch: true }), ["legend-touch"]);
 });
 
 test("near: within 64 px of a faded control's box; a press on a faded control is swallowed, one on open map is not", () => {

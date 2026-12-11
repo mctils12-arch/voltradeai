@@ -32,7 +32,12 @@
 //     count), a rail menu open, another dialog open, keyboard focus (or a
 //     text field's focus) in a control, a press that began on a control (the
 //     Legend's drag), or a mouse resting over a control. A hold that appears
-//     while faded brings the controls back.
+//     while faded brings the controls back;
+//   - the Legend expanded while the last input was a touch is a hold too
+//     (lead review 2026-12-10): a finger cannot rest over a panel the way a
+//     mouse does, so without it an opened symbol key would fade under the
+//     eyes of someone reading it on a phone. Collapsing the Legend, or
+//     picking up a mouse, ends it.
 //
 // No map event drives any of this (Law I): pointer, touch, key and focus
 // events on the page, and a timer.
@@ -53,7 +58,7 @@ export const CHROME_CONTROL_SELECTOR =
 
 export type ChromeHold =
   | "layers-panel" | "analyst" | "time-machine" | "card" | "rail-menu" | "dialog"
-  | "focus" | "pressed" | "hover";
+  | "focus" | "pressed" | "hover" | "legend-touch";
 
 export interface ChromeSnapshot {
   panelOpen: boolean;
@@ -65,6 +70,8 @@ export interface ChromeSnapshot {
   focusInControl: boolean;
   pressedOnControl: boolean;
   mouseOverControl: boolean;
+  /** the Legend's body is expanded and the last pointer input was a touch */
+  legendOpenAfterTouch: boolean;
 }
 
 export function holdsFrom(s: ChromeSnapshot): ChromeHold[] {
@@ -78,6 +85,7 @@ export function holdsFrom(s: ChromeSnapshot): ChromeHold[] {
   if (s.focusInControl) out.push("focus");
   if (s.pressedOnControl) out.push("pressed");
   if (s.mouseOverControl) out.push("hover");
+  if (s.legendOpenAfterTouch) out.push("legend-touch");
   return out;
 }
 
