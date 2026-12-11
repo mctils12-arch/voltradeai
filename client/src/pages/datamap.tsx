@@ -319,7 +319,7 @@ import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON
 import { addCableLayers, addCableApproxLayer, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
-import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
+import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
@@ -2867,14 +2867,10 @@ export default function DataMapPage() {
     if (!longTaskWatchdogArmed()) return;
     return startLongTaskWatchdog();
   }, []);
-  // layers panel open/collapsed state is REMEMBERED on desktop (layout
-  // memory, human 2026-07-20); phones keep collapsed-by-default
-  const [panelOpen, setPanelOpen] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    if (window.innerWidth < 768) return false;
-    const saved = getPanelPrefs("layers-panel").min;
-    return saved == null ? true : !saved;
-  });
+  // layers panel: closed by default at every width (target layout 2026-12-11), a saved open/closed
+  // choice wins (layout memory, human 2026-07-20) — lib/panelLayout layersPanelInitiallyOpen
+  const [panelOpen, setPanelOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" && layersPanelInitiallyOpen(getPanelPrefs("layers-panel")));
   // Legend v3: collapsible as one unit so it never fights the panel for
   // space — open on desktop, collapsed on phone by default.
   // history time machine (shared): scrub 1900 -> now across every history
@@ -4249,7 +4245,7 @@ export default function DataMapPage() {
       setShowRawInfo(false);
       setAnalystOpen(false); // DESIGN.md: Escape closes panels/popovers
       setTimescrubOpen(false);
-      if (window.innerWidth < 768) setPanelOpen(false);
+      if (window.innerWidth < 768) { setPanelOpen(false); savePanelPrefs("layers-panel", { min: true }); } // a phone close is remembered too
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -8350,7 +8346,7 @@ export default function DataMapPage() {
         // viewport — a correctly-centered craft hides behind it. Locking
         // on closes the panel so the real center is visible (same gesture
         // Escape already uses on phones).
-        if (window.innerWidth < 768) setPanelOpen(false);
+        if (window.innerWidth < 768) { setPanelOpen(false); savePanelPrefs("layers-panel", { min: true }); } // a phone close is remembered too
         // the REAL orbit track for this one object — one full period,
         // SGP4-propagated (gaps honest, never bridged). Amber = focus ring.
         try {
