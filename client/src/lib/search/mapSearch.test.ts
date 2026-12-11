@@ -109,3 +109,27 @@ test("keyboard: '/' and Ctrl/Cmd-K focus the field unless another field has focu
   assert.equal(isSearchHotkey({ key: "k" }, "BODY", false), false);
   assert.deepEqual([moveActive(-1, 3, 1), moveActive(2, 3, 1), moveActive(0, 3, -1), moveActive(-1, 3, -1), moveActive(0, 0, 1)], [0, 0, 2, 2, -1]);
 });
+
+test("ship: the lookup's hits become a Ships group with registry icons by class; old positions say so; one ship carries a Replay target", async () => {
+  const { shipHits } = await import("./shipFind.js");
+  const { replayTargetOf } = await import("./searchReplay.js");
+  const hits = shipHits({
+    at: 0, query: "OHIO RIVER", enabled: true, recent_s: 300,
+    snapshot: { held: 100, fresh: 90, newest_at: null, age_s: 3, window_s: 1200 },
+    rows: [["366999002", "OHIO RIVER", -94.8, 29.6, 80, 600]],
+  });
+  const a = searchMap("OHIO RIVER", { ...SRC, ships: hits, shipNote: "from 90 ships" });
+  const g = a.groups.find((x) => x.kind === "ship");
+  assert.ok(g);
+  assert.equal(g.count, 1);
+  assert.equal(g.note, "from 90 ships");
+  assert.equal(g.results[0].icon, "vt-tanker");
+  assert.equal(g.results[0].subtitle, "MMSI 366999002 · tanker · position 10 min old");
+  assert.ok(!a.unavailable.some((u) => u.startsWith("ships")), "asked: ships are not listed as unavailable");
+  assert.deepEqual(replayTargetOf(flatResults(a)), { kind: "ship", mmsi: "366999002", label: "OHIO RIVER" });
+  // one plane in view: its Replay target is the plane's hex
+  const p = searchMap("N123AA", SRC);
+  assert.deepEqual(replayTargetOf(flatResults(p)), { kind: "plane", hex: "a1b2c3", label: "AAL123" });
+  // a plane in view AND a ship: no single target, no Replay entry
+  assert.equal(replayTargetOf(flatResults(searchMap("N123AA", { ...SRC, ships: hits }))), null);
+});

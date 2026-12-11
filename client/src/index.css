@@ -6232,3 +6232,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 }
 /* the analyst pane docks in the same top-left slot: the search steps aside while it is open */
 .vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; }
+/* map search, second slice (2026-12-11): the Replay entry and per-result ship symbols */
+.vt-map-search-replay { margin: 4px 6px 2px; min-height: 36px; padding: 6px 14px; font-size: 12px; }
+@media (max-width: 767px) { .vt-map-search-replay { min-height: 44px; } }
+.vt-map-search-opt-icon { vertical-align: -2px; margin-right: 6px; }

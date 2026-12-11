@@ -10,6 +10,12 @@
 //                server lookup /api/data/aircraft/find)
 //   satellite -> onFindSat, SatFinder's own entrance
 //   airport   -> onFly to the table's reference point
+//   ship      -> onOpenShip: fly to it and open the vessel card through the
+//                vessels layer's own click path (second slice, 2026-12-11)
+// REPLAY (second slice): when the results hold exactly one plane in view or
+// exactly one ship, a "Replay" entry reads that object's track ONCE, on the
+// press, through the cards' own read and asks (lib/search/searchReplay.ts),
+// and opens the Time Machine only when the card would.
 // Nothing visual moves from a map event (Law I): only a pick or a key press.
 // Keyboard: "/" or Ctrl/Cmd-K focuses the field (unless another field has
 // focus); arrows walk the results; Enter picks; Escape closes.
@@ -18,6 +24,9 @@ import { Search, X } from "lucide-react";
 import { iconDataURL } from "@/lib/mapIcons";
 import { AIRPORT_COORDS } from "@/lib/faaAirports";
 import { flatResults, isSearchHotkey, moveActive, searchMap, type PlaneRowLike, type SearchAnswer, type SearchResult } from "@/lib/search/mapSearch";
+import { SHIP_DEBOUNCE_MS, fetchShipFind, shipHits, shipNote, shipQueryOf, type ShipFindAnswer, type ShipHit } from "@/lib/search/shipFind";
+import { askSearchReplay, replayTargetOf } from "@/lib/search/searchReplay";
+import { openReplay } from "@/lib/replay/openReplay";
 import type { GpRecord } from "@/lib/orbital/tle";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 import { AirlineGroupNav } from "./AirlineGroupNav";
@@ -39,6 +48,8 @@ export interface MapSearchProps {
   onFly: (t: FlyTarget) => void;
   /** open the symbol key (the Legend, in this slice) */
   onOpenKey: () => void;
+  /** fly to a ship and open its card (the vessels layer's click path); returns a note or null */
+  onOpenShip: (h: ShipHit) => string | null;
 }
 
 export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
@@ -58,15 +69,57 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     return () => clearTimeout(t);
   }, [text]);
 
+  // ships: the server lookup, only for text that can be a ship query
+  // (shipFind.shipQueryOf), once the text has been still SHIP_DEBOUNCE_MS; a
+  // newer query aborts the older request
+  const [ships, setShips] = useState<{ q: string; answer: ShipFindAnswer | null } | null>(null);
+  useEffect(() => {
+    const q = shipQueryOf(text);
+    if (!q) return;
+    const ac = new AbortController();
+    const t = setTimeout(() => {
+      void fetchShipFind(q, { signal: ac.signal }).then((answer) => {
+        if (!ac.signal.aborted) setShips({ q, answer });
+      });
+    }, SHIP_DEBOUNCE_MS);
+    return () => { clearTimeout(t); ac.abort(); };
+  }, [text]);
+  const shipQ = shipQueryOf(query);
+  const shipsNow = ships && shipQ && ships.q === shipQ ? ships : null;
+
   // the sources are re-read on each new query and each time the field gains
   // focus (the satellite catalogue or the rows in view may have arrived since)
   const [readRev, setReadRev] = useState(0);
   const answer: SearchAnswer = useMemo(
-    () => searchMap(query, { planesInView: pRef.current.getPlaneRows(), satCatalog: pRef.current.getSatCatalog(), airports: AIRPORT_COORDS }),
+    () => searchMap(query, {
+      planesInView: pRef.current.getPlaneRows(), satCatalog: pRef.current.getSatCatalog(), airports: AIRPORT_COORDS,
+      ships: shipsNow ? shipHits(shipsNow.answer) : null, shipNote: shipsNow ? shipNote(shipsNow.answer) : null,
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query, readRev],
+    [query, readRev, shipsNow],
   );
   const flat = useMemo(() => flatResults(answer), [answer]);
+  const replayTarget = useMemo(() => replayTargetOf(flat), [flat]);
+  const [replayBusy, setReplayBusy] = useState(false);
+  const replayAbortRef = useRef<AbortController | null>(null);
+  const doReplay = () => {
+    if (!replayTarget || replayBusy) return;
+    replayAbortRef.current?.abort();
+    const ac = new AbortController();
+    replayAbortRef.current = ac;
+    setReplayBusy(true);
+    setNote(`Reading the archive for ${replayTarget.label}…`);
+    void askSearchReplay(replayTarget, { signal: ac.signal }).then((r) => {
+      if (ac.signal.aborted) return;
+      setReplayBusy(false);
+      if (!r.ok) { setNote(`${replayTarget.label}: ${r.reason}`); return; }
+      const res = openReplay(r.ask);
+      if (!res.ok) { setNote(`${replayTarget.label}: the Time Machine refused (${res.error})`); return; }
+      setNote(null);
+      close();
+    });
+  };
+  useEffect(() => () => replayAbortRef.current?.abort(), []);
   useEffect(() => { setActive(flat.length ? 0 : -1); }, [flat]);
 
   // "/" and Ctrl/Cmd-K
@@ -116,6 +169,8 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     } else if (a.type === "satellite") {
       setNote(null);
       pRef.current.onFindSat(a.index);
+    } else if (a.type === "ship") {
+      setNote(pRef.current.onOpenShip(a.hit));
     } else if (a.type === "airport") {
       setNote(null);
       pRef.current.onFly({ lon: a.lon, lat: a.lat, zoom: AIRPORT_ZOOM });
@@ -178,6 +233,13 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
             </button>
           </div>
           <AirlineGroupNav prefix={p.airFilter} onFly={p.onFly} />
+          {replayTarget && (
+            <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay"
+                    disabled={replayBusy} onClick={doReplay}
+                    title={`Open the Time Machine on ${replayTarget.label}'s archived ${replayTarget.kind === "plane" ? "flight" : "voyage"}`}>
+              {replayBusy ? "Reading the archive…" : `▶ Replay ${replayTarget.label}`}
+            </button>
+          )}
           <ul className="vt-map-search-list" id={LIST_ID} role="listbox" aria-label="Search results">
             {answer.groups.map((g) => (
               <li key={g.kind} role="presentation" className="vt-map-search-group">
@@ -198,7 +260,10 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
                           onMouseDown={(e) => e.preventDefault()}
                           onMouseEnter={() => setActive(i)}
                           onClick={() => pick(r)}>
-                        <span className="vt-map-search-opt-title">{r.title}</span>
+                        <span className="vt-map-search-opt-title">
+                          {r.icon && <img src={iconDataURL(r.icon, g.iconColor)} width={14} height={14} alt="" aria-hidden className="vt-map-search-opt-icon" />}
+                          {r.title}
+                        </span>
                         <span className="vt-map-search-opt-sub">{r.subtitle}</span>
                       </li>
                     );

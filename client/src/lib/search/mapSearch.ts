@@ -17,9 +17,11 @@
 //   airport    AIRPORT_COORDS (lib/faaAirports.ts): the curated table of
 //              major US airports the FAA status layer places events with.
 //
-// NOT HERE, and why (this slice): ships (the vessel rows are not held
-// outside the map layer, and there is no name or MMSI lookup on the server),
-// facilities and places (no lookup exists on the page or the server, and a
+//   ship       GET /api/data/vessels/find (server/vesselFind.ts, second slice
+//              2026-12-11): the vessel positions the server already holds, by
+//              name or MMSI; the request rule is in shipFind.ts.
+//
+// NOT HERE, and why: facilities and places (no lookup exists on the page or the server, and a
 // geocoder is an outside service the owner decides on).
 //
 // ICONS come from the map's own registry (lib/mapIcons.ts names, drawn with
@@ -28,18 +30,21 @@
 // one.
 
 import { AIRLINE_PRESETS, type AirlinePreset } from "../air/airFilter";
-import { AIRCRAFT_ICON } from "../mapIcons";
+import { AIRCRAFT_ICON, VESSEL_ICON } from "../mapIcons";
+import { shipIcon, shipSubtitle, type ShipHit } from "./shipFind";
+import type { ReplayTarget } from "./searchReplay";
 import { tokenColor } from "../designTokens";
 import { searchSats } from "../orbital/satFind";
 import type { GpRecord } from "../orbital/tle";
 import type { AirportCoord } from "../faaAirports";
 
-export type SearchKind = "airline" | "plane" | "airport" | "satellite";
+export type SearchKind = "airline" | "plane" | "ship" | "airport" | "satellite";
 
 export type SearchAction =
   | { type: "airline"; prefix: string; label: string }
   | { type: "plane"; q: string }
   | { type: "satellite"; index: number }
+  | { type: "ship"; hit: ShipHit }
   | { type: "airport"; code: string; lat: number; lon: number };
 
 export interface SearchResult {
@@ -48,9 +53,13 @@ export interface SearchResult {
   title: string;
   subtitle: string;
   /** "in view" = only what the map has loaded in the current view */
-  scope: "presets" | "in view" | "anywhere" | "catalog" | "table";
+  scope: "presets" | "in view" | "anywhere" | "catalog" | "table" | "server";
   score: number;
   action: SearchAction;
+  /** a per-result registry icon (ships: by class), else the group's */
+  icon?: string;
+  /** this result's Replay target (one plane in view, one ship): searchReplay.ts */
+  replay?: ReplayTarget | null;
 }
 
 export interface SearchGroup {
@@ -79,6 +88,10 @@ export interface SearchSources {
   /** the Satellites layer's GP catalog; null while not loaded */
   satCatalog: readonly GpRecord[] | null;
   airports: Readonly<Record<string, AirportCoord>>;
+  /** the ship lookup's hits for this query (GET /api/data/vessels/find), null when not asked */
+  ships?: readonly ShipHit[] | null;
+  /** the ship lookup's own note (what the server can see) */
+  shipNote?: string | null;
 }
 
 export interface SearchAnswer {
@@ -90,7 +103,7 @@ export interface SearchAnswer {
 
 export const MIN_QUERY = 2;
 export const PER_KIND = 5;
-const KIND_ORDER: SearchKind[] = ["airline", "plane", "airport", "satellite"];
+const KIND_ORDER: SearchKind[] = ["airline", "plane", "ship", "airport", "satellite"];
 // a tail, callsign or hex: 3-8 letters, digits or dashes with at least one digit, or a 6-character hex;
 // a plain word ("AMERICAN", "CHICAGO") is not sent to the plane finder
 const PLANE_TEXT = /^(?=[A-Z0-9-]{3,8}$)(?:.*[0-9].*|[0-9A-F]{6})$/;
@@ -140,6 +153,7 @@ function planeResults(q: string, rows: readonly PlaneRowLike[]): SearchResult[] 
       key: `plane:${id}`, kind: "plane", title: name,
       subtitle: [r.registration && r.registration !== name ? r.registration : null, r.type, hex ? `hex ${hex.toLowerCase()}` : null, "in view"].filter(Boolean).join(" · "),
       scope: "in view", score: s, action: { type: "plane", q: findText },
+      replay: hex ? { kind: "plane", hex: hex.toLowerCase(), label: name } : null,
     });
   }
   out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
@@ -152,6 +166,16 @@ function planeResults(q: string, rows: readonly PlaneRowLike[]): SearchResult[] 
     });
   }
   return out;
+}
+
+function shipResult(h: ShipHit, q: string): SearchResult {
+  // the server ranked them (exact, starts with, word, contains; freshest first): keep its order
+  const s = h.mmsi === q || h.name.toUpperCase() === q ? 3 : h.name.toUpperCase().startsWith(q) || h.mmsi.startsWith(q) ? 2 : 1;
+  return {
+    key: `ship:${h.mmsi}`, kind: "ship", title: h.name, subtitle: shipSubtitle(h),
+    scope: "server", score: s, action: { type: "ship", hit: h }, icon: shipIcon(h),
+    replay: { kind: "ship", mmsi: h.mmsi, label: h.name },
+  };
 }
 
 function airportResults(q: string, table: Readonly<Record<string, AirportCoord>>): SearchResult[] {
@@ -182,6 +206,7 @@ const GROUP_META: Record<SearchKind, { label: string; icon: string | null; color
   plane: { label: "Planes", icon: AIRCRAFT_ICON.unknown, color: tokenColor("--accent") },
   airport: { label: "Airports", icon: "vt-airport", color: tokenColor("--text-secondary") },
   satellite: { label: "Satellites", icon: null, color: tokenColor("--accent-purple") },
+  ship: { label: "Ships", icon: VESSEL_ICON.other, color: tokenColor("--accent-bright") },
 };
 
 /** The ranked groups for the typed text. */
@@ -189,13 +214,14 @@ export function searchMap(query: string, src: SearchSources, perKind = PER_KIND)
   const q = query.trim().toUpperCase();
   const unavailable: string[] = [];
   if (!src.satCatalog) unavailable.push("satellites (turn on the Satellites layer to search its catalogue)");
-  unavailable.push("ships (not in this search yet: no ship name or MMSI lookup exists)");
+  if (src.ships == null) unavailable.push("ships (type 4 or more letters of a ship's name, or 5 to 9 digits of its MMSI)");
   if (q.length < MIN_QUERY) return { query: q, groups: [], unavailable };
   const byKind: Record<SearchKind, SearchResult[]> = {
     airline: airlineResults(q, src.airlines ?? AIRLINE_PRESETS),
     plane: planeResults(q, src.planesInView),
     airport: airportResults(q, src.airports),
     satellite: src.satCatalog ? satelliteResults(q, src.satCatalog) : [],
+    ship: (src.ships ?? []).map((h) => shipResult(h, q)),
   };
   const groups: SearchGroup[] = [];
   for (const kind of KIND_ORDER) {
@@ -208,6 +234,7 @@ export function searchMap(query: string, src: SearchSources, perKind = PER_KIND)
       results: all.slice(0, perKind),
       note: kind === "plane" && inView ? `${inView} in view (the planes the map has loaded here, not the world)`
         : kind === "airport" ? "major US airports (the FAA status table)"
+          : kind === "ship" ? (src.shipNote ?? null)
           : kind === "satellite" && all.length >= 8 ? "first 8 catalogue matches" : null,
     });
   }
