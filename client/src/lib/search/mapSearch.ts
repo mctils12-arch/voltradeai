@@ -91,7 +91,9 @@ export interface SearchAnswer {
 export const MIN_QUERY = 2;
 export const PER_KIND = 5;
 const KIND_ORDER: SearchKind[] = ["airline", "plane", "airport", "satellite"];
-const PLANE_TEXT = /^[A-Z0-9-]{3,8}$/;
+// a tail, callsign or hex: 3-8 letters, digits or dashes with at least one digit, or a 6-character hex;
+// a plain word ("AMERICAN", "CHICAGO") is not sent to the plane finder
+const PLANE_TEXT = /^(?=[A-Z0-9-]{3,8}$)(?:.*[0-9].*|[0-9A-F]{6})$/;
 
 /** 3 exact · 2 starts with · 1 a word starts with · 0.5 contains · 0 no match */
 export function matchScore(text: string | null | undefined, q: string): number {

@@ -40,6 +40,11 @@ test("plane: in-view rows are labelled 'in view'; a tail not in view offers the 
   assert.equal(far.results.length, 1);
   assert.equal(far.results[0].scope, "anywhere");
   assert.deepEqual(far.results[0].action, { type: "plane", q: "N777XY" });
+  // a plain word is not sent to the plane finder; a tail, callsign or 6-character hex is
+  assert.equal(searchMap("AMERICAN", SRC).groups.find((g) => g.kind === "plane"), undefined);
+  assert.equal(searchMap("CHICAGO", SRC).groups.find((g) => g.kind === "plane"), undefined);
+  assert.equal(searchMap("ABC123", SRC).groups.find((g) => g.kind === "plane")?.results[0].scope, "anywhere");
+  assert.equal(searchMap("A0B1C2", SRC).groups.find((g) => g.kind === "plane")?.results[0].scope, "anywhere");
   // callsign and hex both work; a hex needs at least its start
   assert.equal(searchMap("UAL9", SRC).groups.find((g) => g.kind === "plane")?.results[0].title, "UAL9");
   assert.equal(searchMap("A1B2", SRC).groups.find((g) => g.kind === "plane")?.results[0].title, "AAL123");
