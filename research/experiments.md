@@ -125489,4 +125489,57 @@ LEAD REVIEW (same PR, before merge):
 - TESTS ADDED: one unit test for the pick rule and the button's steps, one route test for the compliance check (16 tests in the two files, all pass). Harness: after Next, the Legend is closed and opened again; at 390, 768 and 1440 the button read "Take me there ›", the camera had moved 0.0 km, and the tap ended on 38.56,-95.15 with "Next cluster ›". Whole data page: 31 results PASS, 0 hard failures. Python suite as CI runs it: 5,722 passed.
 - SCREENSHOT READ BY THE LEAD (390): the open Legend with American on, "1 of 5 · 40 planes" and a full-height "Next cluster ›" button, inside the Legend, clear of the compass and the bottom nav.
 - NOT MEASURED YET: whether production's snapshot is filled when the map is zoomed in and nobody has the worldwide feed open. The route reads the snapshot only and is safe to call; the reading goes into an addendum after deploy.
+## 2026-12-10 [PRODUCT] — "Replay this voyage" on the ship card: the ship half of the owner's replay entry point (T-CLIENT: lib/replay/voyageReplay.ts, lib/air/fleetReplayController.ts + fleetModel.ts, components/TimeScrubber.tsx + VoyageReplayRow.tsx, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v1.0.1695)
+OWNER'S WORDS (GridVision overhaul prompt): "Time Machine: removed from the rail. Replay is reached from a plane's or ship's card ("Replay this flight") and from a "Replay" entry in the search sheet." The plane half shipped 2026-12-08 (#1994). This entry is the ship half. The search sheet is not part of it.
+BEFORE (read this session):
+- openReplay already accepted {kind: "vessels", id: <MMSI>}.
+- The Time Machine's focusTrack on a vessel highlighted, dimmed and flew to the ship ONLY from what the window read had clipped to the camera's box. Its whole-range read was aircraft-only: wantTrackLoad returned for any kind but aircraft, and a test pinned `load === null` for a vessel.
+- The panel's focus line was aircraft-only.
+- The ship card had no replay control.
+- GET /api/data/track/vessels/:mmsi?from=&to= already existed (fullTrackAsync over the archive, newest 2000 fixes). No new route was needed.
+PRIOR (stated before the harness run): the ship card's recent read (today's and yesterday's hour files, newest 500 fixes) holds enough to define a voyage without a second read. A vessel focus read through the existing range route will draw every archived position. The aircraft 10-min gap rule would break an open-water ship into dashes, because the vessel archive samples 10 min in open water and 30 min at anchor (server/datacoreArchive.ts vesselIntervalMs); a vessel-specific rule is needed. Expected the harness fixture (72 positions, one 2 h dropout) to show 72 fixes and exactly 1 gap.
+THE VOYAGE RULE (lib/replay/voyageReplay.ts):
+- The voyage is the continuous recorded stretch ending at the ship's newest archived fix, walking back while consecutive fixes are at most 6 h apart. A longer hole (out of receiver coverage, or the feed down) ends it.
+- A port stop is NOT a split: the archive holds no berth or departure record this read could use honestly.
+- A stretch that reaches the first fix of the card's bounded read may have begun earlier; the control's title says so.
+- from = the first fix. to = now while the ship is still reporting (newest fix within 30 min), else the last fix + 60 s.
+- The box is around the voyage's fixes only; there is none across the antimeridian.
+- No voyage gives the reason "No archived voyage to replay" on a disabled control, never a request.
+THE SHIP FOCUS:
+- A vessels focus reads /api/data/track/vessels/:mmsi?from=&to= and holds it as the plane's whole-flight override is held.
+- Gap rule VESSEL_TRACK_GAP_SEC = 45 min (1.5 x the slowest deliberate cadence). A hole stays a hole: headAt never bridges it, so there is no invented position.
+- The panel says "whole voyage shown: N archived positions, gaps where our archive has none, other ships dimmed". When the read hits the server's 2000 cap it says "the newest N ... (the read's limit)".
+- FocusDebug gains `gaps`.
+- The plane wording is unchanged and was moved into openReplay.ts focusTrackLine.
+TESTS:
+- voyageReplay.test.ts, 6 tests: span and 6 h split, live vs stopped and the pad, box, antimeridian, no-data reason, tooltip.
+- openReplay.test.ts: focusTrackLine wording, plane and ship.
+- fleetReplayController.test.ts, 2 new tests: the ship's own read and URL, 60 fixes, exactly 1 gap at the hole, no head inside the hole, interpolation between 10-min fixes, an empty read, the cap flag.
+- The existing vessel assertion `load === null` now pins the new behaviour: exactly one vessel-track read, load "loading". The "never the aircraft endpoint for an MMSI" assertion is kept.
+- replayflight battery: a ship sub-run at 1440 and 390 (see RESULT).
+RESULT (matches the prior):
+- replayflight battery: 0 hard failures (plane at 1440/390/S24 unchanged; ship at 1440 and 390).
+- Ship card: one full-width "▶ Replay this voyage" chip, 44 px tall at 390, inside the card and the window. Its title reads "72 archived positions over 14 h, still reporting".
+- Click: the slider spans exactly the voyage's first fix to now (within 5 s).
+- Focus: 366999001, in the fleet, highlighted, 72 of 72 fixes, the first and last fix exact, gaps 1.
+- The ranged track read starts at the voyage's first fix.
+- The panel says "whole voyage shown: 72 archived positions".
+- "Back to now" clears the focus.
+- The harness's first 390 run failed on its own fixture step (the layers panel covered the map and the fab sat under it). The check now closes the panel with its collapse button and asserts it closed.
+- Node: 416/416 across the 48 test files that read the touched modules.
+- tsc 6 <= 6. Counters: tests_gating_merge 1097 -> 1098, assertions 50644 -> 50720.
+- Python: 62 passed (pytest_like_ci, the counter/UI-coverage readers).
+- UI_COVERAGE.md is unchanged: GET /api/data/track/:kind/:id is derived as "a page calls it", and the generator refuses a hand note on it.
+NOT DONE / NOTED:
+- The non-focused ships in a vessel replay still get the server window's 10-min gap rule (server/aircraftWindow.ts WINDOW_GAP_SEC, shared with aircraft), so other ships can draw dashed. This predates this change; it is filed here, not changed.
+- A port stop does not split a voyage.
 STARVED: no.
+
+## 2026-12-10 ADDENDUM — production reading for v1.0.1694 ("take me there"): the worldwide snapshot is filled without anyone asking for it
+
+PRIOR (written in the v1.0.1694 entry): not known whether production's snapshot holds planes when nobody has the worldwide feed open; if empty, the control says so.
+READ on production, GET /api/data/aircraft/group (snapshot only; no provider request):
+- 18:45 ET, under a minute after the new process took over: snapshot "live", 1,255 planes held, 8 s old. AAL 70, UAL 48, DAL 25, BAW 0. All rows from adsb.lol.
+- 18:49 ET, about four minutes later: 9,506 planes held, 36 s old. AAL 522 matched, 21 left out (position over 2 minutes old), 501 returned. BAW 40 / 1 / 39. DLH 25 / 2 / 23. UAE 50 / 6 / 44. No answer was a sample (the cap is 1,500).
+WHAT IT MEANS: the background sweep fills the snapshot on its own, so the control works from a zoomed-in view. For the first minutes after every deploy the snapshot is thin (1,255 of about 9,500), and a pick in that time flies to a cluster drawn from a fraction of the fleet. The note under the control states the number of planes held, so the reading is honest; it does not say "still filling".
+NOT DONE: a "still filling after a restart" wording for the first minutes of a process (the route knows the snapshot's size but not what size is normal). Filed here; small.

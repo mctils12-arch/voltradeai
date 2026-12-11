@@ -11220,6 +11220,196 @@ async function main() {
       for (const e of rfErrors) fail(`@${tag}: pageerror: ` + e);
       await ctx.close();
     }
+
+    // ── "Replay this voyage" (2026-12-10): the ship half, beside the plane ─────────────────────────────
+    // One ship (MMSI 366999001) whose card read holds an older leg, a 7 h hole, then today's voyage:
+    // 72 archived positions at the archive's 10-min open-water cadence with a 2 h coverage dropout
+    // inside, the newest fix 2 min ago (still reporting). The ship card must show "▶ Replay this
+    // voyage" (inside the card and the window; 44 px on a phone); a click opens the Time Machine on
+    // the VOYAGE's range (its first fix → now), with that ship focused, every one of its 72 positions
+    // drawn, the dropout left a gap (1), and the panel saying "whole voyage shown: 72 archived positions".
+    {
+      const SHIP = "366999001";
+      const VN = 72, DROP_AFTER = 40, DROP_SEC = 2 * 3600;
+      const V_END = Math.floor(Date.now() / 1000) - 120;
+      const vfix = [];
+      {
+        let t = V_END;
+        for (let k = VN - 1; k >= 0; k--) {
+          vfix.unshift({ t, la: 29.3 + k * 0.01, lo: -94.8 + k * 0.015 });
+          t -= k === DROP_AFTER ? DROP_SEC : 600;
+        }
+      }
+      const V_START = vfix[0].t;
+      const older = Array.from({ length: 20 }, (_, k) => ({ t: V_START - 7 * 3600 - (19 - k) * 600, la: 27 + k * 0.01, lo: -93 + k * 0.01 }));
+      const vHead = vfix[VN - 1];
+      const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+      for (const l of reg.layers) if (l.id === "vessels") l.status = "live";
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        const tag = `ship-${w}`;
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 640 });
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on("pageerror", (e) => errs.push(e.message));
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+        await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+        const trackCalls = [];
+        await page.route("**/api/data/layers", (route) => json(route, reg));
+        await page.route("**/api/data/vessels**", (route) => json(route, { enabled: true, vessels: [
+          { mmsi: Number(SHIP), name: "GULF VOYAGER", lat: vHead.la, lon: vHead.lo, cog: 56, sog: 11.2, shiptype: 70, destination: "HOUSTON" }] }));
+        await page.route("**/api/data/track/vessels/**", (route) => {
+          const u = new URL(route.request().url());
+          const id = u.pathname.split("/").pop();
+          const from = parseInt(u.searchParams.get("from") || "", 10), to = parseInt(u.searchParams.get("to") || "", 10);
+          const ranged = Number.isFinite(from) && Number.isFinite(to);
+          trackCalls.push({ id, ranged, from, to });
+          if (id !== SHIP) return json(route, { kind: "vessels", id, points: [], count: 0 });
+          // server/routes.ts: the range read is fullTrackAsync over [from, to]; the card's read is the recent one
+          const pts = ranged ? vfix.filter((p) => p.t >= from && p.t <= to) : [...older, ...vfix];
+          return json(route, { kind: "vessels", id, points: pts, count: pts.length, ...(ranged ? { range: { from, to } } : {}) });
+        });
+        await page.route("**/api/data/aircraft**", (route) => {
+          const u = new URL(route.request().url());
+          if (u.pathname === "/api/data/aircraft/window") {
+            const [bw, bs, be, bn] = (u.searchParams.get("bbox") || "").split(",").map(Number);
+            const from = parseInt(u.searchParams.get("from") || "0", 10), to = parseInt(u.searchParams.get("to") || "0", 10);
+            const kind = u.searchParams.get("kind") || "aircraft";
+            const hexes = [];
+            if (kind === "vessels") {
+              // the window read as the server clips it: in the box and the range, decimated to the step
+              const step = parseInt(u.searchParams.get("step") || "300", 10) || 300;
+              let lastKept = -Infinity;
+              const mine = [];
+              for (const q of vfix) {
+                if (q.t < from || q.t > to || q.la < bs || q.la > bn || q.lo < bw || q.lo > be || q.t - lastKept < step) continue;
+                lastKept = q.t;
+                mine.push([q.t, q.la, q.lo, null]);
+              }
+              if (mine.length) hexes.push({ i: SHIP, c: "GULF VOYAGER", points: mine, raw_count: mine.length, truncated: false });
+            }
+            return json(route, { kind, from, to, zoom: 9, step_sec: 300, hexes, hexes_seen: hexes.length,
+              total_points: hexes.reduce((n, x) => n + x.points.length, 0),
+              coverage: { requested_from: from, scanned_from: from, complete: true, files_scanned: 1 } });
+          }
+          if (u.pathname !== "/api/data/aircraft") return json(route, {});
+          return json(route, { source: "replay-voyage fixture", kind: "raw", time: Math.floor(Date.now() / 1000), count: 0, aircraft: [] });
+        });
+        try {
+          await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+          for (let i = 0; i < 80; i++) {
+            if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+            await page.waitForTimeout(250);
+          }
+          await page.waitForTimeout(1500);
+          if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          for (let round = 0; round < 6; round++) {
+            const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+            if (!(await btn.count())) break;
+            await btn.click().catch(() => {});
+            await page.waitForTimeout(100);
+          }
+          const sw = page.locator('[data-vt-layer="vessels"] [role="switch"]').first();
+          for (let a = 0; a < 3 && (await sw.getAttribute("aria-checked").catch(() => null)) !== "true"; a++) {
+            await page.evaluate(() => document.querySelector('[data-vt-layer="vessels"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+            await sw.click({ timeout: 3000 }).catch(() => {});
+            await page.waitForTimeout(600);
+          }
+          if ((await sw.getAttribute("aria-checked").catch(() => null)) !== "true") throw new Error("the vessels layer would not switch on");
+          // close the layers panel (at 390 it covers the map, and the fab sits under it)
+          await page.click('[aria-label="Collapse layers panel"]', { timeout: 1500 }).catch(() => {});
+          await page.waitForTimeout(300);
+          if (await page.locator(".vt-layer-panel").count()) throw new Error("the layers panel would not close");
+          await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 8, pitch: 0, bearing: 0 }), [vHead.lo, vHead.la]);
+          let spot = null;
+          for (let i = 0; i < 40 && !spot; i++) {
+            await page.waitForTimeout(500);
+            spot = await page.evaluate((id) => {
+              try {
+                const m = window.__vtMap;
+                const f = m.querySourceFeatures("vessels").find((x) => String(x.properties.mmsi) === id);
+                if (!f || m.isMoving()) return null;
+                const px = m.project(f.geometry.coordinates);
+                const rect = m.getContainer().getBoundingClientRect();
+                return { x: rect.left + px.x, y: rect.top + px.y };
+              } catch { return null; }
+            }, SHIP);
+          }
+          if (!spot) throw new Error("the fixture ship never rendered as a clickable symbol");
+          await page.mouse.click(spot.x, spot.y);
+          // 1 ── the ship card: the control, once the card's own track read has landed
+          let card = null;
+          for (let i = 0; i < 40; i++) {
+            card = await page.evaluate(() => {
+              const b = document.querySelector("[data-vt-replay-voyage]");
+              const c = b?.closest(".vt-site-card");
+              const r = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return { l: Math.round(q.left), r: Math.round(q.right), t: Math.round(q.top), b: Math.round(q.bottom), w: Math.round(q.width), h: Math.round(q.height) }; };
+              return { has: !!b, disabled: b ? b.disabled : null, text: b ? (b.textContent || "").trim() : null, title: b ? b.getAttribute("title") : null,
+                btn: r(b), card: r(c), vw: window.innerWidth, vh: window.innerHeight, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
+            });
+            if (card.has && card.disabled === false) break;
+            await page.waitForTimeout(250);
+          }
+          rfInfo[`card_${tag}`] = card;
+          if (!card?.has || card.disabled !== false) {
+            rfInfo[`nocontrol_${tag}`] = await page.evaluate(() => ({ card: (document.querySelector(".vt-site-card")?.textContent || "").slice(0, 300), pill: !!document.querySelector(".vt-site-card-restore") }));
+            await page.screenshot({ path: path.join(OUT, `data-replayvoyage-nocontrol-${w}.png`) }).catch(() => {});
+            fail(`@${tag}: no enabled "Replay this voyage" on the ship card (${JSON.stringify(card)})`);
+            throw new Error("no control");
+          }
+          if (card.text !== "▶ Replay this voyage") fail(`@${tag}: the control reads "${card.text}"`);
+          if (!new RegExp(`${VN} archived positions`).test(card.title || "")) fail(`@${tag}: the control's title does not count the voyage's ${VN} positions ("${card.title}")`);
+          const insideC = card.btn && card.card && card.btn.l >= card.card.l - 1 && card.btn.r <= card.card.r + 1;
+          if (!insideC || card.btn.r > card.vw + 1 || card.btn.b > card.vh + 1) fail(`@${tag}: the control leaves the card or the window ${JSON.stringify({ btn: card.btn, card: card.card })}`);
+          if (card.card && (card.card.l < -1 || card.card.r > card.vw + 1)) fail(`@${tag}: the ship card leaves the window ${JSON.stringify(card.card)}`);
+          if (card.pageOver > 1) fail(`@${tag}: the page overflows sideways by ${card.pageOver}px`);
+          if (w < 640 && card.btn.h < 44) fail(`@${tag}: the control is ${card.btn.h}px tall (44 on a phone)`);
+          if (trackCalls.filter((c) => !c.ranged).length < 1) fail(`@${tag}: the card never read the ship's track`);
+          await page.screenshot({ path: path.join(OUT, `data-replayvoyage-card-${w}.png`) }).catch(() => {});
+          // 2 ── click: the Time Machine on the voyage's range, the ship focused
+          const clickAt = Math.floor(Date.now() / 1000);
+          const rangedBefore = trackCalls.filter((c) => c.ranged).length;
+          await page.click("[data-vt-replay-voyage]", { timeout: 3000 });
+          const panel = await page.waitForSelector("[data-vt-timescrub-replaying]", { timeout: 12000 }).catch(() => null);
+          if (!panel) { fail(`@${tag}: clicking did not open the Time Machine on the voyage`); throw new Error("no panel"); }
+          if (!(await page.waitForSelector(".vt-site-card-restore", { timeout: 3000 }).catch(() => null))) fail(`@${tag}: the ship card stayed open over the replay (it should fold to its pill)`);
+          const span = await page.evaluate(() => {
+            const sl = document.querySelector("[data-vt-timescrub-slider]");
+            return sl ? [Number(sl.getAttribute("min")), Number(sl.getAttribute("max"))] : null;
+          });
+          rfInfo[`range_${tag}`] = { span, voyage: [V_START, V_END], clickAt };
+          if (!span || span[0] !== V_START || Math.abs(span[1] - clickAt) > 5) fail(`@${tag}: the replay range ${JSON.stringify(span)} is not the voyage's (first fix ${V_START} → now ${clickAt})`);
+          const readFocus = () => page.evaluate(() => { const d = window.__vtFleetReplay; return d && d.focus ? d.focus() : null; });
+          let fo = null;
+          for (let i = 0; i < 60; i++) { fo = await readFocus(); if (fo && fo.load === "ok" && fo.inFleet) break; await page.waitForTimeout(250); }
+          rfInfo[`focus_${tag}`] = fo;
+          if (!fo || fo.id !== SHIP) fail(`@${tag}: the focused track is ${JSON.stringify(fo && fo.id)} (expected ${SHIP})`);
+          else {
+            if (!fo.inFleet) fail(`@${tag}: the ship is not in the replayed fleet`);
+            if (fo.slot == null || fo.slot < 0 || fo.hlA !== fo.slot) fail(`@${tag}: the ship is not highlighted (slot ${fo.slot}, hlA ${fo.hlA})`);
+            if (fo.fixes !== VN) fail(`@${tag}: the fleet holds ${fo.fixes} of the voyage's ${VN} archived positions`);
+            if (fo.firstT !== V_START || fo.lastT !== V_END) fail(`@${tag}: the ship's track spans ${fo.firstT}..${fo.lastT}, not ${V_START}..${V_END}`);
+            if (fo.gaps !== 1) fail(`@${tag}: the drawn track has ${fo.gaps} gaps; the archive has exactly one hole (the 2 h dropout)`);
+          }
+          const rc = trackCalls.filter((c) => c.ranged).slice(rangedBefore);
+          if (!rc.length || rc[0].from !== V_START) fail(`@${tag}: the ship's own track was not read over the voyage's range (${JSON.stringify(rc[0] || null)})`);
+          const line = await page.evaluate(() => document.querySelector("[data-vt-timescrub-replaying]")?.textContent || "");
+          rfInfo[`line_${tag}`] = line.slice(0, 220);
+          if (!line.includes(`vessel ${SHIP}`)) fail(`@${tag}: the panel does not say which ship it replays ("${line.slice(0, 160)}")`);
+          if (!new RegExp(`whole voyage shown: ${VN} archived positions`).test(line)) fail(`@${tag}: the panel does not say the whole voyage is shown ("${line.slice(0, 200)}")`);
+          await page.waitForTimeout(1500);
+          await page.screenshot({ path: path.join(OUT, `data-replayvoyage-${w}.png`) }).catch(() => {});
+          await page.click("[data-vt-timescrub-replay-clear]", { timeout: 3000 }).catch(() => fail(`@${tag}: no 'Back to now'`));
+          await page.waitForTimeout(400);
+          fo = await readFocus();
+          if (fo && fo.id != null) fail(`@${tag}: 'Back to now' left ${fo.id} focused`);
+        } catch (e) {
+          fail(`@${tag}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+        }
+        for (const e of errs) fail(`@${tag}: pageerror: ` + e);
+        await ctx.close();
+      }
+    }
     console.log("\n[REPLAY FLIGHT] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-replayflight", width: 1440, label: "replayflight", screenshot: path.join(OUT, "data-replayflight-1440.png"),
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });

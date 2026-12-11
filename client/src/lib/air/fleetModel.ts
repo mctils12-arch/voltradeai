@@ -94,9 +94,20 @@ export function prepareFleet(hexes: WindowHexIn[], stepSec: number): FleetTrack[
   return out;
 }
 
-/** full-fidelity override points (the /api/data/track endpoint's shape) */
+/** The vessel archive's honest-gap threshold for a focused ship's own track
+ *  read ("Replay this voyage", 2026-12-10). Ships are archived on a cadence,
+ *  not at every report (server/datacoreArchive.ts vesselIntervalMs: 2 min near
+ *  ports and sites, 10 min in open water, 30 min at anchor), so the aircraft
+ *  rule (10 min) would break every open-water ship into dashes. 45 min is
+ *  1.5 x the slowest deliberate cadence: a longer hole is a coverage gap and
+ *  is never bridged. */
+export const VESSEL_TRACK_GAP_SEC = 45 * 60;
+
+/** full-fidelity override points (the /api/data/track endpoint's shape).
+ *  `gapSec`: the hole that counts as a gap between consecutive raw fixes
+ *  (FLEET_GAP_SEC for aircraft, VESSEL_TRACK_GAP_SEC for a ship). */
 export function trackFromPoints(id: string, label: string,
-  points: Array<{ t: number; la: number; lo: number; al?: number | null }>): FleetTrack | null {
+  points: Array<{ t: number; la: number; lo: number; al?: number | null }>, gapSec: number = FLEET_GAP_SEC): FleetTrack | null {
   const hex: WindowHexIn = {
     i: id, c: label,
     points: points.filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t)
@@ -105,7 +116,7 @@ export function trackFromPoints(id: string, label: string,
   // raw fixes: the gap rule applies directly to consecutive fixes
   const gaps: number[] = [];
   for (let k = 1; k < hex.points.length; k++) {
-    if (hex.points[k][0] - hex.points[k - 1][0] > FLEET_GAP_SEC) gaps.push(hex.points[k][0]);
+    if (hex.points[k][0] - hex.points[k - 1][0] > gapSec) gaps.push(hex.points[k][0]);
   }
   hex.gaps = gaps;
   return prepareFleet([hex], 0)[0] ?? null;

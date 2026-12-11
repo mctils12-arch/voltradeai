@@ -37,6 +37,12 @@
 //    track endpoint, receive-stamped like the window, max 2000 fixes) and
 //    held as an override: every later window read keeps it whole, placed
 //    ahead of the fleet so the feature cap can never drop it.
+//  - THE FOCUSED SHIP TOO (2026-12-10, "Replay this voyage"): a vessels
+//    focus reads the ship's own archived track over the range the same way
+//    (GET /api/data/track/vessels/:mmsi?from=&to=, our vessel archive only,
+//    newest 2000 fixes), with the vessel archive's own gap rule
+//    (VESSEL_TRACK_GAP_SEC): a coverage hole stays a hole on screen. Before
+//    this a vessels focus highlighted only what the window read clipped.
 //
 // Law I: NO map.on(...) subscriptions at all — the camera is polled inside
 // the one rAF loop. Law IV: dispose() unregisters frame callbacks, aborts
@@ -54,7 +60,7 @@ import {
 import {
   prepareFleet, trackFromPoints, spliceOverride, headAt, assignLods, fixIndexAtOrBefore, eyeDistanceKm, trackScore,
   decimateIdx, buildFleetVerts, pointsPerTrack, fleetBudgetForTier, headColor, mercX, mercY,
-  FLEET_FETCH_MAX, FLEET_TRAIL_SEC, HEAD_STRIDE, CURTAIN_BELOW_TERRAIN_M,
+  FLEET_FETCH_MAX, FLEET_TRAIL_SEC, HEAD_STRIDE, CURTAIN_BELOW_TERRAIN_M, FLEET_GAP_SEC, VESSEL_TRACK_GAP_SEC,
   LOD_FULL, LOD_THIN, LOD_HEAD, LOD_HIDDEN,
   type FleetTrack, type Head, type WindowHexIn, type FleetBudget,
 } from "./fleetModel.ts";
@@ -93,9 +99,12 @@ export interface ReplayState {
   lod: { full: number; thin: number; headOnly: number; hidden: number; tracks: number };
   focusKey: string | null;
   focusFullRes: "loading" | "ok" | "failed" | null;
-  /** archived fixes held for a focused aircraft track over the whole range
-   *  (focusTrack's own read); null when none is held */
+  /** archived fixes held for a focused aircraft or vessel track over the
+   *  whole range (focusTrack's own read); null when none is held */
   focusTrackFixes?: number | null;
+  /** the focused track's read hit the server's 2000-fix cap (a vessel read
+   *  keeps the NEWEST 2000, so the start of the range is not drawn) */
+  focusTrackCapped?: boolean;
   playing: boolean;
 }
 
@@ -123,6 +132,8 @@ const LOD_TICK_MS = 250;
 const MIN_FETCH_INTERVAL_MS = 400;
 const STATE_THROTTLE_MS = 120;
 const FULLRES_PAD_SEC = 1800;
+/** the single-track read's server cap (routes.ts / aircraftFlightTrack.ts) */
+const TRACK_READ_MAX = 2000;
 const CONN_WIDTH_PX = 2.5;
 interface GeomCacheEntry { key: string; verts: Float32Array }
 
@@ -147,6 +158,8 @@ export interface FocusDebug {
   lastT: number | null;
   /** the whole-range read: wanted | loading | ok | empty | failed | null */
   load: string | null;
+  /** honest gaps in the focused track as drawn (holes never bridged) */
+  gaps: number;
 }
 
 /** soft failures the replay tolerates (teardown races, style reloads, a
@@ -217,7 +230,7 @@ export class FleetReplayController {
   private focusFullRes: ReplayState["focusFullRes"] = null;
   private focusAc: AbortController | null = null;
   /** focusTrack's whole-range read of the focused aircraft track */
-  private trackLoad: { id: string; from: number; to: number; state: "wanted" | "loading" | "ok" | "empty" | "failed" } | null = null;
+  private trackLoad: { id: string; kind: ReplayKind; from: number; to: number; state: "wanted" | "loading" | "ok" | "empty" | "failed" } | null = null;
   private connShown = false;
   private labelRoot: HTMLDivElement | null = null;
   private labelPool: HTMLDivElement[] = [];
@@ -404,7 +417,7 @@ export class FleetReplayController {
       this.rebuildFleet();
     }
     this.layer.setUniforms({ hlA: -1, hlB: -1 });
-    this.patchState({ focusKey: null, focusFullRes: null, focusTrackFixes: null });
+    this.patchState({ focusKey: null, focusFullRes: null, focusTrackFixes: null, focusTrackCapped: false });
     this.geometryDirty = true;
     this.lastLodTick = -Infinity;
     this.lastPlayValueDrawn = NaN;
@@ -936,14 +949,14 @@ export class FleetReplayController {
     } catch (e) { noteSoftFailure("easeTo", e); }
   }
 
-  /** ask for the focused aircraft track over the whole replay range (once
-   *  per id + range; the read itself starts on the next STREAM tick) */
+  /** ask for the focused track (a plane, or a ship) over the whole replay
+   *  range (once per id + kind + range; the read starts on the next STREAM tick) */
   private wantTrackLoad(id: string): void {
     const q = this.query;
-    if (!q || q.kind !== "aircraft") { this.trackLoad = null; return; }
+    if (!q || (q.kind !== "aircraft" && q.kind !== "vessels")) { this.trackLoad = null; return; }
     const t = this.trackLoad;
-    if (t && t.id === id && t.from === q.fromSec && t.to === q.toSec && t.state !== "failed") return;
-    this.trackLoad = { id, from: q.fromSec, to: q.toSec, state: "wanted" };
+    if (t && t.id === id && t.kind === q.kind && t.from === q.fromSec && t.to === q.toSec && t.state !== "failed") return;
+    this.trackLoad = { id, kind: q.kind, from: q.fromSec, to: q.toSec, state: "wanted" };
   }
 
   private startTrackLoad(): void {
@@ -954,21 +967,27 @@ export class FleetReplayController {
     const ac = new AbortController();
     this.focusAc = ac;
     this.patchState({ focusFullRes: "loading" });
-    // time=receive: the window tracks carry the archive's receive stamps;
-    // max=2000: the server's limit, evenly thinned past it (takeoff and the
-    // newest fix always kept — server/aircraftFlightTrack.ts)
-    this.fetchImpl(`/api/data/track/aircraft/${encodeURIComponent(tl.id)}?from=${tl.from}&to=${tl.to}&time=receive&max=2000`, { signal: ac.signal })
+    // aircraft — time=receive: the window tracks carry the archive's receive
+    // stamps; max=2000: the server's limit, evenly thinned past it (takeoff
+    // and the newest fix always kept — server/aircraftFlightTrack.ts).
+    // vessels — the archive row time, as the vessel window read uses; the
+    // server keeps the NEWEST 2000 fixes (server/aircraftTrips.ts fullTrackAsync).
+    const url = tl.kind === "vessels"
+      ? `/api/data/track/vessels/${encodeURIComponent(tl.id)}?from=${tl.from}&to=${tl.to}`
+      : `/api/data/track/aircraft/${encodeURIComponent(tl.id)}?from=${tl.from}&to=${tl.to}&time=receive&max=2000`;
+    this.fetchImpl(url, { signal: ac.signal })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`track ${r.status}`))))
       .then((d: { points?: Array<{ t: number; la: number; lo: number; al?: number | null }> }) => {
         if (this.disposed || ac.signal.aborted || this.trackLoad !== tl) return;
         const id = this.resolveTrackId(tl.id);
         const base = this.baseTracks.find((tr) => tr.id === id);
-        const pts = (Array.isArray(d.points) ? d.points : []).filter((p) => p.t >= tl.from && p.t <= tl.to);
-        const tr = pts.length ? trackFromPoints(id, base?.label || id, pts) : null;
+        const pts = (Array.isArray(d.points) ? d.points : []).filter((p) =>
+          Number.isFinite(p.t) && Number.isFinite(p.la) && Number.isFinite(p.lo) && p.t >= tl.from && p.t <= tl.to);
+        const tr = pts.length ? trackFromPoints(id, base?.label || id, pts, tl.kind === "vessels" ? VESSEL_TRACK_GAP_SEC : FLEET_GAP_SEC) : null;
         if (!tr || tr.n === 0) {
           // nothing archived in the range: keep the window's own track (if any) and say so
           tl.state = "empty";
-          this.patchState({ focusFullRes: "failed", focusTrackFixes: 0 });
+          this.patchState({ focusFullRes: "failed", focusTrackFixes: 0, focusTrackCapped: false });
           return;
         }
         tl.state = "ok";
@@ -976,7 +995,7 @@ export class FleetReplayController {
         this.overrides.set(id, tr);
         this.rebuildFleet();
         this.applyHighlight();
-        this.patchState({ focusFullRes: "ok", focusTrackFixes: tr.n });
+        this.patchState({ focusFullRes: "ok", focusTrackFixes: tr.n, focusTrackCapped: tl.kind === "vessels" && (d.points?.length ?? 0) >= TRACK_READ_MAX });
       })
       .catch((e: unknown) => {
         if ((e as { name?: string })?.name === "AbortError" || this.disposed || this.trackLoad !== tl) return;
@@ -994,6 +1013,7 @@ export class FleetReplayController {
       id, slot: id != null ? this.slotOf.get(id) ?? null : null, hlA: this.layer.getUniforms().hlA,
       inFleet: !!tr, fixes: tr ? tr.n : 0, firstT: tr && tr.n ? tr.t[0] : null, lastT: tr && tr.n ? tr.t[tr.n - 1] : null,
       load: this.trackLoad ? this.trackLoad.state : null,
+      gaps: tr ? tr.gapBefore.reduce((n, g) => n + g, 0) : 0,
     };
   }
 

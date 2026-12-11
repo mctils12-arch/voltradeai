@@ -24,7 +24,7 @@ import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerSt
 import {
   StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, UNDER_REVIEW_COLOR, UNDER_REVIEW_LABEL, type StraitsFollowerState,
 } from "@/lib/replay/straitsReplay";
-import { subscribeOpenReplay, takePendingReplay, replayLine, type PendingReplay } from "@/lib/replay/openReplay";
+import { subscribeOpenReplay, takePendingReplay, replayLine, focusTrackLine, type PendingReplay } from "@/lib/replay/openReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
@@ -532,13 +532,9 @@ export default function TimeScrubber({ map, onClose }: {
         <div className="vt-timescrub-cov-note" data-vt-timescrub-replaying style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
           <span>
             {replayLine(fixed)}
-            {fixed.id && fixed.kind === "aircraft" && replay?.focusKey === `track:${fixed.id}` && (
+            {fixed.id && (fixed.kind === "aircraft" || fixed.kind === "vessels") && replay?.focusKey === `track:${fixed.id}` && (
               <span className="vt-timescrub-focus-line" data-vt-timescrub-focus-line>
-                {replay.focusFullRes === "loading" && " · loading the whole flight from our archive…"}
-                {replay.focusFullRes === "ok" && ` · whole flight shown: ${replay.focusTrackFixes ?? 0} archived positions, other aircraft dimmed`}
-                {replay.focusFullRes === "failed" && (replay.focusTrackFixes === 0
-                  ? " · no archived positions for this plane in the range"
-                  : " · the whole flight could not be read — showing what the view's read holds")}
+                {focusTrackLine(fixed.kind, replay)}
               </span>
             )}
           </span>
