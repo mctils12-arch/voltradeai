@@ -153,7 +153,8 @@ function planeResults(q: string, rows: readonly PlaneRowLike[]): SearchResult[] 
       key: `plane:${id}`, kind: "plane", title: name,
       subtitle: [r.registration && r.registration !== name ? r.registration : null, r.type, hex ? `hex ${hex.toLowerCase()}` : null, "in view"].filter(Boolean).join(" · "),
       scope: "in view", score: s, action: { type: "plane", q: findText },
-      replay: hex ? { kind: "plane", hex: hex.toLowerCase(), label: name } : null,
+      // a replay needs a real icao24 (the Time Machine refuses anything else): no entry otherwise
+      replay: /^[0-9A-F]{6}$/.test(hex) ? { kind: "plane", hex: hex.toLowerCase(), label: name } : null,
     });
   }
   out.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));

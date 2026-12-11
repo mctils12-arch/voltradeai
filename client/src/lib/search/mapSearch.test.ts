@@ -133,3 +133,10 @@ test("ship: the lookup's hits become a Ships group with registry icons by class;
   // a plane in view AND a ship: no single target, no Replay entry
   assert.equal(replayTargetOf(flatResults(searchMap("N123AA", { ...SRC, ships: hits }))), null);
 });
+
+test("Replay: a plane without a real icao24 hex gets no Replay entry (the Time Machine would refuse it)", async () => {
+  const { replayTargetOf } = await import("./searchReplay.js");
+  const a = searchMap("TST0", { ...SRC, planesInView: [{ icao24: "fx0", callsign: "TST0" }] });
+  assert.equal(a.groups.find((g) => g.kind === "plane")?.results[0].replay, null);
+  assert.equal(replayTargetOf(flatResults(a)), null);
+});
