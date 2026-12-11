@@ -13590,6 +13590,17 @@ async function main() {
           return jsonOk(route, { enabled: true, time: String(Date.now()), count: SHIPS.length,
             vessels: SHIPS.map(({ age, ...v }) => v) });
         });
+        // one plane with a REAL icao24 (the shared fixture's ids are "fx…", which the Time Machine refuses):
+        // RPL123 / a1b2c3, in view at the battery's camera, added to the worldwide feed's answer
+        await page.route("**/api/data/aircraft/global**", async (route) => {
+          const r = await route.fetch();
+          const body = await r.json();
+          if (Array.isArray(body.rows)) {
+            body.rows.push(["a1b2c3", -40.5, 30.2, 35000, 450, 90, "RPL123", "B738", body.at, "A3", 0, "N123RP", "adsblol"]);
+            body.count = body.rows.length;
+          }
+          return jsonOk(route, body);
+        });
         // the cards' own track read: a flight for the fixture plane, a voyage for the first ship
         await page.route("**/api/data/track/**", (route) => {
           const u = new URL(route.request().url());
@@ -13821,7 +13832,7 @@ async function main() {
           await page.screenshot({ path: path.join(OUT, `data-mapsearch-replay-${label}-open-${vp.w}.png`) });
           msInfo[`replay_${label}_${vp.w}`] = `panel ${!!panel}, focus ${fo && fo.id}, reads ${reads.join(" ")}`;
         };
-        await replayCase(planeQ, "fx0", "plane");
+        await replayCase("RPL123", "a1b2c3", "plane");
         await replayCase("GULF VOYAGER", "366123456", "ship");
         if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
       } catch (e) {
