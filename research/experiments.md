@@ -125543,7 +125543,7 @@ READ on production, GET /api/data/aircraft/group (snapshot only; no provider req
 - 18:49 ET, about four minutes later: 9,506 planes held, 36 s old. AAL 522 matched, 21 left out (position over 2 minutes old), 501 returned. BAW 40 / 1 / 39. DLH 25 / 2 / 23. UAE 50 / 6 / 44. No answer was a sample (the cap is 1,500).
 WHAT IT MEANS: the background sweep fills the snapshot on its own, so the control works from a zoomed-in view. For the first minutes after every deploy the snapshot is thin (1,255 of about 9,500), and a pick in that time flies to a cluster drawn from a fraction of the fleet. The note under the control states the number of planes held, so the reading is honest; it does not say "still filling".
 NOT DONE: a "still filling after a restart" wording for the first minutes of a process (the route knows the snapshot's size but not what size is normal). Filed here; small.
-## 2026-12-11 [PRODUCT] — the map's controls fade when the map is left alone (GridVision Workstream C item 1; T-CLIENT: lib/chromeAutoHide.ts + chromeAutoHideDom.ts, hooks/useChromeAutoHide.ts, index.css, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v__TBD__)
+## 2026-12-11 [PRODUCT] — the map's controls fade when the map is left alone (GridVision Workstream C item 1; T-CLIENT: lib/chromeAutoHide.ts + chromeAutoHideDom.ts, hooks/useChromeAutoHide.ts, index.css, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v1.0.1696)
 OWNER'S WORDS: "Auto-hiding control rail. The left rail (fullscreen, 2D/3D, analyst, Time Machine, style presets) and the Legend are always on screen. Make them fade out after ~3 s with no pointer or touch over the map, and come back on any touch, mouse move near the edge, or tap on empty map. Never hide while a panel is open or a control is focused. Same behavior on desktop and phone." Target layout: the bottom-left status line "fades with the controls". The touch controls (MapNavCluster) stay.
 WHAT FADES: the rail buttons ([data-vt-rail-btn]: fullscreen, globe 2D/3D, analyst, Time Machine), the style-preset rail slot (.vt-rail-menu), the floating Legend (.vt-legend-float) and the status line (.vt-map-statusbar).
 WHAT DOES NOT FADE:
@@ -125591,4 +125591,9 @@ WHAT FIGHTS THE FADE:
 - A rail button left with keyboard focus (Escape out of the style menu returns focus to its button) holds the controls until focus moves.
 - RailMenu's obstacle walk skips opacity-0 elements. A menu opened in the 250 ms while the Legend is still fading in could be placed over it. I did not observe this.
 NO UI_COVERAGE ROW: this is a presentation behaviour, not a backend feature.
+LEAD REVIEW (same PR, before merge):
+- FOUND: a mouse resting over the Legend holds the controls, but a finger cannot rest over anything. On a phone an opened Legend (the symbol key, the airline control) would fade 3 s after the last touch, under someone reading it.
+- FIX: a ninth hold, "legend-touch": the Legend's body expanded while the last pointer input was a touch keeps the controls. Collapsing the Legend, or any mouse input, ends it (chromeAutoHide.holdsFrom, chromeAutoHideDom lastWasTouch).
+- TESTS ADDED: the holds unit test covers the new hold; harness case 6b at 390, 768, 1440 and S24: Legend opened by a tap, held past the idle time with the page reporting "legend-touch"; collapsed by a tap, the controls faded 3.18 to 3.24 s later with no other input. chromefade battery on the slot: 0 failures.
+- KNOWN AND LEFT FOR THE NEXT CHANGE: at 768 px and above the layers panel opens by default and an open panel is a hold, so there the controls fade only after the panel has been closed once. The owner's target layout has the layers sheet closed by default; that is its own change, in build.
 STARVED: no.
