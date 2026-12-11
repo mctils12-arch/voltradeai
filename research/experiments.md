@@ -125596,4 +125596,63 @@ LEAD REVIEW (same PR, before merge):
 - FIX: a ninth hold, "legend-touch": the Legend's body expanded while the last pointer input was a touch keeps the controls. Collapsing the Legend, or any mouse input, ends it (chromeAutoHide.holdsFrom, chromeAutoHideDom lastWasTouch).
 - TESTS ADDED: the holds unit test covers the new hold; harness case 6b at 390, 768, 1440 and S24: Legend opened by a tap, held past the idle time with the page reporting "legend-touch"; collapsed by a tap, the controls faded 3.18 to 3.24 s later with no other input. chromefade battery on the slot: 0 failures.
 - KNOWN AND LEFT FOR THE NEXT CHANGE: at 768 px and above the layers panel opens by default and an open panel is a hold, so there the controls fade only after the panel has been closed once. The owner's target layout has the layers sheet closed by default; that is its own change, in build.
+## 2026-12-11 [PRODUCT] — T-CLIENT (client/src/lib/search/mapSearch.ts, components/MapSearch.tsx new; index.css; scripts/visual_check.mjs; a 15-line mount in datamap.tsx): one search field on the map, first slice (GridVision overhaul, Workstream C item 3) (v__TBD__)
+
+OWNER'S ASK: "One search field at the top of the map, the single place to find anything … Results show type icon + count. The symbol key becomes a small '?' inside that search sheet." This slice adds the field and its sheet. Nothing is removed.
+
+PRIOR (written before the first harness run):
+- Airline, airport and keyboard will pass at all three widths.
+- Plane will pass where the fixture callsign is in the loaded rows.
+- Satellite is the likeliest failure: findSat may open no card at zoom 2.2, or the catalogue may not be loaded within 3.5 s.
+- At 390, "covers nothing" is the likeliest geometry failure.
+- At 768, the 360 px field should fit next to the open layers panel.
+
+FINDERS FOUND ON THE PAGE, AND WHICH KINDS USE THEM:
+- **AIRLINE_PRESETS** (lib/air/airFilter.ts, the Legend chips) answers airline by name or ICAO code. Picking one sets the same filter, and AirlineGroupNav, mounted in the sheet, flies to the densest cluster (GET /api/data/aircraft/group).
+- **findPlaneCb** (datamap; the Legend's "Find plane" box) searches the loaded rows, then asks GET /api/data/aircraft/find (lib/air/planeFind.ts). It answers plane: in-view rows are labelled "in view", and one "Find X anywhere" entry hands the text to the same finder. Picking one opens the plane's card exactly as the Legend box does.
+- **searchSats** (lib/orbital/satFind.ts, SatFinder) over the GP catalogue the Satellites layer loaded answers satellite. Picking one calls findSat, so the satellite is focused and its card opens. The kind is absent, and says so, while the catalogue is not loaded.
+- **AIRPORT_COORDS** (lib/faaAirports.ts: 180 major US airports, the FAA status layer's table) answers airport by code, name or city. Picking one flies to it (zoom 10).
+- **Not used:**
+  - Ship rows: the vessel rows are not held outside the map layer, and there is no ship name or MMSI lookup on the server.
+  - Places and facilities: no lookup exists anywhere.
+  These kinds are absent and the sheet says so. Place search is filed in wishlist.md (2026-12-11) with the build-first analysis: a bundled GeoNames table, CC BY 4.0, no outside service at search time.
+
+THE FIELD:
+- **Position:** top left, right of the button rail, left of the layers button, 44 px tall; the sheet opens under it.
+- **On a phone:** the sheet reaches down to just above the north-lock button. It is NOT a true bottom sheet, because a bottom sheet would sit on the nav cluster's north-lock button. The floating Legend steps aside while the sheet is open, as it does for the layers panel; the "?" closes the sheet and opens the Legend.
+- **Other panels:** below 1280 px the nav cluster folds to its north-lock button while the sheet is open (the analyst-pane precedent). The field steps aside while the analyst pane holds the same top-left slot; the first full harness run caught the pane's close control under it at 768 and 1440.
+- **Accessibility:**
+  - combobox / listbox roles;
+  - "/" or Ctrl/Cmd-K focuses the field unless another field has focus;
+  - arrows wrap, Enter picks, Escape closes;
+  - a press outside closes the sheet.
+- **Cost:** nothing is fetched per keystroke. The search reads only tables the page holds, debounced 120 ms, and its sources are re-read when the field gains focus. The only network reads are the existing finders' own, on a pick.
+- **Icons:** each group's icon comes from the registry (iconDataURL: vt-jet, vt-plane, vt-airport) with design-token colours. Satellites have no registry symbol (the layer draws GPU points), so their group carries none rather than a made-up one.
+
+RESULT:
+- **Map search battery** (1440/768/390), on the final build: PASS, with no failures.
+- **Full data page, previous build** (identical except the plain-word rule): 0 hard failures, 32 PASS.
+- **What each case read**, at every width:
+  - plane: "TST0" in view, card opened;
+  - satellite: "STARLINK-1153", 3 matches with the exact one first, card opened;
+  - airport: JFK, camera 40.64, -73.78, z10;
+  - airline: "American", "1 of 5 · 40 planes", camera 38.56, -95.15;
+  - "?": the sheet closes and the Legend opens;
+  - keyboard: "/", Escape and Ctrl-K behave as described above;
+  - geometry: the field and sheet are on screen and cover no control, with 44 px targets under 768.
+- **The prior:**
+  - The satellite case did fail first, but for a harness reason: the GP fixture seam takes parsed records, and the battery now parses them.
+  - The airport and airline cases failed first because a plane card left open by the previous case followed its plane. Each case now starts from a fresh document.
+- **Unit tests:** client/src/lib/search/mapSearch.test.ts, 8 tests (each kind, ranking, ambiguity "DAL" = Delta + Dallas Love + DAL400, empty, "in view", plain words, keyboard helpers).
+- **Ratchets:** counters OK (the first run caught two hex colour literals; they are design tokens now); tsc 6 <= 6.
+- server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+BEFORE THE LEGEND CAN GO:
+- the symbol key must live inside the sheet (rendered from the same registry), not only reached through it;
+- the airline chips, the plane finder box, the watchlist and SatFinder's group chips and orbits toggle need a home: the sheet or the cards;
+- ships (name and MMSI), places and facilities must be searchable;
+- Replay must be offered from the sheet;
+- PR #2014, which moves the Legend, must have landed, so the removal does not collide.
+
+NOT IN THIS SLICE: ships, places and facilities (above); the "Replay" entry. The vessel-replay branch has not merged, and the plane's Replay lives on its card, which the plane pick opens.
 STARVED: no.
