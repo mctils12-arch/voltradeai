@@ -58,9 +58,13 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     return () => clearTimeout(t);
   }, [text]);
 
+  // the sources are re-read on each new query and each time the field gains
+  // focus (the satellite catalogue or the rows in view may have arrived since)
+  const [readRev, setReadRev] = useState(0);
   const answer: SearchAnswer = useMemo(
     () => searchMap(query, { planesInView: pRef.current.getPlaneRows(), satCatalog: pRef.current.getSatCatalog(), airports: AIRPORT_COORDS }),
-    [query],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query, readRev],
   );
   const flat = useMemo(() => flatResults(answer), [answer]);
   useEffect(() => { setActive(flat.length ? 0 : -1); }, [flat]);
@@ -152,7 +156,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
           placeholder="Search airlines, planes, airports, satellites"
           value={text}
           onChange={(e) => { setText(e.target.value); setOpen(true); }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => { setOpen(true); setReadRev((n) => n + 1); }}
           onKeyDown={onKeyDown}
           data-testid="map-search-input"
         />
