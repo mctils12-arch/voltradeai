@@ -13536,6 +13536,8 @@ async function main() {
   //             fragment and an MMSI each open the ship's card through the vessels layer's click path
   //   replay    one plane in view and one ship each show "Replay": pressing it reads that object's track once and
   //             opens the Time Machine focused on it
+  //   view      "Replay this view" with nothing typed (and for "time machine") opens the Time Machine on the view, the
+  //             slider spanning the last 6 hours
   // `--page mapsearch` runs this battery alone.
   if (!only || only === "data" || only === "mapsearch") {
     const msFailures = [];
@@ -13834,6 +13836,30 @@ async function main() {
         };
         await replayCase("RPL123", "a1b2c3", "plane");
         await replayCase("GULF VOYAGER", "366123456", "ship");
+
+        // REPLAY THIS VIEW: nothing typed -> the entry -> the Time Machine over the last 6 h
+        await boot();
+        await typeInto("time machine");
+        if (!(await page.locator('[data-testid="map-search-replay-view"]').count())) fail('"time machine" shows no "Replay this view" entry');
+        await page.locator('[data-testid="map-search-input"]').fill("");
+        await page.waitForTimeout(300);
+        const viewBtn = page.locator('[data-testid="map-search-replay-view"]');
+        if (!(await viewBtn.waitFor({ timeout: 4000 }).then(() => true).catch(() => false))) fail('the focused, empty field shows no "Replay this view" entry');
+        else {
+          if (phone) { const bh = (await viewBtn.boundingBox())?.height ?? 0; if (bh < 44) fail(`"Replay this view" is ${Math.round(bh)} px tall`); }
+          await page.screenshot({ path: path.join(OUT, `data-mapsearch-replay-view-${vp.w}.png`) });
+          const clickAt = Math.floor(Date.now() / 1000);
+          await viewBtn.click({ timeout: 2000 });
+          const panel = await page.waitForSelector("[data-vt-timescrub-replaying]", { timeout: 12000 }).catch(() => null);
+          const span = await page.evaluate(() => {
+            const sl = document.querySelector("[data-vt-timescrub-slider]");
+            return sl ? [Number(sl.getAttribute("min")), Number(sl.getAttribute("max"))] : null;
+          });
+          if (!panel) fail('"Replay this view" did not open the Time Machine');
+          else if (!span || Math.abs(span[1] - span[0] - 21600) > 120 || Math.abs(span[1] - clickAt) > 120) fail(`the view replay spans ${JSON.stringify(span)}, not the last 6 h before ${clickAt}`);
+          await page.screenshot({ path: path.join(OUT, `data-mapsearch-replay-view-open-${vp.w}.png`) });
+          msInfo[`replay_view_${vp.w}`] = `panel ${!!panel}, span ${span ? span[1] - span[0] : null} s`;
+        }
         if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
       } catch (e) {
         fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
