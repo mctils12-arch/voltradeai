@@ -369,3 +369,92 @@ awaiting human approval; EARTH TWIN A1 LOD envelopes are the same
 spine camera-side. Perf-harness measurement debt (flaky gates) noted
 2026-08-06 applies: D1 must land its A/B-vs-main protocol with the
 first PR.
+
+## 2026-12-14 — ALL-LAYERS BASELINE (human directive, Mike: "with many layers on, the /data map's speed drops until it is unusable … every layer on, plus 3D terrain, still pans and zooms smoothly, Google Earth as the bar, on a normal laptop and a weak machine"; spec: Map Master Prompt Part 15.2 + Part 14)
+
+INSTRUMENT: `scripts/all_layers_bench.mjs` (`npm run bench:layers`). Opens /data
+with EVERY live registry layer on (260 incl. terrain), seeded through the
+map's own saved-view record (lib/mapViewMemory.ts — the path a returning
+user takes), settles 20-25 s, then one scripted pan → zoom 3.6→7.5 →
+tilt 60° → rotate 40° → zoom back. Records frame gap p50/p95 (rAF),
+WebGL draws and VERTICES per frame (prototype-wrapped), live textures,
+sources loading tiles and style layers drawing at the opening view
+(MapLibre's own tileManager.used / layer.isHidden), long tasks, heap,
+network by route, and a PER-LAYER split (painter.renderLayer wrapped:
+draws, vertices, script ms per style layer — one run ranks every layer).
+`--origin https://voltradeai.com` measures the deployed site on REAL data;
+`--local` swaps in this build's bundle against the same real API (a
+before/after on identical data). Tiers: `--tier full` / `--tier weak`
+(4x CPU throttle, the work-PC class). `--budget` is the regression guard.
+
+MEASUREMENT LIMITS (stated before the numbers): the sandbox has no GPU —
+Chromium renders with SwiftShader (CPU), 2 cores. Absolute frame times
+are 50-100x worse than any real laptop GPU and NOISY (±25% run to run);
+they are relative signals only. The hardware-independent numbers
+(sources, layers drawing, draws, vertices, bytes) are the trustworthy
+ones. No reading from a real laptop, the S24 or the work PC was
+possible from here: `?perf=1` on the device is the instrument for that
+(mapPerfHud's "copy numbers" button). The 4x-throttle "weak" tier slows
+the main thread only, not the (software) GPU.
+
+BASELINE — live site v1.0.1698, 1440x900, all layers + terrain, US view:
+| measure | full tier | weak tier (4x CPU) |
+|---|---|---|
+| style layers in the map | 1,071-1,101 | 1,070 |
+| sources (tile managers) | 218-242 | 218 |
+| sources loading tiles at z3.6 | 217-240 | 217 |
+| style layers drawing at z3.6 | 227-258 | 227 |
+| frame p50 / p95 (SwiftShader) | 1.87-2.82 s / 4.4-5.3 s | 1.93-2.02 s / 3.4-4.8 s |
+| draws per frame | ~930-1,010 | ~500-570 |
+| vertices per frame | 6.6-6.8 M | 5.4-5.5 M |
+| live WebGL textures | 900-1,500 | 450-590 |
+| JS heap after the sequence | 175-295 MB | 145-175 MB |
+| main-thread long tasks, first ~25 s | 24-34 s of blocked time | 24-37 s |
+| network, top 40 routes | ~54 MB | ~30 MB (less loaded in the window) |
+Reference points, same harness: imagery + terrain alone p50 0.32-0.37 s;
+all layers WITHOUT the terrain/seafloor mesh p50 0.72 s, 2.4 M vertices.
+
+RANKED COST (biggest first; evidence in the run JSONs under .visual/):
+1. 3D TERRAIN MESH (terrain + seafloor's ocean mesh). ~2/3 of all vertices:
+   per-layer attribution accounts for ~2.7 M of 6.7 M vertices/frame; the
+   other ~4 M are MapLibre's terrain passes — one shared 128x128 mesh
+   (~16.6k vertices) per terrain tile, drawn in the depth pass on every
+   camera move plus the final pass (getTerrainMesh, maplibre 5.24). Turning
+   the mesh off takes all-on from ~2.0-2.6 s to 0.72 s per frame here.
+2. POWER-GRID FAN-OUT. 1,014 of 1,101 style layers (92%) and ~170 of ~220
+   sources are power grid: each continent master + one PMTiles per state /
+   province / country, 6 style layers each, ALL loading their own low-zoom
+   tiles over ground the continent file already covers (headers on R2:
+   power_us z0-7, power_canada z0-9, power_southamerica z0-10,
+   power_europe z0-8, power_asia z0-8; region files z0-10..13). In the
+   measured window the grid drew ZERO draw calls: with ~240 sources plus
+   multi-MB GeoJSON competing, its tiles had not arrived after 20-25 s —
+   the cost is source management, tile requests, worker parsing and data
+   starvation of everything else, not GPU draws. (Queue item 5 of the
+   2026-07-31 stability audit, unbuilt until now.)
+3. FULL-GLOBE RASTER STACK under globe projection: each globe-covering
+   raster is ~85 tessellated tiles ≈ 0.25-0.5 M vertices/frame — imagery
+   510k + its pinned base (Law II.2) 482k, seafloor relief 482k, surface
+   water 317k, ocean basemap 254k, forest 269k, night lights 195k. Script
+   cost per raster 0.3-7.7 ms/frame (seafloor relief highest).
+4. BIG GEOJSON PAYLOADS loaded whole into memory: waterviolators 5.0 MB,
+   submarine cables 3.9 MB, cancer rates 3.7 MB, military 2.2 MB, PFAS
+   2.2 MB, methane plumes 2.2 MB, quake history 1.6 MB, iron/steel 1.4 MB,
+   coal-mine features 1.4 MB, offshore platforms 1.3 MB, NOTAM TFRs 1.2 MB —
+   heap 175-295 MB with all on; the spec's PMTiles-on-R2 conversion (Part
+   15.2 "serve static layers as vector tiles") is the fix and is unbuilt.
+5. Everything else is small per layer: vector lines/fills 10-125k
+   vertices and <1 ms script each; painter script time summed over every
+   drawing layer is 35-47 ms/frame in software GL.
+
+RESUME STATE (2026-12-14): slice 1 = this instrument + budget guard;
+slice 2 = the grid zoom hand-off (lib/gridHandoff.ts). NEXT, in order:
+(a) terrain mesh LOD under the shared frame budget — a coarser terrain
+mesh (64 instead of 128) on the governor's overloaded/minimal tiers, the
+biggest remaining lever (MapLibre exposes no option: needs map.terrain
+.meshSize + mesh-cache reset, pinned by a test against the installed
+maplibre build); (b) the large GeoJSON layers → PMTiles on R2 (needs a
+bake step + R2 write access this session did not have); (c) raster-stack
+LOD: stop drawing full-globe overlay rasters whose tiles add nothing at
+the current view (a fully transparent area), then drop their globe mesh
+density on weak tiers.
