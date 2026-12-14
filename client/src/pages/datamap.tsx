@@ -322,6 +322,7 @@ import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, 
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
+import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper };
 import {
@@ -8672,8 +8673,26 @@ export default function DataMapPage() {
       PL: "Planned", CN: "Cancelled", TS: "Under construction",
     };
 
-    // add the 6 voltage/element sublayers for one grid source (national or a state)
-    const addGrid = (src: string, file: string) => {
+    // ZOOM HANDOFF (SCALE, 2026-12-14 — lib/gridHandoff.ts): with a
+    // continent's master on, its regions start above the master file's max
+    // zoom; with every region on too, the master stops there. Same toggles,
+    // same lines on screen — ~165 region sources stop loading and drawing
+    // low-zoom tiles the master already draws.
+    const plan = (fam: GridFamilyKey, regions: readonly { code: string }[]): GridZoomPlan =>
+      gridZoomPlan(fam, !!enabled[GRID_FAMILIES[fam].master],
+        regions.filter((r) => enabled[`powergrid_${r.code}`]).length, regions.length);
+    const plans: Record<GridFamilyKey, GridZoomPlan> = {
+      us: plan("us", POWER_STATES), ca: plan("ca", CANADA_PROVINCES), sa: plan("sa", SA_COUNTRIES),
+      eu: plan("eu", EU_COUNTRIES), as: plan("as", AS_COUNTRIES),
+    };
+    // the panel says where the regions take over, so the hand-off is never silent
+    const handoffNote = (fam: GridFamilyKey, word: string): string => {
+      const on = plans[fam].regionFloor > 0 && Object.keys(enabled).some((k) => enabled[k] && regionFamily(k) === fam);
+      return on ? ` · ${word} toggles that are on add their detail from zoom ${handoffZoom(fam)} in (this file draws below that)` : "";
+    };
+    // add the 6 voltage/element sublayers for one grid source (national or a
+    // state); `role` places them in the family's zoom handoff
+    const addGrid = (src: string, file: string, role?: { fam: GridFamilyKey; master: boolean }) => {
       if (!map.getSource(src)) {
         map.addSource(src, {
           type: "vector",
@@ -8701,6 +8720,20 @@ export default function DataMapPage() {
             filter: ["all", isLine, [">=", V, 230000]],
             paint: { "line-color": "rgba(250,204,21,0.9)",
                      "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1, 12, 3] } });
+      if (role) {
+        const p = plans[role.fam];
+        // each sublayer's own minzoom, as declared above
+        const own: Array<[string, number | undefined]> = [
+          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined],
+        ];
+        for (const [sub, mz] of own) {
+          const id = `${src}-${sub}`;
+          if (!map.getLayer(id)) continue;
+          const [lo, hi] = role.master ? masterLayerZoom(mz, p) : regionLayerZoom(mz, p);
+          // a throw here reaches the caller's catch, which shows the layer as errored
+          map.setLayerZoomRange(id, lo, hi);
+        }
+      }
     };
     const removeGrid = (src: string) => {
       try {
@@ -8715,9 +8748,9 @@ export default function DataMapPage() {
     if (enabled.powergrid) {
       try {
         setStatus("powergrid", "loading");
-        addGrid("powergrid_us", "power_us.pmtiles");
+        addGrid("powergrid_us", "power_us.pmtiles", { fam: "us", master: true });
         setStatus("powergrid", "active", undefined,
-          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity");
+          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity" + handoffNote("us", "per-state"));
       } catch { setStatus("powergrid", "error"); }
     } else {
       removeGrid("powergrid_us");
@@ -8730,9 +8763,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_canada) {
       try {
         setStatus("powergrid_canada", "loading");
-        addGrid("powergrid_canada_src", "power_canada.pmtiles");
+        addGrid("powergrid_canada_src", "power_canada.pmtiles", { fam: "ca", master: true });
         setStatus("powergrid_canada", "active", undefined,
-          "Entire Canada grid — all 13 provinces & territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity");
+          "Entire Canada grid — all 13 provinces & territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity" + handoffNote("ca", "per-province"));
       } catch { setStatus("powergrid_canada", "error"); }
     } else {
       removeGrid("powergrid_canada_src");
@@ -8746,9 +8779,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_southamerica) {
       try {
         setStatus("powergrid_southamerica", "loading");
-        addGrid("powergrid_southamerica_src", "power_southamerica.pmtiles");
+        addGrid("powergrid_southamerica_src", "power_southamerica.pmtiles", { fam: "sa", master: true });
         setStatus("powergrid_southamerica", "active", undefined,
-          "Entire South America grid — 13 countries incl. French Guiana (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country");
+          "Entire South America grid — 13 countries incl. French Guiana (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country" + handoffNote("sa", "per-country"));
       } catch { setStatus("powergrid_southamerica", "error"); }
     } else {
       removeGrid("powergrid_southamerica_src");
@@ -8761,9 +8794,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_europe) {
       try {
         setStatus("powergrid_europe", "loading");
-        addGrid("powergrid_europe_src", "power_europe.pmtiles");
+        addGrid("powergrid_europe_src", "power_europe.pmtiles", { fam: "eu", master: true });
         setStatus("powergrid_europe", "active", undefined,
-          "Entire Europe grid — 48 countries/territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; Russia excluded (own extract, later wave)");
+          "Entire Europe grid — 48 countries/territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; Russia excluded (own extract, later wave)" + handoffNote("eu", "per-country"));
       } catch { setStatus("powergrid_europe", "error"); }
     } else {
       removeGrid("powergrid_europe_src");
@@ -8776,9 +8809,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_asia) {
       try {
         setStatus("powergrid_asia", "loading");
-        addGrid("powergrid_asia_src", "power_asia.pmtiles");
+        addGrid("powergrid_asia_src", "power_asia.pmtiles", { fam: "as", master: true });
         setStatus("powergrid_asia", "active", undefined,
-          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail");
+          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail" + handoffNote("as", "per-country"));
       } catch { setStatus("powergrid_asia", "error"); }
     } else {
       removeGrid("powergrid_asia_src");
@@ -8981,7 +9014,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, st.file);
+        addGrid(src, st.file, { fam: "us", master: false });
         setStatus(src, "active", undefined,
           `${st.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); no CEII/underground detail`);
       } catch { setStatus(src, "error"); }
@@ -8992,7 +9025,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, pr.file);
+        addGrid(src, pr.file, { fam: "ca", master: false });
         setStatus(src, "active", undefined,
           `${pr.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden)`);
       } catch { setStatus(src, "error"); }
@@ -9003,7 +9036,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file);
+        addGrid(src, co.file, { fam: "sa", master: false });
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country`);
       } catch { setStatus(src, "error"); }
@@ -9014,7 +9047,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file);
+        addGrid(src, co.file, { fam: "eu", master: false });
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden)`);
       } catch { setStatus(src, "error"); }
@@ -9025,7 +9058,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file);
+        addGrid(src, co.file, { fam: "as", master: false });
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country`);
       } catch { setStatus(src, "error"); }
