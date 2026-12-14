@@ -467,3 +467,23 @@ density on weak tiers.
   terrain-mesh bound; the grid drew ~0 in the window). CI guard:
   gridHandoff.test.ts. Full entry in experiments.md. The all-layers
   baseline section (above, from the benchmark PR) has the ranked queue.
+
+- 2026-12-14 (SCALE slice 3, v1.0.1702): TERRAIN BAKE QUALITY under the
+  device budget shipped (lib/terrainBakeQuality.ts). FOUND by bisection
+  (scripts, numbers in experiments.md): with terrain on, every tile that
+  arrives for any draped source frees its terrain tile's bake, and the next
+  frame re-draws EVERY draped layer into a 1024 px texture; with all layers
+  on, tiles keep arriving (load, every pan/zoom), so the map re-baked ~10 of
+  12 terrain tiles per frame even with the camera still (each group alone,
+  or settled 50 s, was a steady 60 fps). Fill-bound — which is why the
+  quarter-pixel window changed nothing. LEVER: qualityFactor 2 → 1 (512 px
+  bake) on tier "minimal" or a governor overload; capable machines keep 2.
+  RESULT, all layers + terrain, same real data, vs the live site: full tier
+  p50 2.48/1.95 s → 1.40/1.70 s, p95 4.6/5.3 s → 2.07/2.13 s; weak tier p50
+  2.02/1.93 s → 1.37/1.23 s, p95 4.8/3.4 s → 1.82/2.02 s. KILLED same
+  session: a coarser terrain MESH (64 vs 128 cells) cut vertices 37-50% and
+  moved frame time not at all — not shipped (quality cost, no benefit).
+  NEXT (re-ranked): (a) the re-bake itself on capable machines — batch the
+  frees from tile arrivals to at most one re-bake per terrain tile per N ms
+  while the camera moves (MapLibre internals; the bake keeper is the seam);
+  (b) big GeoJSON → PMTiles on R2; (c) raster-stack LOD.
