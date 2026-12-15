@@ -623,6 +623,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
   /** this frame's projection as drawn (band-blended), for the tag */
   private readonly frame = new FrameProjection();
   private lastTransition = 0;
+  /** the card's "Flown track" toggle is off */
+  private trackHidden = false;
 
   constructor(opts: { id?: string } = {}) {
     this.id = opts.id ?? 'flight-track-3d';
@@ -715,6 +717,16 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.repaint();
   }
 
+  /** Hide the track + live tail (the card's "Flown track" toggle) while the
+   *  marker keeps drawing; geometry is kept, so showing it again is instant. */
+  setTrackHidden(hidden: boolean): void {
+    this.trackHidden = hidden;
+  }
+
+  isTrackHidden(): boolean {
+    return this.trackHidden;
+  }
+
   /** Place/move the aircraft marker (null hides it). Cheap: uniforms only. */
   setMarker(m: TrackMarker | null): void {
     this.marker = m;
@@ -792,8 +804,8 @@ export class FlightTrackLayer implements CustomLayerInterface {
 
   render(gl: AnyGl, args: CustomRenderMethodInput): void {
     if (this.failStreak >= FlightTrackLayer.MAX_FAIL_STREAK) return;
-    const hasGeom = this.verts != null && this.verts.length > 0;
-    const hasTail = this.tailVerts != null && this.tailVerts.length > 0;
+    const hasGeom = !this.trackHidden && this.verts != null && this.verts.length > 0;
+    const hasTail = !this.trackHidden && this.tailVerts != null && this.tailVerts.length > 0;
     if (!hasGeom && !hasTail && !this.marker) return; // nothing set → zero cost
     try {
       this.renderInner(gl as WebGL2RenderingContext, args, hasGeom, hasTail);

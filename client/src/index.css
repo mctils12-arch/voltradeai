@@ -6013,6 +6013,225 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 /* the chart's designed empty / error state sits in the middle of the room the chart will take (no blank panel with a line at the top) */
 .vt-perf.vt-bot-empty[data-state="empty"], .vt-perf.vt-bot-empty[data-state="error"] { justify-content: center; align-items: center; text-align: center; min-height: 120px; }
 
+/* ── ONE DETAIL CARD, FULL-SCREEN ON A PHONE (owner 2026-12-15, by voice on
+   his Galaxy S24; lib/detailCard.ts). "The details UI needs to be one full
+   card with all the information that you just scroll up and down, instead of
+   the dropdowns ... mobile takes up the entire screen anyway ... have a
+   show-the-map button" and "if you're using your finger on a smartphone ...
+   it needs to be resized". Every /data feature opens this one card, so every
+   layer moves at once. The card's LOOK is unchanged (same surface, chips,
+   facts, type families); what changes is layout and the size of what a
+   finger touches:
+   - below 768 px the card fills the map area as ONE page that scrolls by
+     itself (overscroll contained — it never chains to the map), its header
+     sticky with the name, "Show on map" and close; every section is open;
+   - nothing inside it scrolls on its own (the flight log, the details body):
+     one scroll, one finger gesture;
+   - every control is at least 44 × 44 px with 8 px between neighbours
+     (DESIGN.md requirement 4; the detailcard harness battery measures it);
+   - ✕ and "Show on map" fold the card to the SELECTION BAR along the bottom
+     (name + live numbers; tap reopens) — the selection is never dropped.
+   Desktop keeps its side card; it gets the same flight-log and route rows. */
+.vt-route-row {
+  padding: 10px 14px 0; flex: 0 0 auto;
+  display: flex; flex-direction: column; gap: 8px;
+}
+/* the two route toggles are equal grid halves with a fixed gap: they cannot
+   overlap each other at any width */
+.vt-route-seg {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+}
+.vt-route-opt {
+  display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0;
+  min-height: 40px; padding: 6px 10px; border-radius: 9px;
+  border: 1px solid var(--flight-panel-border); background: transparent;
+  color: var(--flight-ink-dim); text-align: left; cursor: pointer;
+  font-family: var(--font-body);
+}
+.vt-route-opt:hover { border-color: var(--flight-accent); color: var(--flight-ink); }
+.vt-route-opt svg { flex: 0 0 auto; }
+/* each toggle wears the colour of what it draws: the gray planned curtain,
+   the teal end of the flown track's altitude ramp */
+.vt-route-opt-plan.on { background: rgba(200, 212, 228, 0.1); border-color: #aab6c6; color: #e3e9f1; }
+.vt-route-opt-flown.on { background: rgba(56, 209, 193, 0.1); border-color: #38d1c1; color: #8ee9df; }
+.vt-route-opt-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.vt-route-opt-l, .vt-route-opt-s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-route-opt-l { font-size: 12px; font-weight: 600; }
+.vt-route-opt-s { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
+.vt-route-prov {
+  min-width: 0; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.4;
+  color: var(--flight-ink-dim);
+}
+/* balanced margins: the watch / replay row and the flight log sit on the same
+   14 px side margins as every other row of the card (they ran edge to edge) */
+.vt-card-trips { padding: 8px 14px 0; }
+.vt-card-trips > .vt-card-trips-note { padding: 0; }
+/* flight log: a titled section of full-width rows (when · from → to · how long) */
+.vt-flight-log { gap: 6px; }
+.vt-card-section-h {
+  margin: 6px 0 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+  font-family: var(--font-body); font-size: 12px; font-weight: 600; color: var(--text-primary);
+}
+.vt-card-section-sub { font-family: var(--font-mono); font-size: 10px; font-weight: 400; color: var(--text-tertiary); }
+.vt-trip-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px;
+  background: rgba(120, 168, 255, 0.06); border: 1px solid rgba(120, 168, 255, 0.13);
+  color: #c4d6f7; text-align: left; cursor: pointer;
+  font-family: var(--font-mono); font-size: 11.5px;
+}
+.vt-trip-row:hover { background: rgba(120, 168, 255, 0.12); }
+.vt-trip-row:active { background: rgba(120, 168, 255, 0.18); }
+.vt-trip-row.on { border-color: var(--accent, #4d9fff); background: rgba(77, 159, 255, 0.16); color: #fff; }
+.vt-trip-when { color: var(--text-secondary); white-space: nowrap; }
+.vt-trip-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dbe7ff; }
+.vt-trip-dur { color: var(--text-tertiary); white-space: nowrap; }
+.vt-trip-more {
+  min-height: 36px; border-radius: 8px; border: 1px dashed rgba(120, 168, 255, 0.28);
+  background: transparent; color: var(--accent-bright, #7cc4ff); cursor: pointer;
+  font-family: var(--font-body); font-size: 12px; font-weight: 600;
+}
+.vt-trip-more:hover { background: rgba(120, 168, 255, 0.08); }
+/* the folded card is a ROW (its base rule comes before .vt-site-card's
+   column, which used to win and stack the pill's buttons vertically) */
+.vt-site-card.vt-site-card-min { flex-direction: row; max-height: none; }
+/* the selection bar's text (desktop pill: the name alone) */
+.vt-site-card-restore .vt-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vt-card-showmap {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  min-height: 44px; padding: 0 14px; border-radius: 10px; border: none; cursor: pointer;
+  background: #2563eb; color: #fff; white-space: nowrap;
+  font-family: var(--font-body); font-size: 13.5px; font-weight: 600;
+}
+.vt-card-showmap:hover { background: #3b76f0; }
+.vt-card-showmap:active { background: #1d4fc4; }
+@media (max-width: 767px) {
+  .vt-map-page .vt-site-card.vt-card-full {
+    left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; max-height: none;
+    overflow-x: hidden; overflow-y: auto;
+    overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+    border: none; border-radius: 0; box-shadow: none; z-index: 45;
+    background: #0b1322;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head {
+    position: sticky; top: 0; z-index: 3; background: #0b1322;
+    flex-wrap: nowrap; align-items: center; gap: 8px;
+    padding: 8px 8px 8px 14px; border-bottom: 1px solid rgba(120, 168, 255, 0.12);
+  }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head > div:first-of-type { min-width: 0 !important; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-head-actions { gap: 4px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-title { font-size: 16px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-cat { font-size: 12px; overflow-wrap: anywhere; }
+  /* rows keep their natural height: the PAGE scrolls, no row is squeezed */
+  .vt-map-page .vt-site-card.vt-card-full > * { flex-shrink: 0; }
+  /* one scroll: nothing inside the page scrolls on its own */
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-detbody,
+  .vt-map-page .vt-site-card.vt-card-full .vt-trips-list,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips.vt-card-trips-list {
+    max-height: none; overflow: visible;
+  }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-detbody { padding: 14px 14px 8px; }
+  /* finger-sized: every control in the card */
+  .vt-map-page .vt-site-card.vt-card-full :is(button, a[href], [role="button"], select, input) { min-height: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full a[href] { display: inline-flex; align-items: center; min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips-actions,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-actions,
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-links { gap: 8px; flex-wrap: wrap; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips { gap: 8px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips-note { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-satfinder-chip { font-size: 13px; padding: 6px 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-actbtn { font-size: 13.5px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-flight-follow { min-height: 44px; font-size: 13px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips-retry { min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-opt { min-height: 52px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-opt-l { font-size: 13px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-opt-s { font-size: 11px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-prov { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-trip-row { min-height: 48px; padding: 8px 12px; font-size: 13px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-trip-more { min-height: 48px; font-size: 13.5px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-section-h { font-size: 14px; margin-top: 10px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-section-sub { font-size: 11px; }
+  /* readable type at DESIGN.md's phone sizes (labels never under 11 px) */
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-fact-l,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-l { font-size: 11px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-fact-v,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-v { font-size: 14px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-body { font-size: 14px; line-height: 1.6; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-trail,
+  .vt-map-page .vt-site-card.vt-card-full .vt-legend-note { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-fresh { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-srctag { font-size: 11px; }
+  /* the full card covers the map (z 45, above the search at 13); the
+     satellite follow tools step aside. Focusing the search ("/", Ctrl-K)
+     folds the card to its bar instead (datamap.tsx), so it is never typed
+     into behind the page. */
+  .vt-map-page:has(.vt-card-full) .vt-sat-tools { display: none; }
+
+  /* SELECTION BAR — the folded card along the bottom of the map. The map's
+     own bottom chrome (the docked flight profile, the Legend, the nav button,
+     MapLibre's corner controls) steps up by the bar's height while it is
+     there, so nothing covers anything (Standing UI Law). */
+  .vt-map-page:has(.vt-card-bar) .vt-flight-profile { bottom: 76px; }
+  .vt-map-page:has(.vt-card-bar) .vt-legend-float { bottom: 132px; }
+  .vt-map-page:has(.vt-card-bar) .vt-nav-fab { bottom: 172px; }
+  .vt-map-page:has(.vt-card-bar) .maplibregl-ctrl-bottom-left,
+  .vt-map-page:has(.vt-card-bar) .maplibregl-ctrl-bottom-right { bottom: 76px; }
+  .vt-map-page .vt-site-card.vt-site-card-min.vt-card-bar {
+    left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-width: none;
+    min-height: 60px; padding: 4px 4px 4px 6px; gap: 4px; border-radius: 14px; z-index: 16;
+    background: #0b1322;
+  }
+  .vt-map-page:has(.vt-card-bar) .vt-map-statusbar { bottom: 88px; }
+  .vt-card-bar .vt-site-card-restore {
+    flex: 1 1 auto; min-width: 0; min-height: 52px; padding: 4px 10px;
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+    text-align: left;
+  }
+  .vt-card-bar .vt-bar-title { font-size: 14.5px; font-weight: 700; }
+  .vt-card-bar .vt-bar-stats {
+    display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; color: var(--text-secondary);
+  }
+  .vt-card-bar .vt-bar-stats small { font-size: 11px; color: var(--text-tertiary); }
+  .vt-card-bar .vt-icon-btn { width: 48px; height: 48px; min-width: 48px; }
+}
+/* DESKTOP / TABLET SIDE CARD — ONE SCROLL (owner 2026-12-15: "one full card
+   with all the information that you just scroll up and down"; "desktop keeps
+   its side card but gets the same content changes"). The card keeps its
+   place, size caps and compact-first DETAILS expander, but it is now the ONE
+   scroller: rows keep their natural height and the card scrolls, instead of
+   flex-squeezing the flight log to nothing (measured at 1440: 0 px tall with
+   DETAILS open) or the details body to a sliver. Nothing paints outside the
+   rounded box (overflow-x hidden, overflow-y scrolls inside it), the header
+   is sticky so close / fold are always in reach, and it opens BELOW the map
+   search instead of under it (the search sat on the card's title since
+   2026-12-10). */
+@media (min-width: 768px) {
+  .vt-map-page .vt-site-card:not(.vt-space-card) { top: 64px; }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) {
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) > * { flex-shrink: 0; }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) > .vt-site-card-head {
+    position: sticky; top: 0; z-index: 3; padding-bottom: 8px;
+    background: rgba(11, 19, 34, 0.98); border-radius: 12px 12px 0 0;
+  }
+  /* the floating Legend (bottom-left) covered the card's lower half and its
+     controls: while a card sits in its default spot the Legend steps to the
+     right of it (a dragged card or Legend keeps the user's placement) */
+  .vt-map-page:has(.vt-site-card:not(.vt-site-card-min):not(.vt-space-card):not([style*="left:"])) .vt-legend-float:not([style*="left:"]) {
+    left: 432px;
+  }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-detbody,
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-trips-list,
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-trips.vt-card-trips-list {
+    max-height: none; overflow: visible; min-height: 0; flex: 0 0 auto;
+  }
+}
+
+
 /* ── Signals PRODUCT hub (#/data/validated-signals, PLATFORM INTEGRATION
    PROGRAM) — reuses the vt-filings/vt-quality/vt-ladder shell; adds only
    the product-card grid, the live/freshness line, the license chips and
