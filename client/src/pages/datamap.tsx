@@ -516,6 +516,7 @@ function ensureSatcat(): Promise<void> {
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
 import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
 import { useCardFull, bodyShown, flightsOf, visibleTrips, fmtTripDuration, tripRoute, showAllLabel } from "@/lib/detailCard";
+import { isDeliberatePan, edgeArrow, greatCircleKm, avoidRects, type Rect as ArrowRect } from "@/lib/selectionCamera";
 
 /**
  * /data — the data-intelligence map (v2).
@@ -4958,6 +4959,169 @@ export default function DataMapPage() {
   }, [mapReady]);
   const flightMarkerPosRef = useRef<{ lng: number; lat: number } | null>(null);
   const flightShapeRef = useRef(0);
+  // ── FOLLOW ↔ FREE LOOK around the selection (owner 2026-12-15; lib/selectionCamera.ts) ──
+  // Where the selected MOVING thing is drawn right now: the plane's marker (it glides between fixes), else
+  // its last real fix; a satellite's propagated position. Static features (lines, sites) have no arrow.
+  const selectedLonLat = (): { lon: number; lat: number } | null => {
+    const d = detailRef.current;
+    if (!d) return null;
+    if (d.kind === "aircraft") {
+      const m = flightMarkerPosRef.current;
+      if (m) return { lon: m.lng, lat: m.lat };
+      const lv = airFollowLiveRef.current;
+      if (lv && String(lv.id).toLowerCase() === String(d.trailId || "").toLowerCase()) return { lon: lv.fix.lo, lat: lv.fix.la };
+      return null;
+    }
+    if (d.kind === "satellite") {
+      const t = followTarget(satLayerRef.current?.getPositions() ?? null, satFollowRef.current?.index ?? -1);
+      return t ? { lon: t.lonDeg, lat: t.latDeg } : null;
+    }
+    return null;
+  };
+  const selectionFollowing = () => flightFollowRef.current || !!satFollowRef.current?.lockMode;
+  // FREE LOOK: hand the camera back; the selection, its highlight and its track stay
+  const releaseToFreeLook = () => {
+    pendingFollowRef.current = null;
+    if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+    const f = satFollowRef.current;
+    if (f && f.lockMode) { f.lockMode = null; setSatLockMode(null); }
+  };
+  // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
+  const resumeFollow = () => {
+    const map = mapRef.current;
+    const d = detailRef.current;
+    const pos = selectedLonLat();
+    if (!map || !d || !pos) return;
+    const key = `resume:${d.kind}:${String(d.trailId ?? satFollowRef.current?.noradId ?? "")}:${Date.now()}`;
+    pendingFollowRef.current = key;
+    try {
+      map.flyTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), d.kind === "satellite" ? 3 : 7.5), duration: 1400 });
+      map.once("moveend", () => {
+        if (pendingFollowRef.current !== key) return; // a drag / close / new pick disarmed it
+        pendingFollowRef.current = null;
+        if (detailRef.current?.kind === "aircraft") { flightFollowRef.current = true; setFlightFollow(true); }
+        const f = satFollowRef.current;
+        if (detailRef.current?.kind === "satellite" && f) { f.lockMode = "sat"; setSatLockMode("sat"); }
+      });
+    } catch (e) {
+      console.warn("[selection] could not fly back to the selection", e);
+    }
+  };
+  // the plane view's mouse scheme is on (the same condition MapNavCluster's dragScheme gets below)
+  const planeViewRef = useRef(false);
+  planeViewRef.current = detail?.kind === "aircraft" && !!flightProfile && !spaceActive;
+  // harness probe (visual_check --page detailcard): is the camera following the selection?
+  if (typeof window !== "undefined") (window as any).__vtSelFollow = selectionFollowing;
+  // A DELIBERATE pan ends FOLLOW: a one-finger / left-button drag longer than a third of the map's short side.
+  // Rotate, tilt, zoom, pinch and small pans keep it (the rig composes them around the craft). Pointer Events
+  // set the state only; nothing visual is computed here (Law I).
+  useEffect(() => {
+    if (!mapReady) return;
+    const map = mapRef.current;
+    const el: HTMLElement | null = (() => { try { return map?.getCanvasContainer?.() ?? null; } catch { return null; } })();
+    if (!el) return;
+    const down = new Set<number>();
+    let start: { x: number; y: number; id: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      down.add(e.pointerId);
+      // a plain drag only: one pointer, primary button, no rotate/tilt modifier
+      // which gestures are a PAN: a finger or pen always; a mouse depends on the scheme — in the plane view
+      // (MapNavCluster dragScheme) a left drag ORBITS the plane and right / shift-drag pans; elsewhere
+      // MapLibre's native scheme: left drag pans, right / ctrl-drag rotates
+      const mouse = e.pointerType === "mouse";
+      const pan = !mouse ? true
+        : planeViewRef.current ? (e.button === 2 || (e.button === 0 && e.shiftKey))
+        : (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey);
+      start = down.size === 1 && pan ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id || down.size !== 1) return;
+      // measured against the MAP's box (the canvas container itself is a zero-height wrapper)
+      const box = map.getContainer() as HTMLElement;
+      if (!isDeliberatePan(e.clientX - start.x, e.clientY - start.y, box.clientWidth, box.clientHeight)) return;
+      start = null;
+      if (detailRef.current && (selectionFollowing() || pendingFollowRef.current)) releaseToFreeLook();
+    };
+    const onUp = (e: PointerEvent) => { down.delete(e.pointerId); if (!down.size || start?.id === e.pointerId) start = null; };
+    // the drag starts on the map; it is followed on the WINDOW (as MapLibre follows its own drags), so a
+    // finger that slides over the Legend or a bar mid-drag is still the same pan
+    el.addEventListener("pointerdown", onDown, { passive: true });
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", onUp, { passive: true });
+    window.addEventListener("pointercancel", onUp, { passive: true });
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+  // THE EDGE ARROW: while the selection is off screen (or behind the globe), an arrow on the screen edge points
+  // to it with its name and distance; a tap flies back and resumes FOLLOW. Driven by the one frame loop; the
+  // early return makes it free when nothing is selected.
+  const selArrowRef = useRef<HTMLButtonElement | null>(null);
+  // the map chrome the arrow must never cover
+  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, [data-vt-rail-btn], .vt-map-fs-btn, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
+  useEffect(() => {
+    if (!mapReady) return;
+    const map = mapRef.current;
+    if (!map) return;
+    let lastText = 0;
+    let lastObs = -Infinity;
+    let obstacles: ArrowRect[] = [];
+    const off = frameCore().register((_dt, nowMs) => {
+      const el = selArrowRef.current;
+      if (!el) return;
+      const pos = detailRef.current && !spaceActiveRef.current ? selectedLonLat() : null;
+      let arrow: ReturnType<typeof edgeArrow> = null;
+      if (pos) {
+        try {
+          const c = map.getContainer() as HTMLElement;
+          const w = c.clientWidth, h = c.clientHeight;
+          const p = map.project([pos.lon, pos.lat]);
+          const behind = !!map.transform?.isLocationOccluded?.({ lng: pos.lon, lat: pos.lat });
+          // keep clear of the map's own chrome: the button rail + search (left / top), the nav cluster (right,
+          // desktop), the bottom bars and Legend
+          const phone = w < 768;
+          arrow = edgeArrow({ x: p.x, y: p.y }, w, h, behind, { left: 84, top: 76, right: phone ? 28 : 180, bottom: phone ? 160 : 130 });
+        } catch { arrow = null; }
+      }
+      if (!arrow) { if (el.style.display !== "none") el.style.display = "none"; return; }
+      if (el.style.display === "none") el.style.display = "";
+      const head = el.firstElementChild as HTMLElement | null;
+      if (head) head.style.transform = `rotate(${(arrow.angleDeg - 90).toFixed(1)}deg)`;
+      if (nowMs - lastText > 250) {
+        lastText = nowMs;
+        const c = map.getCenter();
+        const name = (detailRef.current?.title || "").replace(/^✈\s*/, "");
+        const txt = `${name} · ${fmtKm(greatCircleKm(c.lng, c.lat, pos!.lon, pos!.lat))}`;
+        const label = el.lastElementChild as HTMLElement | null;
+        if (label && label.textContent !== txt) label.textContent = txt;
+        el.setAttribute("aria-label", `Back to ${name} — ${txt.split(" · ").pop()} away`);
+      }
+      // the pill never leaves the map and never covers the map's own chrome (Standing UI Law): it slides
+      // along its edge past an obstacle, and hides if that edge has no free spot
+      const cont = map.getContainer() as HTMLElement;
+      const cr = cont.getBoundingClientRect();
+      if (nowMs - lastObs > 500) {
+        lastObs = nowMs;
+        obstacles = [];
+        for (const o of cont.closest(".vt-map-page")?.querySelectorAll(ARROW_OBSTACLES) ?? []) {
+          const q = (o as HTMLElement).getBoundingClientRect();
+          const st = getComputedStyle(o as HTMLElement);
+          if (q.width < 2 || q.height < 2 || st.display === "none" || st.visibility === "hidden" || +st.opacity === 0) continue;
+          obstacles.push({ left: q.left - cr.left, top: q.top - cr.top, right: q.right - cr.left, bottom: q.bottom - cr.top });
+        }
+      }
+      const spot = avoidRects({ x: arrow.x, y: arrow.y }, el.offsetWidth, el.offsetHeight, obstacles,
+        { left: 8, top: 8, right: cont.clientWidth - 8, bottom: cont.clientHeight - 8 });
+      if (!spot) { el.style.display = "none"; return; }
+      el.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px) translate(-50%, -50%)`;
+    }, PRIORITY.RENDER, { label: "selection-arrow" });
+    return () => off();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
   // [REPAIR 2026-10-14] the LIVE tail's end point, computed ONCE per tick by
   // updateFlightTail and reused by the marker + floating tag, so the line,
   // the plane and its label can never disagree (owner report: "the line is
@@ -9797,8 +9961,18 @@ export default function DataMapPage() {
       const f = e.features?.[0];
       if (f) {
         // feature claim (round 16): a landed live-point click keeps its own
-        // card while the deferred click-off handler drops the plane curtain
-        try { if (e?.originalEvent) e.originalEvent.__vtFeatClaim = true; } catch {}
+        // card while the deferred click-off handler drops the plane curtain.
+        // A PLANE symbol click is the plane's own pick (__vtAirClaim, like
+        // the 3D pick): stamped as "another feature" it made the click-off
+        // handler clearTrail the plane just picked, which disarmed the
+        // click-to-follow ease — FOLLOW never started below 3D zoom (found
+        // 2026-12-15 by the detailcard battery).
+        try {
+          if (e?.originalEvent) {
+            if (id === "aircraft") e.originalEvent.__vtAirClaim = true;
+            else e.originalEvent.__vtFeatClaim = true;
+          }
+        } catch {}
         opts.onClick(f.properties, e.lngLat);
       }
     };
@@ -17561,6 +17735,17 @@ export default function DataMapPage() {
             <X size={15} />
           </button>
         </div>
+      )}
+      {/* EDGE ARROW to the selection while it is off screen (lib/selectionCamera.ts): placed, turned and
+          labelled by the frame loop; a tap flies back and resumes FOLLOW */}
+      {detail && (detail.kind === "aircraft" || detail.kind === "satellite") && (
+        <button ref={selArrowRef} className="vt-sel-arrow" data-vt-sel-arrow style={{ display: "none" }}
+                onClick={resumeFollow} aria-label="Back to the selection">
+          <span className="vt-sel-arrow-head" aria-hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M4 12l16-8-6 8 6 8z" transform="rotate(180 12 12)" /></svg>
+          </span>
+          <span className="vt-sel-arrow-text" />
+        </button>
       )}
       {detail && !detailMin && (
         <div ref={detailCardRef}

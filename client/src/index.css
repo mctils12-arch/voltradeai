@@ -6232,6 +6232,29 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 }
 
 
+/* EDGE ARROW to an off-screen selection (owner 2026-12-15: "you can be in
+   China, but it's still there"; lib/selectionCamera.ts). The frame loop
+   places it on the map's inner edge (clear of the rail, search, nav cluster
+   and bottom bars), turns its head toward the craft and writes its name +
+   distance; a tap flies back and resumes FOLLOW. Finger-sized, one line. */
+.vt-sel-arrow {
+  position: absolute; left: 0; top: 0; z-index: 14;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 14px 0 6px; border-radius: 22px;
+  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(77, 159, 255, 0.55);
+  color: var(--text-primary); cursor: pointer; white-space: nowrap;
+  font-family: var(--font-body); font-size: 12.5px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.vt-sel-arrow:hover { border-color: var(--accent, #4d9fff); }
+.vt-sel-arrow:active { background: rgba(20, 37, 67, 0.96); }
+.vt-sel-arrow-head {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--accent, #4d9fff); color: #06101f;
+}
+.vt-sel-arrow-text { font-variant-numeric: tabular-nums; }
+
 /* ── Signals PRODUCT hub (#/data/validated-signals, PLATFORM INTEGRATION
    PROGRAM) — reuses the vt-filings/vt-quality/vt-ladder shell; adds only
    the product-card grid, the live/freshness line, the license chips and

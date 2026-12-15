@@ -11504,13 +11504,14 @@ async function main() {
         callsigns: ["N685GD"], from_airport: { id: a }, to_airport: { id: b }, verified: i % 2 === 0, max_alt_m: 9000, bbox: [-118, 32, -104, 44] };
     });
     trips.push({ start_t: T_START - 30 * 3600, end_t: T_START - 30 * 3600 + 600, duration_s: 600, is_flight: false, quality: "taxi_only", fixes: 12, callsigns: [], bbox: [-112.1, 33.4, -111.9, 33.5] });
-    for (const [w, h] of [[390, 844], [412, 915], [768, 1024], [1440, 900]]) {
+    for (const [w, h] of [[390, 844], [412, 915], [768, 1024], [1440, 900]].filter(([w]) => !process.env.VT_DC_WIDTHS || process.env.VT_DC_WIDTHS.split(",").includes(String(w)))) {
       const tag = w === 412 ? "s24" : String(w);
       const phone = w < 768;
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w === 412 ? 2 : 1, hasTouch: w < 768 });
       const page = await ctx.newPage();
       const errs = [];
       page.on("pageerror", (e) => errs.push(e.message));
+      if (process.env.VT_DC_DEBUG) page.on("console", (m) => { if (/\[dbg\]/.test(m.text())) console.log(`  [${tag}] ${m.text()}`); });
       const rangeReads = [];
       await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
       await page.route("**/api/data/track/aircraft/**", (route) => {
@@ -11638,6 +11639,85 @@ async function main() {
         }
         if (c.pageOver > 1) fail(`@${tag}: the page overflows sideways by ${c.pageOver}px`);
 
+        // ── FOLLOW ↔ FREE LOOK, on the map (a phone folds its full card to the bar first)
+        if (phone) { await page.click("[data-vt-show-on-map]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
+        // ── FOLLOW ↔ FREE LOOK (lib/selectionCamera.ts). Picking the plane armed FOLLOW (the click-frame ease).
+        const following = () => page.evaluate(() => !!window.__vtSelFollow?.());
+        let fol = false;
+        for (let i = 0; i < 30 && !(fol = await following()); i++) await page.waitForTimeout(200);
+        if (!fol) fail(`@${tag}: picking the plane did not start FOLLOW (probe ${await page.evaluate(() => JSON.stringify({ t: typeof window.__vtSelFollow, btn: document.querySelector("[data-vt-flight-follow]")?.getAttribute("aria-pressed") ?? null, rig: window.__vtRigFollowAt ? Math.round(performance.now() - window.__vtRigFollowAt) : null }))})`);
+        const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: q.left + q.width * (ph ? 0.5 : 0.72), y: q.top + q.height * 0.4, w: q.width, h: q.height }; }, phone);
+        // a PAN: one finger on a phone (CDP touch → pointerType "touch"); on a desktop the plane view's mouse
+        // pan, a right-button drag (its left drag orbits the plane)
+        const cdp = phone ? await ctx.newCDPSession(page) : null;
+        const drag = async (dx, dy, button = "right") => {
+          if (cdp) {
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x, y: box.y }] });
+            for (let k = 1; k <= 8; k++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: box.x + (dx * k) / 8, y: box.y + (dy * k) / 8 }] }); await page.waitForTimeout(16); }
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          } else {
+            await page.mouse.move(box.x, box.y);
+            await page.mouse.down({ button });
+            for (let k = 1; k <= 8; k++) { await page.mouse.move(box.x + (dx * k) / 8, box.y + (dy * k) / 8); await page.waitForTimeout(16); }
+            await page.mouse.up({ button });
+          }
+          await page.waitForTimeout(400);
+        };
+        // a small pan, a zoom and a rotate keep the lock
+        await drag(Math.round(Math.min(box.w, box.h) * 0.12), 0);
+        if (!(await following())) fail(`@${tag}: a small pan broke FOLLOW (it must offset around the plane)`);
+        await page.mouse.move(box.x, box.y);
+        await page.mouse.wheel(0, -240);
+        await page.waitForTimeout(500);
+        if (!(await following())) fail(`@${tag}: zooming broke FOLLOW`);
+        await page.keyboard.press("q").catch(() => {});
+        await page.waitForTimeout(500);
+        if (!(await following())) fail(`@${tag}: rotating broke FOLLOW`);
+        // desktop: a long LEFT drag orbits the plane (rotate / tilt) — never a free look
+        if (!phone) {
+          await drag(-Math.round(Math.min(box.w, box.h) * 0.6), 0, "left");
+          if (!(await following())) fail(`@${tag}: orbiting the plane (a long left drag) broke FOLLOW`);
+        }
+        // a deliberate pan away frees the camera; the selection stays
+        await drag(-Math.round(Math.min(box.w, box.h) * 0.6), Math.round(Math.min(box.w, box.h) * 0.1));
+        if (await following()) fail(`@${tag}: a deliberate pan away did not free the camera`);
+        if (!(await page.locator('.vt-site-card[role="dialog"]').count())) fail(`@${tag}: free look dropped the selection`);
+        // the other side of the world (China): the selection stays, an edge arrow points to it. (The nav rig
+        // finishes gliding the pan first — a jump while it still settles is taken back by its spring.)
+        for (let i = 0; i < 4; i++) {
+          await page.waitForTimeout(700);
+          await page.evaluate(() => window.__vtMap.jumpTo({ center: [116.4, 39.9], zoom: 4, pitch: 0, bearing: 0 }));
+          await page.waitForTimeout(400);
+          if (await page.evaluate(() => Math.abs(window.__vtMap.getCenter().lng - 116.4) < 1)) break;
+        }
+        if (!(await page.locator('.vt-site-card[role="dialog"]').count())) fail(`@${tag}: panning to China dropped the selection`);
+        const arrow = await page.evaluate(() => {
+          const a = document.querySelector("[data-vt-sel-arrow]");
+          if (!a || getComputedStyle(a).display === "none") return null;
+          const q = a.getBoundingClientRect(), m = window.__vtMap.getCanvas().getBoundingClientRect();
+          const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+          return { l: q.left, r: q.right, t: q.top, b: q.bottom, w: q.width, h: q.height, ml: m.left, mr: m.right, mt: m.top, mb: m.bottom,
+            text: (a.textContent || "").trim(), covered: top && !a.contains(top) ? (top.className?.baseVal ?? top.className ?? top.tagName).toString().slice(0, 60) : null };
+        });
+        dcInfo[`arrow_${tag}`] = arrow;
+        if (!arrow) fail(`@${tag}: with the plane off screen there is no edge arrow `);
+        else {
+          if (!/N685GD · [\d,.]+ (mi|km)/.test(arrow.text)) fail(`@${tag}: the arrow reads "${arrow.text}" (name · distance)`);
+          if (arrow.l < arrow.ml - 1 || arrow.r > arrow.mr + 1 || arrow.t < arrow.mt - 1 || arrow.b > arrow.mb + 1) fail(`@${tag}: the arrow leaves the map ${JSON.stringify(arrow)}`);
+          if (arrow.h < 44 || arrow.w < 44) fail(`@${tag}: the arrow is ${Math.round(arrow.w)}×${Math.round(arrow.h)}`);
+          if (arrow.covered) fail(`@${tag}: the arrow is covered by ${arrow.covered}`);
+          await page.screenshot({ path: path.join(OUT, `data-detailcard-arrow-${tag}.png`) }).catch(() => {});
+          // a tap flies back and resumes FOLLOW
+          await page.click("[data-vt-sel-arrow]", { timeout: 3000 }).catch(() => {});
+          let back = false;
+          for (let i = 0; i < 25 && !(back = await following()); i++) await page.waitForTimeout(200);
+          if (!back) fail(`@${tag}: tapping the arrow did not resume FOLLOW`);
+          const near = await page.evaluate(([lo, la]) => { const m = window.__vtMap; const p = m.project([lo, la]); const c = m.getCanvas(); return Math.hypot(p.x - c.clientWidth / 2, p.y - c.clientHeight / 2) / Math.min(c.clientWidth, c.clientHeight); }, [head.lo, head.la]);
+          if (!(near < 0.35)) fail(`@${tag}: after the arrow the plane is ${Math.round(near * 100)}% of the screen from the centre`);
+          if (await page.evaluate(() => { const a = document.querySelector("[data-vt-sel-arrow]"); return !!a && getComputedStyle(a).display !== "none"; })) fail(`@${tag}: the arrow stays up with the plane back on screen`);
+        }
+        if (phone) { await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
+
         // ── the flown-track toggle
         await page.locator("[data-vt-flown-toggle]").scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({ path: path.join(OUT, `data-detailcard-routes-${tag}.png`) }).catch(() => {});
@@ -11666,14 +11746,15 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `data-detailcard-log-${tag}.png`) }).catch(() => {});
         // the card scrolls; the map behind it does not move (no scroll chaining)
         if (phone) {
-          const cam0 = await page.evaluate(() => { const m = window.__vtMap; const c0 = m.getCenter(); return [c0.lng, c0.lat, m.getZoom()]; });
+          // (zoom / pitch / bearing: the centre itself may be riding the followed plane)
+          const cam0 = await page.evaluate(() => { const m = window.__vtMap; return [m.getPitch(), m.getBearing(), m.getZoom()]; });
           const box = await page.evaluate(() => { const q = document.querySelector(".vt-card-full").getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
           await page.mouse.move(box.x, box.y);
           for (let k = 0; k < 6; k++) { await page.mouse.wheel(0, 1200); await page.waitForTimeout(60); }
           await page.waitForTimeout(300);
-          const after = await page.evaluate(() => ({ st: document.querySelector(".vt-card-full")?.scrollTop ?? 0, cam: (() => { const m = window.__vtMap; const c0 = m.getCenter(); return [c0.lng, c0.lat, m.getZoom()]; })() }));
+          const after = await page.evaluate(() => ({ st: document.querySelector(".vt-card-full")?.scrollTop ?? 0, cam: (() => { const m = window.__vtMap; return [m.getPitch(), m.getBearing(), m.getZoom()]; })() }));
           if (after.st < 10) fail(`@${tag}: the card did not scroll (scrollTop ${after.st})`);
-          if (Math.abs(after.cam[2] - cam0[2]) > 0.01 || Math.abs(after.cam[0] - cam0[0]) > 1e-4) fail(`@${tag}: scrolling the card moved the map behind it (${JSON.stringify(cam0)} → ${JSON.stringify(after.cam)})`);
+          if (after.cam.some((v, i) => Math.abs(v - cam0[i]) > 0.01)) fail(`@${tag}: scrolling the card moved the map behind it (${JSON.stringify(cam0)} → ${JSON.stringify(after.cam)})`);
         }
         // a row replays that flight
         const nReads = rangeReads.length;
