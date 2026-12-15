@@ -4291,6 +4291,10 @@ async function bootDemandPage(browser, port, cpu, lateMs = 0) {
   // all-off boot: the baseline is the empty map, same escape the
   // zero-cost battery uses
   await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+  // time display (Part 16, 2026-12-15): these batteries assert aviation times
+  // as Zulu; the site default is Local (lib/timeDisplay.ts), so they pin Zulu
+  // through the setting's own stored value, exactly as a user who chose it
+  await page.addInitScript(() => { try { localStorage.setItem("vt-time-display", "zulu"); } catch {} });
   const cdp = await ctx.newCDPSession(page);
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
   await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });

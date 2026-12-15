@@ -4,6 +4,10 @@ import {
   fmtHorizNm, fmtVertFt, fmtSeparation, liveSeparation, withinMinima, sideLabel, approachKey,
   confidenceText, fmtUtcTime,
 } from "./closeApproachView.ts";
+import { setTimeMode } from '../timeDisplay.js';
+// these assertions pin the Zulu rendering; the site-wide time setting
+// (Part 16, 2026-12-15) defaults to Local, tested in timeDisplay.test.ts
+setTimeMode('zulu');
 
 test("separation renders nm (the standard's unit) plus the user's system via units.ts", () => {
   assert.equal(fmtHorizNm(2.1, "imperial"), "2.1 nm (2.4 mi)");

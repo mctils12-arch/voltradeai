@@ -459,7 +459,10 @@ export function limitChip(fl: number | null): string {
 export function chipTime(ms: number | null, nowMs: number): string {
   if (ms === null) return "n/a";
   const full = zuluAt(ms, nowMs);
-  return full.length <= 6 ? full : full.slice(0, full.lastIndexOf(" "));
+  // another day: just the day ("Nov 22"); the same day: the clock, in the
+  // site-wide time setting ("22:45Z" / "4:45 PM EST") — lib/timeDisplay.ts
+  const m = /^([A-Z][a-z]{2} \d{1,2}) /.exec(full);
+  return m ? m[1] : full;
 }
 
 /** "in force until 22:45Z" / "starts 23:10Z, until Nov 22 04:59Z" / "in force, no end published" */

@@ -125782,3 +125782,19 @@ RESULT: research/splat_harvest_2026-12-15.md. Found/kept: London 48/30 (all CC B
 CHOICE PER CITY: Charlotte and New York → build 3D from free lidar + footprints (photoreal splats are not reachable from free data: Charlotte's obliques are EagleView vendor-licensed; Mapillary CC BY-SA density unmeasured, needs a token). London → CC BY 4.0 SuperSplat scenes as landmark inserts once a georeferenced splat layer exists.
 NOT DONE: no scene is integrated yet (none ships a geo transform; each needs hand alignment, and the render-core splat layer does not exist); no RunPod job (RUNPOD_API_KEY absent in this session).
 STARVED: yes.
+
+---
+
+## 2026-12-15 [PRODUCT] /data aircraft ETA in the viewer's local time, and one site-wide time setting (v1.0.1709)
+
+TERRITORY: T-CLIENT (client/src/lib/timeDisplay.ts, lib/air/flightEta.ts, components/PlannedRoute.tsx, FlightProfilePanel.tsx, lib/air/{planeFind,planHistory,airportTraffic,closeApproachView,flightRestrictions,planRouteController}.ts, pages/datamap.tsx, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 16 (Mike, 2026-12-15).
+CHANGE:
+- lib/timeDisplay.ts — ONE time setting beside Units in the layers panel: Local (default; the device's own zone through Intl, abbreviation at the displayed instant so EST/EDT follow DST), Zulu ("16:40Z", the site's existing aviation format), Destination (the selected flight's destination airport zone via tz-lookup; Local when there is none). Persisted (localStorage vt-time-display), subscribable, the units.ts pattern. Formatters cached (the flight profile clock calls it per frame).
+- lib/air/flightEta.ts — ETA = remaining distance along the plan's route (nearest point on the route, then the rest of it, completed to the destination) at the CURRENT broadcast ground speed; none on the ground, under 40 kt (shared ESTIMATE_MIN_GS_KT), without a destination or plan. Smoothed (exponential, τ 30 s; a jump > 15 min is shown at once). Provenance: FILED (FAA) "to JFK (filed)" vs predicted "to JFK — predicted destination, estimate".
+- Shown on the aircraft card's planned-route row ("ETA 4:40 PM EST, in 38 min · to JFK (filed)") and on the selected track's destination label (with "· est." for a predicted destination), refreshed at 1 Hz while a plan is on screen.
+- Routed through the setting: the plane finder's filed ETD/ETA (was fmtZulu), plan-change times, the flight profile's clock and axis labels, airport traffic programs/restrictions, flight-restriction chips and periods, close-approach times.
+TESTS: timeDisplay.test.ts (zones incl. DST spring-forward and fall-back hours, Sydney, Kolkata half-hour, destination zone via tz-lookup, day prefix, ETA text, persistence); flightEta.test.ts (route distance, ETA, filed vs predicted, the no-ETA cases, smoothing, wiring); the existing aviation tests pin Zulu through the setting (their assertions unchanged); a new local-mode chip test.
+HARNESS: airporttraffic, flightrestrictions, replayflight, layerspanel, panelorder PASS. The demand-page batteries pin the stored setting to Zulu (their assertions are Zulu). A restriction chip that read "Dec 16 8:18 AM" in Local was cut by 41-52 px — chipTime now shows the day only for another day, as it did in Zulu. The time toggle overflowed the panel by 6 px at 768/1440 — "Destination" is labelled "Dest." (title and aria-label carry the full name).
+NOT DONE (honest): no harness battery renders the ETA row itself (no plan fixture in the batteries) — covered by unit and wiring tests only. Time strings OUTSIDE aviation still read UTC: GOES fire-temperature scan time, NOTAM issue times, satellite epochs, meteor times, the straits-replay hour label — each a small follow-up through the same formatter.
+ROLLBACK TRIGGER: an ETA that jumps by minutes every second, or a time shown in the wrong zone → revert.
+STARVED: yes.
