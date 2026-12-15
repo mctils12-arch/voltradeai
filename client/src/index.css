@@ -2497,6 +2497,17 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .vt-legend-body { padding: 0 14px 10px; }
+/* Part 17 (2026-12-15): whole-map environmental overlays named at a glance —
+   on the legend head (even collapsed) and first in the body with an Off */
+.vt-legend-fullcov-head {
+  margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-transform: none; letter-spacing: 0.01em; font-size: 10.5px; color: var(--accent-orange);
+}
+.vt-legend-fullcov-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  font-size: 11px; color: var(--text-secondary);
+}
+.vt-legend-fullcov-row .vt-legend-note { display: block; }
 .vt-legend-sec { margin-bottom: 8px; }
 .vt-legend-sec-head {
   font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase;

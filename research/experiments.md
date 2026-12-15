@@ -125809,3 +125809,14 @@ GUARD: --budget now also fails when the still-camera window re-bakes more than -
 NEXT BIGGEST COSTS (re-ranked): (1) weak tier main thread — long tasks during load (GeoJSON parse of the big payloads; the GeoJSON → PMTiles queue item); (2) moving: new-tile bakes at full draped-layer count per tile — a lower bake quality only while the camera moves, or fewer draped full-globe rasters (raster-stack LOD); (3) p95 spikes in the sequence (2.2-2.5 s) — profile which frames they are.
 ROLLBACK TRIGGER: layers that stay stale on 3D terrain for more than ~3 s with the camera still, a blank terrain tile, or a layer that stays visible on terrain after it is turned off → revert this PR (stock behaviour returns at once).
 STARVED: yes — the weak-tier main-thread work and the moving-camera bake cost are queued.
+
+---
+
+## 2026-12-15 [PRODUCT] /data legend names every whole-map environmental overlay at a glance (v1.0.1712)
+
+TERRITORY: T-CLIENT (client/src/lib/fullCoverageLayers.ts, pages/datamap.tsx, index.css) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "A uniform green overlay covered the land with satellite off (likely soil moisture, NDVI or GEDI biomass). Make each full-coverage environmental layer say on its legend entry what it is, so it is identifiable at a glance."
+CHANGE: one list of the rasters that tint the whole map (vegetation/NDVI, soil moisture/SMAP, biomass/GEDI, forest/JRC, surface water/JRC, aerosol, NO₂, SO₂, night lights, flood extent), each with what it is (source, quantity, cadence — no palette claims beyond the existing chips). The legend head says "covering the map: Vegetation (NDVI) +2" whenever any is on — even with the legend collapsed — and the open legend starts with a "Covering the map" section: each overlay by name, what it is, and an Off button. The Environmental section's chips are unchanged below it.
+TESTS: fullCoverageLayers.test.ts (the three green suspects named distinctly, only active ones, head line, every id is a real registry layer wired in datamap, the section sits first and outside the collapsed body). Screenshot (1440, real data, NDVI + soil moisture + biomass on) reviewed: the three are named on the head and listed first with Off.
+LIMITS: the map's idle chrome fade (#2066) fades the legend with the other controls — the line is there whenever the legend is shown (any touch brings it back). The layers panel's On now (#2083) also lists them first.
+ROLLBACK TRIGGER: the legend head overflowing on a phone, or an Off that does not turn the layer off → revert.
+STARVED: yes.
