@@ -110,7 +110,7 @@ test('installed before terrain: wraps when terrain turns on; icon-only ticks are
   f.tick('overlay', 'image');
   f.style.fire({ dataType: 'style' });
   assert.deepEqual(f.freed.slice(4), ['ALL(overlay)', 'ALL(style)'], 'image sources and style events untouched');
-  assert.deepEqual(k.stats(), { skipped: 3, passed: 5, wrapped: true });
+  assert.deepEqual(k.stats(), { skipped: 3, passed: 5, deferred: 0, wrapped: true });
 });
 
 test('a source that gains a draped layer stops being skipped after the style event', () => {
@@ -153,7 +153,7 @@ test('a map without the internals is left alone (a future MapLibre): no throw, n
   const handlers: Record<string, unknown[]> = {};
   const bare = { on(ev: string, fn: () => void) { (handlers[ev] ??= []).push(fn); }, off() {} };
   const k = installTerrainBakeKeeper(bare as any);
-  assert.deepEqual(k.stats(), { skipped: 0, passed: 0, wrapped: false });
+  assert.deepEqual(k.stats(), { skipped: 0, passed: 0, deferred: 0, wrapped: false });
   (handlers.terrain as Array<() => void>).forEach((fn) => fn());
   assert.equal(k.stats().wrapped, false);
   k.dispose();
