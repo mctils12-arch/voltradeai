@@ -1039,6 +1039,9 @@ const PAGES = {
   planner: { route: "/app#/planner", map: false },
   taxes: { route: "/app#/taxes", map: false },
   data: { route: "/app#/data", map: true },
+  // Credits page (2026-12-15): every source's credit and licence, from
+  // datacore/attributions.json — a new view, so it joins the battery.
+  credits: { route: "/credits", map: false },
   // Streams inventory overlay (Phase 4, 2026-07-06) — a page-wide surface,
   // registered here per the Phase 5 ratchet: every new view passes the
   // harness at 390/768/1440 before it ships. Non-map battery (the overlay

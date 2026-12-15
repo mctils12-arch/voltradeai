@@ -204,7 +204,6 @@ import {
   projectStarScreen,
   starSizePx,
   starIntensity,
-  STAR_CATALOG_CREDIT,
   type StarCatalog,
 } from "./starCatalog.js";
 import {
@@ -3562,8 +3561,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const capLines: { text: string; color: string }[] = [];
     // REQUIRED visible CC-BY credit whenever the panorama is on screen
     if (milkyShown > 0.02) capLines.push({ text: MILKY_WAY_CREDIT, color: "rgba(140,155,178,0.7)" });
-    // public-domain courtesy credit whenever the real bright stars are visible
-    if (starsShown > 0.02 && starCat) capLines.push({ text: STAR_CATALOG_CREDIT, color: "rgba(140,155,178,0.7)" });
+    // (2026-12-15) the Yale Bright Star Catalog courtesy credit (public
+    // domain) moved off the canvas to the Credits page (datacore/attributions.json)
     // B4/B5: the required visible source credit whenever real Trek tiles are on
     // screen — the ACTIVE body's own credit (Moon/Mars/Mercury/Venus), a
     // public-domain courtesy line, never claimed as live

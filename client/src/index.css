@@ -3298,6 +3298,13 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   background: rgba(8, 16, 30, 0.6); border: 1px solid rgba(77, 159, 255, 0.16);
   border-radius: 12px;
 }
+/* Credits link (2026-12-15): small, after the units pills; every source's
+   credit and licence lives on /credits. */
+.vt-credits-link {
+  margin-left: 8px; padding: 4px 6px; font-size: 11px; color: #8fa3c0;
+  text-decoration: none; border-radius: 8px; min-height: 24px; display: inline-flex; align-items: center;
+}
+.vt-credits-link:hover, .vt-credits-link:focus-visible { color: #d9e8ff; text-decoration: underline; }
 
 /* Nuclear-tests time machine bar — sits above the style presets, same dark
    family. The range input is the "Lucy" scrub; thumb sized for touch (S24). */

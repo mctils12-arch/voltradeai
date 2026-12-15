@@ -12,6 +12,7 @@ import NewsletterPage from "@/pages/newsletter";
 import NewsletterIssuePage from "@/pages/newsletter-issue";
 import CareersPage from "@/pages/careers";
 import ContactPage from "@/pages/contact";
+import CreditsPage from "@/pages/credits";
 import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
@@ -150,6 +151,7 @@ function AppShell() {
       <Route path="/newsletter" component={NewsletterPage} />
       <Route path="/careers" component={CareersPage} />
       <Route path="/contact" component={ContactPage} />
+      <Route path="/credits" component={CreditsPage} />
       <Route path="/developers" component={DevelopersPage} />
       {/* Single-segment path deliberately: vite.config.ts's base:"./" bakes
           relative asset URLs into index.html, so any route with 2+ path
