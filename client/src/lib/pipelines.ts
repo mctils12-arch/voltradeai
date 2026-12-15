@@ -44,8 +44,8 @@ export const PIPE_SUBSTANCE_LABEL: Readonly<Record<PipeSubstance, string>> = {
   hydrogen: "Hydrogen",
 };
 export const PIPE_SUBSTANCE_COLOR: Readonly<Record<PipeSubstance, string>> = {
-  crude: "#b45309",    // dark amber
-  oil: "#f59e0b",      // amber
+  crude: "#1c1917",    // near-black: crude reads as oil at a glance (human-directed 2026-12-14)
+  oil: "#6b3f1d",      // dark oil brown (human-directed 2026-12-14)
   products: "#ef4444", // red
   gas: "#38bdf8",      // sky
   ngl: "#a78bfa",      // violet

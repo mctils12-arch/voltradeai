@@ -5741,3 +5741,9 @@ BUILD-FIRST:
 2. WHAT A GEOCODER SERVICE ADDS: street addresses and every village, which a data map does not need. Nominatim's public usage policy forbids autocomplete and heavy use. Commercial geocoders (Mapbox, Google) bill per request, and per-keystroke search would multiply that.
 3. RECOMMENDATION: bundle GeoNames `cities15000` plus admin areas (attribution "GeoNames, CC BY 4.0" in the sheet's footer), and index our own facility layers. No outside service at search time.
 YOUR DECISION: whether a CC BY 4.0 table (attribution required in the product) is acceptable for the paid product. Nothing is spent either way.
+
+## 2026-12-15 — HUMAN APPROVAL: GPU spend for Gaussian splats (Mike, verbatim by voice)
+
+"Yes, put it in there. Just put it in there. I don't care. As long as there's money within there and it runs out, who cares? Just build that shit."
+
+What this approves: RunPod GPU spend on Gaussian-splat work (Map Master Prompt Parts 11 and 18) in addition to GRID VISION, drawn from the existing RunPod balance through the existing cost-cap gate (scripts/runpod_budget.py). When the balance runs out, splat work stops; no new money is approved here. Every job still goes through authorize_job, the ledger, and the reaper. Order of work (Part 18): first harvest ready-made splats with commercial-use licenses (CC BY, CC BY-SA, MIT; never NC) for Charlotte, New York and London, then train only where none exist and a legal free multi-angle image source is found. Weekly free-imagery refresh + GRID VISION retrain also approved (Part 18), keep-only-if-better.
