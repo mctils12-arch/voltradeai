@@ -96,7 +96,8 @@ import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyage
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
-import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu } from "@/lib/deviceTier";
+import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { TERRAIN_BAKE, applyTerrainBakeQuality, bakeNotice, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
   OCEAN_BASEMAP_SOURCE_ID, OCEAN_BASEMAP_LAYER_ID,
@@ -4712,6 +4713,26 @@ export default function DataMapPage() {
   // pixel density trades for smoothness, and every step surfaces in the
   // notice chip. Harness/probes pin determinism with vt-gov-off=1.
   const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
+  // TERRAIN BAKE QUALITY (SCALE 2026-12-14, lib/terrainBakeQuality.ts):
+  // what is draped on the 3D terrain is baked at MapLibre's 1024 px per
+  // terrain tile on a capable machine, 512 px on a software renderer or
+  // under a sustained overload — with every layer on, re-bakes are the
+  // frame (measured p50 2.6 s -> 0.93 s). Called after every setTerrain (a
+  // fresh Terrain) and on the governor's readings; never from a map event
+  // (Law I). The notice line says so whenever it is lean.
+  const syncTerrainBake = (map: { triggerRepaint(): void } | null) => {
+    const tier = (window as unknown as { __vtDeviceTier?: { tier?: DeviceTier } }).__vtDeviceTier?.tier;
+    const q = terrainBakeQuality(tier, isOverloaded());
+    if (!map || applyTerrainBakeQuality(map as unknown as BakeMapLike, q) !== "applied") return;
+    try { map.triggerRepaint(); } catch (e) { void e; /* map torn down between reading and repaint */ }
+    const lean = bakeNotice(TERRAIN_BAKE.lean) as string;
+    setDeviceNotice((prev) => {
+      if (bakeNotice(q)) return !prev ? lean : prev.includes(lean) ? prev : `${prev} · ${lean}`;
+      if (!prev) return prev;
+      const rest = prev.split(" · ").filter((part) => part !== lean).join(" · ");
+      return rest || null;
+    });
+  };
   // one-time recovery notice: the GL-loss handler reloads in "safe mode"
   // (terrain exaggeration reset to default) after a context crash — tell
   // the user why their exaggeration setting changed, then clear the flag.
@@ -4746,6 +4767,7 @@ export default function DataMapPage() {
       devicePixelRatio: dpr,
     });
     (window as any).__vtDeviceTier = tier; // probe/diagnostics hook
+    syncTerrainBake(map); // a software renderer starts on the lean terrain bake
     // EXAG CEILING (2026-07-22 crash): weaker GPUs can't survive high
     // exaggeration (the re-mesh spike lost the context at 3.0 on software
     // GL). Cap the slider so the user can't drive into a loss; clamp any
@@ -4792,6 +4814,7 @@ export default function DataMapPage() {
       if (over !== wasOver) {
         setOverloaded(over);
         (window as any).__vtOverloaded = over; // probe hook
+        syncTerrainBake(map); // lean bake while overloaded, full again once calm
         if (over && d.apply == null && gov.ratio <= 1 + 1e-6) {
           setDeviceNotice(
             "This device is at its limit — animation updates halved to keep the map responsive (all layers and data stay on)",
@@ -6394,6 +6417,7 @@ export default function DataMapPage() {
         } as any);
       }
       map.setTerrain(meshSource ? ({ source: meshSource, exaggeration: terrainExagRef.current } as any) : null);
+      syncTerrainBake(map); // each setTerrain builds a fresh Terrain at MapLibre's default bake
     } catch {
       if (enabled.terrain) setStatus("terrain", "error");
     }
