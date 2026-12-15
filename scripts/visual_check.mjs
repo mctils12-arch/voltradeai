@@ -4171,8 +4171,9 @@ const CHECKS_SNIPPET = (width, touch, mapPage = true) => `(() => {
 // of that callback. GL-free and deterministic: with a real terrain mesh on,
 // fire one tile event on the style for a source that feeds only icons and
 // one for a source that feeds a draped layer, with MapLibre's freeRtt swapped
-// for a recorder. The first must not reach freeRtt; the second must (the
-// keeper may never hide a change that is in the bake). Returns failure
+// for a recorder. The first must not reach freeRtt; the second must reach
+// it or the bake batcher's queue (the keeper may never hide a change that is
+// in the bake; the batcher re-bakes every queued tile — its unit tests). Returns failure
 // strings; needs map.terrain, so it runs in the zoomblank terrain variant
 // (the heavy-load battery's fixtures carry no DEM, so it has no mesh).
 async function bakeKeeperProbe(page) {
@@ -4188,26 +4189,32 @@ async function bakeKeeperProbe(page) {
     const terrainSrc = map.getTerrain?.()?.source;
     const iconOnly = used.find((id) => !feeds.has(id) && id !== terrainSrc && map.getSource(id)?.type !== "image");
     const draped = used.find((id) => feeds.has(id) && id !== terrainSrc);
+    // 2026-12-15 (lib/terrainBakeBatcher.ts): a draped tile event may instead
+    // be HANDED TO THE BATCHER (keeper stats().deferred rises), which queues
+    // the terrain tile and re-bakes it once settled — counted as reaching the bake
     const freed = []; let cur = null; const real = tm.freeRtt;
     tm.freeRtt = () => { freed.push(cur); };
     try {
       for (const [tag, id] of [["icon", iconOnly], ["draped", draped]]) {
         if (!id) continue;
         cur = tag;
-        map.style.fire("data", { dataType: "source", sourceId: id, tile: { tileID: { key: "probe" } }, source: { type: map.getSource(id)?.type } });
+        const d0 = keeper.stats().deferred ?? 0;
+        map.style.fire("data", { dataType: "source", sourceId: id, tile: { tileID: { key: "probe", equals: () => false, isChildOf: () => false } }, source: { type: map.getSource(id)?.type } });
+        if ((keeper.stats().deferred ?? 0) > d0) freed.push(`${tag}:queued`);
       }
     } finally { tm.freeRtt = real; }
     return { wrapped: keeper.stats().wrapped, iconOnly: iconOnly || null, draped: draped || null, freed, stats: keeper.stats() };
   });
   const failures = [];
-  const info = bake.skip ? `not exercised: ${bake.skip}` : `icon-only '${bake.iconOnly}' freed=${bake.freed.includes("icon")} · draped '${bake.draped}' freed=${bake.freed.includes("draped")} · skipped ${bake.stats.skipped} / passed ${bake.stats.passed} tile events`;
+  const reached = (tag) => bake.freed.includes(tag) || bake.freed.includes(`${tag}:queued`);
+  const info = bake.skip ? `not exercised: ${bake.skip}` : `icon-only '${bake.iconOnly}' reached the bake=${reached("icon")} · draped '${bake.draped}' freed=${bake.freed.includes("draped")} queued=${bake.freed.includes("draped:queued")} · skipped ${bake.stats.skipped} / passed ${bake.stats.passed} / queued ${bake.stats.deferred ?? 0} tile events`;
   if (bake.skip) {
     failures.push(`bake-keeper: probe not exercised with terrain on (${bake.skip})`);
   } else {
     if (!bake.wrapped) failures.push("bake-keeper: the keeper is not standing in front of MapLibre's terrain data callback with terrain on (lib/terrainBakeKeeper.ts)");
     if (!bake.iconOnly || !bake.draped) failures.push(`bake-keeper: no ${!bake.iconOnly ? "icon-only" : "draped"} source on the map to probe with`);
-    if (bake.freed.includes("icon")) failures.push(`bake-keeper: a tile event on icon-only source '${bake.iconOnly}' freed the terrain bake — one re-bake per data tick per live layer is back (lib/terrainBakeKeeper.ts)`);
-    if (bake.draped && !bake.freed.includes("draped")) failures.push(`bake-keeper: a tile event on '${bake.draped}', which draws into the bake, did NOT free it — the keeper is hiding real changes`);
+    if (reached("icon")) failures.push(`bake-keeper: a tile event on icon-only source '${bake.iconOnly}' reached the terrain bake — one re-bake per data tick per live layer is back (lib/terrainBakeKeeper.ts)`);
+    if (bake.draped && !reached("draped")) failures.push(`bake-keeper: a tile event on '${bake.draped}', which draws into the bake, neither freed it nor was queued for a re-bake (lib/terrainBakeBatcher.ts) — the keeper is hiding real changes`);
   }
   return { info, failures };
 }

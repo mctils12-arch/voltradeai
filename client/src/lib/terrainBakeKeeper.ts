@@ -90,18 +90,38 @@ interface KeeperMapLike {
   off(ev: string, fn: () => void): unknown;
 }
 
+/** True when a draped source's tile event only has to free the bake of the
+ *  terrain tiles under it — no elevation update (not the DEM source), no
+ *  whole-bake free (not an image source). Those frees are what the bake
+ *  batcher (lib/terrainBakeBatcher.ts) may queue instead of applying at once;
+ *  everything else must reach MapLibre's callback immediately. */
+export function bakeFreeDeferrable(e: BakeDataEvent, terrainSourceId: string | null): boolean {
+  if (e.dataType !== 'source' || !e.tile || !e.sourceId) return false;
+  if (terrainSourceId == null || e.sourceId === terrainSourceId) return false;
+  return e.source?.type !== 'image';
+}
+
 export interface TerrainBakeKeeper {
-  /** tile events dropped / passed since install (the ?perf=1 reading and the
-   *  harness read these) */
-  stats(): { skipped: number; passed: number; wrapped: boolean };
+  /** tile events dropped / passed / handed to the batcher since install (the
+   *  ?perf=1 reading and the harness read these) */
+  stats(): { skipped: number; passed: number; deferred: number; wrapped: boolean };
   dispose(): void;
 }
 
 /** Install the keeper. Safe before terrain exists and across setTerrain
  *  calls and style swaps. */
-export function installTerrainBakeKeeper(map: KeeperMapLike): TerrainBakeKeeper {
+export function installTerrainBakeKeeper(
+  map: KeeperMapLike,
+  /** the bake batcher's queue: given a deferrable tile free, takes it and
+   *  returns true (MapLibre's callback is then not called for it) */
+  deferFree?: (tileID: unknown) => boolean,
+  /** the batcher's full-re-bake queue for a style change (MapLibre's callback
+   *  only frees every bake on a style event); true = taken */
+  deferStyleFree?: () => boolean,
+): TerrainBakeKeeper {
   let skipped = 0;
   let passed = 0;
+  let deferred = 0;
   let stock: DataHandler | null = null; // MapLibre's callback we stand in front of
   let ours: DataHandler | null = null;
   let onStyle: StyleLike | null = null;  // the style `ours` is registered on
@@ -141,8 +161,16 @@ export function installTerrainBakeKeeper(map: KeeperMapLike): TerrainBakeKeeper 
     if (cb === ours) return; // already in front of the current callback
     const inner = cb;
     const outer: DataHandler = (e) => {
-      if (e.dataType === 'style') feeds = null; // layers may have changed which sources feed the bake
-      if (bakeUnaffected(e, map.getTerrain?.()?.source ?? null, feedsBake())) { skipped++; return; }
+      if (e.dataType === 'style') {
+        feeds = null; // layers may have changed which sources feed the bake
+        if (deferStyleFree && deferStyleFree()) { deferred++; return; }
+      }
+      const demId = map.getTerrain?.()?.source ?? null;
+      if (bakeUnaffected(e, demId, feedsBake())) { skipped++; return; }
+      if (deferFree && bakeFreeDeferrable(e, demId)) {
+        const id = (e.tile as { tileID?: unknown }).tileID;
+        if (id && deferFree(id)) { deferred++; return; }
+      }
       if (e.dataType === 'source' && e.tile) passed++;
       inner(e);
     };
@@ -157,7 +185,7 @@ export function installTerrainBakeKeeper(map: KeeperMapLike): TerrainBakeKeeper 
   wrap(); // terrain may already be on
 
   return {
-    stats: () => ({ skipped, passed, wrapped: !!ours && map._terrainDataCallback === ours }),
+    stats: () => ({ skipped, passed, deferred, wrapped: !!ours && map._terrainDataCallback === ours }),
     dispose() {
       map.off('terrain', onTerrain);
       unwrap();
