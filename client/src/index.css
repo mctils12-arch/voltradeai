@@ -3102,6 +3102,18 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-group-chev { transition: transform 0.15s; display: inline-block; }
 .vt-layer-group-chev.closed { transform: rotate(-90deg); }
 .vt-layer-group-count { margin-left: auto; font-size: 10px; }
+/* Part 17 (2026-12-15): the panel's count line and the On now section above
+   the groups — active layers first, each with its own toggle */
+.vt-layer-countline {
+  padding: 6px 14px 2px; font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary); letter-spacing: 0.02em;
+}
+.vt-layer-onnow { border-bottom: 1px solid rgba(77, 159, 255, 0.08); }
+.vt-layer-onnow-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 36px; padding: 0 14px; color: var(--accent-bright); font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--font-mono);
+}
 .vt-layer-namebtn {
   background: none; border: 0; padding: 0; color: inherit; font: inherit;
   cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
