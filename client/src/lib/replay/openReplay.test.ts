@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  normalizeReplayRequest, openReplay, subscribeOpenReplay, takePendingReplay, hookOpenReplayEvent, replayLine, stepForSpan,
+  normalizeReplayRequest, openReplay, subscribeOpenReplay, takePendingReplay, hookOpenReplayEvent, replayLine, stepForSpan, focusTrackLine,
   _resetOpenReplay, OPEN_REPLAY_EVENT, type PendingReplay,
 } from "./openReplay.ts";
 
@@ -72,4 +72,16 @@ test("the window event is the same request; the panel's line says what is replay
     "Replaying aircraft ABC123, 2026-12-04 15:00 to 2026-12-04 16:00 UTC");
   assert.match(replayLine({ kind: "world", id: null, fromSec: NOW - H, toSec: NOW, bbox: null, stepSec: 60, seq: 1 }), /^Replaying planes and ships/);
   _resetOpenReplay();
+});
+
+test("focusTrackLine: the plane's words unchanged; the ship's say voyage, gaps and the read's limit", () => {
+  assert.equal(focusTrackLine("aircraft", { focusFullRes: "ok", focusTrackFixes: 379 }), " · whole flight shown: 379 archived positions, other aircraft dimmed");
+  assert.equal(focusTrackLine("aircraft", { focusFullRes: "loading" }), " · loading the whole flight from our archive…");
+  assert.equal(focusTrackLine("aircraft", { focusFullRes: "failed", focusTrackFixes: 0 }), " · no archived positions for this plane in the range");
+  assert.equal(focusTrackLine("aircraft", { focusFullRes: "failed", focusTrackFixes: null }), " · the whole flight could not be read — showing what the view's read holds");
+  assert.equal(focusTrackLine("vessels", { focusFullRes: "ok", focusTrackFixes: 60 }), " · whole voyage shown: 60 archived positions, gaps where our archive has none, other ships dimmed");
+  assert.equal(focusTrackLine("vessels", { focusFullRes: "ok", focusTrackFixes: 2000, focusTrackCapped: true }), " · voyage shown: the newest 2000 archived positions (the read's limit), gaps where our archive has none, other ships dimmed");
+  assert.equal(focusTrackLine("vessels", { focusFullRes: "loading" }), " · loading the whole voyage from our archive…");
+  assert.equal(focusTrackLine("vessels", { focusFullRes: "failed", focusTrackFixes: 0 }), " · no archived positions for this ship in the range");
+  assert.equal(focusTrackLine("vessels", { focusFullRes: null }), "");
 });

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildCapMesh, blurRing, binRow, meanColor, spherePos, CAP_LON_SEGMENTS, CAP_RINGS, CAP_STRIDE,
-  CAP_FALLBACK_FIRST_RING, MERC_MAX_LAT, PoleCapLayer, maxFeatures, vramBudget, type Rgb,
+  CAP_FALLBACK_FIRST_RING, MERC_MAX_LAT, PoleCapLayer, maxFeatures, vramBudget, polarImageryNote, type Rgb,
 } from "./poleCapLayer.ts";
 import { polarUv, POLAR_IMAGE_HALF_M, POLAR_IMAGE_MIN_LAT } from "../../../shared/polarStereo.ts";
 
@@ -83,4 +83,16 @@ test("layer: rebuilds on edge rows and dark mode, declares Law IV budgets, dispo
   cap.dispose();
   assert.equal(maxFeatures, 2);
   assert.ok(vramBudget > 0);
+});
+
+test("polarImageryNote names each pole's source and daily share, and says nothing without an image or at night (Law V)", () => {
+  assert.equal(polarImageryNote({}, false), "", "no image yet: no claim");
+  const daily = { north: { date: "2026-12-09", daily: 0, variant: "daily" as const }, south: { date: "2026-12-09", daily: 1, variant: "daily" as const } };
+  assert.equal(polarImageryNote(daily, true), "", "night base: the poles are the dark cap, so no imagery note");
+  const d = polarImageryNote(daily, false);
+  assert.match(d, /VIIRS pass of 2026-12-09/);
+  assert.match(d, /north 0%, south 100% from that pass/);
+  const m = polarImageryNote({ south: { date: "2026-12-09", daily: 0, variant: "map" } }, false);
+  assert.match(m, /NASA Blue Marble shaded relief/);
+  assert.doesNotMatch(m, /VIIRS pass/);
 });

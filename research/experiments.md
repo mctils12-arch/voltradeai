@@ -125391,3 +125391,376 @@ HONEST LIMITS: in the Arctic winter the daily variant is 0% from that day (polar
 TESTS: server/polarImagery.test.ts (10: PROJ reference points, cap coverage, WMS request, date rules, composite, colour match incl. the flat-band case, seam geometry pairing each polar pixel with the same mercator ground, store dedupe/cache/fallback/prune, the route end to end); client/src/lib/poleCapLayer.test.ts updated (fade ring layout, texture coordinates from the same projection).
 OTHER CHECKS: tsc 6 <= 6; counter ratchet OK (tests 1096 -> 1097, assertions 50614 -> 50672); 133 server test files touching routes/client: all pass except 12 in dtccSwaps/siteReport that fail identically without this change (unbuilt better-sqlite3 in the session's install); UI coverage register regenerated; build OK; deploy-gate smoke PASS (200 in 2.8 s). Real bake run against NASA: south daily 100% from 2026-12-09's pass, north 0% (polar night).
 STARVED: no.
+
+## 2026-12-10 ADDENDUM — production readings for the three changes shipped before the open on 2026-12-10 (v1.0.1688, v1.0.1689, v1.0.1690). Read-only; nothing changed
+HEALTH SAMPLER (v1.0.1688): the server booted about 10:36Z; a line written by a request existed at 10:37Z, so the first tick at 10:48Z was skipped, as designed; the second tick wrote the sampler's own line at 2026-12-10T11:48:24Z with nobody asking /api/health (the lead and the agents held off until after the reading). The row has read fresh on every read since. PRIOR in that entry: "a line at least every hour". Held.
+GDELT POLLER (v1.0.1689): asking over https works from Railway. Row at 12:11Z: fresh, "last polled 12:02 UTC; catching up: 2857 slots behind" (the first poll read the newest slot and 23 of the backlog). 13:52Z: 2677 behind. 21:03Z: 2030 behind. That is 827 slots in 9.0 h, about 23 a poll, as designed; the remaining 2,030 need about 22 more hours. No `[datacore] gdelt` failure line was found in the v1.0.1689 deployment's log at 12:11Z. STILL NOT ESTABLISHED: why the old poller got 404 on most polls over plain http; the redirect to https is the likely path and is not proven. The cause no longer matters to the archive, but it should not be written down as known.
+EDGAR INDEX FALLBACK (v1.0.1690): the 13F completeness job ran again at 13:46:14Z to 13:46:39Z (08:46 ET, inside its window, on the new server) and finished ok; at 11:03Z on the old code it had errored "refused" in 1.3 s. So Railway receives the same missing-file answer the session machine did, which was the stated risk. INFERRED, not read: that 12-07 to 12-09 were read from the company index (the public job view has no detail line). The Form 4 pass runs on it for the first time at 02:00 ET on 12-11.
+GRID GENERATION (gg-1): fresh again at 21:03Z, newest record 2026-12-10T13:15Z. EIA posted; nothing was changed on our side. The longest gap seen is now about 25 h (12-09T12:24Z to 12-10T13:15Z), against the "7-9 h" in the row's note.
+NOT FRESH AT 21:03Z (7 rows, none new): satellites (CelesTrak firewall), airquality (the Google API is off on the key's project), the four FAA chart rows (the bake needs the bucket settings), and job:earnings_qoq_weekly (filed below as jw-1).
+## 2026-12-10 [PIPELINE] — tooling (scripts/job_windows.ts new, server/jobWindows.test.ts): before a merge, which scheduled job windows would the deploy cut (jw-1 option (b)) (v1.0.1693)
+
+WHY: a merge restarts the server, which cuts any run in progress. Nightly jobs recover on their next tick inside their window. Six weekly jobs keep "attempted this week" in memory and lose a week when the cut lands late in their window (jw-1; 2026-12-06 earnings_qoq_weekly). Option (a), a rerun, is HELD for the owner because it spends the bot's Alpaca budget on a weekday. Option (b) tells the person merging and spends nothing.
+
+WHAT: `npx tsx scripts/job_windows.ts [--at ISO] [--deploy-min 20] [--base URL] [--strict]`:
+- Lists the jobs whose window is open at any minute of [at, at + 20 min] (merge to live measured 13-19 min). Weekly jobs come first, and the six that do not recover are marked "LOSES A WEEK IF CUT".
+- With --base, lists the jobs the public job view shows as running (one GET of /api/data/pipeline-health-dashboard).
+- Gives the next moment a deploy that long opens no losing weekly window.
+- Exits 0 by default (advice). With --strict it exits 1 when a losing weekly window is open or a weekly job is running.
+
+ONE SOURCE:
+- The job list is JOB_REGISTRY.
+- Each window is the job module's OWN exported predicate: inEarningsQoqWindow, inDtccTrsGate2Window, inWalkforwardWindow, inEdgeP2Window, inLazyPricesWindow, inEventStudyWindow, inGithubGate2Window, the Form 4 / 13F / clusters / snapshot / NASR / plate / price-panel / lazy-backfill predicates, the DTCC panel's exported constants, and optionsChainArchive.shouldRunNow.
+- "Weekly" is derived from the registry (an interval job with cadence >= 7 days). The six that lose a week, and github_gate2_weekly (which recovers through gateCatchup.ts), are an explicit list with citations. A ratchet test requires every weekly registry job to be classified exactly once.
+- Daily jobs whose window lives only inside their module or bot.ts are shown with the registry's due time + grace and the words "window not in the registry": shadow_backfill and its 3 sibling slots, shadow_backfill_exit_aligned, daily_reset, fires_completeness_daily and xbrl_frames_nightly.
+- No registry field was added. The work order allows no server changes, so moving those windows into the registry is left for a server PR.
+
+WHAT IT WOULD HAVE SAID on Sunday 2026-12-06 at 18:50 ET (`--at 2026-12-06T23:50:00Z`):
+  LOSES A WEEK IF CUT    dtcc_trs_gate2_weekly  (window open from Sun 2026-12-06 18:50 ET)
+  LOSES A WEEK IF CUT    earnings_qoq_weekly    (window open from Sun 2026-12-06 18:50 ET)
+  weekly, recovers       github_gate2_weekly    (window open from Sun 2026-12-06 19:00 ET)
+  Next clear moment: Sun 2026-12-06 19:15 ET
+
+THE MERGE RECIPE: one line before each merge: `npx tsx scripts/job_windows.ts --base https://voltradeai-production.up.railway.app`. If it prints "LOSES A WEEK IF CUT" or a [WEEKLY] running job, hold the merge until the printed clear moment. `--strict` makes that a non-zero exit for an automated merger.
+
+TESTS: server/jobWindows.test.ts, 8 tests against the real registry:
+- Sunday 18:30 ET: earnings_qoq_weekly and dtcc_trs_gate2_weekly are LOSES A WEEK.
+- The 12-06 18:50 ET regression: wait until 19:15 ET.
+- Tuesday 05:00 ET: only daily jobs (daily_reset, 13F clusters, Form 4).
+- A 17:50 ET Sunday deploy is flagged because it is still restarting at 18:00 (a 5-minute deploy is not).
+- Next clear moments: Saturday noon -> 16:00 ET; Sunday 10:00 -> 19:15 ET.
+- Daylight saving on 2026-11-01 and 2027-03-14.
+- The weekly-classification ratchet.
+- Running jobs from the public view.
+
+CHECKS:
+- jobHeartbeat tests untouched and passing (29 with the new file);
+- counters OK;
+- tsc 6 <= 6.
+- No server, client or bot code changed; server/bot.ts and frozen paths are untouched (empty diff).
+STARVED: no.
+
+## 2026-12-10 [PRODUCT] — T-CLIENT + one datacore route (server/aircraftGroupFind.ts new; client/src/lib/air/fleetClusters.ts, fleetGroupNav.ts, components/AirlineGroupNav.tsx new; a one-line registration in globalAircraft.ts; the legend wiring in datamap.tsx): "Take me there" on an airline (GridVision overhaul, Workstream C item 4) (v1.0.1694)
+
+OWNER'S ASK: "Tapping 'American' must filter to American flights AND move the camera to where most of them are, anywhere in the world." Before this, airFilter.ts filtered only the rows already loaded in the viewport, so it could not find planes outside the view.
+
+PRIOR (written 2026-12-10 ~22:30Z, before the harness run):
+- With the fixture fleet (40 over the US, 25 over Europe, 6 over Tokyo, one over Honolulu, one over Sydney), picking American will end the camera within ~1° of (38.6, -95.2) and the control will read "1 of 5 · 40 planes".
+- Next will end within ~1° of (50.1, 8.1) and read "2 of 5 · 25 planes".
+- The likeliest failures:
+  - at 390 px the legend's two-line note clamp cuts the honest note, or the Next button sits below the legend's scroll fold;
+  - the camera spring is still moving when the battery reads the centre.
+
+BUILT:
+- **Route.** GET /api/data/aircraft/group?prefix=AAL reads the worldwide snapshot the server already holds.
+  - No upstream request. It does not set lastGlobalRequestAt, the mark that drives the failover sweep, and it notes no viewer interest.
+  - The answer carries:
+    - the snapshot's size, age and state (live / old / empty, with a note that nothing was fetched);
+    - matched, left_out_stale (position over 120 s old), matched_fresh, returned, the cap (1,500) and whether the rows are sampled;
+    - the providers of the matched rows.
+  - Rows are lon/lat (2 decimals), callsign and age only.
+  - When a match is larger than the cap, the answer is an even sample by hex, never the first N.
+- **Clustering.** fleetClusters.ts is a grid DBSCAN on the sphere; the rule is stated in its header.
+  - 4° equal-area-ish cells.
+  - Core cells hold at least max(2, 1% of n) planes.
+  - Neighbours are cells whose centres are within 667 km on the great circle (antimeridian- and pole-safe).
+  - Core components form the clusters; sparse cells attach to their nearest core and never bridge two cores. Sparse cells with no core neighbour cluster among themselves.
+  - Clusters are ranked by count. The centre is the mean of the members' unit vectors; the radius is the 90th-percentile distance from it.
+- **Control.** AirlineGroupNav sits under the airline chips in the legend.
+  - Picking a chip flies to the densest cluster.
+  - "Next cluster ›" steps through the rest, reading "2 of 5 · 25 planes".
+  - The note says what the count is ("N AAL* callsigns the server can see now (worldwide snapshot 4 s old, 10,000 planes held) — not the whole fleet; 2 left out: position over 2 min old"), or that there is no match, with the snapshot's age.
+  - The camera move is one easeTo from the user's pick or tap (Law I).
+- **Wiring.** datamap.tsx: +14 lines, the last code commit.
+
+BOUNDS AND COST:
+- Prefix validated to 2-4 letters or digits.
+- At most 1,500 rows of 4 fields.
+- One cached body per prefix and snapshot version (5 s), Cache-Control max-age=10.
+- Measured on a 25,000-row fixture (SNAPSHOT_CAP): 1.45 ms per call, 30.6 KB for 1,292 rows.
+- The public /global route already serves every row with 13 fields in one request, so this route cannot get more of the snapshot out, or faster.
+- The route sweep lists it as REVIEWED_SAFE. It may call it: with no prefix it answers 400.
+
+RESULT:
+- **Visual harness** (data page, one run, 0 hard failures, 31 results PASS). The take-me-there battery read the same at 390, 768 and 1440: "1 of 5 · 40 planes", camera at 38.56,-95.15, then Next gave "2 of 5 · 25 planes" at 50.05,8.11. The prior held exactly.
+- **Next control size:** 44 px tall at 390 and 25 px at 768 and 1440. The 44 px floor applies below 768 px.
+- **Screenshots:**
+  - 390: the open legend shows the American chip on, the filter note, "1 of 5 · 40 planes" and a full-width "Next cluster ›" button inside the legend, above the scale bar. The button does not cover the bottom nav or the compass.
+  - 1440: "2 of 5 · 25 planes" and Next under the chip grid.
+  - The basemap is black, as in every harness run (tiles are blocked). The honest note sits below the label and needs the legend's own scroll on a phone.
+- **Tests:**
+  - server/aircraftGroupFind.test.ts, 8 tests: prefix validation, match with stale counting, no match, empty and old snapshot, cap with an even sample, the route with Cache-Control, the wiring with ZERO upstream requests and no demand mark, and the 25k cost.
+  - client/src/lib/air/fleetClusters.test.ts, 6 tests: two continents plus an ocean stream plus outliers, the antimeridian, the North Pole, ranking, zoom, and the control's words.
+  - globalAircraft, globalSnapshot and dataRouteSweep tests pass.
+  - test_data_route_sweep.py: 12 pass. test_ui_coverage.py: 8 pass; the route is "surfaced", because a page calls it.
+- **Ratchets:** tsc 6 <= 6. Counters at or better than baseline. The first run caught dup_precise_literal 3 -> 4, a copy of the Web Mercator circumference; it now imports WEB_MERCATOR_CIRCUMFERENCE_M from lib/lod.ts.
+- server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+NOT DONE / LATER SLICES:
+- operator (needs a callsign-to-operator table or operatorResolution's registry over the snapshot's reg/hex);
+- type (the snapshot carries `type`: a `type=` parameter on the same route);
+- ship class (the vessel snapshot and its class decode, a sibling route).
+- AIRLINE_PRESETS is unchanged: the owner's sentence about it was cut off.
+LEAD REVIEW (same PR, before merge):
+- FOUND: the control lives in the Legend's body, which unmounts when the Legend is closed, the aircraft layer is switched off, or the Moon view is entered. Mounted again with an airline still picked, it flew the camera again. Opening the Legend must not move the map.
+- FIX: only a prefix that changed while the control was on screen is the user's pick (fleetGroupNav.isUsersPick). A control that mounts on an airline already picked shows the count and a "Take me there ›" button; the first tap goes to the cluster it shows, later taps step on (nextFleetStep, fleetStepWords).
+- FOUND: the worldwide route runs the provider compliance check on every request (providerCompliance.complianceAuditTick); the new route serves rows of the same providers and did not. It does now, on refused requests too.
+- TESTS ADDED: one unit test for the pick rule and the button's steps, one route test for the compliance check (16 tests in the two files, all pass). Harness: after Next, the Legend is closed and opened again; at 390, 768 and 1440 the button read "Take me there ›", the camera had moved 0.0 km, and the tap ended on 38.56,-95.15 with "Next cluster ›". Whole data page: 31 results PASS, 0 hard failures. Python suite as CI runs it: 5,722 passed.
+- SCREENSHOT READ BY THE LEAD (390): the open Legend with American on, "1 of 5 · 40 planes" and a full-height "Next cluster ›" button, inside the Legend, clear of the compass and the bottom nav.
+- NOT MEASURED YET: whether production's snapshot is filled when the map is zoomed in and nobody has the worldwide feed open. The route reads the snapshot only and is safe to call; the reading goes into an addendum after deploy.
+## 2026-12-10 [PRODUCT] — "Replay this voyage" on the ship card: the ship half of the owner's replay entry point (T-CLIENT: lib/replay/voyageReplay.ts, lib/air/fleetReplayController.ts + fleetModel.ts, components/TimeScrubber.tsx + VoyageReplayRow.tsx, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v1.0.1695)
+OWNER'S WORDS (GridVision overhaul prompt): "Time Machine: removed from the rail. Replay is reached from a plane's or ship's card ("Replay this flight") and from a "Replay" entry in the search sheet." The plane half shipped 2026-12-08 (#1994). This entry is the ship half. The search sheet is not part of it.
+BEFORE (read this session):
+- openReplay already accepted {kind: "vessels", id: <MMSI>}.
+- The Time Machine's focusTrack on a vessel highlighted, dimmed and flew to the ship ONLY from what the window read had clipped to the camera's box. Its whole-range read was aircraft-only: wantTrackLoad returned for any kind but aircraft, and a test pinned `load === null` for a vessel.
+- The panel's focus line was aircraft-only.
+- The ship card had no replay control.
+- GET /api/data/track/vessels/:mmsi?from=&to= already existed (fullTrackAsync over the archive, newest 2000 fixes). No new route was needed.
+PRIOR (stated before the harness run): the ship card's recent read (today's and yesterday's hour files, newest 500 fixes) holds enough to define a voyage without a second read. A vessel focus read through the existing range route will draw every archived position. The aircraft 10-min gap rule would break an open-water ship into dashes, because the vessel archive samples 10 min in open water and 30 min at anchor (server/datacoreArchive.ts vesselIntervalMs); a vessel-specific rule is needed. Expected the harness fixture (72 positions, one 2 h dropout) to show 72 fixes and exactly 1 gap.
+THE VOYAGE RULE (lib/replay/voyageReplay.ts):
+- The voyage is the continuous recorded stretch ending at the ship's newest archived fix, walking back while consecutive fixes are at most 6 h apart. A longer hole (out of receiver coverage, or the feed down) ends it.
+- A port stop is NOT a split: the archive holds no berth or departure record this read could use honestly.
+- A stretch that reaches the first fix of the card's bounded read may have begun earlier; the control's title says so.
+- from = the first fix. to = now while the ship is still reporting (newest fix within 30 min), else the last fix + 60 s.
+- The box is around the voyage's fixes only; there is none across the antimeridian.
+- No voyage gives the reason "No archived voyage to replay" on a disabled control, never a request.
+THE SHIP FOCUS:
+- A vessels focus reads /api/data/track/vessels/:mmsi?from=&to= and holds it as the plane's whole-flight override is held.
+- Gap rule VESSEL_TRACK_GAP_SEC = 45 min (1.5 x the slowest deliberate cadence). A hole stays a hole: headAt never bridges it, so there is no invented position.
+- The panel says "whole voyage shown: N archived positions, gaps where our archive has none, other ships dimmed". When the read hits the server's 2000 cap it says "the newest N ... (the read's limit)".
+- FocusDebug gains `gaps`.
+- The plane wording is unchanged and was moved into openReplay.ts focusTrackLine.
+TESTS:
+- voyageReplay.test.ts, 6 tests: span and 6 h split, live vs stopped and the pad, box, antimeridian, no-data reason, tooltip.
+- openReplay.test.ts: focusTrackLine wording, plane and ship.
+- fleetReplayController.test.ts, 2 new tests: the ship's own read and URL, 60 fixes, exactly 1 gap at the hole, no head inside the hole, interpolation between 10-min fixes, an empty read, the cap flag.
+- The existing vessel assertion `load === null` now pins the new behaviour: exactly one vessel-track read, load "loading". The "never the aircraft endpoint for an MMSI" assertion is kept.
+- replayflight battery: a ship sub-run at 1440 and 390 (see RESULT).
+RESULT (matches the prior):
+- replayflight battery: 0 hard failures (plane at 1440/390/S24 unchanged; ship at 1440 and 390).
+- Ship card: one full-width "▶ Replay this voyage" chip, 44 px tall at 390, inside the card and the window. Its title reads "72 archived positions over 14 h, still reporting".
+- Click: the slider spans exactly the voyage's first fix to now (within 5 s).
+- Focus: 366999001, in the fleet, highlighted, 72 of 72 fixes, the first and last fix exact, gaps 1.
+- The ranged track read starts at the voyage's first fix.
+- The panel says "whole voyage shown: 72 archived positions".
+- "Back to now" clears the focus.
+- The harness's first 390 run failed on its own fixture step (the layers panel covered the map and the fab sat under it). The check now closes the panel with its collapse button and asserts it closed.
+- Node: 416/416 across the 48 test files that read the touched modules.
+- tsc 6 <= 6. Counters: tests_gating_merge 1097 -> 1098, assertions 50644 -> 50720.
+- Python: 62 passed (pytest_like_ci, the counter/UI-coverage readers).
+- UI_COVERAGE.md is unchanged: GET /api/data/track/:kind/:id is derived as "a page calls it", and the generator refuses a hand note on it.
+NOT DONE / NOTED:
+- The non-focused ships in a vessel replay still get the server window's 10-min gap rule (server/aircraftWindow.ts WINDOW_GAP_SEC, shared with aircraft), so other ships can draw dashed. This predates this change; it is filed here, not changed.
+- A port stop does not split a voyage.
+STARVED: no.
+
+## 2026-12-10 ADDENDUM — production reading for v1.0.1694 ("take me there"): the worldwide snapshot is filled without anyone asking for it
+
+PRIOR (written in the v1.0.1694 entry): not known whether production's snapshot holds planes when nobody has the worldwide feed open; if empty, the control says so.
+READ on production, GET /api/data/aircraft/group (snapshot only; no provider request):
+- 18:45 ET, under a minute after the new process took over: snapshot "live", 1,255 planes held, 8 s old. AAL 70, UAL 48, DAL 25, BAW 0. All rows from adsb.lol.
+- 18:49 ET, about four minutes later: 9,506 planes held, 36 s old. AAL 522 matched, 21 left out (position over 2 minutes old), 501 returned. BAW 40 / 1 / 39. DLH 25 / 2 / 23. UAE 50 / 6 / 44. No answer was a sample (the cap is 1,500).
+WHAT IT MEANS: the background sweep fills the snapshot on its own, so the control works from a zoomed-in view. For the first minutes after every deploy the snapshot is thin (1,255 of about 9,500), and a pick in that time flies to a cluster drawn from a fraction of the fleet. The note under the control states the number of planes held, so the reading is honest; it does not say "still filling".
+NOT DONE: a "still filling after a restart" wording for the first minutes of a process (the route knows the snapshot's size but not what size is normal). Filed here; small.
+## 2026-12-11 [PRODUCT] — the map's controls fade when the map is left alone (GridVision Workstream C item 1; T-CLIENT: lib/chromeAutoHide.ts + chromeAutoHideDom.ts, hooks/useChromeAutoHide.ts, index.css, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v1.0.1696)
+OWNER'S WORDS: "Auto-hiding control rail. The left rail (fullscreen, 2D/3D, analyst, Time Machine, style presets) and the Legend are always on screen. Make them fade out after ~3 s with no pointer or touch over the map, and come back on any touch, mouse move near the edge, or tap on empty map. Never hide while a panel is open or a control is focused. Same behavior on desktop and phone." Target layout: the bottom-left status line "fades with the controls". The touch controls (MapNavCluster) stay.
+WHAT FADES: the rail buttons ([data-vt-rail-btn]: fullscreen, globe 2D/3D, analyst, Time Machine), the style-preset rail slot (.vt-rail-menu), the floating Legend (.vt-legend-float) and the status line (.vt-map-statusbar).
+WHAT DOES NOT FADE:
+- The nav cluster (the owner keeps it).
+- The layers button, top right. It is not in the owner's list, it sits on the opposite edge from the rail, and it is the only way into the layers panel.
+- Cards, panels, the Time Machine, banners and the aeronautical chart card.
+THE RULE (lib/chromeAutoHide.ts):
+- Idle time is 3000 ms. The clock restarts on any pointer move over the map page while the controls are shown, and on a touch, a key press, a press, or focus entering a control.
+- While faded, a mouse in the middle of the map leaves them faded. A mouse within 64 px of a faded control's box, a touch, a key (Tab brings them back before focus moves), focus, or a press brings them back.
+- A press within 4 px of a faded control's box only brings them back. Every event of that gesture is stopped in the capture phase, so the map never sees it.
+- Holds, which keep the controls shown and restart the clock:
+  - the layers panel, the analyst or the Time Machine is open;
+  - a detail card is open (its minimized pill does not count);
+  - a rail menu is open;
+  - another dialog is open;
+  - keyboard focus is on a control (:focus-visible), or a text field has focus;
+  - a press began on a control (the Legend drag);
+  - a mouse is resting over a control.
+- A hold that appears while faded brings the controls back.
+- Hidden means opacity 0, pointer-events none and `inert`.
+- The fade lasts 250 ms. Under prefers-reduced-motion it is not animated, but the controls still hide.
+- One attribute, data-vt-chrome on the page root, is written from pointer, touch, key and focus events and a 200 ms timer. No map event is used (Law I).
+NO OFF SWITCH: the units preference shows the pattern (lib/units.ts get/set/subscribe plus a row in the layers panel). A switch would add a module, a persisted key and a layers-panel row in datamap.tsx, which is more than a few lines in a file three sessions edit. It is left out.
+PRIOR (before the full data-page run):
+- Most existing batteries press rail buttons and the Legend with Playwright's page.click. That moves the mouse onto the control first, which brings it back before the press, so I expected them to pass without changes.
+- The risks: a battery that hit-tests or screenshots the Legend or status line after sitting idle for more than 3 s, and the layers panel being open by default at 768 and 1440. That panel is a hold, so desktop batteries should see no fade at all.
+RESULT:
+- New `chromefade` battery at 390, 768, 1440 and S24: 0 hard failures. The touch cases run at every width, since 1440 gets a touch screen too.
+  - At rest after 3 s: 5 or more fading controls at opacity 0, not hit-testable and inert; the nav cluster and the layers button at opacity 1.
+  - A mouse in the middle of the map: the controls stay faded.
+  - A mouse near the rail, a touch on the map, a click on empty map, and a tap on the faded fullscreen button each bring them back in 1-22 ms. The tap did not press the button and no card opened.
+  - Tab brings them back and never focuses an inert control.
+  - Holds, each held past the idle time with the named hold reported: layers panel, Time Machine, rail menu, Legend drag (768 and 1440; the grip bar is hidden on phones), an airline chip with keyboard focus (Shift+Tab from the plane finder), and a card open (the plane finder opens TST5).
+- Full `--page data` run: first attempt 31 PASS, 1 FAIL (`data @ 390`), 5 hard failures. The prior was wrong about phones.
+  - At 390 the layers panel is closed by default, so the controls faded while the battery sat idle.
+  - Playwright then could not press the faded globe, analyst and Time Machine buttons: it checks the hit target before it moves the mouse, and an inert control is not a hit target.
+  - Its touch press on the style button was swallowed: a first tap on a faded control only brings the controls back, as designed.
+  - Fix in the harness, not the design: wakeChrome(page) moves the pointer up to the rail before a battery presses a rail control after a quiet stretch, which is what a person does first. It is not a sleep; the idle clock starts again from that move. It is used at 7 places in the data page's globe, analyst, Time Machine and rail-menu drivers.
+  - Second run: 32 PASS (the 31 earlier entries plus chromefade), 0 hard failures.
+- Node: 412/412 across the 50 test files that read index.css, datamap.tsx, visual_check.mjs and RailMenu.
+- tsc 6 <= 6. Counters: tests_run_in_ci and tests_gating_merge 1097 -> 1098, assertions 50644 -> 50674. ts_any and empty_ts_catch did not move.
+- Python: 62 passed.
+WHAT FIGHTS THE FADE:
+- The layers panel is open by default at 768 and above, and its state is remembered. On a tablet or desktop the controls fade only after the user closes the panel once.
+- A rail button left with keyboard focus (Escape out of the style menu returns focus to its button) holds the controls until focus moves.
+- RailMenu's obstacle walk skips opacity-0 elements. A menu opened in the 250 ms while the Legend is still fading in could be placed over it. I did not observe this.
+NO UI_COVERAGE ROW: this is a presentation behaviour, not a backend feature.
+LEAD REVIEW (same PR, before merge):
+- FOUND: a mouse resting over the Legend holds the controls, but a finger cannot rest over anything. On a phone an opened Legend (the symbol key, the airline control) would fade 3 s after the last touch, under someone reading it.
+- FIX: a ninth hold, "legend-touch": the Legend's body expanded while the last pointer input was a touch keeps the controls. Collapsing the Legend, or any mouse input, ends it (chromeAutoHide.holdsFrom, chromeAutoHideDom lastWasTouch).
+- TESTS ADDED: the holds unit test covers the new hold; harness case 6b at 390, 768, 1440 and S24: Legend opened by a tap, held past the idle time with the page reporting "legend-touch"; collapsed by a tap, the controls faded 3.18 to 3.24 s later with no other input. chromefade battery on the slot: 0 failures.
+- KNOWN AND LEFT FOR THE NEXT CHANGE: at 768 px and above the layers panel opens by default and an open panel is a hold, so there the controls fade only after the panel has been closed once. The owner's target layout has the layers sheet closed by default; that is its own change, in build.
+## 2026-12-11 [PRODUCT] — T-CLIENT (client/src/lib/search/mapSearch.ts, components/MapSearch.tsx new; index.css; scripts/visual_check.mjs; a 15-line mount in datamap.tsx): one search field on the map, first slice (GridVision overhaul, Workstream C item 3) (v1.0.1697)
+
+OWNER'S ASK: "One search field at the top of the map, the single place to find anything … Results show type icon + count. The symbol key becomes a small '?' inside that search sheet." This slice adds the field and its sheet. Nothing is removed.
+
+PRIOR (written before the first harness run):
+- Airline, airport and keyboard will pass at all three widths.
+- Plane will pass where the fixture callsign is in the loaded rows.
+- Satellite is the likeliest failure: findSat may open no card at zoom 2.2, or the catalogue may not be loaded within 3.5 s.
+- At 390, "covers nothing" is the likeliest geometry failure.
+- At 768, the 360 px field should fit next to the open layers panel.
+
+FINDERS FOUND ON THE PAGE, AND WHICH KINDS USE THEM:
+- **AIRLINE_PRESETS** (lib/air/airFilter.ts, the Legend chips) answers airline by name or ICAO code. Picking one sets the same filter, and AirlineGroupNav, mounted in the sheet, flies to the densest cluster (GET /api/data/aircraft/group).
+- **findPlaneCb** (datamap; the Legend's "Find plane" box) searches the loaded rows, then asks GET /api/data/aircraft/find (lib/air/planeFind.ts). It answers plane: in-view rows are labelled "in view", and one "Find X anywhere" entry hands the text to the same finder. Picking one opens the plane's card exactly as the Legend box does.
+- **searchSats** (lib/orbital/satFind.ts, SatFinder) over the GP catalogue the Satellites layer loaded answers satellite. Picking one calls findSat, so the satellite is focused and its card opens. The kind is absent, and says so, while the catalogue is not loaded.
+- **AIRPORT_COORDS** (lib/faaAirports.ts: 180 major US airports, the FAA status layer's table) answers airport by code, name or city. Picking one flies to it (zoom 10).
+- **Not used:**
+  - Ship rows: the vessel rows are not held outside the map layer, and there is no ship name or MMSI lookup on the server.
+  - Places and facilities: no lookup exists anywhere.
+  These kinds are absent and the sheet says so. Place search is filed in wishlist.md (2026-12-11) with the build-first analysis: a bundled GeoNames table, CC BY 4.0, no outside service at search time.
+
+THE FIELD:
+- **Position:** top left, right of the button rail, left of the layers button, 44 px tall; the sheet opens under it.
+- **On a phone:** the sheet reaches down to just above the north-lock button. It is NOT a true bottom sheet, because a bottom sheet would sit on the nav cluster's north-lock button. The floating Legend steps aside while the sheet is open, as it does for the layers panel; the "?" closes the sheet and opens the Legend.
+- **Other panels:** below 1280 px the nav cluster folds to its north-lock button while the sheet is open (the analyst-pane precedent). The field steps aside while the analyst pane holds the same top-left slot; the first full harness run caught the pane's close control under it at 768 and 1440.
+- **Accessibility:**
+  - combobox / listbox roles;
+  - "/" or Ctrl/Cmd-K focuses the field unless another field has focus;
+  - arrows wrap, Enter picks, Escape closes;
+  - a press outside closes the sheet.
+- **Cost:** nothing is fetched per keystroke. The search reads only tables the page holds, debounced 120 ms, and its sources are re-read when the field gains focus. The only network reads are the existing finders' own, on a pick.
+- **Icons:** each group's icon comes from the registry (iconDataURL: vt-jet, vt-plane, vt-airport) with design-token colours. Satellites have no registry symbol (the layer draws GPU points), so their group carries none rather than a made-up one.
+
+RESULT:
+- **Map search battery** (1440/768/390), on the final build: PASS, with no failures.
+- **Full data page, previous build** (identical except the plain-word rule): 0 hard failures, 32 PASS.
+- **What each case read**, at every width:
+  - plane: "TST0" in view, card opened;
+  - satellite: "STARLINK-1153", 3 matches with the exact one first, card opened;
+  - airport: JFK, camera 40.64, -73.78, z10;
+  - airline: "American", "1 of 5 · 40 planes", camera 38.56, -95.15;
+  - "?": the sheet closes and the Legend opens;
+  - keyboard: "/", Escape and Ctrl-K behave as described above;
+  - geometry: the field and sheet are on screen and cover no control, with 44 px targets under 768.
+- **The prior:**
+  - The satellite case did fail first, but for a harness reason: the GP fixture seam takes parsed records, and the battery now parses them.
+  - The airport and airline cases failed first because a plane card left open by the previous case followed its plane. Each case now starts from a fresh document.
+- **Unit tests:** client/src/lib/search/mapSearch.test.ts, 8 tests (each kind, ranking, ambiguity "DAL" = Delta + Dallas Love + DAL400, empty, "in view", plain words, keyboard helpers).
+- **Ratchets:** counters OK (the first run caught two hex colour literals; they are design tokens now); tsc 6 <= 6.
+- server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+BEFORE THE LEGEND CAN GO:
+- the symbol key must live inside the sheet (rendered from the same registry), not only reached through it;
+- the airline chips, the plane finder box, the watchlist and SatFinder's group chips and orbits toggle need a home: the sheet or the cards;
+- ships (name and MMSI), places and facilities must be searchable;
+- Replay must be offered from the sheet;
+- PR #2014, which moves the Legend, must have landed, so the removal does not collide.
+
+NOT IN THIS SLICE: ships, places and facilities (above); the "Replay" entry. The vessel-replay branch has not merged, and the plane's Replay lives on its card, which the plane pick opens.
+LEAD REVIEW AND SLOT (same PR):
+- REBASED BY THE LEAD: the branch was cut from the take-me-there branch before it merged; moved onto main (v1.0.1696) by hand. One real conflict, in client/src/index.css (this change and the auto-hide change both add a block at the end of the file). The join lost the closing brace of the auto-hide change's reduced-motion block; repaired and checked: the file is byte-for-byte main plus this change's block, braces balanced.
+- WITH THE AUTO-HIDING CONTROLS (v1.0.1696): the search field is not in the fade list (the owner's rest state keeps it), and a focused text field holds the other controls. On the combined build the map-search battery (1440, 768, 390) and the chromefade battery (390, 768, 1440, S24) both ran with 0 failures.
+- SCREENSHOTS READ BY THE LEAD: at 390 the field sits between the rail and the layers button; "American" shows "1 of 5 · 40 planes", Next cluster, the "not the whole fleet" note, the Airlines group with its icon and count, and the "Not searchable here: ships" line. At 1440 "TST0" shows the Planes group "1 in view (the planes the map has loaded here, not the world)".
+- KNOWN, NEXT SLICE (in build): ships by name or MMSI, the "Replay" entry, and one request instead of two when the Legend's airline control and the sheet's are both mounted.
+STARVED: no.
+
+## 2026-12-11 [PRODUCT] — the layers panel is closed by default at every width (target layout; T-CLIENT: lib/panelLayout.ts, datamap.tsx initialiser, scripts/visual_check.mjs) (VERSION v1.0.1698)
+OWNER'S WORDS (target layout): "Layers button, top right: opens the layers sheet (Live tracking and Base first). Closed by default."
+WHY NOW: the auto-hide branch found that at 768 px and above the panel opened by default, and an open panel holds the controls, so on tablet and desktop the fade never happened until the user closed the panel once.
+BEFORE (read this session):
+- The initialiser was: under 768 px, closed whatever was saved; at 768 px and up, open unless saved `min: true`.
+- An explicit open WAS saved: the layers button writes `min: false`, the collapse button `min: true`. So "open" was already remembered on desktop.
+- On a phone a saved "open" was ignored at load.
+AFTER:
+- layersPanelInitiallyOpen(prefs) = `prefs.min === false`: closed at every width with nothing saved, and a saved choice wins both ways at every width.
+- The initial state is still decided in the useState initialiser, so the panel cannot flash open.
+- The two phone-only automatic closes (Escape, and locking onto a satellite) now save "closed" too. Otherwise a phone visitor who opened the panel once would get it open on every load after those closes.
+WHAT DEPENDED ON THE OPEN DEFAULT (searched datamap.tsx, panelLayout, railFlyout, index.css):
+- No first-run hint.
+- The `vt-layers-all-off` path resets layers, not the panel.
+- The Legend's default spot (left: 18px, bottom: 64px) does not depend on the panel. Its avoid rules only hide it under the panel on phones and move it with the Time Machine + panel combination; both still apply when someone opens the panel.
+- Keyboard order: the layers button is in the tab order where the panel used to be.
+- The harness: batteries open the panel with `if (!panel) click(.vt-map-fab)` almost everywhere. Several unconditional `.vt-map-fab` clicks used to be no-ops at desktop, because the button does not exist while the panel is open. Now they open it, which is what those batteries meant.
+PRIOR (stated before running): the full data page and zoom3d pass with at most a few batteries needing an "open the panel first" step. The scale battery's open time is now a real open rather than a 1.5 s timeout. chromefade no longer needs its collapse click.
+RESULT (the prior held for the batteries):
+- Full `--page data`: 33 PASS, 0 hard failures. This is the 31 earlier entries plus chromefade plus the new layerspanel.
+- zoom3d: PASS.
+- clipcheck does not touch the app.
+- No existing battery needed an "open the panel first" step. Every battery that uses the panel already opens it with the layers button when it is missing.
+- The scale battery's panel-open time is now a real open (265-284 ms, against a 1.5 s click timeout before, when the button did not exist at desktop).
+- New `layerspanel` battery at 390/768/1440:
+  - A fresh visitor sees the panel closed, the layers button on screen, and no saved choice. The panel never appeared during the first load (MutationObserver from first paint).
+  - Open with the button: "open" is saved, and a reload keeps it open.
+  - Close: "closed" is saved, and a reload keeps it closed.
+  - At 768 and 1440 the nav cluster, once its 0.2 s slide has settled, does not overlap the opened panel (0 controls).
+  - At 1440 a fresh visit fades the controls at rest with nothing touched.
+- chromefade: the collapse click is gone. A fresh visit with the panel open is now a failure there.
+- Harness change found while reading the screenshots: the page entry's main screenshot and its layout checks (CHECKS_SNIPPET) ran after the multi-second perf pans. With the panel closed they now ran on faded controls, which would quietly stop checking the rail, Legend and status line. They now call wakeChrome first and run with the controls shown; the faded rest state is covered by chromefade and layerspanel. wakeChrome also waits for the 250 ms fade-in to finish. This belongs with the auto-hide change: on that branch the 390 main screenshot was already faded.
+- Node: 369/369 across the 41 test files that read visual_check.mjs, datamap.tsx or panelLayout.
+- tsc 6 <= 6. assertions 50674 -> 50680.
+- Python: 24 passed.
+LEAD SLOT NOTE (same PR):
+- The branch was cut from the auto-hide branch before it merged; the lead moved it onto main by hand (one conflict, the counter pins, taken from main and re-measured). It now sits on v1.0.1697, which also has the "legend-touch" hold and the search field, neither of which this branch was built against.
+- On the slot: counters, tsc 6 <= 6, the whole client suite (2,207 pass) and the Python suite as CI runs it (5,722 pass). The whole data page on the combined build runs before the merge; its result is in the PR.
+- WHAT A RETURNING VISITOR SEES: someone who never touched the panel on a desktop had it open (nothing was saved) and now finds it closed, with the layers button at the top right. Someone who had closed or reopened it keeps their choice.
+STARVED: no.
+
+## 2026-12-14 [PRODUCT] — all-layers benchmark + frame-budget guard: the /data map measured with EVERY layer on, on real data (SCALE; T-CLIENT tooling: scripts/all_layers_bench.mjs) (VERSION v1.0.1700)
+OWNER'S WORDS (Mike, 2026-12-14, scheduled directive): "with many layers on, the /data map's speed drops until it is unusable. Fix it so every layer on, plus 3D terrain, still pans and zooms smoothly, with Google Earth as the bar, on a normal laptop and a weak machine. Never solve it by blocking layers, forcing layers off, or lowering visible quality without need." Step 1 of his order: MEASURE FIRST.
+WHAT EXISTED: the D1 demand matrix (visual_check.mjs --demand) measures 14 layers one at a time on FIXTURE data; nothing measured all 260 at once, and nothing measured real data volumes.
+BUILT: scripts/all_layers_bench.mjs (npm run bench:layers). Seeds the saved-view record with every live registry layer + terrain, settles, runs pan → zoom → tilt → rotate → zoom-out; records frame p50/p95, draws + vertices per frame, textures, sources loading tiles, style layers drawing, long tasks, heap, network by route, and a per-style-layer split (painter.renderLayer wrapped). --origin https://voltradeai.com = deployed site on real data; --local = this build's bundle against the same real API. --tier weak = 4x CPU throttle. --budget = regression guard: imagery+terrain baseline then all-on in one browser; exits 1 above 90 sources loading tiles, 130 layers drawing at the opening view, or frame p50 above 9x the baseline's.
+PRIOR (stated before running): the grid's per-region fan-out would dominate style layers; raster layers would dominate draws.
+RESULT: prior half right. Baseline table and ranked costs: research/scale_program.md 2026-12-14 section. Grid = 92% of style layers (1,014/1,101) and ~170 sources but ZERO draws in the window (tiles starved); 3D terrain mesh = ~2/3 of the 6.7 M vertices/frame and ~3x the frame time; globe rasters 0.25-0.5 M vertices each.
+GUARD CALIBRATION: --budget on the live site (v1.0.1698) and on the grid hand-off build — see the grid entry below for the pass/fail pair.
+LIMITS: SwiftShader (no GPU) on 2 cores — frame times are relative and ±25% noisy; no real-device reading was possible from this session. CI runs no browser and .github/workflows is frozen, so this frame guard is a session gate (run before /data PRs, like npm run visual); the CI-side guard is the deterministic grid budget in client/src/lib/gridHandoff.test.ts.
+STARVED: no.
+## 2026-12-14 [PRODUCT] — power-grid zoom hand-off: one grid source per zoom band, so every layer on no longer loads ~170 grid files at once (SCALE slice 2; T-CLIENT: lib/gridHandoff.ts, datamap.tsx grid effect) (VERSION v1.0.1701)
+OWNER'S WORDS: as the benchmark entry above (Mike, 2026-12-14): every layer on must stay smooth; never by blocking layers, forcing them off, or lowering quality without need.
+FOUND (all-layers benchmark on the live site): 1,014 of 1,101 style layers were power grid — 5 continent masters + ~165 per-region PMTiles, 6 style layers each, every source loading its own low-zoom tiles over ground its continent file already covers. Queue item 5 of the 2026-07-31 stability audit ("many-on has no collapse into the national tile"), never built.
+CHANGE: lib/gridHandoff.ts — per continent, from the PMTiles headers on R2 (US z0-7, Canada z0-9, S. America z0-10, Europe z0-8, Asia z0-8): master ON → its regions' layers start at master max zoom + 1; master ON and every region ON → the master stops at that same zoom (one draw per ground, no empty band); master OFF → unchanged. Applied with setLayerZoomRange from the toggle effect (no map-event handler — Law I). MapLibre marks a source with no showing layer unused and loads none of its tiles (style.update, maplibre 5.24). No toggle is blocked or forced; every line is still on the map at the zoom its own file was built for. The master's status line in the layers panel now says where the regions take over.
+DOWNSTREAM (traced, REASONING STANDARD 1): fewer tile requests → R2 proxy load drops at low zoom; fewer worker parse jobs → other layers' tiles and GeoJSON arrive sooner (the grid itself drew nothing in the baseline window because it was starved); click handlers unchanged (master layers keep theirs; region layers never had any); zoom 8+ per-state detail unchanged; Law I clean (no event handler).
+VISIBLE CHANGE (honest): with a master AND some of its regions on, below the hand-off zoom those regions now show the continent file's lines instead of their own file's low-zoom lines drawn on top. Both are generalised overview tiles at those zooms; the region's own detail appears from the hand-off zoom in.
+PRIOR (stated before running): sources loading tiles at the US view drop from ~220 to under 80; frame time falls measurably.
+RESULT (same real data, live v1.0.1698 vs this build, all layers + terrain, 1440x900, SwiftShader):
+- sources loading tiles at z3.6: 217-240 → 54-78 (full and weak tiers, 2 runs each)
+- style layers drawing at z3.6: 227-258 → 64-95
+- frame p50 full tier: 2.48 / 1.95 s → 2.60 / 2.17 s; weak tier 2.02 / 1.93 s → 2.00 / 1.50 s; p95 within the same ±25% noise. NO RELIABLE FRAME-TIME CHANGE in software GL, and the prior's second half is wrong: this sandbox's frame is bound by terrain-mesh vertex work (see benchmark entry), where the grid contributed ~0 draws. The win here is structural (tiles, requests, workers, memory, data starvation); its frame effect on a real GPU could not be measured from this session.
+GUARD: CI — gridHandoff.test.ts pins (a) with EVERY registry layer on, at most 5 grid sources load tiles at any zoom 0-7 and no master draws above its hand-off, from datacore/layers.json; (b) every addGrid call carries a hand-off role and the zoom ranges are applied (fails on main's datamap.tsx). Session — bench --budget fails on the live site (sources/drawing over budget) and passes on this build.
+ROLLBACK TRIGGER: any report of grid lines missing at a zoom where they used to show, or a gap at the hand-off zoom → revert this PR (one commit).
+STARVED: yes — terrain mesh LOD is the next, biggest lever (scale_program.md 2026-12-14 RESUME STATE).
+VISUAL HARNESS (--page data, PROMOTION RULE 6) for this PR and the stacked bake PR: 33-34 entries PASS. One battery, the ship replay ("replay flight"), failed once on the grid build (@ship-1440, panel still "loading the whole voyage…") and once on the grid+bake build (@ship-390, panel line with no focus suffix), each time passing at the other width. Main (v1.0.1700) passed it, and so did a quiet re-run of the grid+bake build after midnight UTC ("whole voyage shown: 72 archived positions" at 390 and 1440). ROOT CAUSE (a race in the check, not in either diff): the battery polls window.__vtFleetReplay.focus() until load === "ok", then reads the [data-vt-timescrub-replaying] text in the same tick; that text is rendered by React (TimeScrubber.tsx → focusTrackLine), which may not have committed the new state yet on a busy 2-core machine. Fix (own PR, not opened: the open-PR cap was at 9): wait for the rendered line (waitForFunction on the text, a few seconds) before asserting the exact wording — same assertion, no weakening.
+
+## 2026-12-14 [PRODUCT] — 3D terrain bakes its draped layers at half resolution on a machine that cannot keep up; capable machines unchanged (SCALE slice 3; T-CLIENT: lib/terrainBakeQuality.ts, datamap.tsx governor + terrain effect) (VERSION v1.0.1702)
+OWNER'S WORDS: as the benchmark entry above (Mike, 2026-12-14). Spec Part 15.2: "one shared render budget … degrades gracefully (fewer points, simpler geometry) instead of stalling the whole map".
+PRIOR 1 (stated before running): terrain is ~2/3 of all-on vertices (benchmark), so a 64-cell terrain mesh on weak tiers cuts frame time substantially.
+RESULT 1: vertices fell 37-50% (full 6.6 M → 3.9-4.2 M; weak 5.4 M → 2.7 M) and frame p50 did not move (2.18/2.23 s full, 2.10 s weak). PRIOR 1 WRONG — mesh vertices are not the terrain cost. Not shipped: a visible quality cut with no measured benefit is what the owner ruled out.
+DIAGNOSIS (instrumented RenderToTexture: pool.stampObject = one tile bake): all-on, camera STILL, 39 bakes in 4 frames (~10 of 12 terrain tiles re-baked per frame). Bisect by panel group (imagery+terrain+group, 22 s settle): live, facilities, hazards, filings, graph, grid = 0 bakes at ~60 fps; base 5.8 and environmental 2.75 bakes/frame at <1 fps. Within base no pair reproduced it; base with a 50 s settle = 0 bakes at 60 fps. So the churn is TILE ARRIVAL: each new tile of a draped source frees its terrain tile's bake (Map._terrainDataCallback → freeRtt; the bake keeper already drops icon-only sources), and the re-bake re-draws every draped layer into tileSize x qualityFactor = 1024 px. One stack only (drapeOrder holds), pool not thrashing (12 tiles < 30). Fill-bound: explains the unchanged quarter-pixel viewport and the 3x terrain-on cost.
+PRIOR 2: qualityFactor 1 (512 px bake, 1/4 the pixels) cuts all-on frame time by about half.
+RESULT 2 (same real data, all layers + terrain, 1440x900, 2 runs per tier, vs live v1.0.1698 and vs the grid-only build):
+- full p50: live 2.48/1.95 s · grid 2.60/2.17 s · this 1.40/1.70 s; p95: live 4.62/5.30 s · grid 4.92/4.78 s · this 2.07/2.13 s
+- weak (4x CPU) p50: live 2.02/1.93 s · grid 2.00/1.50 s · this 1.37/1.23 s; p95: live 4.83/3.43 s · grid 3.55/4.65 s · this 1.82/2.02 s
+- isolated A/B in one build (bake swapped in-page): p50 2.62 → 0.93 s, p95 4.07 → 1.83 s
+- --budget: live site FAIL (229 sources / 242 layers drawing), this build PASS (79 / 96, p50 ratio 4.1/9)
+CHANGE: lib/terrainBakeQuality.ts — tier "minimal" (software renderer) or a governor overload → terrain.qualityFactor 1 and the bake pool rebuilt exactly as Map.setTerrain builds it (new RenderToTexture(painter, terrain)) + freeRtt; tier full/reduced without overload → MapLibre's 2 (no change). Re-applied after every setTerrain and on the governor's tier reading and overload flips (not map events — Law I). The device notice says "3D terrain draws its draped layers at half resolution on this device to keep the map moving (every layer, the elevation and all data stay on)" while lean, and drops the line when full again. Internals pinned by terrainBakeQuality.test.ts against the installed maplibre-gl (qualityFactor=2 default, pool sized tileSize x qualityFactor, setTerrain's construction, freeRtt).
+VISIBLE CHANGE (honest): ONLY on a software renderer or an overloaded machine, and only with terrain on: imagery, lines and fills draped on the 3D relief are drawn at half texture resolution (softer at close range). Flat map, capable machines, and every layer's data: unchanged.
+DOWNSTREAM: the governor's overload flag now has a third lever (pixel ratio, animation halving, bake); hysteresis is the governor's own, so no flapping beyond it; a rebuild costs one re-bake (which the churn was doing every frame anyway). GPU memory: the lean pool is 1/4 the texture memory (30 x 512² instead of 30 x 1024² RGBA ≈ 31 MB instead of 126 MB) — helps the work-PC's memory-pressure deaths too (DEVICE ENVELOPE D2).
+LIMITS: SwiftShader only; real-GPU effect unmeasured from here. A capable machine still re-bakes during tile arrival at full resolution — the next lever is to batch those frees (scale_program.md NEXT (a)).
+ROLLBACK TRIGGER: a report of blurry imagery/lines on 3D terrain on a machine that is NOT slow, or terrain going blank after an overload flip → revert this PR.
+STARVED: yes — the re-bake batching lever and the GeoJSON → PMTiles work are queued.

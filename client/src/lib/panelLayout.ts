@@ -137,6 +137,16 @@ export function getPanelPrefs(id: string): PanelPrefs {
   return loadLayout()[id] ?? {};
 }
 
+/** The /data layers panel at first paint (target layout, 2026-12-11: "Layers
+ *  button, top right: opens the layers sheet … Closed by default."). Closed at
+ *  every width for a visitor with no saved choice; a saved choice wins both
+ *  ways (`min: false` = the person left it open, `min: true` = closed). Before
+ *  2026-12-11 a desktop visitor with nothing saved got it open, and under
+ *  768 px it was closed whatever was saved. */
+export function layersPanelInitiallyOpen(prefs: PanelPrefs): boolean {
+  return prefs.min === false;
+}
+
 export function savePanelPrefs(id: string, patch: Partial<PanelPrefs>): void {
   try {
     const next = mergePrefs(loadLayout(), id, patch);

@@ -92,9 +92,12 @@ const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
+import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
+import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
-import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu } from "@/lib/deviceTier";
+import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { TERRAIN_BAKE, applyTerrainBakeQuality, bakeNotice, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
   OCEAN_BASEMAP_SOURCE_ID, OCEAN_BASEMAP_LAYER_ID,
@@ -113,6 +116,7 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // not a side viewer): the followed satellite resolves to a lit, tumbling
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
+import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { RailMenu } from "@/components/RailMenu";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
 import { ArcLayer } from "@/lib/orbital/arcLayer";
@@ -145,6 +149,9 @@ import { SatFinder } from "@/components/SatFinder";
 import { classFormNamed, formLabel } from "@/lib/orbital/model3d";
 import { loadRealModel, realModelLabel } from "@/lib/orbital/realMesh";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
+import { AirlineGroupNav } from "@/components/AirlineGroupNav";
+import { MapSearch } from "@/components/MapSearch";
+import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 // EARTH TWIN E4-1 (identity before models): SATCAT metadata + the curated
 // operator→ticker map turn a clicked point into "small payload, CubeSat-class
 // size, owned by X, launched Y" — formatting lives in lib/orbital/identity
@@ -303,7 +310,7 @@ import { perfEnabledFromHost } from "@/render/perfHud";
 // and returns a detach() the effect cleanup calls — no more stacking.
 import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/lib/mapInteractions";
 import type { MapMouseEvent } from "maplibre-gl";
-import { PoleCapLayer, sampleEdgeRows } from "@/lib/poleCapLayer";
+import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
@@ -313,9 +320,10 @@ import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON
 import { addCableLayers, addCableApproxLayer, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
-import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
+import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
+import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper };
 import {
@@ -578,6 +586,8 @@ interface Detail {
   /** "Replay this flight" (2026-12-08): the flight the card's own track read
    *  returned (lib/replay/flightReplay), for the aircraft id it was read for */
   trailFlight?: CardFlightSummary & { id: string };
+  /** "Replay this voyage" (2026-12-10): the voyage in the ship card's own track read (lib/replay/voyageReplay) */
+  trailVoyage?: CardVoyageSummary & { id: string };
   /** Epoch seconds of the newest archived position — drives the freshness
    *  chip so trail gaps (coverage/sampling) are distinguishable from a
    *  stale feed ([REPAIR 2026-07-05]: trails were a static snapshot). */
@@ -1663,6 +1673,8 @@ interface LegendPanelProps {
   wlTick: number;
   onFindPlane: (q: string, setNote: (note: string | null) => void) => string | null;
   onOpenWatched: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null }) => void;
+  /** "Take me there" on an airline (2026-12-10): stable parent callback */
+  onFleetFly: (t: FlyTarget) => void;
 }
 
 const LegendPanel = memo(function LegendPanel({
@@ -1675,7 +1687,7 @@ const LegendPanel = memo(function LegendPanel({
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
-  wlTick, onFindPlane, onOpenWatched,
+  wlTick, onFindPlane, onOpenWatched, onFleetFly,
 }: LegendPanelProps) {
   // plane search feedback is legend-local state (memo-safe)
   const [airSearchMiss, setAirSearchMiss] = useState<string | null>(null);
@@ -1770,6 +1782,7 @@ const LegendPanel = memo(function LegendPanel({
                     {airFilter && (
                       <span className="vt-legend-note">showing only callsigns {airFilter}* (broadcast flight IDs — the operator's ICAO code; charters/GA under other callsigns won't match)</span>
                     )}
+                    <AirlineGroupNav prefix={airFilter} onFly={onFleetFly} />
                     {/* plane-tracking T3 (2026-08-08): find a plane by tail
                         number / callsign / hex / type over the CURRENT
                         snapshot, and the persistent watchlist. Parent handles
@@ -2856,14 +2869,10 @@ export default function DataMapPage() {
     if (!longTaskWatchdogArmed()) return;
     return startLongTaskWatchdog();
   }, []);
-  // layers panel open/collapsed state is REMEMBERED on desktop (layout
-  // memory, human 2026-07-20); phones keep collapsed-by-default
-  const [panelOpen, setPanelOpen] = useState<boolean>(() => {
-    if (typeof window === "undefined") return true;
-    if (window.innerWidth < 768) return false;
-    const saved = getPanelPrefs("layers-panel").min;
-    return saved == null ? true : !saved;
-  });
+  // layers panel: closed by default at every width (target layout 2026-12-11), a saved open/closed
+  // choice wins (layout memory, human 2026-07-20) — lib/panelLayout layersPanelInitiallyOpen
+  const [panelOpen, setPanelOpen] = useState<boolean>(() =>
+    typeof window !== "undefined" && layersPanelInitiallyOpen(getPanelPrefs("layers-panel")));
   // Legend v3: collapsible as one unit so it never fights the panel for
   // space — open on desktop, collapsed on phone by default.
   // history time machine (shared): scrub 1900 -> now across every history
@@ -2884,6 +2893,8 @@ export default function DataMapPage() {
       return next;
     });
   }, []);
+  // auto-hiding map controls (lib/chromeAutoHide.ts): the page root carries data-vt-chrome
+  const chromeRef = useChromeAutoHide();
   const legendFloatRef = useRef<HTMLDivElement | null>(null);
   const legendDrag = useMemo(
     () => panelDragProps("legend-float", () => legendFloatRef.current, () => false,
@@ -3498,7 +3509,7 @@ export default function DataMapPage() {
   // until the new one has decoded (never a blank cap); the client re-asks
   // every 3 h so a long-open map follows the daily bake. Night / minimal /
   // imagery off → the dark cap.
-  const [polarInfo, setPolarInfo] = useState<Partial<Record<"north" | "south", { date: string; daily: number; variant: "map" | "daily" }>>>({});
+  const [polarInfo, setPolarInfo] = useState<Partial<Record<"north" | "south", PolarImageInfo>>>({});
   const [polarTick, setPolarTick] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setPolarTick((n) => n + 1), 3 * 3_600_000);
@@ -4277,7 +4288,7 @@ export default function DataMapPage() {
       setShowRawInfo(false);
       setAnalystOpen(false); // DESIGN.md: Escape closes panels/popovers
       setTimescrubOpen(false);
-      if (window.innerWidth < 768) setPanelOpen(false);
+      if (window.innerWidth < 768) { setPanelOpen(false); savePanelPrefs("layers-panel", { min: true }); } // a phone close is remembered too
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -4743,6 +4754,26 @@ export default function DataMapPage() {
   // pixel density trades for smoothness, and every step surfaces in the
   // notice chip. Harness/probes pin determinism with vt-gov-off=1.
   const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
+  // TERRAIN BAKE QUALITY (SCALE 2026-12-14, lib/terrainBakeQuality.ts):
+  // what is draped on the 3D terrain is baked at MapLibre's 1024 px per
+  // terrain tile on a capable machine, 512 px on a software renderer or
+  // under a sustained overload — with every layer on, re-bakes are the
+  // frame (measured p50 2.6 s -> 0.93 s). Called after every setTerrain (a
+  // fresh Terrain) and on the governor's readings; never from a map event
+  // (Law I). The notice line says so whenever it is lean.
+  const syncTerrainBake = (map: { triggerRepaint(): void } | null) => {
+    const tier = (window as unknown as { __vtDeviceTier?: { tier?: DeviceTier } }).__vtDeviceTier?.tier;
+    const q = terrainBakeQuality(tier, isOverloaded());
+    if (!map || applyTerrainBakeQuality(map as unknown as BakeMapLike, q) !== "applied") return;
+    try { map.triggerRepaint(); } catch (e) { void e; /* map torn down between reading and repaint */ }
+    const lean = bakeNotice(TERRAIN_BAKE.lean) as string;
+    setDeviceNotice((prev) => {
+      if (bakeNotice(q)) return !prev ? lean : prev.includes(lean) ? prev : `${prev} · ${lean}`;
+      if (!prev) return prev;
+      const rest = prev.split(" · ").filter((part) => part !== lean).join(" · ");
+      return rest || null;
+    });
+  };
   // one-time recovery notice: the GL-loss handler reloads in "safe mode"
   // (terrain exaggeration reset to default) after a context crash — tell
   // the user why their exaggeration setting changed, then clear the flag.
@@ -4777,6 +4808,7 @@ export default function DataMapPage() {
       devicePixelRatio: dpr,
     });
     (window as any).__vtDeviceTier = tier; // probe/diagnostics hook
+    syncTerrainBake(map); // a software renderer starts on the lean terrain bake
     // EXAG CEILING (2026-07-22 crash): weaker GPUs can't survive high
     // exaggeration (the re-mesh spike lost the context at 3.0 on software
     // GL). Cap the slider so the user can't drive into a loss; clamp any
@@ -4823,6 +4855,7 @@ export default function DataMapPage() {
       if (over !== wasOver) {
         setOverloaded(over);
         (window as any).__vtOverloaded = over; // probe hook
+        syncTerrainBake(map); // lean bake while overloaded, full again once calm
         if (over && d.apply == null && gov.ratio <= 1 + 1e-6) {
           setDeviceNotice(
             "This device is at its limit — animation updates halved to keep the map responsive (all layers and data stay on)",
@@ -5835,6 +5868,11 @@ export default function DataMapPage() {
         const tf = { ...summarizeCardTrack(d), id: id.toLowerCase() };
         setDetail((prev) => (prev && String(prev.trailId || "").toLowerCase() === tf.id ? { ...prev, trailFlight: tf } : prev));
       }
+      if (kind === "vessels" && !range) {
+        // the voyage this read holds is what "Replay this voyage" replays — no second read
+        const tv = { ...summarizeCardVoyage(d), id: String(id) };
+        setDetail((prev) => (prev && String(prev.trailId || "") === tv.id ? { ...prev, trailVoyage: tv } : prev));
+      }
       archivedTrackRef.current = { kind, id, raw };
       // a historical trip replay never merges the live tail — it is history
       const followed = kind === "aircraft" && airCrumbsRef.current.id === id && !range;
@@ -5880,6 +5918,20 @@ export default function DataMapPage() {
    *  lives — the search/watchlist paths reuse the exact plane-click path */
   const airClickRef = useRef<((p: any, lngLat: any) => void | Promise<void>) | null>(null);
   const findAbortRef = useRef<AbortController | null>(null);
+  // "Take me there" on an airline (2026-12-10): the legend's cluster control
+  // asks for a camera move on the user's pick or tap — never a map event (Law I)
+  const fleetFlyCb = useCallback((t: FlyTarget) => {
+    try { mapRef.current?.easeTo({ center: [t.lon, t.lat], zoom: t.zoom, duration: 1200 }); } catch (e) {
+      bmark("fleet-fly-failed", { err: String(e).slice(0, 80) });
+    }
+  }, []);
+  // the map search's reads of what the page already holds, and its "?" (the Legend)
+  const getPlaneRowsCb = useCallback(() => airPayloadRef.current || [], []);
+  const getSatCatalogCb = useCallback(() => orbitalGpRef.current, []);
+  const openKeyCb = useCallback(() => {
+    setLegendOpenPersist(true);
+    requestAnimationFrame(() => document.querySelector("[data-vt-legend-float]")?.scrollIntoView({ block: "nearest" }));
+  }, [setLegendOpenPersist]);
   const findPlaneCb = useCallback((q: string, setNote: (note: string | null) => void): string | null => {
     const Q = q.trim().toUpperCase();
     findAbortRef.current?.abort(); // a newer search supersedes a pending one
@@ -6406,6 +6458,7 @@ export default function DataMapPage() {
         } as any);
       }
       map.setTerrain(meshSource ? ({ source: meshSource, exaggeration: terrainExagRef.current } as any) : null);
+      syncTerrainBake(map); // each setTerrain builds a fresh Terrain at MapLibre's default bake
     } catch {
       if (enabled.terrain) setStatus("terrain", "error");
     }
@@ -8359,7 +8412,7 @@ export default function DataMapPage() {
         // viewport — a correctly-centered craft hides behind it. Locking
         // on closes the panel so the real center is visible (same gesture
         // Escape already uses on phones).
-        if (window.innerWidth < 768) setPanelOpen(false);
+        if (window.innerWidth < 768) { setPanelOpen(false); savePanelPrefs("layers-panel", { min: true }); } // a phone close is remembered too
         // the REAL orbit track for this one object — one full period,
         // SGP4-propagated (gaps honest, never bridged). Amber = focus ring.
         try {
@@ -8685,8 +8738,26 @@ export default function DataMapPage() {
       PL: "Planned", CN: "Cancelled", TS: "Under construction",
     };
 
-    // add the 6 voltage/element sublayers for one grid source (national or a state)
-    const addGrid = (src: string, file: string) => {
+    // ZOOM HANDOFF (SCALE, 2026-12-14 — lib/gridHandoff.ts): with a
+    // continent's master on, its regions start above the master file's max
+    // zoom; with every region on too, the master stops there. Same toggles,
+    // same lines on screen — ~165 region sources stop loading and drawing
+    // low-zoom tiles the master already draws.
+    const plan = (fam: GridFamilyKey, regions: readonly { code: string }[]): GridZoomPlan =>
+      gridZoomPlan(fam, !!enabled[GRID_FAMILIES[fam].master],
+        regions.filter((r) => enabled[`powergrid_${r.code}`]).length, regions.length);
+    const plans: Record<GridFamilyKey, GridZoomPlan> = {
+      us: plan("us", POWER_STATES), ca: plan("ca", CANADA_PROVINCES), sa: plan("sa", SA_COUNTRIES),
+      eu: plan("eu", EU_COUNTRIES), as: plan("as", AS_COUNTRIES),
+    };
+    // the panel says where the regions take over, so the hand-off is never silent
+    const handoffNote = (fam: GridFamilyKey, word: string): string => {
+      const on = plans[fam].regionFloor > 0 && Object.keys(enabled).some((k) => enabled[k] && regionFamily(k) === fam);
+      return on ? ` · ${word} toggles that are on add their detail from zoom ${handoffZoom(fam)} in (this file draws below that)` : "";
+    };
+    // add the 6 voltage/element sublayers for one grid source (national or a
+    // state); `role` places them in the family's zoom handoff
+    const addGrid = (src: string, file: string, role?: { fam: GridFamilyKey; master: boolean }) => {
       if (!map.getSource(src)) {
         map.addSource(src, {
           type: "vector",
@@ -8714,6 +8785,20 @@ export default function DataMapPage() {
             filter: ["all", isLine, [">=", V, 230000]],
             paint: { "line-color": "rgba(250,204,21,0.9)",
                      "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1, 12, 3] } });
+      if (role) {
+        const p = plans[role.fam];
+        // each sublayer's own minzoom, as declared above
+        const own: Array<[string, number | undefined]> = [
+          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined],
+        ];
+        for (const [sub, mz] of own) {
+          const id = `${src}-${sub}`;
+          if (!map.getLayer(id)) continue;
+          const [lo, hi] = role.master ? masterLayerZoom(mz, p) : regionLayerZoom(mz, p);
+          // a throw here reaches the caller's catch, which shows the layer as errored
+          map.setLayerZoomRange(id, lo, hi);
+        }
+      }
     };
     const removeGrid = (src: string) => {
       try {
@@ -8728,9 +8813,9 @@ export default function DataMapPage() {
     if (enabled.powergrid) {
       try {
         setStatus("powergrid", "loading");
-        addGrid("powergrid_us", "power_us.pmtiles");
+        addGrid("powergrid_us", "power_us.pmtiles", { fam: "us", master: true });
         setStatus("powergrid", "active", undefined,
-          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity");
+          "Entire US grid — all 50 states + DC (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity" + handoffNote("us", "per-state"));
       } catch { setStatus("powergrid", "error"); }
     } else {
       removeGrid("powergrid_us");
@@ -8743,9 +8828,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_canada) {
       try {
         setStatus("powergrid_canada", "loading");
-        addGrid("powergrid_canada_src", "power_canada.pmtiles");
+        addGrid("powergrid_canada_src", "power_canada.pmtiles", { fam: "ca", master: true });
         setStatus("powergrid_canada", "active", undefined,
-          "Entire Canada grid — all 13 provinces & territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity");
+          "Entire Canada grid — all 13 provinces & territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity" + handoffNote("ca", "per-province"));
       } catch { setStatus("powergrid_canada", "error"); }
     } else {
       removeGrid("powergrid_canada_src");
@@ -8759,9 +8844,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_southamerica) {
       try {
         setStatus("powergrid_southamerica", "loading");
-        addGrid("powergrid_southamerica_src", "power_southamerica.pmtiles");
+        addGrid("powergrid_southamerica_src", "power_southamerica.pmtiles", { fam: "sa", master: true });
         setStatus("powergrid_southamerica", "active", undefined,
-          "Entire South America grid — 13 countries incl. French Guiana (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country");
+          "Entire South America grid — 13 countries incl. French Guiana (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country" + handoffNote("sa", "per-country"));
       } catch { setStatus("powergrid_southamerica", "error"); }
     } else {
       removeGrid("powergrid_southamerica_src");
@@ -8774,9 +8859,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_europe) {
       try {
         setStatus("powergrid_europe", "loading");
-        addGrid("powergrid_europe_src", "power_europe.pmtiles");
+        addGrid("powergrid_europe_src", "power_europe.pmtiles", { fam: "eu", master: true });
         setStatus("powergrid_europe", "active", undefined,
-          "Entire Europe grid — 48 countries/territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; Russia excluded (own extract, later wave)");
+          "Entire Europe grid — 48 countries/territories (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; Russia excluded (own extract, later wave)" + handoffNote("eu", "per-country"));
       } catch { setStatus("powergrid_europe", "error"); }
     } else {
       removeGrid("powergrid_europe_src");
@@ -8789,9 +8874,9 @@ export default function DataMapPage() {
     if (enabled.powergrid_asia) {
       try {
         setStatus("powergrid_asia", "loading");
-        addGrid("powergrid_asia_src", "power_asia.pmtiles");
+        addGrid("powergrid_asia_src", "power_asia.pmtiles", { fam: "as", master: true });
         setStatus("powergrid_asia", "active", undefined,
-          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail");
+          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail" + handoffNote("as", "per-country"));
       } catch { setStatus("powergrid_asia", "error"); }
     } else {
       removeGrid("powergrid_asia_src");
@@ -8994,7 +9079,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, st.file);
+        addGrid(src, st.file, { fam: "us", master: false });
         setStatus(src, "active", undefined,
           `${st.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); no CEII/underground detail`);
       } catch { setStatus(src, "error"); }
@@ -9005,7 +9090,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, pr.file);
+        addGrid(src, pr.file, { fam: "ca", master: false });
         setStatus(src, "active", undefined,
           `${pr.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden)`);
       } catch { setStatus(src, "error"); }
@@ -9016,7 +9101,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file);
+        addGrid(src, co.file, { fam: "sa", master: false });
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country`);
       } catch { setStatus(src, "error"); }
@@ -9027,7 +9112,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file);
+        addGrid(src, co.file, { fam: "eu", master: false });
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden)`);
       } catch { setStatus(src, "error"); }
@@ -9038,7 +9123,7 @@ export default function DataMapPage() {
       if (!enabled[src]) { removeGrid(src); setStatus(src, "off"); return; }
       try {
         setStatus(src, "loading");
-        addGrid(src, co.file);
+        addGrid(src, co.file, { fam: "as", master: false });
         setStatus(src, "active", undefined,
           `${co.name} — OSM community grid (ODbL): voltage-classed; dashed = voltage untagged (never hidden); OSM coverage varies by country`);
       } catch { setStatus(src, "error"); }
@@ -15714,6 +15799,7 @@ export default function DataMapPage() {
 
   return (
     <div
+      ref={chromeRef}
       className={`vt-map-page${detail?.kind === "aircraft" && flightProfile && !spaceActive ? " vt-profile-open" : ""}`}
       data-vt-map
       data-vt-panel-open={panelOpen ? "true" : "false"}
@@ -15954,12 +16040,7 @@ export default function DataMapPage() {
                 : night ? "NASA VIIRS Black Marble, the 2016 annual composite of Earth at night."
                 : (imageryCaptureTitle || "Esri World Imagery capture date at the view centre (varies within a view and by zoom)");
               // the poles (above 85°) are their own picture: say which and how fresh (Law V)
-              const pInfo = polarInfo.north || polarInfo.south;
-              const polarNote = night || !pInfo ? ""
-                : pInfo.variant === "daily"
-                  ? ` · Poles above 85°: the VIIRS pass of ${pInfo.date} in NASA's polar projection` +
-                    ` (north ${Math.round((polarInfo.north?.daily ?? 0) * 100)}%, south ${Math.round((polarInfo.south?.daily ?? 0) * 100)}% from that pass; Blue Marble where the satellite saw no daylight), colour-matched to the map's tiles for that day.`
-                  : " · Poles above 85°: NASA Blue Marble shaded relief (cloud-free monthly mosaic, polar projection), colour-matched to this imagery at the 85° edge.";
+              const polarNote = polarImageryNote(polarInfo, night);
               return (
                 <>
                   <span className="vt-statusbar-sep">·</span>
@@ -15973,6 +16054,13 @@ export default function DataMapPage() {
           </div>
         );
       })()}
+
+      {/* the one search field (GridVision C3, first slice, 2026-12-10) */}
+      {mapReady && !spaceActive && (
+        <MapSearch getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
+                   airFilter={airFilter} setAirFilter={setAirFilter}
+                   onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb} />
+      )}
 
       {/* v2.3 fullscreen: hide the site nav for a full-viewport map */}
       <button className="vt-map-fs-btn" data-vt-fullscreen data-vt-rail-btn="fullscreen"
@@ -17069,6 +17157,7 @@ export default function DataMapPage() {
             applySatGroup={applySatGroup} setSatGroupOrbits={setSatGroupOrbits}
             onFindSat={findSat} seafloorConfShares={seafloorConfShares}
             wlTick={wlTick} onFindPlane={findPlaneCb} onOpenWatched={openWatchedCb}
+            onFleetFly={fleetFlyCb}
           />
         </div>
       )}
@@ -17422,6 +17511,9 @@ export default function DataMapPage() {
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>
             </div>
+          )}
+          {detail.kind === "vessel" && detail.trailId && (
+            <VoyageReplayRow mmsi={String(detail.trailId)} voyage={detail.trailVoyage} onOpened={() => setDetailMin(true)} />
           )}
           {/* plane-tracking T3 (2026-08-08): watch toggle + archived trips.
               wlTick re-renders on watchlist mutation from anywhere. */}

@@ -44,6 +44,25 @@ import { customLayerTransition } from "./glElev";
 import { polarUv, POLAR_IMAGE_HALF_M, type Pole } from "../../../shared/polarStereo";
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
+
+/** What the map knows about each pole's baked image (the response headers). */
+export type PolarImageInfo = { date: string; daily: number; variant: "map" | "daily" };
+
+/**
+ * The imagery date's hover-note suffix naming the poles' source and freshness
+ * (Law V). Empty under the night base or before any polar image has arrived.
+ * Kept here, next to the cap that draws the image, so the page's status bar
+ * stays a short render block.
+ */
+export function polarImageryNote(info: Partial<Record<Pole, PolarImageInfo>>, night: boolean): string {
+  const pInfo = info.north || info.south;
+  if (night || !pInfo) return "";
+  if (pInfo.variant === "daily") {
+    return ` · Poles above 85°: the VIIRS pass of ${pInfo.date} in NASA's polar projection` +
+      ` (north ${Math.round((info.north?.daily ?? 0) * 100)}%, south ${Math.round((info.south?.daily ?? 0) * 100)}% from that pass; Blue Marble where the satellite saw no daylight), colour-matched to the map's tiles for that day.`;
+  }
+  return " · Poles above 85°: NASA Blue Marble shaded relief (cloud-free monthly mosaic, polar projection), colour-matched to this imagery at the 85° edge.";
+}
 export type Rgb = [number, number, number];
 
 /** mercator's latitude limit — where real imagery ends */

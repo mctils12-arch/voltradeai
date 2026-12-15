@@ -77,6 +77,7 @@ import { IntentStore, type IntentView } from "./aircraftIntent";
 import { foldIntentDays, intentDailyInventory } from "./aircraftIntentDaily";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
+import { registerAircraftGroupRoute } from "./aircraftGroupFind";
 
 export const GLOBAL_EVICT_TICK_MS = 30_000;
 /** sweep/OpenSky archive floor — 2x the shared MIN_FREE_BYTES (1 GiB) */
@@ -516,6 +517,10 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
     res.type("application/json");
     res.send(body);
   });
+
+  // "Take me there" on an airline: a callsign prefix over this snapshot only
+  // (no upstream request, no demand mark — aircraftGroupFind.ts)
+  registerAircraftGroupRoute(app, { snapshot, now, onRequest: complianceAuditTick });
 
   // ONE aircraft's live row — the SELECTED/WATCHED aircraft's lookup + fast
   // lane (field bugs 2026-09-30: a watched plane opened off-viewport got a

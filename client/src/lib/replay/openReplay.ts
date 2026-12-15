@@ -139,3 +139,25 @@ export function replayLine(p: PendingReplay): string {
   const what = p.kind === "world" ? "planes and ships" : p.kind === "aircraft" ? (p.id ? `aircraft ${p.id.toUpperCase()}` : "aircraft") : (p.id ? `vessel ${p.id}` : "ships");
   return `Replaying ${what}, ${fmt(p.fromSec)} to ${fmt(p.toSec)} UTC`;
 }
+
+/** Plain words for the focused track, after the replay line: how many of OUR
+ *  archived positions the panel draws for the plane or ship it was asked for
+ *  (2026-12-08 plane; 2026-12-10 ship). "" when there is nothing to say. */
+export function focusTrackLine(kind: OpenReplayKind, s: { focusFullRes: "loading" | "ok" | "failed" | null; focusTrackFixes?: number | null; focusTrackCapped?: boolean }): string {
+  const ship = kind === "vessels";
+  const whole = ship ? "whole voyage" : "whole flight";
+  if (s.focusFullRes === "loading") return ` · loading the ${whole} from our archive…`;
+  if (s.focusFullRes === "ok") {
+    const n = s.focusTrackFixes ?? 0;
+    if (ship && s.focusTrackCapped) return ` · voyage shown: the newest ${n} archived positions (the read's limit), gaps where our archive has none, other ships dimmed`;
+    return ship
+      ? ` · whole voyage shown: ${n} archived positions, gaps where our archive has none, other ships dimmed`
+      : ` · whole flight shown: ${n} archived positions, other aircraft dimmed`;
+  }
+  if (s.focusFullRes === "failed") {
+    return s.focusTrackFixes === 0
+      ? ` · no archived positions for this ${ship ? "ship" : "plane"} in the range`
+      : ` · the ${whole} could not be read — showing what the view's read holds`;
+  }
+  return "";
+}
