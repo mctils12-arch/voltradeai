@@ -13485,7 +13485,17 @@ async function main() {
           return {
             groups: heads.map(label),
             firstVisible: firstVisible ? label(firstVisible) : null,
-            firstVisibleOffset: firstVisible ? Math.round(firstVisible.getBoundingClientRect().top - pr.top) : null,
+            // Part 17 (2026-12-15, Mike): the count line, "On now" (the active
+            // layers, each with its toggle) and the units/time settings sit
+            // above the groups by design — the offset is measured from below them
+            firstVisibleOffset: firstVisible ? Math.round(firstVisible.getBoundingClientRect().top - Math.max(pr.top,
+              ...[...panel.querySelectorAll(".vt-units-toggle")].map((u) => u.getBoundingClientRect().bottom))) : null,
+            onNow: (() => { const o = panel.querySelector("[data-testid=layers-on-now]"); const c = panel.querySelector("[data-testid=layers-count-line]");
+              if (!o || !c) return null;
+              const firstGroup = heads[0]?.getBoundingClientRect().top ?? Infinity;
+              return { rows: o.querySelectorAll("[data-vt-layer]").length, switches: o.querySelectorAll("[role=switch]").length,
+                count: (c.textContent || "").trim(), above: o.getBoundingClientRect().bottom <= firstGroup, underCount: c.getBoundingClientRect().bottom <= o.getBoundingClientRect().top + 1 }; })(),
+            onInGroups: [...panel.querySelectorAll(".vt-layer-group [role=switch][aria-checked=true]")].length,
             firstExpanded: firstVisible ? firstVisible.getAttribute("aria-expanded") : null,
             layerRowsInView: [...panel.querySelectorAll("[data-vt-layer]")].filter(visible).length,
             launchersInDom: panel.querySelectorAll(".vt-streams-launch").length,
@@ -13504,7 +13514,14 @@ async function main() {
         if (top.groups[0] !== "Live tracking" || top.groups[1] !== "Base") poFailures.push(`panelorder: the groups start ${JSON.stringify(top.groups.slice(0, 2))} (must be Live tracking, then Base)`);
         if (top.firstExpanded !== "true") poFailures.push("panelorder: Live tracking is not open on a fresh visit");
         if (top.layerRowsInView < 3) poFailures.push(`panelorder: only ${top.layerRowsInView} layer row(s) are in view when the panel opens (the layers must be what it opens on)`);
-        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below the panel top (something is stacked above the layer groups)`);
+        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below the settings (something besides the count line, On now and the settings is stacked above the layer groups)`);
+        if (!top.onNow) poFailures.push("panelorder: no count line + On now section at the top of the panel (Part 17)");
+        else {
+          if (!/^\d+ on, \d+ off$/.test(top.onNow.count)) poFailures.push(`panelorder: count line reads "${top.onNow.count}" (want "N on, M off")`);
+          if (!top.onNow.above || !top.onNow.underCount) poFailures.push("panelorder: On now is not between the count line and the groups");
+          if (top.onNow.rows !== top.onNow.switches) poFailures.push(`panelorder: On now has ${top.onNow.rows} rows but ${top.onNow.switches} toggles (each active layer needs its toggle)`);
+          if (top.onInGroups !== 0) poFailures.push(`panelorder: ${top.onInGroups} layer(s) that are on are still listed in their group (they belong in On now)`);
+        }
         if (top.launchersInDom !== 0) poFailures.push(`panelorder: ${top.launchersInDom} page launcher(s) are rendered while Dashboards & data is closed`);
         if (!top.dash || !top.dashIsLast) poFailures.push("panelorder: the Dashboards & data group is missing or is not the last block of the panel");
         if (top.dashExpanded !== "false") poFailures.push(`panelorder: Dashboards & data is not collapsed on a fresh visit (aria-expanded=${top.dashExpanded})`);

@@ -324,6 +324,7 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
+import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
@@ -15793,15 +15794,52 @@ export default function DataMapPage() {
   // drop-down, shown only when it is open, never counted against
   // GROUP_ROW_CAP). The header, the count and the collapse rule are the same
   // for every group.
+  // the panel's single on/off rule, shared by the count line, On now and the groups
+  const isLayerOn = (l: LayerMeta) => !!enabled[l.id] && toggleable(l);
+  // ON NOW (Part 17, 2026-12-15): every active layer, in panel order, with its
+  // own toggle, right under the count line — nothing to scroll for
+  const renderOnNow = () => {
+    const ordered = PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id));
+    const onNow = layersOnNow(ordered, isLayerOn);
+    const total = ordered.filter(toggleable).length;
+    const showAll = onNow.length <= GROUP_ROW_CAP || !!groupShowAll._onnow;
+    const shown = showAll ? onNow : onNow.slice(0, GROUP_ROW_CAP);
+    return (
+      <>
+        <div className="vt-layer-countline" role="status" data-testid="layers-count-line">{panelCountLine(onNow.length, total)}</div>
+        <section className="vt-layer-onnow" data-testid="layers-on-now" aria-label="Layers on now">
+          <div className="vt-layer-onnow-head">
+            <span>On now</span>
+            <span className="vt-layer-group-count">{onNow.length}</span>
+          </div>
+          {onNow.length === 0 && (
+            <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
+          )}
+          {shown.map((l) => renderLayerRow(l))}
+          {!showAll && (
+            <button className="vt-layer-showmore"
+                    onClick={() => setGroupShowAll((s) => ({ ...s, _onnow: true }))}>
+              + {onNow.length - GROUP_ROW_CAP} more — show all
+            </button>
+          )}
+        </section>
+      </>
+    );
+  };
+
   const renderPanelGroup = (id: string, label: string, members: LayerMeta[], lead?: React.ReactNode) => {
     if (members.length === 0) return null;
-    const onCount = members.filter((l) => !!enabled[l.id] && toggleable(l)).length;
+    const onCount = members.filter(isLayerOn).length;
     // groups outside PANEL_GROUPS (the "_more" catch-all) have no entry in
     // groupCollapsed's initial state — default those to collapsed, same
     // rule OPEN_GROUPS_BY_DEFAULT already applies to every named group.
     const isCollapsed = groupCollapsed[id] !== undefined ? groupCollapsed[id] : !OPEN_GROUPS_BY_DEFAULT.has(id);
-    const showAll = members.length <= GROUP_ROW_CAP || !!groupShowAll[id];
-    const shown = showAll ? members : members.slice(0, GROUP_ROW_CAP);
+    // a layer that is on is listed in "On now" at the top of the panel and
+    // returns here when turned off (lib/layersOnNow.ts); the count still
+    // counts the whole group
+    const rows = groupRowsOff(members, isLayerOn);
+    const showAll = rows.length <= GROUP_ROW_CAP || !!groupShowAll[id];
+    const shown = showAll ? rows : rows.slice(0, GROUP_ROW_CAP);
     return (
       <div key={id} className="vt-layer-group">
         <button className="vt-layer-group-head" aria-expanded={!isCollapsed}
@@ -15814,10 +15852,13 @@ export default function DataMapPage() {
           <>
             {lead}
             {shown.map((l) => renderLayerRow(l))}
+            {rows.length === 0 && (
+              <div className="vt-layer-desc" role="note" data-vt-group-all-on>all {members.length} on — listed under On now</div>
+            )}
             {!showAll && (
               <button className="vt-layer-showmore"
                       onClick={() => setGroupShowAll((s) => ({ ...s, [id]: true }))}>
-                + {members.length - GROUP_ROW_CAP} more — show all
+                + {rows.length - GROUP_ROW_CAP} more — show all
               </button>
             )}
           </>
@@ -16505,6 +16546,7 @@ export default function DataMapPage() {
                 the globe returns after a healthy session.
               </div>
             )}
+            {layers.length > 0 && renderOnNow()}
             {/* Site-wide unit system (human directive 2026-07-13): every
                 measurement in cards/panels renders through lib/units.ts.
                 Open cards keep their units until reopened. */}

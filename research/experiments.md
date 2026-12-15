@@ -125794,6 +125794,13 @@ CHANGE: planeMotion.selectedPlaneRidesFrames (overloaded and a per-frame step wo
 TESTS: planeMotion.test.ts (the rule), flightTrackLayer.test.ts (no repaint inside withoutRepaint; the hold is released even when the update throws); visual harness plane-glide battery PASS (0 backward travel, 0 gap px).
 LIMITS: not measured on an overloaded real device (needs the governor's overload state on a real GPU); the cost is one small tail-buffer rebuild per drawn frame for one plane.
 ROLLBACK TRIGGER: the selected plane jitters or runs ahead of its tail on a slow machine → revert this PR.
+## 2026-12-15 [PRODUCT] /data layers panel: an "On now" section lists every active layer first (v1.0.1708)
+
+TERRITORY: T-CLIENT (client/src/lib/layersOnNow.ts, pages/datamap.tsx, index.css, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "Layers that are on float to the top. Under the panel's count line ("5 on, N off"), an 'On now' section lists every active layer first, each with its toggle… Turning a layer on moves it up; turning it off returns it to its group. The group lists below stay as they are."
+CHANGE: a count line ("3 on, 72 off") and an On now section under the panel head, above the units setting and the groups: every active layer in panel order, rendered by the same renderLayerRow (toggle, status, freshness, notes), capped at the group row cap with "show all". Each group now lists only its layers that are off; its "N/M on" count still counts the whole group, and a group with everything on says "all N on — listed under On now". One on/off rule (isLayerOn) feeds the count line, On now and the groups, so they cannot disagree. lib/layersOnNow.ts is pure and tested.
+HARNESS: the panel-order battery's "nothing stacked above the groups" rule now measures from below the count line, On now and the settings (the new directive), and gains checks: the count line reads "N on, M off", On now sits between it and the groups, every On-now row has its toggle, and no layer that is on is still listed in a group. PASS at 390/412/768/1440; layers-panel battery PASS. Screenshots reviewed (390 and 1440): On now reads first, toggles aligned, groups unchanged below.
+DOWNSTREAM: a layer row now moves when toggled (from its group to On now and back) — the row the user just tapped leaves under their finger; the count line and the toggle's own state say where it went. With many layers on, On now grows long (capped at 12 rows + show all).
+ROLLBACK TRIGGER: a layer that is on and missing from On now, or listed twice → revert.
 STARVED: yes.
 ## 2026-12-15 [PRODUCT] /data 3D terrain: re-bakes batched on every machine — still camera stops re-baking (v1.0.1706)
 
