@@ -325,7 +325,8 @@ import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
-type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper };
+import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
+type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
   aeroSourceSpec, aeroUnderlayFor, aeroViewReducer, beforeIdAbove,
@@ -4071,6 +4072,7 @@ export default function DataMapPage() {
     let offScaleUnits: (() => void) | null = null;
     let offDrapeGuard: (() => void) | null = null;
     let bakeKeeper: TerrainBakeKeeper | null = null;
+    let bakeBatcher: TerrainBakeBatcher | null = null;
     (async () => {
       try {
         const maplibregl = (await import("maplibre-gl")).default;
@@ -4204,8 +4206,18 @@ export default function DataMapPage() {
         // feeds icons (aircraft, vessels, trains…) no longer frees MapLibre's
         // terrain bake — only sources that draw into it do. One re-bake per
         // tick per live layer was the cost left after the one-stack fix.
-        bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0]);
+        // TERRAIN BAKE BATCHING (2026-12-15, lib/terrainBakeBatcher.ts): every
+        // machine, not just slow ones. Draped tile arrivals and style changes
+        // are queued and re-baked once the camera is still (or after 2 s at
+        // most) instead of each one re-baking terrain on the next frame. The
+        // previous bake stays on screen meanwhile; nothing is dropped.
+        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0]);
+        const batcher = bakeBatcher;
+        bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
+          (id) => { if (!batcher.active()) return false; batcher.markDirty(id as TileIDLike); return true; },
+          () => { if (!batcher.active()) return false; batcher.markAllDirty(); return true; });
         (window as unknown as BakeKeeperSeam).__vtBakeKeeper = bakeKeeper; // harness seam (prod-inert, like __vtMap)
+        (window as unknown as BakeKeeperSeam).__vtBakeBatcher = bakeBatcher;
         let readyFired = false;
         const ready = () => {
           if (cancelled || readyFired) return;
@@ -4269,7 +4281,9 @@ export default function DataMapPage() {
       try { offScaleUnits?.(); } catch {}
       try { offDrapeGuard?.(); } catch {}
       bakeKeeper?.dispose();
+      bakeBatcher?.dispose();
       (window as unknown as BakeKeeperSeam).__vtBakeKeeper = undefined;
+      (window as unknown as BakeKeeperSeam).__vtBakeBatcher = undefined;
       try { delete (window as any).__vtMap; } catch {}
       try { mapRef.current?.remove(); mapRef.current = null; } catch {}
     };
