@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   CREDIT_SOURCES, SITE_PAGE_CREDITS, CREDITS_LINK_HTML, creditsIn, onScreenAttribution,
-  withOnScreenAttribution, installCreditFilter, tripwireItems,
+  withOnScreenAttribution, installCreditFilter, tripwireItems, type SourceSpecLike,
 } from "./credits";
 import { WELL_ATTRIBUTION } from "./wells";
 import { PLATFORM_ATTRIBUTION } from "./offshorePlatforms";
@@ -107,8 +107,8 @@ test("an unregistered attribution is kept verbatim (fail-safe)", () => {
 });
 
 test("the addSource seam rewrites attribution and nothing else", () => {
-  const seen: any[] = [];
-  const map = { addSource(_id: string, spec: any) { seen.push(spec); return this; } };
+  const seen: SourceSpecLike[] = [];
+  const map = { addSource(_id: string, spec: SourceSpecLike) { seen.push(spec); return this; } };
   const undo = installCreditFilter(map);
   map.addSource("a", { type: "raster", tiles: ["x"], attribution: "Wikidata (CC0 1.0)" });
   map.addSource("b", { type: "geojson", data: {}, attribution: "© OpenStreetMap contributors" });
@@ -121,7 +121,7 @@ test("the addSource seam rewrites attribution and nothing else", () => {
   assert.equal(seen[2].attribution, undefined);
   assert.equal(seen[3].attribution, "Wikidata (CC0 1.0)", "undo restores the original addSource");
   const same = { type: "geojson" };
-  assert.equal(withOnScreenAttribution(same as any), same);
+  assert.equal(withOnScreenAttribution(same as SourceSpecLike), same);
 });
 
 test("the control's Credits link and the tripwire list", () => {

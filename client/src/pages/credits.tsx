@@ -7,18 +7,18 @@ import MarketingPage from "./_MarketingPage";
 import { CREDIT_SOURCES, SITE_PAGE_CREDITS, CREDITS_UPDATED, type CreditSource, type SitePageCredit } from "@/lib/credits";
 
 const sectionTitle: React.CSSProperties = {
-  fontSize: 22, fontWeight: 700, margin: "40px 0 14px", letterSpacing: "-0.015em", color: "#eef3fb",
+  fontSize: 22, fontWeight: 700, margin: "40px 0 14px", letterSpacing: "-0.015em", color: "var(--text-primary)",
 };
-const para: React.CSSProperties = { fontSize: 16, lineHeight: 1.65, color: "#b3c2d8", marginBottom: 14 };
+const para: React.CSSProperties = { fontSize: 16, lineHeight: 1.65, color: "var(--text-secondary)", marginBottom: 14 };
 const card: React.CSSProperties = {
   padding: "14px 16px", border: "1px solid rgba(120,165,220,0.12)", borderRadius: 10,
   background: "rgba(14,22,36,0.55)", marginBottom: 10, overflowWrap: "anywhere",
 };
-const nameStyle: React.CSSProperties = { fontSize: 16, fontWeight: 600, color: "#eef3fb" };
+const nameStyle: React.CSSProperties = { fontSize: 16, fontWeight: 600, color: "var(--text-primary)" };
 const meta: React.CSSProperties = { fontSize: 13, color: "#8fa3c0", marginTop: 4, lineHeight: 1.5 };
 const creditLine: React.CSSProperties = { fontSize: 14, color: "#c9d6ea", marginTop: 6, lineHeight: 1.55 };
 // padded hit area (44px touch target) without changing the line height
-const link: React.CSSProperties = { color: "#4d9fff", textDecoration: "none", display: "inline-block", padding: "14px 4px", margin: "-14px -4px" };
+const link: React.CSSProperties = { color: "var(--accent)", textDecoration: "none", display: "inline-block", padding: "14px 4px", margin: "-14px -4px" };
 const chip = (on: boolean): React.CSSProperties => ({
   display: "inline-block", fontSize: 11, fontWeight: 600, letterSpacing: "0.02em", padding: "2px 8px",
   borderRadius: 999, marginLeft: 8, verticalAlign: "middle",

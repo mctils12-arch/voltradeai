@@ -86,9 +86,13 @@ export function withOnScreenAttribution<T extends { attribution?: string }>(spec
 /** Wrap a MapLibre map's addSource so every source added from here on shows
  *  only its on-screen credit. One seam instead of ~60 call-site edits; the
  *  full credit for everything is on the Credits page. Returns an undo. */
-export function installCreditFilter(map: { addSource: (id: string, spec: any) => unknown }): () => void {
+/** The slice of a source spec this module reads; every other field passes
+ *  through untouched. */
+export type SourceSpecLike = { attribution?: string } & Record<string, unknown>;
+
+export function installCreditFilter(map: { addSource: (id: string, spec: SourceSpecLike) => unknown }): () => void {
   const orig = map.addSource;
-  map.addSource = function (this: unknown, id: string, spec: any) {
+  map.addSource = function (this: unknown, id: string, spec: SourceSpecLike) {
     return orig.call(this ?? map, id, withOnScreenAttribution(spec));
   };
   return () => { map.addSource = orig; };
