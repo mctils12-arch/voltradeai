@@ -275,7 +275,6 @@ import {
   // unrelated Earth-map `daynight` geojson layer). The pref already shades
   // EVERY body (moon patch, planets, rings); this import is the missing wire.
   getRealisticLightingPref, setRealisticLightingPref, subscribeRealisticLightingPref,
-  SPACE_IMAGERY_CREDIT,
 } from "@/lib/celestial/spaceAssets";
 // Celestial v2 §6 long-task watchdog (2026-07-18): dev-only main-thread
 // block logging — a recurrence of the v1.0.396 freeze surfaces in the
@@ -319,6 +318,7 @@ import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, 
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
 import { addCableLayers, addCableApproxLayer, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
+import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
@@ -2255,7 +2255,7 @@ const LegendPanel = memo(function LegendPanel({
                     color={n === "Other" ? militaryNationTint("zzz-other") : militaryNationTint(n)}
                     label={n === "United States of America" ? "United States" : n} />
                 ))}
-                <span className="vt-legend-note">colour = operator nation (reference palette, not a threat board) · shield symbols at low zoom, boundaries at high zoom · Officially published installation locations. Sources: US DoD open data, OpenStreetMap contributors (© OpenStreetMap contributors), and cited government publications. Reference geography only — current as of retrieval date; not operational information.</span>
+                <span className="vt-legend-note">colour = operator nation (reference palette, not a threat board) · shield symbols at low zoom, boundaries at high zoom · Officially published installation locations. Sources: US DoD open data, OpenStreetMap and cited government publications (full credits on the Credits page). Reference geography only — current as of retrieval date; not operational information.</span>
               </div>
             </div>
           )}
@@ -2387,7 +2387,6 @@ const LegendPanel = memo(function LegendPanel({
                     </span>
                   );
                 })}
-                <span className="vt-legend-note">{GEBCO_ATTRIBUTION}</span>
                 <span className="vt-legend-note">{GEBCO_NOT_FOR_NAVIGATION} Regional coverage only — the dashed border draws the data's true extent; everywhere else is transparent (no data), never a guessed class.</span>
               </div>
             </div>
@@ -4165,7 +4164,10 @@ export default function DataMapPage() {
           center: bootView.camera ? [bootView.camera.lng, bootView.camera.lat] : [-96.77, 37.5],
           zoom: bootView.camera ? bootView.camera.zoom : 3.6,
           ...(bootView.camera ? { bearing: bootView.camera.bearing, pitch: bootView.camera.pitch } : {}),
-          attributionControl: { compact: true } as any,
+          // CREDITS (2026-12-15): the compact control keeps only the credits
+          // whose terms require them on the map, plus one link to the
+          // Credits page that carries every other credit (lib/credits.ts).
+          attributionControl: { compact: true, customAttribution: CREDITS_LINK_HTML } as any,
           // flight-track handoff (2026-07-20): the nav cluster owns the
           // keyboard (Q/E rotate, R/F tilt, arrows pan, +/− zoom — window-
           // level, no canvas focus needed); MapLibre's own handler would
@@ -4182,6 +4184,9 @@ export default function DataMapPage() {
         // the bottom") — see vt-map-statusbar below. MapLibre's
         // ScaleControl is retired so there is exactly one scale readout.
         mapRef.current = map;
+        // Every source added from here on shows only its on-screen credit
+        // (datacore/attributions.json); the rest live on /credits.
+        installCreditFilter(map as unknown as Parameters<typeof installCreditFilter>[0]);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
@@ -15681,7 +15686,7 @@ export default function DataMapPage() {
             Off clears the whole power-grid family, including any per-state or
             per-country picks. HIFLD (US authoritative transmission) stays a
             separate toggle under Facilities — it overlays the same US lines.
-            <span className="vt-layer-desc-src">Source: OpenStreetMap power features (© OpenStreetMap contributors, ODbL) — vector tiles by scripts/build_power_tiles.sh</span>
+            <span className="vt-layer-desc-src">Source: OpenStreetMap power features — vector tiles by scripts/build_power_tiles.sh</span>
           </div>
         )}
       </div>
@@ -15753,7 +15758,7 @@ export default function DataMapPage() {
             With some states on, the switch shows a dash and a press turns
             the rest on; the next press turns the states off. Off here leaves
             the masters, HIFLD and other regions as they are.
-            <span className="vt-layer-desc-src">Source: OpenStreetMap power features (© OpenStreetMap contributors, ODbL) — vector tiles by scripts/build_power_tiles.sh</span>
+            <span className="vt-layer-desc-src">Source: OpenStreetMap power features — vector tiles by scripts/build_power_tiles.sh</span>
           </div>
         )}
       </div>
@@ -16489,6 +16494,9 @@ export default function DataMapPage() {
                   {label}
                 </button>
               ))}
+              {/* every source's credit and licence (2026-12-15) — new tab so
+                  the map keeps its view */}
+              <a className="vt-credits-link" href={CREDITS_PATH} target="_blank" rel="noopener">Credits</a>
             </div>
             {PANEL_GROUPS.flatMap((g) => {
               const members = layers.filter((l) => groupOf(l) === g.id);
@@ -16770,11 +16778,10 @@ export default function DataMapPage() {
                     <span className="vt-field-note">
                       orbits: full ellipses Mercury–Neptune + the Moon + Io, Europa, Ganymede, Callisto, Titan,
                       Triton, Phobos, Deimos (JPL mean elements), drawn in whatever compression the slider is set to.
-                      Milky Way: 8k panorama © Solar System Scope (CC-BY 4.0, solarsystemscope.com), aligned to the
-                      real galactic plane. Ecliptic grid off by default. Apollo sites: the six crewed landing coordinates (NASA/LPI published), flag markers on the Moon's face. All seven settings persist.
+                      Milky Way: 8k panorama aligned to the real galactic plane. Ecliptic grid off by default. Apollo sites: the six crewed landing coordinates (NASA/LPI published), flag markers on the Moon's face. All seven settings persist.
                     </span>
                     <span className="vt-field-note">
-                      {SPACE_IMAGERY_CREDIT}. Textures load only in the space view (progressive tiers;
+                      Imagery: NASA planetary mosaics (credits on the Credits page). Textures load only in the space view (progressive tiers;
                       the 8k Moon only while the Moon is focused — unloaded on exit).
                     </span>
                   </div>

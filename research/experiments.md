@@ -125765,6 +125765,16 @@ LIMITS: SwiftShader only; real-GPU effect unmeasured from here. A capable machin
 ROLLBACK TRIGGER: a report of blurry imagery/lines on 3D terrain on a machine that is NOT slow, or terrain going blank after an overload flip → revert this PR.
 STARVED: yes — the re-bake batching lever and the GeoJSON → PMTiles work are queued.
 
+## 2026-12-15 [PRODUCT] Credits page + one attributions registry; on-screen credits cut to the ones the terms require (v1.0.1705; T-CLIENT + shared research/; Map Master Prompt run, Mike's 2026-12-15 directive)
+
+TERRITORY: T-CLIENT (client/src/lib/credits.ts, client/src/pages/credits.tsx, datamap.tsx's attribution control + one panel link, spaceFrame.ts caption) + datacore/attributions.json (new registry, no server code) + research/*.
+CHANGE: `datacore/attributions.json` is the one registry (36 map/imagery/space sources + 8 data-page sources), each with credit line, licence, link, `commercial_ok`, `on_screen` (required | credits_page) and the reason. `/credits` renders it (footer link on every marketing page and the landing footer, plus a small "Credits" link beside the units pills in the /data layers panel). The map's compact attribution control now carries a "Credits" link, and one seam (`installCreditFilter`, wrapping `map.addSource`) reduces each source's attribution to the credits whose terms require them on the map (Esri, OpenStreetMap, adsb.lol, OpenWeatherMap, Mapzen terrain, Mapterhorn, JRC/Google surface water, NLOD, OGA/NSTA, BfS/Health Canada/STUK, SIPRI/Johnston [unverified → kept], Solar System Scope on the space canvas). Public-domain, CC0 and CC BY 4.0 credits (CC BY 4.0 §3(a)(2) allows a hyperlink to a page carrying the credit) left the screen: NASA GIBS, NOAA, HIFLD, EIA, BOEM, PHMSA, EPA, NCI, FEMA, USGS, FCC, Wikidata, Wikipedia, GEM, GeoNames, GFW forest, Geoscience Australia, GEBCO (legend line removed), Yale BSC (space caption removed), NASA planetary imagery (panel note). Safety notices that are not credits stay (GEBCO and FAA NOT FOR NAVIGATION). An unregistered attribution is kept verbatim (fail-safe), and credits.test.ts fails on any attribution string in client/src with no registry row.
+PRIOR: no performance effect (one function call per addSource); expected visible effect = the ⓘ panel shrinks to a few short lines + "Credits".
+DOWNSTREAM: (1) the MONETIZATION TRIPWIRE now reads `commercial_ok` (wishlist 2026-12-15 entry); (2) every future layer must register its source or the test fails, so the Credits page stays complete by construction.
+NOT DONE THIS RUN (honest): the splat harvest is filed separately; no splat/3D city layer, no weekly refresh+retrain job (RUNPOD_API_KEY is absent in this session, so no GPU job could run and none was attempted).
+ROLLBACK TRIGGER: any report that a required credit is missing from the map → revert this PR (or flip that source to on_screen "required").
+STARVED: yes — splat integration, Charlotte 3D, weekly refresh/retrain queued.
+
 ## 2026-12-15 [RESEARCH] Ready-made Gaussian splat harvest for Charlotte, New York, London (Map Master Prompt Part 11/18; no code, no spend)
 
 PRIOR (stated before searching): London well covered by hobby captures, NYC some, Charlotte none; most scenes object/street scale, not city scale.
