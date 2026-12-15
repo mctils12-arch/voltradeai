@@ -125764,3 +125764,11 @@ DOWNSTREAM: the governor's overload flag now has a third lever (pixel ratio, ani
 LIMITS: SwiftShader only; real-GPU effect unmeasured from here. A capable machine still re-bakes during tile arrival at full resolution — the next lever is to batch those frees (scale_program.md NEXT (a)).
 ROLLBACK TRIGGER: a report of blurry imagery/lines on 3D terrain on a machine that is NOT slow, or terrain going blank after an overload flip → revert this PR.
 STARVED: yes — the re-bake batching lever and the GeoJSON → PMTiles work are queued.
+
+## 2026-12-15 [RESEARCH] Ready-made Gaussian splat harvest for Charlotte, New York, London (Map Master Prompt Part 11/18; no code, no spend)
+
+PRIOR (stated before searching): London well covered by hobby captures, NYC some, Charlotte none; most scenes object/street scale, not city scale.
+RESULT: research/splat_harvest_2026-12-15.md. Found/kept: London 48/30 (all CC BY 4.0 SuperSplat captures, commercial-OK, street/landmark scale), NYC 25/1 (a subway-car interior, unplaceable; 4 Skyfall-GS Apache-2.0 satellite-derived scenes HELD for Mike: partly diffusion-invented facades), Charlotte 0/0. Prior confirmed.
+CHOICE PER CITY: Charlotte and New York → build 3D from free lidar + footprints (photoreal splats are not reachable from free data: Charlotte's obliques are EagleView vendor-licensed; Mapillary CC BY-SA density unmeasured, needs a token). London → CC BY 4.0 SuperSplat scenes as landmark inserts once a georeferenced splat layer exists.
+NOT DONE: no scene is integrated yet (none ships a geo transform; each needs hand alignment, and the render-core splat layer does not exist); no RunPod job (RUNPOD_API_KEY absent in this session).
+STARVED: yes.
