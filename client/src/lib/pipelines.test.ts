@@ -202,3 +202,10 @@ test("every two line statuses differ in dash (on lines colour is commodity, so t
   assert.notEqual(JSON.stringify(PIPE_STATUS_CLASS_DASH.unknown), JSON.stringify([1, 1]), "not the approximate-route dash");
   for (const r of pipeStatusLegendRows(true)) assert.match(r.swatch, /^data:image\/svg\+xml/);
 });
+
+test("oil and crude lines are drawn in dark oil colours (human-directed 2026-12-14)", () => {
+  const lum = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
+  assert.ok(lum(PIPE_SUBSTANCE_COLOR.crude) < 0.15, "crude is near-black");
+  assert.ok(lum(PIPE_SUBSTANCE_COLOR.oil) < 0.3, "oil is a dark brown");
+  assert.ok(lum(PIPE_SUBSTANCE_COLOR.gas) > 0.4, "gas stays a light colour so it reads apart from oil");
+});
