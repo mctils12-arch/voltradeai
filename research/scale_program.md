@@ -458,3 +458,12 @@ bake step + R2 write access this session did not have); (c) raster-stack
 LOD: stop drawing full-globe overlay rasters whose tiles add nothing at
 the current view (a fully transparent area), then drop their globe mesh
 density on weak tiers.
+- 2026-12-14 (SCALE slice 2, v1.0.1701): POWER-GRID ZOOM HAND-OFF shipped
+  (lib/gridHandoff.ts; 2026-07-31 queue item 5). With a continent master on,
+  its regions start at master max zoom + 1; with every region on as well,
+  the master stops there. Same real data, all layers + terrain: sources
+  loading tiles at the US view 217-240 → 54-78, layers drawing 227-258 →
+  64-95. Frame time in SwiftShader unchanged within noise (the frame here is
+  terrain-mesh bound; the grid drew ~0 in the window). CI guard:
+  gridHandoff.test.ts. Full entry in experiments.md. The all-layers
+  baseline section (above, from the benchmark PR) has the ranked queue.
