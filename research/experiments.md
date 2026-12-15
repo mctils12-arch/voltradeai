@@ -125785,7 +125785,7 @@ STARVED: yes.
 
 ---
 
-## 2026-12-15 [PRODUCT] /data selected aircraft keeps moving on every frame the map draws, even when the device is overloaded (v1.0.1707)
+## 2026-12-15 [PRODUCT] /data selected aircraft keeps moving on every frame the map draws, even when the device is overloaded (v1.0.1709)
 
 TERRITORY: T-CLIENT (client/src/lib/air/planeMotion.ts, flightTrackLayer.ts, pages/datamap.tsx) + SHARED (package.json, research/*). Map Master Prompt Part 17 SPEED (Mike, 2026-12-15 screenshot: many layers on, "selected aircraft barely moving"); the companion of the terrain re-bake batching PR (#2080), one logical change each.
 FINDING (code read, this session): the selected plane's position is reckoned from time (planeMotion.ts), so a slow frame never puts it in the wrong place — but under the governor's overload flag with terrain on, selectedPlaneCadenceMs paces its refresh at 3 x 300 ms (~1.1 Hz) to stop it FORCING frames (each forced frame used to re-bake terrain 7-10x; 2026-07-31 probe). Between those ticks the plane was not advanced at all, even on the frames the map drew for other reasons — so on Mike's overloaded machine it moved about once a second while the map drew several frames between moves. That is the starvation.
