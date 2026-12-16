@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Globe as GlobeIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -124,6 +124,7 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // not a side viewer): the followed satellite resolves to a lit, tumbling
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
+import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
@@ -3608,7 +3609,8 @@ export default function DataMapPage() {
   // renders disabled with the reason in its title. Never a broken map,
   // never a silent failure.
   const [globeOn, setGlobeOn] = useState<boolean>(readGlobePref);
-  const [globeSupport, setGlobeSupport] = useState<"unknown" | "ok" | "unavailable">("unknown");
+  const [globeSupport, setGlobeSupport] = useState<GlobeSupport>("unknown");
+  const toggleGlobe = useCallback(() => setGlobeOn((v) => !v), []);
   // Style presets (worldview-globe G1): switch the BASE look on the one globe —
   // real-first geographic identities, no tactical FLIR/NVG. Persisted per browser.
   const [mapPreset, setMapPreset] = useState<string>(() => {
@@ -5310,7 +5312,7 @@ export default function DataMapPage() {
   // early return makes it free when nothing is selected.
   const selArrowRef = useRef<HTMLButtonElement | null>(null);
   // the map chrome the arrow must never cover
-  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, [data-vt-rail-btn], .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
+  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
   useEffect(() => {
     if (!mapReady) return;
     const map = mapRef.current;
@@ -5329,8 +5331,9 @@ export default function DataMapPage() {
           const w = c.clientWidth, h = c.clientHeight;
           const p = map.project([pos.lon, pos.lat]);
           const behind = !!map.transform?.isLocationOccluded?.({ lng: pos.lon, lat: pos.lat });
-          // keep clear of the map's own chrome: the button rail + search (left / top), the nav cluster (right,
-          // desktop), the bottom bars and Legend
+          // keep clear of the map's own chrome: the search field (top), the nav cluster (right, desktop), the
+          // bottom bars and Legend. The left inset is the one the button rail needed (12 + 44 + 28 px); the rail
+          // left the page 2026-12-16 and the arrow keeps its place.
           const phone = w < 768;
           arrow = edgeArrow({ x: p.x, y: p.y }, w, h, behind, { left: 84, top: 76, right: phone ? 28 : 180, bottom: phone ? 160 : 130 });
         } catch { arrow = null; }
@@ -17095,29 +17098,15 @@ export default function DataMapPage() {
                    onOpenTimeMachine={openTimeMachineCb} onOpenAnalyst={openAnalystCb} />
       )}
 
-      {/* THE LEFT RAIL holds ONE button: the globe/flat projection toggle (W1).
-          The fullscreen and base-map-style buttons left it on 2026-12-16
-          (owner's layout: "Style presets, fullscreen, units, exaggeration:
-          one settings popover behind a gear in the layers sheet"); both are
-          in Map settings now (components/MapSettings, the gear in the layers
-          sheet's header). The icon shows the action the button performs.
-          Disabled-with-reason when the runtime can't do globe; the map stays
-          flat, never broken. */}
-      {(() => {
-        const globeActive = globeOn && globeSupport !== "unavailable";
-        return (
-          <button className="vt-map-globe-btn" data-vt-globe data-vt-rail-btn="globe"
-                  aria-label={globeActive ? "Switch to flat map projection" : "Switch to 3D globe projection"}
-                  aria-pressed={globeActive}
-                  disabled={globeSupport === "unavailable"}
-                  title={globeSupport === "unavailable"
-                    ? "3D globe unavailable on this device (the map runtime lacks globe projection support) — flat map shown"
-                    : globeActive ? "Switch to flat map" : "Switch to 3D globe"}
-                  onClick={() => setGlobeOn((v) => !v)}>
-            {globeActive ? <FlatMapIcon size={18} /> : <GlobeIcon size={18} />}
-          </button>
-        );
-      })()}
+      {/* THE LEFT RAIL IS GONE (2026-12-16; owner's layout: "The screen at
+          rest has four things only": the search field top left, the
+          navigation cluster, the layers button, the status line). Its last
+          button, the globe/flat projection toggle (W1), is the 2D / 3D view
+          switch in the navigation cluster now (MapNavCluster's viewSwitch,
+          below; lib/viewSwitch): same state, same disabled-with-reason when
+          the runtime can't do globe. The fullscreen and base-map-style
+          buttons went to Map settings the same day (the gear in the layers
+          sheet's header). */}
       {/* W6 ANALYST pane. Its rail button is gone (removed 2026-12-16; owner's
           layout: the analyst leaves the main view): it opens from the search sheet's
           "Ask the analyst" entry and closes with its own X or Escape. The
@@ -17233,6 +17222,7 @@ export default function DataMapPage() {
         map={mapReady ? mapRef.current : null}
         mapReady={mapReady}
         suspended={spaceActive}
+        viewSwitch={{ globeOn, support: globeSupport, onToggle: toggleGlobe }}
         // BOTH input systems, everywhere (human 2026-07-20: "i want both
         // the new controls and mouse"): buttons always; the mouse stays
         // NATIVE (left-drag pans) except in the flight view, where the

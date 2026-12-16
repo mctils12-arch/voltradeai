@@ -83,6 +83,8 @@ test("the settings hold reads the open popover the page renders, and nothing sti
 
 test("near: within 64 px of a faded control's box; a press on a faded control is swallowed, one on open map is not", () => {
   assert.equal(CHROME_NEAR_PX, 64);
+  // a faded control's box (a 44 px one, 12 px in: the size of the phone's Legend pill; the name is from the days
+  // this was a rail button's box, and the geometry asserted is the same)
   const rail = { left: 12, top: 12, right: 56, bottom: 56 };
   assert.equal(boxDistance(30, 30, rail), 0);
   assert.equal(boxDistance(120, 30, rail), 64);
@@ -103,7 +105,14 @@ test("the CSS fades exactly CHROME_FADE_SELECTOR, hides from hit-testing, and dr
   const list = CHROME_FADE_SELECTOR.split(",").map((x) => x.trim()).join(", ");
   const hidden = new RegExp(`\\.vt-map-page\\[data-vt-chrome="hidden"\\] :is\\(${list.replace(/[[\]().-]/g, "\\$&")}\\) \\{\\s*opacity: 0; pointer-events: none;`);
   assert.match(css, hidden);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*:is\(\[data-vt-rail-btn\], \.vt-legend-float, \.vt-map-statusbar\) \{ transition: none; \}/);
-  // the nav cluster and the layers button are not faded
-  assert.ok(!/vt-map-nav|vt-map-fab/.test(CHROME_FADE_SELECTOR));
+  // 2026-12-16: the list is the Legend and the status line. The rail's buttons led it until the rail left the page;
+  // its last button, the 2D/3D switch, is in the nav cluster now and so stopped fading (lib/viewSwitch.test.ts
+  // pins that no rail button returns). Every rule of the fade is asserted on the new list, none dropped.
+  assert.equal(CHROME_FADE_SELECTOR, ".vt-legend-float, .vt-map-statusbar");
+  const shown = new RegExp(`\\.vt-map-page :is\\(${list.replace(/[[\]().-]/g, "\\$&")}\\) \\{\\s*transition: opacity 250ms ease;`);
+  assert.match(css, shown);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*:is\(\.vt-legend-float, \.vt-map-statusbar\) \{ transition: none; \}/);
+  // the nav cluster (with the 2D/3D switch in it), the search field and the layers button are not faded
+  assert.ok(!/vt-map-nav|vt-map-fab|vt-nav-|data-vt-nav|data-vt-globe|vt-map-search|rail/.test(CHROME_FADE_SELECTOR));
+  assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ""), /data-vt-rail-btn/, "a rule for a rail button is left in index.css");
 });

@@ -2313,6 +2313,16 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 @media (min-width: 640px) and (max-width: 1279px) {
   .vt-map-page[data-vt-analyst-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
 }
+/* 2026-12-16: the 2D / 3D switch stands under that button (bottom 44-88px),
+   so the pair reaches the sheet's last rows wherever it is shown beside an
+   open sheet. The same room is kept in the two cases that had none: the
+   Time Machine open (640-867px) and the search sheet open (640-1279px). */
+@media (min-width: 640px) and (max-width: 867px) {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
+}
+@media (min-width: 640px) and (max-width: 1279px) {
+  .vt-map-page[data-vt-search-open="true"][data-vt-panel-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
+}
 .vt-layer-panel-head {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 10px 8px 14px;
@@ -2651,8 +2661,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    (research/directives/satellite_ui_design_2026-07-18.dc.html screens
    1a/1b/1c/1d/1f/1g): header + one stat-chip row + action buttons always
    visible; EVERYTHING else behind DETAILS ▾ scrolling INSIDE the card.
-   Anchored LEFT of the map, clear of the top-left control column (buttons
-   at left:12 width 44 → card starts at 68px) — provably never overlaps the
+   Anchored LEFT of the map at 68px, the inset the top-left control column
+   needed (buttons at left:12 width 44; the column left the page 2026-12-16
+   and the card keeps its place) — provably never overlaps the
    LAYERS panel (right edge), zoom controls (bottom-left), or the style
    switcher (bottom-center) at ≥1280px. */
 .vt-site-card {
@@ -3284,12 +3295,11 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-rp-sheet .vt-rp-btn { flex: 0 0 auto; }
 @media (max-width: 639px) { .vt-rp-sheet .vt-icon-btn { width: 44px; height: 44px; } }
 /* a phone's picker sheet owns the bottom of the map while it is open: the
-   floating Legend, the nav button and the left rail's buttons step aside
+   floating Legend and the nav buttons (north lock, 2D / 3D) step aside
    instead of sitting under it; closing the picker brings them back */
 @media (max-width: 767px) {
   .vt-map-page[data-vt-region-picker-open="true"] .vt-legend-float,
-  .vt-map-page[data-vt-region-picker-open="true"] .vt-nav-fab,
-  .vt-map-page[data-vt-region-picker-open="true"] [data-vt-rail-btn] { display: none !important; }
+  .vt-map-page[data-vt-region-picker-open="true"] .vt-nav-fab { display: none !important; }
 }
 
 /* v2.3 fullscreen map mode: hide site nav for a full-viewport map */
@@ -3300,25 +3310,11 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 @media (max-width: 639px) {
   body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
-/* THE LEFT RAIL holds one button: the globe/flat projection toggle (W1), in
-   the top slot. The fullscreen button (was top 12) and the base-map-style
-   menu (was top 112) left the rail on 2026-12-16 (owner's layout: "Style
-   presets, fullscreen, units, exaggeration: one settings popover behind a
-   gear in the layers sheet"); the 2D/3D switch moves up from 62 so the rail
-   has no hole. Top-left column: the layers panel owns the right edge, the
-   status line the bottom-left, so this column collides with nothing. */
-.vt-map-globe-btn {
-  position: absolute; top: 12px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-globe-btn:hover:not(:disabled) { color: var(--accent-bright); }
-.vt-map-globe-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-.vt-map-globe-btn:active:not(:disabled) { transform: scale(0.96); }
-.vt-map-globe-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+/* (THE LEFT RAIL is gone, 2026-12-16. Its fullscreen button and style menu
+   went to the Map settings popover below; its last button, the globe/flat
+   projection toggle, is the 2D / 3D view switch in the navigation cluster:
+   .vt-nav-view, beside the .vt-nav-cluster rules. The search field has the
+   top-left corner.) */
 
 /* MAP SETTINGS (components/MapSettings + lib/mapSettings; owner's layout
    2026-12-16) — the gear in the layers sheet's header and the one popover
@@ -3376,9 +3372,11 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    short of the header's three buttons (about data labels, the gear, close)
    so none of them sits under it; while the search itself is in use (its
    sheet open) it takes its full width back. Was: the field covered the
-   "about data labels" button whenever the sheet was open below 580px. */
+   "about data labels" button whenever the sheet was open below 580px.
+   (The field starts at 12px since the rail left, 2026-12-16; it was 68px
+   and 220px. Its right edge is where it was: 152px short of the page's.) */
 @media (max-width: 639px) {
-  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { width: min(360px, calc(100% - 220px)); }
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { width: min(360px, calc(100% - 164px)); }
 }
 /* a row of base-style pills (Map settings: the map style and chart view groups) */
 .vt-preset-pills {
@@ -3511,9 +3509,9 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 
 /* ── W6 ANALYST pane (console charter) ──────────────────────────────────
    No rail button since 2026-12-16 (it opens from the search sheet's "Ask
-   the analyst" entry). Panel: desktop/tablet side panel anchored
-   RIGHT of the control column (left 64px) so it can never cover the
-   column, the bottom-left zoom/scale cluster, or the top-right layers
+   the analyst" entry). Panel: desktop/tablet side panel at left 64px
+   (right of where the control column stood until 2026-12-16; the panel
+   keeps its place), clear of the bottom-left scale line and the top-right layers
    panel (width capped to clear an open 320px panel at 768px). Phone:
    bottom sheet, same pattern as the detail card (.vt-site-card). */
 .vt-analyst-panel {
@@ -3706,7 +3704,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* ── W3 TIME SCRUBBER panel (console charter) ─────────────────────────────
    No rail button since 2026-12-16 (it opens from the search sheet's "Replay
    this view" entry and from a plane's or ship's card). Panel: compact side
-   panel anchored right of the control column at desktop/tablet (left 64px,
+   panel at desktop/tablet (left 64px, right of where the control column
+   stood until 2026-12-16;
    top 162px: under the search field and the HISTORICAL badge's row, where it
    has always been), bottom sheet at phone widths — identical layout family
    to the analyst panel, just a fixed short height (no scrolling message
@@ -4744,11 +4743,45 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-nav-ctr { background: transparent; border: 1px dashed rgba(130, 170, 230, 0.25); cursor: default; }
 .vt-nav-ctr:hover { background: transparent; border-color: rgba(130, 170, 230, 0.25); }
-/* short viewports: compact variant (handoff @media max-height 640) */
-@media (max-height: 640px) {
+/* THE 2D / 3D VIEW SWITCH (lib/viewSwitch, drawn by MapNavCluster; owner's
+   layout 2026-12-16: the switch is "folded into" the navigation cluster. It
+   was the left rail's last button). Both views are written on it and the one
+   the map is drawn in is lit. One family, three forms: the wide pill above
+   RESET VIEW, a button in the minimized chip, and (further down, with the
+   .vt-nav-fab rules) a round button under the north-lock button wherever
+   the cluster folds to that button. */
+.vt-nav-view { gap: 4px; padding: 0 5px; }
+.vt-nav-btn.vt-nav-view-chip { width: auto; min-width: 60px; }
+.vt-nav-view-opt {
+  flex: 1 1 0; padding: 5px 0; border: 1px solid transparent; border-radius: 7px; text-align: center;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.6px; line-height: 1;
+  color: var(--flight-ink-dim); pointer-events: none;
+}
+.vt-nav-view-opt[data-on] {
+  color: var(--flight-ink); background: var(--flight-accent-soft); border-color: var(--flight-accent);
+}
+.vt-nav-view:disabled, .vt-nav-viewfab:disabled { opacity: 0.45; cursor: not-allowed; }
+.vt-nav-btn.vt-nav-view:disabled { background: transparent; border-color: transparent; }
+/* short viewports: compact variant (handoff @media max-height 640).
+   2026-12-16: the 2D / 3D pill makes the cluster 48px taller (54px on a touch
+   screen), so the compact variant starts 15px sooner with a mouse and 63px
+   sooner on a touch screen, and a tighter one follows it, so that the whole
+   cluster is still drawn at every height at which it was drawn whole before
+   the pill joined it. Measured in the built page (desktop nav, cluster box =
+   viewport - 88px): with a mouse the full cluster is 567px (was 519), the
+   compact one 487px (was 443), the tight one 433px; on a touch screen 615px
+   (was 561), 535px (was 485) and 481px. The tight variant changes spacing
+   and the dial's size only: every button keeps its size. */
+@media (max-height: 655px), (pointer: coarse) and (max-height: 703px) {
   .vt-nav-cluster { gap: 6px; }
   .vt-nav-cluster .vt-nav-lbl { display: none; }
   .vt-nav-compass { width: 72px; height: 72px; }
+}
+@media (max-height: 574px), (pointer: coarse) and (max-height: 622px) {
+  .vt-nav-cluster { gap: 4px; }
+  .vt-nav-compass { width: 52px; height: 52px; }
+  .vt-nav-btncol { gap: 4px; padding: 4px; }
+  .vt-nav-dpad { gap: 2px; padding: 4px; }
 }
 /* touch: 44px targets (DESIGN.md floor; handoff 38px stays on fine pointers) */
 @media (pointer: coarse) {
@@ -4771,6 +4804,45 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   width: auto; padding: 0 16px; border-radius: 22px;
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 1px;
   font-weight: 600;
+}
+/* the 2D / 3D view switch in its round form: the same button, in the same
+   column, UNDER the north-lock button (bottom 44 = 96 - 44 - 8), so the two
+   share the footprint the layers sheet already keeps clear for that button
+   (.vt-layer-panel's 152px scroll room) and neither enters the band the
+   open phone Legend uses (64px in from each edge). It is a .vt-nav-fab:
+   wherever that button is shown or hidden, so is this one, and it lifts
+   with it over the selection bar (.vt-card-bar). */
+.vt-nav-fab.vt-nav-viewfab { bottom: 44px; flex-direction: column; gap: 1px; padding: 0; }
+.vt-nav-viewfab .vt-nav-view-opt { flex: none; width: 28px; padding: 0; line-height: 13px; border-radius: 5px; }
+.vt-nav-viewfab:hover:not(:disabled) { border-color: var(--flight-accent); }
+.vt-nav-viewfab:active:not(:disabled) { transform: scale(0.96); }
+/* …and where something else stands in that spot it goes elsewhere, so it
+   covers nothing (Standing UI Law):
+   - a phone's analyst sheet (bottom 10px, up to 72% of the page; its send
+     button is in that corner): the switch takes the top-left corner, which
+     the search field has left for the sheet;
+   - a phone's Time Machine sheet (the north-lock button moves up under the
+     layers button; a second button under it would squeeze the Map settings
+     popover and, on a short phone, reach the sheet): the switch takes the
+     top-left column, under the HISTORICAL badge's row, opposite the
+     north-lock button (the search field is away there too);
+   - the year bar of the nuclear-test and earthquake-history layers on a
+     phone (bottom 74px, the page's width): the switch stands above the
+     north-lock button instead of under it;
+   - a phone's layers sheet (lead's review, 2026-12-16): under the
+     north-lock button the switch stood on the sheet's right column, where
+     every row's on/off switch is, so two rows' switches could be covered at
+     once. With the sheet open it takes the top-left column (12,68), on the
+     strip of map the sheet leaves, under the search field. Not while the
+     search's own sheet is open: that sheet covers the column. (The
+     north-lock button still floats over the sheet, as it did before this
+     change; that is the other session's open change to settle.) The
+     analyst's and the Time Machine's rules follow this one and win. */
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-viewfab { top: 68px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page[data-vt-analyst-open="true"] .vt-nav-viewfab { top: 12px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-nav-viewfab { top: 68px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page:has(.vt-nuke-timebar) .vt-nav-viewfab { bottom: 148px; }
 }
 /* phone: the cluster is TOO MUCH (human 2026-07-20) — no expandable
    controls at all; the FAB *is* the control (north lock: tap = face
@@ -6308,6 +6380,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page:has(.vt-card-bar) .vt-flight-profile { bottom: 76px; }
   .vt-map-page:has(.vt-card-bar) .vt-legend-float { bottom: 132px; }
   .vt-map-page:has(.vt-card-bar) .vt-nav-fab { bottom: 172px; }
+  .vt-map-page:has(.vt-card-bar) .vt-nav-viewfab { bottom: 120px; }
   .vt-map-page:has(.vt-card-bar) .maplibregl-ctrl-bottom-left,
   .vt-map-page:has(.vt-card-bar) .maplibregl-ctrl-bottom-right { bottom: 76px; }
   .vt-map-page .vt-site-card.vt-site-card-min.vt-card-bar {
@@ -6556,27 +6629,31 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
    carries data-vt-chrome="shown" | "hidden"; the selector list below is
    CHROME_FADE_SELECTOR (a test keeps them equal). Hidden = transparent and
    not hit-testable (the elements are also `inert`, so not focusable). The
-   nav cluster and the layers button are not in the list: they never fade. */
-.vt-map-page :is([data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar) {
+   nav cluster and the layers button are not in the list: they never fade.
+   (2026-12-16: the left rail's buttons led this list; the rail is gone and
+   its last button, the 2D / 3D switch, lives in the nav cluster, which the
+   owner keeps at rest. What fades: the Legend and the status line.) */
+.vt-map-page :is(.vt-legend-float, .vt-map-statusbar) {
   transition: opacity 250ms ease;
 }
-.vt-map-page[data-vt-chrome="hidden"] :is([data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar) {
+.vt-map-page[data-vt-chrome="hidden"] :is(.vt-legend-float, .vt-map-statusbar) {
   opacity: 0; pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   /* no animated fade: they still hide, at once */
-  .vt-map-page :is([data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar) { transition: none; }
+  .vt-map-page :is(.vt-legend-float, .vt-map-statusbar) { transition: none; }
 }
 
 /* ── the map's one search field (GridVision Workstream C item 3, first slice,
-   2026-12-10; components/MapSearch.tsx). Top left, right of the button rail
-   and left of the layers button; its sheet opens under it. While the sheet is
+   2026-12-10; components/MapSearch.tsx). The top-left corner (12px in, where
+   the button rail stood until 2026-12-16; the field was at 68px beside it),
+   left of the layers button; its sheet opens under it. While the sheet is
    open the floating Legend steps aside (its "?" brings it back), and below
    1280px the nav cluster folds to its north-lock button, as it does for the
    analyst pane, so the sheet never sits on it. Targets are 44px. */
 .vt-map-search {
-  position: absolute; top: 12px; left: 68px; z-index: 13;
-  width: min(360px, calc(100% - 136px));
+  position: absolute; top: 12px; left: 12px; z-index: 13;
+  width: min(360px, calc(100% - 80px));
   font-family: var(--font-body);
 }
 .vt-map-search-field {
@@ -6638,9 +6715,11 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page[data-vt-search-open="true"] .vt-nav-fab { display: flex; }
   .vt-map-page[data-vt-search-open="true"] .vt-nav-cluster { display: none; }
 }
-/* phone: the sheet stops above the north-lock button and the scale bar */
+/* phone: the sheet stops above the north-lock button and the scale bar; field
+   and sheet end 68px short of the page's right edge, clear of the layers
+   button and of the column the north-lock and 2D / 3D buttons stand in */
 @media (max-width: 767px) {
-  .vt-map-search { width: calc(100% - 136px); }
+  .vt-map-search { width: calc(100% - 80px); }
   .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
   .vt-map-search-opt-title { font-size: 14px; }
 }
