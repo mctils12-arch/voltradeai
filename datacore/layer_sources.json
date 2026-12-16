@@ -1302,6 +1302,11 @@
    "source": "row",
    "row": "dataset:dams",
    "note": "client reads /tiles/dams.pmtiles + dams.meta.json (scripts/dams_build.py; USACE NID national GeoPackage)"
+  },
+  "comm_towers": {
+   "source": "row",
+   "row": "dataset:comm_towers",
+   "note": "client reads /tiles/comm_towers.pmtiles + comm_towers.meta.json (scripts/comm_towers_build.py; FCC ASR weekly r_tower.zip via data.fcc.gov)"
   }
  }
 }
