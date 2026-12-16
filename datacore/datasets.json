@@ -146,6 +146,28 @@
    }
   },
   {
+   "id": "comm_towers",
+   "label": "Communication towers (FCC Antenna Structure Registration)",
+   "layer": "comm_towers",
+   "storage": "repo",
+   "builder": "scripts/comm_towers_build.py",
+   "artifacts": [
+    "client/public/tiles/comm_towers.meta.json",
+    "client/public/tiles/comm_towers.pmtiles"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 720,
+   "budget_s": 1800,
+   "builder_args": [
+    "--registry"
+   ],
+   "rebuild_note": "The FCC republishes the complete ASR file weekly (Sunday); a weekly rebuild tracks it, and past 30 days new and dismantled structures are missing.",
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   }
+  },
+  {
    "id": "dams",
    "label": "US dams (USACE National Inventory of Dams)",
    "layer": "dams",

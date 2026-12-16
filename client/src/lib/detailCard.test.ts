@@ -225,7 +225,7 @@ const INVENTORY = [
   "radiation", "nukeaccident", "nukefacility", "port", "celestial", "military_installation", "methaneplume",
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",
   "ironsteelplant", "chemicalplant", "lngshipyard", "steelrawmaterials", "spaceweather", "nrcreactor",
-  "cancercounty", "meteor", "cable", "platform", "pipeline", "windturbine","dam", "boundary", "timezone", "line", "oceansensor",
+  "cancercounty", "meteor", "cable", "platform", "pipeline", "windturbine","dam","commtower", "boundary", "timezone", "line", "oceansensor",
 ];
 
 test("every inventoried layer kind opens the one shared card", () => {
