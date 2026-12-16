@@ -2838,6 +2838,30 @@
    "description": "Active NWS warnings/watches with polygons, colored by severity, ~10-min refresh. Official alerts displayed as-is; zone-coded alerts without polygons are counted, not drawn (follow-up filed). Not for safety-of-life use."
   },
   {
+   "id": "lightning",
+   "name": "Lightning (NOAA GOES GLM)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "moderate",
+   "countUnit": "flashes",
+   "source": "NOAA GOES-R Geostationary Lightning Mapper, Level 2 flashes (GLM-L2-LCFA) from GOES-19 (GOES-East) and GOES-18 (GOES-West), NOAA Open Data on AWS (public domain, keyless); decoded by glm_lightning.py, served by server/glmLightning.ts",
+   "description": "Every lightning flash (in-cloud and cloud-to-ground alike) the two operational GOES lightning mappers saw in the last 15 minutes, one symbol per flash, colour and brightness by age (under 1 min, 1-5 min, 5-15 min; the fade runs on the shared frame loop). LATENCY: NOAA publishes one file per 20 s about 1-3 s after it closes; the server reads new files every minute while anyone is looking, so the newest flash is typically 20-90 s old; the status line gives each satellite's newest-file age. COVERAGE: only inside each GLM's field of view (the dashed boxes are the field-of-view bounds each file publishes; NOAA states coverage to about 52-54 degrees latitude over the Americas, Atlantic and eastern Pacific) — no flash outside them means no coverage, not clear sky; Europe, Africa east of ~11 W, Asia and Alaska are not covered. HEIGHT: GLM measures no altitude; its positions are navigated onto an assumed lightning ellipsoid 14 km above the equator and 6 km above the poles, and each card states that nominal cloud height (not measured); the symbol is drawn at its map position. GLM detects about 70-90% of flashes within a few km (worse near the edge of view); where East and West overlap a flash can appear twice, once per satellite. Checked 2026-12-16: one live read of 14 files (7 per satellite) decoded 424 flashes, newest 29 s old. RAW, no predictive claim; not for safety-of-life use. Off by default.",
+   "altitudeRef": "msl",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US government work, public domain (NOAA Open Data Dissemination on AWS)",
+    "commercialOk": true,
+    "updateFreq": "NOAA: a file every 20 s per satellite; our shared read every 60 s while the layer is in use",
+    "resolution": "GLM pixel 8 km at nadir to 14 km at the edge; flash position = energy-weighted centroid",
+    "coverage": "GOES-East + GOES-West GLM fields of view, to ~52-54 degrees latitude (Americas, Atlantic, eastern/central Pacific)",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "spaceweather",
    "name": "Space weather (NOAA SWPC)",
    "kind": "raw",

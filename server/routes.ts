@@ -115,6 +115,7 @@ import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
+import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -2032,6 +2033,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // claim. Zone-only alerts (no polygon) are COUNTED in the payload —
   // a visible cap, never silent. Boots eagerly.
   bootAlertsPoll();
+  // NOAA GOES GLM lightning flashes (keyless; polls only while in use)
+  registerLightningRoutes(app);
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
     if (!hit) {
