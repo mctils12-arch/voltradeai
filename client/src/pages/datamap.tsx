@@ -318,7 +318,7 @@ import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/
 import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
-import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, lineWidthExpression, lineOpacityExpression, lineLabelLayerDef } from "@/lib/lineHierarchy";
+import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, lineWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
 import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
@@ -1939,6 +1939,7 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><img src={r.swatch} width={26} height={8} alt="" aria-hidden /> {r.label}</span>
                     ))}
                     <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = what the source says it carries; line style = status as the source states it. Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
+                    <span className="vt-legend-note" data-vt-line-hierarchy>{LINE_HIERARCHY_LEGEND_NOTE}</span>
                   </>
                 )}
                 {enabled.plant_operations && (
@@ -4445,6 +4446,7 @@ export default function DataMapPage() {
   // ends) to the line's own card. A tap on a point feature, or the card
   // closing, clears it. Runs after the line pick (both deferred 0 ms).
   const tracerRef = useRef<LineTracer | null>(null);
+  const TRACE_CARD_KINDS = useMemo(() => new Set<Detail["kind"]>(["transmission", "pipeline", "cable", "line", "boundary", "timezone"]), []);
   const cableExtraRef = useRef<CableExtraDoc | null>(null);
   useEffect(() => {
     const map = mapRef.current;
@@ -4452,7 +4454,8 @@ export default function DataMapPage() {
     const tracer = createLineTracer(map as any, (s) => {
       if (!s) return;
       const rows = traceFacts(s);
-      setDetailState((d) => (d ? { ...d, facts: [...(d.facts || []).filter((r) => !TRACE_ROW_RE.test(r.label)), ...rows] } : d));
+      // only a LINE's card takes the rows (a card some other feature opened keeps its own)
+      setDetailState((d) => (d && TRACE_CARD_KINDS.has(d.kind) ? { ...d, facts: [...(d.facts || []).filter((r) => !TRACE_ROW_RE.test(r.label)), ...rows] } : d));
     });
     tracerRef.current = tracer;
     const unCables = registerTraceResolver("cable", cableTraceResolver(() => cableExtraRef.current));
@@ -4471,7 +4474,7 @@ export default function DataMapPage() {
           if (oe?.__vtAirClaim) { tracer.clear(); return; }
           // a clickable point (its own card) under the tap wins over the line beneath it
           const pts: Array<{ layer: { id: string; type: string } }> = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]]);
-          if (pts.some((f) => (f.layer.type === "symbol" || f.layer.type === "circle") && !f.layer.id.startsWith(TRACE_PREFIX) && clickTargetFor(map, f.layer.id))) { tracer.clear(); return; }
+          if (pts.some((f) => (f.layer.type === "symbol" || f.layer.type === "circle" || f.layer.type === "fill") && !f.layer.id.startsWith(TRACE_PREFIX) && clickTargetFor(map, f.layer.id))) { tracer.clear(); return; }
           const hit = pickLine(map as any, point, linePickRadii());
           if (!hit) { tracer.clear(); return; }
           tracer.trace(hit.layerId, hit.features as any);
