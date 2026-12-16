@@ -10817,6 +10817,157 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── WILDFIRE PERIMETERS battery ([PIPELINE] 2026-12-16; the /data map's fire_perimeters layer,
+  // /api/data/fire-perimeters via lib/firePerimeters.ts) ───────────────────────────────────────────────────
+  // Work order item 9: NIFC WFIGS current perimeters paired with the FIRMS hotspots. Mocked route serves 4 real
+  // WFIGS perimeters (scripts/fixtures/fire_perimeters_sample.json, server/firePerimeters.ts output, fetched_at
+  // rewritten at request time). Nothing requested while off; on: fill + outline + symbol, the legend draws the
+  // perimeter glyph from the registry per incident type; clicking Aspen Acres opens a card with containment,
+  // discovery, mapping date + age and agency, inside the window at 1440/768/390; off: layers and sources go.
+  // `--page perimeters` runs this battery alone.
+  if (!only || only === "data" || only === "perimeters") {
+    const fpFailures = [];
+    const fpInfo = {};
+    const fail = (m) => fpFailures.push("fire perimeters: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const fpErrors = [];
+    page.on("pageerror", (e) => fpErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "fire_perimeters");
+    const fx = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "fire_perimeters_sample.json"), "utf8"));
+    const apiCalls = [];
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.route("**/api/data/fire-perimeters*", (route) => {
+      apiCalls.push(route.request().url());
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...fx, fetched_at: new Date(Date.now() - 120_000).toISOString(), age_s: 120 }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const IDS = ["fire-perimeters-fill", "fire-perimeters-line", "fire-perimeters-sym"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = 0;
+      for (const s of ["fire-perimeters", "fire-perimeters-pt"]) { try { if (m.getSource(s)) src++; } catch {} }
+      let order = null;
+      try { const all = m.getStyle().layers.map((l) => l.id); order = ids.map((id) => all.indexOf(id)); } catch {}
+      return { layers, src, order };
+    }, IDS);
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickAspen = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // Aspen Acres' label point (inside the polygon), zoomed so the polygon fills the view
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-104.995, 38.0546], zoom: 9.5, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const px = m.project([-104.995, 38.0546]);
+            const hit = m.queryRenderedFeatures([px.x, px.y], { layers: ["fire-perimeters-fill"] });
+            const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return hit.length && under && under.closest(".maplibregl-canvas-container") ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: Aspen Acres' polygon is not under its label point`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-perimeters-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking the perimeter opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      fpInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      if (c?.title !== "Aspen Acres") fail(`${w}: card title "${c?.title}"`);
+      for (const k of ["Percent contained", "Discovered", "Perimeter mapped", "Protecting agency", "Mapped area (polygon)", "FIRMS hotspots inside"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/acres|ha\b/.test(c?.facts["Mapped area (polygon)"] || "")) fail(`${w}: area not formatted through units: "${c?.facts["Mapped area (polygon)"]}"`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-perimeters-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} requests before the layer is switched on`);
+      if (!(await flip("fire_perimeters", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === 3 && st.src === 2) break; }
+      fpInfo.layers = st;
+      if (st.layers.length !== 3 || st.src !== 2) fail(`expected fill + line + symbol over 2 sources, got ${JSON.stringify(st)}`);
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-fire-perimeter"]').length);
+      if (legend !== 3) fail(`the legend lists ${legend} of the 3 perimeter types`);
+      const statusTxt = await page.evaluate(() => document.querySelector('[data-vt-layer="fire_perimeters"]')?.textContent || "");
+      fpInfo.status = statusTxt.slice(0, 240);
+      if (!/perimeters/.test(statusTxt)) fail(`panel row does not count perimeters: "${statusTxt.slice(0, 120)}"`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-112, 42], zoom: 4.2, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-perimeters-1440.png") }).catch(() => {});
+      await clickAspen(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickAspen(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("fire_perimeters", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of fpErrors) fail("pageerror: " + e);
+    console.log("\n[FIRE PERIMETERS] " + JSON.stringify(fpInfo) + (fpFailures.length ? "\n  ✗ " + fpFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-perimeters", width: 1440, label: "fire-perimeters", screenshot: path.join(OUT, "data-perimeters-1440.png"),
+                   tti: null, perf: {}, failures: fpFailures, warnings: [], info: { firePerimeters: fpInfo } });
+  }
+
   // ── OCEAN SENSORS battery ([PRODUCT] 2026-12-15; the /data map's ocean_sensors layer,
   // client/public/ocean/ocean_sensors.json via lib/oceanSensors.ts) ─────────────────────────────────────
   // Owner 2026-12-15: "can we find these underwater sonar beacons ... look for it and then implement". Real map,
