@@ -10969,6 +10969,14 @@ async function main() {
       if (n < 20) fail(`only ${n} volume features rendered over New York, tilted`);
       await page.screenshot({ path: path.join(OUT, "data-airspace-1440.png") }).catch(() => {});
       asInfo.framesOn = await frameRun().catch((e) => ({ error: String(e?.message || e) }));
+      // attribution (measurement only): the same run with parts of the layer hidden, then everything shown again
+      const vis = (ids, v) => page.evaluate(([ids, v]) => { for (const id of ids) { try { window.__vtMap.setLayoutProperty(id, "visibility", v); } catch { /* custom layer */ } } }, [ids, v]);
+      const hideRims = () => page.evaluate(() => { const m = window.__vtMap; window.__vtRimHold = m.getLayer("faa-airspace-rims")?.implementation; try { m.removeLayer("faa-airspace-rims"); } catch { /* gone */ } });
+      await hideRims();
+      asInfo.framesNoRims = await frameRun().catch((e) => ({ error: String(e?.message || e) }));
+      await vis(["faa-airspace-vol"], "none");
+      asInfo.framesFootprintOnly = await frameRun().catch((e) => ({ error: String(e?.message || e) }));
+      await vis(["faa-airspace-vol"], "visible");
       await page.screenshot({ path: path.join(OUT, "data-airspace-tilt-1440.png") }).catch(() => {});
       await viewNyc();
       await clickJfk(1440);

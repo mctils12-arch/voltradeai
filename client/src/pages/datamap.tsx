@@ -1768,7 +1768,20 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions || enabled.faa_airspace) && (
+          {/* 3D FAA airspace (lib/airspace3d.ts): its own section, rows from the map's icon registry */}
+          {enabled.faa_airspace && (
+            <div className="vt-legend-sec" data-vt-legend-sec="faa_airspace">
+              <div className="vt-legend-sec-head">Airspace (FAA)</div>
+              <div className="vt-legend-items">
+                {AIRSPACE_CLASSES.map((c) => (
+                  <LegendIcon key={c} icon={AIRSPACE_ICON} color={AIRSPACE_CLASS_COLOR[c]} label={AIRSPACE_CLASS_LABEL[c]} />
+                ))}
+                <span className="vt-legend-chip" data-vt-airspace-d=""><i style={{ borderRadius: 2, border: `1.5px dashed ${AIRSPACE_CLASS_COLOR.D}` }} /> Class D outline (dashed, as charted)</span>
+                <span className="vt-legend-note">FAA Class B/C/D airspace: each shelf a translucent volume from its published floor to its ceiling, with rims at both; tilt the map to see the stack. Heights MSL (above the airport's field elevation with 3D terrain on). Cycle on the status line. Not for navigation.</span>
+              </div>
+            </div>
+          )}
+          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Live Tracking</div>
               <div className="vt-legend-items">
@@ -1875,15 +1888,6 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.trains && <LegendIcon icon="vt-train" color="#2dd4bf" label="Train" />}
                 {enabled.cable_ships && <LegendIcon icon={CABLE_SHIP_ICON} color={CABLE_SHIP_COLOR} label={CABLE_SHIP_LABEL} />}
-                {enabled.faa_airspace && (
-                  <>
-                    {AIRSPACE_CLASSES.map((c) => (
-                      <LegendIcon key={c} icon={AIRSPACE_ICON} color={AIRSPACE_CLASS_COLOR[c]} label={AIRSPACE_CLASS_LABEL[c]} />
-                    ))}
-                    <span className="vt-legend-chip" data-vt-airspace-d=""><i style={{ borderRadius: 2, border: `1.5px dashed ${AIRSPACE_CLASS_COLOR.D}` }} /> Class D outline (dashed, as charted)</span>
-                    <span className="vt-legend-note">FAA Class B/C/D airspace: each shelf a translucent volume from its published floor to its ceiling, with rims at both; tilt the map to see the stack. Heights MSL (above the airport's field elevation with 3D terrain on). Cycle on the status line. Not for navigation.</span>
-                  </>
-                )}
                 {enabled.flight_restrictions && (
                   <>
                     {RESTRICTION_KIND_ORDER.map((k) => (
