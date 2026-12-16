@@ -12913,9 +12913,12 @@ async function main() {
           const row = document.querySelector('[data-testid="plane-watch-trips"]');
           const card = row?.closest(".vt-site-card") || row?.parentElement;
           const r = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); return { l: Math.round(q.left), r: Math.round(q.right), t: Math.round(q.top), b: Math.round(q.bottom), w: Math.round(q.width), h: Math.round(q.height) }; };
-          const watch = row ? row.querySelector("button") : null;
+          // (2026-12-16) Watch left this block for the card's fixed action row, beside Follow
+          const watch = card ? card.querySelector("[data-vt-plane-watch]") : null;
+          const follow = card ? card.querySelector("[data-vt-flight-follow]") : null;
           return { has: !!b, disabled: b ? b.disabled : null, text: b ? (b.textContent || "").trim() : null, title: b ? b.getAttribute("title") : null,
-            btn: r(b), watch: r(watch), card: r(card), vw: window.innerWidth, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
+            btn: r(b), watch: r(watch), follow: r(follow), block: r(row), inScroll: !!b && !!b.closest("[data-vt-card-scroll]"),
+            card: r(card), vw: window.innerWidth, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
         });
         const inside = (a, c) => a && c && a.l >= c.l - 1 && a.r <= c.r + 1;
 
@@ -12940,9 +12943,14 @@ async function main() {
         if (!/Replay this flight/.test(card.text || "")) fail(`@${tag}: the control reads "${card.text}"`);
         if (!inside(card.btn, card.card) || card.btn.r > card.vw + 1) fail(`@${tag}: the control leaves the card or the window ${JSON.stringify({ btn: card.btn, card: card.card, vw: card.vw })}`);
         if (!card.watch || card.watch.w < 4 || !inside(card.watch, card.card)) fail(`@${tag}: the watch control was pushed off the card ${JSON.stringify(card.watch)}`);
-        // one row with the watch control: the card's other rows do not move down (the legend floats over the
-        // card's lower half at 1440, so a taller card pushes the Plan changes control under it)
-        else if (Math.abs(card.watch.t - card.btn.t) > 1) fail(`@${tag}: the replay control takes its own row (top ${card.btn.t} vs the watch control's ${card.watch.t}); the card grows`);
+        // (2026-12-16, owner brief "The aircraft card: Watch vs Follow") the row Watch shared with this control is
+        // the fixed action row now, and its other half is Follow: Watch and Follow stay one row with the replay
+        // control shown, and the replay control heads the flight block in the scroll region, on the one row that
+        // Follow's old button gave back (so the card's other rows still do not move down)
+        else if (!card.follow || Math.abs(card.watch.t - card.follow.t) > 1) fail(`@${tag}: the watch and follow controls are not one row with the replay control shown (tops ${card.watch.t} and ${card.follow?.t})`);
+        else if (card.btn.t < card.watch.b - 1) fail(`@${tag}: the replay control (top ${card.btn.t}) is not below the fixed action row (bottom ${card.watch.b})`);
+        if (!card.inScroll) fail(`@${tag}: the replay control is not in the card's scroll region`);
+        if (card.block && card.btn.t - card.block.t > 16) fail(`@${tag}: the replay control is not at the head of the flight block (${card.btn.t - card.block.t}px down it); the card grows`);
         if (card.pageOver > 1) fail(`@${tag}: the page overflows sideways by ${card.pageOver}px with the control shown`);
         if (w < 640 && card.btn.h < 44) fail(`@${tag}: the control is ${card.btn.h}px tall (44 on a phone)`);
         await page.locator('[data-testid="plane-watch-trips"]').scrollIntoViewIfNeeded().catch(() => {});
@@ -13342,8 +13350,9 @@ async function main() {
   // ── THE ONE DETAIL CARD (owner 2026-12-15, by voice on his Galaxy S24; lib/detailCard.ts). A live plane is
   // picked by tapping it on the map, at 390, the S24's 412×915, 768 and 1440:
   //   - below 768 px the card fills the map area as ONE page: no DETAILS expander, no sheet handle, the body
-  //     open, a sticky header with "Show on map" and close; it scrolls by itself (overscroll contained) and
-  //     nothing inside it scrolls on its own;
+  //     open, a header with "Show on map" and close fixed above its one scroll region (2026-12-16: the region
+  //     under the header, and under a plane's Watch / Follow row; it was the whole page with a sticky header);
+  //     the region scrolls by itself (overscroll contained) and nothing else in the card scrolls;
   //   - every control in the card is at least 44 × 44 px there, and no two controls' boxes touch;
   //   - the planned-route and flown-track toggles never overlap each other, the plan's provenance line, or
   //     anything else, and stay inside the card and the window at every width;
@@ -13463,16 +13472,30 @@ async function main() {
             const ox = Math.min(a.r.r, b.r.r) - Math.max(a.r.l, b.r.l), oy = Math.min(a.r.b, b.r.b) - Math.max(a.r.t, b.r.t);
             if (ox > 0.5 && oy > 0.5) touching.push(`${a.name} ∩ ${b.name}`);
           }
-          // nested scrollers: anything inside the card that scrolls on its own
-          const inner = [...card.querySelectorAll("*")].filter((el) => { const s = getComputedStyle(el); return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2; })
+          // the card's ONE scroll region (2026-12-16): everything under the header and a plane's action row
+          const region = card.querySelector("[data-vt-card-scroll]");
+          const rs = region ? getComputedStyle(region) : null;
+          const headEl = card.querySelector(".vt-site-card-head");
+          // nested scrollers: anything inside the card, other than that region, that scrolls on its own
+          const inner = [...card.querySelectorAll("*")].filter((el) => { const s = getComputedStyle(el); return el !== region && /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2; })
             .map((el) => (el.className || el.tagName).toString().slice(0, 50));
           const plan = card.querySelector("[data-vt-plan-toggle]"), flown = card.querySelector("[data-vt-flown-toggle]"), prov = card.querySelector("[data-vt-plan-provenance]");
-          const coveredBy = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); const cx = q.left + q.width / 2, cy = q.top + q.height / 2; if (cy < 0 || cy > innerHeight) return "offscreen"; const top = document.elementFromPoint(cx, cy); return top && !el.contains(top) && !top.contains(el) ? (top.className || top.tagName).toString().slice(0, 60) : null; };
+          // "offscreen" = its centre is outside the window OR scrolled out of the card's scroll region (2026-12-16: the
+          // side card ends above the altitude/time panel, so a row below the region's fold has the panel at its centre;
+          // it is scrolled into view and read again at the flown-track step below)
+          const coveredBy = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); const cx = q.left + q.width / 2, cy = q.top + q.height / 2; if (cy < 0 || cy > innerHeight) return "offscreen"; const v = visR(el); if (cx < v.l || cx > v.r || cy < v.t || cy > v.b) return "offscreen"; const top = document.elementFromPoint(cx, cy); return top && !el.contains(top) && !top.contains(el) ? (top.className?.baseVal ?? top.className ?? top.tagName).toString().slice(0, 60) : null; };
           return {
             card: R(card), map: mapPage ? R(mapPage) : null, vw: innerWidth, vh: innerHeight,
-            full: card.classList.contains("vt-card-full"), overscroll: cs.overscrollBehaviorY, overflowY: cs.overflowY, scrollable: card.scrollHeight > card.clientHeight + 4,
+            full: card.classList.contains("vt-card-full"), overscroll: rs ? rs.overscrollBehaviorY : "no scroll region", overflowY: rs ? rs.overflowY : "no scroll region",
+            scrollable: !!region && region.scrollHeight > region.clientHeight + 4, cardScrolls: /(auto|scroll)/.test(cs.overflowY) && card.scrollHeight > card.clientHeight + 2,
             detailsToggle: !!card.querySelector(".vt-card-details-toggle"), handle: !!card.querySelector(".vt-card-handle"), body: !!card.querySelector(".vt-card-detbody"),
-            showMap: !!card.querySelector("[data-vt-show-on-map]"), headSticky: getComputedStyle(card.querySelector(".vt-site-card-head")).position,
+            showMap: !!card.querySelector("[data-vt-show-on-map]"),
+            // the header is fixed: outside the scroll region and ending where it starts
+            headFixed: !!headEl && !!region && !region.contains(headEl) && headEl.getBoundingClientRect().bottom <= region.getBoundingClientRect().top + 1,
+            // (2026-12-16) the plane's action row and the docked altitude/time panel
+            watch: (() => { const el = card.querySelector("[data-vt-plane-watch]"); return el ? { ...R(el), inRegion: !!region && region.contains(el) } : null; })(),
+            follow: (() => { const el = card.querySelector("[data-vt-flight-follow]"); return el ? { ...R(el), inRegion: !!region && region.contains(el) } : null; })(),
+            profile: (() => { const p = document.querySelector(".vt-flight-profile"); if (!p) return null; const s = getComputedStyle(p); return s.display !== "none" && s.visibility !== "hidden" && p.getBoundingClientRect().height > 0 ? R(p) : null; })(),
             small, touching, inner, n: ctrls.length,
             plan: plan && R(plan), flown: flown && R(flown), prov: prov && R(prov), planCovered: coveredBy(plan), flownCovered: coveredBy(flown),
             rows: card.querySelectorAll("[data-vt-trip-row]").length, more: (card.querySelector("[data-vt-trips-all]")?.textContent || "").trim(),
@@ -13491,8 +13514,9 @@ async function main() {
           if (c.detailsToggle || c.handle) fail(`@${tag}: the full card still has a ${c.detailsToggle ? "DETAILS expander" : "sheet handle"}`);
           if (!c.body) fail(`@${tag}: the card's details are not open`);
           if (!c.showMap) fail(`@${tag}: no "Show on map" button`);
-          if (c.headSticky !== "sticky") fail(`@${tag}: the header is not sticky (${c.headSticky})`);
-          if (c.overscroll !== "contain" || !/auto|scroll/.test(c.overflowY)) fail(`@${tag}: the card does not scroll by itself with overscroll contained (${c.overflowY}, ${c.overscroll})`);
+          if (!c.headFixed) fail(`@${tag}: the header is not fixed above the card's scroll region`);
+          if (c.overscroll !== "contain" || !/auto|scroll/.test(c.overflowY)) fail(`@${tag}: the card's scroll region does not scroll by itself with overscroll contained (${c.overflowY}, ${c.overscroll})`);
+          if (c.cardScrolls) fail(`@${tag}: the card's own box scrolls as well as its scroll region`);
           if (c.inner.length) fail(`@${tag}: something inside the card scrolls on its own: ${c.inner.join(", ")}`);
           if (c.small.length) fail(`@${tag}: ${c.small.length} control(s) under 44×44 px: ${c.small.join(" · ")}`);
         } else if (c.full) fail(`@${tag}: the card went full-screen at a desktop width`);
@@ -13510,6 +13534,27 @@ async function main() {
           if (c.flownCovered && c.flownCovered !== "offscreen") fail(`@${tag}: the flown-track toggle is covered by ${c.flownCovered}`);
         }
         if (c.pageOver > 1) fail(`@${tag}: the page overflows sideways by ${c.pageOver}px`);
+
+        // ── THE ACTION ROW AND THE PANEL (owner brief "The aircraft card: Watch vs Follow"; built 2026-12-16): at every
+        // width Watch and Follow are one row directly under the header, outside the scroll region and inside the
+        // card; at the side-card widths the card ends above the docked altitude/time panel
+        if (!c.watch || !c.follow) fail(`@${tag}: the card's action row lacks ${!c.watch ? "Watch" : "Follow"}`);
+        else {
+          if (Math.abs(c.watch.t - c.follow.t) > 1) fail(`@${tag}: Watch and Follow are not one row (tops ${Math.round(c.watch.t)} and ${Math.round(c.follow.t)})`);
+          if (c.watch.inRegion || c.follow.inRegion) fail(`@${tag}: ${c.watch.inRegion ? "Watch" : "Follow"} is inside the card's scroll region (it scrolls away)`);
+          for (const [nm, r] of [["Watch", c.watch], ["Follow", c.follow]]) {
+            if (r.l < c.card.l - 1 || r.r > c.card.r + 1 || r.t < c.card.t - 1 || r.b > c.card.b + 1 || r.r > c.vw + 1) fail(`@${tag}: ${nm} leaves the card or the window ${JSON.stringify(r)}`);
+            if (phone && r.h < 43.5) fail(`@${tag}: ${nm} is ${Math.round(r.h)}px high on a phone (44)`);
+          }
+        }
+        if (!phone) {
+          await page.waitForSelector(".vt-flight-profile", { timeout: 8000 }).catch(() => null);
+          await page.waitForTimeout(400);
+          const v = await readCard();
+          dcInfo[`panel_${tag}`] = { cardBottom: v ? Math.round(v.card.b) : null, panelTop: v?.profile ? Math.round(v.profile.t) : null };
+          if (!v?.profile) fail(`@${tag}: the altitude/time panel is not on screen, so the card cannot be checked against it`);
+          else if (ovl(v.card, v.profile)) fail(`@${tag}: the card covers the altitude/time panel by ${Math.round(Math.min(v.card.b, v.profile.b) - Math.max(v.card.t, v.profile.t))}px (card bottom ${Math.round(v.card.b)}, panel top ${Math.round(v.profile.t)})`);
+        }
 
         // ── FOLLOW ↔ FREE LOOK, on the map (a phone folds its full card to the bar first)
         if (phone) { await page.click("[data-vt-show-on-map]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
@@ -13593,6 +13638,15 @@ async function main() {
         // ── the flown-track toggle
         await page.locator("[data-vt-flown-toggle]").scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({ path: path.join(OUT, `data-detailcard-routes-${tag}.png`) }).catch(() => {});
+        // scrolled into view, both route toggles are on screen and nothing is on top of them (the check at the top of
+        // the card can only say "offscreen" for a row below the scroll region's fold)
+        {
+          const v = await readCard();
+          for (const [nm, cov] of [["planned-route", v?.planCovered], ["flown-track", v?.flownCovered]]) {
+            if (cov === "offscreen") fail(`@${tag}: scrolled to, the ${nm} toggle is still not on screen`);
+            else if (cov) fail(`@${tag}: scrolled to, the ${nm} toggle is covered by ${cov}`);
+          }
+        }
         await page.click("[data-vt-flown-toggle]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(200);
         if ((await page.getAttribute("[data-vt-flown-toggle]", "aria-pressed").catch(() => null)) !== "false") fail(`@${tag}: the flown-track toggle does not switch off`);
@@ -13624,7 +13678,7 @@ async function main() {
           await page.mouse.move(box.x, box.y);
           for (let k = 0; k < 6; k++) { await page.mouse.wheel(0, 1200); await page.waitForTimeout(60); }
           await page.waitForTimeout(300);
-          const after = await page.evaluate(() => ({ st: document.querySelector(".vt-card-full")?.scrollTop ?? 0, cam: (() => { const m = window.__vtMap; return [m.getPitch(), m.getBearing(), m.getZoom()]; })() }));
+          const after = await page.evaluate(() => ({ st: document.querySelector(".vt-card-full [data-vt-card-scroll]")?.scrollTop ?? 0, cam: (() => { const m = window.__vtMap; return [m.getPitch(), m.getBearing(), m.getZoom()]; })() }));
           if (after.st < 10) fail(`@${tag}: the card did not scroll (scrollTop ${after.st})`);
           if (after.cam.some((v, i) => Math.abs(v - cam0[i]) > 0.01)) fail(`@${tag}: scrolling the card moved the map behind it (${JSON.stringify(cam0)} → ${JSON.stringify(after.cam)})`);
         }
@@ -17298,6 +17352,14 @@ async function main() {
   // And at the start and the end: turning Watch on or off never changes
   // Follow, turning Follow on or off never changes Watch, and neither
   // rebuilds the card or moves its scroll.
+  // THE CARD'S LAYOUT ([PRODUCT] 2026-12-16, the same brief's item 4: "Fixed
+  // header (identity + Watch + Follow), one scroll region for details, the
+  // altitude/time scrubber docked at the bottom with its minimize arrow
+  // working"), read with the card scrolled and again at 35 minutes: Watch
+  // and Follow are both in the window, on top at their centres, on one row,
+  // outside the card's one scroll region (they did not move when it was
+  // scrolled), 44 px high on the phone; on the desktop the card's box does
+  // not touch the altitude/time panel's, folded or open.
   // Run at a desktop and at a phone (412x915, the owner's S24 viewport, where
   // the card is a full-screen page), with nine archived flights in the card's
   // flight log so the log's rows are part of what is measured.
@@ -17421,7 +17483,7 @@ async function main() {
         const c = document.querySelector('.vt-site-card[role="dialog"]');
         if (!c) return { card: false };
         const follow = c.querySelector("[data-vt-flight-follow]");
-        const watch = c.querySelector('[data-testid="plane-watch-trips"] .vt-card-trips-actions > button.vt-satfinder-chip');
+        const watch = c.querySelector("[data-vt-plane-watch]");
         // the card's scroll region: its tallest element that really scrolls
         let sc = null;
         for (const el of [c, ...c.querySelectorAll("*")]) {
@@ -17437,7 +17499,8 @@ async function main() {
         return {
           card: true, sameCard: c.__vtLongWatchMark === 1,
           follow: follow ? follow.getAttribute("aria-pressed") : "absent",
-          watch: watch ? (/^★/.test(watch.textContent || "") ? "on" : "off") : "absent",
+          watch: watch ? (watch.getAttribute("aria-pressed") === "true" ? "on" : "off") : "absent",
+          followWords: follow ? (follow.textContent || "").trim() : null, watchWords: watch ? (watch.textContent || "").trim() : null,
           scrollTop: sc ? sc.scrollTop : null, scrollMax: sc ? sc.scrollHeight - sc.clientHeight : null, scrollers,
           cardNodes: c.querySelectorAll("*").length, pageNodes: document.querySelectorAll("*").length,
           trailLen: typeof window.__vtTrailLen === "number" ? window.__vtTrailLen : null,
@@ -17447,9 +17510,12 @@ async function main() {
       });
       const press = async (which) => {
         const sel = which === "follow" ? '.vt-site-card[role="dialog"] [data-vt-flight-follow]'
-          : '.vt-site-card[role="dialog"] [data-testid="plane-watch-trips"] .vt-card-trips-actions > button.vt-satfinder-chip';
+          : '.vt-site-card[role="dialog"] [data-vt-plane-watch]';
+        // a card without the control is reported by the caller ("the card has no … control"), not by a crash here
+        if (!(await page.locator(sel).count())) return false;
         await page.locator(sel).first().evaluate((el) => el.click(), null, { timeout: 2000 });
         await run(2_000, 500);
+        return true;
       };
       const cdp = await ctx.newCDPSession(page);
       const heapMB = async () => {
@@ -17468,12 +17534,68 @@ async function main() {
           out.push({ pressed: which, [which]: `${a[which]}->${b[which]}`, [other]: `${a[other]}->${b[other]}`, sameCard: b.sameCard, scroll: `${a.scrollTop}->${b.scrollTop}` });
           if (a[which] === "absent") { lwFailures.push(`longwatch @${lwW} ${label}: the card has no ${which === "watch" ? "Watch" : "Follow"} control`); continue; }
           if (a[which] === b[which]) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} did not change it (${a[which]})`);
+          // on and off read differently: a person can tell them apart without a hint
+          else if (a[`${which}Words`] === b[`${which}Words`]) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} changed its state (${a[which]} -> ${b[which]}) but not its words ("${b[`${which}Words`]}")`);
           if (a[other] !== b[other]) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} changed ${other === "watch" ? "Watch" : "Follow"} (${a[other]} -> ${b[other]})`);
           if (!b.card || !b.sameCard) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} rebuilt or closed the card`);
           if (a.scrollTop != null && b.scrollTop != null && Math.abs(a.scrollTop - b.scrollTop) > 1) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} moved the card's scroll (${a.scrollTop} -> ${b.scrollTop})`);
         }
         return out;
       };
+
+      /** THE FIXED ACTION ROW: where Watch and Follow are, against the window, the card's scroll region and the
+       *  docked altitude/time panel. `rowWas` = the two controls' tops before the card was scrolled. */
+      const readLayout = () => page.evaluate(() => {
+        const c = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!c) return null;
+        const box = (el) => { const q = el.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom, w: q.width, h: q.height }; };
+        const scrolls = (el) => { const oy = getComputedStyle(el).overflowY; return (oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 4; };
+        const regions = [c, ...c.querySelectorAll("*")].filter(scrolls);
+        const read = (sel) => {
+          const el = c.querySelector(sel);
+          if (!el) return null;
+          const q = box(el);
+          const top = document.elementFromPoint(q.l + q.w / 2, q.t + q.h / 2);
+          let inScroll = false;
+          for (let p = el.parentElement; p; p = p.parentElement) { if (regions.includes(p)) inScroll = true; if (p === c) break; }
+          return { ...q, inView: q.w > 0 && q.h > 0 && q.l >= -0.5 && q.t >= -0.5 && q.r <= innerWidth + 0.5 && q.b <= innerHeight + 0.5,
+            coveredBy: top && (top === el || el.contains(top)) ? null : String(top ? (top.className?.baseVal ?? top.className ?? top.tagName) : "nothing").slice(0, 60), inScroll };
+        };
+        const prof = document.querySelector(".vt-flight-profile");
+        const ps = prof ? getComputedStyle(prof) : null;
+        const shown = !!prof && ps.display !== "none" && ps.visibility !== "hidden" && prof.getBoundingClientRect().height > 0;
+        return { watch: read("[data-vt-plane-watch]"), follow: read("[data-vt-flight-follow]"), card: box(c), regions: regions.length,
+          profile: shown ? box(prof) : null, profileFolded: !!prof && prof.classList.contains("vt-flight-profile-min") };
+      });
+      const clearOfPanel = (L, label) => {
+        if (lwPhone) return; // the phone's card is the full-screen page; the panel is under it until "Show on map"
+        if (!L.profile) { lwFailures.push(`longwatch @${lwW} ${label}: the altitude/time panel is not on screen, so the card cannot be checked against it`); return; }
+        const ox = Math.min(L.card.r, L.profile.r) - Math.max(L.card.l, L.profile.l), oy = Math.min(L.card.b, L.profile.b) - Math.max(L.card.t, L.profile.t);
+        if (ox > 0.5 && oy > 0.5) lwFailures.push(`longwatch @${lwW} ${label}: the card covers the altitude/time panel by ${Math.round(oy)}px (card bottom ${Math.round(L.card.b)}, panel top ${Math.round(L.profile.t)})`);
+      };
+      const layout = async (label, rowWas) => {
+        const L = await readLayout();
+        if (!L) { lwFailures.push(`longwatch @${lwW} ${label}: no card to read the action row from`); return null; }
+        for (const [name, q] of [["Watch", L.watch], ["Follow", L.follow]]) {
+          if (!q) { lwFailures.push(`longwatch @${lwW} ${label}: the card has no ${name} control in its action row`); continue; }
+          if (!q.inView) lwFailures.push(`longwatch @${lwW} ${label}: ${name} is not in the window (${Math.round(q.l)},${Math.round(q.t)} ${Math.round(q.w)}x${Math.round(q.h)})`);
+          else if (q.coveredBy) lwFailures.push(`longwatch @${lwW} ${label}: ${name} is covered at its centre by ${q.coveredBy}`);
+          if (q.inScroll) lwFailures.push(`longwatch @${lwW} ${label}: ${name} is inside the card's scroll region (it scrolls away)`);
+          if (lwPhone && q.h < 43.5) lwFailures.push(`longwatch @${lwW} ${label}: ${name} is ${Math.round(q.h)}px high on the phone (44)`);
+          const was = rowWas?.[name];
+          if (was != null && Math.abs(q.t - was) > 1) lwFailures.push(`longwatch @${lwW} ${label}: ${name} moved ${Math.round(q.t - was)}px when the card was scrolled (it must stay put)`);
+        }
+        if (L.watch && L.follow) {
+          if (Math.abs(L.watch.t - L.follow.t) > 1) lwFailures.push(`longwatch @${lwW} ${label}: Watch and Follow are not on one row (tops ${Math.round(L.watch.t)} and ${Math.round(L.follow.t)})`);
+          else if (Math.min(L.watch.r, L.follow.r) - Math.max(L.watch.l, L.follow.l) > 0.5) lwFailures.push(`longwatch @${lwW} ${label}: Watch and Follow overlap`);
+        }
+        if (L.regions !== 1) lwFailures.push(`longwatch @${lwW} ${label}: the card has ${L.regions} scrolling areas (one scroll region, no nested scroll areas)`);
+        clearOfPanel(L, label);
+        return { watch: L.watch && [Math.round(L.watch.l), Math.round(L.watch.t), Math.round(L.watch.w), Math.round(L.watch.h)], follow: L.follow && [Math.round(L.follow.l), Math.round(L.follow.t), Math.round(L.follow.w), Math.round(L.follow.h)],
+          cardBottom: Math.round(L.card.b), panelTop: L.profile ? Math.round(L.profile.t) : null, regions: L.regions };
+      };
+      const row0 = await readLayout();
+      const rowWas = { Watch: row0?.watch?.t ?? null, Follow: row0?.follow?.t ?? null };
 
       // scroll the card once; nothing below touches it again
       await page.evaluate(() => {
@@ -17487,6 +17609,7 @@ async function main() {
       const s0 = await state();
       lwInfo.start = { follow: s0.follow, watch: s0.watch, scrollTop: s0.scrollTop, scrollMax: s0.scrollMax, scrollers: s0.scrollers, zoom: s0.zoom, pitch: s0.pitch };
       if (s0.scrollers > 1) lwWarnings.push(`longwatch @${lwW}: the card has ${s0.scrollers} scrolling areas at once (the brief asks for one scroll region, no nested scroll areas)`);
+      lwInfo.layoutScrolled = await layout("with the card scrolled", rowWas);
       lwInfo.independenceAtStart = await independence("at the start");
       // leave it watched and followed for the long run
       let s = await state();
@@ -17511,6 +17634,7 @@ async function main() {
         prevMinute = minute;
         await sample(minute);
       }
+      lwInfo.layoutAt35 = await layout("at 35 minutes", rowWas);
       await page.screenshot({ path: shot });
       const at = (m) => lwInfo.samples.find((x) => x.minute === m);
       const a5 = at(5), a35 = at(35);
@@ -17529,6 +17653,29 @@ async function main() {
       if (a35.heapMB - a5.heapMB > 40) lwFailures.push(`longwatch @${lwW}: the heap grew ${lwInfo.growth5to35.heapMB} MB between minute 5 and minute 35 after a forced collection (bounded at 40 MB)`);
       if (lwInfo.mutationsPerMinute["20-35"] > lwInfo.mutationsPerMinute["0-5"] * 2 + 60) lwFailures.push(`longwatch @${lwW}: the card changes ${lwInfo.mutationsPerMinute["20-35"]} times a minute after 20 minutes, ${lwInfo.mutationsPerMinute["0-5"]} in the first five (it must not grow with the minutes watched)`);
       lwInfo.independenceAtEnd = await independence("after 35 minutes");
+      // the altitude/time panel's minimize arrow works, and the card follows the panel's size: folded, the card
+      // may take the room; opened again, it ends above the panel once more (desktop; never a map event)
+      if (!lwPhone) {
+        const fold = async () => {
+          if (!(await page.locator(".vt-flight-profile-toggle").count())) return false;
+          await page.locator(".vt-flight-profile-toggle").first().evaluate((el) => el.click());
+          await run(2_000, 500);
+          return true;
+        };
+        const open0 = await readLayout();
+        if (!(await fold())) lwFailures.push(`longwatch @${lwW}: the altitude/time panel has no minimize arrow`);
+        else {
+          const folded = await readLayout();
+          if (!open0?.profile || !folded?.profile || !(folded.profile.h < open0.profile.h - 20) || folded.profileFolded === open0.profileFolded) lwFailures.push(`longwatch @${lwW}: the minimize arrow did not fold the altitude/time panel (${Math.round(open0?.profile?.h ?? -1)}px -> ${Math.round(folded?.profile?.h ?? -1)}px)`);
+          if (folded) clearOfPanel(folded, "with the panel folded");
+          await fold();
+          const again = await readLayout();
+          if (!again?.profile || !open0?.profile || Math.abs(again.profile.h - open0.profile.h) > 2) lwFailures.push(`longwatch @${lwW}: the arrow did not open the altitude/time panel again (${Math.round(again?.profile?.h ?? -1)}px, was ${Math.round(open0?.profile?.h ?? -1)}px)`);
+          if (again) clearOfPanel(again, "with the panel opened again");
+          lwInfo.panelFold = { open: Math.round(open0?.profile?.h ?? -1), folded: Math.round(folded?.profile?.h ?? -1), again: Math.round(again?.profile?.h ?? -1),
+            cardBottom: [open0, folded, again].map((x) => Math.round(x?.card?.b ?? -1)), panelTop: [open0, folded, again].map((x) => Math.round(x?.profile?.t ?? -1)) };
+        }
+      }
       for (const e of lwErrors) lwFailures.push(`longwatch @${lwW}: pageerror: ${e}`);
     } catch (e) {
       lwFailures.push(`longwatch @${lwW}: battery crashed: ` + String(e?.message || e).split("\n")[0]);
