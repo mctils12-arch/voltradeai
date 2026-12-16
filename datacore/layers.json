@@ -2889,6 +2889,29 @@
    "description": "Latest wave height, period, and pressure readings from ~889 NDBC/C-MAN stations worldwide. Raw observations as published; missing sensors reported as no-data, never zero."
   },
   {
+   "id": "tide_gauges",
+   "name": "Tide and water-level gauges (NOAA CO-OPS)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "source": "NOAA CO-OPS water levels, tide predictions and station list (tidesandcurrents.noaa.gov; US public domain, keyless)",
+   "description": "Every NOAA CO-OPS water-level station (about 300: US coasts, territories and the Great Lakes) with its latest 6-minute reading, the astronomical tide CO-OPS predicts for that minute, and the difference 'observed minus predicted' — what storm surge, wind set-up, river flow or a gauge problem adds to the tide; we name it the difference and nothing more. Symbol: a tide gauge, coloured by that difference (blue below predicted, white near it, amber to red above it). The card states the datum (MLLW, or IGLD 1985 on the Great Lakes, where CO-OPS publishes no tide prediction and no residual is shown), the reading's age, and the last 48 hours observed against the predicted tide with the next 12 hours of prediction. Read politely: one station every 6 seconds server-wide (each re-read about every 30 minutes), predictions once per station per day. Preliminary data as published; RAW overlay, no predictive claim; not for navigation.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US public domain (NOAA CO-OPS)",
+    "commercialOk": true,
+    "updateFreq": "6-minute data; each station re-read about every 30 min",
+    "coverage": "US coasts, Pacific and Caribbean territories, Great Lakes",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "ocean_sensors",
    "name": "Underwater sensors (floats, sea-floor stations, hydrophones)",
    "kind": "raw",

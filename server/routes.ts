@@ -213,6 +213,7 @@ import { bootEuMacroPoll, latestEuMacro } from "./euMacro";
 import { bootQuakesPoll, latestQuakes } from "./usgsQuakes";
 import { bootVolcanoesPoll, latestVolcanoAlerts } from "./usgsVolcanoes";
 import { bootBuoysPoll, latestBuoys } from "./ndbcBuoys";
+import { registerTideRoutes } from "./coopsTides";
 import { bootMidasPoll, latestMidas } from "./secMidas";
 import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
@@ -1846,6 +1847,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       buoys: hit.obs,
     });
   });
+
+  // NOAA CO-OPS water-level gauges: observed vs predicted tide (RAW; server/coopsTides.ts — slow per-server sweep).
+  registerTideRoutes(app);
 
   // SEC 8-K Item 2.02 earnings-language (RAW as-filed exhibit display —
   // NEW DATA ROOTS #1 in research/open_questions.md: EDGAR is
