@@ -5007,6 +5007,11 @@ async function main() {
         if (!/^6 layers: 1 flagged \(1 stale\)/.test(lsum)) fl(`summary reads "${lsum}"`);
         const lover = await page.$eval("[data-vt-quality-layers]", (el) => el.scrollWidth > el.clientWidth + 1).catch(() => false);
         if (lover) fl("the section scrolls sideways");
+        // a name and its note are ONE block: on a phone the cell is a label/value flex row, and the bare name
+        // beside its note was squeezed into a one-word column ("Nigh / light / (VIIR / S)", found 2026-12-16)
+        const squeezed = await page.$$eval('[data-vt-quality-layers] tbody td[data-l="Layer"] > div',
+          (els) => els.filter((el) => el.getBoundingClientRect().width < 120).length).catch(() => -1);
+        if (squeezed !== 0) fl(squeezed < 0 ? "layer name cells not found" : `${squeezed} layer name(s) squeezed into a column under 120px`);
         await page.locator("[data-vt-quality-layers]").scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-layers.png`) });
       }
