@@ -26,6 +26,7 @@ import {
 import { decodePurpose, decodeType, testingAgency, yieldContext, blastRadiusKm, decodeSite, siteLocationNote, siteHostCountry, testedAtHome } from "@/lib/nukeCodes";
 import { AIRPORT_COORDS, faaEventColor, faaEventLabel, faaCardStats, type FaaEventType } from "@/lib/faaAirports";
 import { parseRestrictionHistory, historyHeadWords, historyRows, HISTORY_FOOT, RESTRICTION_HISTORY_URL, RESTRICTION_HISTORY_REFRESH_MS, type RestrictionHistoryView } from "@/lib/air/restrictionHistory";
+import { addAirspaceLayers, removeAirspaceLayers, airspaceCard, airspaceStatusNote, AIRSPACE_CLICK_LAYERS, AIRSPACE_CLASSES, AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_ICON, AIRSPACE_VOLUME_LAYER, type AirspaceDoc, type AirspaceProps } from "@/lib/airspace3d";
 import { parseFlightRestrictions, drawRestrictions, removeRestrictions, RESTRICTION_CLICK_LAYERS, restrictionCard, statusWords as flightRestrictionStatus, RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER, FLIGHT_RESTRICTIONS_REFRESH_MS, type FlightRestriction, type FaaListView } from "@/lib/air/flightRestrictions";
 import { BORDER_CROSSING_COORDS, borderDelayColor, borderDelayLabel, borderLaneLabel, type BorderCrossingCoord } from "@/lib/cbpBorderCrossings";
 import FilingsView from "./filings";
@@ -1027,6 +1028,7 @@ const LAYER_GROUP: Record<string, string> = {
   timezones: "base",
   celestial_paths: "base",
   aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live",
+  faa_airspace: "base", // 3D FAA Class B/C/D (lib/airspace3d.ts)
   sites: "facilities", powerplants: "facilities", nukefacilities: "facilities", military_installations: "facilities",
   plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
@@ -1873,6 +1875,15 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.trains && <LegendIcon icon="vt-train" color="#2dd4bf" label="Train" />}
                 {enabled.cable_ships && <LegendIcon icon={CABLE_SHIP_ICON} color={CABLE_SHIP_COLOR} label={CABLE_SHIP_LABEL} />}
+                {enabled.faa_airspace && (
+                  <>
+                    {AIRSPACE_CLASSES.map((c) => (
+                      <LegendIcon key={c} icon={AIRSPACE_ICON} color={AIRSPACE_CLASS_COLOR[c]} label={AIRSPACE_CLASS_LABEL[c]} />
+                    ))}
+                    <span className="vt-legend-chip" data-vt-airspace-d=""><i style={{ borderRadius: 2, border: `1.5px dashed ${AIRSPACE_CLASS_COLOR.D}` }} /> Class D outline (dashed, as charted)</span>
+                    <span className="vt-legend-note">FAA Class B/C/D airspace: each shelf a translucent volume from its published floor to its ceiling, with rims at both; tilt the map to see the stack. Heights MSL (above the airport's field elevation with 3D terrain on). Cycle on the status line. Not for navigation.</span>
+                  </>
+                )}
                 {enabled.flight_restrictions && (
                   <>
                     {RESTRICTION_KIND_ORDER.map((k) => (
@@ -11652,6 +11663,56 @@ export default function DataMapPage() {
     const iv = pollWhenVisible(load, FLIGHT_RESTRICTIONS_REFRESH_MS);
     return () => { stop = true; ctl?.abort(); iv(); detach(); };
   }, [enabled.flight_restrictions, mapReady, setStatus]);
+
+  // ── 3D FAA AIRSPACE (RAW; FAA ADDS Class_Airspace, US government work; baked by
+  // scripts/airspace_build.py into client/public/airspace/class_bcd.json). Class
+  // B/C/D shelves as translucent volumes between their published floor and
+  // ceiling, ground footprint (dashed for D) and rims at both limits; layer defs,
+  // datum rules, card and Law IV budget in lib/airspace3d.ts. Static file fetched
+  // only when the layer is on. Rebuilt on toggle and when 3D terrain or its
+  // exaggeration changes (the extrusions switch to heights above the field
+  // elevation, because MapLibre sets an extrusion on the terrain) — a user
+  // setting, never a camera event (Law I). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.faa_airspace) {
+      removeAirspaceLayers(map);
+      setStatus("faa_airspace", "off");
+      return;
+    }
+    setStatus("faa_airspace", "loading");
+    let detach = () => {};
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch("/airspace/class_bcd.json", { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const doc: AirspaceDoc = await r.json();
+        if (signal.aborted) return;
+        const terrainOn = !!map.getTerrain();
+        const exag = terrainOn ? terrainExagRef.current : null;
+        const firstSymbol = (map.getStyle().layers || []).find((l: { type: string; id: string }) => l.type === "symbol");
+        const drawn = addAirspaceLayers(map, doc, exag, firstSymbol?.id);
+        detach();
+        detach = attachLayerInteractions(map, AIRSPACE_CLICK_LAYERS, (e: MapMouseEvent & { features?: Array<{ properties?: unknown }> }) => {
+          const f = e.features?.[0];
+          if (!f?.properties) return;
+          // the whole cake under the click: every shelf whose volume the pick ray crosses
+          let others: AirspaceProps[] = [];
+          try {
+            const vols = AIRSPACE_CLASSES.map(AIRSPACE_VOLUME_LAYER).filter((id) => map.getLayer(id));
+            others = map.queryRenderedFeatures(e.point, { layers: vols }).map((g: { properties?: unknown }) => g.properties as AirspaceProps);
+          } catch (err) { console.warn("faa_airspace: stack query failed", err); }
+          const card = airspaceCard(f.properties as AirspaceProps, doc.meta, { nowMs: Date.now(), terrainOn, others });
+          setDetail({ kind: "flightrestriction", ...card });
+        });
+        setStatus("faa_airspace", "active", drawn, withDatasetAge(airspaceStatusNote(doc, Date.now(), drawn), "faa_airspace_bcd"));
+      },
+      (failures) => setStatus("faa_airspace", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach(); };
+  }, [enabled.faa_airspace, enabled.terrain, enabled.seafloor, demSource, terrainExag, mapReady, setStatus]);
 
   // ── CBP land-border wait times (RAW — server/cbpBorderWait.ts's own
   // manifest named this map layer "deferred with the FAA one" since

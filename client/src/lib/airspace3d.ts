@@ -361,7 +361,7 @@ let attached: { map: AirspaceMapLike; rims: ArcLayer | null } | null = null;
 export function addAirspaceLayers(map: AirspaceMapLike, doc: AirspaceDoc, terrainExag: number | null, beforeId?: string): number {
   removeAirspaceLayers(map);
   const feats = doc.features.slice(0, maxFeatures);
-  map.addSource(AIRSPACE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: feats }, attribution: "FAA" });
+  map.addSource(AIRSPACE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: feats }, attribution: "FAA ADDS (Class_Airspace)" });
   const terrainOn = terrainExag != null;
   for (const c of AIRSPACE_CLASSES) map.addLayer(volumeLayerDef(c, terrainOn), beforeId);
   for (const d of footprintLayerDefs()) map.addLayer(d, beforeId);
