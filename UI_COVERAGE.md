@@ -239,7 +239,6 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/plants-under-alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/streams` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/freshness` | `server/routes.ts` | a page calls it |
-| feature | `per-layer freshness contract (server/layerContract.ts, datacore/layer_sources.json)` | `GET /api/data/layers` `contract`; `GET /api/data/freshness` `layers` | /data layers panel: a stale-layer chip and dimmed name on the row; Data quality page: Map layers section |
 | route | `GET /api/data/quality-dashboard` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-ladder` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/pipeline-health-dashboard` | `server/routes.ts` | a page calls it |
