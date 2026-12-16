@@ -133,6 +133,28 @@
    }
   },
   {
+   "id": "rail_network",
+   "label": "Rail network (track lines)",
+   "layer": "rail_network",
+   "storage": "repo",
+   "builder": "scripts/rail_network_build.py",
+   "artifacts": [
+    "client/public/tiles/rail_network.meta.json",
+    "client/public/tiles/rail_network.pmtiles"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 4320,
+   "budget_s": 3600,
+   "rebuild_note": "BTS refreshes NARN a few times a year (last 2026-10-19): quarterly.",
+   "shrink": {
+    "feature_count": 0.05,
+    "total_km": 0.05,
+    "by_country.US": 0.05,
+    "by_country.CA": 0.1,
+    "by_country.MX": 0.2
+   }
+  },
+  {
    "id": "places",
    "label": "Places and labels",
    "layer": "places",

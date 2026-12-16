@@ -1,0 +1,72 @@
+{
+ "built": "2026-12-16",
+ "as_of": {
+  "narn": "2026-12-16"
+ },
+ "attribution": "US DOT BTS NTAD / Federal Railroad Administration, North American Rail Network (public domain)",
+ "source_edit_note": "BTS states the NARN lines were updated October 19, 2026 from FRA (service description).",
+ "net_label": {
+  "M": "Main sub network",
+  "I": "Major industrial lead",
+  "F": "Rail ferry connection",
+  "S": "Passing siding over 4000 ft",
+  "Y": "Yard tracks",
+  "O": "Other track (minor industrial leads)",
+  "X": "Out of service line",
+  "A": "Abandoned rail line",
+  "R": "Abandoned line, physically removed",
+  "T": "Trail on former rail right-of-way"
+ },
+ "zoom": {
+  "trunk": 0,
+  "main": 4,
+  "secondary": 8,
+  "minor": 10,
+  "max": 11
+ },
+ "summary": {
+  "count": 296411,
+  "fetched": 302774,
+  "dropped": {
+   "net_R": 623,
+   "net_A": 4267,
+   "net_T": 1473
+  },
+  "by_net": {
+   "M": 95932,
+   "O": 88559,
+   "I": 16130,
+   "Y": 79028,
+   "S": 10193,
+   "X": 6554,
+   "F": 15
+  },
+  "by_tier": {
+   "2": 69381,
+   "0": 174141,
+   "1": 26323,
+   "3": 26566
+  },
+  "by_country": {
+   "US": 230459,
+   "CA": 63557,
+   "MX": 2395
+  },
+  "total_km": 393994,
+  "km_by_tier": {
+   "2": 213661,
+   "0": 84503,
+   "1": 30471,
+   "3": 65360
+  },
+  "with_passenger_service": 22185,
+  "on_stracnet": 23118
+ },
+ "sources": {
+  "narn": {
+   "server": "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_North_American_Rail_Network_Lines/FeatureServer/0",
+   "dictionary": "https://doi.org/10.21949/1528950"
+  }
+ },
+ "tiles_bytes": 43776109
+}

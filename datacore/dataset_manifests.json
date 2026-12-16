@@ -6804,6 +6804,65 @@
    },
    "built_at_from": "commit"
   },
+  "rail_network": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "rail_network",
+   "version": "20261216T091857Z-e78a2dff",
+   "status": "published",
+   "built_at": "2026-12-16T09:18:57Z",
+   "builder": {
+    "script": "scripts/rail_network_build.py",
+    "git_sha": "ac642ec66ef9adedd31263136b5bc254b3c851de",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "BTS NTAD North American Rail Network Lines (FRA)",
+     "as_of": "2026-12-16",
+     "licence": "US government work (public domain, 17 U.S.C. § 105)",
+     "id": "narn",
+     "url": "https://services.arcgis.com/xOi1kZaI0eWDREZv/arcgis/rest/services/NTAD_North_American_Rail_Network_Lines/FeatureServer/0",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 296411
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US government work (public domain)",
+   "attribution": "US DOT BTS NTAD / Federal Railroad Administration, North American Rail Network (public domain)",
+   "feature_count": 296411,
+   "coverage": {
+    "by_country.CA": 63557,
+    "by_country.MX": 2395,
+    "by_country.US": 230459,
+    "by_tier.0": 174141,
+    "by_tier.1": 26323,
+    "by_tier.2": 69381,
+    "by_tier.3": 26566,
+    "total_km": 393994
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/rail_network.pmtiles",
+     "bytes": 43776109,
+     "sha256": "a0283722b8ca7b04808dc3314e94452b4d506e8fc6fef728161a1d996d06dbd4"
+    },
+    {
+     "path": "client/public/tiles/rail_network.meta.json",
+     "bytes": 1555,
+     "sha256": "1c385a1c9c0cdb8f3e52cabd092cdccd514f406cd061d02650c372e2a6f2e9aa"
+    }
+   ],
+   "bytes": 43777664,
+   "content_hash": "sha256:e78a2dffd15c970474f2c9d45de76a84b41381c15354a172602417f687b9751c",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "seafloor_gebco_mariana": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "seafloor_gebco_mariana",
