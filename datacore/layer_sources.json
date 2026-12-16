@@ -1284,6 +1284,11 @@
    "row": "dataset:roads_us",
    "note": "/tiles/roads_us.pmtiles (FHWA HPMS 2024, scripts/roads_build.py)"
   },
+  "cameras_caltrans": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server polls the Caltrans CWWP2 catalog (server/cameras.ts, one upstream call per TTL); stills proxied on request; no freshness row yet"
+  },
   "places": {
    "source": "row",
    "row": "dataset:places",
