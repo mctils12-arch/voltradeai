@@ -126325,6 +126325,7 @@ TESTS: server/portAnchorage.test.ts (11: motion rule table, location incl. radiu
 COST: one more incremental fold over the 168 h archive every 10 min (offset 90 s from portdwell's); partials hold segment lists only for vessels with a fix in an anchorage.
 ROLLBACK TRIGGER: a "waiting now" count at LB/LA wildly off the Marine Exchange of Southern California's published queue, or a ship at a berth counted as waiting -> revert (VOLTRADE_ANCHORAGE_FOLD=full/shadow for fold questions only).
 STARVED: yes — Houston offshore anchorages (widen its search box), a gate-1 check of waiting counts vs the Marine Exchange daily report.
+
 ## 2026-12-16 [PIPELINE] Major roads layer (US): FHWA HPMS arterials with lane counts, class, route, speed limit; road-segment lookup for the cameras layer
 TERRITORY: T-DATACORE (scripts/roads_build.py, scripts/roads_verify_imagery.py, client/public/tiles/roads_us.*) with the layer's client half (client/src/lib/roads.ts, datamap.tsx roads effect + legend section) and its harness battery; shared files last.
 ASK (Mike, item 21): "ROAD NETWORK LAYER (do before cameras) ... highway class, ref/name, number of lanes (honestly 'not tagged' where absent — never guessed), one-way, direction-of-travel arrows at close zoom, speed limit where tagged ... is this a two-lane, a four-lane highway".
