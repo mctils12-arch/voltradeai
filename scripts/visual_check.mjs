@@ -10395,7 +10395,14 @@ async function main() {
       let approxSrc = false; try { approxSrc = !!m.getSource("submarine-cables-approx"); } catch {}
       const approx = has("submarine-cables-approx") ? { dash: m.getPaintProperty("submarine-cables-approx", "line-dasharray") ?? null, source: approxSrc } : (approxSrc ? { source: true } : null);
       let faultSrc = false; try { faultSrc = !!m.getSource("cable-faults-reported"); } catch {}
+      // 2026-12-15: EMODnet routes + TeleGeography 2022 schematic lines and landing stations (submarine_cables_extra.json)
+      const XIDS = ["submarine-cables-emodnet", "submarine-cables-emodnet-disused", "submarine-cables-emodnet-planned", "submarine-cables-schematic"];
+      let xSrc = false, lSrc = false; try { xSrc = !!m.getSource("submarine-cables-extra"); lSrc = !!m.getSource("submarine-cable-landings"); } catch {}
+      const extra = { layers: XIDS.filter(has), source: xSrc, landingSource: lSrc,
+        landing: has("submarine-cable-landings") ? { type: m.getLayer("submarine-cable-landings").type, icon: m.getLayoutProperty("submarine-cable-landings", "icon-image") } : null,
+        schematicDash: has("submarine-cables-schematic") ? m.getPaintProperty("submarine-cables-schematic", "line-dasharray") ?? null : null };
       return {
+        extra,
         faults: has("cable-faults-reported") ? { type: m.getLayer("cable-faults-reported").type, icon: m.getLayoutProperty("cable-faults-reported", "icon-image") } : (faultSrc ? { source: true } : null),
         approx,
         layers: ids.filter(has), source: src,
@@ -10437,17 +10444,25 @@ async function main() {
             const m = window.__vtMap;
             if (m.isMoving()) return null;
             const fs = m.queryRenderedFeatures({ layers: ["submarine-cables-active"] });
-            const pick = fs.find((f) => f.properties.t === "power" && f.properties.s != null) || fs.find((f) => f.properties.t === "power") || fs[0];
-            if (!pick) return null;
-            const g = pick.geometry;
-            const line = g.type === "LineString" ? g.coordinates : g.coordinates[0];
+            // preference order (a power segment of a named OSM system, then any power segment, then any segment), and
+            // every candidate in that order: on a narrow phone the first candidate can be a long line whose segment
+            // midpoints all fall off screen (2026-12-15: EMODnet routes now replace some North Sea OSM ways)
+            const rank = (f) => (f.properties.t === "power" && f.properties.s != null ? 0 : f.properties.t === "power" ? 1 : 2);
+            const picks = fs.slice().sort((a, b) => rank(a) - rank(b));
             const rect = m.getContainer().getBoundingClientRect();
-            for (let k = 0; k < line.length - 1; k++) {
-              const a = m.project(line[k]), b = m.project(line[k + 1]);
-              const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
-              if (x > 40 && y > 40 && x < rect.width - 40 && y < rect.height - 40) {
-                const hit = m.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], { layers: ["submarine-cables-active"] });
-                if (hit.some((h) => h.properties.id === pick.properties.id)) return { x: rect.left + x, y: rect.top + y, t: pick.properties.t, id: pick.properties.id };
+            for (const pick of picks) {
+              const g = pick.geometry;
+              const line = g.type === "LineString" ? g.coordinates : g.coordinates[0];
+              for (let k = 0; k < line.length - 1; k++) {
+                const a = m.project(line[k]), b = m.project(line[k + 1]);
+                const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+                if (x > 40 && y > 40 && x < rect.width - 40 && y < rect.height - 40) {
+                  const hit = m.queryRenderedFeatures([[x - 3, y - 3], [x + 3, y + 3]], { layers: ["submarine-cables-active"] });
+                  // and the map canvas is what a finger would touch there (no panel or legend over it)
+                  const under = document.elementFromPoint(rect.left + x, rect.top + y);
+                  if (hit.some((h) => h.properties.id === pick.properties.id) && under && under.closest(".maplibregl-canvas-container"))
+                    return { x: rect.left + x, y: rect.top + y, t: pick.properties.t, id: pick.properties.id };
+                }
               }
             }
             return null;
@@ -10529,6 +10544,17 @@ async function main() {
       }
       scInfo.layers = st.layers; scInfo.fileCalls = fileCalls.length;
       if (st.layers.length !== 3 || !st.source) fail(`layers ${JSON.stringify(st.layers)} / source ${st.source} (3 layers, 1 source)`);
+      // second and third sources (2026-12-15): four extra line layers on one source, a landing-station SYMBOL from
+      // the icon registry, the schematic dash distinct from the approximate-path dash, legend rows for both
+      for (let i = 0; i < 30 && !(st.extra.layers.length === 4 && st.extra.landing); i++) { await page.waitForTimeout(300); st = await mapState(); }
+      scInfo.extra = st.extra;
+      if (st.extra.layers.length !== 4 || !st.extra.source) fail(`extra cable layers ${JSON.stringify(st.extra.layers)} / source ${st.extra.source} (4 layers, 1 source)`);
+      if (!st.extra.landing || st.extra.landing.type !== "symbol" || st.extra.landing.icon !== "vt-cable-landing") fail(`the landing-station layer is ${JSON.stringify(st.extra.landing)} (a symbol drawing vt-cable-landing)`);
+      if (st.approx?.dash && JSON.stringify(st.approx.dash) === JSON.stringify(st.extra.schematicDash)) fail("the schematic and approximate lines share one dash");
+      {
+        const lt = await page.evaluate(() => (document.querySelector("[data-vt-cable-schematic]")?.textContent || "") + "|" + (document.body.textContent || "").includes("Cable landing station (TeleGeography 2022)"));
+        if (!/schematic/.test(lt) || !/\|true$/.test(lt)) fail(`the legend lacks the schematic or landing-station rows: ${lt.slice(0, 120)}`);
+      }
       if (new Set(st.colors).size !== 1) fail(`the three layers do not share one colour expression: ${JSON.stringify(st.colors)}`);
       if (st.dash["submarine-cables-active"] !== null) fail(`the solid layer is dashed: ${JSON.stringify(st.dash)}`);
       if (!Array.isArray(st.dash["submarine-cables-disused"]) || !Array.isArray(st.dash["submarine-cables-planned"]) ||
@@ -10729,6 +10755,46 @@ async function main() {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.waitForTimeout(800);
       }
+      // a TeleGeography schematic line in the open Atlantic opens a card that says schematic and non-commercial
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-38, 38], zoom: 3.2, pitch: 0, bearing: 0 }));
+        let sp = null;
+        for (let i = 0; i < 30 && !sp; i++) {
+          await page.waitForTimeout(400);
+          sp = await page.evaluate(() => {
+            try {
+              const m = window.__vtMap; if (m.isMoving()) return null;
+              const rect = m.getContainer().getBoundingClientRect();
+              for (const f of m.queryRenderedFeatures({ layers: ["submarine-cables-schematic"] })) {
+                const c = f.geometry.type === "LineString" ? f.geometry.coordinates : f.geometry.coordinates[0];
+                for (let k = 0; k < c.length - 1; k++) {
+                  const a = m.project(c[k]), b = m.project(c[k + 1]); const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+                  if (x > 60 && y > 60 && x < rect.width - 60 && y < rect.height - 60) {
+                    // a point where only this schematic line is hit (no landing-station symbol on top of it)
+                    const box = [[x - 10, y - 10], [x + 10, y + 10]];
+                    const top = m.queryRenderedFeatures(box).filter((h) => h.layer && /^submarine-cable|^cable-faults/.test(h.layer.id));
+                    if (top.length && top.every((h) => h.layer.id === "submarine-cables-schematic")) return { x: rect.left + x, y: rect.top + y, id: f.properties.id };
+                  }
+                }
+              }
+            } catch { /* not ready */ }
+            return null;
+          });
+        }
+        if (!sp) { fail(`${w}: no schematic cable rendered in the open Atlantic`); continue; }
+        await page.mouse.click(sp.x, sp.y);
+        if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: clicking a schematic line opened no card`); continue; }
+        const c = await openDetails();
+        if (!/schematic/i.test(c?.cat || "") || !/non-commercial/.test(c?.text || "")) fail(`${w}: the schematic card does not say schematic and non-commercial: "${c?.cat}"`);
+        if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the schematic card`);
+        if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the schematic card leaves the window`);
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: path.join(OUT, `data-cables-schematic-${w}.png`) }).catch(() => {});
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(600);
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
       if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
@@ -10738,6 +10804,7 @@ async function main() {
       const off = await mapState();
       if (off.faults) fail(`switched off, the reported-fault layer or source is still there: ${JSON.stringify(off.faults)}`);
       if (off.approx) fail(`switched off, the approximate-path layer or source is still there: ${JSON.stringify(off.approx)}`);
+      if (off.extra.layers.length || off.extra.source || off.extra.landingSource || off.extra.landing) fail(`switched off, the extra cable layers or sources remain: ${JSON.stringify(off.extra)}`);
       if (off.layers.length || off.source || off.endLayer) fail(`switched off, the map still holds ${JSON.stringify(off.layers)} source ${off.source} end layer ${JSON.stringify(off.endLayer)}`);
       if ((await readLegend()).length) fail("switched off, the legend still lists cable types");
     } catch (e) {

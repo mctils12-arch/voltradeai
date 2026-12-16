@@ -323,7 +323,7 @@ import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNo
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
-import { addCableLayers, addCableApproxLayer, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
+import { cableExtraStatusNote, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
@@ -1906,11 +1906,14 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> Dashed: disused cable</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Dotted: planned cable</span>
                     <span className="vt-legend-chip" data-vt-cable-approx=""><i style={{ borderRadius: 2, border: "2px dashed #e879f9" }} /> {CABLE_APPROX_LABEL}</span>
+                    <span className="vt-legend-chip" data-vt-cable-schematic=""><i style={{ borderRadius: 2, border: "1.5px dashed #e879f9", opacity: 0.6 }} /> {CABLE_SCHEMATIC_LABEL}</span>
+                    <LegendIcon icon={CABLE_LANDING_ICON} color={CABLE_LANDING_COLOR} label={CABLE_LANDING_LABEL} />
+                    <LegendIcon icon={CABLE_LANDING_ICON} color={CABLE_LANDING_PLANNED_COLOR} label={CABLE_LANDING_PLANNED_LABEL} />
                     <LegendIcon icon={FAULT_ICON} color={FAULT_COLOR_OPEN} label={FAULT_LEGEND_OPEN} />
                     <LegendIcon icon={FAULT_ICON} color={FAULT_COLOR_CLOSED} label={FAULT_LEGEND_CLOSED} />
                     <span className="vt-legend-chip" data-vt-fault-detection="">{FAULT_DETECTION_NOTE}</span>
                     <LegendIcon icon={CABLE_END_ICON} color={CABLE_END_COLOR} label={CABLE_END_LABEL} />
-                    <span className="vt-legend-note">Submarine cables: OpenStreetMap (ODbL) + Wikidata (CC0). Type from each cable's own OSM tags. {CABLE_COVERAGE_NOTE}</span>
+                    <span className="vt-legend-note">Submarine cables: EMODnet charted routes (Europe) first, then OpenStreetMap, then TeleGeography's 2022 schematic only where neither has the cable; one line per cable. Type from each source's own fields. Credits on the Credits page. {CABLE_COVERAGE_NOTE}</span>
                   </>
                 )}
                 {enabled.offshore_platforms && (
@@ -9412,15 +9415,24 @@ export default function DataMapPage() {
     const cableDetach: Array<() => void> = [];
     const cleanup = runResilientLoad(
       async (signal) => {
-        const r = await fetch("/cables/submarine_cables.json", { signal });
+        // EMODnet charted routes + TeleGeography 2022 attributes, schematic gaps and landing
+        // stations (scripts/submarine_cables_merge.py): fetched with the OSM file so a way an
+        // EMODnet route replaces is never drawn twice; the layer works without it
+        const [r, rx] = await Promise.all([
+          fetch("/cables/submarine_cables.json", { signal }),
+          fetch("/cables/submarine_cables_extra.json", { signal }).catch(() => null),
+        ]);
         if (!r.ok) throw new Error(String(r.status));
-        const d = await r.json();
+        const dRaw = await r.json();
+        const x: CableExtraDoc | null = rx && rx.ok ? await rx.json().catch(() => null) : null;
         if (signal.aborted) return;
+        const d = withoutSuperseded(dRaw, x?.superseded?.osm);
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
         addCableLayers(map, d, firstMarker?.id);
+        if (x) addCableExtraLayers(map, x, firstMarker?.id);
         // cables our OSM source lacks, drawn as approximate dashed paths (their own file; the layer works without it)
         const ra = await fetch("/cables/submarine_cables_approx.json", { signal }).catch(() => null);
-        const a = ra && ra.ok ? await ra.json().catch(() => null) : null;
+        const a = withoutSuperseded(ra && ra.ok ? await ra.json().catch(() => null) : null, x?.superseded?.approx);
         if (signal.aborted) return;
         if (a) addCableApproxLayer(map, a, firstMarker?.id);
         // publicly reported faults (lib/cableFaults.ts): markers where the source names a place, rows on cable cards
@@ -9428,16 +9440,17 @@ export default function DataMapPage() {
         const faults: FaultDoc | null = rf && rf.ok ? await rf.json().catch(() => null) : null;
         if (signal.aborted) return;
         if (faults) addFaultLayer(map, faults);
-        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) }, country_iso: d?.country_iso, faults: faults?.faults };
+        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) }, country_iso: d?.country_iso, faults: faults?.faults, extra: x || undefined };
         // a section-end symbol carries only its way id: the card reads that way's own properties
         const byId = new Map<number, Record<string, unknown>>((d?.features || []).map((f: { properties: Record<string, unknown> }) => [Number(f.properties.id), f.properties]));
-        cableDetach.push(attachLayerInteractions(map, [...Object.values(CABLE_LAYER_IDS), ...(a ? [CABLE_APPROX_LAYER_ID] : []), ...(faults ? [FAULT_LAYER_ID] : []), CABLE_END_LAYER_ID], (e: any) => {
+        cableDetach.push(attachLayerInteractions(map, [...Object.values(CABLE_LAYER_IDS), ...(a ? [CABLE_APPROX_LAYER_ID] : []), ...(x ? [...Object.values(CABLE_EXTRA_LAYER_IDS), CABLE_LANDING_LAYER_ID] : []), ...(faults ? [FAULT_LAYER_ID] : []), CABLE_END_LAYER_ID], (e: any) => {
           const f = e.features?.[0]; if (!f) return;
           if (f.layer?.id === FAULT_LAYER_ID) { const fc = faultDetail(f.properties.fid, faults); if (fc) setDetail({ kind: "cable", ...fc }); return; }
+          if (f.layer?.id === CABLE_LANDING_LAYER_ID) { const lc = landingDetail(String(f.properties.lid), x); if (lc) setDetail({ kind: "cable", ...lc }); return; }
           const props = f.layer?.id === CABLE_END_LAYER_ID ? byId.get(Number(f.properties.id)) : f.properties;
           if (props) setDetail({ kind: "cable", ...cableDetail(props as CableProps, doc) });
         }));
-        setStatus("submarine_cables", "active", (d?.features?.length || 0) + (a?.features?.length || 0), withDatasetAge(cableStatusNote({ ...d, approximate_cables: a?.count }) + faultStatusNote(faults), "submarine_cables"));
+        setStatus("submarine_cables", "active", (d?.features?.length || 0) + (a?.features?.length || 0) + (x?.features?.length || 0), withDatasetAge(cableStatusNote({ ...d, approximate_cables: a?.features?.length }) + cableExtraStatusNote(x) + faultStatusNote(faults), "submarine_cables"));
       },
       (failures) => setStatus("submarine_cables", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),

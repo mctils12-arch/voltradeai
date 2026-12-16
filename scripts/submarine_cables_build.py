@@ -1213,12 +1213,15 @@ def registry_description(stats):
     )
 
 
+SOURCE_LINE = "EMODnet Human Activities cables actual routes (CC BY 4.0, European waters) first; OpenStreetMap seamark:type=cable_submarine + parent relations (© OpenStreetMap contributors, ODbL) with Wikidata facts (CC0) joined by explicit tag only; TeleGeography's last open release (2022, CC BY-NC-SA 3.0, NON-COMMERCIAL) for attributes, landing stations and schematic routes only where neither charts the cable; one line per cable (scripts/submarine_cables_build.py + scripts/submarine_cables_merge.py) — NOT NOAA MarineCadastre or EMODnet schematic routes"
+
+
 def registry_fields(stats):
     return {
         "name": "Submarine cables (telecom & power)",
-        "source": ("OpenStreetMap seamark:type=cable_submarine + parent relations (© OpenStreetMap "
-                   "contributors, ODbL) with Wikidata facts (CC0) joined by explicit tag only, compiled by "
-                   "scripts/submarine_cables_build.py — NOT NOAA MarineCadastre or TeleGeography (licence gates)"),
+        # the layer's three sources since 2026-12-15 (scripts/submarine_cables_merge.py adds the
+        # EMODnet routes and the TeleGeography 2022 release on top of this file)
+        "source": SOURCE_LINE,
         "description": registry_description(stats),
     }
 

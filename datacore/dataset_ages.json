@@ -266,6 +266,13 @@
    "source_date": "2026-12-08",
    "feature_count": 32
   },
+  "submarine_cables_extra": {
+   "dataset_id": "submarine_cables_extra",
+   "version": "20261216T000729Z-31fb7551",
+   "built_at": "2026-12-16T00:07:29Z",
+   "source_date": "2026-12-16",
+   "feature_count": 4104
+  },
   "timezones": {
    "dataset_id": "timezones",
    "version": "20260811T223245Z-b319f995",

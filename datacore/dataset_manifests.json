@@ -7201,6 +7201,62 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "submarine_cables_extra": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "submarine_cables_extra",
+   "version": "20261216T000729Z-31fb7551",
+   "status": "published",
+   "built_at": "2026-12-16T00:07:29Z",
+   "builder": {
+    "script": "scripts/submarine_cables_merge.py",
+    "git_sha": "31bbabf5b257e6fda11f4fa378b0bc34e73a2243",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "EMODnet Human Activities cables, actual routes",
+     "as_of": "2026-12-16",
+     "licence": "CC BY 4.0",
+     "id": "emodnet",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 1613
+    },
+    {
+     "name": "TeleGeography Submarine Cable Map, last CC BY-NC-SA 3.0 release (late 2022), archived copy github.com/stevesong/open_undersea_cable_map at commit e790349 (2023-10-23)",
+     "as_of": "2022",
+     "licence": "CC BY-NC-SA 3.0",
+     "id": "telegeography",
+     "commercial_use": false,
+     "share_alike": true,
+     "feature_count": 2491
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "CC BY 4.0 (EMODnet); CC BY-NC-SA 3.0 (TeleGeography, non-commercial)",
+   "attribution": "EMODnet Human Activities (CC BY 4.0); TeleGeography Submarine Cable Map 2022 (CC BY-NC-SA 3.0)",
+   "feature_count": 4104,
+   "coverage": {
+    "km_after": 1900039,
+    "landing_stations": 1414
+   },
+   "artifacts": [
+    {
+     "path": "client/public/cables/submarine_cables_extra.json",
+     "bytes": 1983093,
+     "sha256": "cfc9ef00a25bdd73ae67ff0594560088fb3d55180a7456d8d10f685d5de61e66"
+    }
+   ],
+   "bytes": 1983093,
+   "content_hash": "sha256:31fb7551e841facefcd0d85c118857a24fc259383d9a9567b9726c26c34f7cf3",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "timezones": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "timezones",
