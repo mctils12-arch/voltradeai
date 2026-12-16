@@ -65,6 +65,10 @@ const EXCLUDE_GROUP = arg("--exclude-group", null); // panel group to leave OFF 
 let NO_TERRAIN_RUN = false;
 const SETTLE_MS = Number(arg("--settle", "25000"));
 const W = Number(arg("--w", "1440")), H = Number(arg("--h", "900"));
+// --camera lng,lat,zoom (2026-12-16, line-hierarchy bench: the all-line-layers-on
+// Texas view): opens there, and the sequence pans/zooms RELATIVE to it instead of
+// the default US-wide path, so a regional before/after measures that region.
+const CAMERA = arg("--camera", null) ? arg("--camera", null).split(",").map(Number) : null;
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".wasm": "application/wasm" };
@@ -149,7 +153,7 @@ async function main() {
 // one page: boot /data with exactly `ids` on, settle, run the camera sequence
 async function measure(browser, ids, label) {
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
-  const camera = { lng: -96, lat: 38.5, zoom: 3.6, bearing: 0, pitch: 0 };
+  const camera = CAMERA ? { lng: CAMERA[0], lat: CAMERA[1], zoom: CAMERA[2], bearing: 0, pitch: 0 } : { lng: -96, lat: 38.5, zoom: 3.6, bearing: 0, pitch: 0 };
   await ctx.addInitScript(({ ids, camera }) => {
     try {
       localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: [...new Set(ids)].sort(), camera }));
@@ -297,7 +301,7 @@ function fmt(s) { return `p50=${s.p50}ms p95=${s.p95}ms max=${s.max}ms frames=${
 // pan → zoom in → tilt → rotate → zoom out; the camera ends where it began.
 // `short` halves the durations (ranking passes).
 async function sequence(page, short = false) {
-  return page.evaluate(async (k) => {
+  return page.evaluate(async ([k, rel]) => {
     const m = window.__vtMap; const b = window.__bench;
     // per style layer: draws, vertices, script ms inside painter.renderLayer
     const per = {}; const P = m.painter; const origRL = P.renderLayer;
@@ -316,8 +320,9 @@ async function sequence(page, short = false) {
     const tick = (t) => { deltas.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
     const go = (o) => new Promise((res) => { m.once("moveend", () => res()); m.easeTo({ ...o, duration: o.duration * k, essential: true }); });
-    await go({ center: [-88, 40], duration: 2500 });
-    await go({ zoom: 7.5, center: [-90.2, 38.6], duration: 3000 });
+    const c0 = [start.center.lng, start.center.lat];
+    await go({ center: rel ? [c0[0] + 2, c0[1] + 1] : [-88, 40], duration: 2500 });
+    await go({ zoom: rel ? start.zoom + 3 : 7.5, center: rel ? [c0[0] + 0.8, c0[1] + 0.3] : [-90.2, 38.6], duration: 3000 });
     await go({ pitch: 60, duration: 2000 });
     await go({ bearing: 40, duration: 2000 });
     await go({ zoom: start.zoom, center: start.center, pitch: start.pitch, bearing: start.bearing, duration: 3000 });
@@ -338,7 +343,7 @@ async function sequence(page, short = false) {
       styleLayers: s?.layers?.length ?? null,
       perLayer: Object.entries(per).map(([id, e]) => ({ id, drawsPerFrame: +(e.draws / frames).toFixed(1), kVertsPerFrame: +(e.verts / frames / 1000).toFixed(1), msPerFrame: +(e.ms / frames).toFixed(2) }))
         .sort((a, z) => z.kVertsPerFrame - a.kVertsPerFrame) };
-  }, short ? 0.5 : 1);
+  }, [short ? 0.5 : 1, !!CAMERA]);
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

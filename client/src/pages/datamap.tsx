@@ -322,6 +322,9 @@ import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/
 import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
+import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
+import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
+import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
@@ -1982,6 +1985,7 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><img src={r.swatch} width={26} height={8} alt="" aria-hidden /> {r.label}</span>
                     ))}
                     <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = what the source says it carries; line style = status as the source states it. Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
+                    <span className="vt-legend-note" data-vt-line-hierarchy>{LINE_HIERARCHY_LEGEND_NOTE}</span>
                   </>
                 )}
                 {enabled.wind_turbines && (
@@ -4557,6 +4561,71 @@ export default function DataMapPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady]);
+
+  // TAP-TO-TRACE (Mike 2026-12-16, item 5; lib/lineTrace.ts): a tap on any
+  // line lights the WHOLE line (every segment sharing its catalogued identity,
+  // across tiles and sources), lifts it above the other lines, dims every
+  // other line layer (set once; MapLibre's paint transition animates it) and
+  // adds what its true ends touch (substations, landing stations, other line
+  // ends) to the line's own card. A tap on a point feature, or the card
+  // closing, clears it. Runs after the line pick (both deferred 0 ms).
+  const tracerRef = useRef<LineTracer | null>(null);
+  const TRACE_CARD_KINDS = useMemo(() => new Set<Detail["kind"]>(["transmission", "pipeline", "cable", "line", "boundary", "timezone"]), []);
+  const cableExtraRef = useRef<CableExtraDoc | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const tracer = createLineTracer(map as any, (s) => {
+      if (!s) return;
+      const rows = traceFacts(s);
+      // only a LINE's card takes the rows (a card some other feature opened keeps its own)
+      setDetailState((d) => (d && TRACE_CARD_KINDS.has(d.kind) ? { ...d, facts: [...(d.facts || []).filter((r) => !TRACE_ROW_RE.test(r.label)), ...rows] } : d));
+    });
+    tracerRef.current = tracer;
+    const unCables = registerTraceResolver("cable", cableTraceResolver(() => cableExtraRef.current));
+    let downX = 0, downY = 0;
+    const canvasEl = (() => { try { return map.getCanvas(); } catch { return null; } })();
+    const onDown = (ev: PointerEvent) => { downX = ev.clientX; downY = ev.clientY; };
+    canvasEl?.addEventListener("pointerdown", onDown, { capture: true });
+    const onClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      if (oe && Math.abs((oe.clientX ?? downX) - downX) + Math.abs((oe.clientY ?? downY) - downY) > 6) return;
+      window.setTimeout(() => {
+        try {
+          if (spaceActiveRef.current) return;
+          if (oe?.__vtAirClaim) { tracer.clear(); return; }
+          // a clickable point (its own card) under the tap wins over the line beneath it
+          const pts: Array<{ layer: { id: string; type: string } }> = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]]);
+          if (pts.some((f) => (f.layer.type === "symbol" || f.layer.type === "circle" || f.layer.type === "fill") && !f.layer.id.startsWith(TRACE_PREFIX) && clickTargetFor(map, f.layer.id))) { tracer.clear(); return; }
+          const hit = pickLine(map as any, point, linePickRadii());
+          if (!hit) { tracer.clear(); return; }
+          // the card and the trace must name the SAME line: where two lines' handlers both
+          // fired on an exact hit, the topmost line (the one traced) re-opens its own card
+          if ((oe as { __vtFeatClaim?: boolean } | undefined)?.__vtFeatClaim) {
+            const h = clickTargetCandidates(hit.layerId).map((id) => clickTargetFor(map, id)).find(Boolean);
+            if (h) h({ ...e, features: hit.features, originalEvent: oe });
+            else { const card = describeLine(hit.layerId, hit.features); if (card) setDetail(card); }
+          }
+          tracer.trace(hit.layerId, hit.features as any);
+        } catch (err) {
+          console.warn("[VT] line trace skipped:", err);
+        }
+      }, 0);
+    };
+    map.on("click", onClick);
+    return () => {
+      map.off("click", onClick);
+      canvasEl?.removeEventListener("pointerdown", onDown, { capture: true } as any);
+      unCables();
+      tracer.dispose();
+      tracerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+  // the trace lives as long as its line's card: closing the card (tap-away, Esc, ×) clears it
+  useEffect(() => { if (!detail) tracerRef.current?.clear(); }, [detail]);
 
   // CONTINUOUS ZOOM SEAM: at the zoom floor further wheel-out is inert to
   // MapLibre — read the raw gesture and hand the SAME motion straight to the
@@ -9102,6 +9171,16 @@ export default function DataMapPage() {
     // voltage as a number; -1 = missing/unparseable (to-number fallback)
     const V = ["to-number", ["get", "voltage"], -1] as any;
     const isLine = ["match", ["get", "power"], ["line", "minor_line", "cable"], true, false] as any;
+    // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): width by voltage class
+    // (zoom-only, one tier per class layer: the cheapest form); minor/untagged
+    // lines fade below z9 so the trunk network reads first with every line
+    // layer on. Untagged = the lowest tier.
+    const PW = (c: keyof typeof POWER_CLASS_IMPORTANCE) => tierWidthExpression(POWER_LINE_STYLE, POWER_CLASS_IMPORTANCE[c]) as any;
+    // the LOD fade only on the minor classes (<100 kV, untagged): ≥100 kV is importance ≥0.45, where the
+    // fade is ~1 anyway, and a constant opacity keeps those layers off the per-vertex path (bench 2026-12-16)
+    const PO = lineOpacityExpression(POWER_LINE_STYLE, 1) as any;
+    const HW = (c: keyof typeof POWER_CLASS_IMPORTANCE) => tierWidthExpression(HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE[c]) as any;
+    const HO = lineOpacityExpression(HIFLD_LINE_STYLE, 1) as any;
     const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle"].includes(l.type));
     const add = (def: any) => { if (!map.getLayer(def.id)) map.addLayer(def, firstMarker?.id); };
     // click/hover handlers to detach on cleanup (mapInteractions contract —
@@ -9156,23 +9235,24 @@ export default function DataMapPage() {
             paint: { "fill-color": "rgba(74,222,128,0.10)", "fill-outline-color": "rgba(74,222,128,0.5)" } });
       add({ id: `${src}-unknown`, type: "line", source: src, "source-layer": "power",
             minzoom: 8, filter: ["all", isLine, ["<", V, 0]],
-            paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": 0.9, "line-dasharray": [2, 2] } });
+            paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": PW("unknown"), "line-opacity": PO, "line-dasharray": [2, 2] } });
       add({ id: `${src}-low`, type: "line", source: src, "source-layer": "power",
             minzoom: 11, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000]],
-            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": 0.8 } });
+            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": PW("low"), "line-opacity": PO } });
       add({ id: `${src}-mv`, type: "line", source: src, "source-layer": "power",
             minzoom: 6, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],
-            paint: { "line-color": "rgba(56,189,248,0.75)",
-                     "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 12, 2] } });
+            paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW("mv") } });
       add({ id: `${src}-hv`, type: "line", source: src, "source-layer": "power",
             filter: ["all", isLine, [">=", V, 230000]],
-            paint: { "line-color": "rgba(250,204,21,0.9)",
-                     "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1, 12, 3] } });
+            paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW("hv") } });
+      // named ≥100 kV lines, line-placed and collision-culled (the higher voltage's name wins)
+      const lbl = lineLabelLayerDef(`${src}-label`, src, POWER_LINE_STYLE, { sourceLayer: "power", minzoom: 10, minImportance: 0.45, color: "#fef9c3", filter: isLine });
+      if (lbl && !map.getLayer(lbl.id as string)) map.addLayer(lbl as any);
       if (role) {
         const p = plans[role.fam];
         // each sublayer's own minzoom, as declared above
         const own: Array<[string, number | undefined]> = [
-          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined],
+          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined], ["label", 10],
         ];
         for (const [sub, mz] of own) {
           const id = `${src}-${sub}`;
@@ -9185,7 +9265,7 @@ export default function DataMapPage() {
     };
     const removeGrid = (src: string) => {
       try {
-        [`${src}-hv`, `${src}-mv`, `${src}-low`, `${src}-unknown`, `${src}-substation`, `${src}-plant`]
+        [`${src}-label`, `${src}-hv`, `${src}-mv`, `${src}-low`, `${src}-unknown`, `${src}-substation`, `${src}-plant`]
           .forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
         if (map.getSource(src)) map.removeSource(src);
       } catch {}
@@ -9284,19 +9364,20 @@ export default function DataMapPage() {
           } as any);
         }
         add({ id: `${hSrc}-unknown`, type: "line", source: hSrc, "source-layer": "power",
-              minzoom: 4, filter: ["<", V, 0],
-              paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": 0.9, "line-dasharray": [2, 2] } });
+              // LOD (line hierarchy 2026-12-16): the lowest tier (voltage untagged) joins from z7, as the OSM
+              // grid's untagged class does from z8 — still drawn, dashed, never filtered out; was minzoom 4
+              minzoom: 7, filter: ["<", V, 0],
+              paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": HW("unknown"), "line-opacity": HO, "line-dasharray": [2, 2] } });
         add({ id: `${hSrc}-low`, type: "line", source: hSrc, "source-layer": "power",
-              minzoom: 6, filter: ["all", [">=", V, 0], ["<", V, 100000]],
-              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": 0.8 } });
+              // LOD: <100 kV joins from z7 (was 6), so the ≥100 kV network reads first when zoomed out
+              minzoom: 7, filter: ["all", [">=", V, 0], ["<", V, 100000]],
+              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW("low"), "line-opacity": HO } });
         add({ id: `${hSrc}-mv`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["all", [">=", V, 100000], ["<", V, 230000]],
-              paint: { "line-color": "rgba(56,189,248,0.85)",
-                       "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.7, 12, 2.2] } });
+              paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW("mv") } });
         add({ id: `${hSrc}-hv`, type: "line", source: hSrc, "source-layer": "power",
               filter: [">=", V, 230000],
-              paint: { "line-color": "rgba(250,204,21,1)",
-                       "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.1, 12, 3.2] } });
+              paint: { "line-color": "rgba(250,204,21,1)", "line-width": HW("hv") } });
         gridDetach.push(attachLayerInteractions(map,
           [`${hSrc}-hv`, `${hSrc}-mv`, `${hSrc}-low`, `${hSrc}-unknown`], (e: any) => {
             const f = e.features?.[0]; if (!f) return;
@@ -9547,6 +9628,7 @@ export default function DataMapPage() {
         const dRaw = await r.json();
         const x: CableExtraDoc | null = rx && rx.ok ? await rx.json().catch(() => null) : null;
         if (signal.aborted) return;
+        cableExtraRef.current = x; // the tap-to-trace cable resolver reads the merge's join table
         // long straight gaps between charted vertices curve along the great circle, ONCE per load (lib/submarineCables.ts curveCableLines)
         const d = curveCableLines(withoutSuperseded(dRaw, x?.superseded?.osm)).doc;
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));

@@ -25,6 +25,7 @@ import {
   ASSET_STATUS_DASH, ASSET_STATUS_LABEL, ASSET_STATUS_LEGEND_BORDER, ASSET_STATUS_LINE_OPACITY, ASSET_STATUS_ORDER, APPROXIMATE_DASH,
   isAssetStatus, sodirPhaseExpression, sodirPhaseStatus, dashSwatch, type AssetStatus,
 } from "./assetStatus.ts";
+import { PIPELINE_LINE_STYLE, DARK_PIPE_CLASSES, lineWidthExpression, lineOpacityExpression, haloLayerDef, lineLabelLayerDef } from "./lineHierarchy.ts";
 
 export type PipeSubstance = "crude" | "oil" | "products" | "gas" | "ngl" | "oil_gas" | "co2" | "hydrogen";
 export type PipeStatus = "operating" | "inactive" | "planned";
@@ -47,9 +48,9 @@ export const PIPE_SUBSTANCE_COLOR: Readonly<Record<PipeSubstance, string>> = {
   crude: "#1c1917",    // near-black: crude reads as oil at a glance (human-directed 2026-12-14)
   oil: "#6b3f1d",      // dark oil brown (human-directed 2026-12-14)
   products: "#ef4444", // red
-  gas: "#38bdf8",      // sky
+  gas: "#f97316",      // orange (Part 15.1 "gas amber/orange"; was sky, which read as the grid's 100–230 kV class, and amber read as its ≥230 kV yellow — line hierarchy 2026-12-16)
   ngl: "#a78bfa",      // violet
-  oil_gas: "#fb923c",  // orange
+  oil_gas: "#c2410c",  // burnt orange: between oil brown and gas amber (was #fb923c, too close to the new gas amber)
   co2: "#94a3b8",      // slate
   hydrogen: "#34d399", // green
 };
@@ -192,19 +193,36 @@ export function pipeStatusLegendRows(legacyTiles = true): { status: PipeStatusCl
       swatch: dashSwatch(PIPE_STATUS_CLASS_DASH[st], "#cbd5e1", PIPE_STATUS_CLASS_OPACITY[st]) }));
 }
 
+export const PIPELINE_HALO_LAYER_ID = `${PIPELINE_LAYER_ID}-halo`;
+export const PIPELINE_LABEL_LAYER_ID = "pipelines-label";
+
 export function pipelineLayerDef(contractTiles = false): Record<string, unknown> {
-  // trunk lines (tr=1) heavier; zoom may only drive a top-level interpolate (style-spec rule)
-  const stop = (major: number, trunk: number, local: number) => ["match", ["get", "tr"], 2, major, 1, trunk, local];
+  // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): width by diameter where
+  // published, else the build's catalogued trunk class (tr); crude and oil a
+  // touch heavier (Part 15.1); minor lines fade below z8 so trunks read first.
   return {
     id: PIPELINE_LAYER_ID, type: "line", source: PIPELINE_SOURCE_ID, "source-layer": PIPELINE_SOURCE_LAYER,
     layout: { "line-cap": "butt", "line-join": "round" },
     paint: {
       "line-color": pipeColorExpression(contractTiles),
-      "line-width": ["interpolate", ["linear"], ["zoom"], 2, stop(1.1, 0.7, 0.4), 7, stop(2.2, 1.6, 0.9), 12, stop(3.4, 2.8, 1.8)],
-      "line-opacity": pipeOpacityExpression(),
+      "line-width": lineWidthExpression(PIPELINE_LINE_STYLE),
+      "line-opacity": lineOpacityExpression(PIPELINE_LINE_STYLE, pipeOpacityExpression()),
       "line-dasharray": pipeDashExpression(),
     },
   };
+}
+
+/** Thin light halo under the DARK classes only (crude near-black, oil brown) so they read over imagery. */
+export function pipelineHaloLayerDef(): Record<string, unknown> {
+  // dark classes on trunk/major lines only, from z7 (where a line is read against the imagery): below that, and on
+  // local hairlines, a halo adds vertices, not legibility (all-line-layers bench 2026-12-16)
+  return haloLayerDef({ id: PIPELINE_LAYER_ID, source: PIPELINE_SOURCE_ID, "source-layer": PIPELINE_SOURCE_LAYER, minzoom: 7 }, PIPELINE_LINE_STYLE,
+    { filter: ["all", ["match", ["get", "c"], [...DARK_PIPE_CLASSES], true, false], [">=", ["to-number", ["get", "tr"], 0], 1]], extraPx: 1.4, opacity: 0.4 });
+}
+
+/** Named major/trunk pipelines, line-placed, collision-culled (a trunk's name wins). */
+export function pipelineLabelLayerDef(): Record<string, unknown> | null {
+  return lineLabelLayerDef(PIPELINE_LABEL_LAYER_ID, PIPELINE_SOURCE_ID, PIPELINE_LINE_STYLE, { sourceLayer: PIPELINE_SOURCE_LAYER, minzoom: 9, minImportance: 0.5, color: "#fde68a" });
 }
 
 export interface PipelineMap {
@@ -222,12 +240,17 @@ export function addPipelineLayer(map: PipelineMap, tileUrl: string, contractTile
   if (!map.getSource(PIPELINE_SOURCE_ID)) {
     map.addSource(PIPELINE_SOURCE_ID, { type: "vector", url: `pmtiles://${tileUrl}`, attribution: PIPELINE_ATTRIBUTION });
   }
+  if (!map.getLayer(PIPELINE_HALO_LAYER_ID)) map.addLayer(pipelineHaloLayerDef());
   if (!map.getLayer(PIPELINE_LAYER_ID)) map.addLayer(pipelineLayerDef(contractTiles));
+  const label = pipelineLabelLayerDef();
+  if (label && !map.getLayer(PIPELINE_LABEL_LAYER_ID)) map.addLayer(label);
 }
 
 export function removePipelineLayer(map: PipelineMap): boolean {
   try {
+    if (map.getLayer(PIPELINE_LABEL_LAYER_ID)) map.removeLayer(PIPELINE_LABEL_LAYER_ID);
     if (map.getLayer(PIPELINE_LAYER_ID)) map.removeLayer(PIPELINE_LAYER_ID);
+    if (map.getLayer(PIPELINE_HALO_LAYER_ID)) map.removeLayer(PIPELINE_HALO_LAYER_ID);
     if (map.getSource(PIPELINE_SOURCE_ID)) map.removeSource(PIPELINE_SOURCE_ID);
     return true;
   } catch {
