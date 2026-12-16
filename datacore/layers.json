@@ -277,6 +277,29 @@
    "description": "Ground stops, ground-delay programs, arrival/departure delays, and closures as currently published by the FAA — a rolling SNAPSHOT, not an event log (no published end-to-end durations; this session's own capture time is the only lower bound on how long an event has been active). Position comes from a curated client-side table of major US commercial + cargo-hub airports (client/src/lib/faaAirports.ts) since the feed itself reports only a 3-letter ARPT code, no coordinates — an event at an airport outside that table is honestly omitted from the map, never guessed, and the count is disclosed in the layer's status line. Marker color is the event TYPE the feed itself reports (ground stop / closure / ground-delay program / arrival-departure delay), never a graded severity inferred from the free-text avg/max delay strings. RAW, no predictive claim; not for safety-of-life use."
   },
   {
+   "id": "airport_wx",
+   "name": "Airport weather (METAR / TAF, every reporting airport)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "moderate",
+   "source": "NOAA/NWS Aviation Weather Center (aviationweather.gov METAR and TAF cache files, station list; US public domain, keyless)",
+   "description": "The latest METAR from every station the Aviation Weather Center lists (about 5,000 worldwide; stations AWC lists without a position are left out), polled once per server every 5 minutes from AWC's bulk cache files. Symbol: a station-model wind barb whose staff points into the wind the report states (calm and variable winds are drawn as such, never given a direction), coloured by the FAA flight category AWC publishes with the report (VFR green, MVFR blue, IFR red, LIFR magenta; grey when none is published). The card decodes the report (wind in knots, visibility, ceiling, sky, temperature, altimeter in inHg and hPa), shows its age, the last few hours of reports as a trend (our own rolling record of the poll), and the current TAF period by period. The FAA airport card shows the same row and opens this card. RAW overlay, no predictive claim; not for flight planning.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US public domain (NWS)",
+    "commercialOk": true,
+    "updateFreq": "5 min poll (stations report hourly, specials as issued)",
+    "coverage": "the global METAR network as AWC carries it",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "border_waits",
    "name": "CBP land-border wait times",
    "kind": "raw",
