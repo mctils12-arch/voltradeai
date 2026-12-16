@@ -3663,6 +3663,51 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
     fields: ["lon", "lat", "callsign", "age_s"], rows, honesty: "fixture",
   };
 };
+// ── AIRPORT WEATHER fixtures (2026-12-16, server/airportWx.ts shapes; lib/airportWx.ts) ──
+// The map list (compact rows) and one station's detail (/api/data/airport-wx/:id), counted from the moment the
+// page asks so every age on the card is real. Rows from the live AWC cache of 2026-12-16 08:51Z: one station per
+// category, a calm and a variable wind, a gusting one and one with no category, plus the FAA fixture's ATL.
+FIXTURES["/api/data/airport-wx"] = (req) => {
+  const now = Date.now(), M = 60_000;
+  const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/airport-wx/")[1] || "")).toUpperCase();
+  const rows = [
+    ["KJFK", 40.6392, -73.7639, "VFR", 60, 7, null, "dir", now - 58 * M],
+    ["KATL", 33.6367, -84.4281, "MVFR", 140, 12, 21, "dir", now - 52 * M],
+    ["CYQZ", 53.027, -122.506, "LIFR", 170, 2, null, "dir", now - 11 * M],
+    ["KSFO", 37.6196, -122.3656, "VFR", null, 0, null, "calm", now - 64 * M],
+    ["LWSK", 41.952, 21.627, "IFR", null, 1, null, "vrb", now - 10 * M],
+    ["KJDN", 47.3259, -106.9488, null, 300, 12, 21, "dir", now - 12 * M],
+    ["KBOS", 42.3656, -71.0096, "IFR", 40, 18, 27, "dir", now - 50 * M],
+  ];
+  if (!id) {
+    return { kind: "raw", source: "NOAA/NWS Aviation Weather Center (fixture)", attribution: "NOAA/NWS Aviation Weather Center", time: now - 2 * M, file_time: null, error: null,
+      count: rows.length, counts: { VFR: 2, MVFR: 1, IFR: 2, LIFR: 1, none: 1 }, fields: ["id", "lat", "lon", "cat", "wdir", "wspd", "wgst", "wind", "t"], rows };
+  }
+  const key = id.length === 3 ? `K${id}` : id;
+  const r = rows.find((x) => x[0] === key);
+  // (this server path answers 200 only; an unknown station is drawn as "no current report")
+  if (!r) return { kind: "raw", id: key, name: null, obs: null, taf: null, trend: [], at: now - 2 * M, fileTime: null, tafAt: null, error: null };
+  const H = 3600_000, t = r[8];
+  const obs = {
+    id: key, lat: r[1], lon: r[2], raw: `METAR ${key} 161452Z 14012G21KT 4SM -RA BR BKN014 OVC030 09/07 A2992 RMK AO2 SLP132`, t, type: "METAR", cat: r[3],
+    tempC: 9, dewC: 7, wdir: r[4], wspd: r[5], wgst: r[6], wind: r[7], visSm: 4, visPlus: false, altimInHg: 29.92, slpHpa: 1013.2, wx: "-RA BR",
+    sky: [{ cover: "BKN", baseFt: 1400 }, { cover: "OVC", baseFt: 3000 }], vertVisFt: null, ceilingFt: 1400, elevM: 313,
+  };
+  const trend = [6, 5, 4, 3, 2, 1, 0].map((h, i) => [t - h * H, [0, 0, 1, 1, 1, 2, 1][i], [13, 12, 11, 10.5, 10, 9.4, 9][i], [10, 10, 7, 5, 4, 2.5, 4][i], [null, 4500, 3000, 2200, 1800, 900, 1400][i], [6, 8, 9, 11, 12, 14, r[5]][i], [null, null, 16, 18, 21, 24, r[6]][i], [30.05, 30.02, 30.0, 29.97, 29.95, 29.93, 29.92][i]]);
+  return {
+    kind: "raw", attribution: "NOAA/NWS Aviation Weather Center", id: key,
+    name: { KATL: { site: "Atlanta/Hartsfield-Jackson Intl", state: "GA", country: "US", faa: "ATL", iata: "ATL" }, KJFK: { site: "New York/JF Kennedy Intl", state: "NY", country: "US", faa: "JFK", iata: "JFK" }, KBOS: { site: "Boston/Logan Intl", state: "MA", country: "US", faa: "BOS", iata: "BOS" } }[key] || null,
+    obs, trend, at: now - 2 * M, fileTime: null, tafAt: now - 2 * M, error: null,
+    taf: {
+      id: key, raw: `TAF ${key} 161120Z 1612/1718 14012G22KT 4SM -RA BR BKN014 FM162000 18008KT P6SM SCT030 TEMPO 1622/1702 2SM TSRA OVC012`, issued: now - 3 * H, validFrom: now - 3 * H, validTo: now + 27 * H,
+      periods: [
+        { from: now - 3 * H, to: now + 5 * H, change: null, prob: null, wdir: 140, wvrb: false, wspd: 12, wgst: 22, visSm: 4, visPlus: false, wx: "-RA BR", sky: [{ cover: "BKN", baseFt: 1400 }], vertVisFt: null },
+        { from: now + 5 * H, to: now + 27 * H, change: "FM", prob: null, wdir: 180, wvrb: false, wspd: 8, wgst: null, visSm: 6, visPlus: true, wx: null, sky: [{ cover: "SCT", baseFt: 3000 }], vertVisFt: null },
+        { from: now + 7 * H, to: now + 11 * H, change: "TEMPO", prob: null, wdir: null, wvrb: false, wspd: null, wgst: null, visSm: 2, visPlus: false, wx: "TSRA", sky: [{ cover: "OVC", baseFt: 1200 }], vertVisFt: null },
+      ],
+    },
+  };
+};
 // the fixture tables are built: the clock may be read again (see the top of the file)
 unsealClock();
 
@@ -10965,6 +11010,213 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-sensors", width: 1440, label: "ocean-sensors", screenshot: path.join(OUT, "data-sensors-1440.png"),
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
+  }
+
+  // ── AIRPORT WEATHER battery ([PIPELINE] 2026-12-16; the /data map's airport_wx layer, server/airportWx.ts via
+  // lib/airportWx.ts + components/AirportWeather.tsx) ──────────────────────────────────────────────────────────
+  // Work order item 15: "live METAR/TAF for every reporting airport: wind barb, visibility, ceiling, flight category
+  // colour, temperature; ties to faa_airports". Real map, fixture feed: nothing fetched or drawn while off; switched
+  // on, ONE symbol layer whose icon is the barb named per station and rotated on the map plane, coloured by flight
+  // category, and the legend draws the four FAA categories from the registry; clicking Boston (IFR, 40° 18G27 kt)
+  // opens a card with the decoded report, the trend sparklines and the TAF, inside the window at 1440, 768 and 390.
+  // The FAA airport card (ATL) carries the same row and its Weather button opens the weather card. Switched off,
+  // layer and source go. `--page airportwx` runs this battery alone.
+  if (!only || only === "data" || only === "airportwx") {
+    const awFailures = [];
+    const awInfo = {};
+    const fail = (m) => awFailures.push("airport weather: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const awErrors = [];
+    page.on("pageerror", (e) => awErrors.push(e.message));
+    const reg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
+    const realEntry = reg.find((l) => l.id === "airport_wx");
+    const faaEntry = reg.find((l) => l.id === "faa_airports");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "airport_wx" && l.id !== "faa_airports"), realEntry, faaEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const feedCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/api/data/airport-wx")) feedCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try {
+        const l = m.getLayer("airport-wx-sym");
+        if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("airport-wx-sym", "icon-image")), rot: JSON.stringify(m.getLayoutProperty("airport-wx-sym", "icon-rotate")),
+          align: m.getLayoutProperty("airport-wx-sym", "icon-rotation-alignment"), color: JSON.stringify(m.getPaintProperty("airport-wx-sym", "icon-color")) };
+      } catch {}
+      try { src = !!m.getSource("airport-wx"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "",
+        stats: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => el.textContent || ""),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        series: Array.from(c.querySelectorAll("[data-vt-wx-series]")).map((el) => el.getAttribute("data-vt-wx-series")),
+        lines: c.querySelectorAll("[data-vt-wx-series] polyline").length,
+        cats: c.querySelectorAll("[data-vt-airport-wx-cats] span[title]").length,
+        taf: c.querySelectorAll("[data-vt-airport-wx-taf] [role=listitem]").length,
+        open: !!c.querySelector(".vt-card-detbody"),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickStation = async (layerId, want, center, zoom) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      let spot = null;
+      // the card and the panels cover part of the map at 768 / 390: the station is tried at the centre, then left, then right of it
+      for (let i = 0; i < 45 && !spot; i++) {
+        if (i % 15 === 0) await page.evaluate(([c, z, dx]) => window.__vtMap.jumpTo({ center: [c[0] + dx, c[1]], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, [0, 2.5 * 2 ** (7 - zoom), -2.5 * 2 ** (7 - zoom)][i / 15]]);
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(([lid, w]) => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: [lid] })) {
+              if ((f.properties.id || f.properties.airport) !== w) continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 60 && px.y > 60 && px.x < rect.width - 60 && px.y < rect.height - 60) {
+                const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+            }
+            return null;
+          } catch { return null; }
+        }, [layerId, want]);
+      }
+      if (!spot) return false;
+      await page.mouse.click(spot.x, spot.y);
+      return !!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null));
+    };
+    const checkCard = async (w) => {
+      if (!(await clickStation("airport-wx-sym", "KBOS", [-71.0, 42.36], 7))) { fail(`${w}: clicking Boston opened no card`); return; }
+      await page.waitForSelector("[data-testid=airport-wx-row] [data-vt-wx-series]", { timeout: 8000 }).catch(() => null);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      awInfo[`card${w}`] = c && { title: c.title, stats: c.stats, series: c.series, lines: c.lines, cats: c.cats, taf: c.taf };
+      if (!/KBOS/.test(c?.title || "")) fail(`${w}: card title "${c?.title}"`);
+      if (!(c?.stats || []).some((x) => /IFR/.test(x))) fail(`${w}: no flight-category chip`);
+      if (!(c?.stats || []).some((x) => /Wind kt.*040° 18G27/.test(x))) fail(`${w}: wind chip is not the report's 040° 18G27 kt`);
+      for (const k of ["Wind", "Visibility", "Ceiling", "Altimeter", "Observed"]) if (!c?.facts[k]) fail(`${w}: no "${k}" row`);
+      if (!/inHg/.test(c?.facts.Altimeter || "") || !/hPa/.test(c?.facts.Altimeter || "")) fail(`${w}: altimeter not in inHg and hPa`);
+      if ((c?.lines || 0) < 3) fail(`${w}: ${c?.lines} trend sparklines`);
+      if ((c?.cats || 0) < 5) fail(`${w}: category strip has ${c?.cats} reports`);
+      if ((c?.taf || 0) !== 3) fail(`${w}: TAF shows ${c?.taf} of 3 periods`);
+      if (!/METAR KBOS/.test(c?.text || "")) fail(`${w}: raw METAR not on the card`);
+      if (/\bundefined\b|NaN|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `data-airportwx-card-${w}.png`) }).catch(() => {});
+      // the card's own scroller, scrolled to its end, so the trend and TAF are in the screenshot
+      await page.evaluate(() => { const b = document.querySelector('.vt-site-card[role="dialog"] .vt-card-detbody') || document.querySelector('.vt-site-card[role="dialog"]'); if (b) b.scrollTop = b.scrollHeight; });
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(OUT, `data-airportwx-card-${w}-end.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (feedCalls.length) fail(`${feedCalls.length} feed requests before the layer is switched on`);
+      if (!(await flip("airport_wx", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      awInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      if (st?.layer?.align !== "map") fail("barbs do not rotate on the map plane");
+      if (!(st?.layer?.rot || "").includes('"r"')) fail("barb rotation is not the reported direction");
+      for (const col of ["#22c55e", "#3b82f6", "#ef4444", "#d946ef"]) if (!(st?.layer?.color || "").includes(col)) fail(`category colour ${col} missing`);
+      const rendered = await page.evaluate(() => { try { return window.__vtMap.querySourceFeatures("airport-wx").map((f) => [f.properties.id, f.properties.b, f.properties.r]); } catch { return []; } });
+      awInfo.features = rendered.length;
+      const byId = Object.fromEntries(rendered.map((x) => [x[0], x]));
+      if (byId.KSFO && byId.KSFO[1] !== "vt-wxbarb-calm") fail(`calm KSFO drawn as ${byId.KSFO[1]}`);
+      if (byId.LWSK && (byId.LWSK[1] !== "vt-wxbarb-vrb" || byId.LWSK[2] !== 0)) fail(`variable LWSK drawn as ${byId.LWSK[1]} rotated ${byId.LWSK[2]}`);
+      if (byId.KBOS && (byId.KBOS[1] !== "vt-wxbarb-20" || byId.KBOS[2] !== 40)) fail(`KBOS drawn as ${byId.KBOS[1]} rotated ${byId.KBOS[2]}`);
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon^="vt-wxbarb"]').length);
+      if (legend < 7) fail(`the legend lists ${legend} barb entries (4 categories, none, calm, variable)`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-95, 40], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: path.join(OUT, "data-airportwx-1440.png") }).catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-71.0, 42.36], zoom: 9, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, "data-airportwx-zoom-1440.png") }).catch(() => {});
+      await checkCard(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await checkCard(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      // the tie: the FAA airport card (ATL ground delay fixture) carries the weather row, and its button opens the weather card
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("airport_wx", false))) fail("the layer would not switch off before the FAA check");
+      if (!(await flip("faa_airports", true))) fail("the FAA layer toggle never landed");
+      await page.waitForTimeout(1500);
+      if (!(await clickStation("faa-airports-sym", "ATL", [-84.43, 33.64], 6))) fail("clicking ATL opened no FAA card");
+      else {
+        const row = await page.waitForSelector("[data-testid=airport-wx-row] [data-vt-airport-wx-open]", { timeout: 8000 }).catch(() => null);
+        awInfo.faaRow = await page.evaluate(() => (document.querySelector("[data-testid=airport-wx-row]")?.textContent || "").slice(0, 160));
+        if (!row) fail("the FAA card has no weather row / Weather button");
+        else {
+          await page.screenshot({ path: path.join(OUT, "data-airportwx-faa-1440.png") }).catch(() => {});
+          await row.click();
+          await page.waitForTimeout(800);
+          const c = await readCard();
+          awInfo.faaOpened = c?.title;
+          if (!/KATL/.test(c?.title || "")) fail(`the Weather button opened "${c?.title}", not the KATL weather card`);
+          let back = null;
+          for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); back = await mapState(); if (back.layer) break; }
+          if (!back?.layer) fail("the Weather button did not turn the airport weather layer on");
+        }
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      await flip("faa_airports", false);
+      if (!(await flip("airport_wx", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of awErrors) fail("pageerror: " + e);
+    console.log("\n[AIRPORT WEATHER] " + JSON.stringify(awInfo) + (awFailures.length ? "\n  ✗ " + awFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-airportwx", width: 1440, label: "airport-weather", screenshot: path.join(OUT, "data-airportwx-1440.png"),
+                   tti: null, perf: {}, failures: awFailures, warnings: [], info: { airportWx: awInfo } });
   }
 
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,

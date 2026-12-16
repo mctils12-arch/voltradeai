@@ -127,7 +127,8 @@ test("card: buoy-card structure — title, observation age, chips, raw METAR + T
   const c = airportWxCard(d, Date.parse("2026-12-16T09:00:00Z"), "imperial");
   assert.equal(c.title, "Quesnel, BC, CA (CYQZ)");
   assert.match(c.subtitle, /LIFR · observed 11 min ago/);
-  assert.deepEqual(c.stats.map((s) => s.label), ["Category", "Wind", "Temp", "Ceiling"]);
+  assert.deepEqual(c.stats.map((s) => s.label), ["Category", "Wind kt", "Temp", "Ceiling"]);
+  assert.equal(c.stats[1].value, "170° 2");
   assert.equal(c.stats[3].value, "300 ft");
   assert.ok(c.body.includes(OBS.raw) && c.body.includes("TAF CYQZ"));
   assert.match(c.body, /Not for flight planning/);

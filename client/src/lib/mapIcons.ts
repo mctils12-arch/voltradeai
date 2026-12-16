@@ -1183,9 +1183,9 @@ const shapes: Record<string, () => ImageData> = {
 // Feathers on the staff's right (northern-hemisphere station model): pennant 50 kt,
 // barb 10 kt, half barb 5 kt; 0 = staff only (1-2 kt). One shape per 5-kt bucket.
 function drawBarb(ctx: CanvasRenderingContext2D, s: number, kt: number): void {
-  const m = s / 2, r = 4.2, top = 1.5, len = 8.5, gap = 2.7;
+  const m = s / 2, r = 4.8, top = 1.5, len = 9, gap = 2.9;
   ctx.beginPath(); ctx.arc(m, m, r, 0, Math.PI * 2); ctx.fill();
-  ctx.lineWidth = 2; ctx.lineCap = "round";
+  ctx.lineWidth = 2.4; ctx.lineCap = "round";
   ctx.beginPath(); ctx.moveTo(m, m - r); ctx.lineTo(m, top); ctx.stroke();
   let rest = kt, y = top;
   const pennants = Math.floor(rest / 50); rest -= pennants * 50;

@@ -114,7 +114,7 @@ export function airportWxLayerDef(): Record<string, unknown> {
       "icon-image": ["get", "b"],
       "icon-rotate": ["get", "r"],
       "icon-rotation-alignment": "map",
-      "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.38, 6, 0.55, 10, 0.75],
+      "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.55, 6, 0.72, 10, 0.95],
       // below z5 barbs may not overlap (worse categories win the space); from z5 every station draws
       "icon-allow-overlap": ["step", ["zoom"], false, 5, true],
       "icon-ignore-placement": ["step", ["zoom"], false, 5, true],
@@ -244,7 +244,8 @@ export function airportWxCard(d: AirportWxDetail, now: number = Date.now(), unit
   const facts: WxCard["facts"] = [];
   if (o) {
     stats.push({ label: "Category", value: o.cat ?? "—" });
-    stats.push({ label: "Wind", value: o.wind === "calm" ? "Calm" : o.wind === "vrb" ? `VRB ${o.wspd ?? "?"} kt` : o.wind === "dir" ? `${String(o.wdir).padStart(3, "0")}° ${o.wspd}${o.wgst ? `G${o.wgst}` : ""} kt` : "—" });
+    // knots stay knots in both unit systems (aviation convention, lib/units.ts); the unit sits in the label so the chip never cuts
+    stats.push({ label: "Wind kt", value: o.wind === "calm" ? "Calm" : o.wind === "vrb" ? `VRB ${o.wspd ?? "?"}` : o.wind === "dir" ? `${String(o.wdir).padStart(3, "0")}° ${o.wspd}${o.wgst ? `G${o.wgst}` : ""}` : "—" });
     stats.push({ label: "Temp", value: o.tempC == null ? "—" : fmtCelsius(o.tempC, 0, units) });
     stats.push({ label: "Ceiling", value: o.ceilingFt == null ? "None" : fmtMeters(o.ceilingFt * FT_M, 0, units) });
     facts.push({ label: "Flight category", value: FLIGHT_CAT_LABEL[o.cat ?? "none"] });
