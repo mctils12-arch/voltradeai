@@ -127,6 +127,8 @@ def normalize(props, state):
     if fs not in F_SYSTEM or ft not in FACILITY:
         return None
     name = (props.get("routename") or "").strip() or None
+    if name and ("~" in name or name.isdigit()):
+        name = None  # a padded route code some states put in routename (AZ "07~~YUMA~~~RD"), not a name
     aadt = _int(props.get("aadt"))
     return {
         "cls": F_SYSTEM[fs], "fs": fs,
@@ -217,6 +219,11 @@ def http_json(url, timeout=180):
     raise RuntimeError(f"{url}: {last}")
 
 
+def id_ranges(ids, size):
+    """Sorted object ids -> closed [first, last] ranges holding at most `size` ids each."""
+    return [(ids[i], ids[min(i + size, len(ids)) - 1]) for i in range(0, len(ids), size)]
+
+
 def service_for(state):
     for year in YEARS:
         url = HPMS.format(st=state, year=year)
@@ -238,15 +245,19 @@ def fetch_state(state, cache_dir):
     if not url:
         print(f"[roads] {state}: no HPMS service answered", file=sys.stderr, flush=True)
         return None
-    offsets = list(range(0, count, PAGE))
+    # Page by OBJECTID ranges, not resultOffset: deep offsets make the server answer 500 (seen on
+    # HPMS_FULL_NY_2024 at offset 100000). The id list is one request; each page is a closed id range.
+    q = urllib.parse.urlencode({"where": WHERE, "returnIdsOnly": "true", "f": "json"})
+    ids = sorted(http_json(f"{url}/query?{q}").get("objectIds") or [])
+    ranges = id_ranges(ids, PAGE)
 
-    def page(off):
-        q = urllib.parse.urlencode({"where": WHERE, "outFields": FIELDS, "outSR": 4326, "geometryPrecision": 5,
-                                    "orderByFields": "objectid", "resultOffset": off, "resultRecordCount": PAGE,
-                                    "f": "geojson"})
+    def page(r):
+        q = urllib.parse.urlencode({"where": f"({WHERE}) AND objectid>={r[0]} AND objectid<={r[1]}", "outFields": FIELDS,
+                                    "outSR": 4326, "geometryPrecision": 5, "f": "geojson"})
         return http_json(f"{url}/query?{q}").get("features", [])
 
-    tmp = path + ".part"
+    offsets = ranges
+    tmp = f"{path}.{os.getpid()}.part"
     n = 0
     with ThreadPoolExecutor(max_workers=4) as ex, gzip.open(tmp, "wt") as out:
         for feats in ex.map(page, offsets):
@@ -353,6 +364,41 @@ def _tile_props(p, z):
     return {k: v for k, v in p.items() if k != "fs" and v is not None}
 
 
+# ---------------------------------------------------------------- manifest
+
+DATASET_ID = "roads_us"
+OUT_RELS = ["client/public/tiles/roads_us.meta.json", "client/public/tiles/roads_us.pmtiles"]
+
+
+def manifest_inputs(meta):
+    """What the dataset manifest (scripts/dataset_manifest.py) records: read only from roads_us.meta.json."""
+    years = meta.get("data_year_by_state") or {}
+    coverage = {"km": meta.get("km") or 0, "states": len(meta.get("states") or [])}
+    for k, v in (meta.get("by_class") or {}).items():
+        coverage[f"by_class.{k}"] = v
+    sources = [{"id": "hpms", "name": "FHWA Highway Performance Monitoring System, full spatial data (per state, geo.dot.gov)",
+                "url": "https://geo.dot.gov/server/rest/services/Hosted", "as_of": str(max(years.values())) if years else None,
+                "licence": "US government work (public domain)", "commercial_use": True, "share_alike": False,
+                "feature_count": meta.get("segments") or 0}]
+    return {"sources": sources, "licence": "US government work (public domain)",
+            "attribution": "FHWA Highway Performance Monitoring System (state DOT submissions)",
+            "feature_count": int(meta.get("segments") or 0), "coverage": coverage}
+
+
+def write_committed_manifest(override_reason=None):
+    """--manifest-only: record the manifest of the committed tiles + meta (no fetch, no data change)."""
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    with open(OUT_META) as f:
+        meta = json.load(f)
+    m, changed = dm.manifest_for_committed(DATASET_ID, OUT_RELS, built_at=meta["built_at"],
+                                           builder_script="scripts/roads_build.py", override_reason=override_reason,
+                                           **manifest_inputs(meta))
+    if changed:
+        dm.record(m)
+    return m, changed
+
+
 # ---------------------------------------------------------------- main
 
 def summarize(features, years):
@@ -380,12 +426,22 @@ def main(argv=None):
     ap.add_argument("--fetch-only", action="store_true")
     ap.add_argument("--out", default=OUT_TILES)
     ap.add_argument("--meta", default=OUT_META)
+    ap.add_argument("--manifest-only", action="store_true", help="record the committed files' manifest and stop")
     a = ap.parse_args(argv)
+    if a.manifest_only:
+        m, changed = write_committed_manifest()
+        print(json.dumps({"version": m["version"], "changed": changed}))
+        return 0
     os.makedirs(a.cache, exist_ok=True)
     states = [s.strip().upper() for s in a.states.split(",") if s.strip()]
     paths = {}
     for st in states:
-        p = fetch_state(st, a.cache)
+        try:
+            p = fetch_state(st, a.cache)
+        except RuntimeError as exc:
+            # loud, not silent (Law V): the state is left out of this build and listed in meta "queued"
+            print(f"[roads] {st}: FETCH FAILED, left out of this build: {exc}", file=sys.stderr, flush=True)
+            continue
         if p:
             paths[st] = p
     if a.fetch_only:

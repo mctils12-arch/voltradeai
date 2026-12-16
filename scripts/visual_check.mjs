@@ -11157,6 +11157,170 @@ async function main() {
                    tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
+  // ── ROADS battery ([PIPELINE] 2026-12-16; the /data map's major-roads layer, zoom-gated PMTiles
+  // client/public/tiles/roads_us.pmtiles + roads_us.meta.json via lib/roads.ts, FHWA HPMS) ─────────────────────
+  // Owner item 21: "is this a two-lane, a four-lane highway". Driven through the real map with the real committed
+  // tiles: nothing fetched or drawn while off; switched on, casing + line + one-way stripe + label layers on one vector
+  // source; Interstates already drawn at z5 over the US; the legend lists the four classes in the map's colours; a
+  // road in Providence (I-95 / downtown arterials) opens a card with Class, Route, Lanes, Direction and Speed limit
+  // rows, no filler, inside the window at 1440, 768, 390 and S24. Switched off, it all goes.
+  // Imagery agreement (lanes painted on the pavement vs the reported count) is checked against Esri z18 tiles by
+  // scripts/roads_verify_imagery.py (this harness blocks external imagery). `--page roads` runs this battery alone.
+  if (!only || only === "data" || only === "roads") {
+    const rdFailures = [];
+    const rdInfo = {};
+    const fail = (m) => rdFailures.push("roads: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const rdErrors = [];
+    page.on("pageerror", (e) => rdErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "roads");
+    if (!realEntry) fail("no 'roads' entry in datacore/layers.json");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, ...(realEntry ? [realEntry] : [])] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/roads_us\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const RD_LAYERS = ["roads-casing", "roads-line", "roads-oneway", "roads-label"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = [];
+      for (const id of ids) { try { const l = m.getLayer(id); if (l) layers.push(`${id}:${l.type}`); } catch {} }
+      let src = null, color = null;
+      try { const s = m.getSource("roads"); if (s) src = s.type; } catch {}
+      try { color = JSON.stringify(m.getPaintProperty("roads-line", "line-color")); } catch {}
+      return { layers, src, color };
+    }, RD_LAYERS);
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const clickRoad = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-71.413, 41.822], zoom: 13, pitch: 0, bearing: 0 }));
+      await settle();
+      let spot = null;
+      for (let i = 0; i < 20 && !spot; i++) {
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (let y = 120; y < rect.height - 120 && y < 700; y += 6) {
+              for (let x = 100; x < rect.width - 100; x += 6) {
+                const el = document.elementFromPoint(rect.left + x, rect.top + y);
+                if (!el || el.tagName !== "CANVAS") continue;
+                const hit = m.queryRenderedFeatures([x, y], { layers: ["roads-line"] });
+                if (hit.length && hit[0].properties.lanes) return { x: rect.left + x, y: rect.top + y, id: hit[0].properties.id, lanes: hit[0].properties.lanes };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+        if (!spot) await page.waitForTimeout(500);
+      }
+      if (!spot) { fail(`${w}: no road with a lane count rendered over Providence at z13`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a road opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      rdInfo[`card${w}`] = { id: spot.id, lanes: spot.lanes, title: c?.title, facts: c && c.facts };
+      for (const k of ["Class", "Route", "Lanes", "Direction", "Speed limit", "Traffic (AADT)"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!new RegExp(`^${spot.lanes} through lane`).test(c?.facts.Lanes || "")) fail(`${w}: Lanes reads "${c?.facts.Lanes}" for a ${spot.lanes}-lane section`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-roads-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (tileCalls.length) fail(`${tileCalls.length} tile/meta requests before the layer is switched on`);
+      if (!(await flip("roads", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === 4 && st.src) break; }
+      rdInfo.layers = st?.layers; rdInfo.source = st?.src;
+      if (JSON.stringify(st?.layers) !== JSON.stringify(["roads-casing:line", "roads-line:line", "roads-oneway:line", "roads-label:symbol"]) || st?.src !== "vector") fail(`layers ${JSON.stringify(st)}`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90, 38], zoom: 5, pitch: 0, bearing: 0 }));
+      await settle();
+      rdInfo.renderedZ5 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["roads-line"] }).map((f) => f.properties.cls)
+        .reduce((a, c) => { a[c] = (a[c] || 0) + 1; return a; }, {}));
+      if (!(rdInfo.renderedZ5.interstate > 0)) fail("no Interstate drawn over the US at z5");
+      if (rdInfo.renderedZ5.minor) fail("minor arterials drawn at z5 (zoom gate is z9)");
+      await page.screenshot({ path: path.join(OUT, "data-roads-z5-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-road-class]")).map((el) => ({
+        c: el.getAttribute("data-vt-road-class"), color: getComputedStyle(el.querySelector("i")).backgroundColor })));
+      rdInfo.legend = legend.map((x) => x.c);
+      const expr = JSON.parse(st?.color || "[]");
+      const pairs = []; for (let i = 2; i + 1 < expr.length; i += 2) pairs.push([expr[i], expr[i + 1]]);
+      const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+      if (JSON.stringify(legend.map((x) => x.c)) !== JSON.stringify(pairs.map((p) => p[0]))) fail(`legend order ${JSON.stringify(rdInfo.legend)} differs from the map's`);
+      for (const [c, hex] of pairs) { const chip = legend.find((x) => x.c === c); if (chip && chip.color !== hexToRgb(hex)) fail(`legend chip ${c} is ${chip.color}, the map draws ${hex}`); }
+      if (!(await page.locator("[data-vt-road-oneway]").count())) fail("no one-way row in the legend");
+      await page.screenshot({ path: path.join(OUT, "data-roads-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickRoad(1440);
+      await page.screenshot({ path: path.join(OUT, "data-roads-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickRoad(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("roads", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of rdErrors) fail("pageerror: " + e);
+    console.log("\n[ROADS] " + JSON.stringify(rdInfo) + (rdFailures.length ? "\n  ✗ " + rdFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-roads", width: 1440, label: "roads", screenshot: path.join(OUT, "data-roads-1440.png"),
+                   tti: null, perf: {}, failures: rdFailures, warnings: [], info: { roads: rdInfo } });
+  }
+
   // ── REPLAY THIS FLIGHT battery ([PRODUCT] 2026-12-08; the plane card's "Replay this flight" control,
   // lib/replay/flightReplay.ts → lib/replay/openReplay.ts → components/TimeScrubber.tsx → the fleet replay
   // controller's focusTrack) ────────────────────────────────────────────────────────────────────────────

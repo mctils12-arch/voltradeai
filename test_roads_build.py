@@ -94,3 +94,15 @@ def test_committed_meta_shape():
     assert 0 <= m["lanes_reported_share"] <= 1
     assert m["license"].startswith("US federal government work")
     assert all(len(s) == 2 for s in m["states"])
+
+
+def test_route_codes_are_not_names():
+    assert rb.normalize(_props(routename="07~~YUMA~~~~RD~~"), "AZ")["name"] is None
+    assert rb.normalize(_props(routename="12345"), "AZ")["name"] is None
+    assert rb.normalize(_props(routename="S RAINBOW BLVD"), "NV")["name"] == "S RAINBOW BLVD"
+
+
+def test_id_ranges_cover_every_id_once():
+    ids = [1, 2, 3, 7, 8, 20, 21]
+    assert rb.id_ranges(ids, 3) == [(1, 3), (7, 20), (21, 21)]
+    assert rb.id_ranges([], 3) == []
