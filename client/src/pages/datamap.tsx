@@ -340,7 +340,7 @@ import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON
 import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
-import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
+import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
@@ -1682,7 +1682,7 @@ interface LegendPanelProps {
   so2Date: string;
   floodsDate: string;
   firetempScanTime: string | null;
-  tempUnitF: boolean;
+  unitSystem: UnitSystem;
   windArrows: boolean;
   orbitalGpRef: React.RefObject<GpRecord[] | null>;
   gpVersion: number;
@@ -1718,7 +1718,7 @@ const LegendPanel = memo(function LegendPanel({
   nightlightsDate, aerosolDate, vegetationDate, soilmoistureDate, no2Date,
   so2Date,
   floodsDate,
-  firetempScanTime, tempUnitF, windArrows, orbitalGpRef, gpVersion,
+  firetempScanTime, unitSystem, windArrows, orbitalGpRef, gpVersion,
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
@@ -2424,7 +2424,7 @@ const LegendPanel = memo(function LegendPanel({
                     {([["-40", "#821692"], ["-20", "#208CEC"], ["0", "#23DDDD"],
                        ["10", "#C2FF28"], ["20", "#FFF028"], ["30+", "#FC8014"]] as const)
                       .map(([t, c]) => (
-                        <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {tempUnitF ? `${Math.round(Number(t.replace("+", "")) * 9 / 5 + 32)}${t.includes("+") ? "+" : ""}°F` : `${t}°C`}</span>
+                        <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {(() => { const { num, unit } = splitUnit(fmtCelsius(Number(t.replace("+", "")), 0, unitSystem)); return `${num}${t.includes("+") ? "+" : ""} ${unit ?? ""}`.trim(); })()}</span>
                       ))}
                     <span className="vt-legend-note">(approx — amplified for dark basemap)</span>
                   </>
@@ -4067,9 +4067,6 @@ export default function DataMapPage() {
   // units thru the entire site when switched"): the temperature-label
   // display follows the site setting; its layer-panel °F/°C button is
   // just another entry point to the SAME setting (setUnits below).
-  const [tempUnitF, setTempUnitF] = useState(() => getUnits() === "imperial");
-  useEffect(() => subscribeUnits(() => setTempUnitF(getUnits() === "imperial")), []);
-  useEffect(() => { setTempUnitF(unitSystem === "imperial"); }, [unitSystem]);
   const [wxGrid, setWxGrid] = useState<any>(null);
   useEffect(() => {
     const onHash = () => {
@@ -10220,7 +10217,7 @@ export default function DataMapPage() {
         .map((p) => ({
           type: "Feature",
           geometry: { type: "Point", coordinates: [p.lo, p.la] },
-          properties: { lbl: tempUnitF ? `${Math.round(p.tc * 9 / 5 + 32)}°F` : `${Math.round(p.tc)}°C` },
+          properties: { lbl: fmtCelsius(p.tc, 0, unitSystem) },
         })),
     };
     try {
@@ -10251,7 +10248,7 @@ export default function DataMapPage() {
         } as any);
       }
     } catch {}
-  }, [wxGrid, enabled.weather_temp, tempLabels, tempUnitF, mapReady]);
+  }, [wxGrid, enabled.weather_temp, tempLabels, unitSystem, mapReady]);
 
   // ── OpenWeatherMap GLOBAL weather fields (temp/wind) — Tier-1(b) global
   // half, unblocked when the human set OPENWEATHERMAP_KEY (2026-07-04).
@@ -15974,9 +15971,9 @@ export default function DataMapPage() {
                 {tempLabels && (
                   // flips the SITE unit system (one setting everywhere —
                   // the subscription above keeps this state in step)
-                  <button className="vt-field-unit" onClick={() => setUnits(tempUnitF ? "metric" : "imperial")}
+                  <button className="vt-field-unit" onClick={() => setUnits(unitSystem === "imperial" ? "metric" : "imperial")}
                           aria-label="Toggle unit system (site-wide)">
-                    {tempUnitF ? "°F" : "°C"}
+                    {unitSystem === "imperial" ? "°F" : "°C"}
                   </button>
                 )}
               </>
@@ -18055,7 +18052,7 @@ export default function DataMapPage() {
             nightlightsDate={nightlightsDate} aerosolDate={aerosolDate}
             vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate}
             no2Date={no2Date} so2Date={so2Date} floodsDate={floodsDate} firetempScanTime={firetempScanTime}
-            tempUnitF={tempUnitF} windArrows={windArrows} setEnabled={setEnabled}
+            unitSystem={unitSystem} windArrows={windArrows} setEnabled={setEnabled}
             orbitalGpRef={orbitalGpRef} gpVersion={gpVersion}
             satGroup={satGroup} satGroupCount={satGroupCount}
             satGroupOrbits={satGroupOrbits} satArcInfo={satArcInfo}
@@ -18184,9 +18181,9 @@ export default function DataMapPage() {
                   from and how well it is known (PREMIUM EXPERIENCE STANDARD (c)). */}
               <p style={{ fontSize: 10.5, lineHeight: 1.45, color: "var(--text-tertiary)", margin: "8px 0 2px" }}>
                 {site.coord_confidence === "surveyed_lro"
-                  ? `Position: hardware located in LRO/LROC imagery${site.uncertainty_m != null ? ` (±${site.uncertainty_m} m)` : ""}.`
+                  ? `Position: hardware located in LRO/LROC imagery${site.uncertainty_m != null ? ` (±${fmtMeters(site.uncertainty_m, site.uncertainty_m < 10 ? 1 : 0)})` : ""}.`
                   : site.coord_confidence === "published_precise"
-                    ? `Position: published${site.uncertainty_m != null ? ` with a stated ±${site.uncertainty_m} m` : ""} — not located in imagery.`
+                    ? `Position: published${site.uncertainty_m != null ? ` with a stated ±${fmtMeters(site.uncertainty_m, site.uncertainty_m < 10 ? 1 : 0)}` : ""} — not located in imagery.`
                     : site.coord_confidence === "catalogued"
                       ? "Position: mission-era tracking solution, kilometre-scale. This craft has never been found in imagery — the marker is a REPORTED position."
                       : `Position: impact region only${site.uncertainty_deg != null ? `, ±~${site.uncertainty_deg}° (roughly ${Math.round(site.uncertainty_deg * 30)} km)` : ""} — the crater has never been located.`}
@@ -18204,7 +18201,7 @@ export default function DataMapPage() {
               {site.hardware && site.hardware.length > 0 && (
                 <p style={{ fontSize: 10, lineHeight: 1.4, color: "var(--text-tertiary)", margin: "6px 0 0" }}>
                   Also surveyed here: {site.hardware.map((hw) =>
-                    `${hw.label} ${hw.lat.toFixed(4)}°, ${hw.lon.toFixed(4)}°E${hw.uncertainty_m != null ? ` (±${hw.uncertainty_m} m)` : ""}`).join(" · ")}.
+                    `${hw.label} ${hw.lat.toFixed(4)}°, ${hw.lon.toFixed(4)}°E${hw.uncertainty_m != null ? ` (±${fmtMeters(hw.uncertainty_m, hw.uncertainty_m < 10 ? 1 : 0)})` : ""}`).join(" · ")}.
                   {" "}Separate surveyed points — no route is drawn between them.
                 </p>
               )}

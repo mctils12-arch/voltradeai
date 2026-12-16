@@ -13,6 +13,7 @@
 // treated as NONE (never promoted to FILED).
 
 import { isSynthesizedFixName } from "../../../../shared/flightPlanGeometry.js";
+import { KM_PER_NM, M_PER_NM } from "../units.js";
 
 export type PlanSource ="FILED_FAA" | "ROUTE_DB_PREDICTED" | "HISTORY_PREDICTED" | "NONE";
 
@@ -96,7 +97,7 @@ export interface FlightPlan {
 export const PLAN_REFRESH_MS = 60_000;
 /** Re-fetch IMMEDIATELY once the plane is this far off the drawn plan
  *  (10 nautical miles — the brief's re-plan trigger). */
-export const PLAN_DEVIATION_REFETCH_M = 10 * 1852;
+export const PLAN_DEVIATION_REFETCH_M = 10 * M_PER_NM;
 /** …but never more often than this (the server may legitimately still be
  *  off-plan too — a deviation must not become a request storm). */
 export const PLAN_DEVIATION_MIN_GAP_MS = 15_000;
@@ -283,7 +284,7 @@ export function deviationText(
 ): string {
   if (dev.state === "ON_PLAN") return "ON PLAN";
   if (dev.state === "OFF_PLAN") {
-    return dev.crossTrackNm != null ? `OFF PLAN by ${fmtDistKm(dev.crossTrackNm * 1.852, 1)}` : "OFF PLAN";
+    return dev.crossTrackNm != null ? `OFF PLAN by ${fmtDistKm(dev.crossTrackNm * KM_PER_NM, 1)}` : "OFF PLAN";
   }
   return "PLAN CONFORMANCE UNKNOWN";
 }

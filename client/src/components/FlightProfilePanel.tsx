@@ -22,7 +22,7 @@
 // while replaying (live mode updates on data ticks) — zero idle frames.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { getUnits, subscribeUnits } from "@/lib/units";
+import { M_PER_FT, fmtAltitudeCompact, getUnits, subscribeUnits } from "@/lib/units";
 import { fmtClock, fmtZuluClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { sampleAt, type TrackSample } from "@/lib/air/trackModel";
 import { getPanelPrefs, savePanelPrefs } from "@/lib/panelLayout";
@@ -66,7 +66,6 @@ const CW = 1000;
 const CH = 140;
 const PAD_T = 8;
 const PAD_B = 14;
-const FT = 0.3048;
 
 /** replay speed: a full pass over the archived window takes ~80s (the
  *  prototype's 14× over its 1150s demo track ≈ the same feel). */
@@ -238,12 +237,12 @@ export default function FlightProfilePanel({
   // unit-aware gridlines: 5,000 ft (imperial) / 2,000 m (metric)
   const grid = useMemo(() => {
     const imperial = getUnits() === "imperial";
-    const stepM = imperial ? 5000 * FT : 2000;
+    const stepM = imperial ? 5000 * M_PER_FT : 2000;
     const out: { y: number; label: string }[] = [];
     for (let m = stepM; m < yMaxM; m += stepM) {
       out.push({
         y: Y(m),
-        label: imperial ? `${Math.round(m / FT / 1000)}k ft` : `${(m / 1000).toFixed(0)} km`,
+        label: fmtAltitudeCompact(m, imperial ? "imperial" : "metric"),
       });
     }
     return out;

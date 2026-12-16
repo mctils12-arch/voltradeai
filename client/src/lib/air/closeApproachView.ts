@@ -8,7 +8,7 @@
 // fmtMeters (ft | m). Pure; no DOM.
 
 import { fmtClock, getTimeMode, type TimeMode } from "../timeDisplay.js";
-import { fmtKm, fmtMeters, type UnitSystem, getUnits } from "../units.ts";
+import { KM_PER_NM, M_PER_FT, M_PER_NM, fmtKm, fmtMeters, type UnitSystem, getUnits } from "../units.ts";
 import { distMeters } from "./trackModel.ts";
 
 export type Confidence = "high" | "medium" | "low";
@@ -32,19 +32,17 @@ export interface CloseApproachEntry {
 
 export const CA_HORIZ_NM = 5;
 export const CA_VERT_FT = 1000;
-const NM_KM = 1.852;
-const FT_M = 0.3048;
 
 /** "2.1 nm (2.4 mi)" | "2.1 nm (3.9 km)" */
 export function fmtHorizNm(nm: number, system: UnitSystem = getUnits()): string {
   if (!Number.isFinite(nm)) return "no data";
-  return `${nm.toFixed(1)} nm (${fmtKm(nm * NM_KM, 1, system)})`;
+  return `${nm.toFixed(1)} nm (${fmtKm(nm * KM_PER_NM, 1, system)})`;
 }
 
 /** "400 ft" | "122 m" */
 export function fmtVertFt(ft: number | null, system: UnitSystem = getUnits()): string {
   if (ft == null || !Number.isFinite(ft)) return "altitude unknown";
-  return fmtMeters(ft * FT_M, 0, system);
+  return fmtMeters(ft * M_PER_FT, 0, system);
 }
 
 /** "2.1 nm (2.4 mi) · 400 ft" */
@@ -76,8 +74,8 @@ export function liveSeparation(
   a: { lat: number; lon: number; altM: number },
   b: { lat: number; lon: number; altM: number },
 ): { horizNm: number; vertFt: number | null } {
-  const horizNm = distMeters(a.lat, a.lon, b.lat, b.lon) / (NM_KM * 1000);
-  const vertFt = Number.isFinite(a.altM) && Number.isFinite(b.altM) ? Math.abs(a.altM - b.altM) / FT_M : null;
+  const horizNm = distMeters(a.lat, a.lon, b.lat, b.lon) / M_PER_NM;
+  const vertFt = Number.isFinite(a.altM) && Number.isFinite(b.altM) ? Math.abs(a.altM - b.altM) / M_PER_FT : null;
   return { horizNm, vertFt };
 }
 

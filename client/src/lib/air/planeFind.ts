@@ -21,10 +21,9 @@
 // never from a map-event handler.
 
 import { fmtClockDay, type TimeMode } from '../timeDisplay.js';
-import { fmtMeters, getUnits, type UnitSystem } from '../units.js';
+import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from '../units.js';
 import { WATCH_LIVE_MAX_AGE_MS, decodeLiveRow, fmtAgeShort, type WatchedRow } from './watchedLookup.js';
 
-const FT_TO_M = 0.3048;
 /** a `heard` reading this young reads "is being heard now" */
 export const HEARD_NOW_MS = 15_000;
 
@@ -118,7 +117,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 
 /** "850 ft, 144 kt" — only what the transponder actually sent. */
 export function heardValues(h: Pick<HeardReading, 'alt_ft' | 'gs_kt'>, system: UnitSystem = getUnits()): string {
-  const alt = finite(h.alt_ft) ? fmtMeters(h.alt_ft * FT_TO_M, 0, system) : 'altitude not sent';
+  const alt = finite(h.alt_ft) ? fmtMeters(h.alt_ft * M_PER_FT, 0, system) : 'altitude not sent';
   const gs = finite(h.gs_kt) ? `${Math.round(h.gs_kt)} kt` : 'speed not sent';
   return `${alt}, ${gs}`;
 }
@@ -192,7 +191,7 @@ export function decidePlaneFind(
   if (ans.state === 'last_seen' && ls && finite(ls.at) && finite(ls.lat) && finite(ls.lon)) {
     const head = ans.upstream === 'empty' ? `no signal from ${label} right now`
       : `${label} is not in our worldwide feed right now${upstreamCaveat(ans.upstream)}`;
-    const alt = finite(ls.alt_ft) ? ` at ${fmtMeters(ls.alt_ft * FT_TO_M, 0, system)}` : '';
+    const alt = finite(ls.alt_ft) ? ` at ${fmtMeters(ls.alt_ft * M_PER_FT, 0, system)}` : '';
     const via = VIA_TEXT[String(ls.via || '')];
     return {
       kind: 'last_seen', hex: ans.hex ? String(ans.hex).toLowerCase() : null, reg: ans.reg ?? null,

@@ -58,6 +58,7 @@ import {
   buildQuadIndices, canvasDpr, FT_VERTS_PER_SEG, FT_INDICES_PER_SEG, ribbonMinWidthPx, selectedTrackDepthTest,
 } from './flightTrackLayer.js';
 import { TRACE_ABOVE_TERRAIN_M, distMeters } from './trackModel.js';
+import { M_PER_NM } from '../units.js';
 import { lonLatToMercator, mercatorToLonLat } from '../orbital/satBuffer.js';
 import {
   cameraFromClippingPlane,
@@ -578,7 +579,6 @@ export interface PlanLocation {
   vectoring?: boolean;
 }
 
-const NM_M = 1852;
 
 /**
  * Pure: locateOnPlan + the shared forward-join rule (shared/
@@ -601,15 +601,15 @@ export function locateSeam(
     n,
     lat: (i) => dense.lat[i],
     lon: (i) => dense.lon[i],
-    alongNm: (i) => dense.alongM[i] / NM_M,
+    alongNm: (i) => dense.alongM[i] / M_PER_NM,
   };
   const pos = { lat, lon };
-  const xtNm = loc.crossTrackM / NM_M;
-  const j = chooseForwardJoin(view, loc.ahead, loc.projAlongM / NM_M, xtNm, pos, trkDeg);
+  const xtNm = loc.crossTrackM / M_PER_NM;
+  const j = chooseForwardJoin(view, loc.ahead, loc.projAlongM / M_PER_NM, xtNm, pos, trkDeg);
   const join = j ? j.index : loc.ahead;
   const last = n - 1;
   const live = vectoringAllowed &&
-    isTerminalVectoring(distMeters(lat, lon, dense.lat[last], dense.lon[last]) / NM_M, xtNm);
+    isTerminalVectoring(distMeters(lat, lon, dense.lat[last], dense.lon[last]) / M_PER_NM, xtNm);
   const flagged = join > 0 && dense.vec[join - 1] === 1;
   return { ...loc, join, vectoring: live || flagged };
 }

@@ -54,8 +54,15 @@ export function subscribeUnits(fn: () => void): () => void {
 }
 
 // ── conversions (exact factors) ──────────────────────────────────────────────
+// The ONE home of these factors on the client: a source-grep test
+// (units.ratchet.test.ts) fails if a 1.852 / 1852 / 0.3048 literal appears
+// anywhere else under client/src (lib/mapScale.ts keeps its own, by design).
 export const KM_PER_MI = 1.609344;
-const M_PER_FT = 0.3048;
+/** international nautical mile, exact */
+export const KM_PER_NM = 1.852;
+export const M_PER_NM = 1852;
+/** international foot, exact */
+export const M_PER_FT = 0.3048;
 const KG_PER_SHORT_TON = 907.18474;
 
 // ── formatters ───────────────────────────────────────────────────────────────
@@ -81,6 +88,14 @@ export function fmtMeters(m: number | null | undefined, digits = 0, system: Unit
   return system === "imperial"
     ? `${(Number(m) / M_PER_FT).toFixed(digits)} ft`
     : `${Number(m).toFixed(digits)} m`;
+}
+
+/** Compact altitude for axis ticks and stat chips, meters → "106k ft" | "32 km". */
+export function fmtAltitudeCompact(m: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(m)) return "no data";
+  return system === "imperial"
+    ? `${Math.round(Number(m) / M_PER_FT / 1000)}k ft`
+    : `${Math.round(Number(m) / 1000)} km`;
 }
 
 /** Wave height & similar small lengths in meters → "0.6 m" | "2.0 ft". */
