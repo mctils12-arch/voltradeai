@@ -66,6 +66,11 @@ export const ROAD_CLASS_LABEL: Readonly<Record<RoadClass, string>> = {
  *    reported lanes uses factor 1 (the class base, no guess)
  *  - casing: a dark outline so the line reads over satellite imagery
  */
+/** short words for the always-visible chip (the long label is in the facts) */
+export const ROAD_CLASS_SHORT: Readonly<Record<RoadClass, string>> = {
+  interstate: "Interstate", freeway: "Freeway", principal: "Arterial", minor: "Minor art.",
+};
+
 export const ROAD_LINE_SPEC = {
   family: "road",
   classes: {
@@ -343,7 +348,9 @@ export function roadDetail(p: Props, units: UnitSystem = getUnits(), dataYearByS
   add("State", st);
   add("HPMS route / milepoints", rid ? `${rid}, mp ${mp ?? "?"}` : null);
   add("Data year", yr ? `${yr} (HPMS submission)` : null);
-  const title = ref && name && !name.toUpperCase().startsWith(ref.toUpperCase().replace("-", "")) ? `${ref} · ${name}` : ref || name || ROAD_CLASS_LABEL[cls];
+  // "I-95" + "I-95 N" -> "I-95"; "SR 7" + "RI-7 N" -> both (the name says something the ref does not)
+  const squash = (x: string) => x.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const title = ref && name && !squash(name).startsWith(squash(ref)) ? `${ref} · ${name}` : ref || name || ROAD_CLASS_LABEL[cls];
   const subtitle = [ROAD_CLASS_LABEL[cls], num(p.lanes) ? `${num(p.lanes)} lanes` : null, fac === "one-way" ? "one-way" : null].filter(Boolean).join(" · ");
   const body = [
     "Source: FHWA Highway Performance Monitoring System, the state DOT's own inventory of its arterial roads (public domain). Lane count, speed limit and traffic are the state's reported values; a blank field is shown as not reported, never estimated.",
@@ -353,7 +360,7 @@ export function roadDetail(p: Props, units: UnitSystem = getUnits(), dataYearByS
   const stats = [
     { label: "LANES", value: lanesN != null && lanesN > 0 ? String(lanesN) : "not reported" },
     { label: "LIMIT", value: spd != null ? fmtKmh(spd * KM_PER_MI, units) : "not reported" },
-    { label: "CLASS", value: ROAD_CLASS_LABEL[cls] },
+    { label: "CLASS", value: ROAD_CLASS_SHORT[cls] },
   ];
   return { title, subtitle, body, facts, stats, sourceTag: "FHWA HPMS", sourceUrl: "https://www.fhwa.dot.gov/policyinformation/hpms.cfm" };
 }
