@@ -10858,7 +10858,7 @@ async function main() {
     }
     const fileCalls = [];
     page.on("request", (r) => { if (r.url().includes("/airspace/class_bcd.json")) fileCalls.push(r.url()); });
-    const VOL = ["faa-airspace-vol-B", "faa-airspace-vol-C", "faa-airspace-vol-D"];
+    const VOL = ["faa-airspace-vol"];
     const mapState = () => page.evaluate((vol) => {
       const m = window.__vtMap;
       const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
@@ -10868,7 +10868,7 @@ async function main() {
         foot: ["faa-airspace-foot", "faa-airspace-foot-d"].filter(has), rims: has("faa-airspace-rims"),
         dash: has("faa-airspace-foot-d") ? m.getPaintProperty("faa-airspace-foot-d", "line-dasharray") ?? null : null,
         solidDash: has("faa-airspace-foot") ? m.getPaintProperty("faa-airspace-foot", "line-dasharray") ?? null : null,
-        height: has("faa-airspace-vol-B") ? m.getPaintProperty("faa-airspace-vol-B", "fill-extrusion-height") : null,
+        height: has("faa-airspace-vol") ? m.getPaintProperty("faa-airspace-vol", "fill-extrusion-height") : null,
       };
     }, VOL);
     const readCard = () => page.evaluate(() => {
@@ -10877,7 +10877,10 @@ async function main() {
       const r = c.getBoundingClientRect();
       return {
         title: c.getAttribute("aria-label"),
-        chips: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => ({ l: el.querySelector(".vt-card-stat-l")?.textContent || "", v: el.querySelector(".vt-card-stat-v")?.textContent || "" })),
+        chips: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => {
+          const v = el.querySelector(".vt-card-stat-v"); const l = el.querySelector(".vt-card-stat-l");
+          return { l: l?.textContent || "", v: v?.textContent || "", cut: Math.max(v ? v.scrollWidth - v.clientWidth : 0, l ? l.scrollWidth - l.clientWidth : 0) };
+        }),
         facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
         text: c.textContent || "", open: !!c.querySelector(".vt-card-detbody"),
         left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
@@ -10908,7 +10911,8 @@ async function main() {
       if (!c) { fail(`${w}: card vanished`); return; }
       if (!/CLASS B/.test(c.title || "")) fail(`${w}: the card at JFK is "${c.title}" (the New York Class B)`);
       const chips = Object.fromEntries(c.chips.map((x) => [x.l, x.v]));
-      if (chips.Class !== "B" || chips.Ceiling !== "7,000 ft MSL") fail(`${w}: chips ${JSON.stringify(c.chips)} (Class B, ceiling 7,000 ft MSL)`);
+      if (chips.Class !== "B" || chips["Ceiling MSL"] !== "7,000 ft") fail(`${w}: chips ${JSON.stringify(c.chips)} (Class B, ceiling 7,000 ft MSL)`);
+      for (const ch of c.chips) if (ch.cut > 1) fail(`${w}: chip "${ch.l}: ${ch.v}" is cut by ${ch.cut}px`);
       if (!/7000 FT MSL/.test(c.facts["Ceiling (FAA)"] || "")) fail(`${w}: no raw FAA ceiling: ${JSON.stringify(c.facts)}`);
       if (!/AIRAC \d{4}/.test(c.facts.Cycle || "")) fail(`${w}: the card does not state the cycle`);
       if (!/Not for navigation/i.test(c.text)) fail(`${w}: the card does not say not for navigation`);
@@ -10946,9 +10950,9 @@ async function main() {
       await page.waitForTimeout(300);
       if (!(await flip("faa_airspace", true))) fail("the layer toggle never landed");
       let st = null;
-      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.vols.length === 3 && st.source && st.rims) break; }
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.vols.length === 1 && st.source && st.rims) break; }
       asInfo.state = st; asInfo.fileCalls = fileCalls.length;
-      if (st.vols.length !== 3 || st.types.some((t) => t !== "fill-extrusion")) fail(`volume layers ${JSON.stringify(st.vols)} types ${JSON.stringify(st.types)} (3 fill-extrusion)`);
+      if (st.vols.length !== 1 || st.types.some((t) => t !== "fill-extrusion")) fail(`volume layers ${JSON.stringify(st.vols)} types ${JSON.stringify(st.types)} (1 fill-extrusion, coloured by class)`);
       if (st.foot.length !== 2 || !Array.isArray(st.dash) || st.solidDash) fail(`footprints ${JSON.stringify(st.foot)} dash ${JSON.stringify(st.dash)} solid ${JSON.stringify(st.solidDash)} (D dashed, B/C solid)`);
       if (!st.rims) fail("no rim ribbon layer");
       if (JSON.stringify(st.height) !== JSON.stringify(["get", "top_m"])) fail(`with terrain off the height reads ${JSON.stringify(st.height)} (MSL: top_m)`);

@@ -1768,7 +1768,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions) && (
+          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions || enabled.faa_airspace) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Live Tracking</div>
               <div className="vt-legend-items">
@@ -11691,8 +11691,7 @@ export default function DataMapPage() {
         // the whole cake under the click: every shelf whose volume the pick ray crosses
         let others: AirspaceProps[] = [];
         try {
-          const vols = AIRSPACE_CLASSES.map(AIRSPACE_VOLUME_LAYER).filter((id) => map.getLayer(id));
-          others = map.queryRenderedFeatures(e.point, { layers: vols }).map((g: { properties?: unknown }) => g.properties as AirspaceProps);
+          others = map.queryRenderedFeatures(e.point, { layers: [AIRSPACE_VOLUME_LAYER] }).map((g: { properties?: unknown }) => g.properties as AirspaceProps);
         } catch (err) { console.warn("faa_airspace: stack query failed", err); }
         const card = airspaceCard(f.properties as AirspaceProps, doc.meta, { nowMs: Date.now(), terrainOn: !!map.getTerrain(), others });
         setDetail({ kind: "flightrestriction", ...card });

@@ -90,7 +90,7 @@ AIRAC_ANCHOR = dt.date(2026, 1, 22)
 AIRAC_DAYS = 28
 CHART_DAYS = 56
 COORD_DECIMALS = 5  # ~1 m; the FAA's own shapes carry ~1e-8 deg
-SIMPLIFY_DEG = 0.0001  # ~10 m Douglas-Peucker; the charted shapes are drawn at NM scale
+SIMPLIFY_DEG = 0.0003  # ~33 m Douglas-Peucker: the charted shapes are drawn at NM scale; 111k -> 69k vertices (render cost, measured 2026-12-16)
 
 OUT_FIELDS = ",".join([
     "OBJECTID", "IDENT", "ICAO_ID", "NAME", "CLASS", "LOCAL_TYPE", "SECTOR", "CITY", "STATE",

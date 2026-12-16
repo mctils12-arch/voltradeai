@@ -43,21 +43,25 @@ test("one colour and one label per class, FAA chart convention, a registered SDF
 
 test("layer defs validate against the MapLibre style spec, in both datums", () => {
   for (const terrain of [false, true]) {
-    const layers = [...AIRSPACE_CLASSES.map((c) => volumeLayerDef(c, terrain)), ...footprintLayerDefs()];
+    const layers = [volumeLayerDef(terrain), ...footprintLayerDefs()];
     const errs = validateStyleMin({ version: 8, sources: { [AIRSPACE_SOURCE_ID]: { type: "geojson", data: { type: "FeatureCollection", features: [] } } }, layers } as never);
     assert.deepEqual(errs.map((e: { message: string }) => e.message), []);
   }
   // terrain on: heights above the field (MapLibre adds the terrain under the shape)
   assert.deepEqual(heightKeys(true), { base: "base_ag_m", top: "top_ag_m" });
   assert.deepEqual(heightKeys(false), { base: "base_m", top: "top_m" });
-  const v = volumeLayerDef("B", true) as { paint: Record<string, unknown> };
+  const v = volumeLayerDef(true) as { paint: Record<string, unknown> };
   assert.deepEqual(v.paint["fill-extrusion-height"], ["get", "top_ag_m"]);
   // D's footprint is the dashed one, as on the chart
   const [solid, dashed] = footprintLayerDefs() as Array<{ id: string; paint: Record<string, unknown> }>;
   assert.equal(solid.id, AIRSPACE_FOOT_LAYER);
   assert.equal(dashed.id, AIRSPACE_FOOT_D_LAYER);
   assert.ok(Array.isArray(dashed.paint["line-dasharray"]) && !("line-dasharray" in solid.paint));
-  for (const c of AIRSPACE_CLASSES) assert.ok(AIRSPACE_CLICK_LAYERS.includes(AIRSPACE_VOLUME_LAYER(c)));
+  assert.ok(AIRSPACE_CLICK_LAYERS.includes(AIRSPACE_VOLUME_LAYER));
+  // ONE extrusion layer coloured by class (a translucent extrusion layer costs two full passes)
+  const col = (volumeLayerDef(false) as { paint: Record<string, unknown> }).paint["fill-extrusion-color"] as unknown[];
+  assert.equal(col[0], "match");
+  for (const c of AIRSPACE_CLASSES) assert.ok(col.includes(AIRSPACE_CLASS_COLOR[c]));
 });
 
 test("Douglas-Peucker keeps the corners and drops collinear points", () => {
@@ -102,7 +106,9 @@ test("card: feet (aviation convention), the FAA's raw words, field elevation, cy
   const p = props();
   const other = props({ oid: 9, sector: "AREA A", floor_ft: 0, floor_sfc: true });
   const c = airspaceCard(p, tiny([p]).meta, { nowMs: Date.parse("2026-12-16T12:00:00Z"), terrainOn: false, others: [p, other, { ...other, oid: 10 }], units: "metric" });
-  assert.deepEqual(c.stats.map((s) => s.value), ["B", "1,500 ft MSL", "7,000 ft MSL"]);
+  assert.deepEqual(c.stats.map((s) => s.value), ["B", "1,500 ft", "7,000 ft"]);
+  assert.deepEqual(c.stats.map((s) => s.label), ["Class", "Floor MSL", "Ceiling MSL"]);
+  for (const s of c.stats) assert.ok(s.value.length <= 9, `chip "${s.value}" fits a 390 px phone`);
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(f["Floor (FAA)"], "1500 FT MSL");
   assert.equal(f["Ceiling (FAA)"], "7000 FT MSL (to and including)");
@@ -133,15 +139,15 @@ test("add / remove / dispose leave nothing behind (Law IV teardown)", () => {
   const paints: Array<[string, string, unknown]> = [];
   assert.equal(redatumAirspace(map, null), false, "nothing drawn: the caller must load");
   assert.equal(addAirspaceLayers(map, tiny([props()]), null), 1);
-  assert.ok(layers.has(AIRSPACE_RIM_LAYER) && layers.has(AIRSPACE_VOLUME_LAYER("B")) && sources.has(AIRSPACE_SOURCE_ID));
+  assert.ok(layers.has(AIRSPACE_RIM_LAYER) && layers.has(AIRSPACE_VOLUME_LAYER) && sources.has(AIRSPACE_SOURCE_ID));
   // re-datum in place (terrain toggled): paint properties only, same source, no new layers
   assert.ok(drawnAirspaceDoc());
   assert.equal(redatumAirspace(map, 1.5), true);
-  assert.equal(layers.size, 6);
-  assert.deepEqual(paints.filter((p) => p[0] === AIRSPACE_VOLUME_LAYER("B")).map((p) => JSON.stringify(p[2])), ['["get","base_ag_m"]', '["get","top_ag_m"]']);
+  assert.equal(layers.size, 4);
+  assert.deepEqual(paints.filter((p) => p[0] === AIRSPACE_VOLUME_LAYER).map((p) => JSON.stringify(p[2])), ['["get","base_ag_m"]', '["get","top_ag_m"]']);
   // a fresh add replaces, never stacks
   addAirspaceLayers(map, tiny([props()]), 1.5);
-  assert.equal(layers.size, 6);
+  assert.equal(layers.size, 4);
   removeAirspaceLayers(map);
   assert.equal(layers.size, 0);
   assert.equal(sources.size, 0);

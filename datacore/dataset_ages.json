@@ -45,8 +45,8 @@
   },
   "faa_airspace_bcd": {
    "dataset_id": "faa_airspace_bcd",
-   "version": "20261216T091202Z-deb0cd8a",
-   "built_at": "2026-12-16T09:12:02Z",
+   "version": "20261216T101437Z-5cc0fa94",
+   "built_at": "2026-12-16T10:14:37Z",
    "source_date": "2026-10-29",
    "feature_count": 1282
   },

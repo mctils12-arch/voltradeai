@@ -6,9 +6,12 @@
 // FAA's own shapes and limits, no predictive claim, not for navigation.
 //
 // HOW IT IS DRAWN (all MapLibre, no new renderer):
-//   1. VOLUMES — one fill-extrusion layer per class, base = the shelf's floor,
-//      height = its ceiling, translucent; colour = the FAA chart colour of
-//      the class (B blue, C magenta, D blue; D is the dashed one on charts).
+//   1. VOLUMES — ONE fill-extrusion layer, base = the shelf's floor, height =
+//      its ceiling, translucent; colour = the FAA chart colour of the class
+//      (B blue, C magenta, D blue; D is the dashed one on charts). One layer,
+//      not one per class: MapLibre draws a translucent extrusion layer in two
+//      full passes (depth, then colour), so three layers cost three times the
+//      fill (measured 2026-12-16 in the harness, SwiftShader).
 //   2. FOOTPRINT — the shelf outline on the ground (a line layer, so it drapes
 //      on 3D terrain): solid for B and C, DASHED for D, as the charts draw it.
 //   3. RIMS — the outline at the floor and at the ceiling, at altitude, drawn
@@ -98,11 +101,11 @@ export const AIRSPACE_CLASS_LABEL: Record<AirspaceClass, string> = {
   D: "Class D (dashed blue on FAA charts)",
 };
 /** layer-wide extrusion opacity (MapLibre's fill-extrusion-opacity is not data-driven) */
-export const AIRSPACE_VOLUME_OPACITY: Record<AirspaceClass, number> = { B: 0.2, C: 0.2, D: 0.16 };
+export const AIRSPACE_VOLUME_OPACITY = 0.2;
 export const AIRSPACE_ICON = "vt-airspace";
 
 export const AIRSPACE_SOURCE_ID = "faa-airspace-bcd";
-export const AIRSPACE_VOLUME_LAYER = (c: AirspaceClass) => `faa-airspace-vol-${c}`;
+export const AIRSPACE_VOLUME_LAYER = "faa-airspace-vol";
 export const AIRSPACE_FOOT_LAYER = "faa-airspace-foot";
 export const AIRSPACE_FOOT_D_LAYER = "faa-airspace-foot-d";
 export const AIRSPACE_RIM_LAYER = "faa-airspace-rims";
@@ -113,7 +116,11 @@ export const AIRSPACE_FOOT_MINZOOM = 4;
 export const AIRSPACE_RIM_SIMPLIFY_DEG = 0.002;
 export const AIRSPACE_RIM_WIDTH_PX = 1.5;
 
-export const AIRSPACE_CLICK_LAYERS: string[] = [...AIRSPACE_CLASSES.map(AIRSPACE_VOLUME_LAYER), AIRSPACE_FOOT_LAYER, AIRSPACE_FOOT_D_LAYER];
+export const AIRSPACE_CLICK_LAYERS: string[] = [AIRSPACE_VOLUME_LAYER, AIRSPACE_FOOT_LAYER, AIRSPACE_FOOT_D_LAYER];
+/** GeoJSON source options: shapes are drawn at NM scale, so tiles stop at z11 (overzoomed past it) and the
+ *  per-tile simplification is a little coarser than MapLibre's default 0.375 px */
+export const AIRSPACE_SOURCE_MAXZOOM = 11;
+export const AIRSPACE_SOURCE_TOLERANCE = 0.75;
 
 // ── Law IV ────────────────────────────────────────────────────────────────────
 /** The bake holds 1,282 shelves (2026-10-29 cycle); the cap is a runaway guard:
@@ -137,22 +144,28 @@ export function fmtLimitFt(ft: number, surface = false): string {
   return `${Math.round(ft).toLocaleString("en-US")} ft MSL`;
 }
 
+/** "7,000 ft" — the chip form (the reference, MSL, is in the chip's label). */
+export function fmtFt(ft: number): string {
+  return `${Math.round(ft).toLocaleString("en-US")} ft`;
+}
+
 /** The extrusion height expressions for a datum: MSL (no terrain) or above the field (terrain on). */
 export function heightKeys(terrainOn: boolean): { base: "base_m" | "base_ag_m"; top: "top_m" | "top_ag_m" } {
   return terrainOn ? { base: "base_ag_m", top: "top_ag_m" } : { base: "base_m", top: "top_m" };
 }
 
-export function volumeLayerDef(c: AirspaceClass, terrainOn: boolean): Record<string, unknown> {
+const CLASS_COLOR_EXPR = ["match", ["get", "cls"], "B", AIRSPACE_CLASS_COLOR.B, "C", AIRSPACE_CLASS_COLOR.C, AIRSPACE_CLASS_COLOR.D] as ExpressionSpecification;
+
+export function volumeLayerDef(terrainOn: boolean): Record<string, unknown> {
   const k = heightKeys(terrainOn);
   return {
-    id: AIRSPACE_VOLUME_LAYER(c),
+    id: AIRSPACE_VOLUME_LAYER,
     type: "fill-extrusion",
     source: AIRSPACE_SOURCE_ID,
     minzoom: AIRSPACE_VOLUME_MINZOOM,
-    filter: ["==", ["get", "cls"], c] as ExpressionSpecification,
     paint: {
-      "fill-extrusion-color": AIRSPACE_CLASS_COLOR[c],
-      "fill-extrusion-opacity": AIRSPACE_VOLUME_OPACITY[c],
+      "fill-extrusion-color": CLASS_COLOR_EXPR,
+      "fill-extrusion-opacity": AIRSPACE_VOLUME_OPACITY,
       "fill-extrusion-base": ["get", k.base] as ExpressionSpecification,
       "fill-extrusion-height": ["get", k.top] as ExpressionSpecification,
       // flat translucent walls: the gradient would darken the base of a tall
@@ -161,8 +174,6 @@ export function volumeLayerDef(c: AirspaceClass, terrainOn: boolean): Record<str
     },
   };
 }
-
-const CLASS_COLOR_EXPR = ["match", ["get", "cls"], "B", AIRSPACE_CLASS_COLOR.B, "C", AIRSPACE_CLASS_COLOR.C, AIRSPACE_CLASS_COLOR.D] as ExpressionSpecification;
 
 export function footprintLayerDefs(): Record<string, unknown>[] {
   const paint = {
@@ -306,10 +317,11 @@ const BASIS_WORDS: Record<string, string> = {
 export function airspaceCard(p: AirspaceProps, meta: AirspaceMeta, opts: { nowMs: number; terrainOn: boolean; others?: AirspaceProps[]; units?: UnitSystem }): AirspaceCard {
   const units = opts.units ?? getUnits();
   const cls: AirspaceClass = isAirspaceClass(p.cls) ? p.cls : "D";
+  // chips stay short enough for a 390 px phone (three chips, ~9 characters each): the unit sits in the label
   const stats = [
     { label: "Class", value: cls },
-    { label: "Floor", value: fmtLimitFt(p.floor_ft, p.floor_sfc) },
-    { label: "Ceiling", value: fmtLimitFt(p.ceil_ft) },
+    { label: p.floor_sfc ? "Floor" : "Floor MSL", value: p.floor_sfc ? "Surface" : fmtFt(p.floor_ft) },
+    { label: "Ceiling MSL", value: fmtFt(p.ceil_ft) },
   ];
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
@@ -361,9 +373,9 @@ let attached: { map: AirspaceMapLike; rims: ArcLayer | null; doc: AirspaceDoc } 
 export function addAirspaceLayers(map: AirspaceMapLike, doc: AirspaceDoc, terrainExag: number | null, beforeId?: string): number {
   removeAirspaceLayers(map);
   const feats = doc.features.slice(0, maxFeatures);
-  map.addSource(AIRSPACE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: feats }, attribution: "FAA ADDS (Class_Airspace)" });
-  const terrainOn = terrainExag != null;
-  for (const c of AIRSPACE_CLASSES) map.addLayer(volumeLayerDef(c, terrainOn), beforeId);
+  map.addSource(AIRSPACE_SOURCE_ID, { type: "geojson", data: { type: "FeatureCollection", features: feats },
+    maxzoom: AIRSPACE_SOURCE_MAXZOOM, tolerance: AIRSPACE_SOURCE_TOLERANCE, attribution: "FAA ADDS (Class_Airspace)" });
+  map.addLayer(volumeLayerDef(terrainExag != null), beforeId);
   for (const d of footprintLayerDefs()) map.addLayer(d, beforeId);
   let rims: ArcLayer | null = null;
   try {
@@ -395,12 +407,9 @@ export function drawnAirspaceDoc(): AirspaceDoc | null {
 export function redatumAirspace(map: AirspaceMapLike & { setPaintProperty(layer: string, name: string, value: unknown): void }, terrainExag: number | null): boolean {
   if (!attached || attached.map !== map || !map.getSource(AIRSPACE_SOURCE_ID)) return false;
   const k = heightKeys(terrainExag != null);
-  for (const c of AIRSPACE_CLASSES) {
-    const id = AIRSPACE_VOLUME_LAYER(c);
-    if (!map.getLayer(id)) return false;
-    map.setPaintProperty(id, "fill-extrusion-base", ["get", k.base]);
-    map.setPaintProperty(id, "fill-extrusion-height", ["get", k.top]);
-  }
+  if (!map.getLayer(AIRSPACE_VOLUME_LAYER)) return false;
+  map.setPaintProperty(AIRSPACE_VOLUME_LAYER, "fill-extrusion-base", ["get", k.base]);
+  map.setPaintProperty(AIRSPACE_VOLUME_LAYER, "fill-extrusion-height", ["get", k.top]);
   attached.rims?.setArcs(rimArcs(attached.doc, terrainExag));
   return true;
 }
@@ -409,7 +418,7 @@ export function removeAirspaceLayers(map: AirspaceMapLike | null | undefined): v
   if (!map) return;
   try {
     if (map.getLayer(AIRSPACE_RIM_LAYER)) map.removeLayer(AIRSPACE_RIM_LAYER);
-    for (const id of [...AIRSPACE_CLASSES.map(AIRSPACE_VOLUME_LAYER), AIRSPACE_FOOT_LAYER, AIRSPACE_FOOT_D_LAYER]) {
+    for (const id of [AIRSPACE_VOLUME_LAYER, AIRSPACE_FOOT_LAYER, AIRSPACE_FOOT_D_LAYER]) {
       if (map.getLayer(id)) map.removeLayer(id);
     }
     if (map.getSource(AIRSPACE_SOURCE_ID)) map.removeSource(AIRSPACE_SOURCE_ID);

@@ -258,12 +258,12 @@
   "faa_airspace_bcd": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "faa_airspace_bcd",
-   "version": "20261216T091202Z-deb0cd8a",
+   "version": "20261216T101437Z-5cc0fa94",
    "status": "published",
-   "built_at": "2026-12-16T09:12:02Z",
+   "built_at": "2026-12-16T10:14:37Z",
    "builder": {
     "script": "scripts/airspace_build.py",
-    "git_sha": "23df08841823d17e93b61f0014178126fad322a7",
+    "git_sha": "648b9a76cd57f40593d9792d66b3fc4ae5cccdba",
     "git_dirty": true
    },
    "sources": [
@@ -298,18 +298,51 @@
    "artifacts": [
     {
      "path": "client/public/airspace/class_bcd.json",
-     "bytes": 2971382,
-     "sha256": "aaedc5445d7e6b8bb2ad9ff68c01a80cc172624311e673789e31a5e82ea4c93b"
+     "bytes": 2087489,
+     "sha256": "5672d38b61da29e3e844ad6758b66c9c9a453ab0f813dcb0ee3624204e701fbb"
     }
    ],
-   "bytes": 2971382,
-   "content_hash": "sha256:deb0cd8a9f0efdedfed35bb87e271786d4663ce431f3516d91592aa045aebe2b",
-   "previous_version": null,
+   "bytes": 2087489,
+   "content_hash": "sha256:5cc0fa94a88db63826a2d5ded2100257fb739d10c231e2387ceea3792713d9b1",
+   "previous_version": "20261216T091202Z-deb0cd8a",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 1282,
+      "new": 1282,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "class_b",
+      "previous": 365,
+      "new": 365,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "class_c",
+      "previous": 340,
+      "new": 340,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     },
+     {
+      "metric": "class_d",
+      "previous": 577,
+      "new": 577,
+      "drop": 0.0,
+      "limit": 0.1,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   },
   "gem_chemicals": {
