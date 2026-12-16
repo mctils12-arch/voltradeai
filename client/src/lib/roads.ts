@@ -40,7 +40,12 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/roads.test.ts`.
 
-import { fmtKm, fmtKmh, getUnits, type UnitSystem } from "./units.ts";
+import { fmtKm, fmtKmh, getUnits, KM_PER_MI, type UnitSystem } from "./units.ts";
+import { tokenColor } from "./designTokens.ts";
+
+/** map-paint dark (the same near-black the places labels use for their halo) and the pale line/label colour */
+const MAP_DARK = "rgba(3,7,13,1)";
+const MAP_PALE = "rgba(226,232,240,1)";
 
 export type RoadClass = "interstate" | "freeway" | "principal" | "minor";
 export const ROAD_CLASS_ORDER: readonly RoadClass[] = ["interstate", "freeway", "principal", "minor"];
@@ -54,8 +59,8 @@ export const ROAD_CLASS_LABEL: Readonly<Record<RoadClass, string>> = {
 /**
  * THE line-weight spec (owner item 5 hierarchy): one plain object the layer
  * reads, so the shared line-hierarchy module can register it as-is.
- *  - color: by class (amber for limited-access, pale for surface arterials,
- *    from the site's tokens --accent-orange / --text-primary / --text-secondary)
+ *  - color: by class (amber for limited-access from the site token
+ *    --accent-orange, pale for surface arterials, --text-secondary for minor)
  *  - width: class base width at each zoom stop x a lane factor
  *    (laneFactor = laneBase + laneStep * min(lanes, laneCap)); a section with no
  *    reported lanes uses factor 1 (the class base, no guess)
@@ -64,13 +69,13 @@ export const ROAD_CLASS_LABEL: Readonly<Record<RoadClass, string>> = {
 export const ROAD_LINE_SPEC = {
   family: "road",
   classes: {
-    interstate: { color: "#fbb24c", rank: 1, minzoom: 4, widths: { 4: 1.1, 8: 2.2, 12: 4.2, 16: 9 } },
+    interstate: { color: tokenColor("--accent-orange"), rank: 1, minzoom: 4, widths: { 4: 1.1, 8: 2.2, 12: 4.2, 16: 9 } },
     freeway: { color: "#fcd38a", rank: 2, minzoom: 6, widths: { 4: 0.8, 8: 1.7, 12: 3.4, 16: 7.5 } },
-    principal: { color: "#eef3fb", rank: 3, minzoom: 6, widths: { 4: 0.5, 8: 1.1, 12: 2.4, 16: 5.5 } },
-    minor: { color: "#b3c2d8", rank: 4, minzoom: 9, widths: { 4: 0.3, 8: 0.7, 12: 1.6, 16: 4 } },
+    principal: { color: MAP_PALE, rank: 3, minzoom: 6, widths: { 4: 0.5, 8: 1.1, 12: 2.4, 16: 5.5 } },
+    minor: { color: tokenColor("--text-secondary"), rank: 4, minzoom: 9, widths: { 4: 0.3, 8: 0.7, 12: 1.6, 16: 4 } },
   } as Record<RoadClass, { color: string; rank: number; minzoom: number; widths: Record<number, number> }>,
   lanes: { base: 0.55, step: 0.15, cap: 8 },
-  casing: { color: "#050a13", extra: 1.4, opacity: 0.55 },
+  casing: { color: MAP_DARK, extra: 1.4, opacity: 0.55 },
   opacity: 0.92,
 } as const;
 
@@ -113,7 +118,7 @@ export const ROAD_ONEWAY_MINZOOM = 12;
 export const ROAD_LABEL_MINZOOM = 8;
 /** the one-way stripe: dashed, dark, a third of the line's width */
 export const ROAD_ONEWAY_DASH = [1.2, 1.6];
-export const ROAD_ONEWAY_COLOR = "#050a13";
+export const ROAD_ONEWAY_COLOR = MAP_DARK;
 
 export function roadLayerDefs(): Record<string, unknown>[] {
   const base = { source: ROAD_SOURCE_ID, "source-layer": ROAD_SOURCE_LAYER };
@@ -135,7 +140,7 @@ export function roadLayerDefs(): Record<string, unknown>[] {
         "text-font": ["Open Sans Semibold"], "text-size": ["interpolate", ["linear"], ["zoom"], 8, 10, 14, 12.5],
         "text-max-angle": 30, "text-allow-overlap": false, "text-padding": 4,
         "symbol-sort-key": ["match", ["get", "cls"], "interstate", 1, "freeway", 2, "principal", 3, 4] },
-      paint: { "text-color": "#eef3fb", "text-halo-color": "rgba(3,7,13,0.95)", "text-halo-width": 1.3 } },
+      paint: { "text-color": MAP_PALE, "text-halo-color": "rgba(3,7,13,0.95)", "text-halo-width": 1.3 } },
   ];
 }
 
@@ -286,7 +291,6 @@ export function segmentsAlongRoad(segs: RoadSegment[], seg: RoadSegment): RoadSe
 
 // ── card ────────────────────────────────────────────────────────────────────
 export const NOT_REPORTED = "not reported by the state DOT";
-const MI_KM = 1.609344;
 
 export interface RoadCard {
   title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; sourceTag: string; sourceUrl: string;
@@ -329,7 +333,7 @@ export function roadDetail(p: Props, units: UnitSystem = getUnits(), dataYearByS
     : fac === "opposite carriageway" ? "One carriageway of a divided road"
     : fac === "two-way" ? "Two-way" : NOT_REPORTED);
   const spd = num(p.spd);
-  add("Speed limit", spd != null ? `${fmtKmh(spd * MI_KM, units)}${units === "metric" ? ` (posted ${spd} mph)` : ""}` : NOT_REPORTED);
+  add("Speed limit", spd != null ? `${fmtKmh(spd * KM_PER_MI, units)}${units === "metric" ? ` (posted ${spd} mph)` : ""}` : NOT_REPORTED);
   const lo = num(p.aadt_min), hi = num(p.aadt_max);
   add("Traffic (AADT)", lo != null && hi != null ? (lo === hi ? `${lo.toLocaleString("en-US")} vehicles/day` : `${lo.toLocaleString("en-US")}–${hi.toLocaleString("en-US")} vehicles/day along this stretch`) + " (state DOT estimate)" : NOT_REPORTED);
   add("Access control", str(p.acc) ? `${str(p.acc)} (HPMS)` : null);

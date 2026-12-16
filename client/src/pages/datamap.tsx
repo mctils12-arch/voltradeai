@@ -319,7 +319,7 @@ import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { formatPortDetail } from "@/lib/portDetail";
-import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR } from "@/lib/roads";
+import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
@@ -1766,7 +1766,7 @@ const LegendPanel = memo(function LegendPanel({
                 {roadLegendRows().map((r) => (
                   <span key={r.cls} className="vt-legend-chip" data-vt-road-class={r.cls}><i style={{ background: r.color, height: Math.min(6, r.width), borderRadius: 2, boxShadow: "0 0 0 1px rgba(5,10,19,0.6)" }} /> {r.label}</span>
                 ))}
-                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ height: 3, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, #eef3fb 3px 6px)` }} /> One-way (direction not published)</span>
+                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ height: 3, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, ${ROAD_LINE_SPEC.classes.principal.color} 3px 6px)` }} /> One-way (direction not published)</span>
                 <span className="vt-legend-note">FHWA HPMS: each state DOT's own arterial inventory (public domain). Line width = class × through lanes as the state reports them; no lane count reported = class width. Interstates from far out, arterials as you zoom in. US only for now.</span>
               </div>
             </div>

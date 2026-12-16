@@ -11288,7 +11288,11 @@ async function main() {
       rdInfo.legend = legend.map((x) => x.c);
       const expr = JSON.parse(st?.color || "[]");
       const pairs = []; for (let i = 2; i + 1 < expr.length; i += 2) pairs.push([expr[i], expr[i + 1]]);
-      const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+      const hexToRgb = (h) => {
+        const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(h);
+        if (m) return `rgb(${m[1]}, ${m[2]}, ${m[3]})`;
+        const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
+      };
       if (JSON.stringify(legend.map((x) => x.c)) !== JSON.stringify(pairs.map((p) => p[0]))) fail(`legend order ${JSON.stringify(rdInfo.legend)} differs from the map's`);
       for (const [c, hex] of pairs) { const chip = legend.find((x) => x.c === c); if (chip && chip.color !== hexToRgb(hex)) fail(`legend chip ${c} is ${chip.color}, the map draws ${hex}`); }
       if (!(await page.locator("[data-vt-road-oneway]").count())) fail("no one-way row in the legend");
