@@ -167,8 +167,8 @@ if [ "${DEPLOY_GATE_SMOKE:-1}" != "0" ]; then
   # a fresh container was listening and answered no probe in the 60 s window;
   # the deploy failed and, the old container already stopped, the site was down
   # for 8 minutes. This boots the same bundle with the Alpaca account read made
-  # to HANG and requires every /api/health answer inside 5 s. Reuses the build.
-  run_suite "health-latency smoke (broker silent: /api/health inside 5 s)" \
+  # to HANG and requires every /api/health answer inside 10 s (unbounded: 15 s). Reuses the build.
+  run_suite "health-latency smoke (broker silent: /api/health inside 10 s)" \
     node scripts/health_latency_smoke.mjs
 fi
 

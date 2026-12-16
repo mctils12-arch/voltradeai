@@ -26,7 +26,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const BUDGET_MS = 5_000;      // the handler's deadline is 3 s (server/healthGate.ts); 2 s of slack for a loaded runner
+// BUDGET: the handler's deadline is 3 s (server/healthGate.ts). The process is asked right after boot,
+// when its event loop stalls: production logs stalls of up to 4.7 s in the first seconds, and on
+// 2026-12-15 a CI runner answered one of three in 5,142 ms (3 s deadline + a 2 s stall) and failed the
+// first budget of 5 s. The thing this smoke exists to catch is a wait on the broker's own 15 s limit
+// (measured: 15.1 s per answer). 10 s sits 5 s clear of both.
+const BUDGET_MS = 10_000;
 const PROBES = 3;
 const LISTEN_WAIT_MS = 60_000;
 
