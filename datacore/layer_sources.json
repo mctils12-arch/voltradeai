@@ -1279,6 +1279,11 @@
    "source": "base",
    "note": "astronomy-engine ephemeris, computed"
   },
+  "roads": {
+   "source": "row",
+   "row": "dataset:roads_us",
+   "note": "/tiles/roads_us.pmtiles (FHWA HPMS 2024, scripts/roads_build.py)"
+  },
   "places": {
    "source": "row",
    "row": "dataset:places",
