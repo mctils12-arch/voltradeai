@@ -355,7 +355,7 @@ export interface AirspaceMapLike {
   removeLayer(id: string): void;
 }
 
-let attached: { map: AirspaceMapLike; rims: ArcLayer | null } | null = null;
+let attached: { map: AirspaceMapLike; rims: ArcLayer | null; doc: AirspaceDoc } | null = null;
 
 /** Add (or re-datum) the airspace layers. `terrainExag` null = no 3D terrain. Returns the shelf count drawn. */
 export function addAirspaceLayers(map: AirspaceMapLike, doc: AirspaceDoc, terrainExag: number | null, beforeId?: string): number {
@@ -377,8 +377,32 @@ export function addAirspaceLayers(map: AirspaceMapLike, doc: AirspaceDoc, terrai
     console.error("faa_airspace: rim ribbons could not be added; volumes and footprints still drawn", e);
     rims = null;
   }
-  attached = { map, rims };
+  attached = { map, rims, doc: { ...doc, features: feats } };
   return feats.length;
+}
+
+/** The document the drawn layer holds (null when nothing is drawn). */
+export function drawnAirspaceDoc(): AirspaceDoc | null {
+  return attached?.doc ?? null;
+}
+
+/**
+ * Re-datum the drawn layer in place when 3D terrain or its exaggeration
+ * changes: two paint properties per volume layer and the rim buffer, no new
+ * source (the 3 MB file is not parsed again). Returns false when nothing of
+ * this layer is drawn on `map`, so the caller loads it instead.
+ */
+export function redatumAirspace(map: AirspaceMapLike & { setPaintProperty(layer: string, name: string, value: unknown): void }, terrainExag: number | null): boolean {
+  if (!attached || attached.map !== map || !map.getSource(AIRSPACE_SOURCE_ID)) return false;
+  const k = heightKeys(terrainExag != null);
+  for (const c of AIRSPACE_CLASSES) {
+    const id = AIRSPACE_VOLUME_LAYER(c);
+    if (!map.getLayer(id)) return false;
+    map.setPaintProperty(id, "fill-extrusion-base", ["get", k.base]);
+    map.setPaintProperty(id, "fill-extrusion-height", ["get", k.top]);
+  }
+  attached.rims?.setArcs(rimArcs(attached.doc, terrainExag));
+  return true;
 }
 
 export function removeAirspaceLayers(map: AirspaceMapLike | null | undefined): void {

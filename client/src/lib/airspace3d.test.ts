@@ -10,7 +10,7 @@ import {
   AIRSPACE_CLASSES, AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_ICON, AIRSPACE_SOURCE_ID, AIRSPACE_VOLUME_LAYER,
   AIRSPACE_FOOT_LAYER, AIRSPACE_FOOT_D_LAYER, AIRSPACE_RIM_LAYER, AIRSPACE_CLICK_LAYERS,
   volumeLayerDef, footprintLayerDefs, heightKeys, simplifyRing, lonLatToMerc, rimArcs, cycleInfo, airspaceStatusNote,
-  airspaceCard, addAirspaceLayers, removeAirspaceLayers, dispose, fmtLimitFt, maxFeatures, vramBudget,
+  airspaceCard, addAirspaceLayers, removeAirspaceLayers, redatumAirspace, drawnAirspaceDoc, dispose, fmtLimitFt, maxFeatures, vramBudget,
   type AirspaceDoc, type AirspaceProps,
 } from "./airspace3d.ts";
 import { iconNames } from "./mapIcons.ts";
@@ -128,10 +128,18 @@ test("add / remove / dispose leave nothing behind (Law IV teardown)", () => {
     getLayer: (id: string) => layers.get(id),
     addLayer: (d: { id: string }) => { layers.set(d.id, d); },
     removeLayer: (id: string) => { layers.delete(id); },
+    setPaintProperty: (id: string, name: string, value: unknown) => { paints.push([id, name, value]); },
   };
+  const paints: Array<[string, string, unknown]> = [];
+  assert.equal(redatumAirspace(map, null), false, "nothing drawn: the caller must load");
   assert.equal(addAirspaceLayers(map, tiny([props()]), null), 1);
   assert.ok(layers.has(AIRSPACE_RIM_LAYER) && layers.has(AIRSPACE_VOLUME_LAYER("B")) && sources.has(AIRSPACE_SOURCE_ID));
-  // re-datum (terrain toggled) replaces, never stacks
+  // re-datum in place (terrain toggled): paint properties only, same source, no new layers
+  assert.ok(drawnAirspaceDoc());
+  assert.equal(redatumAirspace(map, 1.5), true);
+  assert.equal(layers.size, 6);
+  assert.deepEqual(paints.filter((p) => p[0] === AIRSPACE_VOLUME_LAYER("B")).map((p) => JSON.stringify(p[2])), ['["get","base_ag_m"]', '["get","top_ag_m"]']);
+  // a fresh add replaces, never stacks
   addAirspaceLayers(map, tiny([props()]), 1.5);
   assert.equal(layers.size, 6);
   removeAirspaceLayers(map);
@@ -140,6 +148,7 @@ test("add / remove / dispose leave nothing behind (Law IV teardown)", () => {
   addAirspaceLayers(map, tiny([props()]), null);
   dispose();
   assert.equal(layers.size, 0);
+  assert.equal(drawnAirspaceDoc(), null);
   dispose(); // idempotent
 });
 

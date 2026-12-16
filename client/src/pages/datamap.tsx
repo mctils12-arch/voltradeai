@@ -26,7 +26,7 @@ import {
 import { decodePurpose, decodeType, testingAgency, yieldContext, blastRadiusKm, decodeSite, siteLocationNote, siteHostCountry, testedAtHome } from "@/lib/nukeCodes";
 import { AIRPORT_COORDS, faaEventColor, faaEventLabel, faaCardStats, type FaaEventType } from "@/lib/faaAirports";
 import { parseRestrictionHistory, historyHeadWords, historyRows, HISTORY_FOOT, RESTRICTION_HISTORY_URL, RESTRICTION_HISTORY_REFRESH_MS, type RestrictionHistoryView } from "@/lib/air/restrictionHistory";
-import { addAirspaceLayers, removeAirspaceLayers, airspaceCard, airspaceStatusNote, AIRSPACE_CLICK_LAYERS, AIRSPACE_CLASSES, AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_ICON, AIRSPACE_VOLUME_LAYER, type AirspaceDoc, type AirspaceProps } from "@/lib/airspace3d";
+import { addAirspaceLayers, removeAirspaceLayers, redatumAirspace, drawnAirspaceDoc, airspaceCard, airspaceStatusNote, AIRSPACE_CLICK_LAYERS, AIRSPACE_CLASSES, AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_ICON, AIRSPACE_VOLUME_LAYER, type AirspaceDoc, type AirspaceProps } from "@/lib/airspace3d";
 import { parseFlightRestrictions, drawRestrictions, removeRestrictions, RESTRICTION_CLICK_LAYERS, restrictionCard, statusWords as flightRestrictionStatus, RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER, FLIGHT_RESTRICTIONS_REFRESH_MS, type FlightRestriction, type FaaListView } from "@/lib/air/flightRestrictions";
 import { BORDER_CROSSING_COORDS, borderDelayColor, borderDelayLabel, borderLaneLabel, type BorderCrossingCoord } from "@/lib/cbpBorderCrossings";
 import FilingsView from "./filings";
@@ -11681,31 +11681,40 @@ export default function DataMapPage() {
       setStatus("faa_airspace", "off");
       return;
     }
-    setStatus("faa_airspace", "loading");
     let detach = () => {};
+    // the click opens the shared card; the datum it describes is read at click time
+    const attach = (doc: AirspaceDoc) => {
+      detach();
+      detach = attachLayerInteractions(map, AIRSPACE_CLICK_LAYERS, (e: MapMouseEvent & { features?: Array<{ properties?: unknown }> }) => {
+        const f = e.features?.[0];
+        if (!f?.properties) return;
+        // the whole cake under the click: every shelf whose volume the pick ray crosses
+        let others: AirspaceProps[] = [];
+        try {
+          const vols = AIRSPACE_CLASSES.map(AIRSPACE_VOLUME_LAYER).filter((id) => map.getLayer(id));
+          others = map.queryRenderedFeatures(e.point, { layers: vols }).map((g: { properties?: unknown }) => g.properties as AirspaceProps);
+        } catch (err) { console.warn("faa_airspace: stack query failed", err); }
+        const card = airspaceCard(f.properties as AirspaceProps, doc.meta, { nowMs: Date.now(), terrainOn: !!map.getTerrain(), others });
+        setDetail({ kind: "flightrestriction", ...card });
+      });
+    };
+    // terrain / exaggeration changed with the layer already drawn: re-datum in place (no refetch, no re-parse)
+    const held = drawnAirspaceDoc();
+    if (held && redatumAirspace(map, map.getTerrain() ? terrainExagRef.current : null)) {
+      attach(held);
+      return () => { detach(); };
+    }
+    setStatus("faa_airspace", "loading");
     const cleanup = runResilientLoad(
       async (signal) => {
         const r = await fetch("/airspace/class_bcd.json", { signal });
         if (!r.ok) throw new Error(String(r.status));
         const doc: AirspaceDoc = await r.json();
         if (signal.aborted) return;
-        const terrainOn = !!map.getTerrain();
-        const exag = terrainOn ? terrainExagRef.current : null;
+        const exag = map.getTerrain() ? terrainExagRef.current : null;
         const firstSymbol = (map.getStyle().layers || []).find((l: { type: string; id: string }) => l.type === "symbol");
         const drawn = addAirspaceLayers(map, doc, exag, firstSymbol?.id);
-        detach();
-        detach = attachLayerInteractions(map, AIRSPACE_CLICK_LAYERS, (e: MapMouseEvent & { features?: Array<{ properties?: unknown }> }) => {
-          const f = e.features?.[0];
-          if (!f?.properties) return;
-          // the whole cake under the click: every shelf whose volume the pick ray crosses
-          let others: AirspaceProps[] = [];
-          try {
-            const vols = AIRSPACE_CLASSES.map(AIRSPACE_VOLUME_LAYER).filter((id) => map.getLayer(id));
-            others = map.queryRenderedFeatures(e.point, { layers: vols }).map((g: { properties?: unknown }) => g.properties as AirspaceProps);
-          } catch (err) { console.warn("faa_airspace: stack query failed", err); }
-          const card = airspaceCard(f.properties as AirspaceProps, doc.meta, { nowMs: Date.now(), terrainOn, others });
-          setDetail({ kind: "flightrestriction", ...card });
-        });
+        attach(doc);
         setStatus("faa_airspace", "active", drawn, withDatasetAge(airspaceStatusNote(doc, Date.now(), drawn), "faa_airspace_bcd"));
       },
       (failures) => setStatus("faa_airspace", "error", undefined,
