@@ -126117,3 +126117,10 @@ VERIFIED: before/after screenshots of steel_raw_materials (real GEM data via the
 NOT CHANGED: data, routes, any server module, the trading bot.
 ROLLBACK: revert (display only).
 STARVED: no.
+## 2026-12-15 [PRODUCT] /data legend names every whole-map environmental overlay at a glance (v1.0.1725)
+
+TERRITORY: T-CLIENT (client/src/lib/fullCoverageLayers.ts, pages/datamap.tsx, index.css) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "A uniform green overlay covered the land with satellite off (likely soil moisture, NDVI or GEDI biomass). Make each full-coverage environmental layer say on its legend entry what it is, so it is identifiable at a glance."
+CHANGE: one list of the rasters that tint the whole map (vegetation/NDVI, soil moisture/SMAP, biomass/GEDI, forest/JRC, surface water/JRC, aerosol, NO₂, SO₂, night lights, flood extent), each with what it is (source, quantity, cadence — no palette claims beyond the existing chips). The legend head says "covering the map: Vegetation (NDVI) +2" whenever any is on — even with the legend collapsed — and the open legend starts with a "Covering the map" section: each overlay by name, what it is, and an Off button. The Environmental section's chips are unchanged below it.
+TESTS: fullCoverageLayers.test.ts (the three green suspects named distinctly, only active ones, head line, every id is a real registry layer wired in datamap, the section sits first and outside the collapsed body). Screenshot (1440, real data, NDVI + soil moisture + biomass on) reviewed: the three are named on the head and listed first with Off.
+LIMITS: the map's idle chrome fade (#2066) fades the legend with the other controls — the line is there whenever the legend is shown (any touch brings it back). The layers panel's On now (#2083) also lists them first.
+ROLLBACK TRIGGER: the legend head overflowing on a phone, or an Off that does not turn the layer off → revert.
