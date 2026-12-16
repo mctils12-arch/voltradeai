@@ -233,7 +233,8 @@ def service_for(state):
         q = urllib.parse.urlencode({"where": WHERE, "returnCountOnly": "true", "f": "json"})
         try:
             doc = http_json(f"{url}/query?{q}", timeout=60)
-        except RuntimeError:
+        except RuntimeError as exc:
+            print(f"[roads] {state} {year}: no answer ({exc}); trying an older data year", file=sys.stderr, flush=True)
             continue
         if isinstance(doc.get("count"), int):
             return url, year, doc["count"]

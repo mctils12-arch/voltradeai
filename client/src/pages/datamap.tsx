@@ -329,7 +329,7 @@ import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
-import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR } from "@/lib/roads";
+import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
@@ -1808,7 +1808,7 @@ const LegendPanel = memo(function LegendPanel({
                 {roadLegendRows().map((r) => (
                   <span key={r.cls} className="vt-legend-chip" data-vt-road-class={r.cls}><i style={{ background: r.color, height: Math.min(6, r.width), borderRadius: 2, boxShadow: "0 0 0 1px rgba(5,10,19,0.6)" }} /> {r.label}</span>
                 ))}
-                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ height: 3, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, #eef3fb 3px 6px)` }} /> One-way (direction not published)</span>
+                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ height: 3, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, ${ROAD_LINE_SPEC.classes.principal.color} 3px 6px)` }} /> One-way (direction not published)</span>
                 <span className="vt-legend-note">FHWA HPMS: each state DOT's own arterial inventory (public domain). Line width = class × through lanes as the state reports them; no lane count reported = class width. Interstates from far out, arterials as you zoom in. US only for now.</span>
               </div>
             </div>
