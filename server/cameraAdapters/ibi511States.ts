@@ -58,3 +58,16 @@ export const ID511: Ibi511Config = {
 };
 
 export const id511Adapter = makeIbi511Adapter(ID511);
+
+export const UDOT511: Ibi511Config = {
+  id: "udot511",
+  label: "UDOT Traffic (Utah DOT)",
+  credit: "Utah Department of Transportation \u2014 UDOT Traffic",
+  host: "www.udottraffic.utah.gov",
+  stillHosts: ["www.udottraffic.utah.gov", "udottraffic.utah.gov"],
+  videoHostSuffixes: ["utah.gov"],
+  envVars: ["UDOT_TRAFFIC_API_KEY"],
+  terms_url: "https://www.udottraffic.utah.gov/developers/doc",
+};
+
+export const udot511Adapter = makeIbi511Adapter(UDOT511);

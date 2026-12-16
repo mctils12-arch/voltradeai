@@ -7,7 +7,7 @@
 import type { Express } from "express";
 import { CameraService, registerCameraRoutes, type CameraAdapter } from "../cameras";
 import { caltransAdapter } from "./caltrans";
-import { az511Adapter, ga511Adapter, id511Adapter, nv511Adapter } from "./ibi511States";
+import { az511Adapter, ga511Adapter, id511Adapter, nv511Adapter, udot511Adapter } from "./ibi511States";
 import { iowaDotAdapter } from "./iowadot";
 import { ncdotAdapter } from "./ncdot";
 import { wsdotAdapter } from "./wsdot";
@@ -20,6 +20,7 @@ export const CAMERA_ADAPTERS: CameraAdapter[] = [
   iowaDotAdapter,
   ncdotAdapter,
   nv511Adapter,
+  udot511Adapter,
   wsdotAdapter,
 ];
 
