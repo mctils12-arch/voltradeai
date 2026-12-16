@@ -24,7 +24,7 @@
 // Hermetic (no React, no maplibre import): unit-testable with
 // `npx tsx --test client/src/lib/submarineCables.test.ts`.
 
-import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, splitUnit } from "./units.ts";
+import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, KM_PER_NM, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
 import { densifyFeatureCollection, type DensifyStats } from "../../../shared/geodesic.ts";
 import { CABLE_LINE_STYLE, lineWidthExpression } from "./lineHierarchy.ts";
@@ -176,7 +176,7 @@ export function parseOsmLengthKm(v: unknown): number | null {
   const n = Number(m[1]);
   if (!(n > 0)) return null;
   const unit = (m[2] || "m").toLowerCase();
-  return unit === "km" ? n : unit === "mi" ? n * KM_PER_MI : unit === "nmi" ? n * 1.852 : n / 1000;
+  return unit === "km" ? n : unit === "mi" ? n * KM_PER_MI : unit === "nmi" ? n * KM_PER_NM : n / 1000;
 }
 
 const str = (v: unknown): string | null => (v == null || v === "" ? null : String(v));

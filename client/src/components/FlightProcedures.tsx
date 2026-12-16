@@ -17,7 +17,7 @@
 // procedure data's age) and NOT FOR NAVIGATION are always visible.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { fmtKm, subscribeUnits } from "@/lib/units";
+import { KM_PER_NM, fmtKm, subscribeUnits } from "@/lib/units";
 import { fmtClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { HEX_RE } from "@/lib/air/flightPlan";
 import type { PlanRouteStore } from "@/lib/air/planRouteController";
@@ -31,7 +31,6 @@ import {
 import { PLATE_MAX_PX, ProcedureLayer, type ProcMapLike } from "@/lib/air/procedureLayer";
 import { renderPlate } from "@/lib/air/pdfPlate";
 
-const NM_TO_KM = 1.852;
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 const cssVar = (name: string) => {
   try {
@@ -248,8 +247,8 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
               {plate.s === "overlay" && (
                 <>
                   <div style={line} title={plate.g.reason}>
-                    plate on map · fit RMS {fmtKm((plate.g.rmsNm ?? 0) * NM_TO_KM, 2)} over {plate.g.controlPoints.length} fixes
-                    {plate.g.embeddedAgreementNm != null ? ` · GeoPDF Δ ${fmtKm(plate.g.embeddedAgreementNm * NM_TO_KM, 2)}` : ""}
+                    plate on map · fit RMS {fmtKm((plate.g.rmsNm ?? 0) * KM_PER_NM, 2)} over {plate.g.controlPoints.length} fixes
+                    {plate.g.embeddedAgreementNm != null ? ` · GeoPDF Δ ${fmtKm(plate.g.embeddedAgreementNm * KM_PER_NM, 2)}` : ""}
                   </div>
                   <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: btnH }}>
                     <span>plate opacity</span>

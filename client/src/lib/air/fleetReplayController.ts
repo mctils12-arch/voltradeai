@@ -53,6 +53,7 @@ import type maplibregl from "maplibre-gl";
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
+import { M_PER_NM } from "../units.ts";
 import {
   cameraQueryBBox, cameraEye, needsRefetch, bboxParam, metersPerPixel, CameraTargetTracker,
   type BBox, type CameraPose, type QueryBoxes,
@@ -932,8 +933,8 @@ export class FleetReplayController {
     // ~30 km apart: frame BOTH positions at that instant (and at t), with room
     const a60 = ia != null ? headAt(this.tracks[ia], tSec - 60) : null;
     const b60 = ib != null ? headAt(this.tracks[ib], tSec - 60) : null;
-    const sep60M = a60 && b60 ? liveSeparation(a60, b60).horizNm * 1852 : 0;
-    const spanM = Math.max(30_000, 1.8 * Math.max(sep60M, ca.horizNm * 1852));
+    const sep60M = a60 && b60 ? liveSeparation(a60, b60).horizNm * M_PER_NM : 0;
+    const spanM = Math.max(30_000, 1.8 * Math.max(sep60M, ca.horizNm * M_PER_NM));
     // zoom whose viewport width spans spanM: mpp(z) = mpp(0) / 2^z
     const zoom = Math.max(5, Math.min(13, Math.log2((metersPerPixel(ca.lat, 0) * vp.widthPx) / spanM)));
     const pitch = 55;

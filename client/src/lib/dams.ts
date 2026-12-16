@@ -25,7 +25,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/dams.test.ts`.
 
-import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
 
 export type DamKind = "embankment" | "concrete" | "arch" | "other";
@@ -89,7 +89,6 @@ export const DAM_META = "dams.meta.json";
 export const DAM_ATTRIBUTION = "U.S. Army Corps of Engineers, National Inventory of Dams";
 export const DAM_SOURCE_URL = "https://nid.sec.usace.army.mil/";
 export const NOT_STATED = "not stated in the NID";
-export const FT_TO_M = 0.3048;
 const ACFT_TO_M3 = 1233.48183754752;
 const CFS_TO_M3S = 0.028316846592;
 
@@ -181,7 +180,7 @@ export function compact(n: number): string {
 
 /** Height in feet as published -> the user's unit system (lib/units.ts), saying it was published in feet. */
 export function fmtFeet(ft: number | null, units: UnitSystem): string | null {
-  return ft == null ? null : fmtMeters(ft * FT_TO_M, 0, units);
+  return ft == null ? null : fmtMeters(ft * M_PER_FT, 0, units);
 }
 /** Storage: the NID publishes acre-feet; metric viewers also get cubic metres. */
 export function fmtStorage(acft: number | null, units: UnitSystem): string | null {

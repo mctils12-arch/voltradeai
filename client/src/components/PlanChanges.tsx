@@ -17,7 +17,7 @@
 // no per-frame work. Distances go through lib/units; times follow the Local / Zulu setting, with the
 // clock they come from (the FAA message's own, or our receive time) on hover.
 import { useEffect, useRef, useState } from "react";
-import { fmtKm, subscribeUnits } from "@/lib/units";
+import { KM_PER_NM, fmtKm, subscribeUnits } from "@/lib/units";
 import { fmtAge, subscribeTimeMode } from "@/lib/timeDisplay";
 import { useCardFull } from "@/lib/detailCard";
 import {
@@ -25,7 +25,6 @@ import {
   type PlanHistoryView,
 } from "@/lib/air/planHistory";
 
-const NM_KM = 1.852;
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 
 export function usePlanChanges(opts: { hex: string | null | undefined; getCallsign?: () => string | null }): { row: JSX.Element | null } {
@@ -72,7 +71,7 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
     const iv = window.setInterval(() => setTick((t) => t + 1), 10_000);
     return () => window.clearInterval(iv);
   }, [open]);
-  const fmtNm = (nm: number) => fmtKm(nm * NM_KM, nm * NM_KM < 20 ? 1 : 0);
+  const fmtNm = (nm: number) => fmtKm(nm * KM_PER_NM, nm * KM_PER_NM < 20 ? 1 : 0);
   const headline = planChangesHeadline(v);
   const off = offRouteLine(v, fmtNm);
   const dim = "var(--flight-ink-dim)";
