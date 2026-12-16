@@ -1453,3 +1453,30 @@ def test_edgar_latest_poll_unread_documents_are_said_and_an_older_server_reads_a
     # the FIX text no longer says 13F has no completeness pass (it has had one since 2026-11-19)
     bad = hc.check_edgar_archives(_edgar_probe(form4=fresh, f13={"consecutive_failures": 2, "last_error": "x"}), now=now)
     assert "Form 4 and 13F completeness passes" in bad["fix"]
+
+
+# ── check_map_layers (2026-12-15): the after-close summary's stale-layer section ──
+
+def _layer(i, status, alarm, row="dataset:powerplants", age_h=2231.3, note="93 d old; past its 90 d limit"):
+    return {"id": i, "name": i, "source": "row", "row": row, "status": status, "alarm": alarm,
+            "age_h": age_h, "newest": None, "note": note}
+
+
+def test_map_layers_warns_with_each_flagged_layer_its_age_and_reason():
+    f = hc.check_map_layers({"layers": [_layer("powerplants", "stale", True), _layer("aircraft", "fresh", False, "archive:aircraft", 0.1)]})
+    assert f["severity"] == "WARN"
+    assert "powerplants (dataset:powerplants, stale, 93 d old: 93 d old; past its 90 d limit)" in f["detail"]
+    assert "1 of 2 layers" in f["detail"]
+
+
+def test_map_layers_groups_a_family_on_one_row():
+    ls = [_layer(f"powergrid_{i}", "stale", True, "dataset:powergrid_us") for i in range(6)]
+    f = hc.check_map_layers({"layers": ls})
+    assert "+2 more" in f["detail"] and f["detail"].count("dataset:powergrid_us") == 1
+
+
+def test_map_layers_ok_when_nothing_flagged_and_warns_on_an_old_build():
+    ok = hc.check_map_layers({"layers": [_layer("aircraft", "fresh", False), {"id": "x", "status": "unjudged", "alarm": False}]})
+    assert ok["severity"] == "OK" and "1 fetched by the browser" in ok["detail"]
+    assert hc.check_map_layers({"rows": []})["severity"] == "WARN"
+    assert hc.check_map_layers(None)["severity"] == "WARN"
