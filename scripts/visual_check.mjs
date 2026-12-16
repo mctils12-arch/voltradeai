@@ -3756,6 +3756,47 @@ FIXTURES["/api/data/aircraft/group"] = (req) => {
     fields: ["lon", "lat", "callsign", "age_s"], rows, honesty: "fixture",
   };
 };
+// ── TIDE GAUGE fixtures (2026-12-16, server/coopsTides.ts shapes; lib/tideGauges.ts) ──
+// The map list and one station's 48 h trace (/api/data/tide-gauges/:id), counted from the moment the page asks.
+// Stations from the live CO-OPS list of 2026-12-16: a surge at The Battery, near-predicted Boston, low water at
+// Charleston, Buffalo on the Great Lakes (no prediction, no residual), and one with no recent reading.
+FIXTURES["/api/data/tide-gauges"] = (req) => {
+  const now = Date.now(), M = 60_000, H = 3600_000, S6 = 6 * M;
+  const id = decodeURIComponent((String(req.url).split("?")[0].split("/api/data/tide-gauges/")[1] || ""));
+  const st = [
+    { id: "8518750", name: "The Battery", lat: 40.7006, lon: -74.0142, state: "NY", tidal: true, greatlakes: false, surge: 0.72 },
+    { id: "8443970", name: "Boston", lat: 42.3539, lon: -71.0503, state: "MA", tidal: true, greatlakes: false, surge: 0.04 },
+    { id: "8665530", name: "Charleston, Cooper River Entrance", lat: 32.7808, lon: -79.9236, state: "SC", tidal: true, greatlakes: false, surge: -0.34 },
+    { id: "9063020", name: "Buffalo", lat: 42.8774, lon: -78.8905, state: "NY", tidal: false, greatlakes: true, surge: null },
+    { id: "8638610", name: "Sewells Point", lat: 36.9467, lon: -76.3300, state: "VA", tidal: true, greatlakes: false, surge: 0.18 },
+  ];
+  const t = Math.floor((now - 4 * M) / S6) * S6;
+  const tide = (ts) => 0.8 + 0.7 * Math.sin((ts / H) * (2 * Math.PI / 12.42));
+  if (!id) {
+    return { kind: "raw", source: "NOAA CO-OPS (fixture)", attribution: "NOAA CO-OPS", count: st.length + 1, read: st.length, sweep_started: now - 12 * M, sweep_period_s: 1812, error: null,
+      fields: ["id", "name", "lat", "lon", "state", "datum", "t", "v", "pred", "resid", "q", "gl"],
+      rows: [...st.map((x) => x.greatlakes
+        ? [x.id, x.name, x.lat, x.lon, x.state, "IGLD", t, 174.205, null, null, "p", 1]
+        : [x.id, x.name, x.lat, x.lon, x.state, "MLLW", t, +(tide(t) + x.surge).toFixed(3), +tide(t).toFixed(3), x.surge, "p", 0]),
+        ["8410140", "Eastport", 44.9046, -66.9829, "ME", "MLLW", null, null, null, null, null, 0]] };
+  }
+  const x = st.find((y) => y.id === id) || st[0];
+  const obs = [], pred = [], resid = [];
+  for (let ts = t - 48 * H; ts <= t; ts += S6) {
+    const ramp = x.surge == null ? 0 : x.surge * Math.min(1, Math.max(0, (ts - (t - 18 * H)) / (12 * H)));
+    obs.push([ts, x.greatlakes ? +(174.2 + 0.01 * Math.sin(ts / H)).toFixed(3) : +(tide(ts) + ramp).toFixed(3)]);
+    if (!x.greatlakes) resid.push([ts, +ramp.toFixed(3)]);
+  }
+  if (!x.greatlakes) for (let ts = t - 48 * H; ts <= now + 12 * H; ts += S6) pred.push([ts, +tide(ts).toFixed(3)]);
+  const last = obs[obs.length - 1];
+  return {
+    kind: "raw", attribution: "NOAA CO-OPS",
+    station: { id: x.id, name: x.name, lat: x.lat, lon: x.lon, state: x.state, tidal: x.tidal, greatlakes: x.greatlakes },
+    datum: x.greatlakes ? "IGLD" : "MLLW",
+    latest: { t: last[0], v: last[1], q: "p", pred: x.greatlakes ? null : +tide(last[0]).toFixed(3), resid: x.greatlakes ? null : x.surge, readAt: now - 3 * M, err: null },
+    obs, pred, resid, preliminary: true, traceAt: now - M, traceError: null, predictions: x.greatlakes ? "none-great-lakes" : "available",
+  };
+};
 // the fixture tables are built: the clock may be read again (see the top of the file)
 unsealClock();
 
@@ -11072,6 +11113,172 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-sensors", width: 1440, label: "ocean-sensors", screenshot: path.join(OUT, "data-sensors-1440.png"),
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
+  }
+
+  // ── TIDE GAUGES battery ([PIPELINE] 2026-12-16; the /data map's tide_gauges layer, server/coopsTides.ts via
+  // lib/tideGauges.ts + components/TideGauge.tsx) ─────────────────────────────────────────────────────────────
+  // Work order item 17: "NOAA CO-OPS stations: live water level vs predicted, surge". Real map, fixture feed:
+  // nothing fetched or drawn while off; switched on, ONE symbol layer with the tide-gauge glyph coloured by observed
+  // minus predicted, the legend rows from the registry; clicking The Battery (a +0.72 m surge) opens a card with
+  // observed / predicted / residual chips, the datum, and the 48 h trace (observed, predicted, residual), inside the
+  // window at 1440, 768 and 390; Buffalo (Great Lakes) says it has no prediction. Off, layer and source go.
+  // `--page tides` runs this battery alone.
+  if (!only || only === "data" || only === "tides") {
+    const tgFailures = [];
+    const tgInfo = {};
+    const fail = (m) => tgFailures.push("tide gauges: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const tgErrors = [];
+    page.on("pageerror", (e) => tgErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "tide_gauges");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "tide_gauges"), realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const feedCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/api/data/tide-gauges")) feedCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("tide-gauges-sym"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("tide-gauges-sym", "icon-image")), color: JSON.stringify(m.getPaintProperty("tide-gauges-sym", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("tide-gauges"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "",
+        stats: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => el.textContent || ""),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        obs: !!c.querySelector("[data-vt-tide-obs]"), pred: !!c.querySelector("[data-vt-tide-pred]"), resid: !!c.querySelector("[data-vt-tide-resid] polyline"),
+        open: !!c.querySelector(".vt-card-detbody"),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickGauge = async (want, center, zoom) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      let spot = null;
+      for (let i = 0; i < 45 && !spot; i++) {
+        if (i % 15 === 0) await page.evaluate(([c, z, dx]) => window.__vtMap.jumpTo({ center: [c[0] + dx, c[1]], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, [0, 2.5 * 2 ** (7 - zoom), -2.5 * 2 ** (7 - zoom)][i / 15]]);
+        await page.waitForTimeout(400);
+        spot = await page.evaluate((w) => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["tide-gauges-sym"] })) {
+              if (f.properties.id !== w) continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 60 && px.y > 60 && px.x < rect.width - 60 && px.y < rect.height - 60) {
+                const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+            }
+            return null;
+          } catch { return null; }
+        }, want);
+      }
+      if (!spot) return false;
+      await page.mouse.click(spot.x, spot.y);
+      return !!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null));
+    };
+    const checkCard = async (w) => {
+      if (!(await clickGauge("8518750", [-74.01, 40.70], 8))) { fail(`${w}: clicking The Battery opened no card`); return; }
+      await page.waitForSelector("[data-testid=tide-row] [data-vt-tide-obs]", { timeout: 8000 }).catch(() => null);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      tgInfo[`card${w}`] = c && { title: c.title, stats: c.stats, obs: c.obs, pred: c.pred, resid: c.resid };
+      if (!/The Battery/.test(c?.title || "")) fail(`${w}: card title "${c?.title}"`);
+      for (const k of ["Observed", "Predicted", "Obs − pred"]) if (!(c?.stats || []).some((x) => x.startsWith(k))) fail(`${w}: no "${k}" chip`);
+      if (!(c?.stats || []).some((x) => /Obs − pred\+2\.36 ft/.test(x))) fail(`${w}: residual chip is not +2.36 ft (0.72 m): ${JSON.stringify(c?.stats)}`);
+      for (const k of ["Water level", "Predicted tide", "Observed minus predicted", "Datum", "Data status"]) if (!c?.facts[k]) fail(`${w}: no "${k}" row`);
+      if (!/MLLW/.test(c?.facts.Datum || "")) fail(`${w}: datum not stated`);
+      if (!c?.obs || !c?.pred || !c?.resid) fail(`${w}: trace incomplete (observed ${c?.obs}, predicted ${c?.pred}, residual ${c?.resid})`);
+      if (/\bundefined\b|NaN|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `data-tides-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (feedCalls.length) fail(`${feedCalls.length} feed requests before the layer is switched on`);
+      if (!(await flip("tide_gauges", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      tgInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      if (!(st?.layer?.icon || "").includes("vt-tide-gauge")) fail("the layer does not draw the tide-gauge glyph");
+      const feats = await page.evaluate(() => { try { return window.__vtMap.querySourceFeatures("tide-gauges").map((f) => [f.properties.id, f.properties.c]); } catch { return []; } });
+      const byId = Object.fromEntries(feats);
+      tgInfo.classes = byId;
+      if (byId["8518750"] && byId["8518750"] !== "high3") fail(`The Battery class ${byId["8518750"]}`);
+      if (byId["9063020"] && byId["9063020"] !== "none") fail(`Buffalo class ${byId["9063020"]}`);
+      if (byId["8665530"] && byId["8665530"] !== "low2") fail(`Charleston class ${byId["8665530"]}`);
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-tide-gauge"]').length);
+      if (legend !== 7) fail(`the legend lists ${legend} of the 7 residual classes`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-76, 38.5], zoom: 4.6, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2000);
+      await page.screenshot({ path: path.join(OUT, "data-tides-1440.png") }).catch(() => {});
+      await checkCard(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await checkCard(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      if (!(await clickGauge("9063020", [-78.89, 42.88], 8))) fail("clicking Buffalo opened no card");
+      else {
+        await page.waitForSelector("[data-testid=tide-row]", { timeout: 8000 }).catch(() => null);
+        const c = await readCard();
+        tgInfo.buffalo = c?.facts?.["Observed minus predicted"];
+        if (!/Great Lakes/.test(c?.facts?.["Observed minus predicted"] || "")) fail("Buffalo does not say the Great Lakes have no tide prediction");
+        if (!/IGLD/.test(c?.facts?.Datum || "")) fail("Buffalo's datum is not IGLD");
+      }
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("tide_gauges", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of tgErrors) fail("pageerror: " + e);
+    console.log("\n[TIDE GAUGES] " + JSON.stringify(tgInfo) + (tgFailures.length ? "\n  ✗ " + tgFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-tides", width: 1440, label: "tide-gauges", screenshot: path.join(OUT, "data-tides-1440.png"),
+                   tti: null, perf: {}, failures: tgFailures, warnings: [], info: { tideGauges: tgInfo } });
   }
 
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,

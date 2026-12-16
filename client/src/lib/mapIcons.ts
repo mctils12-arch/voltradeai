@@ -1177,6 +1177,22 @@ const shapes: Record<string, () => ImageData> = {
   }),
 };
 
+// ── tide / water-level gauge (2026-12-16, lib/tideGauges.ts): a rise-and-fall arrow over two
+// stacked water lines (high and low water) — deliberately distinct from vt-gauge (the river
+// staff with ticks) and vt-buoy (a floating hull)
+shapes["vt-tide-gauge"] = () => draw(S, (ctx, s) => {
+  const m = s / 2;
+  ctx.lineWidth = 3; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(m, 7); ctx.lineTo(m, 20); ctx.stroke();                                   // arrow shaft
+  ctx.beginPath(); ctx.moveTo(m, 2); ctx.lineTo(m + 5.5, 8.5); ctx.lineTo(m - 5.5, 8.5); ctx.closePath(); ctx.fill(); // up (flood)
+  ctx.beginPath(); ctx.moveTo(m, 25); ctx.lineTo(m + 5.5, 18.5); ctx.lineTo(m - 5.5, 18.5); ctx.closePath(); ctx.fill(); // down (ebb)
+  for (const y of [s - 11, s - 4.5]) {                                                                  // high and low water
+    ctx.beginPath(); ctx.moveTo(3, y);
+    for (let x = 3; x <= s - 3; x += 1) ctx.lineTo(x, y + Math.sin((x - 3) / 3) * 1.8);
+    ctx.stroke();
+  }
+});
+
 /** One raster per shape for the whole session: the map registration, the
  *  legend, a second map (the landing globe, the procedures panel) and a
  *  re-registration after a lost WebGL context all read the same pixels
