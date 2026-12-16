@@ -7,10 +7,12 @@
 import type { Express } from "express";
 import { CameraService, registerCameraRoutes, type CameraAdapter } from "../cameras";
 import { caltransAdapter } from "./caltrans";
+import { iowaDotAdapter } from "./iowadot";
 import { wsdotAdapter } from "./wsdot";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
   caltransAdapter,
+  iowaDotAdapter,
   wsdotAdapter,
 ];
 
