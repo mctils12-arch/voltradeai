@@ -19,3 +19,16 @@ export const GA511: Ibi511Config = {
 };
 
 export const ga511Adapter = makeIbi511Adapter(GA511);
+
+export const AZ511: Ibi511Config = {
+  id: "az511",
+  label: "AZ511 (Arizona DOT)",
+  credit: "Arizona Department of Transportation \u2014 AZ511",
+  host: "az511.com",
+  stillHosts: ["az511.com", "www.az511.com"],
+  videoHostSuffixes: ["az511.com", "azdot.gov", "az.gov"],
+  envVars: ["AZ511_API_KEY"],
+  terms_url: "https://az511.com/developers/doc",
+};
+
+export const az511Adapter = makeIbi511Adapter(AZ511);
