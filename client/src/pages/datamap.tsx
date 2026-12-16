@@ -346,6 +346,11 @@ import {
   mergeAeroMeta, readAeroViewPref, writeAeroViewPref, type AeroViewId,
 } from "@/lib/aeroCharts";
 import { groundElevationPeek, groundElevationSync, prefetchElevation } from "@/lib/elevation";
+// Shared choropleth rule (opacity cap, fade-to-outline, legend note, mount order)
+import {
+  CHOROPLETHS, CHOROPLETH_MAX_PCT, choroplethBeforeId, choroplethFillOpacity, choroplethLegendNote,
+  choroplethOutlinePaint, clampChoroplethPct,
+} from "@/lib/choroplethStyle";
 // EARTH TWIN E2 v2 wiring (research/earth_twin_program.md RESUME STATE
 // 2026-07-16): GEBCO TID measured-vs-predicted seafloor confidence — the
 // decode table, color expression, and legend all derive from the SAME
@@ -1160,17 +1165,21 @@ function cancerRateColor(rate: number | null | undefined): string {
 }
 
 // GEM steel raw-materials country choropleth (server/gemSteelRawMaterials.ts)
-// — a sequential green ramp (deliberately NOT the red/orange hazard palette
-// above: this is a production-volume statistic, not a danger reading) on
-// iron ore mined (ttpa). Three distinct states, never conflated (same
+// — a sequential VIOLET ramp (deliberately NOT the red/orange hazard palette
+// above: this is a production-volume statistic, not a danger reading; and
+// NOT green — 2026-12-16, a green fill over satellite imagery read as
+// vegetation and buried it, the owner thought the map was broken; violet
+// has no natural-surface twin, so it reads as an overlay on imagery) on
+// iron ore mined (ttpa). Drawn translucent under the shared choropleth rule
+// (client/src/lib/choroplethStyle.ts). Three distinct states, never conflated (same
 // no-data-must-never-look-like-a-good-reading rule as the cancer choropleth
 // above): NO DATA (has_data:false — no GEM record for this country) vs. a
 // reported ZERO (has_data:true, most countries genuinely mine no iron ore —
 // a real fact) vs. the positive-value ramp.
-const STEEL_RAW_NO_DATA = "#334155";
-const STEEL_RAW_ZERO = "#1c2b31";
+const STEEL_RAW_NO_DATA = "#94a3b8";
+const STEEL_RAW_ZERO = "#64748b";
 const STEEL_RAW_STOPS: Array<[number, string]> = [
-  [0, "#e3f5ec"], [1000, "#a9dfc4"], [10000, "#67c297"], [50000, "#289566"], [200000, "#0b5c3f"],
+  [0, "#ede9fe"], [1000, "#c4b5fd"], [10000, "#a78bfa"], [50000, "#8b5cf6"], [200000, "#6d28d9"],
 ];
 
 // GRID VISION national rollout — one OSM-derived PMTiles per state (built by
@@ -2034,8 +2043,9 @@ const LegendPanel = memo(function LegendPanel({
                         {i === STEEL_RAW_STOPS.length - 1 ? `≥ ${stop.toLocaleString()}` : `${stop.toLocaleString()}–${STEEL_RAW_STOPS[i + 1][0].toLocaleString()}`} kt/yr
                       </span>
                     ))}
-                    <span className="vt-legend-chip"><i style={{ background: STEEL_RAW_ZERO }} /> Reports 0 mined</span>
-                    <span className="vt-legend-chip"><i style={{ background: STEEL_RAW_NO_DATA }} /> No GEM record</span>
+                    <span className="vt-legend-chip"><i style={{ background: STEEL_RAW_ZERO, opacity: 0.5 }} /> Reports 0 mined (faint)</span>
+                    <span className="vt-legend-chip"><i style={{ background: "transparent", border: `1px solid ${STEEL_RAW_NO_DATA}` }} /> No GEM record (outline only)</span>
+                    <span className="vt-legend-note">{choroplethLegendNote(CHOROPLETHS.steel_raw_materials)}</span>
                     <span className="vt-legend-note">Global Energy Monitor — national met-coal/iron-ore balance sheet: colour = iron ore mined (ttpa), country-level accounting figure. Off by default. No forecast or trading signal.</span>
                   </>
                 )}
@@ -2232,7 +2242,8 @@ const LegendPanel = memo(function LegendPanel({
                     {i === 0 ? `< ${CANCER_RATE_STOPS[1][0]}` : i === CANCER_RATE_STOPS.length - 1 ? `≥ ${stop}` : `${stop}–${CANCER_RATE_STOPS[i + 1][0]}`}
                   </span>
                 ))}
-                <span className="vt-legend-chip"><i style={{ background: CANCER_RATE_NO_DATA }} /> No NCI record</span>
+                <span className="vt-legend-chip"><i style={{ background: CANCER_RATE_NO_DATA, opacity: 0.5 }} /> No NCI record (faint)</span>
+                <span className="vt-legend-note">{choroplethLegendNote(CHOROPLETHS.cancerrates)}</span>
                 <span className="vt-legend-note">(color = age-adjusted incidence rate per 100,000, NCI State Cancer Profiles 2018-2022 — a COUNTY-LEVEL AGGREGATE statistic, never a claim about any specific address or resident)</span>
               </div>
             </div>
@@ -3889,7 +3900,11 @@ export default function DataMapPage() {
   const [fieldOpacity, setFieldOpacityState] = useState<Record<string, number>>(() => {
     try { return JSON.parse(sessionStorage.getItem("vt-field-opacity") || "{}"); } catch { return {}; }
   });
-  const opacityOf = (id: string) => fieldOpacity[id] ?? FIELD_OPACITY_DEFAULT[id] ?? 60;
+  // choropleths (client/src/lib/choroplethStyle.ts) live on a capped scale:
+  // default AT the cap, slider 0..cap, a stale stored value clamped
+  const opacityOf = (id: string) => CHOROPLETHS[id]
+    ? clampChoroplethPct(fieldOpacity[id])
+    : fieldOpacity[id] ?? FIELD_OPACITY_DEFAULT[id] ?? 60;
   const setFieldOpacity = (id: string, v: number) => {
     setFieldOpacityState((s) => {
       const next = { ...s, [id]: v };
@@ -3897,7 +3912,14 @@ export default function DataMapPage() {
       return next;
     });
     try {
-      if (id === "seafloor_confidence") {
+      if (CHOROPLETHS[id]) {
+        // re-apply the capped zoom-fade expression at the new peak (the
+        // registry-field path below would set a raster prop on no layer)
+        const spec = CHOROPLETHS[id];
+        if (mapRef.current?.getLayer(spec.fillId)) {
+          mapRef.current.setPaintProperty(spec.fillId, "fill-opacity", choroplethFillOpacity(spec, v) as any);
+        }
+      } else if (id === "seafloor_confidence") {
         // multi-region layer (today: Mariana only) — apply to every committed
         // region's TID layer so SEAFLOOR_V2_REGIONS growing needs no new code
         // here, only a new array entry + pipeline run.
@@ -12025,28 +12047,34 @@ export default function DataMapPage() {
           data: d.geojson,
           attribution: "NCI State Cancer Profiles, public domain",
         } as any);
+        const cancerColor = [
+          "case",
+          ["==", ["get", "incidence_rate"], null], CANCER_RATE_NO_DATA,
+          ["step", ["get", "incidence_rate"],
+            CANCER_RATE_STOPS[0][1],
+            CANCER_RATE_STOPS[1][0], CANCER_RATE_STOPS[1][1],
+            CANCER_RATE_STOPS[2][0], CANCER_RATE_STOPS[2][1],
+            CANCER_RATE_STOPS[3][0], CANCER_RATE_STOPS[3][1],
+            CANCER_RATE_STOPS[4][0], CANCER_RATE_STOPS[4][1],
+            CANCER_RATE_STOPS[5][0], CANCER_RATE_STOPS[5][1],
+          ],
+        ];
+        // shared choropleth rule (client/src/lib/choroplethStyle.ts): capped
+        // translucent fill, "no record" counties faint, fades to outlines by
+        // metro scale, mounted under every point / line / label overlay
+        const cancerSpec = CHOROPLETHS.cancerrates;
+        const cancerBefore = choroplethBeforeId(map.getStyle().layers || []);
         map.addLayer({
-          id: "cancerrates-fill", type: "fill", source: "cancerrates",
+          id: cancerSpec.fillId, type: "fill", source: "cancerrates",
           paint: {
-            "fill-color": [
-              "case",
-              ["==", ["get", "incidence_rate"], null], CANCER_RATE_NO_DATA,
-              ["step", ["get", "incidence_rate"],
-                CANCER_RATE_STOPS[0][1],
-                CANCER_RATE_STOPS[1][0], CANCER_RATE_STOPS[1][1],
-                CANCER_RATE_STOPS[2][0], CANCER_RATE_STOPS[2][1],
-                CANCER_RATE_STOPS[3][0], CANCER_RATE_STOPS[3][1],
-                CANCER_RATE_STOPS[4][0], CANCER_RATE_STOPS[4][1],
-                CANCER_RATE_STOPS[5][0], CANCER_RATE_STOPS[5][1],
-              ],
-            ],
-            "fill-opacity": opacityOf("cancerrates") / 100,
+            "fill-color": cancerColor,
+            "fill-opacity": choroplethFillOpacity(cancerSpec, opacityOf("cancerrates")),
           },
-        } as any);
+        } as any, cancerBefore);
         map.addLayer({
-          id: "cancerrates-outline", type: "line", source: "cancerrates",
-          paint: { "line-color": "rgba(255,255,255,0.12)", "line-width": 0.5 },
-        } as any);
+          id: cancerSpec.outlineId, type: "line", source: "cancerrates",
+          paint: choroplethOutlinePaint(cancerSpec, cancerColor),
+        } as any, cancerBefore);
         detach = attachLayerInteractions(map, "cancerrates-fill", (e: any) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
           const label = (n: string | null) => n || "not stated";
@@ -13218,29 +13246,35 @@ export default function DataMapPage() {
           data: d.geojson,
           attribution: "Global Energy Monitor (CC BY 4.0)",
         } as any);
+        const steelColor = [
+          "case",
+          ["==", ["get", "has_data"], false], STEEL_RAW_NO_DATA,
+          ["==", ["get", "iron_ore_mined_ttpa"], null], STEEL_RAW_NO_DATA,
+          ["==", ["get", "iron_ore_mined_ttpa"], 0], STEEL_RAW_ZERO,
+          ["step", ["get", "iron_ore_mined_ttpa"],
+            STEEL_RAW_STOPS[0][1],
+            STEEL_RAW_STOPS[1][0], STEEL_RAW_STOPS[1][1],
+            STEEL_RAW_STOPS[2][0], STEEL_RAW_STOPS[2][1],
+            STEEL_RAW_STOPS[3][0], STEEL_RAW_STOPS[3][1],
+            STEEL_RAW_STOPS[4][0], STEEL_RAW_STOPS[4][1],
+          ],
+        ];
+        // shared choropleth rule: capped translucent fill, fades to an
+        // outline-only view by country scale, mounted under every point /
+        // line / label overlay (client/src/lib/choroplethStyle.ts)
+        const steelSpec = CHOROPLETHS.steel_raw_materials;
+        const steelBefore = choroplethBeforeId(map.getStyle().layers || []);
         map.addLayer({
-          id: "steelraw-fill", type: "fill", source: "steelraw",
+          id: steelSpec.fillId, type: "fill", source: "steelraw",
           paint: {
-            "fill-color": [
-              "case",
-              ["==", ["get", "has_data"], false], STEEL_RAW_NO_DATA,
-              ["==", ["get", "iron_ore_mined_ttpa"], null], STEEL_RAW_NO_DATA,
-              ["==", ["get", "iron_ore_mined_ttpa"], 0], STEEL_RAW_ZERO,
-              ["step", ["get", "iron_ore_mined_ttpa"],
-                STEEL_RAW_STOPS[0][1],
-                STEEL_RAW_STOPS[1][0], STEEL_RAW_STOPS[1][1],
-                STEEL_RAW_STOPS[2][0], STEEL_RAW_STOPS[2][1],
-                STEEL_RAW_STOPS[3][0], STEEL_RAW_STOPS[3][1],
-                STEEL_RAW_STOPS[4][0], STEEL_RAW_STOPS[4][1],
-              ],
-            ],
-            "fill-opacity": opacityOf("steel_raw_materials") / 100,
+            "fill-color": steelColor,
+            "fill-opacity": choroplethFillOpacity(steelSpec, opacityOf("steel_raw_materials")),
           },
-        } as any);
+        } as any, steelBefore);
         map.addLayer({
-          id: "steelraw-outline", type: "line", source: "steelraw",
-          paint: { "line-color": "rgba(255,255,255,0.12)", "line-width": 0.5 },
-        } as any);
+          id: steelSpec.outlineId, type: "line", source: "steelraw",
+          paint: choroplethOutlinePaint(steelSpec, steelColor),
+        } as any, steelBefore);
         const fmt = (v: number | null, unit = "kt/yr") => v == null ? "not stated" : `${Math.round(v).toLocaleString()} ${unit}`;
         detach = attachLayerInteractions(map, "steelraw-fill", (e) => {
           const f = e.features?.[0]; if (!f) return; const p = f.properties;
@@ -15542,7 +15576,7 @@ export default function DataMapPage() {
             <label className="vt-field-slider">
               <span>intensity {opacityOf(l.id)}%</span>
               <input
-                type="range" min={0} max={100} step={5}
+                type="range" min={0} max={CHOROPLETHS[l.id] ? CHOROPLETH_MAX_PCT : 100} step={5}
                 value={opacityOf(l.id)}
                 aria-label={`${l.name} opacity`}
                 onChange={(e) => setFieldOpacity(l.id, Number(e.target.value))}
