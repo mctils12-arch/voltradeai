@@ -12,6 +12,7 @@ import {
   quantizeLiveCount,
   fetchFootprint,
   needsRefetch,
+  isNewQuestion,
   metersPerPixel,
   liveWriteHoldMs,
   shouldWriteLivePoints,
@@ -155,3 +156,47 @@ test("wiring: the live-points poll loop asks the rule before each write, and the
   const vessels = page.slice(page.indexOf('id: "vessels"', page.indexOf("// ── live aircraft (RAW; WebGL symbols")));
   assert.ok(!/maxSpeedMps/.test(vessels.slice(0, 3000)), "vessels state no speed: every changed poll is written");
 });
+
+// [REPAIR] 2026-12-16 (hd-4): during a feed outage a camera that kept moving (the follow camera riding a selected
+// plane; bisected to v1.0.1712, which changed when follow lets go) asked on every settle, because "new view" was judged against the last GOOD
+// answer only, which cannot move while the feed is down. Harness, 10 simulated minutes of 502: 15 to 26 asks,
+// one every ~8 s after the first move, where the back-off allows about 10.
+test("isNewQuestion: a view the feed has just failed to answer is not a new question; a really new view still is", () => {
+  const good = fetchFootprint(40, -100, 8, 41, 39, -98.5, -101.5);
+  const sameAsGood = fetchFootprint(40.02, -100.03, 8, 41.02, 39.02, -98.53, -101.53);
+  const away = fetchFootprint(43, -94, 8, 44, 42, -92.5, -95.5);
+  const awayJitter = fetchFootprint(43.03, -94.04, 8, 44.03, 42.03, -92.54, -95.54);
+  const elsewhere = fetchFootprint(47, -88, 8, 48, 46, -86.5, -89.5);
+  // nothing failed: exactly needsRefetch against the last good answer
+  assert.equal(isNewQuestion(good, null, sameAsGood), false, "inside the last good answer's coverage");
+  assert.equal(isNewQuestion(good, null, away), true, "a new view is a new question");
+  assert.equal(isNewQuestion(null, null, good), true, "the first view is always a question");
+  // the ask for `away` failed: settling there again (or a little beside it) asks nothing
+  assert.equal(isNewQuestion(good, away, away), false, "the same view again is the same question");
+  assert.equal(isNewQuestion(good, away, awayJitter), false, "a follow camera drifting inside the failed ask's reach asks nothing");
+  // a view neither covers is still a new question, even in the outage
+  assert.equal(isNewQuestion(good, away, elsewhere), true);
+  // a zoom-band change is a different question (density and radius change), as for needsRefetch
+  assert.equal(isNewQuestion(good, away, { ...away, zoom: away.zoom + 1 }), true);
+  // going back under the last good answer never asks
+  assert.equal(isNewQuestion(good, away, sameAsGood), false);
+  // with no good answer at all (the feed was down from the first load), the failed ask still holds its own view
+  assert.equal(isNewQuestion(null, away, awayJitter), false);
+  assert.equal(isNewQuestion(null, away, elsewhere), true);
+});
+
+test("RATCHET: the live poll's settle reload asks only for a new question, and a failed ask is remembered until the feed answers", () => {
+  const here2 = path.dirname(fileURLToPath(import.meta.url));
+  const src = fs.readFileSync(path.join(here2, "..", "pages", "datamap.tsx"), "utf8");
+  // the camera-settle reload is the one caller of cycle(false)
+  const call = src.indexOf("void cycle(false);");
+  assert.ok(call > 0 && src.indexOf("void cycle(false);", call + 1) === -1, "exactly one settle reload");
+  const body = src.slice(call - 1200, call + "void cycle(false);".length);
+  assert.match(body, /if \(!isNewQuestion\(lastFetch, lastFailedAsk, next\)\) return;\s*\} catch \{\}\s*void cycle\(false\);/,
+    "the settle reload goes through isNewQuestion (not needsRefetch against the last good answer alone)");
+  assert.doesNotMatch(body, /if \(!needsRefetch\(lastFetch, next\)\) return;/);
+  // the failed ask's view is recorded in load()'s catch and cleared when the feed answers
+  assert.match(src, /failedWithRows = null;\s*lastFailedAsk = asked;\s*return \{ kind: "failed"/);
+  assert.match(src, /if \(stop\) return SKIPPED;\s*lastFailedAsk = null; \/\/ the feed answered/);
+});
+

@@ -294,7 +294,7 @@ import { startLongTaskWatchdog, longTaskWatchdogArmed } from "@/lib/longTasks";
 // PERF session #2 (user-reported lag/freezes): pure, tested guards for the
 // live-points tick pipeline — vector-build gating below visibility,
 // count quantization so the render bail engages, redundant-refetch skip.
-import { shouldBuildVectors, quantizeLiveCount, fetchFootprint, needsRefetch, liveWriteHoldMs, shouldWriteLivePoints, heldWriteIsDue, AIR_MAX_GROUND_SPEED_MPS, type FetchFootprint, type LiveWriteMark } from "@/lib/livePoints";
+import { shouldBuildVectors, quantizeLiveCount, fetchFootprint, needsRefetch, isNewQuestion, liveWriteHoldMs, shouldWriteLivePoints, heldWriteIsDue, AIR_MAX_GROUND_SPEED_MPS, type FetchFootprint, type LiveWriteMark } from "@/lib/livePoints";
 // EARTH TWIN E1: the global time axis — the Time Machine publishes, the
 // dated GIBS layers subscribe (one scrubber moves the whole world).
 import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxisInstant } from "@/lib/timeAxis";
@@ -10492,6 +10492,9 @@ export default function DataMapPage() {
     // PERF session #2: last successful fetch's coverage + payload, for the
     // redundant-refetch skip and the lazy vector build (see lib/livePoints).
     let lastFetch: FetchFootprint | null = null;
+    // the view of the last ask that FAILED (null once the feed answers): a
+    // settle on that same view is not a new question (lib/livePoints isNewQuestion)
+    let lastFailedAsk: FetchFootprint | null = null;
     let lastPayload: any = null;
     let vectorsCurrent = false;
     // glide state: when the current payload's positions were received, the
@@ -10565,8 +10568,12 @@ export default function DataMapPage() {
       // back ask nothing; a camera move to an uncovered view asks under its
       // own rule (above). Everyone passes through here.
       if (!(newView ? mayAskForNewView(backoff, Date.now()) : mayPollNow(backoff, Date.now()))) return SKIPPED;
+      // the view this ask is for, kept if it fails (see lastFailedAsk)
+      let asked: FetchFootprint | null = null;
       try {
         const b = map.getBounds();
+        const c0 = map.getCenter();
+        asked = fetchFootprint(c0.lat, c0.lng, map.getZoom(), b.getNorth(), b.getSouth(), b.getEast(), b.getWest());
         // the requested view; the delta cursor is sent only with an ask for
         // the view it was issued for (lib/pollBackoff sinceForView: the
         // server compares `since` by time alone, so a cursor carried into
@@ -10601,6 +10608,7 @@ export default function DataMapPage() {
           d = await r.json();
         }
         if (stop) return SKIPPED;
+        lastFailedAsk = null; // the feed answered
         if (d.enabled === false) { setStatus(id, "awaiting_key"); return { kind: "ok" }; }
         if (d.unchanged) {
           // delta says nothing new — but if the layer isn't mounted yet the
@@ -10731,6 +10739,7 @@ export default function DataMapPage() {
       } catch (err) {
         if (stop) return SKIPPED;
         failedWithRows = null;
+        lastFailedAsk = asked;
         return { kind: "failed", retryAfterMs: err instanceof PollHttpError ? err.retryAfterMs : null };
       }
     };
@@ -10895,7 +10904,9 @@ export default function DataMapPage() {
           const c = map.getCenter();
           const nb = map.getBounds();
           const next = fetchFootprint(c.lat, c.lng, map.getZoom(), nb.getNorth(), nb.getSouth(), nb.getEast(), nb.getWest());
-          if (!needsRefetch(lastFetch, next)) return;
+          // a view the feed has just failed to answer is not a new question:
+          // the back-off timer owns that retry ([REPAIR] 2026-12-16)
+          if (!isNewQuestion(lastFetch, lastFailedAsk, next)) return;
         } catch {}
         void cycle(false);
       }, 400);
