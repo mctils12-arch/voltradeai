@@ -77,19 +77,29 @@ test("a row says how long and from where to where — or nothing invented", () =
 // ── stylesheet: the phone page ───────────────────────────────────────────
 
 const FULL = ".vt-map-page .vt-site-card.vt-card-full";
+// THREE ZONES (owner brief "The aircraft card: Watch vs Follow", 2026-12-16: "Fixed header (identity + Watch +
+// Follow), one scroll region for details ... No nested scroll areas"): the card's one scroller is the region
+// under its header (.vt-card-scroll), on a phone and on the side card alike. The card box itself clips and never
+// scrolls, and the header is fixed by being outside the region. lib/planeCardActions.test.ts pins the row.
+const SCROLL = ".vt-card-scroll";
 
-test("phone: the card fills the map area and scrolls by itself, never chaining to the map", () => {
+test("phone: the card fills the map area and its scroll region scrolls by itself, never chaining to the map", () => {
   const b = block(FULL);
   for (const side of ["left", "right", "top", "bottom"]) assert.match(b, new RegExp(`(^|[;\\s])${side}:\\s*0`), `${side}: 0`);
   assert.match(b, /max-height:\s*none/);
-  assert.match(b, /overflow-y:\s*auto/);
-  assert.match(b, /overscroll-behavior:\s*contain/);
+  assert.match(b, /(^|[;\s])overflow:\s*hidden/, "the page box clips; the region inside it scrolls");
   assert.match(b, /touch-action:\s*pan-y/);
   assert.match(b, /background:\s*#0b1322/, "opaque: no map text showing through the page");
+  const r = block(SCROLL);
+  assert.match(r, /overflow-y:\s*auto/);
+  assert.match(r, /overscroll-behavior:\s*contain/);
+  const fr = block(`${FULL} ${SCROLL}`);
+  assert.match(fr, /overscroll-behavior:\s*contain/);
+  assert.match(fr, /touch-action:\s*pan-y/);
 });
 
 test("phone: one scroll — nothing inside the card scrolls on its own, rows keep their height", () => {
-  has(`${FULL} > *`, /flex-shrink:\s*0/);
+  has(`${FULL} ${SCROLL} > *`, /flex-shrink:\s*0/);
   const i = css.lastIndexOf(`${FULL} .vt-card-detbody,`);
   assert.ok(i > 0);
   const rule = css.slice(i, css.indexOf("}", i));
@@ -98,8 +108,16 @@ test("phone: one scroll — nothing inside the card scrolls on its own, rows kee
   assert.match(rule, /overflow:\s*visible/);
 });
 
-test("phone: the header is sticky (name, Show on map, close always in reach)", () => {
-  has(`${FULL} .vt-site-card-head`, /position:\s*sticky/);
+test("phone: the header is fixed above the scroll region (name, Show on map, close always in reach)", () => {
+  // fixed by structure: the header is the card's own child, before the region and outside it, and keeps its height
+  const cardAt = page.indexOf('className={`vt-site-card${cardFull ? " vt-card-full"');
+  const head = page.indexOf('<div className="vt-site-card-head"', cardAt);
+  const region = page.indexOf('<div className="vt-card-scroll om-sb" data-vt-card-scroll>', cardAt);
+  assert.ok(cardAt > 0 && head > cardAt && region > head, "header first, then the scroll region");
+  assert.ok(page.indexOf('data-vt-show-on-map aria-label="Show on map"', cardAt) < region, "Show on map is in the header, not in the region");
+  assert.ok(page.indexOf('aria-label="Close details"', cardAt) < region, "close is in the header");
+  assert.match(css, /\n\.vt-site-card-head \{[^}]*flex:\s*0 0 auto/, "the header keeps its height");
+  assert.doesNotMatch(block(`${FULL} .vt-site-card-head`), /position:\s*sticky/, "nothing to stick to: the card box does not scroll");
   has(".vt-card-showmap", /min-height:\s*44px/);
 });
 
@@ -142,13 +160,18 @@ test("the folded card is a row (its old column rule stacked the pill's buttons)"
 
 const SIDE = ".vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card)";
 
-test("side card: one scroller inside the rounded box, sticky header, below the map search", () => {
+test("side card: one scroller inside the rounded box, a fixed header, below the map search", () => {
   const b = block(SIDE);
-  assert.match(b, /overflow-x:\s*hidden/, "nothing paints outside the card sideways");
-  assert.match(b, /overflow-y:\s*auto/);
-  assert.match(b, /overscroll-behavior:\s*contain/);
-  has(`${SIDE} > *`, /flex-shrink:\s*0/);
-  has(`${SIDE} > .vt-site-card-head`, /position:\s*sticky/);
+  assert.match(b, /(^|[;\s])overflow:\s*hidden/, "nothing paints outside the rounded card, and the box itself does not scroll");
+  const r = block(SCROLL);
+  assert.match(r, /overflow-x:\s*hidden/, "nothing paints outside the region sideways");
+  assert.match(r, /overflow-y:\s*auto/);
+  assert.match(r, /overscroll-behavior:\s*contain/);
+  assert.match(r, /flex:\s*1 1 auto/, "the region takes the height the card has left");
+  assert.match(r, /min-height:\s*0/);
+  has(`${SIDE} ${SCROLL} > *`, /flex-shrink:\s*0/);
+  // the header is the card's own child above the region (the phone test above pins the markup), no longer sticky
+  assert.doesNotMatch(block(`${SIDE} > .vt-site-card-head`), /position:\s*sticky/);
   has(".vt-map-page .vt-site-card:not(.vt-space-card)", /top:\s*64px/);
 });
 

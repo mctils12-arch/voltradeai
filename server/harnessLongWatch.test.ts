@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const harness = fs.readFileSync(path.join(here, "..", "scripts", "visual_check.mjs"), "utf8");
 const datamap = fs.readFileSync(path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
+const panel = fs.readFileSync(path.join(here, "..", "client", "src", "components", "FlightProfilePanel.tsx"), "utf8");
 
 const start = harness.indexOf("A LONG WATCH ([RULE-REVIEW] 2026-12-16");
 const body = harness.slice(start, harness.indexOf('label: "long-watch"', start));
@@ -44,11 +45,69 @@ test("the long-watch battery keeps every check of the owner's report", () => {
   assert.match(body, /HeapProfiler\.collectGarbage/);
 });
 
+// [PRODUCT] 2026-12-16: the same brief's layout item ("Fixed header (identity + Watch + Follow), one scroll
+// region for details, the altitude/time scrubber docked at the bottom with its minimize arrow working"). The
+// battery reads the action row with the card scrolled and again at 35 minutes.
+test("the long-watch battery keeps every check of the card's layout", () => {
+  assert.match(body, /lwInfo\.layoutScrolled = await layout\("with the card scrolled", rowWas\)/);
+  assert.match(body, /lwInfo\.layoutAt35 = await layout\("at 35 minutes", rowWas\)/);
+  // both controls: in the window, on top at their centres, outside the scroll region, unmoved by the scroll
+  assert.match(body, /document\.elementFromPoint\(q\.l \+ q\.w \/ 2, q\.t \+ q\.h \/ 2\)/);
+  assert.match(body, /is not in the window/);
+  assert.match(body, /is covered at its centre by/);
+  assert.match(body, /is inside the card's scroll region \(it scrolls away\)/);
+  assert.match(body, /when the card was scrolled \(it must stay put\)/);
+  // one row, 44 px on the phone, one scroll region
+  assert.match(body, /Math\.abs\(L\.watch\.t - L\.follow\.t\) > 1/);
+  assert.match(body, /if \(lwPhone && q\.h < 43\.5\)/);
+  assert.match(body, /if \(L\.regions !== 1\)/);
+  // the desktop card never touches the altitude/time panel, open, folded or opened again; a panel that is not
+  // on screen is a failure, never a pass
+  assert.match(body, /the card covers the altitude\/time panel by/);
+  assert.match(body, /the altitude\/time panel is not on screen, so the card cannot be checked against it/);
+  assert.match(body, /clearOfPanel\(folded, "with the panel folded"\)/);
+  assert.match(body, /clearOfPanel\(again, "with the panel opened again"\)/);
+  assert.match(body, /the minimize arrow did not fold the altitude\/time panel/);
+  // on and off read differently
+  assert.match(body, /changed its state \(\$\{a\[which\]\} -> \$\{b\[which\]\}\) but not its words/);
+});
+
+// The long watch runs at 1440 and 412. The detail-card battery (`--page detailcard`) opens the same card at 390,
+// 412, 768 and 1440, so it carries the action row's place and the panel check to the other two widths.
+test("the detail-card battery reads the action row at all four widths and the panel at the side-card widths", () => {
+  const dcStart = harness.indexOf("THE ONE DETAIL CARD (owner 2026-12-15");
+  const dc = harness.slice(dcStart, harness.indexOf('label: "detailcard"', dcStart));
+  assert.ok(dcStart > 0 && dc.length > 1000, "the detail-card battery is still in the harness");
+  assert.match(dc, /for \(const \[w, h\] of \[\[390, 844\], \[412, 915\], \[768, 1024\], \[1440, 900\]\]/);
+  assert.match(dc, /card\.querySelector\("\[data-vt-plane-watch\]"\)/);
+  assert.match(dc, /card\.querySelector\("\[data-vt-flight-follow\]"\)/);
+  assert.match(dc, /Watch and Follow are not one row/);
+  assert.match(dc, /is inside the card's scroll region \(it scrolls away\)/);
+  assert.match(dc, /leaves the card or the window/);
+  assert.match(dc, /the card covers the altitude\/time panel by/);
+  assert.match(dc, /the altitude\/time panel is not on screen, so the card cannot be checked against it/);
+  // the card's one scroll region, and a header fixed above it
+  assert.match(dc, /the header is not fixed above the card's scroll region/);
+  assert.match(dc, /the card's own box scrolls as well as its scroll region/);
+  assert.match(dc, /something inside the card scrolls on its own/);
+});
+
 test("the plane card still carries the hooks the long-watch battery reads", () => {
   assert.match(datamap, /data-vt-flight-follow/);
   assert.match(datamap, /aria-pressed=\{flightFollow\}/);
+  // (2026-12-16) Watch moved from the flight block's first row to the fixed action row, beside Follow: the
+  // battery finds it by its own hook, reads its state from aria-pressed, and reads the card's scroll region
+  assert.match(datamap, /data-vt-plane-watch/);
+  assert.match(datamap, /aria-pressed=\{row\.watch\.pressed\}/);
+  assert.match(datamap, /<div className="vt-card-actionrow" role="group" aria-label="Watch and follow" data-vt-card-actionrow>/);
+  assert.match(datamap, /<span>\{row\.watch\.label\}<\/span>/);
+  assert.match(datamap, /<div className="vt-card-scroll om-sb" data-vt-card-scroll>/);
+  assert.match(body, /c\.querySelector\("\[data-vt-plane-watch\]"\)/);
+  assert.match(body, /watch\.getAttribute\("aria-pressed"\) === "true" \? "on" : "off"/);
+  // the flight block keeps its own hook (the replay-flight battery reads it)
   assert.match(datamap, /data-testid="plane-watch-trips"/);
-  assert.match(datamap, /<div className="vt-card-trips-actions">/);
-  assert.match(datamap, /\{watched \? "★ Watched — tap to remove" : "☆ Watch this plane"\}/);
   assert.match(datamap, /__vtTrailLen = /);
+  // the panel the card must stay clear of, and its minimize arrow
+  assert.match(panel, /className=\{`vt-flight-profile\$\{expanded \? "" : " vt-flight-profile-min"\}`\}/);
+  assert.match(panel, /<button className="vt-flight-profile-toggle" aria-expanded=\{expanded\}/);
 });

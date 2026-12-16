@@ -6266,8 +6266,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   min-width: 0; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.4;
   color: var(--flight-ink-dim);
 }
-/* balanced margins: the watch / replay row and the flight log sit on the same
-   14 px side margins as every other row of the card (they ran edge to edge) */
+/* balanced margins: the replay row and the flight log sit on the same 14 px
+   side margins as every other row of the card (they ran edge to edge) */
 .vt-card-trips { padding: 8px 14px 0; }
 .vt-card-trips > .vt-card-trips-note { padding: 0; }
 /* flight log: a titled section of full-width rows (when · from → to · how long) */
@@ -6310,25 +6310,31 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 .vt-card-showmap:hover { background: #3b76f0; }
 .vt-card-showmap:active { background: #1d4fc4; }
 @media (max-width: 767px) {
+  /* THREE ZONES (2026-12-16): the page itself no longer scrolls. Its header,
+     and a plane's Watch / Follow row under it, are fixed; .vt-card-scroll below
+     them is the one scroll region (rules after the side-card block). */
   .vt-map-page .vt-site-card.vt-card-full {
     left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; max-height: none;
-    overflow-x: hidden; overflow-y: auto;
-    overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+    overflow: hidden; touch-action: pan-y;
     border: none; border-radius: 0; box-shadow: none; z-index: 45;
     background: #0b1322;
+  }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-scroll {
+    overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
   }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head {
-    position: sticky; top: 0; z-index: 3; background: #0b1322;
     flex-wrap: nowrap; align-items: center; gap: 8px;
     padding: 8px 8px 8px 14px; border-bottom: 1px solid rgba(120, 168, 255, 0.12);
   }
+  /* a plane's action row is part of the header: the rule under the header moves below the row */
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head:has(+ .vt-card-actionrow) { border-bottom: none; padding-bottom: 6px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head > div:first-of-type { min-width: 0 !important; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-head-actions { gap: 4px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-title { font-size: 16px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-cat { font-size: 12px; overflow-wrap: anywhere; }
-  /* rows keep their natural height: the PAGE scrolls, no row is squeezed */
-  .vt-map-page .vt-site-card.vt-card-full > * { flex-shrink: 0; }
+  /* rows keep their natural height: the scroll region scrolls, no row is squeezed */
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-scroll > * { flex-shrink: 0; }
   /* one scroll: nothing inside the page scrolls on its own */
   .vt-map-page .vt-site-card.vt-card-full .vt-card-detbody,
   .vt-map-page .vt-site-card.vt-card-full .vt-trips-list,
@@ -6433,16 +6439,31 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
    rounded box (overflow-x hidden, overflow-y scrolls inside it), the header
    is sticky so close / fold are always in reach, and it opens BELOW the map
    search instead of under it (the search sat on the card's title since
-   2026-12-10). */
+   2026-12-10).
+   THREE ZONES (2026-12-16): the one scroller is now .vt-card-scroll, the
+   region under the header (and under a plane's Watch / Follow row), so the
+   header is fixed by being outside it instead of sticky inside it. The card
+   box clips and never scrolls. */
 @media (min-width: 768px) {
   .vt-map-page .vt-site-card:not(.vt-space-card) { top: 64px; }
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) {
-    overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+    overflow: hidden;
   }
-  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) > * { flex-shrink: 0; }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-scroll > * { flex-shrink: 0; }
   .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) > .vt-site-card-head {
-    position: sticky; top: 0; z-index: 3; padding-bottom: 8px;
-    background: rgba(11, 19, 34, 0.98); border-radius: 12px 12px 0 0;
+    padding-bottom: 8px;
+  }
+  /* THE CARD ENDS ABOVE THE ALTITUDE/TIME PANEL (owner brief 2026-12-16;
+     Standing UI law: a card never covers other UI). While the docked panel is
+     on screen the card is no taller than the room above it, and scrolls
+     inside. --vt-card-room is that room in px, written on the card by
+     datamap.tsx from a ResizeObserver on the panel (lib/planeCardActions.ts
+     cardRoomAbove); the stylesheet's own caps still apply. */
+  .vt-map-page.vt-profile-open .vt-site-card.vt-card-closed:not(.vt-site-card-min):not(.vt-space-card) {
+    max-height: min(60vh, var(--vt-card-room, 60vh));
+  }
+  .vt-map-page.vt-profile-open .vt-site-card:not(.vt-card-closed):not(.vt-site-card-min):not(.vt-space-card) {
+    max-height: min(85vh, var(--vt-card-room, 85vh));
   }
   /* the floating Legend (bottom-left) covered the card's lower half and its
      controls: while a card sits in its default spot the Legend steps to the
@@ -6457,6 +6478,48 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   }
 }
 
+/* THE CARD'S ONE SCROLL REGION (owner brief "The aircraft card: Watch vs
+   Follow", 2026-12-16: "Fixed header (identity + Watch + Follow), one scroll
+   region for details ... No nested scroll areas"). Everything under the
+   header (and under a plane's action row) is inside it; it takes the height
+   the card has left and scrolls by itself, never chaining to the map. */
+.vt-card-scroll {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+}
+/* THE PLANE'S ACTION ROW: Watch and Follow, two equal halves on one row,
+   outside the scroll region so they never scroll away. Off is an outline,
+   on is filled; a toggle that cannot be offered is dashed and dimmed and its
+   title says why. 44 px on a phone and on any touch screen. */
+.vt-card-actionrow {
+  flex: 0 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
+  padding: 2px 14px 10px;
+  border-bottom: 1px solid rgba(120, 168, 255, 0.12);
+}
+.vt-card-toggle {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 0; min-height: 36px; margin: 0; padding: 6px 10px;
+  border-radius: 9px; border: 1px solid rgba(120, 168, 255, 0.3);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+  font-family: var(--font-body); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.vt-card-toggle svg { flex: 0 0 auto; }
+.vt-card-toggle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vt-card-toggle:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+.vt-card-toggle:active:not(:disabled) { background: rgba(120, 168, 255, 0.16); }
+.vt-card-toggle:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+.vt-card-toggle.on { background: var(--accent); border-color: var(--accent); color: var(--bg-primary); }
+.vt-card-toggle.on:hover:not(:disabled) { background: var(--accent-bright); border-color: var(--accent-bright); color: var(--bg-primary); }
+.vt-card-toggle.on:active:not(:disabled) { background: var(--accent); }
+.vt-card-toggle:disabled { cursor: default; opacity: 0.6; border-style: dashed; }
+@media (max-width: 767px), (pointer: coarse) {
+  .vt-card-toggle { min-height: 44px; font-size: 13.5px; }
+}
+@media (max-width: 767px) {
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-actionrow { padding: 0 14px 10px; }
+}
 
 /* EDGE ARROW to an off-screen selection (owner 2026-12-15: "you can be in
    China, but it's still there"; lib/selectionCamera.ts). The frame loop

@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck, RadioTower, Star } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -207,6 +207,7 @@ import { meteorSeverity, meteorIconSize, meteorStreak, compassPoint, meteorCover
 import { startLayerKeeper, type KeeperMapLike } from "@/lib/layerKeeper";
 import { PLAN_LAYER_ID } from "@/lib/air/planRouteController";
 import { getWatchlist, watchPlane, unwatchPlane, isWatched, subscribeWatchlist } from "@/lib/air/watchlist";
+import { planeActionRow, cardRoomAbove } from "@/lib/planeCardActions";
 import { startSelectedFastLane } from "@/lib/air/selectedFastLane";
 import { intentStatusParts, type IntentViewWire } from "@/lib/air/intentStatus";
 import { IntentStatusRow } from "@/components/IntentStatus";
@@ -3269,9 +3270,14 @@ export default function DataMapPage() {
   const [cardLocked, setCardLocked] = useState<boolean>(() => !!getPanelPrefs("site-card").locked);
   const cardLockedRef = useRef(cardLocked);
   cardLockedRef.current = cardLocked;
+  // the card is re-fitted above the docked altitude/time panel after a drag or a reset (the effect below owns it)
+  const cardFitRef = useRef<(() => void) | null>(null);
   const cardDrag = useMemo(
-    () => panelDragProps("site-card", () => detailCardRef.current, () => cardLockedRef.current,
-      { defaultOrigin: "top left" }),
+    () => {
+      const d = panelDragProps("site-card", () => detailCardRef.current, () => cardLockedRef.current,
+        { defaultOrigin: "top left", onMoved: () => cardFitRef.current?.() });
+      return { ...d, onDoubleClick(e: { target: EventTarget | null }) { d.onDoubleClick(e); cardFitRef.current?.(); } };
+    },
     [],
   );
   const toggleCardLock = useCallback(() => {
@@ -4907,6 +4913,40 @@ export default function DataMapPage() {
   // per-frame rig getter.
   const [flightFollow, setFlightFollow] = useState(false);
   const flightFollowRef = useRef(false);
+  // THE SIDE CARD ENDS ABOVE THE ALTITUDE/TIME PANEL (owner brief, built 2026-12-16: "one scroll region for details,
+  // the altitude/time scrubber docked at the bottom"; Standing UI law: a card never covers other UI). While the
+  // docked panel is on screen the card's max-height is the room left above it (lib/planeCardActions.ts
+  // cardRoomAbove, handed to the stylesheet as --vt-card-room), wherever the card was dragged and at whatever
+  // size; a card left too low to keep its header and action row above the panel is lifted. Re-fitted when the
+  // panel or the page changes size (ResizeObserver) and after a drag or a reset, never on a map event (Law I).
+  // Declared after the card's two placement effects (applyPanelPos, far above) so it reads the card where they
+  // put it.
+  const profileShown = detail?.kind === "aircraft" && !!flightProfile && !spaceActive;
+  useEffect(() => {
+    const card = detailCardRef.current;
+    // the map page positions both the card and the panel, so their offsetTop share one origin
+    const page = card?.closest<HTMLElement>(".vt-map-page") ?? null;
+    const panel = page?.querySelector<HTMLElement>("[data-vt-flight-profile]") ?? null;
+    if (!card || !page || !panel || !profileShown || detailMin || cardFull || typeof ResizeObserver === "undefined") return;
+    let lifted = false;
+    const fit = () => {
+      const room = cardRoomAbove({ cardTop: card.offsetTop, panelTop: panel.offsetTop, scale: cardScale });
+      if (room.top != null) { card.style.top = `${room.top}px`; lifted = true; }
+      card.style.setProperty("--vt-card-room", `${room.maxHeight}px`);
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(panel);
+    ro.observe(page);
+    cardFitRef.current = fit;
+    return () => {
+      ro.disconnect();
+      cardFitRef.current = null;
+      card.style.removeProperty("--vt-card-room");
+      // a lifted card goes back to the spot the user left it (or the stylesheet's) once the panel is gone
+      if (lifted && card.isConnected && !applyPanelPos(card, "site-card")) clearPanelPos(card);
+    };
+  }, [profileShown, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);
   // a real drag hands the camera back (the same convention as the sat
   // ground lock) — and disarms a click-frame ease that hasn't landed yet
   const pendingFollowRef = useRef<string | null>(null);
@@ -18530,6 +18570,57 @@ export default function DataMapPage() {
             </button>
             </div>
           </div>
+          {/* THE PLANE'S ACTION ROW (owner brief "The aircraft card: Watch vs Follow"; built 2026-12-16): Watch and
+              Follow side by side, directly under the header and OUTSIDE the card's scroll region, so they never
+              scroll away. Two independent toggles: what each says and whether it can be pressed is
+              lib/planeCardActions.ts (neither reads the other's state). wlTick re-renders on a watch-list
+              change from anywhere. Aircraft cards only. */}
+          {detail.kind === "aircraft" && (() => {
+            void wlTick;
+            const hex = detail.trailId ? String(detail.trailId) : "";
+            const watched = isWatched(getWatchlist(), hex);
+            // the camera follows the plane's TRACK, which flightProfile holds once it has two positions
+            const row = planeActionRow({ hex, watched, hasTrack: !!flightProfile, following: flightFollow });
+            return (
+              <div className="vt-card-actionrow" role="group" aria-label="Watch and follow" data-vt-card-actionrow>
+                <button
+                  className={`vt-card-toggle${row.watch.lit ? " on" : ""}`}
+                  aria-pressed={row.watch.pressed}
+                  data-vt-plane-watch
+                  disabled={!row.watch.enabled}
+                  title={row.watch.title}
+                  onClick={() => {
+                    if (watched) unwatchPlane(hex);
+                    else watchPlane({ hex, callsign: detail.title.replace(/^✈ /, ""), reg: detail.facts?.find((f) => f.label === "Reg")?.value || null, type: detail.facts?.find((f) => f.label === "Aircraft")?.value || null });
+                  }}>
+                  <Star size={13} strokeWidth={2.4} fill={row.watch.lit ? "currentColor" : "none"} aria-hidden />
+                  <span>{row.watch.label}</span>
+                </button>
+                <button
+                  className={`vt-card-toggle${row.follow.lit ? " on" : ""}`}
+                  aria-pressed={flightFollow}
+                  data-vt-flight-follow
+                  disabled={!row.follow.enabled}
+                  title={row.follow.title}
+                  onClick={() => {
+                    const v = !flightFollowRef.current;
+                    flightFollowRef.current = v;
+                    setFlightFollow(v);
+                    // taking the aircraft camera releases a satellite lock
+                    if (v) { try { stopSatFocusRef.current?.(); } catch {} }
+                  }}>
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden>
+                    <circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+                  </svg>
+                  <span>{row.follow.label}</span>
+                </button>
+              </div>
+            );
+          })()}
+          {/* THE CARD'S ONE SCROLL REGION (same brief: "Fixed header (identity + Watch + Follow), one scroll
+              region for details ... No nested scroll areas"): everything below the header, and below the
+              plane's action row, scrolls here and nowhere else, for every card kind */}
+          <div className="vt-card-scroll om-sb" data-vt-card-scroll>
           {/* ONE row of stat chips — the whole default card (design 1a) */}
           {detail.stats && detail.stats.length > 0 && (
             <div className="vt-card-stats">
@@ -18558,33 +18649,24 @@ export default function DataMapPage() {
           {detail.kind === "vessel" && detail.trailId && (
             <VoyageReplayRow mmsi={String(detail.trailId)} voyage={detail.trailVoyage} onOpened={() => setDetailMin(true)} />
           )}
-          {/* plane-tracking T3 (2026-08-08): watch toggle + archived trips.
-              wlTick re-renders on watchlist mutation from anywhere. */}
+          {/* plane-tracking T3 (2026-08-08): this flight's replay + the archived trips (the watch toggle is
+              in the action row above since 2026-12-16) */}
           {detail.kind === "aircraft" && detail.trailId && (() => {
-            void wlTick;
             const hex = String(detail.trailId);
-            const watched = isWatched(getWatchlist(), hex);
             return (
               <div className={`vt-card-trips${cardTrips && cardTrips.hex === hex.toLowerCase() && !cardTrips.error && cardTrips.trips.length > 0 ? " vt-card-trips-list" : ""}`}
                    data-testid="plane-watch-trips">
-                {/* watch + replay share one row: the card grows by nothing */}
-                <div className="vt-card-trips-actions">
-                <button
-                  className={`vt-satfinder-chip${watched ? " vt-satfinder-chip-on" : ""}`}
-                  onClick={() => {
-                    if (watched) unwatchPlane(hex);
-                    else watchPlane({ hex, callsign: detail.title.replace(/^✈ /, ""), reg: detail.facts?.find((f) => f.label === "Reg")?.value || null, type: detail.facts?.find((f) => f.label === "Aircraft")?.value || null });
-                  }}>
-                  {watched ? "★ Watched — tap to remove" : "☆ Watch this plane"}
-                </button>
                 {(() => {
                   // "Replay this flight" (2026-12-08): the flight the card's trail read returned,
                   // opened in the Time Machine on its range with this plane's track focused.
                   // Until that read lands there is no control; with no flight it is disabled and says why.
+                  // It heads the flight-log block (2026-12-16): the row it shared with Watch is its own now,
+                  // and Follow's old row is gone, so the card is no taller.
                   const tf = detail.trailFlight && detail.trailFlight.id === hex.toLowerCase() ? detail.trailFlight : null;
                   if (!tf) return null;
                   const ask = flightReplayAsk(hex, tf, Date.now() / 1000);
                   return (
+                    <div className="vt-card-trips-actions">
                     <button className="vt-satfinder-chip vt-replay-flight-chip" data-vt-replay-flight disabled={!ask.ok}
                             title={ask.ok ? `Open the Time Machine on this flight (${ask.fixes} archived positions${ask.inProgress ? ", still flying" : ""})` : ask.reason}
                             onClick={() => {
@@ -18596,9 +18678,9 @@ export default function DataMapPage() {
                             }}>
                       {ask.ok ? "▶ Replay this flight" : ask.reason}
                     </button>
+                    </div>
                   );
                 })()}
-                </div>
                 {!cardTrips && /^[0-9a-f]{6}$/i.test(hex) && (
                   <span className="vt-card-trips-note" data-testid="trips-loading">loading trip history — the first read scans 30 days of our archive and can take a minute</span>
                 )}
@@ -18677,24 +18759,6 @@ export default function DataMapPage() {
               </div>
             );
           })()}
-          {detail.kind === "aircraft" && flightProfile && (
-            <button
-              className={`vt-flight-follow${flightFollow ? " on" : ""}`}
-              aria-pressed={flightFollow}
-              data-vt-flight-follow
-              onClick={() => {
-                const v = !flightFollowRef.current;
-                flightFollowRef.current = v;
-                setFlightFollow(v);
-                // taking the aircraft camera releases a satellite lock
-                if (v) { try { stopSatFocusRef.current?.(); } catch {} }
-              }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
-                <circle cx="12" cy="12" r="3" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-              </svg>
-              Follow aircraft
-            </button>
-          )}
           {/* planned-route toggle + provenance (FILED/PREDICTED, route,
               deviation, plan age) — components/PlannedRoute.tsx */}
           {detail.kind === "aircraft" && plannedRoute.row}
@@ -19014,6 +19078,7 @@ export default function DataMapPage() {
           )}
           </div>
           )}
+          </div>
         </div>
       )}
     </div>
