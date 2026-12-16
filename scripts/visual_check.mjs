@@ -10967,6 +10967,174 @@ async function main() {
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
   }
 
+  // ── AIR-QUALITY MONITORS battery ([PIPELINE] 2026-12-16; the /data map's air_monitors layer,
+  // /api/data/air-monitors via lib/airMonitors.ts) ───────────────────────────────────────────────────────
+  // Work order item 16: EPA AirNow monitors with AQI colours. Real registry entry, fixture rows copied from the live
+  // 2026-12-16 07 UTC AirNow file: nothing fetched or drawn while off; switched on, ONE symbol layer drawing the
+  // shelter glyph (hollow for a station with no current reading), the legend lists the six EPA categories plus
+  // "no current reading" from the same icon registry; a Utah monitor opens a card with its AQI, pollutants, measured
+  // hour, operator, elevation, the preliminary label and its 24 h trend, inside the window at 1440, 768 and 390.
+  // Switched off, layer and source go. `--page airquality` runs this battery alone.
+  if (!only || only === "data" || only === "airquality") {
+    const aqFailures = [];
+    const aqInfo = {};
+    const fail = (m) => aqFailures.push("air monitors: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const aqErrors = [];
+    page.on("pageerror", (e) => aqErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "air_monitors");
+    const nul = { o3_aqi: null, pm25_aqi: null, pm10_aqi: null, no2_aqi: null, pm25: null, pm25_unit: null, o3: null, o3_unit: null, no2: null, no2_unit: null, co: null, co_unit: null, so2: null, so2_unit: null, pm10: null, pm10_unit: null };
+    const t7 = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - 2 * 3_600_000).toISOString();
+    const monitors = [
+      { ...nul, id: "490494001", name: "Lindon", lat: 40.3414, lon: -111.7136, elev_m: 1342.6, country: "US", agency: "Utah Department of Environmental Quality", measures: { o3: true, pm25: true, pm10: true, no2: true }, o3_aqi: 31, pm25_aqi: 4, pm10_aqi: 5, no2_aqi: 5, pm25: 0.9, pm25_unit: "UG/M3", o3: 33, o3_unit: "PPB", no2: 5.7, no2_unit: "PPB", co: 0.1, co_unit: "PPM", pm10: 5, pm10_unit: "UG/M3", t: t7, aqi: 31, dominant: "OZONE" },
+      { ...nul, id: "121275002", name: "Blind Services; 1185-A Dunn Ave", lat: 29.2069, lon: -81.0531, elev_m: 0, country: "US", agency: "Florida Dept. of Environmental Protection", measures: { o3: true, pm25: true, pm10: true, no2: false }, o3_aqi: 21, pm25_aqi: 18, pm10_aqi: 5, pm25: 3, pm25_unit: "UG/M3", o3: 23, o3_unit: "PPB", pm10: 4, pm10_unit: "UG/M3", t: t7, aqi: 21, dominant: "OZONE" },
+      { ...nul, id: "000010601", name: "Goose Bay", lat: 53.3047, lon: -60.3644, elev_m: 38.7, country: "CA", agency: "Canadian Air and Precipitation Monitoring Network", measures: { o3: true, pm25: false, pm10: false, no2: false }, o3_aqi: 23, o3: 24, o3_unit: "PPB", t: t7, aqi: 23, dominant: "OZONE" },
+      { ...nul, id: "060371103", name: "Los Angeles-N. Main Street", lat: 34.0663, lon: -118.2266, elev_m: 87, country: "US", agency: "South Coast Air Quality Management District", measures: { o3: true, pm25: true, pm10: true, no2: true }, pm25_aqi: 112, o3_aqi: 6, pm25: 40.1, pm25_unit: "UG/M3", o3: 3, o3_unit: "PPB", t: t7, aqi: 112, dominant: "PM2.5" },
+      { ...nul, id: "000020401", name: "SOUTHAMPTON", lat: 46.3864, lon: -62.5828, elev_m: 15.3, country: "CA", agency: "Canada-Prince Edward Island1", measures: { o3: true, pm25: true, pm10: false, no2: true }, t: null, aqi: null, dominant: null },
+    ];
+    const hours = Array.from({ length: 12 }, (_, i) => ({ t: new Date(Date.parse(t7) - (11 - i) * 3_600_000).toISOString(), aqi: 20 + i, pm25_aqi: 2 + (i % 3), o3_aqi: 20 + i, pm10_aqi: 5, pm25: 0.5 + i / 10, o3: 22 + i }));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    const apiCalls = [];
+    await page.route("**/api/data/air-monitors**", (route) => {
+      const u = route.request().url();
+      apiCalls.push(u);
+      if (/\/trend/.test(u)) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ id: "490494001", hours }) });
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ kind: "raw", time: t7, count: monitors.length, monitors,
+        status: { newest: t7, fetched_at: new Date().toISOString(), hours_held: 12, consecutive_failures: 0, last_error: null },
+        openaq: { status: "awaiting_key", env: "OPENAQ_API_KEY", note: "fixture" } }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("air-monitors"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("air-monitors", "icon-image")), color: JSON.stringify(m.getPaintProperty("air-monitors", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("air-monitors"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickMonitor = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // the monitor is placed at a few screen offsets in turn until one is not under a panel or the legend
+      const offsets = [[0, 0], [-0.22, 0], [0.22, 0], [0, 0.22], [-0.22, 0.22]];
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        if (i % 8 === 0) {
+          const [fx, fy] = offsets[(i / 8) % offsets.length];
+          await page.evaluate(([fx, fy]) => { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect();
+            m.easeTo({ center: [-111.7136, 40.3414], zoom: 9, pitch: 0, bearing: 0, duration: 0, offset: [fx * r.width, fy * r.height] }); }, [fx, fy]);
+        }
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const px = m.project([-111.7136, 40.3414]);
+            const hit = m.queryRenderedFeatures([[px.x - 3, px.y - 3], [px.x + 3, px.y + 3]], { layers: ["air-monitors"] });
+            const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return hit.length && under && under.closest(".maplibregl-canvas-container") ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        aqInfo[`miss${w}`] = await page.evaluate(() => { try { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect(); const px = m.project([-111.7136, 40.3414]);
+          const el = document.elementFromPoint(r.left + px.x, r.top + px.y); return { px: [Math.round(px.x), Math.round(px.y)], feats: m.queryRenderedFeatures({ layers: ["air-monitors"] }).length, under: el ? `${el.tagName}.${String(el.className).slice(0, 60)}` : null }; } catch (e) { return String(e); } });
+        await page.screenshot({ path: path.join(OUT, `data-airquality-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: the Lindon monitor symbol is not rendered`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking the monitor opened no card`); return; }
+      await page.waitForTimeout(800);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      aqInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Air Quality Index", "PM2.5", "Ozone", "Measured", "AQI trend (hourly, oldest first)", "PM2.5 trend", "Monitor operator (reporting agency)", "Elevation", "Position"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/AQI 31 Good/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (!/Preliminary/.test(c?.text || "")) fail(`${w}: the card does not say the data are preliminary`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-airquality-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} API requests before the layer is switched on`);
+      if (!(await flip("air_monitors", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      aqInfo.layer = st;
+      if (!st.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      for (const icon of ["vt-aq-monitor", "vt-aq-monitor-none"]) if (!(st.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      for (const col of ["#00e400", "#ffff00", "#ff7e00", "#ff0000", "#8f3f97", "#7e0023"]) if (!(st.layer?.color || "").includes(col)) fail(`the colour expression lacks EPA ${col}`);
+      const legend = await page.evaluate(() => ({ full: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-aq-monitor"]').length, none: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-aq-monitor-none"]').length }));
+      aqInfo.legend = legend;
+      if (legend.full !== 6 || legend.none !== 1) fail(`the legend lists ${legend.full} AQI categories and ${legend.none} no-reading rows (want 6 and 1)`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 40], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-airquality-1440.png") }).catch(() => {});
+      await clickMonitor(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickMonitor(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("air_monitors", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of aqErrors) fail("pageerror: " + e);
+    console.log("\n[AIR MONITORS] " + JSON.stringify(aqInfo) + (aqFailures.length ? "\n  ✗ " + aqFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-airquality", width: 1440, label: "air-monitors", screenshot: path.join(OUT, "data-airquality-1440.png"),
+                   tti: null, perf: {}, failures: aqFailures, warnings: [], info: { airMonitors: aqInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real

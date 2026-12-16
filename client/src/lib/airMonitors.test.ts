@@ -94,7 +94,7 @@ test("card: a station with no current reading says so, never zero or Good", () =
   assert.equal(f["Air Quality Index"], undefined);
   assert.match(c.subtitle, /no current reading/);
   assert.ok(!/Good/.test(c.subtitle));
-  assert.deepEqual(c.stats, [{ label: "Data", value: "no current reading" }]);
+  assert.deepEqual(c.stats, [{ label: "Data", value: "none" }]);
 });
 
 test("trend: sparkline gaps for missing hours, first -> last with min/max", () => {
@@ -109,7 +109,8 @@ test("trend: sparkline gaps for missing hours, first -> last with min/max", () =
   assert.equal(trendLine(pts.slice(0, 1)), null);
   const c = monitorDetail(LINDON, pts, NOW)!;
   assert.match(c.facts.find((x) => x.label.startsWith("AQI trend"))!.value, /^▁·█  21 → 57/);
-  assert.equal(c.facts.find((x) => x.label === "PM2.5 trend (µg/m³)")!.value, "▁·█  3 → 14 (min 3, max 14) over 3 h");
+  assert.equal(c.facts.find((x) => x.label === "PM2.5 trend")!.value, "▁·█  3 → 14 µg/m³ (min 3, max 14) over 3 h");
+  assert.deepEqual(c.stats, [{ label: "AQI", value: "31 Good" }, { label: "Main", value: "Ozone" }, { label: "Data", value: "40m old" }]);
 });
 
 test("age is measured from the END of the hour; window label", () => {

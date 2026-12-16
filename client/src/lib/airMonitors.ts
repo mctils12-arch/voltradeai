@@ -116,6 +116,14 @@ export function readingAgeWords(beginIso: string | null | undefined, now: number
   return `${Math.round(mins / 1440)} d old`;
 }
 
+/** Chip-sized age: "40m", "3h", "2d" (from the end of the measurement hour). */
+export function shortAge(beginIso: string | null | undefined, now: number = Date.now()): string | null {
+  const t = beginIso ? Date.parse(beginIso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const mins = Math.max(0, Math.round((now - (t + 3_600_000)) / 60_000));
+  return mins < 60 ? `${mins}m old` : mins < 48 * 60 ? `${Math.round(mins / 60)}h old` : `${Math.round(mins / 1440)}d old`;
+}
+
 const hhmm = (iso: string) => iso.slice(11, 16);
 /** "06:00–07:00 UTC, 16 Dec 2026" for the hour that begins at `iso` (AirNow's begin-hour convention). */
 export function hourWindow(iso: string): string {
@@ -137,13 +145,14 @@ export function sparkline(values: Array<number | null>): string {
 }
 
 /** One trend line: "AQI ▂▃▅▇ 21 → 57 (min 18, max 57) over 12 h". */
-export function trendLine(points: TrendPoint[] | null | undefined, key: keyof Omit<TrendPoint, "t"> = "aqi"): string | null {
+export function trendLine(points: TrendPoint[] | null | undefined, key: keyof Omit<TrendPoint, "t"> = "aqi", unit = ""): string | null {
   const pts = (points || []).filter((p) => p[key] != null);
   if (pts.length < 2) return null;
   const vals = (points || []).map((p) => p[key] as number | null);
   const nums = pts.map((p) => p[key] as number);
   const spanH = Math.round((Date.parse(pts[pts.length - 1].t) - Date.parse(pts[0].t)) / 3_600_000) + 1;
-  return `${sparkline(vals)}  ${nums[0]} → ${nums[nums.length - 1]} (min ${Math.min(...nums)}, max ${Math.max(...nums)}) over ${spanH} h`;
+  const u = unit ? ` ${unit}` : "";
+  return `${sparkline(vals)}  ${nums[0]} → ${nums[nums.length - 1]}${u} (min ${Math.min(...nums)}, max ${Math.max(...nums)}) over ${spanH} h`;
 }
 
 const POLLUTANT_LABEL: Record<string, string> = { "PM2.5": "PM2.5 (fine particles)", OZONE: "Ozone", PM10: "PM10 (coarse particles)", NO2: "Nitrogen dioxide" };
@@ -180,11 +189,12 @@ export function monitorDetail(r: MonitorRow | null | undefined, trend?: TrendPoi
   }
   if (trend === undefined) add("Trend", "loading…");
   else {
-    const aqiT = trendLine(trend, "aqi"), pmT = trendLine(trend, "pm25"), o3T = trendLine(trend, "o3");
+    // units ride in the value: the card's labels are upper-cased, which turns µ into a capital mu that reads as "M"
+    const aqiT = trendLine(trend, "aqi"), pmT = trendLine(trend, "pm25", airNowUnitSymbol(r.pm25_unit)), o3T = trendLine(trend, "o3", airNowUnitSymbol(r.o3_unit));
     if (!aqiT && !pmT && !o3T) add("Trend", "not enough hours held yet (the server keeps the last 24)");
     add("AQI trend (hourly, oldest first)", aqiT);
-    add(`PM2.5 trend (${airNowUnitSymbol(r.pm25_unit) || "as published"})`, pmT);
-    add(`Ozone trend (${airNowUnitSymbol(r.o3_unit) || "as published"})`, o3T);
+    add("PM2.5 trend", pmT);
+    add("Ozone trend", o3T);
   }
   const m = r.measures;
   if (m) add("Measures", [m.pm25 && "PM2.5", m.o3 && "ozone", m.pm10 && "PM10", m.no2 && "NO2"].filter(Boolean).join(", ") || "not stated");
@@ -193,11 +203,12 @@ export function monitorDetail(r: MonitorRow | null | undefined, trend?: TrendPoi
   add("Position", `${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}`);
   add("AirNow site ID (AQSID)", r.id);
   if (r.country) add("Country code (FIPS 10-4, as published)", r.country);
+  // chips stay short (a phone fits ~8 characters per chip): category, main pollutant, age
   const stats: { label: string; value: string }[] = [];
-  if (current && r.aqi != null && cat) stats.push({ label: "AQI", value: `${r.aqi} ${cat.name === "Unhealthy for Sensitive Groups" ? "USG" : cat.name}` });
-  if (current && r.pm25 != null) stats.push({ label: "PM2.5", value: conc(r.pm25, r.pm25_unit)! });
-  if (current && r.o3 != null) stats.push({ label: "Ozone", value: conc(r.o3, r.o3_unit)! });
-  stats.push({ label: "Data", value: age || "no current reading" });
+  const SHORT: Record<string, string> = { "Unhealthy for Sensitive Groups": "USG", "Very Unhealthy": "V. unhealthy" };
+  if (current && r.aqi != null && cat) stats.push({ label: "AQI", value: `${r.aqi} ${SHORT[cat.name] || cat.name}` });
+  if (current && r.dominant) stats.push({ label: "Main", value: r.dominant === "OZONE" ? "Ozone" : r.dominant });
+  stats.push({ label: "Data", value: current ? shortAge(r.t, now) || "no time" : "none" });
   return {
     title: r.name,
     subtitle: `Air-quality monitor · ${current ? (cat ? `AQI ${r.aqi} ${cat.name}` : "concentrations only") : "no current reading"}`,
