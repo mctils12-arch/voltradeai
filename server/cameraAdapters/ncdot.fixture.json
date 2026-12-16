@@ -1,0 +1,190 @@
+{
+ "objectIdFieldName": "OBJECTID",
+ "geometryType": "esriGeometryPoint",
+ "spatialReference": {
+  "wkid": 4326
+ },
+ "features": [
+  {
+   "attributes": {
+    "OBJECTID": 1,
+    "CameraId": 5135,
+    "CameraStatus": "Active Streaming",
+    "Description": "CCTV10-I485-30.1O_I85",
+    "Division": null,
+    "Highway": "I-485",
+    "ImageUrl": "https://cfms.services.ncdot.gov/snapshots/chan-5135_h.jpg",
+    "LocationName": "CCTV10-I485-30.1O_I85",
+    "Latitude": 35.35311,
+    "Longitude": -80.73711,
+    "ImageStatus": "Recent",
+    "County": "Mecklenburg"
+   },
+   "geometry": {
+    "x": -80.73711,
+    "y": 35.35311
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 3,
+    "CameraId": 5137,
+    "CameraStatus": "Active Not Streaming",
+    "Description": "CCTV10-I77-6.5S",
+    "Division": null,
+    "Highway": "I-77",
+    "ImageUrl": "https://cfms.services.ncdot.gov/snapshots/chan-5137_h.jpg",
+    "LocationName": "CCTV10-I77-6.5S",
+    "Latitude": 35.19151,
+    "Longitude": -80.88594,
+    "ImageStatus": "Unavailable",
+    "County": "Mecklenburg"
+   },
+   "geometry": {
+    "x": -80.88594,
+    "y": 35.19151
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 59,
+    "CameraId": 5194,
+    "CameraStatus": "Active Disconnected",
+    "Description": "CCTV10-US74_SAMWILSON",
+    "Division": null,
+    "Highway": "US-74",
+    "ImageUrl": "https://cfms.services.ncdot.gov/snapshots/chan-5194_h.jpg",
+    "LocationName": "CCTV10-US74_SAMWILSON",
+    "Latitude": 35.24185,
+    "Longitude": -80.98403,
+    "ImageStatus": "Unavailable",
+    "County": "Mecklenburg"
+   },
+   "geometry": {
+    "x": -80.98403,
+    "y": 35.24185
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 149,
+    "CameraId": 5284,
+    "CameraStatus": "Unknown",
+    "Description": "CCTV10-I77-22.8N",
+    "Division": null,
+    "Highway": "I-77",
+    "ImageUrl": "https://cfms.services.ncdot.gov/snapshots/chan-5284_h.jpg",
+    "LocationName": "CCTV10-I77-22.8N",
+    "Latitude": 35.40111,
+    "Longitude": -80.85587,
+    "ImageStatus": "Unavailable",
+    "County": "Mecklenburg"
+   },
+   "geometry": {
+    "x": -80.85587,
+    "y": 35.40111
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 160,
+    "CameraId": 5295,
+    "CameraStatus": "Active Disconnected",
+    "Description": "CCTV10-I77-28S_CATAWBA",
+    "Division": null,
+    "Highway": "I-77",
+    "ImageUrl": "https://cfss.services.ncdot.gov/snapshots/chan-5295_h.jpg",
+    "LocationName": "CCTV10-I77-28S_CATAWBA",
+    "Latitude": 35.4836,
+    "Longitude": -80.87515,
+    "ImageStatus": "Recent",
+    "County": "Mecklenburg"
+   },
+   "geometry": {
+    "x": -80.87515,
+    "y": 35.4836
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 555,
+    "CameraId": 5707,
+    "CameraStatus": "Inactive",
+    "Description": "CCTV05-I540-11W_SIXFORKS",
+    "Division": null,
+    "Highway": "I-540",
+    "ImageUrl": "",
+    "LocationName": "CCTV05-I540-11W_SIXFORKS",
+    "Latitude": 35.91197,
+    "Longitude": -78.65146,
+    "ImageStatus": "Unavailable",
+    "County": "Wake"
+   },
+   "geometry": {
+    "x": -78.65146,
+    "y": 35.91197
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 611,
+    "CameraId": 5764,
+    "CameraStatus": "Active Not Streaming",
+    "Description": "CCTV06-I74-213M_MLKJR",
+    "Division": null,
+    "Highway": "I-74",
+    "ImageUrl": "https://cfes.services.ncdot.gov/snapshots/chan-5764_h.jpg",
+    "LocationName": "CCTV06-I74-213M_MLKJR",
+    "Latitude": 34.57972,
+    "Longitude": -79.04811,
+    "ImageStatus": "Recent",
+    "County": "Robeson"
+   },
+   "geometry": {
+    "x": -79.04811,
+    "y": 34.57972
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 911,
+    "CameraId": 6120,
+    "CameraStatus": "Active Disconnected",
+    "Description": "PCCTVSW-015_I40-3E",
+    "Division": null,
+    "Highway": "I-40",
+    "ImageUrl": "https://cfss.services.ncdot.gov/snapshots/chan-6120_h.jpg",
+    "LocationName": "PCCTVSW-015_I40-3E",
+    "Latitude": 35.75298,
+    "Longitude": -83.05742,
+    "ImageStatus": "Stale",
+    "County": "Haywood"
+   },
+   "geometry": {
+    "x": -83.05742,
+    "y": 35.75298
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1006,
+    "CameraId": 6238,
+    "CameraStatus": "Active Streaming",
+    "Description": "CCTV01-NC12-76S_OCRACOKE_N",
+    "Division": null,
+    "Highway": "NC-12",
+    "ImageUrl": "https://cfes.services.ncdot.gov/snapshots/chan-6238_h.jpg",
+    "LocationName": "CCTV01-NC12-76S_OCRACOKE_N",
+    "Latitude": 35.16735,
+    "Longitude": -75.82076,
+    "ImageStatus": "Stale",
+    "County": "Hyde"
+   },
+   "geometry": {
+    "x": -75.82076,
+    "y": 35.16735
+   }
+  }
+ ],
+ "_fixture_note": "slice of the live NCDOT_Cameras FeatureServer/0 query, fetched 2026-12-16"
+}
