@@ -22,6 +22,7 @@ import type maplibregl from "maplibre-gl";
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { restrictionKind, RESTRICTION_KIND_COLOR, type RestrictionKind } from "../air/flightRestrictions.ts";
+import { fmtDateTime } from "../timeDisplay.ts";
 
 /** the server's cap (server/replayTfr.ts TFR_MAX_RESTRICTIONS) */
 export const maxFeatures = 300;
@@ -107,7 +108,7 @@ export function tfrFeatures(a: TfrAtAnswer | null): GeoJSON.FeatureCollection {
   return { type: "FeatureCollection", features };
 }
 
-const hhmm = (s: number) => new Date(s * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+const hhmm = (s: number) => fmtDateTime(s * 1000); // the site-wide Local / Zulu setting (lib/timeDisplay.ts)
 function fmtAge(sec: number): string {
   if (sec < 90) return `${Math.max(0, Math.round(sec))} s`;
   if (sec < 5400) return `${Math.round(sec / 60)} min`;

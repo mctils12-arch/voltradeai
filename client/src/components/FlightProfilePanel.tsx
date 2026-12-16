@@ -23,7 +23,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getUnits, subscribeUnits } from "@/lib/units";
-import { fmtClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
+import { fmtClock, fmtZuluClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { sampleAt, type TrackSample } from "@/lib/air/trackModel";
 import { getPanelPrefs, savePanelPrefs } from "@/lib/panelLayout";
 
@@ -90,7 +90,7 @@ export function profileEdgeSec(historical: boolean | undefined, t1Sec: number, n
 // Zulu reading rides in parentheses unless the setting already is Zulu.
 // fmtClock caches its Intl formatter (this runs per frame while replaying).
 const localT = (tSec: number) => fmtClock(tSec * 1000, { seconds: true });
-const zuluT = (tSec: number) => new Date(tSec * 1000).toISOString().slice(11, 19) + "Z";
+const zuluT = (tSec: number) => fmtZuluClock(tSec * 1000, true);
 
 export default function FlightProfilePanel({
   samples,

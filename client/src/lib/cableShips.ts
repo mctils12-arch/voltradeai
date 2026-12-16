@@ -14,6 +14,8 @@
 //
 // Hermetic: `npx tsx --test client/src/lib/cableShips.test.ts`.
 
+import { fmtUtcStamp } from "./timeDisplay.js";
+
 export const CABLE_SHIP_LAYER = "cable_ships";
 export const CABLE_SHIP_ICON = "vt-cable-ship";
 export const CABLE_SHIP_COLOR = "#38bdf8";
@@ -54,7 +56,7 @@ export const CABLE_SHIP_ICON_PAINT = { "icon-color": ["get", "color"], "icon-opa
 
 const fmtUtc = (ms: unknown): string | null => {
   const n = Number(ms);
-  return Number.isFinite(n) && n > 0 ? `${new Date(n).toISOString().slice(0, 16).replace("T", " ")} UTC` : null;
+  return Number.isFinite(n) && n > 0 ? fmtUtcStamp(n) : null; // fixed UTC: the card's wording is pinned by cableShips.test.ts
 };
 
 /** The click card: who the ship is (by its numbers and where that identity comes from), where the feed saw it. */
