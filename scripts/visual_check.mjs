@@ -8158,10 +8158,27 @@ async function main() {
       // landed). This clicks, VERIFIES aria-checked actually flipped, and
       // retries (re-scrolling) up to 2 more times. Assertions are untouched
       // — this fixes the driver's hand, not the ruler's scale.
+      const SWITCH_READ_MS = 1500;
       const clickSwitchVerified = async (id, wantChecked) => {
         const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
+        // DRIVER (2026-12-16, no assertion changed): a layer that is ON is listed under "On now", which shows 12
+        // rows and a "+N more — show all" control (#2083). A row behind that control is not in the DOM; press the
+        // control, as a person would, instead of waiting 30 s on every read of a row that cannot appear (measured:
+        // about 14 minutes per layer in the cost-budget battery, which turns 20 layers on).
+        const reveal = async () => {
+          for (let r = 0; r < 8; r++) {
+            if (await page.locator(`[data-vt-layer="${id}"]`).count()) return;
+            const more = page.locator(".vt-layer-showmore").first();
+            if (!(await more.count())) return;
+            await more.click({ timeout: 2000 }).catch(() => {});
+            await page.waitForTimeout(80);
+          }
+        };
         for (let attempt = 0; attempt < 3; attempt++) {
-          const cur = await sw.getAttribute("aria-checked").catch(() => null);
+          await reveal();
+          // every read of the row is BOUNDED (SWITCH_READ_MS): a row that is not in the page costs that long, never
+          // Playwright's 30 s default, so a panel change that hides rows shows up as a failed toggle in seconds
+          const cur = await sw.getAttribute("aria-checked", { timeout: SWITCH_READ_MS }).catch(() => null);
           if (cur === String(wantChecked)) return true;
           await page.evaluate((lid) => {
             document.querySelector(`[data-vt-layer="${lid}"]`)?.scrollIntoView({ block: "center" });
@@ -8171,7 +8188,8 @@ async function main() {
           // poll briefly for the pill to reflect the click
           for (let i = 0; i < 8; i++) {
             await page.waitForTimeout(150);
-            const now = await sw.getAttribute("aria-checked").catch(() => null);
+            await reveal();
+            const now = await sw.getAttribute("aria-checked", { timeout: SWITCH_READ_MS }).catch(() => null);
             if (now === String(wantChecked)) return true;
           }
         }
@@ -15102,13 +15120,20 @@ async function main() {
         // one plane with a REAL icao24 (the shared fixture's ids are "fx…", which the Time Machine refuses):
         // RPL123 / a1b2c3, in view at the battery's camera, added to the worldwide feed's answer
         await page.route("**/api/data/aircraft/global**", async (route) => {
-          const r = await route.fetch();
-          const body = await r.json();
+          // DRIVER (2026-12-16, hd-2): this read of the local server threw `route.fetch: read ECONNRESET` once in
+          // six runs, uncaught, and took the whole run down with every battery's results unprinted. One retry; if
+          // the read still fails (or the page has gone), the request goes through untouched and the plane case
+          // below fails in plain words for want of its plane, which is one battery line and not a lost run.
+          let body = null;
+          for (let attempt = 0; attempt < 2 && !body; attempt++) {
+            try { body = await (await route.fetch()).json(); } catch { body = null; }
+          }
+          if (!body) return route.continue().catch(() => {});
           if (Array.isArray(body.rows)) {
             body.rows.push(["a1b2c3", -40.5, 30.2, 35000, 450, 90, "RPL123", "B738", body.at, "A3", 0, "N123RP", "adsblol"]);
             body.count = body.rows.length;
           }
-          return jsonOk(route, body);
+          return jsonOk(route, body).catch(() => {});
         });
         // the cards' own track read: a flight for the fixture plane, a voyage for the first ship
         await page.route("**/api/data/track/**", (route) => {

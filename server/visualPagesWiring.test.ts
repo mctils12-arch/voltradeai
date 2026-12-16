@@ -62,3 +62,33 @@ test("the harness waits for the close-approach toggle itself before clicking it,
   assert.match(src.slice(click, click + 400), /checks\.failures\.push\("timescrub: close-approach toggle missing for an aircraft window"\)/,
     "a toggle that never appears is still a hard failure");
 });
+
+// 2026-12-16 [REPAIR] (hd-1): since the layers panel's "On now" section (v1.0.1708) a layer that is on can sit
+// behind "+N more — show all", out of the page. The switch driver read such a row with Playwright's 30 s default,
+// three attempts of nine reads each: about 14 minutes per layer, and the whole data page never finished. The
+// driver now presses "show all" like a person and every read of a row is bounded.
+test("the harness's switch driver reveals rows behind 'show all' and never reads a row with the 30 s default", () => {
+  const src = fs.readFileSync(path.join(here, "..", "scripts", "visual_check.mjs"), "utf8");
+  const start = src.indexOf("const clickSwitchVerified = async (id, wantChecked) => {");
+  assert.ok(start > 0, "clickSwitchVerified is still the driver's verified toggle");
+  const end = src.indexOf("return false;\n      };", start);
+  assert.ok(end > start);
+  const body = src.slice(start, end);
+  assert.match(body, /page\.locator\("\.vt-layer-showmore"\)\.first\(\)/, "it presses the panel's own 'show all' control");
+  const reads = body.match(/sw\.getAttribute\([^)]*\)/g) || [];
+  assert.ok(reads.length >= 2, "the driver still reads the switch before and after the press");
+  for (const r of reads) assert.match(r, /\{ timeout: SWITCH_READ_MS \}/, `a bounded read: ${r}`);
+  const bound = Number((src.match(/const SWITCH_READ_MS = (\d+);/) || [])[1]);
+  assert.ok(bound >= 500 && bound <= 3000, `SWITCH_READ_MS is ${bound}: long enough for a loaded machine, far under 30 s`);
+  // the data page carries the control the driver presses (a rename there must be made here too)
+  const page = fs.readFileSync(path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
+  assert.ok(page.includes('className="vt-layer-showmore"'));
+});
+
+// 2026-12-16 [REPAIR] (hd-2): one `await route.fetch()` in a route handler threw ECONNRESET, uncaught, and the
+// run's results (printed at the end) were lost. A handler's own read of the local server is always inside a try.
+test("no harness route handler awaits route.fetch() outside a try", () => {
+  const lines = fs.readFileSync(path.join(here, "..", "scripts", "visual_check.mjs"), "utf8").split("\n");
+  const bare = lines.map((l, i) => [i + 1, l] as const).filter(([, l]) => /route\.fetch\(/.test(l) && !/^\s*\/\//.test(l) && !/try \{/.test(l));
+  assert.deepEqual(bare.map(([n, l]) => `${n}: ${l.trim().slice(0, 80)}`), [], "wrap the read: a reset connection must cost one battery line, not the run");
+});

@@ -126226,3 +126226,28 @@ FILED, TOO BIG FOR TONIGHT (research/wishlist.md 2026-12-16 "REBUILDS ON TOP OF 
 - 15 re-export shims in scripts/*.py left by the 2026-12-06 root move, and one unreferenced script (scripts/idle_ttl_measure.ts).
 REGISTER: STALENESS AUDIT last run 2026-12-16, next due 2027-01-15 (updated in place in the AUDITS & DEBT REGISTER).
 STARVED: yes — C1-C4, B2 and B3 are queued with plans.
+## 2026-12-16 [REPAIR] — visual harness: the whole data page finishes again (the switch driver presses "show all" and bounds every read; one route handler no longer takes a run down) (scripts/visual_check.mjs, server/visualPagesWiring.test.ts) (v1.0.1732)
+
+WHAT BROKE (hd-1, KNOWN BROKEN in open_questions 2026-12-16): since v1.0.1708 (the layers panel's "On now" section) `npm run visual -- --page data` did not finish on main. A layer that is on moves into "On now", which shows 12 rows behind "+N more — show all"; the cost-budget battery at 1440 turns 20 layers on, and from the 13th the row it had just switched was no longer in the page. `clickSwitchVerified` read that row with Playwright's 30 s default, three attempts of up to nine reads: about 14 minutes a layer, about ten layers, twice. A clean-main run sat on one layer for over 40 minutes before it was stopped. Nobody saw it for a day because every session since ran single batteries.
+WHAT ELSE (hd-2): the map-search battery's `aircraft/global` route handler (added with v1.0.1720, the lead's own) awaited `route.fetch()` with no catch; it threw `route.fetch: read ECONNRESET` once in six runs, uncaught, and the run's results, which print at the end, were lost.
+MEASUREMENT CODE, so stated plainly: this changes the DRIVER (how the harness presses and reads), not one assertion, threshold or pass rule. Direction of bias: none toward passing. A row that is truly missing now fails its toggle in seconds where it used to stall; a fixture read that fails twice now costs the plane case one failed line where it used to cost the run.
+
+CHANGED:
+- `clickSwitchVerified`: before each read it presses the panel's own `.vt-layer-showmore` control (up to 8 times) until the row is in the page, as a person would; every `getAttribute("aria-checked")` carries `SWITCH_READ_MS` (1,500 ms).
+- The map-search battery's `aircraft/global` handler: one retry, then `route.continue()`.
+TESTS (REPAIRS MUST RATCHET): two source tests in `server/visualPagesWiring.test.ts`: the driver presses "show all" and no read of the switch is unbounded (the bound itself must sit between 500 and 3,000 ms); no `route.fetch(` in the harness outside a `try`. Control: both fail against main's harness file, the two older tests in the file pass.
+BEFORE / AFTER on identical code (the rail change's commit a533a5e, session machine): before, the full data page does not finish (stopped after 40 minutes on one layer); with this driver, 33 PASS and 3 FAIL in about 40 minutes, the three being zc-1, hd-3 and hd-4, which fail on main for their own reasons. The build agent's three full runs with the first form of the patch: 33, 33 and 34 PASS.
+THRASH CHECK: this is the second harness-driver repair in a week (the first: the close-approach toggle wait). The generator is the same both times: a driver step that waits on Playwright's default. Not swept here; filed as (hd-6).
+ROLLBACK: revert the commit; the data page stalls again.
+STARVED: yes.
+
+### ADDENDUM (production, v1.0.1723, read 2026-12-16T09:11Z) — the rail change on the production page
+- v1.0.1723 (#2094) went live at 04:10:06 ET with one failed probe at the switch-over; `/api/health` 200 in 0.23 s, status ok, no serving check failing, bot active. It is the fourth deploy in a row to pass Railway's health check on the first container since the health fix (v1.0.1717).
+- Read with a headless browser on https://voltradeai.com/app#/data at 1440x900 and 390x844 (the aircraft worldwide feed, 3D tiles and weather-tile routes aborted in the browser, never requested):
+  - the rail holds exactly fullscreen, globe, style, 44x44, 50 px apart, one left edge (12 px), at both widths; none of the removed buttons is in the page;
+  - the sheet at rest shows "▶ Replay this view (last 6 h)" and "Ask the analyst": 44 px tall at 390, 36 px at 1440;
+  - neither panel's code had been requested before its entry was pressed; "Ask the analyst" opened the pane and closed the sheet; "Replay this view" opened the Time Machine in 0.55 s (390) and 1.04 s (1440) on "Replaying planes and ships, 2026-12-16 03:11 to 09:11 UTC";
+  - THE CAMERA DID NOT MOVE: centre -96.770, 37.500, zoom 3.600 before and 2.5 s after, at both widths (the prior was "no move"; before the change the harness read 40 deg of swing on a zoomed-out globe);
+  - closing the Time Machine with its X left focus on the search field's frame; no page error at either width.
+- SEEN ON THE PHONE WIDTH, not from this change (hd-5 on production): with a replay open the HISTORICAL badge lies over the fullscreen button and the layers button; and the "rendering without GPU acceleration" notice (shown to a software renderer, which the headless browser is) opens on top of the Time Machine's sheet, over its controls.
+- NOT READ: the analyst answering a question (no question was sent: the route was aborted); the S24 and 768 widths; a real phone.
