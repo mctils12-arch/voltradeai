@@ -7,9 +7,11 @@
 import type { Express } from "express";
 import { CameraService, registerCameraRoutes, type CameraAdapter } from "../cameras";
 import { caltransAdapter } from "./caltrans";
+import { wsdotAdapter } from "./wsdot";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
   caltransAdapter,
+  wsdotAdapter,
 ];
 
 /** routes.ts calls this once: GET /api/data/cameras + /api/data/cameras/still/:id.

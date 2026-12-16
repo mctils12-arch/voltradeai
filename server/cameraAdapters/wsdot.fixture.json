@@ -1,0 +1,118 @@
+{
+ "objectIdFieldName": "OBJECTID",
+ "geometryType": "esriGeometryPoint",
+ "spatialReference": {
+  "wkid": 4326
+ },
+ "features": [
+  {
+   "attributes": {
+    "OBJECTID": 1001,
+    "CameraTitle": "I-5 at Interstate Bridge SB, north end",
+    "ImageURL": "https://www.tripcheck.com/RoadCams/cams/I-5%20Bridge%20SB%20North_pid4676.jpg",
+    "CompassDirection": "S"
+   },
+   "geometry": {
+    "x": -122.67399899999998,
+    "y": 45.620483000000036
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1003,
+    "CameraTitle": "I-5 at MP 3.2: Main St",
+    "ImageURL": "https://images.wsdot.wa.gov/sw/005vc00320.jpg",
+    "CompassDirection": "B"
+   },
+   "geometry": {
+    "x": -122.66589799999997,
+    "y": 45.65942800000005
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1252,
+    "CameraTitle": "SR 433 at MP 0.9: Lewis and Clark Bridge",
+    "ImageURL": "https://images.wsdot.wa.gov/sw/433vc00093.jpg",
+    "CompassDirection": "O"
+   },
+   "geometry": {
+    "x": -122.95051299999994,
+    "y": 46.116235000000074
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1028,
+    "CameraTitle": "I-5 at MP 165: Yesler Way",
+    "ImageURL": "https://images.wsdot.wa.gov/nw/005vc16511.jpg",
+    "CompassDirection": "S"
+   },
+   "geometry": {
+    "x": -122.32489199999998,
+    "y": 47.60170000000005
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1054,
+    "CameraTitle": "I-5 at MP 246.2: Lake Samish Park and Ride",
+    "ImageURL": "https://images.wsdot.wa.gov/nw/005vc24625.jpg",
+    "CompassDirection": "N"
+   },
+   "geometry": {
+    "x": -122.39980699999995,
+    "y": 48.688213000000076
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1094,
+    "CameraTitle": "I-90 at MP 11: 142nd Pl SE",
+    "ImageURL": "https://images.wsdot.wa.gov/nw/090vc01103.jpg",
+    "CompassDirection": "E"
+   },
+   "geometry": {
+    "x": -122.15106799999995,
+    "y": 47.57930500000003
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1107,
+    "CameraTitle": "I-90 at MP 138: Vantage Br. (View West)",
+    "ImageURL": "https://images.wsdot.wa.gov/nc/090vc13766.jpg",
+    "CompassDirection": "W"
+   },
+   "geometry": {
+    "x": -119.96092899999996,
+    "y": 46.947933000000035
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 9369,
+    "CameraTitle": "US 12 at MP 97.2: West Morton",
+    "ImageURL": "https://images.wsdot.wa.gov/sw/012vc09725.jpg",
+    "CompassDirection": null
+   },
+   "geometry": {
+    "x": -122.28427199999999,
+    "y": 46.552906000000064
+   }
+  },
+  {
+   "attributes": {
+    "OBJECTID": 1350,
+    "CameraTitle": "Mt. Rainier",
+    "ImageURL": "https://www.nps.gov/webcams-mora/east.jpg",
+    "CompassDirection": "E"
+   },
+   "geometry": {
+    "x": -121.73639399999996,
+    "y": 46.785799000000054
+   }
+  }
+ ],
+ "_fixture_note": "slice of the live WSDOT TravelInfoCamerasWeather FeatureServer/0 query, fetched 2026-12-16"
+}
