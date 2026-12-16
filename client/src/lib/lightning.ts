@@ -199,7 +199,7 @@ export function lightningDetail(i: number, d: LightningResponse | null | undefin
     { label: "Time (first light)", value: `${iso.slice(0, 19).replace("T", " ")}.${iso.slice(20, 23)} UTC (${ageText(t, now)})` },
     { label: "Seen by", value: SAT_NAME[sat] || `GOES-${sat}` },
     { label: "Position", value: `${lat.toFixed(3)}, ${lon.toFixed(3)} (energy-weighted centre of the flash)` },
-    { label: "Nominal cloud height", value: `${fmtMeters(hKm * 1000, 0, units)}: GLM's assumed lightning height here (${eq} km at the equator to ${pole} km at the poles); not measured` },
+    { label: "Nominal cloud height", value: `${fmtMeters(hKm * 1000, 0, units)}: GLM's assumed lightning height here (${fmtMeters(eq * 1000, 0, units)} at the equator to ${fmtMeters(pole * 1000, 0, units)} at the poles); not measured` },
     { label: "Radiant energy", value: energy != null ? `${energy.toLocaleString("en-US")} fJ (optical, at 777.4 nm, seen from orbit)` : "not published" },
     { label: "Area lit", value: area != null ? fmtKm2(area, units) : "not published" },
     { label: "Quality flag", value: qf != null ? (QF[qf] ?? `code ${qf}`) : "not published" },
@@ -214,7 +214,7 @@ export function lightningDetail(i: number, d: LightningResponse | null | undefin
       { label: "Age", value: ageText(t, now) },
       area != null ? (() => { const a = splitUnit(fmtKm2(area, units)); return { label: `Area ${a.unit ?? ""}`.trim(), value: a.num }; })()
         : { label: "Area", value: "not published" },
-      (() => { const h = splitUnit(fmtMeters(hKm * 1000, 0, units)); return { label: `Nominal ht ${h.unit ?? ""}`.trim(), value: h.num }; })(),
+      (() => { const h = splitUnit(fmtMeters(hKm * 1000, 0, units)); return { label: `Cloud ht ${h.unit ?? ""}`.trim(), value: h.num }; })(),
     ],
     facts,
     links: [{ label: "NOAA GOES on AWS", href: LIGHTNING_SOURCE_URL }],
