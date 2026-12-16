@@ -9942,7 +9942,7 @@ export default function DataMapPage() {
         addRoadLayer(map, `${window.location.origin}${tilePath(ROAD_TILES)}`);
         detach.push(attachLayerInteractions(map, ROAD_LAYER_ID, (e: { features?: Array<{ properties: Record<string, unknown> }> }) => {
           const f = e.features?.[0]; if (!f) return;
-          setDetail({ kind: "line", ...roadDetail(f.properties) });
+          setDetail({ kind: "line", ...roadDetail(f.properties, getUnits(), meta?.data_year_by_state) });
         }));
         setStatus("roads", "active", meta?.segments, withDatasetAge(roadStatusNote(meta), "roads"));
       },

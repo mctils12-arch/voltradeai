@@ -39,7 +39,9 @@ Nothing is inferred: no lane count from class, no speed from class.
 
 ZOOM GATES ("secondaries at close zoom"): Interstates from z4, other
 freeways/expressways and principal arterials from z6, minor arterials from
-z9. One source-layer "roads".
+z9; the opposite carriageway of a divided road from z10 (further out it draws on
+top of the inventory carriageway). Deepest tile z11 (extent 4096: ~4 m vertex
+grid at 40N), overzoomed beyond. One source-layer "roads".
 
 OUTPUT: client/public/tiles/roads_us.pmtiles + roads_us.meta.json.
 
@@ -84,7 +86,8 @@ SIGNING_PREFIX = {2: "I-", 3: "US ", 4: "SR ", 5: "I-", 6: "CR ", 9: "Pkwy "}
 QUALIFIER = {2: "Alt", 3: "Bus", 4: "Byp", 5: "Spur", 6: "Loop", 8: "Temp", 9: "Truck"}
 ACCESS = {1: "full", 2: "partial", 3: "none"}
 ZOOM_GATE = {1: 4, 2: 6, 3: 6, 4: 9}
-MIN_ZOOM, MAX_ZOOM = 4, 12
+MIN_ZOOM, MAX_ZOOM = 4, 11
+OPPOSITE_ZOOM = 10
 MAX_FEATURES = 1_500_000  # == ROAD_MAX_FEATURES in client/src/lib/roads.ts (Law IV)
 
 
@@ -299,20 +302,32 @@ def lnglat_to_merc(lng, lat):
     return x, y
 
 
+def compact_feature(f, extent=4096):
+    """(web-mercator LineString pre-simplified to half a pixel of the deepest zoom, tile props, gate zoom).
+    Holding shapely geometries (C arrays) instead of Python coordinate lists keeps the whole-US build
+    inside a few hundred MB (the first full build was killed for memory holding lists)."""
+    from shapely.geometry import LineString
+    merc = LineString([lnglat_to_merc(x, y) for x, y in f["coords"]])
+    merc = merc.simplify(0.5 / ((1 << MAX_ZOOM) * extent), preserve_topology=False)
+    p = f["props"]
+    # the opposite carriageway of a divided road joins at OPPOSITE_ZOOM: further out the two
+    # carriageways draw as one line anyway
+    gz = ZOOM_GATE[p["fs"]]
+    gate = max(gz, OPPOSITE_ZOOM) if p["fac"] == "opposite carriageway" else gz
+    return (merc, _tile_props(p, MAX_ZOOM), gate)
+
+
 def build_tiles(features, out_path, extent=4096):
-    """Clip + simplify per zoom (shapely), encode MVT, write PMTiles."""
+    """`features` = compact_feature() tuples. Clip + simplify per zoom (shapely), encode MVT, write PMTiles."""
     from shapely.geometry import LineString, box
     from shapely import STRtree
     import mapbox_vector_tile
     from pmtiles.writer import Writer
     from pmtiles.tile import zxy_to_tileid, TileType, Compression
 
-    geoms, props, gates = [], [], []
-    for f in features:
-        merc = [lnglat_to_merc(x, y) for x, y in f["coords"]]
-        geoms.append(LineString(merc))
-        props.append(f["props"])
-        gates.append(ZOOM_GATE[f["props"]["fs"]])
+    geoms = [c[0] for c in features]
+    props = [c[1] for c in features]
+    gates = [c[2] for c in features]
     tiles = {}
     for z in range(MIN_ZOOM, MAX_ZOOM + 1):
         n = 1 << z
@@ -320,7 +335,7 @@ def build_tiles(features, out_path, extent=4096):
         if not idx:
             continue
         tol = 0.5 / (n * extent) * 2  # ~1 px of the 4096 grid, in unit-merc
-        simp = [geoms[i].simplify(tol, preserve_topology=False) for i in idx]
+        simp = [geoms[i] if z == MAX_ZOOM else geoms[i].simplify(tol, preserve_topology=False) for i in idx]
         tree = STRtree(simp)
         cover = set()
         for g in simp:
@@ -340,7 +355,7 @@ def build_tiles(features, out_path, extent=4096):
                 for p in parts:
                     pts = [((x * n - tx) * extent, (1 - (y * n - ty)) * extent) for x, y in p.coords]
                     if len(pts) >= 2:
-                        feats.append({"geometry": LineString(pts).wkt, "properties": _tile_props(props[idx[j]], z)})
+                        feats.append({"geometry": LineString(pts).wkt, "properties": props[idx[j]]})
             if feats:
                 data = mapbox_vector_tile.encode([{"name": "roads", "features": feats}], default_options={"extents": extent, "y_coord_down": False})
                 tiles[zxy_to_tileid(z, tx, ty)] = gzip.compress(data, mtime=0)
@@ -359,9 +374,14 @@ def build_tiles(features, out_path, extent=4096):
     return len(tiles)
 
 
+TILE_DROP = ("fs", "st", "rid", "mp", "yr")
+
+
 def _tile_props(p, z):
-    """Every zoom carries the full record (the card reads it at any zoom); empty fields are omitted."""
-    return {k: v for k, v in p.items() if k != "fs" and v is not None}
+    """Every zoom carries the full card record; empty fields are omitted. State, HPMS route id and
+    milepoints travel inside `id` (st:rid:mp:fac) and the data year per state in the meta, so they
+    are not repeated on every feature (lib/roads.ts parseRoadId reads them back)."""
+    return {k: v for k, v in p.items() if k not in TILE_DROP and v is not None}
 
 
 # ---------------------------------------------------------------- manifest
@@ -401,16 +421,16 @@ def write_committed_manifest(override_reason=None):
 
 # ---------------------------------------------------------------- main
 
-def summarize(features, years):
+def summarize(rows, years):
+    """rows = (class, km, lanes reported?) per drawn segment."""
     by_cls, km_cls, lanes_known, km = {}, {}, 0, 0.0
-    for f in features:
-        c = f["props"]["cls"]
-        L = length_km(f["coords"])
+    for c, L, has_lanes in rows:
         by_cls[c] = by_cls.get(c, 0) + 1
         km_cls[c] = km_cls.get(c, 0.0) + L
         km += L
-        if f["props"].get("lanes"):
+        if has_lanes:
             lanes_known += 1
+    features = rows
     return {
         "segments": len(features), "km": round(km), "by_class": by_cls,
         "km_by_class": {k: round(v) for k, v in km_cls.items()},
@@ -424,6 +444,7 @@ def main(argv=None):
     ap.add_argument("--states", default=",".join(STATES))
     ap.add_argument("--cache", default=os.path.join(ROOT, ".cache", "roads"))
     ap.add_argument("--fetch-only", action="store_true")
+    ap.add_argument("--maxzoom", type=int, default=None, help="deepest tile zoom (default MAX_ZOOM); overzoomed beyond")
     ap.add_argument("--out", default=OUT_TILES)
     ap.add_argument("--meta", default=OUT_META)
     ap.add_argument("--manifest-only", action="store_true", help="record the committed files' manifest and stop")
@@ -446,17 +467,25 @@ def main(argv=None):
             paths[st] = p
     if a.fetch_only:
         return 0
-    features, years = [], {}
+    global MAX_ZOOM
+    if a.maxzoom:
+        MAX_ZOOM = a.maxzoom
+    compact, rows, years = [], [], {}
     for st, p in paths.items():
         items = read_state(p, st)
         if items:
             years[st] = max((r["yr"] or 0) for r, *_ in items)
-        features += merge_runs(items)
-        print(f"[roads] {st}: {len(items)} sections", file=sys.stderr, flush=True)
-    if len(features) > MAX_FEATURES:
-        raise SystemExit(f"{len(features)} segments exceeds the declared cap {MAX_FEATURES} (client/src/lib/roads.ts ROAD_MAX_FEATURES)")
-    n_tiles = build_tiles(features, a.out)
-    meta = summarize(features, years)
+        feats = merge_runs(items)
+        print(f"[roads] {st}: {len(items)} sections -> {len(feats)} segments", file=sys.stderr, flush=True)
+        del items
+        for f in feats:
+            rows.append((f["props"]["cls"], length_km(f["coords"]), bool(f["props"].get("lanes"))))
+            compact.append(compact_feature(f))
+        del feats
+    if len(compact) > MAX_FEATURES:
+        raise SystemExit(f"{len(compact)} segments exceeds the declared cap {MAX_FEATURES} (client/src/lib/roads.ts ROAD_MAX_FEATURES)")
+    n_tiles = build_tiles(compact, a.out)
+    meta = summarize(rows, years)
     meta.update({
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tiles": n_tiles, "minzoom": MIN_ZOOM, "maxzoom": MAX_ZOOM,

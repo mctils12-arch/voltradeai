@@ -9,7 +9,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import {
   ROAD_CLASS_ORDER, ROAD_LINE_SPEC, ROAD_LAYER_IDS, ROAD_SOURCE_ID, ROAD_ONEWAY_LAYER_ID, NOT_REPORTED,
   laneFactor, roadLayerDefs, addRoadLayer, removeRoadLayer, dispose, roadDetail, roadStatusNote, roadLegendRows,
-  roadSegmentFromFeature, mergeSegments, nearestOnLine, snapToRoad, segmentsAlongRoad, lanesWords, maxFeatures, vramBudget,
+  roadSegmentFromFeature, mergeSegments, parseRoadId, nearestOnLine, snapToRoad, segmentsAlongRoad, lanesWords, maxFeatures, vramBudget,
   type RoadSegment,
 } from "./roads.ts";
 
@@ -119,4 +119,14 @@ test("status note states the data year and source", () => {
     assert.ok(meta.segments <= maxFeatures);
     assert.match(roadStatusNote(meta, "imperial"), /data year 20\d\d/);
   }
+});
+
+test("segment id carries state, HPMS route id and milepoints (tiles do not repeat them)", () => {
+  assert.deepEqual(parseRoadId("RI:40068780A:36.66-36.94:2"), { state: "RI", routeId: "40068780A", mp: "36.66-36.94", facility: "2" });
+  assert.deepEqual(parseRoadId("CA:SHS_005_P:R:1.2-3.4:6")?.routeId, "SHS_005_P:R");
+  assert.equal(parseRoadId("nonsense"), null);
+  const c = Object.fromEntries(roadDetail({ id: "RI:R9:0-1:2", cls: "minor" }, "imperial", { RI: 2024 }).facts.map((x) => [x.label, x.value]));
+  assert.equal(c.State, "RI");
+  assert.equal(c["HPMS route / milepoints"], "R9, mp 0-1");
+  assert.equal(c["Data year"], "2024 (HPMS submission)");
 });

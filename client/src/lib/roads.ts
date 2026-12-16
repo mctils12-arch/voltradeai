@@ -7,7 +7,8 @@
 // Performance Monitoring System (HPMS): each state DOT's own inventory of its
 // arterial network (public domain, US federal work). Vector tiles, zoom-gated:
 // Interstates from z4, other freeways/expressways and principal arterials from
-// z6, minor arterials from z9; deepest tile z12, overzoomed beyond.
+// z6, minor arterials from z9, a divided road's opposite carriageway from z10;
+// deepest tile z11 (~4 m vertex grid), overzoomed beyond.
 //
 // HONESTY: every attribute is the state DOT's own field. A section with no
 // reported lane count reads "not reported" and is drawn at its class's base
@@ -221,7 +222,7 @@ export function roadSegmentFromFeature(f: { properties?: Props | null; geometry?
     id, cls: p.cls, ref: str(p.ref), name: str(p.name),
     lanes: lanes != null && lanes > 0 ? lanes : null,
     oneway: Number(p.oneway) === 1,
-    facility: str(p.fac), speedMph: num(p.spd), state: str(p.st), routeId: str(p.rid),
+    facility: str(p.fac), speedMph: num(p.spd), state: str(p.st) ?? parseRoadId(id)?.state ?? null, routeId: str(p.rid) ?? parseRoadId(id)?.routeId ?? null,
     geometry: linesOf(f.geometry),
   };
 }
@@ -301,8 +302,22 @@ export function lanesWords(lanes: unknown, facility: unknown): string {
   return NOT_REPORTED;
 }
 
-export function roadDetail(p: Props, units: UnitSystem = getUnits()): RoadCard {
+/** The parts of a segment id ("<state>:<HPMS route_id>:<begin>-<end>:<facility 1|2|6>"); the route id may itself hold ":". */
+export function parseRoadId(id: unknown): { state: string; routeId: string; mp: string; facility: string } | null {
+  const parts = String(id ?? "").split(":");
+  if (parts.length < 4) return null;
+  const facility = parts[parts.length - 1], mp = parts[parts.length - 2], state = parts[0];
+  const routeId = parts.slice(1, -2).join(":");
+  if (!/^[A-Z]{2}$/.test(state) || !/^[126]$/.test(facility) || !routeId) return null;
+  return { state, routeId, mp, facility };
+}
+
+/** `dataYearByState` = roads_us.meta.json data_year_by_state (the tiles do not repeat it per feature). */
+export function roadDetail(p: Props, units: UnitSystem = getUnits(), dataYearByState: Record<string, number> = {}): RoadCard {
   const cls: RoadClass = isClass(p.cls) ? p.cls : "minor";
+  const pid = parseRoadId(p.id);
+  const st = str(p.st) ?? pid?.state ?? null, rid = str(p.rid) ?? pid?.routeId ?? null, mp = str(p.mp) ?? pid?.mp ?? null;
+  const yr = str(p.yr) ?? (st && dataYearByState[st] ? String(dataYearByState[st]) : null);
   const ref = str(p.ref), name = str(p.name), fac = str(p.fac);
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
@@ -319,9 +334,9 @@ export function roadDetail(p: Props, units: UnitSystem = getUnits()): RoadCard {
   add("Traffic (AADT)", lo != null && hi != null ? (lo === hi ? `${lo.toLocaleString("en-US")} vehicles/day` : `${lo.toLocaleString("en-US")}–${hi.toLocaleString("en-US")} vehicles/day along this stretch`) + " (state DOT estimate)" : NOT_REPORTED);
   add("Access control", str(p.acc) ? `${str(p.acc)} (HPMS)` : null);
   add("National Highway System", Number(p.nhs) === 1 ? "Yes" : null);
-  add("State", str(p.st));
-  add("HPMS route / milepoints", str(p.rid) ? `${str(p.rid)}, mp ${str(p.mp) ?? "?"}` : null);
-  add("Data year", str(p.yr));
+  add("State", st);
+  add("HPMS route / milepoints", rid ? `${rid}, mp ${mp ?? "?"}` : null);
+  add("Data year", yr ? `${yr} (HPMS submission)` : null);
   const title = ref && name && !name.toUpperCase().startsWith(ref.toUpperCase().replace("-", "")) ? `${ref} · ${name}` : ref || name || ROAD_CLASS_LABEL[cls];
   const subtitle = [ROAD_CLASS_LABEL[cls], num(p.lanes) ? `${num(p.lanes)} lanes` : null, fac === "one-way" ? "one-way" : null].filter(Boolean).join(" · ");
   const body = [
