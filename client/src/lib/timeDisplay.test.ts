@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  TIME_PREF_KEY, fmtClock, fmtClockDay, fmtEta, fmtRelative, fmtSpan, fmtZuluClock, getTimeMode, readTimePref,
+  TIME_PREF_KEY, fmtClock, fmtClockDay, fmtAge, fmtDateTime, fmtEta, fmtRelative, fmtSpan, fmtUtcStamp, fmtZuluClock, getTimeMode, readTimePref,
   setTimeMode, subscribeTimeMode, timeModeLabel, zoneAt,
 } from './timeDisplay.ts';
 
@@ -76,4 +76,23 @@ test('the setting persists, notifies, and labels itself with the device zone', (
   assert.equal(timeModeLabel('local', at('2026-12-15T21:40:00Z'), 'America/Chicago'), 'Local (CST)');
   assert.equal(timeModeLabel('zulu', 0), 'Zulu');
   delete (globalThis as { localStorage?: unknown }).localStorage;
+});
+
+test('fmtDateTime: the date is the calendar day in the displayed zone; fmtUtcStamp stays fixed UTC', () => {
+  // 03:10Z on Dec 16 is still Dec 15 in New York
+  assert.equal(fmtDateTime(at('2026-12-16T03:10:00Z'), { mode: 'local', localZone: 'America/New_York' }), '2026-12-15 10:10 PM EST');
+  assert.equal(fmtDateTime(at('2026-12-16T03:10:00Z'), { mode: 'zulu' }), '2026-12-16 03:10Z');
+  // destination: Tokyo is already on Dec 16 at noon UTC Dec 15 + 9 h
+  assert.equal(fmtDateTime(at('2026-12-15T16:00:00Z'), { mode: 'dest', destZone: 'Asia/Tokyo' }), '2026-12-16 1:00 AM GMT+9 at destination');
+  assert.equal(fmtDateTime(NaN), '—');
+  assert.equal(fmtUtcStamp(at('2026-12-06T20:12:43Z')), '2026-12-06 20:12 UTC');
+  assert.equal(fmtUtcStamp(NaN), '—');
+});
+
+test('fmtAge: seconds under 90 s, then whole minutes', () => {
+  assert.equal(fmtAge(-5_000), '0 s');
+  assert.equal(fmtAge(45_000), '45 s');
+  assert.equal(fmtAge(89_000), '89 s');
+  assert.equal(fmtAge(90_000), '2 min');
+  assert.equal(fmtAge(25 * 60_000), '25 min');
 });

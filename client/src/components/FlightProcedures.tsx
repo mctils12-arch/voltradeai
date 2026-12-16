@@ -18,6 +18,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { fmtKm, subscribeUnits } from "@/lib/units";
+import { fmtClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { HEX_RE } from "@/lib/air/flightPlan";
 import type { PlanRouteStore } from "@/lib/air/planRouteController";
 import { frameCore } from "@/render/frameCore";
@@ -82,6 +83,8 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
   useEffect(() => { setOn(false); }, [hex]); // per selection, default off (compact card)
   const optsRef = useRef(opts);
   optsRef.current = opts;
+  // the METAR's observation time follows the site-wide Local / Zulu setting
+  useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
 
   const planStore = opts.planStore;
   const plan = useSyncExternalStore(
@@ -226,7 +229,7 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
           <div style={{ marginTop: 6, fontWeight: 700, letterSpacing: ".06em", color: "var(--flight-ink)" }} title={data.approachHonesty}>
             APPROACHES · suggested — ATC assigns the approach
           </div>
-          {data.wind && <div style={line}>{data.arrival?.icao} {windText(data.wind)}{data.wind.obsTime ? ` · obs ${data.wind.obsTime.slice(11, 16)}Z` : ""}</div>}
+          {data.wind && <div style={line}>{data.arrival?.icao} {windText(data.wind)}{data.wind.obsTime ? ` · obs ${fmtClock(Date.parse(data.wind.obsTime))}` : ""}</div>}
           {data.suggestedApproaches.length === 0 && <div>{data.arrival ? "no approach suggestion (no into-wind runway with a coded approach)" : "destination unknown — no approaches to suggest"}</div>}
           {data.suggestedApproaches.map((a) => (
             <button key={a.id} style={itemStyle(isSel(data.arrival?.icao ?? "", a.id))} data-vt-proc-item title={a.reason}

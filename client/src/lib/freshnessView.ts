@@ -2,6 +2,8 @@
 // (GET /api/data/freshness, server/freshnessTable.ts; the same table
 // /api/health carries). Pure: types, labels and formatting only.
 
+import { fmtUtcStamp } from "./timeDisplay.js";
+
 export type FreshStatus = "fresh" | "late" | "stale" | "dead" | "idle" | "event" | "session" | "off";
 export interface FreshRow {
   id: string;
@@ -72,9 +74,7 @@ export function fmtCadence(h: number | null): string {
 /** "2026-12-06 20:12 UTC" */
 export function fmtUtc(iso: string | null): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  if (!Number.isFinite(d.getTime())) return "—";
-  return `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return fmtUtcStamp(new Date(iso).getTime());
 }
 
 /** "1 stale · 2 late · 62 fresh · …" — non-zero counts in FRESH_ORDER */

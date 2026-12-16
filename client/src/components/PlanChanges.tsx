@@ -14,10 +14,11 @@
 // Lifecycle (Law IV / definition of done): one abortable request per
 // selection and one refresh every two minutes while the aircraft stays
 // selected; deselecting aborts the request and clears the timer. No map layer,
-// no per-frame work. Distances go through lib/units; times are Zulu, with the
+// no per-frame work. Distances go through lib/units; times follow the Local / Zulu setting, with the
 // clock they come from (the FAA message's own, or our receive time) on hover.
 import { useEffect, useRef, useState } from "react";
 import { fmtKm, subscribeUnits } from "@/lib/units";
+import { fmtAge, subscribeTimeMode } from "@/lib/timeDisplay";
 import { useCardFull } from "@/lib/detailCard";
 import {
   HEX6_RE, PLAN_HISTORY_REFRESH_MS, fetchPlanHistory, offRouteLine, originNote, planChangesHeadline, positionWords, zulu,
@@ -26,7 +27,6 @@ import {
 
 const NM_KM = 1.852;
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
-const ageWords = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
 
 export function usePlanChanges(opts: { hex: string | null | undefined; getCallsign?: () => string | null }): { row: JSX.Element | null } {
   const hex = opts.hex && HEX6_RE.test(opts.hex.toLowerCase()) ? opts.hex.toLowerCase() : null;
@@ -64,6 +64,8 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
   const open = openState || full;
   const [, setTick] = useState(0);
   useEffect(() => subscribeUnits(() => setTick((t) => t + 1)), []);
+  // the change times (planHistory.zulu) follow the site-wide Local / Zulu setting
+  useEffect(() => subscribeTimeMode(() => setTick((t) => t + 1)), []);
   // the "fetched N ago" line ticks only while the list is open (zero cost otherwise)
   useEffect(() => {
     if (!open) return;
@@ -128,7 +130,7 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
           {off ? <div data-vt-plan-offroute>{off}</div> : null}
           <div>
             {originNote(v)}{v.changes.some((c) => c.atBasis === "received") ? " * = the time we received the message; it carried none of its own." : ""}
-            {" "}FAA flight-plan messages as received; the change wording and the off-route judgement are derived by us. Fetched {ageWords(Date.now() - fetchedAt)} ago.
+            {" "}FAA flight-plan messages as received; the change wording and the off-route judgement are derived by us. Fetched {fmtAge(Date.now() - fetchedAt)} ago.
           </div>
         </div>
       ) : null}
