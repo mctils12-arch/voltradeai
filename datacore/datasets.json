@@ -237,6 +237,25 @@
    "shrink": {"feature_count": 0.05, "by_kind.onshore": 0.05, "states": 0.05}
   },
   {
+   "id": "roads_us",
+   "label": "Major roads (US, FHWA HPMS)",
+   "layer": "roads",
+   "storage": "repo",
+   "builder": "scripts/roads_build.py",
+   "artifacts": [
+    "client/public/tiles/roads_us.meta.json",
+    "client/public/tiles/roads_us.pmtiles"
+   ],
+   "rebuild_every_h": 8760,
+   "max_age_h": 13140,
+   "budget_s": 3600,
+   "rebuild_note": "HPMS is submitted once a year per state (data year N published late in year N+1): yearly.",
+   "shrink": {
+    "feature_count": 0.05,
+    "km": 0.05
+   }
+  },
+  {
    "id": "places",
    "label": "Places and labels",
    "layer": "places",
