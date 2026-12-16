@@ -60,6 +60,8 @@ async function buildAll() {
   console.log("copying runtime datacore files into dist/ ...");
   await cp("datacore/manifests", "dist/datacore/manifests", { recursive: true });
   await cp("datacore/sentinel2/readings.jsonl", "dist/datacore/sentinel2/readings.jsonl");
+  // [PIPELINE 2026-12-16] imagery_weekly_job.py (repo root) reads the watched-site list
+  await cp("datacore/sites/strategic_sites.json", "dist/datacore/sites/strategic_sites.json");
   // QC-2 (2026-08-11): airportsIndex reads the OurAirports catalog at runtime
   await cp("datacore/aircraft/airports_min.json", "dist/datacore/aircraft/airports_min.json");
   await cp("datacore/aircraft/nasr_fixes.json", "dist/datacore/aircraft/nasr_fixes.json");
