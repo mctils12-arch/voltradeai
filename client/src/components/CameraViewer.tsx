@@ -24,7 +24,16 @@ const AVOID_SELECTOR = ".vt-layer-panel, .vt-nav-cluster, [data-vt-nav-fab]";
 const ROUTE_LIST_CAP = 12;
 let zTop = 0;
 
+/** The map page's box (below the top bar, above a phone's bottom tab bar):
+ *  a viewer never sits under the app chrome. Falls back to the window. */
 function boundsBox(): Box {
+  const page = document.querySelector<HTMLElement>("[data-vt-map]");
+  const r = page?.getBoundingClientRect();
+  if (r && r.width > 0 && r.height > 0) {
+    const top = Math.max(0, r.top), bottom = Math.min(window.innerHeight, r.bottom);
+    const left = Math.max(0, r.left), right = Math.min(window.innerWidth, r.right);
+    if (right - left > 0 && bottom - top > 0) return { left, top, width: right - left, height: bottom - top };
+  }
   return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
 }
 function avoidBoxes(): Box[] {
