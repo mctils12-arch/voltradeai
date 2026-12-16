@@ -4591,6 +4591,13 @@ export default function DataMapPage() {
           if (pts.some((f) => (f.layer.type === "symbol" || f.layer.type === "circle" || f.layer.type === "fill") && !f.layer.id.startsWith(TRACE_PREFIX) && clickTargetFor(map, f.layer.id))) { tracer.clear(); return; }
           const hit = pickLine(map as any, point, linePickRadii());
           if (!hit) { tracer.clear(); return; }
+          // the card and the trace must name the SAME line: where two lines' handlers both
+          // fired on an exact hit, the topmost line (the one traced) re-opens its own card
+          if ((oe as { __vtFeatClaim?: boolean } | undefined)?.__vtFeatClaim) {
+            const h = clickTargetCandidates(hit.layerId).map((id) => clickTargetFor(map, id)).find(Boolean);
+            if (h) h({ ...e, features: hit.features, originalEvent: oe });
+            else { const card = describeLine(hit.layerId, hit.features); if (card) setDetail(card); }
+          }
           tracer.trace(hit.layerId, hit.features as any);
         } catch (err) {
           console.warn("[VT] line trace skipped:", err);

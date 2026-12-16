@@ -189,3 +189,9 @@ test("cables: one TeleGeography id lights OSM ways, EMODnet routes and the schem
     assert.match(g.basis, /"n" field is "Local link"/);
   } finally { un(); }
 });
+
+test("meeting lines are compacted: up to 3 named, the rest counted per family", async () => {
+  const { compactLines } = await import("./lineTrace.ts");
+  const rows = compactLines(['Pipeline · "A"', 'Pipeline · "B"', 'Pipeline · "C"', 'Pipeline · "D"', "Pipeline", "Power line · 138 kV"]);
+  assert.deepEqual(rows, ['meets Pipeline · "A"', 'meets Pipeline · "B"', 'meets Pipeline · "C"', "meets 2 more pipeline ends", "meets 1 more power line end"]);
+});

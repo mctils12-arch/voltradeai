@@ -350,7 +350,8 @@ export function createLineTracer(map: TraceMap, onChange: (s: TraceState | null)
     // 3. CONNECTIONS at the true ends (loaded tiles; real topology only)
     const anyPt = pieces.find((p) => p.length)?.[0];
     const mpp = anyPt ? metersPerPixel(map.getZoom(), anyPt[1]) : 50;
-    const tolM = Math.max(40, Math.round(mpp * 6));
+    // a connection must END within this distance: ~2 px of the drawn geometry (tile precision), never under 150 m
+    const tolM = Math.max(150, Math.round(mpp * 2));
     const ends = trueEnds(pieces, Math.max(5, mpp * 1.5)).slice(0, TRACE_MAX_ENDS);
     const traceLayerIds = new Set(target.filters.map((t) => t.source));
     const outEnds: TraceEnd[] = [];
@@ -403,6 +404,17 @@ function sameIdentity(spec: LineStyleSpec | null, a: LinePickFeature, b: LinePic
   return !!ia && !!ib && ia.key === ib.key && ia.value === ib.value;
 }
 
+/** "meets …" rows, compact: named lines by name (up to 3), the rest counted per family */
+export function compactLines(lines: string[]): string[] {
+  const named = lines.filter((l) => l.includes('"'));
+  const out = named.slice(0, 3).map((l) => `meets ${l}`);
+  const rest = [...named.slice(3), ...lines.filter((l) => !l.includes('"'))];
+  const byFam = new Map<string, number>();
+  for (const l of rest) { const fam = l.split(" · ")[0]; byFam.set(fam, (byFam.get(fam) || 0) + 1); }
+  for (const [fam, n] of byFam) out.push(`meets ${n} more ${fam.toLowerCase()} end${n === 1 ? "" : "s"}`);
+  return out;
+}
+
 /** the card rows traceFacts() writes (so a re-trace replaces them instead of stacking) */
 export const TRACE_ROW_RE = /^(Traced|Pieces in view|End \d+|Connects to \(source list\))$/;
 
@@ -413,7 +425,7 @@ export function traceFacts(s: TraceState): Array<{ label: string; value: string 
     { label: "Pieces in view", value: `${s.segmentsInView}${s.ends.length ? ` · ${s.ends.length} end${s.ends.length === 1 ? "" : "s"} in view` : ""}` },
   ];
   s.ends.slice(0, TRACE_MAX_ROWS).forEach((e, i) => {
-    const parts = [...e.nodes, ...e.lines.map((l) => `meets ${l}`)];
+    const parts = [...e.nodes, ...compactLines(e.lines)];
     rows.push({ label: `End ${i + 1}`, value: parts.length ? parts.join("; ") : `no mapped substation, station or line end within ${s.tolM} m` });
   });
   if (s.catalogued?.length) rows.push({ label: "Connects to (source list)", value: s.catalogued.join("; ") });
