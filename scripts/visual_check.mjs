@@ -11647,7 +11647,8 @@ async function main() {
       const SHIP2 = "366999002";
       const NOW2 = Math.floor(Date.now() / 1000);
       const mainPts = Array.from({ length: 24 }, (_, k) => ({ t: NOW2 - (23 - k) * 600, la: 29.62 + k * 0.006, lo: -95.0 + k * 0.012 }));
-      const otherPts = Array.from({ length: 12 }, (_, k) => ({ t: NOW2 - (23 - 2 * k) * 600 + 300, la: 29.98, lo: -94.70 }));
+      // the other transmitter creeps along a berth face 40 km away (a short real line, not one repeated point)
+      const otherPts = Array.from({ length: 12 }, (_, k) => ({ t: NOW2 - (23 - 2 * k) * 600 + 300, la: 29.98 - k * 0.002, lo: -94.70 + k * 0.003 }));
       const head2 = mainPts[mainPts.length - 1];
       const reg2 = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
       for (const l of reg2.layers) if (l.id === "vessels") l.status = "live";
@@ -11720,19 +11721,20 @@ async function main() {
                 const r = card ? card.getBoundingClientRect() : null;
                 return { n: feats.length, other: feats.filter((f) => f.properties && f.properties.other === true).map((f) => f.geometry.coordinates.length),
                          main: feats.filter((f) => f.properties && f.properties.other === false).map((f) => f.geometry.coordinates.map((c) => c[1])),
-                         text: (card?.textContent || ""), card: r ? { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom) } : null,
+                         text: (card?.textContent || ""), flag: (document.querySelector('[data-testid="trail-mmsi-collision"]')?.textContent || ""), card: r ? { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom) } : null,
                          vw: window.innerWidth, vh: window.innerHeight, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
               } catch (e) { return { err: String(e) }; }
             });
-            if (tr && tr.n >= 2 && /Two transmitters report this MMSI/.test(tr.text)) break;
+            if (tr && tr.n >= 2 && /Two transmitters report this MMSI/.test(tr.flag || "")) break;
             await page.waitForTimeout(250);
           }
           rfInfo[`tracksanity_${tag}`] = tr ? { n: tr.n, other: tr.other, mainN: tr.main?.[0]?.length, card: tr.card } : null;
           if (!tr || tr.n !== 2) fail(`@${tag}: the trail has ${tr?.n} lines (expected the ship's line and the other transmitter's, separately)`);
           if (!tr?.other || tr.other.length !== 1 || tr.other[0] !== otherPts.length) fail(`@${tag}: the other transmitter's line is missing or wrong (${JSON.stringify(tr?.other)})`);
-          if (tr?.main?.[0]?.some((la) => la === 29.98)) fail(`@${tag}: the ship's own line visits the other transmitter (the zigzag)`);
-          if (!/Two transmitters report this MMSI/.test(tr?.text || "")) fail(`@${tag}: the card does not say two transmitters report this MMSI`);
-          if (!/orange line/.test(tr?.text || "")) fail(`@${tag}: the card does not say which line is the other transmitter`);
+          if (tr?.main?.[0]?.some((la) => la >= 29.95)) fail(`@${tag}: the ship's own line visits the other transmitter (the zigzag)`);
+          // on the COMPACT card (not behind DETAILS): the flag, and which line is the other transmitter
+          if (!/Two transmitters report this MMSI/.test(tr?.flag || "")) fail(`@${tag}: the compact card does not say two transmitters report this MMSI`);
+          if (!/orange line/.test(tr?.flag || "")) fail(`@${tag}: the compact card does not say which line is the other transmitter`);
           if (tr?.card && (tr.card.l < -1 || tr.card.r > tr.vw + 1)) fail(`@${tag}: the ship card leaves the window ${JSON.stringify(tr.card)}`);
           if ((tr?.pageOver || 0) > 1) fail(`@${tag}: the page overflows sideways by ${tr.pageOver}px`);
           await page.waitForTimeout(600);

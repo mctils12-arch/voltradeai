@@ -45,3 +45,10 @@ export function trackSanityCardNote(resp: { sanity?: { note?: unknown; mmsi_coll
   if (typeof note !== "string" || !note.trim()) return null;
   return resp?.sanity?.mmsi_collision === true ? `${note.trim()} The other transmitter's track is the orange line.` : note.trim();
 }
+
+/** The compact card's flag (always visible, not behind DETAILS) when another transmitter reports this MMSI; null otherwise. */
+export function mmsiCollisionFlag(resp: { sanity?: { mmsi_collision?: unknown } } | null | undefined): string | null {
+  return resp?.sanity?.mmsi_collision === true
+    ? "Two transmitters report this MMSI: the other one's positions are the orange line, not this ship's track"
+    : null;
+}

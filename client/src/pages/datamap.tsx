@@ -97,7 +97,7 @@ const REGION_PICKER_PANEL_ASIDE_W = 900;
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
-import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, TRAIL_LINE_COLOR } from "@/lib/vesselTrail";
+import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiCollisionFlag, TRAIL_LINE_COLOR } from "@/lib/vesselTrail";
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
@@ -597,6 +597,8 @@ interface Detail {
   trailId?: string;      // archive id for the trail (aircraft icao24 / mmsi)
   trailKind?: "aircraft" | "vessels" | "trains";
   trailNote?: string;
+  /** track sanity (2026-12-16): the short on-card flag when two transmitters report this MMSI (lib/vesselTrail) */
+  trailCollision?: string;
   /** "Replay this flight" (2026-12-08): the flight the card's own track read
    *  returned (lib/replay/flightReplay), for the aircraft id it was read for */
   trailFlight?: CardFlightSummary & { id: string };
@@ -6113,7 +6115,8 @@ export default function DataMapPage() {
       if (kind === "vessels" && !range) {
         // the voyage this read holds is what "Replay this voyage" replays — no second read
         const tv = { ...summarizeCardVoyage(d), id: String(id) };
-        setDetail((prev) => (prev && String(prev.trailId || "") === tv.id ? { ...prev, trailVoyage: tv } : prev));
+        const trailCollision = mmsiCollisionFlag(d) ?? undefined;
+        setDetail((prev) => (prev && String(prev.trailId || "") === tv.id ? { ...prev, trailVoyage: tv, trailCollision } : prev));
       }
       archivedTrackRef.current = { kind, id, raw };
       // a historical trip replay never merges the live tail — it is history
@@ -18163,6 +18166,12 @@ export default function DataMapPage() {
               <span className="vt-trail-freshness" data-testid="trail-freshness" data-tick={freshTick}>
                 last position {formatAge(detail.trailLastT)}
               </span>
+            </p>
+          )}
+          {/* track sanity (2026-12-16): two transmitters on one MMSI stay on the compact card, not behind the expander */}
+          {detail.trailCollision && (
+            <p className="vt-card-fresh" style={{ paddingTop: 4 }}>
+              <span data-testid="trail-mmsi-collision" style={{ color: "var(--accent-orange)" }}>{detail.trailCollision}</span>
             </p>
           )}
           {/* the plane keeps moving between fixes; once the last real fix is
