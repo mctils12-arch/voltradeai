@@ -150,6 +150,7 @@ import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts"
 import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
 import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
+import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
@@ -1846,6 +1847,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       buoys: hit.obs,
     });
   });
+
+  registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
 
   // SEC 8-K Item 2.02 earnings-language (RAW as-filed exhibit display —
   // NEW DATA ROOTS #1 in research/open_questions.md: EDGAR is

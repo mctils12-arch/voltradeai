@@ -995,6 +995,7 @@ const ALL_OFF = typeof window !== "undefined" && window.sessionStorage?.getItem(
 const PANEL_GROUPS = [
   { id: "live", label: "Live tracking" },
   { id: "base", label: "Base" },
+  { id: "cameras", label: "Cameras" },
   { id: "facilities", label: "Facilities" },
   { id: "hazards", label: "Hazards & environment" },
   { id: "grid", label: "Power grid — US (by state)" },
@@ -1050,6 +1051,7 @@ const LAYER_GROUP: Record<string, string> = {
   earthquakes: "environmental",
   volcanoes: "environmental",
   buoys: "environmental",
+  cameras_caltrans: "cameras", // one row per camera source (server/cameraAdapters/README.md)
   biomass: "environmental",
   insider: "filings", earnings: "filings", shortvol: "filings", attention: "filings", cot: "filings", shadowstats: "filings", portdwell: "filings",
   ats_summary: "filings", midas: "filings", secftd: "filings", tff: "filings", treasury_auctions: "filings", treasury_dts: "filings", fda_events: "filings", clinical_trials: "filings", vehicle_complaints: "filings", bank_failures: "filings", fleet_utilization: "filings", occ_volume: "filings", contracts: "filings",

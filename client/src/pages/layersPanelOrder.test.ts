@@ -87,7 +87,7 @@ test("the layer groups start with Live tracking, then Base", () => {
   const ids = Array.from(decl![1].matchAll(/\{ id: "([a-z_]+)", label: "([^"]+)" \}/g)).map((m) => [m[1], m[2]]);
   assert.deepEqual(ids.slice(0, 2), [["live", "Live tracking"], ["base", "Base"]]);
   // the rest of the groups are the ones the panel had, none dropped
-  assert.deepEqual(ids.map((g) => g[0]).sort(), ["base", "environmental", "facilities", "filings", "graph", "grid", "grid_as",
+  assert.deepEqual(ids.map((g) => g[0]).sort(), ["base", "cameras", "environmental", "facilities", "filings", "graph", "grid", "grid_as",
     "grid_ca", "grid_eu", "grid_sa", "hazards", "live", "signals"]);
   // and both leading groups still open on a fresh visit
   assert.match(datamap, /const OPEN_GROUPS_BY_DEFAULT = new Set\(\["base", "live"\]\);/);
