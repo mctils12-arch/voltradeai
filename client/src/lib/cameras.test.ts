@@ -209,6 +209,18 @@ test("viewer: never covers the layers panel when there is room beside it", () =>
   }
 });
 
+test("viewer: clear of the layers panel AND the map controls together (768 tablet, 1440)", () => {
+  for (const [w, h] of [[768, 968], [1440, 844]] as Array<[number, number]>) {
+    const bounds = { left: 0, top: 56, width: w, height: h };
+    const panel = { left: w - 320, top: 56, width: 320, height: h };
+    const nav = { left: w - 320 - 160, top: 270, width: 120, height: 450 };
+    const b = fitViewer({ left: w - 500, top: 560, width: 380, height: 330 }, bounds, [panel, nav]);
+    const hit = (a: Box) => b.left < a.left + a.width && a.left < b.left + b.width && b.top < a.top + a.height && a.top < b.top + b.height;
+    assert.ok(!hit(panel) && !hit(nav), `${w}: ${JSON.stringify(b)}`);
+    assert.ok(b.left >= VIEWER_MARGIN && b.top >= 56 + VIEWER_MARGIN && b.left + b.width <= w - VIEWER_MARGIN && b.top + b.height <= 56 + h - VIEWER_MARGIN);
+  }
+});
+
 test("viewer: phones open a smaller floating panel, not full-screen", () => {
   const p = defaultViewerSize(390, 844);
   assert.ok(p.width < 390 && p.height < 844 * 0.5);

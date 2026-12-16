@@ -369,42 +369,41 @@ const overlaps = (a: Box, b: Box) =>
  */
 export function fitViewer(box: Box, bounds: Box, avoid: readonly Box[] = []): Box {
   const max = maxViewerSize(bounds);
-  let width = Math.min(Math.max(box.width, VIEWER_MIN.width), max.width);
-  let height = Math.min(Math.max(box.height, VIEWER_MIN.height), max.height);
+  const width = Math.min(Math.max(box.width, VIEWER_MIN.width), max.width);
+  const height = Math.min(Math.max(box.height, VIEWER_MIN.height), max.height);
   const clampTo = (l: number, t: number, w: number, h: number): Box => ({
     left: Math.min(Math.max(l, bounds.left + VIEWER_MARGIN), bounds.left + bounds.width - w - VIEWER_MARGIN),
     top: Math.min(Math.max(t, bounds.top + VIEWER_MARGIN), bounds.top + bounds.height - h - VIEWER_MARGIN),
     width: w, height: h,
   });
-  let b = clampTo(box.left, box.top, width, height);
-  const hits = (x: Box) => avoid.find((a) => a.width > 0 && a.height > 0 && overlaps(x, a));
+  const b = clampTo(box.left, box.top, width, height);
+  const live = avoid.filter((a) => a.width > 0 && a.height > 0);
+  const clear = (x: Box) => !live.some((a) => overlaps(x, a));
   const inside = (x: Box) => x.left >= bounds.left + VIEWER_MARGIN - 0.5 && x.top >= bounds.top + VIEWER_MARGIN - 0.5 &&
     x.left + x.width <= bounds.left + bounds.width - VIEWER_MARGIN + 0.5 && x.top + x.height <= bounds.top + bounds.height - VIEWER_MARGIN + 0.5;
-  for (let pass = 0; pass < 2; pass++) {
-    const a = hits(b);
-    if (!a) return b;
-    const g = VIEWER_MARGIN;
-    const cands: Box[] = [
-      { ...b, left: a.left + a.width + g },
-      { ...b, left: a.left - b.width - g },
-      { ...b, top: a.top + a.height + g },
-      { ...b, top: a.top - b.height - g },
-    ].filter((c) => inside(c) && !hits(c));
-    if (cands.length) {
-      cands.sort((p, q) => Math.hypot(p.left - b.left, p.top - b.top) - Math.hypot(q.left - b.left, q.top - b.top));
-      return cands[0];
+  if (clear(b)) return b;
+  // nearest clear spot of this size, else shrink toward the minimum and look again;
+  // candidates: flush against every obstacle side and the window edges, then a coarse grid
+  const g = VIEWER_MARGIN;
+  for (let k = 0; k < 6; k++) {
+    const w = Math.max(VIEWER_MIN.width, Math.round(width * (1 - 0.15 * k)));
+    const h = Math.max(VIEWER_MIN.height, Math.round(height * (1 - 0.15 * k)));
+    const xs = new Set<number>([b.left, bounds.left + g, bounds.left + bounds.width - w - g]);
+    const ys = new Set<number>([b.top, bounds.top + g, bounds.top + bounds.height - h - g]);
+    for (const a of live) { xs.add(a.left + a.width + g); xs.add(a.left - w - g); ys.add(a.top + a.height + g); ys.add(a.top - h - g); }
+    for (let x = bounds.left + g; x <= bounds.left + bounds.width - w - g; x += 24) xs.add(x);
+    for (let y = bounds.top + g; y <= bounds.top + bounds.height - h - g; y += 24) ys.add(y);
+    let best: Box | null = null, bestD = Infinity;
+    for (const x of xs) for (const y of ys) {
+      const c = { left: x, top: y, width: w, height: h };
+      if (!inside(c) || !clear(c)) continue;
+      const d = Math.hypot(x - b.left, y - b.top);
+      if (d < bestD) { bestD = d; best = c; }
     }
-    // shrink to the free width beside the panel and retry once
-    const freeRight = bounds.left + bounds.width - (a.left + a.width) - 2 * g;
-    const freeLeft = a.left - bounds.left - 2 * g;
-    const free = Math.max(freeRight, freeLeft);
-    if (free >= VIEWER_MIN.width && free < width) {
-      width = free;
-      height = Math.max(VIEWER_MIN.height, Math.min(height, Math.round(width * 0.9)));
-      b = clampTo(freeRight >= freeLeft ? a.left + a.width + g : a.left - width - g, b.top, width, height);
-    } else break;
+    if (best) return best;
+    if (w === VIEWER_MIN.width && h === VIEWER_MIN.height) break;
   }
-  return b;
+  return b; // no clear spot at any size: on-screen wins, the overlap is all that is given up
 }
 
 /** Where the n-th open viewer opens: stacked down-right of the first. */
