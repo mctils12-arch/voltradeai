@@ -222,7 +222,7 @@ export function pipelineHaloLayerDef(): Record<string, unknown> {
 
 /** Named major/trunk pipelines, line-placed, collision-culled (a trunk's name wins). */
 export function pipelineLabelLayerDef(): Record<string, unknown> | null {
-  return lineLabelLayerDef(PIPELINE_LABEL_LAYER_ID, PIPELINE_SOURCE_ID, PIPELINE_LINE_STYLE, { sourceLayer: PIPELINE_SOURCE_LAYER, minzoom: 8, minImportance: 0.5, color: "#fde68a" });
+  return lineLabelLayerDef(PIPELINE_LABEL_LAYER_ID, PIPELINE_SOURCE_ID, PIPELINE_LINE_STYLE, { sourceLayer: PIPELINE_SOURCE_LAYER, minzoom: 9, minImportance: 0.5, color: "#fde68a" });
 }
 
 export interface PipelineMap {

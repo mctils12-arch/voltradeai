@@ -9054,6 +9054,8 @@ export default function DataMapPage() {
     // voltage tag inside every class; minor/untagged lines fade below z9 so the
     // trunk network reads first with every line layer on. Untagged = lowest.
     const PW = lineWidthExpression(POWER_LINE_STYLE) as any;
+    // the LOD fade only on the minor classes (<100 kV, untagged): ≥100 kV is importance ≥0.45, where the
+    // fade is ~1 anyway, and a constant opacity keeps those layers off the per-vertex path (bench 2026-12-16)
     const PO = lineOpacityExpression(POWER_LINE_STYLE, 1) as any;
     const HW = lineWidthExpression(HIFLD_LINE_STYLE) as any;
     const HO = lineOpacityExpression(HIFLD_LINE_STYLE, 1) as any;
@@ -9117,18 +9119,18 @@ export default function DataMapPage() {
             paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": PW, "line-opacity": PO } });
       add({ id: `${src}-mv`, type: "line", source: src, "source-layer": "power",
             minzoom: 6, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],
-            paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW, "line-opacity": PO } });
+            paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW } });
       add({ id: `${src}-hv`, type: "line", source: src, "source-layer": "power",
             filter: ["all", isLine, [">=", V, 230000]],
-            paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW, "line-opacity": PO } });
+            paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW } });
       // named ≥100 kV lines, line-placed and collision-culled (the higher voltage's name wins)
-      const lbl = lineLabelLayerDef(`${src}-label`, src, POWER_LINE_STYLE, { sourceLayer: "power", minzoom: 9, minImportance: 0.45, color: "#fef9c3", filter: isLine });
+      const lbl = lineLabelLayerDef(`${src}-label`, src, POWER_LINE_STYLE, { sourceLayer: "power", minzoom: 10, minImportance: 0.45, color: "#fef9c3", filter: isLine });
       if (lbl && !map.getLayer(lbl.id as string)) map.addLayer(lbl as any);
       if (role) {
         const p = plans[role.fam];
         // each sublayer's own minzoom, as declared above
         const own: Array<[string, number | undefined]> = [
-          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined], ["label", 9],
+          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined], ["label", 10],
         ];
         for (const [sub, mz] of own) {
           const id = `${src}-${sub}`;
@@ -9250,10 +9252,10 @@ export default function DataMapPage() {
               paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW, "line-opacity": HO } });
         add({ id: `${hSrc}-mv`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["all", [">=", V, 100000], ["<", V, 230000]],
-              paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW, "line-opacity": HO } });
+              paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW } });
         add({ id: `${hSrc}-hv`, type: "line", source: hSrc, "source-layer": "power",
               filter: [">=", V, 230000],
-              paint: { "line-color": "rgba(250,204,21,1)", "line-width": HW, "line-opacity": HO } });
+              paint: { "line-color": "rgba(250,204,21,1)", "line-width": HW } });
         gridDetach.push(attachLayerInteractions(map,
           [`${hSrc}-hv`, `${hSrc}-mv`, `${hSrc}-low`, `${hSrc}-unknown`], (e: any) => {
             const f = e.features?.[0]; if (!f) return;
