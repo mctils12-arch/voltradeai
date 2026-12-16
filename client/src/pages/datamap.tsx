@@ -322,6 +322,8 @@ import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } f
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
+import { Snowflake } from "lucide-react";
+import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLabel, DEPTH_CLASSES, SNOW_LAYER_ID, SNOW_POLL_MS, SNOW_ICON, SNOW_ICON_NONE, NO_READING_COLOR as SNOW_NO_READING_COLOR, PROVISIONAL_NOTE as SNOW_PROVISIONAL_NOTE, type SnowDoc, type DailyPoint as SnowDailyPoint } from "@/lib/snotel";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
@@ -577,7 +579,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "boundary" | "timezone" | "line";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "boundary" | "timezone" | "line";
   title: string;
   subtitle: string;
   body: string;
@@ -1044,6 +1046,7 @@ const LAYER_GROUP: Record<string, string> = {
   firetemp: "environmental",
   floods: "environmental",
   rivergauges: "environmental",
+  snow_depth: "environmental",
   alerts: "environmental",
   spaceweather: "environmental", meteors: "environmental",
   earthquakes: "environmental",
@@ -2042,7 +2045,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2074,6 +2077,15 @@ const LegendPanel = memo(function LegendPanel({
                   </>
                 )}
                 {enabled.rivergauges && <LegendIcon icon="vt-gauge" color="#4d9fff" label="River Gauge (USGS)" />}
+                {enabled.snow_depth && (
+                  <>
+                    {DEPTH_CLASSES.map((c) => (
+                      <LegendIcon key={c.key} icon={SNOW_ICON} color={c.color} label={`SNOTEL: ${depthClassLabel(c)}`} />
+                    ))}
+                    <LegendIcon icon={SNOW_ICON_NONE} color={SNOW_NO_READING_COLOR} label="SNOTEL: no current depth reading" />
+                    <span className="vt-legend-note">Snow depth at USDA NRCS SNOTEL stations. {SNOW_PROVISIONAL_NOTE}</span>
+                  </>
+                )}
                 {enabled.earthquakes && (
                   <>
                     <LegendIcon icon="vt-quake" color="#8bc34a" label="Quake M2.5-4" />
@@ -13967,6 +13979,71 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.rivergauges, mapReady, setStatus]);
 
+  // ── USDA NRCS SNOTEL snow stations (RAW, provisional; 919 stations, current
+  // snow depth / snow water equivalent / air temperature; server polls hourly,
+  // server/snotelStations.ts). Symbol tinted by depth class, hollow grey when a
+  // station has no current depth reading; layer def, legend and card in
+  // lib/snotel.ts. The card's 30-day trend is read on click. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.snow_depth) {
+      removeSnowLayer(map);
+      setStatus("snow_depth", "off");
+      return;
+    }
+    setStatus("snow_depth", "loading");
+    let doc: SnowDoc | null = null;
+    let clickSeq = 0;
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch("/api/data/snow-depth", { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d: SnowDoc = await r.json();
+        if (signal.aborted) return;
+        if (d.warming_up) { setStatus("snow_depth", "loading", 0, "warming up: the first NRCS poll takes a few minutes after a restart"); return; }
+        doc = d;
+        addSnowLayer(map, d);
+        if (!detach.length) detach.push(attachLayerInteractions(map, SNOW_LAYER_ID, (e: { features?: Array<{ properties: { i?: number } }> }) => {
+          const f = e.features?.[0]; if (!f || !doc) return;
+          const row = doc.stations?.[Number(f.properties.i)];
+          const c = snowDetail(row);
+          if (!c || !row) return;
+          const seq = ++clickSeq;
+          setDetail({ kind: "snowstation", ...c });
+          const settle = (days: SnowDailyPoint[] | null) => {
+            if (seq !== clickSeq) return;
+            const full = snowDetail(row, days);
+            if (full) setDetail((prev) => prev && prev.kind === "snowstation" && prev.title === full.title ? { ...prev, ...full } : prev);
+          };
+          fetch(`/api/data/snow-depth/trend?triplet=${encodeURIComponent(row.triplet)}`)
+            .then((tr) => tr.ok ? tr.json() : null)
+            .then((t: { days?: SnowDailyPoint[] } | null) => settle(t?.days || null))
+            .catch(() => settle(null));
+        }));
+        setStatus("snow_depth", "active", d.stations?.length, snowStatusNote(d));
+      },
+      (failures) => setStatus("snow_depth", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    // the server refreshes hourly; re-read every 20 min, hidden-tab gated
+    const iv = pollWhenVisible(async () => {
+      try {
+        const r = await fetch("/api/data/snow-depth");
+        if (!r.ok) return;
+        const d: SnowDoc = await r.json();
+        if (d.warming_up || !map.getSource("snow-depth")) return;
+        doc = d;
+        addSnowLayer(map, d);
+        setStatus("snow_depth", "active", d.stations?.length, snowStatusNote(d));
+      } catch (e) {
+        console.warn("[snow_depth] refresh failed; keeping the last values", e);
+      }
+    }, SNOW_POLL_MS);
+    return () => { cleanup(); iv(); detach.forEach((x) => x()); };
+  }, [enabled.snow_depth, mapReady, setStatus]);
+
   // ── NWS severe-weather alerts (RAW overlay — official warnings as-is,
   // colored by CAP severity; zone-only alerts are counted, not drawn). ──
   useEffect(() => {
@@ -15268,6 +15345,7 @@ export default function DataMapPage() {
     id === "floods" ? <Droplet size={15} /> :
     id === "firetemp" ? <ThermometerSun size={15} /> :
     id === "biomass" ? <TreePine size={15} /> :
+    id === "snow_depth" ? <Snowflake size={15} /> :
     id === "earthquakes" ? <Activity size={15} /> :
     id === "volcanoes" ? <Mountain size={15} /> :
     id === "buoys" ? <Waves size={15} /> :
@@ -15307,7 +15385,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

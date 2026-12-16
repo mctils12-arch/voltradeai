@@ -582,6 +582,31 @@ const shapes: Record<string, () => ImageData> = {
     ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
     ctx.stroke();
   }),
+  // ── snow stations (2026-12-16, lib/snotel.ts) ──
+  // SNOTEL station: a graduated snow-depth stake standing in a snow mound, a
+  // small snowflake beside it (distinct from vt-gauge's staff over a water
+  // wave); tinted by snow-depth class
+  "vt-snow-gauge": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.ellipse(m, s - 6, m - 4, 8, 0, Math.PI, 0); ctx.closePath(); ctx.fill();   // snow mound
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m + 3, s - 12); ctx.lineTo(m + 3, 4); ctx.stroke();                 // depth stake
+    for (const y of [8, 13, 18]) { ctx.beginPath(); ctx.moveTo(m + 3, y); ctx.lineTo(m + 9, y); ctx.stroke(); }
+    ctx.lineWidth = 2;                                                                                // snowflake
+    const fx = 9, fy = 11, r = 5;
+    for (let k = 0; k < 3; k++) {
+      const a = (Math.PI / 3) * k;
+      ctx.beginPath(); ctx.moveTo(fx - r * Math.cos(a), fy - r * Math.sin(a)); ctx.lineTo(fx + r * Math.cos(a), fy + r * Math.sin(a)); ctx.stroke();
+    }
+  }),
+  // the same station drawn hollow: it reports, but has no current snow-depth reading
+  "vt-snow-gauge-none": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.ellipse(m, s - 6, m - 5, 7, 0, Math.PI, 0); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + 3, s - 13); ctx.lineTo(m + 3, 5); ctx.stroke();
+    for (const y of [9, 15]) { ctx.beginPath(); ctx.moveTo(m + 3, y); ctx.lineTo(m + 8, y); ctx.stroke(); }
+  }),
   // meteor blast (CNEOS fireball): 4-point starburst — the terminal flash,
   // deliberately distinct from vt-quake's 8-ray epicenter. Upright, never
   // rotated; blast energy drives icon-color, flash energy icon-size; the

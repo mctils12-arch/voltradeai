@@ -10924,6 +10924,165 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── SNOW DEPTH battery ([PIPELINE] 2026-12-16; the /data map's snow_depth layer, /api/data/snow-depth via
+  // lib/snotel.ts) ────────────────────────────────────────────────────────────────────────────────────────
+  // Work order item 18: NRCS SNOTEL stations. Real registry entry, fixture rows copied from the live 2026-12-16 AWDB
+  // poll: nothing fetched or drawn while off; switched on, ONE symbol layer drawing the snow-stake glyph (hollow for
+  // a station with no current depth reading), the legend lists the seven depth classes plus "no current depth
+  // reading" from the same icon registry; Alta Lakes, CO opens a card with depth, SWE, temperature, elevation,
+  // operator and the 30-day trend, inside the window at 1440, 768 and 390. Switched off, layer and source go.
+  // `--page snow` runs this battery alone.
+  if (!only || only === "data" || only === "snow") {
+    const snFailures = [];
+    const snInfo = {};
+    const fail = (m) => snFailures.push("snow depth: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const snErrors = [];
+    page.on("pageerror", (e) => snErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "snow_depth");
+    const t8 = new Date(Math.floor(Date.now() / 3_600_000) * 3_600_000 - 3_600_000).toISOString();
+    const st = (o) => ({ county: null, tz: -8, operator: "NRCS", since: null, ...o });
+    const stations = [
+      st({ triplet: "1344:CO:SNTL", id: "1344", name: "Alta Lakes", state: "CO", county: "San Miguel", lat: 37.88929, lon: -107.84484, elev_ft: 11290, since: "2025-09-25", snwd: { t: t8, v: 32 }, wteq: { t: t8, v: 7.6 }, tobs: { t: t8, v: 10.9 } }),
+      st({ triplet: "301:CA:SNTL", id: "301", name: "Adin Mtn", state: "CA", county: "Modoc", lat: 41.23583, lon: -120.79192, elev_ft: 6170, snwd: { t: t8, v: 6 }, wteq: { t: t8, v: 1.8 }, tobs: { t: t8, v: 15.8 } }),
+      st({ triplet: "1085:WA:SNTL", id: "1085", name: "Cayuse Pass", state: "WA", county: "Pierce", lat: 46.86956, lon: -121.53434, elev_ft: 5260, snwd: null, wteq: { t: t8, v: 6.2 }, tobs: { t: t8, v: 30.4 } }),
+    ];
+    const days = Array.from({ length: 30 }, (_, i) => ({ d: new Date(Date.now() - (30 - i) * 86_400_000).toISOString().slice(0, 10), snwd: 20 + Math.round(i * 0.4), wteq: 5 + i / 10, tobs: 10 + (i % 7) }));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    const apiCalls = [];
+    await page.route("**/api/data/snow-depth**", (route) => {
+      const u = route.request().url();
+      apiCalls.push(u);
+      if (/\/trend/.test(u)) return route.fulfill({ contentType: "application/json", body: JSON.stringify({ triplet: "1344:CO:SNTL", days }) });
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ kind: "raw", time: t8, count: stations.length, stations,
+        status: { hourly_at: new Date().toISOString(), daily_at: new Date().toISOString(), stations: 3, consecutive_failures: 0, last_error: null, partial_failures: [] } }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("snow-depth"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("snow-depth", "icon-image")), color: JSON.stringify(m.getPaintProperty("snow-depth", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("snow-depth"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickStation = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      const offsets = [[0, 0], [-0.22, 0], [0.22, 0], [0, 0.22], [-0.22, 0.22]];
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        if (i % 8 === 0) {
+          const [fx, fy] = offsets[(i / 8) % offsets.length];
+          await page.evaluate(([fx, fy]) => { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect();
+            m.easeTo({ center: [-107.84484, 37.88929], zoom: 9, pitch: 0, bearing: 0, duration: 0, offset: [fx * r.width, fy * r.height] }); }, [fx, fy]);
+        }
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const px = m.project([-107.84484, 37.88929]);
+            const hit = m.queryRenderedFeatures([[px.x - 3, px.y - 3], [px.x + 3, px.y + 3]], { layers: ["snow-depth"] });
+            const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return hit.length && under && under.closest(".maplibregl-canvas-container") ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: the Alta Lakes station symbol is not rendered`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking the station opened no card`); return; }
+      await page.waitForTimeout(800);
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      snInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Snow depth", "Snow water equivalent", "Air temperature (observed)", "Snow depth, daily (oldest first)", "Elevation", "Operator", "Station", "Position"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/32 in of snow/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (!/provisional/.test(c?.text || "")) fail(`${w}: the card does not say the data are provisional`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-snow-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} API requests before the layer is switched on`);
+      if (!(await flip("snow_depth", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      snInfo.layer = st;
+      if (!st.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      for (const icon of ["vt-snow-gauge", "vt-snow-gauge-none"]) if (!(st.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      const legend = await page.evaluate(() => ({ full: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-snow-gauge"]').length, none: document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-snow-gauge-none"]').length }));
+      snInfo.legend = legend;
+      if (legend.full !== 7 || legend.none !== 1) fail(`the legend lists ${legend.full} depth classes and ${legend.none} no-reading rows (want 7 and 1)`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 40], zoom: 3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-snow-1440.png") }).catch(() => {});
+      await clickStation(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickStation(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("snow_depth", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of snErrors) fail("pageerror: " + e);
+    console.log("\n[SNOW DEPTH] " + JSON.stringify(snInfo) + (snFailures.length ? "\n  ✗ " + snFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-snow", width: 1440, label: "snow-depth", screenshot: path.join(OUT, "data-snow-1440.png"),
+                   tti: null, perf: {}, failures: snFailures, warnings: [], info: { snowDepth: snInfo } });
+  }
+
+
   // ── OCEAN SENSORS battery ([PRODUCT] 2026-12-15; the /data map's ocean_sensors layer,
   // client/public/ocean/ocean_sensors.json via lib/oceanSensors.ts) ─────────────────────────────────────
   // Owner 2026-12-15: "can we find these underwater sonar beacons ... look for it and then implement". Real map,
