@@ -86,6 +86,25 @@ function draw(size: number, fn: (ctx: CanvasRenderingContext2D, s: number) => vo
   return ctx.getImageData(0, 0, size, size);
 }
 
+// ── cameras (2026-12-16, lib/cameras.ts): shared painters so the legend's
+// combined glyph is the map's two shapes, pixel for pixel ──
+function paintCamera(ctx: CanvasRenderingContext2D, s: number): void {
+  const m = s / 2;
+  ctx.fillRect(m - 10, 17, 20, 16);                       // body
+  ctx.beginPath();                                         // lens hood, flaring forward
+  ctx.moveTo(m - 5, 18); ctx.lineTo(m - 8, 8); ctx.lineTo(m + 8, 8); ctx.lineTo(m + 5, 18);
+  ctx.closePath(); ctx.fill();
+  ctx.save();                                              // the lens ring, cut out of the body
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.beginPath(); ctx.arc(m, 25, 4.5, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(m, 25, 2.2, 0, Math.PI * 2); ctx.fill();
+}
+function paintCameraArrow(ctx: CanvasRenderingContext2D, s: number): void {
+  const m = s / 2;
+  ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 5, 6); ctx.lineTo(m - 5, 6); ctx.closePath(); ctx.fill();
+}
+
 const S = 40; // px canvas; rendered ~0.45 scale on map
 
 const shapes: Record<string, () => ImageData> = {
@@ -625,25 +644,15 @@ const shapes: Record<string, () => ImageData> = {
     ctx.stroke();
   }),
   // ── cameras (2026-12-16, lib/cameras.ts): published public cameras ──
-  // camera seen from above, LENS POINTING UP (north) so icon-rotate turns it
-  // to the source's published heading: a body block, a lens flaring forward,
-  // and the pole mount as a ring behind it
-  "vt-camera": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.fillRect(m - 6, 15, 12, 15);                      // body
-    ctx.beginPath();                                       // lens hood, flaring forward
-    ctx.moveTo(m - 4, 16); ctx.lineTo(m - 8, 7); ctx.lineTo(m + 8, 7); ctx.lineTo(m + 4, 16);
-    ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 2.4;                                   // mount ring
-    ctx.beginPath(); ctx.arc(m, 34, 3.2, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(m, 30); ctx.lineTo(m, 31); ctx.stroke();
-  }),
+  // camera, LENS POINTING UP (north) so icon-rotate turns it to the source's
+  // published heading: a body with its lens ring, the hood flaring forward
+  "vt-camera": () => draw(S, paintCamera),
   // the direction arrow drawn AHEAD of the lens (top edge of the canvas) —
   // rotated with the camera, it points where the camera faces
-  "vt-camera-arrow": () => draw(S, (ctx, s) => {
-    const m = s / 2;
-    ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 5, 6); ctx.lineTo(m - 5, 6); ctx.closePath(); ctx.fill();
-  }),
+  "vt-camera-arrow": () => draw(S, paintCameraArrow),
+  // LEGEND glyph for "facing a published heading": the two map layers
+  // (vt-camera + vt-camera-arrow) drawn as one
+  "vt-camera-facing": () => draw(S, (ctx, s) => { paintCamera(ctx, s); paintCameraArrow(ctx, s); }),
   // volcano: mountain triangle with a crater notch at the peak + a filled
   // vent dot and two rising ash puffs — deliberately distinct from
   // vt-mineinfra's flat-roof shed and vt-nukefacility's building+trefoil
