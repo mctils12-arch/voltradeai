@@ -63,12 +63,19 @@ const OUTF = arg("--out", path.join(ROOT, ".visual", "all_layers_bench.json"));
 const ONLY = arg("--layers", null); // comma list; default = every registry layer
 const EXCLUDE_GROUP = arg("--exclude-group", null); // panel group to leave OFF (rank-by-group runs)
 let NO_TERRAIN_RUN = false;
+const LOCAL_TILE_BUFS = new Map(); // tile archives read once per run
+let LOCAL_REG = null; // the registry with --local-layers appended (served to the page in place of the origin's)
 const SETTLE_MS = Number(arg("--settle", "25000"));
 const W = Number(arg("--w", "1440")), H = Number(arg("--h", "900"));
 // --camera lng,lat,zoom (2026-12-16, line-hierarchy bench: the all-line-layers-on
 // Texas view): opens there, and the sequence pans/zooms RELATIVE to it instead of
 // the default US-wide path, so a regional before/after measures that region.
 const CAMERA = arg("--camera", null) ? arg("--camera", null).split(",").map(Number) : null;
+// --local-layers id,id (2026-12-16, rail network bench): with --local, layers this branch ADDS are not in the deployed
+// registry and their baked tiles are not on the deployed origin yet. Their datacore/layers.json entries are appended
+// to the registry the page reads, and /tiles/<file> requests the origin cannot answer are served from
+// client/public/tiles with HTTP Range (PMTiles reads byte ranges), so a before/after can include a new tiled layer.
+const LOCAL_LAYERS = arg("--local-layers", null) ? arg("--local-layers", null).split(",") : [];
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
   ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".wasm": "application/wasm" };
@@ -100,6 +107,11 @@ function instrument() {
 
 async function main() {
   const reg = await (await fetch(`${ORIGIN}/api/data/layers`)).json();
+  if (LOCAL_LAYERS.length) {
+    const localReg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
+    for (const id of LOCAL_LAYERS) if (!reg.layers.some((l) => l.id === id)) { const e = localReg.find((l) => l.id === id); if (e) reg.layers.push(e); }
+    LOCAL_REG = reg;
+  }
   const all = reg.layers.filter((l) => l.status === "live").map((l) => l.id);
   let ids = ONLY ? ONLY.split(",") : all;
   if (EXCLUDE_GROUP) {
@@ -184,6 +196,21 @@ async function measure(browser, ids, label) {
       const fp = shell(u.pathname) ? path.join(DIST, "index.html") : path.join(DIST, u.pathname);
       if (!existsSync(fp)) return route.continue();
       return route.fulfill({ status: 200, body: readFileSync(fp), contentType: MIME[path.extname(fp)] || "application/octet-stream" });
+    });
+  }
+  if (LOCAL_REG) {
+    const host = new URL(ORIGIN).host;
+    await page.route((u) => u.host === host && u.pathname === "/api/data/layers", (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(LOCAL_REG) }));
+    await page.route((u) => u.host === host && u.pathname.startsWith("/tiles/") && existsSync(path.join(ROOT, "client", "public", u.pathname)), (route) => {
+      const fp = path.join(ROOT, "client", "public", new URL(route.request().url()).pathname);
+      const buf = LOCAL_TILE_BUFS.get(fp) || LOCAL_TILE_BUFS.set(fp, readFileSync(fp)).get(fp);
+      const type = MIME[path.extname(route.request().url())] || "application/octet-stream";
+      const m = /bytes=(\d+)-(\d*)/.exec(route.request().headers()["range"] || "");
+      if (!m) return route.fulfill({ status: 200, body: buf, contentType: type });
+      const a = Number(m[1]), b = m[2] ? Math.min(Number(m[2]), buf.length - 1) : buf.length - 1;
+      return route.fulfill({ status: 206, body: buf.subarray(a, b + 1), contentType: type,
+        headers: { "content-range": `bytes ${a}-${b}/${buf.length}`, "accept-ranges": "bytes" } });
     });
   }
   const cdp = await ctx.newCDPSession(page);
