@@ -16,7 +16,7 @@
 // MapLibre symbol layers carry no z offset, so the symbol sits at its map
 // position; the registry's altitudeRef "msl" + the card carry the height.
 
-import { fmtKm2, fmtMeters, getUnits, type UnitSystem } from "./units";
+import { fmtKm2, fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units";
 
 export const LIGHTNING_SOURCE_ID = "lightning";
 export const LIGHTNING_LAYER_ID = "lightning-sym";
@@ -209,10 +209,12 @@ export function lightningDetail(i: number, d: LightningResponse | null | undefin
     title: "Lightning flash",
     subtitle: `${SAT_NAME[sat] || `GOES-${sat}`} · ${ageText(t, now)}`,
     body: "Total lightning (in-cloud and cloud-to-ground alike) seen from geostationary orbit by the Geostationary Lightning Mapper. GLM detects about 70-90% of flashes and places them within a few km (more error near the edge of its view). Where GOES-East and GOES-West overlap, one flash can appear twice, once per satellite. Not for safety-of-life use.",
+    // stat chips carry the unit in the LABEL (units.splitUnit convention): "AREA MI² / 174"
     stats: [
       { label: "Age", value: ageText(t, now) },
-      { label: "Area", value: area != null ? fmtKm2(area, units) : "not published" },
-      { label: "Cloud ht", value: `${fmtMeters(hKm * 1000, 0, units)} nominal` },
+      area != null ? (() => { const a = splitUnit(fmtKm2(area, units)); return { label: `Area ${a.unit ?? ""}`.trim(), value: a.num }; })()
+        : { label: "Area", value: "not published" },
+      (() => { const h = splitUnit(fmtMeters(hKm * 1000, 0, units)); return { label: `Nominal ht ${h.unit ?? ""}`.trim(), value: h.num }; })(),
     ],
     facts,
     links: [{ label: "NOAA GOES on AWS", href: LIGHTNING_SOURCE_URL }],

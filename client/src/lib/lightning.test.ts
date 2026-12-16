@@ -90,9 +90,10 @@ test("nominal cloud height follows the GLM lightning ellipsoid and is labelled n
   const c = lightningDetail(0, resp([row(30, { lat: 0 })]), NOW, "metric")!;
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.match(f["Nominal cloud height"], /^14000 m: GLM's assumed lightning height .* not measured$/);
-  assert.equal(c.stats.find((s) => s.label === "Cloud ht")!.value, "14000 m nominal");
+  assert.deepEqual(c.stats[2], { label: "Nominal ht m", value: "14,000" });
   const imp = lightningDetail(0, resp([row(30, { lat: 0 })]), NOW, "imperial")!;
-  assert.equal(imp.stats.find((s) => s.label === "Cloud ht")!.value, "45932 ft nominal");
+  assert.deepEqual(imp.stats[2], { label: "Nominal ht ft", value: "45,932" });
+  assert.deepEqual(imp.stats[1], { label: "Area mi²", value: "174" });
 });
 
 test("card: time, satellite, area via units, quality decode, latency stated; missing values say so", () => {
