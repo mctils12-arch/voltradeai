@@ -183,6 +183,25 @@ export function lineWidthExpression(spec: LineStyleSpec): unknown[] {
 }
 
 /**
+ * line-width for a layer that is ALREADY split by tier (one layer per voltage
+ * class): the same stops at one fixed importance, zoom-only. A zoom-only width
+ * is a per-frame uniform, not a per-vertex attribute — the cheapest form, so
+ * class-split layers (the power grid) use this (all-line-layers bench
+ * 2026-12-16: per-feature widths on ~250k grid vertices cost a frame tick in
+ * software GL for a within-class nuance).
+ */
+export function tierWidthExpression(spec: LineStyleSpec, importance: number): unknown[] {
+  const { zooms, minor, major } = spec.width;
+  const k = clamp01(importance);
+  const ws = zooms.map((_, i) => r2(minor[i] + (major[i] - minor[i]) * k));
+  if (zooms.length === 1) return ["interpolate", ["linear"], ["zoom"], zooms[0], ws[0], zooms[0] + 1, ws[0]];
+  return ["interpolate", ["linear"], ["zoom"], ...zooms.flatMap((z, i) => [z, ws[i]])];
+}
+
+/** The importance a voltage-class layer is drawn at (its class's lower bound, through the family's own rule). */
+export const POWER_CLASS_IMPORTANCE = { hv: 0.8, mv: 0.45, low: 0.2, unknown: 0 } as const;
+
+/**
  * line-opacity with the LOD fade. `base` is the layer's own opacity (a number
  * or a NON-zoom expression, e.g. a status match). Without `lod`, base as is.
  */

@@ -142,3 +142,17 @@ test("registry: layer ids resolve to their family; HIFLD wins over the OSM grid 
   assert.equal(importanceOf(rail.importance, { usage: "main" }), 1);
   assert.equal(importanceOf(rail.importance, { usage: "industrial" }), 0);
 });
+
+test("tier widths (class-split layers): zoom-only, ordered hv > mv > low > untagged at every stop", async () => {
+  const { tierWidthExpression, POWER_CLASS_IMPORTANCE } = await import("./lineHierarchy.ts");
+  const w = (c: keyof typeof POWER_CLASS_IMPORTANCE) => tierWidthExpression(POWER_LINE_STYLE, POWER_CLASS_IMPORTANCE[c]);
+  for (const c of ["hv", "mv", "low", "unknown"] as const) {
+    const e = w(c);
+    assert.deepEqual(e.slice(0, 3), ["interpolate", ["linear"], ["zoom"]]);
+    assert.ok(e.slice(3).every((x) => typeof x === "number"), `${c}: numbers only, no per-feature data`);
+  }
+  for (let i = 4; i < w("hv").length; i += 2) {
+    assert.ok((w("hv")[i] as number) > (w("mv")[i] as number) && (w("mv")[i] as number) > (w("low")[i] as number) && (w("low")[i] as number) > (w("unknown")[i] as number) - 1e-9);
+  }
+  assert.deepEqual(w("unknown"), ["interpolate", ["linear"], ["zoom"], 3, 0.5, 7, 0.7, 12, 1]);
+});
