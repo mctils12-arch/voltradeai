@@ -2677,6 +2677,32 @@
    }
   },
   {
+   "id": "sst",
+   "name": "Sea surface temperature (GHRSST MUR, GIBS)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "moderate",
+   "source": "NASA GIBS/ESDIS — GHRSST L4 MUR sea surface temperature (JPL MUR MEaSUREs Project, PO.DAAC, doi:10.5067/GHGMR-4FJ04), public domain",
+   "description": "Daily sea surface temperature from the JPL MUR Level-4 analysis (a gap-free blend of satellite SST at 0.01°), drawn as a translucent field under the map's symbols. The panel's day scrubber starts at the newest day GIBS has published (~2-day processing lag; the date drawn is on the panel and the legend). Legend = GIBS's own colour map, ticks in °F or °C per the units setting. Colour scale only: GIBS offers no per-pixel value service for this layer, so the map gives no tapped read-out — the NDBC buoys layer has measured water temperatures. Land and sea ice are blank. As-is display, no predictive claim.",
+   "field": true,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "dated-daily",
+    "latencyDays": 2,
+    "historyStart": "2002-06"
+   },
+   "renderKind": "raster-field",
+   "provenance": {
+    "license": "NASA public domain (GIBS acknowledgement + MUR DOI requested)",
+    "commercialOk": true,
+    "updateFreq": "daily (≈2-day processing lag)",
+    "resolution": "0.01° analysis; GIBS tiles to zoom 7 (~1.2 km/px at the equator)",
+    "coverage": "global ocean",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "no2",
    "name": "Nitrogen dioxide (TROPOMI, GIBS)",
    "kind": "raw",
