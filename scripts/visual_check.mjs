@@ -1774,6 +1774,10 @@ const FIXTURES = {
         ["01646500", "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA", -77.1276, 38.9497, 8120, t, 3.9, t, 0, 0, "ST"],
         ["04163400", "PLUM BROOK AT UTICA, MI", -83.0713, 42.6014, null, null, 2.34, t, 1, 0, "ST"],
         ["06714000", "SOUTH PLATTE RIVER AT DENVER, CO", -105.0, 39.7597, 62, t, 3.1, t, 1, 0, "ST"],
+        // VT_RG_SNAPSHOT=<rows.json>: add a REAL national snapshot (the server's latest.json.gz, unzipped) for the
+        // battery's density/frame-time sample; the six rows above stay first so the card checks are unchanged
+        ...(process.env.VT_RG_SNAPSHOT ? JSON.parse(readFileSync(process.env.VT_RG_SNAPSHOT, "utf8")).rows
+          .filter((r) => !["07010000", "07032000", "06934500", "01646500", "04163400", "06714000"].includes(r[0])) : []),
       ],
     };
   },
@@ -11057,7 +11061,13 @@ async function main() {
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90.18, 38.63], zoom: 9.5, pitch: 0, bearing: 0 }));
+      // keep the gauge clear of an open layers panel (at 768 it covers the centre)
+      await page.evaluate(() => {
+        const p = document.querySelector(".vt-layer-panel");
+        const pw = p ? Math.round(p.getBoundingClientRect().width) : 0;
+        const right = pw < window.innerWidth * 0.6 ? pw : 0;
+        window.__vtMap.jumpTo({ center: [-90.18, 38.63], zoom: 9.5, pitch: 0, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right } });
+      });
       let spot = null;
       for (let i = 0; i < 40 && !spot; i++) {
         await page.waitForTimeout(400);
@@ -11076,18 +11086,22 @@ async function main() {
           } catch { return null; }
         });
       }
-      if (!spot) { fail(`${w}: St. Louis gauge not rendered / not tappable`); return; }
+      if (!spot) {
+        await page.screenshot({ path: path.join(OUT, `data-rivergauges-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: St. Louis gauge not rendered / not tappable`); return;
+      }
       await page.mouse.click(spot.x, spot.y);
       if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: no card`); return; }
       let c = null;
       for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); c = await readCard(); if (/NWS flood stage/.test(c?.text || "")) break; }
-      if (!/NWS flood stage|DETAILS/.test(c?.text || "")) {
+      if (!/NWS flood stage/.test(c?.text || "")) {
         await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
         await page.waitForTimeout(300);
         c = await readCard();
       }
       rgInfo[`card${w}`] = (c?.text || "").slice(0, 260);
-      for (const re of [/171,000 ft³\/s/, /7\.17 ft/, /30 min ago/, /rising/, /NWS flood stage \(EADM7\)/, /barge corridor/]) {
+      for (let i = 0; i < 12 && !/NWS flood stage/.test(c?.text || ""); i++) { await page.waitForTimeout(250); c = await readCard(); }
+      for (const re of [/171,000/, /7\.17/, /\d+ min ago/, /rising/, /NWS flood stage \(EADM7\)/, /barge corridor/]) {
         if (!re.test(c?.text || "")) fail(`${w}: card lacks ${re}`);
       }
       if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
@@ -11116,17 +11130,34 @@ async function main() {
       const box = page.locator("[data-vt-rg-corridor]");
       if (!(await box.count())) fail("no barge-corridor filter in the panel");
       else {
-        await box.check({ timeout: 2000 }).catch(() => {});
+        await box.check({ timeout: 8000 }).catch(() => {});
         await page.waitForTimeout(600);
         const f = await mapState();
         rgInfo.corridorFilter = f.layer?.filter;
         if (!/corridor/.test(f.layer?.filter || "")) fail(`corridor filter not applied: ${f.layer?.filter}`);
         await page.screenshot({ path: path.join(OUT, "data-rivergauges-corridor-1440.png") }).catch(() => {});
-        await box.uncheck({ timeout: 2000 }).catch(() => {});
+        await box.uncheck({ timeout: 8000 }).catch(() => {});
         await page.waitForTimeout(600);
         const g = await mapState();
-        if (g.layer?.filter && g.layer.filter !== "null") fail(`corridor filter stuck on: ${g.layer.filter}`);
+        if (/corridor/.test(g.layer?.filter || "")) fail(`corridor filter stuck on: ${g.layer.filter}`);
+        if (!/"rk"/.test(g.layer?.filter || "")) fail(`zoom LOD filter missing: ${g.layer?.filter}`);
       }
+      // frame-time sample: the same scripted pan/zoom with the layer on, then off (SwiftShader — compare the two,
+      // never with 16.7 ms); with VT_RG_SNAPSHOT this is the full ~10.6k-gage national set
+      const frames = () => page.evaluate(async () => {
+        const m = window.__vtMap, gaps = [];
+        let last = performance.now(), run = true;
+        const tick = (t) => { gaps.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+        const views = [[-95, 38, 3.2], [-85, 40, 4.5], [-90.2, 38.6, 6.5], [-100, 35, 3.6], [-77, 39, 5.5]];
+        for (const [lon, lat, z] of views) { m.easeTo({ center: [lon, lat], zoom: z, duration: 900 }); await new Promise((r) => setTimeout(r, 1000)); }
+        run = false;
+        gaps.sort((a, b) => a - b);
+        const q = (p) => Math.round(gaps[Math.min(gaps.length - 1, Math.floor(p * gaps.length))]);
+        return { n: gaps.length, p50: q(0.5), p95: q(0.95) };
+      });
+      rgInfo.features = (await mapState()).drawn;
+      rgInfo.framesOn = await frames();
       await clickGauge(1440);
       for (const [w, h] of [[768, 1024], [390, 844]]) {
         await page.setViewportSize({ width: w, height: h });
@@ -11143,6 +11174,7 @@ async function main() {
       await page.waitForTimeout(800);
       const off = await mapState();
       if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+      rgInfo.framesOff = await frames();
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
     }

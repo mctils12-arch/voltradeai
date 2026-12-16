@@ -328,7 +328,7 @@ import { cableExtraStatusNote, addCableLayers, addCableApproxLayer, addCableExtr
 import { withDatasetAge } from "@/lib/datasetAge";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
-import { decodeNational as rgDecode, corridorFilter as rgCorridorFilter, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
+import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
@@ -2075,7 +2075,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.rivergauges && (
                   <>
                     {rgFlowLegend().map((r) => <LegendIcon key={r.label} icon="vt-gauge" color={r.color} label={r.label} />)}
-                    <span className="vt-legend-note">symbol = USGS streamgage, colour = latest discharge (river size); low zoom shows the largest rivers first</span>
+                    <span className="vt-legend-note">symbol = USGS streamgage, colour = latest discharge (river size); below zoom 7 the largest rivers draw first, zoom in for every gage</span>
                   </>
                 )}
                 {enabled.earthquakes && (
@@ -13887,9 +13887,9 @@ export default function DataMapPage() {
             layout: {
               "icon-image": "vt-gauge",
               "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.45, 8, 0.8],
-              // LOD by collision: overlapping gauges yield to the more
-              // important one (corridor, then larger discharge) at low zoom
-              "icon-allow-overlap": ["step", ["zoom"], false, 9, true],
+              // density LOD is the rank filter below (tile-worker side, integer
+              // zooms) — no collision pass over ~10k symbols per frame
+              "icon-allow-overlap": true,
               "icon-ignore-placement": true,
               "symbol-sort-key": ["get", "sk"],
             } as any,
@@ -13899,8 +13899,7 @@ export default function DataMapPage() {
               "icon-halo-width": 1.3,
             },
           });
-          const f0 = rgCorridorFilter(rgCorridorRef.current);
-          if (f0) map.setFilter(RG_LAYER, f0 as any);
+          map.setFilter(RG_LAYER, rgLayerFilter(rgCorridorRef.current) as any);
           detach = attachLayerInteractions(map, RG_LAYER, (e: any) => {
             const f = e.features?.[0];
             if (!f) return;
@@ -13968,6 +13967,7 @@ export default function DataMapPage() {
         const age = d.time ? ` · polled ${Math.max(0, Math.round((Date.now() - d.time) / 60_000))} min ago` : "";
         setStatus("rivergauges", "active", fc.features.length,
           `USGS · ${fc.features.length.toLocaleString()} live gages${dropped ? ` (capped: ${dropped} of ${total} not drawn)` : ""}` +
+          ` · below zoom 7 the ${rgLodLimitAt(0).toLocaleString()}–${rgLodLimitAt(6).toLocaleString()} largest draw first` +
           `${d.served_from === "disk" ? " · last saved snapshot" : ""}${age} · provisional readings revise`);
       } catch {
         if (!stop) setStatus("rivergauges", "error");
@@ -13985,7 +13985,7 @@ export default function DataMapPage() {
     try { localStorage.setItem("vt-rg-corridor", rgCorridorOnly ? "1" : "0"); } catch (e) { void e; /* private mode: preference just isn't remembered */ }
     const map = mapRef.current;
     try {
-      if (map?.getLayer(RG_LAYER)) map.setFilter(RG_LAYER, rgCorridorFilter(rgCorridorOnly) as any);
+      if (map?.getLayer(RG_LAYER)) map.setFilter(RG_LAYER, rgLayerFilter(rgCorridorOnly) as any);
     } catch (e) { console.warn("[rivergauges] corridor filter:", e); }
   }, [rgCorridorOnly, mapReady]);
 

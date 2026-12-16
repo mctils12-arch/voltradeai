@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  decodeNational, corridorFilter, flowColorExpr, flowLegend, trendOf, gaugeStats, floodLines,
+  decodeNational, layerFilter, lodFilter, lodLimitAt, flowColorExpr, flowLegend, trendOf, gaugeStats, floodLines,
   fmtFlowCfs, fmtStageFt, siteTypeLabel, maxFeatures, vramBudget, dispose, bindDisposeMap,
   FLOW_CLASSES, STAGE_ONLY_COLOR, type NationalRow,
 } from "./riverGauges.ts";
@@ -39,9 +39,20 @@ test("decodeNational keeps absent readings absent and sorts the corridor first",
   assert.deepEqual(stl.geometry.coordinates, [-90.17978, 38.629]);
 });
 
-test("corridor filter toggles between all gauges and the 14-gauge barge corridor", () => {
-  assert.equal(corridorFilter(false), null);
-  assert.deepEqual(corridorFilter(true), ["==", ["get", "corridor"], 1]);
+test("layer filter: zoom LOD always, plus the 14-gauge barge corridor when asked", () => {
+  assert.deepEqual(layerFilter(false), lodFilter());
+  assert.deepEqual(layerFilter(true), ["all", lodFilter(), ["==", ["get", "corridor"], 1]]);
+  assert.deepEqual(lodFilter(), ["<", ["coalesce", ["get", "rk"], 0], ["step", ["zoom"], 700, 4, 1500, 5, 3000, 6, 6000, 7, 1e9]]);
+  assert.equal(lodLimitAt(3.2), 700);
+  assert.equal(lodLimitAt(5.5), 3000);
+  assert.equal(lodLimitAt(9), Infinity);
+});
+
+test("rank puts the corridor first, then larger discharge — so the LOD never hides a corridor gauge", () => {
+  const big: NationalRow = ["01", "big", -90, 30, 500000, 1, null, null, 1, 0, "ST"];
+  const { fc } = decodeNational([CREEK, big, STL]);
+  const rk = Object.fromEntries(fc.features.map((f) => [f.properties.site, f.properties.rk]));
+  assert.deepEqual([rk["07010000"], rk["01"], rk["04163400"]], [0, 1, 2]);
 });
 
 test("colour ramp: step over discharge with a distinct stage-only colour, legend in both unit systems", () => {
@@ -82,7 +93,10 @@ test("trendOf: 24 h change, direction, range and a 24-bar sparkline", () => {
 
 test("card stats state age from the reading's own time", () => {
   const stats = gaugeStats(decodeNational([STL]).fc.features[0].properties, (1797409800 + 1800) * 1000, "imperial");
-  assert.deepEqual(stats.map((k) => k.value), ["171,000 ft³/s", "7.17 ft", "30 min ago"]);
+  assert.deepEqual(stats.map((k) => k.value), ["171,000", "7.17", "30 min ago"]);
+  assert.deepEqual(stats.map((k) => k.label), ["Flow ft³/s", "Gage ht ft", "Age"]);
+  const none = gaugeStats({ site: "x", name: null, prov: 1, corridor: 0, st: null, sk: 0 }, 0, "metric");
+  assert.deepEqual(none.map((k) => k.value), ["not published", "not published", "unknown"]);
 });
 
 test("flood lines: NWS categories when linked, an honest none otherwise", () => {
@@ -93,7 +107,7 @@ test("flood lines: NWS categories when linked, an honest none otherwise", () => 
     observed: { stage: 7.17, unit: "ft", category: "no_flooding", t: "2026-12-16T08:30:00Z" },
   }, "imperial");
   assert.match(f, /EADM7/);
-  assert.match(f, /minor 30\.00 ft/);
+  assert.match(f, /minor 30\.0 ft/);
   assert.match(f, /below flood stage/);
   assert.equal(siteTypeLabel("LK"), "Lake / reservoir");
   assert.equal(siteTypeLabel(null), "site type not published");

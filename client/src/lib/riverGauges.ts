@@ -10,7 +10,7 @@
 // no predictive claim; the low-water barge signal stays gate-2-locked.
 
 import { downsampleByImportance } from "../render/layerContract.ts";
-import { fmtCubicMetersPerSec, fmtMeters, CFS_TO_M3S, type UnitSystem, getUnits } from "./units.ts";
+import { fmtCubicMetersPerSec, fmtMeters, CFS_TO_M3S, type UnitSystem, getUnits, splitUnit } from "./units.ts";
 import { fmtRelative } from "./timeDisplay.ts";
 
 // ── Law IV declaration ──────────────────────────────────────────────────────
@@ -73,6 +73,8 @@ export type NationalRow = [string, string | null, number, number, number | null,
 export interface GaugeProps {
   site: string; name: string | null; flow?: number; flowT?: number; stage?: number; stageT?: number;
   prov: number; corridor: number; st: string | null; sk: number;
+  /** importance rank, 0 = most important (corridor, then largest discharge) */
+  rk?: number;
 }
 
 function importance(r: NationalRow): number {
@@ -88,8 +90,12 @@ export function decodeNational(rows: NationalRow[]): {
 } {
   const valid = rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3]));
   const cap = downsampleByImportance(valid, maxFeatures, importance);
-  const features = cap.kept.map((r) => {
-    const p: GaugeProps = { site: r[0], name: r[1], prov: r[8], corridor: r[9], st: r[10], sk: -importance(r) };
+  // rank by importance (stable: ties keep input order) for the zoom LOD filter
+  const order = cap.kept.map((r, i) => ({ i, w: importance(r) })).sort((a, b) => b.w - a.w || a.i - b.i);
+  const rank = new Array<number>(cap.kept.length);
+  order.forEach((o, k) => { rank[o.i] = k; });
+  const features = cap.kept.map((r, i) => {
+    const p: GaugeProps = { site: r[0], name: r[1], prov: r[8], corridor: r[9], st: r[10], sk: -importance(r), rk: rank[i] };
     if (r[4] != null) { p.flow = r[4]; p.flowT = r[5] ?? undefined; }
     if (r[6] != null) { p.stage = r[6]; p.stageT = r[7] ?? undefined; }
     return { type: "Feature" as const, geometry: { type: "Point" as const, coordinates: [r[2], r[3]] as [number, number] }, properties: p };
@@ -97,9 +103,28 @@ export function decodeNational(rows: NationalRow[]): {
   return { fc: { type: "FeatureCollection", features }, total: cap.total, dropped: cap.dropped };
 }
 
-/** MapLibre filter for the barge-corridor view (null = all gauges). */
-export function corridorFilter(corridorOnly: boolean): unknown[] | null {
-  return corridorOnly ? ["==", ["get", "corridor"], 1] : null;
+/** Density LOD: how many of the most important gauges draw below each zoom
+ *  (MapLibre evaluates zoom in filters at integer levels, in the tile worker
+ *  — no per-frame collision pass over 10k symbols). Everything from z7. */
+export const LOD_STEPS: ReadonlyArray<readonly [number, number]> = [[0, 700], [4, 1500], [5, 3000], [6, 6000], [7, Infinity]];
+
+export function lodFilter(): unknown[] {
+  const e: unknown[] = ["step", ["zoom"], LOD_STEPS[0][1]];
+  for (const [z, n] of LOD_STEPS.slice(1)) e.push(z, Number.isFinite(n) ? n : 1e9);
+  return ["<", ["coalesce", ["get", "rk"], 0], e];
+}
+
+/** The layer's full filter: zoom LOD, plus the barge-corridor view. The 14
+ *  corridor gauges rank first, so the LOD never hides one. */
+export function layerFilter(corridorOnly: boolean): unknown[] {
+  return corridorOnly ? ["all", lodFilter(), ["==", ["get", "corridor"], 1]] : lodFilter();
+}
+
+/** How many gauges the LOD draws at zoom z (for the status line). */
+export function lodLimitAt(z: number): number {
+  let n = LOD_STEPS[0][1];
+  for (const [zz, nn] of LOD_STEPS) if (z >= zz) n = nn;
+  return n;
 }
 
 // ── trend (24–72 h) ─────────────────────────────────────────────────────────
@@ -145,8 +170,8 @@ export function trendOf(series: Array<[number, number]> | null | undefined): Tre
 const FT_TO_M = 0.3048;
 export const fmtFlowCfs = (cfs: number | null | undefined, s: UnitSystem = getUnits()) =>
   cfs == null ? "not published" : fmtCubicMetersPerSec(cfs * CFS_TO_M3S, s);
-export const fmtStageFt = (ft: number | null | undefined, s: UnitSystem = getUnits()) =>
-  ft == null ? "not published" : fmtMeters(ft * FT_TO_M, 2, s);
+export const fmtStageFt = (ft: number | null | undefined, s: UnitSystem = getUnits(), digits = 2) =>
+  ft == null ? "not published" : fmtMeters(ft * FT_TO_M, digits, s);
 
 const SITE_TYPES: Record<string, string> = {
   ST: "Stream", "ST-CA": "Canal", "ST-DCH": "Ditch", "ST-TS": "Tidal stream", LK: "Lake / reservoir",
@@ -160,9 +185,15 @@ export interface DetailKV { label: string; value: string }
 
 export function gaugeStats(p: GaugeProps, nowMs: number, s: UnitSystem = getUnits()): DetailKV[] {
   const t = Math.max(p.flowT ?? 0, p.stageT ?? 0);
+  // unit in the LABEL, number in the value (the chip row's convention —
+  // a "171,000 ft³/s" value truncates in a 390 px chip)
+  const chip = (label: string, formatted: string): DetailKV => {
+    const { num, unit } = splitUnit(formatted);
+    return unit ? { label: `${label} ${unit}`, value: num } : { label, value: formatted };
+  };
   return [
-    { label: "Flow", value: fmtFlowCfs(p.flow, s) },
-    { label: "Gage height", value: fmtStageFt(p.stage, s) },
+    chip("Flow", fmtFlowCfs(p.flow, s)),
+    chip("Gage ht", fmtStageFt(p.stage, s)),
     { label: "Age", value: t ? fmtRelative(t * 1000, nowMs) : "unknown" },
   ];
 }
@@ -185,7 +216,7 @@ export function floodLines(f: FloodInfo | null | undefined, s: UnitSystem = getU
   if ((f.stage_units || "ft") !== "ft") return `Flood stage: NWS ${f.lid} publishes stages in ${f.stage_units} (not shown).`;
   const c = f.categories;
   const parts = ([["action", c.action], ["minor", c.minor], ["moderate", c.moderate], ["major", c.major]] as const)
-    .filter(([, v]) => v != null).map(([k, v]) => `${k} ${fmtStageFt(v, s)}`);
+    .filter(([, v]) => v != null).map(([k, v]) => `${k} ${fmtStageFt(v, s, 1)}`);
   const o = f.observed;
   const now = o && o.stage != null
     ? `\nNWS observed ${fmtStageFt(o.stage, s)} — ${CAT_LABEL[o.category || ""] || o.category || "category not published"}`
