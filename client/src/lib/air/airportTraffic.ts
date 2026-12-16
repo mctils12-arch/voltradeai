@@ -13,6 +13,7 @@
 // the card says so. No flight-level data is in this answer.
 // Pure; pinned by airportTraffic.test.ts.
 
+import { fmtClockDay, getTimeMode, type TimeMode } from "../timeDisplay.js";
 const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -153,8 +154,11 @@ export function parseAirportTraffic(raw: unknown, codeIn: string): AirportTraffi
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "22:45Z", or "Nov 21 04:59Z" when it is not the UTC day of `nowMs` */
-export function zuluAt(ms: number, nowMs: number): string {
+/** "22:45Z", or "Nov 21 04:59Z" when it is not the UTC day of `nowMs` — in
+ *  Zulu; in the site-wide time setting otherwise (lib/timeDisplay.ts, Part
+ *  16: "4:45 PM EST", "Nov 20 11:59 PM EST") */
+export function zuluAt(ms: number, nowMs: number, mode: TimeMode = getTimeMode()): string {
+  if (mode !== "zulu") return fmtClockDay(ms, nowMs, { mode });
   const d = new Date(ms), n = new Date(nowMs);
   const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
   return d.getUTCFullYear() === n.getUTCFullYear() && d.getUTCMonth() === n.getUTCMonth() && d.getUTCDate() === n.getUTCDate() ? hm : `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} ${hm}`;

@@ -691,6 +691,19 @@ export class FlightTrackLayer implements CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
+  /** Run `fn` (setTail/setMarker calls) without asking MapLibre for a frame:
+   *  the new tail and marker are drawn by the next frame the map draws for
+   *  any other reason. The selected plane's paced path on an overloaded
+   *  renderer (datamap, selectedPlaneRidesFrames) uses this so the plane
+   *  advances on every frame the map draws anyway, without adding frames. */
+  withoutRepaint(fn: () => void): void {
+    const was = this.holdRepaint;
+    this.holdRepaint = true;
+    try { fn(); } finally { this.holdRepaint = was; }
+  }
+  private holdRepaint = false;
+  private repaint(): void { if (!this.holdRepaint) this.map?.triggerRepaint(); }
+
   /** Update the live moving tail only (cheap per-glide-tick path). */
   setTail(tail: TrackTail | null): void {
     this.tail = tail;
@@ -699,13 +712,13 @@ export class FlightTrackLayer implements CustomLayerInterface {
       ? buildQuadIndices(this.tailVerts.length / FT_VERT_STRIDE / FT_VERTS_PER_SEG)
       : null;
     this.tailDirty = this.tailVerts != null;
-    this.map?.triggerRepaint();
+    this.repaint();
   }
 
   /** Place/move the aircraft marker (null hides it). Cheap: uniforms only. */
   setMarker(m: TrackMarker | null): void {
     this.marker = m;
-    this.map?.triggerRepaint();
+    this.repaint();
   }
 
   getMarker(): TrackMarker | null {

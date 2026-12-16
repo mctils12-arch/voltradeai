@@ -5,6 +5,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseAirportTraffic, trafficHeadline, configLine, programWords, restartWords, restrictionLine, reasonWords, zuluAt, periodWords } from "./airportTraffic.ts";
+import { setTimeMode } from '../timeDisplay.js';
+// these assertions pin the Zulu rendering; the site-wide time setting
+// (Part 16, 2026-12-15) defaults to Local, tested in timeDisplay.test.ts
+setTimeMode('zulu');
 
 const NOW = Date.UTC(2026, 10, 20, 22, 48, 10);
 const at = (d: number, h: number, m: number) => Date.UTC(2026, 10, d, h, m, 0);

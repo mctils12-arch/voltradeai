@@ -7,6 +7,7 @@
 // WITH the user's unit system alongside via fmtKm; vertical through
 // fmtMeters (ft | m). Pure; no DOM.
 
+import { fmtClock, getTimeMode, type TimeMode } from "../timeDisplay.js";
 import { fmtKm, fmtMeters, type UnitSystem, getUnits } from "../units.ts";
 import { distMeters } from "./trackModel.ts";
 
@@ -85,7 +86,9 @@ export function withinMinima(sep: { horizNm: number; vertFt: number | null }): b
   return sep.horizNm < CA_HORIZ_NM && sep.vertFt != null && sep.vertFt < CA_VERT_FT;
 }
 
-/** "14:02:31 UTC" */
-export function fmtUtcTime(ms: number): string {
+/** "14:02:31 UTC" in Zulu; the site-wide time setting otherwise
+ *  (lib/timeDisplay.ts, Part 16: "9:02:31 AM EST") */
+export function fmtUtcTime(ms: number, mode: TimeMode = getTimeMode()): string {
+  if (mode !== "zulu") return fmtClock(ms, { mode, seconds: true });
   return new Date(ms).toISOString().slice(11, 19) + " UTC";
 }

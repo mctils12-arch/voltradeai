@@ -351,3 +351,16 @@ test('selected track at EVERY zoom: no depth test on either path; ribbons never 
   assert.match(vs, /uniform float u_minWidthPx;/);
   assert.match(vs, /float widthPx = max\(a_ext\.z, u_minWidthPx\);/);
 });
+
+test('withoutRepaint: tail and marker updates inside it ask MapLibre for no frame; outside it they do (2026-12-15)', () => {
+  const layer = new FlightTrackLayer();
+  let repaints = 0;
+  (layer as unknown as { map: { triggerRepaint(): void } }).map = { triggerRepaint: () => { repaints++; } };
+  layer.setMarker(null);
+  assert.equal(repaints, 1);
+  layer.withoutRepaint(() => { layer.setMarker(null); layer.setTail(null); });
+  assert.equal(repaints, 1, 'riding the frames the map draws anyway: no frame requested');
+  assert.throws(() => layer.withoutRepaint(() => { throw new Error('x'); }));
+  layer.setTail(null);
+  assert.equal(repaints, 2, 'the hold is released even when the update throws');
+});
