@@ -255,6 +255,66 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "comm_towers": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "comm_towers",
+   "version": "20261216T061616Z-31fc1a77",
+   "status": "published",
+   "built_at": "2026-12-16T06:16:16Z",
+   "builder": {
+    "script": "scripts/comm_towers_build.py",
+    "git_sha": "6fc2085301f6c70eadb24dd4c35564f7ba7ff0a7",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "FCC Antenna Structure Registration (weekly complete file r_tower.zip)",
+     "as_of": "2026-12-13",
+     "licence": "US government work (public domain)",
+     "id": "fcc-asr",
+     "url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 160607
+    }
+   ],
+   "source_date": "2026-12-13",
+   "licence": "US government work (public domain)",
+   "attribution": "FCC Antenna Structure Registration (public domain)",
+   "feature_count": 160607,
+   "coverage": {
+    "by_class.array": 3947,
+    "by_class.building": 3517,
+    "by_class.guyed": 19573,
+    "by_class.mono": 37729,
+    "by_class.other": 4189,
+    "by_class.tank": 1017,
+    "by_class.tower": 90635,
+    "by_status.constructed": 142081,
+    "by_status.granted": 18526
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/comm_towers.pmtiles",
+     "bytes": 13563962,
+     "sha256": "78580b6eadddc009c09fb214b5537a2b2b09ed4ae3f44902ce2ba108e5089738"
+    },
+    {
+     "path": "client/public/tiles/comm_towers.meta.json",
+     "bytes": 1377,
+     "sha256": "beb217af59b15f73cb1bb81efb658dd8de63e07d239b904a2198a22079e10246"
+    }
+   ],
+   "bytes": 13565339,
+   "content_hash": "sha256:31fc1a77efbc154245e0b8c184311695d5ead88751463abf692136e861e2e8a1",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "gem_chemicals": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "gem_chemicals",

@@ -431,6 +431,64 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(m + 13, m - 9); ctx.lineTo(m + 11, m - 1); ctx.lineTo(m + 3, m - 5); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(m - 13, m + 9); ctx.lineTo(m - 11, m + 1); ctx.lineTo(m - 3, m + 5); ctx.closePath(); ctx.fill();
   }),
+  // ── communication towers (2026-12-16, lib/commTowers.ts): one mast glyph per FCC ASR structure class ──
+  // lattice / free-standing tower: a tapering A-frame with cross bracing and an antenna tip
+  "vt-tower-lattice": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 3; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(m - 10, s - 3); ctx.lineTo(m, 7); ctx.lineTo(m + 10, s - 3); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - 7, s - 11); ctx.lineTo(m + 5, s - 19); ctx.moveTo(m + 7, s - 11); ctx.lineTo(m - 5, s - 19);
+    ctx.moveTo(m - 6.5, s - 12); ctx.lineTo(m + 6.5, s - 12); ctx.stroke();
+    ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(m, 7); ctx.lineTo(m, 2); ctx.stroke();
+  }),
+  // guyed tower: a thin mast held by guy wires to two anchors
+  "vt-tower-guyed": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 3.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m, 2); ctx.lineTo(m, s - 3); ctx.stroke();
+    ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(m, 8); ctx.lineTo(4, s - 4); ctx.moveTo(m, 8); ctx.lineTo(s - 4, s - 4);
+    ctx.moveTo(m, 19); ctx.lineTo(8, s - 4); ctx.moveTo(m, 19); ctx.lineTo(s - 8, s - 4); ctx.stroke();
+    ctx.fillRect(2, s - 5, 5, 3); ctx.fillRect(s - 7, s - 5, 5, 3);
+  }),
+  // monopole / pole / mast: one thick pole with a triangular antenna head
+  "vt-tower-mono": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.fillRect(m - 2.5, 12, 5, s - 15);
+    ctx.beginPath(); ctx.moveTo(m - 9, 5); ctx.lineTo(m + 9, 5); ctx.lineTo(m, 15); ctx.closePath(); ctx.fill();
+    ctx.fillRect(m - 7, s - 4, 14, 3);
+  }),
+  // building-mounted: a building block with a short mast on its roof
+  "vt-tower-building": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.fillRect(m - 11, m + 1, 22, s / 2 - 3);
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m + 3, m + 1); ctx.lineTo(m + 3, 4); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m - 2, 9); ctx.lineTo(m + 8, 9); ctx.stroke();
+  }),
+  // AM antenna array: three masts in a row on one base line
+  "vt-tower-array": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    for (const x of [8, s / 2, s - 8]) { ctx.beginPath(); ctx.moveTo(x, 6); ctx.lineTo(x, s - 6); ctx.stroke(); }
+    ctx.fillRect(3, s - 6, s - 6, 3);
+  }),
+  // tank / silo / stack carrying antennas: a tank on legs with a mast on top
+  "vt-tower-tank": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.ellipse(m, m - 2, 10, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m - 7, m + 3); ctx.lineTo(m - 9, s - 3); ctx.moveTo(m + 7, m + 3); ctx.lineTo(m + 9, s - 3);
+    ctx.moveTo(m, m + 4); ctx.lineTo(m, s - 3); ctx.moveTo(m, m - 9); ctx.lineTo(m, 2); ctx.stroke();
+  }),
+  // other or unstated structure carrying antennas: a hollow mast outline (the source says less)
+  "vt-tower-other": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 2.5; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(m - 9, s - 3); ctx.lineTo(m, 5); ctx.lineTo(m + 9, s - 3); ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(m, 5, 2.5, 0, Math.PI * 2); ctx.fill();
+  }),
   // substation: bordered square (electrical facility) enclosing a small bolt —
   // reads distinctly from a bare plant bolt, matching the map convention of a
   // boxed switchyard/transformer station.

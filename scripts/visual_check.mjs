@@ -10923,6 +10923,167 @@ async function main() {
                    tti: null, perf: {}, failures: opFailures, warnings: [], info: { offshorePlatforms: opInfo } });
   }
 
+  // ── COMMUNICATION TOWERS battery ([PIPELINE] 2026-12-16; the /data map's comm_towers layer,
+  // client/public/tiles/comm_towers.pmtiles + .meta.json via lib/commTowers.ts) ────────────────────────────
+  // FCC Antenna Structure Registration, real committed archive: nothing fetched or drawn while off; switched on,
+  // ONE symbol layer on a vector source whose icon expression draws a distinct registry glyph per structure class,
+  // the tallest towers drawn over the US at z3, and a legend that lists the seven classes from the same registry
+  // plus the four height colours; a tower in Texas at z10 opens the one card with its owner, heights, FAA study,
+  // marking, position confidence and source, no filler, inside the window at 1440, 768 and 390 (and the S24).
+  // Switched off, layer and source go. `--page commtowers` runs this battery alone.
+  if (!only || only === "data" || only === "commtowers") {
+    const ctFailures = [];
+    const ctInfo = {};
+    const fail = (m) => ctFailures.push("comm towers: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const ctErrors = [];
+    page.on("pageerror", (e) => ctErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "comm_towers");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/comm_towers\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const ICONS = ["vt-tower-lattice", "vt-tower-guyed", "vt-tower-mono", "vt-tower-building", "vt-tower-array", "vt-tower-tank", "vt-tower-other"];
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try { const l = m.getLayer("comm-towers"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("comm-towers", "icon-image")), color: JSON.stringify(m.getPaintProperty("comm-towers", "icon-color")) }; } catch {}
+      try { const s = m.getSource("comm-towers"); if (s) src = s.type; } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const clickTower = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97.2, 32.8], zoom: 10, pitch: 0, bearing: 0 }));
+      await settle();
+      let spot = null;
+      for (let i = 0; i < 20 && !spot; i++) {
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["comm-towers"] })) {
+              if (!f.properties.u) continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x < 80 || px.y < 100 || px.x > rect.width - 80 || px.y > rect.height - 100) continue;
+              const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (!el || el.tagName !== "CANVAS") continue;
+              const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["comm-towers"] });
+              if (hit.length && hit[0].properties.u) return { x: rect.left + px.x, y: rect.top + px.y, c: hit[0].properties.c };
+            }
+            return null;
+          } catch { return null; }
+        });
+        if (!spot) await page.waitForTimeout(500);
+      }
+      if (!spot) { fail(`${w}: no tower symbol rendered around Fort Worth at z10`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a tower opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      ctInfo[`card${w}`] = { cls: spot.c, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Status", "Structure", "Overall height above ground", "Height above mean sea level", "Ground elevation", "Owner", "FAA study number", "Painting and lighting", "ASR registration", "Position", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/ ft$/.test(c?.facts["Overall height above ground"] || "")) fail(`${w}: height reads "${c?.facts["Overall height above ground"]}" (imperial default)`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-commtowers-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (tileCalls.length) fail(`${tileCalls.length} tile/meta requests before the layer is switched on`);
+      if (!(await flip("comm_towers", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      ctInfo.layer = st?.layer?.type; ctInfo.source = st?.src;
+      if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one symbol layer on a vector source)`);
+      for (const icon of ICONS) if (!(st?.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await settle();
+      ctInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["comm-towers"] }).length);
+      if (!(ctInfo.renderedZ3 > 0)) fail("no tall tower drawn over the US at z3");
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate((icons) => ({
+        icons: icons.filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length,
+        heights: Array.from(document.querySelectorAll("[data-vt-tower-height]")).map((el) => getComputedStyle(el.querySelector("i")).backgroundColor),
+      }), ICONS);
+      ctInfo.legend = legend;
+      if (legend.icons !== ICONS.length) fail(`the legend lists ${legend.icons} of the ${ICONS.length} structure classes`);
+      const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+      const drawn = (st?.layer?.color || "").match(/#[0-9a-f]{6}/gi) || [];
+      if (legend.heights.length !== 4) fail(`the legend has ${legend.heights.length} height rows`);
+      for (const rgb of legend.heights) if (!drawn.some((h) => hexToRgb(h) === rgb)) fail(`legend height chip ${rgb} is not a colour the map draws`);
+      await page.screenshot({ path: path.join(OUT, "data-commtowers-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickTower(1440);
+      await page.screenshot({ path: path.join(OUT, "data-commtowers-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickTower(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("comm_towers", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of ctErrors) fail("pageerror: " + e);
+    console.log("\n[COMM TOWERS] " + JSON.stringify(ctInfo) + (ctFailures.length ? "\n  ✗ " + ctFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-commtowers", width: 1440, label: "comm-towers", screenshot: path.join(OUT, "data-commtowers-1440.png"),
+                   tti: null, perf: {}, failures: ctFailures, warnings: [], info: { commTowers: ctInfo } });
+  }
+
   // ── PIPELINES battery ([PRODUCT] 2026-12-07; the /data map's pipelines layer, zoom-gated PMTiles
   // client/public/tiles/pipelines.pmtiles + pipelines.meta.json via lib/pipelines.ts) ──────────────────────
   // Owner 2026-12-07: "add ... pipe lines and the info on them". Driven through the real map with the real committed

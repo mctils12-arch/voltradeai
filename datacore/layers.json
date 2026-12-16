@@ -2345,6 +2345,28 @@
    }
   },
   {
+   "id": "comm_towers",
+   "name": "Communication towers (FCC registered)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "FCC Antenna Structure Registration, weekly complete file r_tower.zip (US government work, public domain), compiled by scripts/comm_towers_build.py into zoom-gated PMTiles (imagery check: research/comm_towers_alignment_2026-12-16.md)",
+   "description": "160,607 antenna structures registered with the FCC (Antenna Structure Registration, weekly complete file of 2026-12-13): 142,081 constructed and 18,526 granted but not yet reported built. One mast symbol per structure class (tower, guyed tower, monopole/pole/mast, building-mounted, AM array element, tank/silo/stack, other); colour = overall height above ground. Cancelled, dismantled, terminated and dismissed registrations are left out. Positions as registered (NAD83). Owner shown for organisations only; individuals read \"individual owner\". Tallest from zoom 0, all from zoom 9. RAW overlay, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US government work (public domain); individuals' owner names withheld by our privacy rule",
+    "commercialOk": true,
+    "coverage": "US states, DC and territories: structures that need FCC registration (generally over 200 ft / 61 m, or near an airport); most small cell sites and rooftop antennas are not registered",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "offshore_platforms",
    "name": "Offshore oil & gas platforms",
    "kind": "raw",
