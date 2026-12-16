@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import {
-  PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, PIPE_STATUS_ORDER, PIPE_STATUS_DASH, PIPELINE_MAX_FEATURES,
+  PIPE_SUBSTANCE_ORDER, PIPE_SUBSTANCE_COLOR, PIPE_SUBSTANCE_LABEL, PIPE_STATUS_ORDER, PIPE_STATUS_DASH, PIPELINE_MAX_FEATURES, PIPELINE_HALO_LAYER_ID, PIPELINE_LABEL_LAYER_ID,
   PIPELINE_LAYER_ID, PIPELINE_SOURCE_ID, PIPELINE_SOURCE_LAYER, PIPELINE_ZOOMS, NOT_IN_SOURCES, PIPELINE_FLOW_NOTE,
   pipelineLayerDef, pipeColorExpression, addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote,
   pipeStatusClass, pipeStatusClassExpression, pipeStatusLegendRows, PIPE_STATUS_CLASS_DASH, PIPE_STATUS_CLASS_ORDER,
@@ -49,7 +49,8 @@ test("add then remove leaves nothing behind (teardown on toggle-off)", () => {
   };
   addPipelineLayer(map, "http://x/tiles/pipelines.pmtiles");
   addPipelineLayer(map, "http://x/tiles/pipelines.pmtiles");
-  assert.deepEqual([...layers.keys()], [PIPELINE_LAYER_ID]);
+  // line hierarchy (2026-12-16): the dark-class halo under the line, the collision-culled name labels above it
+  assert.deepEqual([...layers.keys()], [PIPELINE_HALO_LAYER_ID, PIPELINE_LAYER_ID, PIPELINE_LABEL_LAYER_ID]);
   assert.equal(sources.get(PIPELINE_SOURCE_ID)?.url, "pmtiles://http://x/tiles/pipelines.pmtiles");
   assert.equal(removePipelineLayer(map), true);
   assert.equal(layers.size + sources.size, 0);

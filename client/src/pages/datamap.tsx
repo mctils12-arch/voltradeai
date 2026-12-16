@@ -322,6 +322,7 @@ import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/
 import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
+import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, lineWidthExpression, lineOpacityExpression, lineLabelLayerDef } from "@/lib/lineHierarchy";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
@@ -9092,6 +9093,13 @@ export default function DataMapPage() {
     // voltage as a number; -1 = missing/unparseable (to-number fallback)
     const V = ["to-number", ["get", "voltage"], -1] as any;
     const isLine = ["match", ["get", "power"], ["line", "minor_line", "cable"], true, false] as any;
+    // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): width grows with the
+    // voltage tag inside every class; minor/untagged lines fade below z9 so the
+    // trunk network reads first with every line layer on. Untagged = lowest.
+    const PW = lineWidthExpression(POWER_LINE_STYLE) as any;
+    const PO = lineOpacityExpression(POWER_LINE_STYLE, 1) as any;
+    const HW = lineWidthExpression(HIFLD_LINE_STYLE) as any;
+    const HO = lineOpacityExpression(HIFLD_LINE_STYLE, 1) as any;
     const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle"].includes(l.type));
     const add = (def: any) => { if (!map.getLayer(def.id)) map.addLayer(def, firstMarker?.id); };
     // click/hover handlers to detach on cleanup (mapInteractions contract —
@@ -9146,23 +9154,24 @@ export default function DataMapPage() {
             paint: { "fill-color": "rgba(74,222,128,0.10)", "fill-outline-color": "rgba(74,222,128,0.5)" } });
       add({ id: `${src}-unknown`, type: "line", source: src, "source-layer": "power",
             minzoom: 8, filter: ["all", isLine, ["<", V, 0]],
-            paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": 0.9, "line-dasharray": [2, 2] } });
+            paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": PW, "line-opacity": PO, "line-dasharray": [2, 2] } });
       add({ id: `${src}-low`, type: "line", source: src, "source-layer": "power",
             minzoom: 11, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000]],
-            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": 0.8 } });
+            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": PW, "line-opacity": PO } });
       add({ id: `${src}-mv`, type: "line", source: src, "source-layer": "power",
             minzoom: 6, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],
-            paint: { "line-color": "rgba(56,189,248,0.75)",
-                     "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.8, 12, 2] } });
+            paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW, "line-opacity": PO } });
       add({ id: `${src}-hv`, type: "line", source: src, "source-layer": "power",
             filter: ["all", isLine, [">=", V, 230000]],
-            paint: { "line-color": "rgba(250,204,21,0.9)",
-                     "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1, 12, 3] } });
+            paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW, "line-opacity": PO } });
+      // named ≥100 kV lines, line-placed and collision-culled (the higher voltage's name wins)
+      const lbl = lineLabelLayerDef(`${src}-label`, src, POWER_LINE_STYLE, { sourceLayer: "power", minzoom: 9, minImportance: 0.45, color: "#fef9c3", filter: isLine });
+      if (lbl && !map.getLayer(lbl.id as string)) map.addLayer(lbl as any);
       if (role) {
         const p = plans[role.fam];
         // each sublayer's own minzoom, as declared above
         const own: Array<[string, number | undefined]> = [
-          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined],
+          ["substation", 9], ["plant", 9], ["unknown", 8], ["low", 11], ["mv", 6], ["hv", undefined], ["label", 9],
         ];
         for (const [sub, mz] of own) {
           const id = `${src}-${sub}`;
@@ -9175,7 +9184,7 @@ export default function DataMapPage() {
     };
     const removeGrid = (src: string) => {
       try {
-        [`${src}-hv`, `${src}-mv`, `${src}-low`, `${src}-unknown`, `${src}-substation`, `${src}-plant`]
+        [`${src}-label`, `${src}-hv`, `${src}-mv`, `${src}-low`, `${src}-unknown`, `${src}-substation`, `${src}-plant`]
           .forEach((id) => { if (map.getLayer(id)) map.removeLayer(id); });
         if (map.getSource(src)) map.removeSource(src);
       } catch {}
@@ -9275,18 +9284,16 @@ export default function DataMapPage() {
         }
         add({ id: `${hSrc}-unknown`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["<", V, 0],
-              paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": 0.9, "line-dasharray": [2, 2] } });
+              paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": HW, "line-opacity": HO, "line-dasharray": [2, 2] } });
         add({ id: `${hSrc}-low`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 6, filter: ["all", [">=", V, 0], ["<", V, 100000]],
-              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": 0.8 } });
+              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW, "line-opacity": HO } });
         add({ id: `${hSrc}-mv`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["all", [">=", V, 100000], ["<", V, 230000]],
-              paint: { "line-color": "rgba(56,189,248,0.85)",
-                       "line-width": ["interpolate", ["linear"], ["zoom"], 4, 0.7, 12, 2.2] } });
+              paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW, "line-opacity": HO } });
         add({ id: `${hSrc}-hv`, type: "line", source: hSrc, "source-layer": "power",
               filter: [">=", V, 230000],
-              paint: { "line-color": "rgba(250,204,21,1)",
-                       "line-width": ["interpolate", ["linear"], ["zoom"], 3, 1.1, 12, 3.2] } });
+              paint: { "line-color": "rgba(250,204,21,1)", "line-width": HW, "line-opacity": HO } });
         gridDetach.push(attachLayerInteractions(map,
           [`${hSrc}-hv`, `${hSrc}-mv`, `${hSrc}-low`, `${hSrc}-unknown`], (e: any) => {
             const f = e.features?.[0]; if (!f) return;
