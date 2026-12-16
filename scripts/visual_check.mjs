@@ -15524,7 +15524,9 @@ async function main() {
       const v = document.querySelector("[data-vt-camera-viewer]");
       if (!v) return null;
       const r = v.getBoundingClientRect();
-      return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), bottom: Math.round(window.innerHeight - r.bottom),
+      // measured against the MAP PAGE (top bar above, a phone's tab bar below), not the window
+      const pg = document.querySelector("[data-vt-map]")?.getBoundingClientRect() || { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      return { left: Math.round(r.left - pg.left), top: Math.round(r.top - pg.top), right: Math.round(pg.right - r.right), bottom: Math.round(pg.bottom - r.bottom),
         w: Math.round(r.width), h: Math.round(r.height), img: !!v.querySelector(".vt-cam-img img"), age: (v.querySelector("[data-vt-camera-age]")?.textContent || "").trim(),
         text: v.textContent || "", pageOver: document.documentElement.scrollWidth - window.innerWidth };
     });
