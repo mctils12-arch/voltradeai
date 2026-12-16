@@ -16,6 +16,11 @@
 // exactly one ship, a "Replay" entry reads that object's track ONCE, on the
 // press, through the cards' own read and asks (lib/search/searchReplay.ts),
 // and opens the Time Machine only when the card would.
+// STANDING ENTRIES (2026-12-16; the analyst and the Time Machine left the
+// rail): with the field focused and nothing typed the sheet shows "Replay
+// this view" and "Ask the analyst" (lib/search/searchEntries.ts). They are
+// the standing way into the two panels, so neither depends on what was typed
+// and "Replay this view" opens the panel even if its range is refused.
 // Nothing visual moves from a map event (Law I): only a pick or a key press.
 // Keyboard: "/" or Ctrl/Cmd-K focuses the field (unless another field has
 // focus); arrows walk the results; Enter picks; Escape closes.
@@ -25,7 +30,8 @@ import { iconDataURL } from "@/lib/mapIcons";
 import { AIRPORT_COORDS } from "@/lib/faaAirports";
 import { flatResults, isSearchHotkey, moveActive, searchMap, type PlaneRowLike, type SearchAnswer, type SearchResult } from "@/lib/search/mapSearch";
 import { SHIP_DEBOUNCE_MS, fetchShipFind, shipHits, shipNote, shipQueryOf, type ShipFindAnswer, type ShipHit } from "@/lib/search/shipFind";
-import { VIEW_REPLAY_SPAN_SEC, askSearchReplay, isReplayViewQuery, replayTargetOf, viewReplayAsk } from "@/lib/search/searchReplay";
+import { VIEW_REPLAY_SPAN_SEC, askSearchReplay, isReplayViewQuery, replayTargetOf } from "@/lib/search/searchReplay";
+import { isAnalystQuery, openViewReplay } from "@/lib/search/searchEntries";
 import { openReplay } from "@/lib/replay/openReplay";
 import type { GpRecord } from "@/lib/orbital/tle";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
@@ -50,8 +56,10 @@ export interface MapSearchProps {
   onOpenKey: () => void;
   /** fly to a ship and open its card (the vessels layer's click path); returns a note or null */
   onOpenShip: (h: ShipHit) => string | null;
-  /** the map's current view [west, south, east, north], for "Replay this view" */
-  getViewBbox: () => [number, number, number, number] | null;
+  /** open the Time Machine plain (live, its own default window): the fallback when a view replay is refused */
+  onOpenTimeMachine: () => void;
+  /** open the analyst pane (the page's lazy chunk; this component loads none of it) */
+  onOpenAnalyst: () => void;
 }
 
 export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
@@ -122,13 +130,22 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
     });
   };
   useEffect(() => () => replayAbortRef.current?.abort(), []);
-  // "Replay this view": the Time Machine on the current view, the last 6 h
+  // "Replay this view": the Time Machine on the current view, the last 6 h.
+  // The camera is not moved (no box is sent: searchReplay.viewReplayAsk).
+  // It always opens the panel (plain, if the range is refused): with the rail
+  // button gone this entry is the standing way in.
   const showViewReplay = isReplayViewQuery(text);
   const doViewReplay = () => {
-    const res = openReplay(viewReplayAsk(pRef.current.getViewBbox(), Date.now() / 1000));
-    if (!res.ok) { setNote(`Replay: the Time Machine refused (${res.error})`); return; }
+    openViewReplay(Date.now() / 1000, { openReplay, openPlain: pRef.current.onOpenTimeMachine });
     setNote(null);
     close();
+  };
+  // "Ask the analyst": opens the existing pane (the sheet closes first; the pane docks in this slot)
+  const showAnalyst = isAnalystQuery(text);
+  const doAnalyst = () => {
+    setNote(null);
+    close();
+    pRef.current.onOpenAnalyst();
   };
   useEffect(() => { setActive(flat.length ? 0 : -1); }, [flat]);
 
@@ -207,7 +224,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   let optIndex = -1;
   return (
     <div className="vt-map-search" ref={rootRef} data-vt-map-search>
-      <div className="vt-map-search-field">
+      <div className="vt-map-search-field" tabIndex={-1} data-vt-map-search-park>
         <Search size={15} aria-hidden className="vt-map-search-glass" />
         <input
           ref={inputRef}
@@ -243,11 +260,21 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
             </button>
           </div>
           <AirlineGroupNav prefix={p.airFilter} onFly={p.onFly} />
-          {showViewReplay && (
-            <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay-view"
-                    onClick={doViewReplay} title="Open the Time Machine on what this view shows, over the last 6 hours">
-              {`▶ Replay this view (last ${VIEW_REPLAY_SPAN_SEC / 3600} h)`}
-            </button>
+          {(showViewReplay || showAnalyst) && (
+            <div className="vt-map-search-entries" data-testid="map-search-entries">
+              {showViewReplay && (
+                <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay-view"
+                        onClick={doViewReplay} title="Open the Time Machine on what this view shows, over the last 6 hours">
+                  {`▶ Replay this view (last ${VIEW_REPLAY_SPAN_SEC / 3600} h)`}
+                </button>
+              )}
+              {showAnalyst && (
+                <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-ask-analyst"
+                        onClick={doAnalyst} title="Open the analyst: ask a question answered strictly from the platform's own data">
+                  Ask the analyst
+                </button>
+              )}
+            </div>
           )}
           {replayTarget && (
             <button type="button" className="vt-satfinder-chip vt-map-search-replay" data-testid="map-search-replay"

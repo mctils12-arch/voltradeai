@@ -1451,6 +1451,99 @@ async function wakeChrome(page) {
   }, null, { timeout: 2000 }).catch(() => {});
 }
 
+// ── THE WAY INTO THE ANALYST AND THE TIME MACHINE (2026-12-16) ──────────────
+// Owner: "Features the owner no longer uses (the Analyst chat, the Time Machine as a standing button) leave the
+// main view." Their rail buttons are gone. A person now opens either panel from the search sheet's RESTING state:
+// press the search field (nothing typed), then "Ask the analyst" or "Replay this view". Every battery that used to
+// press a rail button opens its panel through these two helpers and then makes the assertions it always made.
+// RAIL_GONE: what must never be on the page again.
+const RAIL_GONE = '[data-vt-rail-btn="analyst"], [data-vt-rail-btn="timescrub"], [data-vt-analyst], [data-vt-timescrub], .vt-map-analyst-btn, .vt-map-timescrub-btn';
+/** Press the search field and find one of the sheet's standing entries, with nothing typed. Returns
+ *  { entry, fails }: the entry must be there, visible, hit-testable, and at least 44 px tall below 768 px. */
+async function searchSheetEntry(page, testid, label) {
+  const fails = [];
+  const input = page.locator('[data-testid="map-search-input"]');
+  if (!(await input.count())) return { entry: null, fails: ["no search field on the map page (the only way in)"] };
+  try {
+    await input.click({ timeout: 4000 });
+    if ((await input.inputValue()) !== "") await input.fill("");
+  } catch (e) {
+    return { entry: null, fails: [`the search field could not be pressed (${String(e?.message || e).split("\n")[0]})`] };
+  }
+  const entry = page.locator(`[data-testid="${testid}"]`);
+  if (!(await entry.waitFor({ state: "visible", timeout: 4000 }).then(() => true).catch(() => false))) {
+    return { entry: null, fails: [`the search sheet at rest (field focused, nothing typed) shows no "${label}" entry`] };
+  }
+  const geo = await entry.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { w: r.width, h: r.height, inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+      hit: !!hit && (hit === el || el.contains(hit)), text: (el.textContent || "").trim(), vw: innerWidth };
+  });
+  if (!geo.inView) fails.push(`the "${label}" entry is not inside the viewport`);
+  if (!geo.hit) fails.push(`the "${label}" entry is covered (not hit-testable at its centre)`);
+  if (geo.vw < 768 && geo.h < 43.5) fails.push(`the "${label}" entry is ${Math.round(geo.h)} px tall on a phone (44 px touch target)`);
+  return { entry, fails, text: geo.text };
+}
+/** Open the analyst pane from the search sheet. Returns { ok, fails }. */
+async function openAnalystFromSearch(page) {
+  const { entry, fails, text } = await searchSheetEntry(page, "map-search-ask-analyst", "Ask the analyst");
+  if (!entry) return { ok: false, fails };
+  if (text !== "Ask the analyst") fails.push(`the analyst entry reads "${text}", not "Ask the analyst"`);
+  await entry.click({ timeout: 3000 }).catch((e) => fails.push(`the "Ask the analyst" entry could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+  await page.waitForSelector("[data-vt-analyst-panel]", { timeout: 8000 }).catch(() => null);
+  if (await page.locator('[data-testid="map-search-sheet"]').count()) fails.push("the search sheet stayed open after \"Ask the analyst\"");
+  return { ok: true, fails };
+}
+/** Open the Time Machine from the search sheet ("Replay this view"). Returns { ok, fails }.
+ *  The entry opens the panel on a FIXED range (the last 6 h, playing from its start). The rail button opened it
+ *  on its ORDINARY window: ending now, 24 h, 5 min steps. `ordinary: true` goes on from the entry to that same
+ *  state the way a person does, with the panel's own controls ("Back to now", its window and step selects), so a
+ *  battery written against the ordinary window checks exactly the page it always checked.
+ *  THE CAMERA DOES NOT MOVE, in either form: the rail button never moved it, and the entry is the standing way in
+ *  now. Every open through this helper checks it (centre within 0.01 deg, zoom within 0.01, pitch and bearing
+ *  within 0.1 deg of where the battery had them). Before the view replay stopped sending a box, the entry swung a
+ *  zoomed-out globe's camera 40 deg of longitude and about 24 deg of latitude (read at -40, 30, zoom 2.2). */
+async function openTimeMachineFromSearch(page, { ordinary = false } = {}) {
+  const cam = await page.evaluate(() => {
+    const m = window.__vtMap; if (!m) return null;
+    const c = m.getCenter();
+    return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
+  }).catch(() => null);
+  const { entry, fails } = await searchSheetEntry(page, "map-search-replay-view", "Replay this view");
+  if (!entry) return { ok: false, fails };
+  await entry.click({ timeout: 3000 }).catch((e) => fails.push(`the "Replay this view" entry could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+  const opened = await page.waitForSelector("[data-vt-timescrub-slider]", { timeout: 12000 }).catch(() => null);
+  if (await page.locator('[data-testid="map-search-sheet"]').count()) fails.push("the search sheet stayed open after \"Replay this view\"");
+  if (opened && ordinary) {
+    await page.click("[data-vt-timescrub-replay-clear]", { timeout: 4000 }).catch(() => fails.push("no 'Back to now' on the panel the entry opened: the ordinary window cannot be reached"));
+    await page.selectOption("[data-vt-timescrub-window]", "86400", { timeout: 4000 }).catch(() => fails.push("the panel's window select has no 24h option"));
+    await page.selectOption("[data-vt-timescrub-step]", "300", { timeout: 4000 }).catch(() => fails.push("the panel's step select has no 5 min option"));
+    // back at "now" the world's clock is live again: the HISTORICAL badge the fixed range raised has gone
+    await page.waitForFunction(() => !document.querySelector('[data-testid="time-axis-badge"]'), null, { timeout: 6000 })
+      .catch(() => fails.push("the HISTORICAL badge stayed up after 'Back to now'"));
+  }
+  let framed = null;
+  if (opened && cam) {
+    // long enough for a camera move the panel started to show (a fitBounds runs for more than this), then settled
+    await page.waitForTimeout(400);
+    await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 6000 }).catch(() => {});
+    framed = await page.evaluate((c) => {
+      const m = window.__vtMap; if (!m) return null;
+      const k = m.getCenter();
+      const r = (x) => Math.round(x * 1000) / 1000;
+      let dLng = k.lng - c.center[0];
+      dLng = ((dLng + 540) % 360) - 180; // the short way round
+      return { dZoom: r(m.getZoom() - c.zoom), dLng: r(dLng), dLat: r(k.lat - c.center[1]), dPitch: r(m.getPitch() - c.pitch), dBearing: r(m.getBearing() - c.bearing) };
+    }, cam).catch(() => null);
+    if (!framed) fails.push("the camera could not be read after the Time Machine opened");
+    else if (Math.abs(framed.dZoom) > 0.01 || Math.abs(framed.dLng) > 0.01 || Math.abs(framed.dLat) > 0.01 || Math.abs(framed.dPitch) > 0.1 || Math.abs(framed.dBearing) > 0.1) {
+      fails.push(`opening the Time Machine from the search sheet moved the camera (zoom ${framed.dZoom >= 0 ? "+" : ""}${framed.dZoom}, centre ${framed.dLng},${framed.dLat} deg, pitch ${framed.dPitch}, bearing ${framed.dBearing}): the view is already the view, nothing may frame it`);
+    }
+  }
+  return { ok: true, fails, framed };
+}
+
 // ── REACHED LATE (2026-12-07) ───────────────────────────────────────────────
 // `--late <seconds>`: every page that states how old its data is (CLOCKED_PAGES and the flight-restrictions battery)
 // runs with its clock that many seconds ahead of the harness's. That is what such a page sees when it is reached, or
@@ -7046,7 +7139,8 @@ async function main() {
       } catch (e) {
         if (!e?.skip) checks.failures.push("globe: driver error — " + (e?.message || e));
       }
-      // ── W6 ANALYST PANE (console charter, 2026-07-07): [data-vt-analyst]
+      // ── W6 ANALYST PANE (console charter, 2026-07-07): the search sheet's
+      // "Ask the analyst" entry (its rail button left the page 2026-12-16)
       // opens the chat panel; the panel must sit fully inside the viewport
       // at every width (SELF-SEE rule — no overflow past the viewport
       // bottom), its input + send control must be reachable and
@@ -7062,13 +7156,15 @@ async function main() {
       try {
         if (!cfg.map) throw { skip: true };
         page.on("request", onAnalystReq);
-        const aBtn = page.locator("[data-vt-analyst]");
-        if (!(await aBtn.count())) {
-          checks.failures.push("analyst: [data-vt-analyst] control missing");
+        // 2026-12-16: the rail button must be ABSENT, and the sheet's entry is the control (present, visible,
+        // 44 px on a phone, and it opens the pane: openAnalystFromSearch)
+        if (await page.locator(RAIL_GONE).count()) checks.failures.push("analyst: an analyst or Time Machine rail button is on the page (both left the main view: owner's layout, removed 2026-12-16)");
+        const aWay = await openAnalystFromSearch(page);
+        for (const f of aWay.fails) checks.failures.push("analyst: " + f);
+        if (!aWay.ok) {
+          checks.failures.push("analyst: its control (the search sheet's \"Ask the analyst\" entry) is missing");
           throw { skip: true };
         }
-        await wakeChrome(page);
-        await aBtn.click();
         // the pane is a lazy chunk: wait past the Suspense fallback for the
         // real input, not just the panel shell
         const aPanel = await page.waitForSelector("[data-vt-analyst-panel]", { timeout: 8000 }).catch(() => null);
@@ -7107,7 +7203,7 @@ async function main() {
             // (phone is a bottom sheet — transient, closable, same accepted
             // behavior as the detail-card sheet over the zoom cluster)
             if (innerWidth >= 640) {
-              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", "[data-vt-analyst]", "[data-vt-timescrub]"]) {
+              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]"]) { // 2026-12-16: the analyst and Time Machine buttons left the rail (their absence is asserted where this battery opens the pane); the search field, their way in, steps aside for the pane by design
                 const el = document.querySelector(sel);
                 if (!el) { fails.push(`analyst: map control ${sel} missing with pane open`); continue; }
                 const b = el.getBoundingClientRect();
@@ -7148,8 +7244,11 @@ async function main() {
       } finally {
         page.off("request", onAnalystReq);
       }
-      // ── W3 TIME SCRUBBER (console charter): [data-vt-timescrub] opens the
-      // replay panel. Unlike the analyst pane, opening this panel is EXPECTED
+      // ── W3 TIME SCRUBBER (console charter): the search sheet's "Replay this
+      // view" entry (its rail button left the page 2026-12-16) opens the
+      // replay panel; the battery goes on to the panel's ordinary window, the
+      // state the rail button opened (openTimeMachineFromSearch, ordinary).
+      // Unlike the analyst pane, opening this panel is EXPECTED
       // to fire a read-only GET on open — the battery asserts at least one
       // fires, catching a silent-fetch regression, the mirror image of the
       // analyst's never-fires assertion. TIME MACHINE v2 T-2 (2026-08-13):
@@ -7166,13 +7265,15 @@ async function main() {
       try {
         if (!cfg.map) throw { skip: true };
         page.on("request", onSnapshotReq);
-        const tsBtn = page.locator("[data-vt-timescrub]");
-        if (!(await tsBtn.count())) {
-          checks.failures.push("timescrub: [data-vt-timescrub] control missing");
+        // 2026-12-16: the rail button must be ABSENT, and the sheet's entry is the control (present, visible,
+        // 44 px on a phone, and it opens the panel: openTimeMachineFromSearch)
+        if (await page.locator(RAIL_GONE).count()) checks.failures.push("timescrub: an analyst or Time Machine rail button is on the page (both left the main view: owner's layout, removed 2026-12-16)");
+        const tsWay = await openTimeMachineFromSearch(page, { ordinary: true });
+        for (const f of tsWay.fails) checks.failures.push("timescrub: " + f);
+        if (!tsWay.ok) {
+          checks.failures.push("timescrub: its control (the search sheet's \"Replay this view\" entry) is missing");
           throw { skip: true };
         }
-        await wakeChrome(page);
-        await tsBtn.click();
         const tsPanel = await page.waitForSelector("[data-vt-timescrub-panel]", { timeout: 8000 }).catch(() => null);
         const tsSlider = await page.waitForSelector("[data-vt-timescrub-slider]", { timeout: 8000 }).catch(() => null);
         if (!tsPanel) {
@@ -7304,7 +7405,7 @@ async function main() {
               }
             }
             if (innerWidth >= 640) {
-              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", "[data-vt-analyst]", "[data-vt-timescrub]"]) {
+              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", ...(innerWidth >= 1280 ? ['[data-testid="map-search-input"]'] : [])]) { // 2026-12-16: the analyst and Time Machine buttons left the rail; the search field is their way in (below 1280 px it steps aside for the panel by design)
                 const el = document.querySelector(sel);
                 if (!el) { fails.push(`timescrub: map control ${sel} missing with panel open`); continue; }
                 const b = el.getBoundingClientRect();
@@ -7527,15 +7628,16 @@ async function main() {
         if (!outside) checks.failures.push("railmenu: no blank spot in the top bar to press outside the menu (harness needs one)");
         const panels = [
           { tag: "", open: null },
-          { tag: "+analyst", open: "[data-vt-analyst]", panel: "[data-vt-analyst-panel]", ready: "[data-vt-analyst-input]", close: '[data-vt-analyst-panel] [aria-label="Close analyst"]' },
-          { tag: "+timescrub", open: "[data-vt-timescrub]", panel: "[data-vt-timescrub-panel]", ready: "[data-vt-timescrub-slider]", close: '[data-vt-timescrub-panel] [aria-label="Close time machine"]' },
+          // the way in is the search sheet since 2026-12-16 (the Time Machine on its ordinary window, as the rail button opened it)
+          { tag: "+analyst", open: () => openAnalystFromSearch(page), panel: "[data-vt-analyst-panel]", ready: "[data-vt-analyst-input]", close: '[data-vt-analyst-panel] [aria-label="Close analyst"]' },
+          { tag: "+timescrub", open: () => openTimeMachineFromSearch(page, { ordinary: true }), panel: "[data-vt-timescrub-panel]", ready: "[data-vt-timescrub-slider]", close: '[data-vt-timescrub-panel] [aria-label="Close time machine"]' },
         ];
         for (const id of menuIds) {
           for (const sc of panels) {
             const who = `railmenu ${id}${sc.tag}`;
             if (sc.open) {
               await wakeChrome(page);
-              await page.click(sc.open, { timeout: 2000 }).catch(() => {});
+              await sc.open().catch(() => {});
               await page.waitForSelector(sc.ready, { timeout: 8000 }).catch(() => null);
               await page.waitForTimeout(450); // the panel's 0.18s entry animation
               if (!(await page.locator(sc.panel).count())) { checks.failures.push(`${who}: the panel did not open, so the combination was not checked`); continue; }
@@ -7544,7 +7646,9 @@ async function main() {
             const base = await railSnap(id);
             const btn = base.rail[id];
             if (!btn) { checks.failures.push(`${who}: its button carries no [data-vt-rail-btn="${id}"]`); continue; }
-            if (Object.keys(base.rail).length < 5) checks.failures.push(`${who}: only ${Object.keys(base.rail).length} rail buttons carry [data-vt-rail-btn] (fullscreen, globe, analyst, style, time machine expected)`);
+            // 2026-12-16: exactly the three that are left. The analyst and Time Machine buttons are gone, and a
+            // fourth button of any kind is a failure too (was: at least five, those two among them).
+            if (Object.keys(base.rail).sort().join(",") !== "fullscreen,globe,style") checks.failures.push(`${who}: the rail's [data-vt-rail-btn] buttons are ${Object.keys(base.rail).sort().join(", ") || "none"} (exactly fullscreen, globe, style expected: the analyst and the Time Machine left the rail)`);
             if (base.menu) checks.failures.push(`${who}: menu already open before its button was pressed`);
             const px = btn.x + btn.w / 2, py = btn.y + btn.h / 2;
             if (!vp.touch) {
@@ -7711,9 +7815,10 @@ async function main() {
           }
           // v2.4 CONTROL OCCLUSION: with the panel OPEN, no map control may
           // sit under it (the production defect: zoom buttons covered).
-          // [data-vt-globe] added W1, [data-vt-analyst] added W6 (console
-          // charter): both are registered map controls like the others.
-          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", "[data-vt-analyst]", "[data-vt-timescrub]"]) {
+          // [data-vt-globe] added W1. 2026-12-16: the analyst and Time
+          // Machine buttons left the rail; the search field, the way into
+          // both, is the registered map control in their place.
+          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", '[data-testid="map-search-input"]']) {
             const el = document.querySelector(sel);
             if (!el) { fails.push(`self-see: map control ${sel} missing`); continue; }
             const r = el.getBoundingClientRect();
@@ -7751,10 +7856,12 @@ async function main() {
         // 639px rule for the full finding — but it stays wired so a future
         // content/layout change that does cause an overlap gets caught).
         if (vp.w > 639 && vp.w <= 1279) {
-          const aBtnCombo = page.locator("[data-vt-analyst]");
-          if (await aBtnCombo.count()) {
-            await wakeChrome(page);
-            await aBtnCombo.click().catch(() => {});
+          // 2026-12-16: the pane opens from the search sheet (was: its rail button, skipped in silence when the
+          // button was not found; a way in that is missing with the layers panel open is now a failure)
+          const aWayCombo = await openAnalystFromSearch(page);
+          for (const f of aWayCombo.ok ? aWayCombo.fails : []) checks.failures.push("self-see: with the layers panel open, " + f);
+          if (!aWayCombo.ok) checks.failures.push("self-see: with the layers panel open the analyst cannot be opened from the search sheet — " + aWayCombo.fails.join("; "));
+          else {
             const aPanelCombo = await page.waitForSelector("[data-vt-analyst-panel]", { timeout: 4000 }).catch(() => null);
             if (aPanelCombo) {
               await page.waitForTimeout(300);
@@ -7930,7 +8037,7 @@ async function main() {
               const r = f.getBoundingClientRect(); const body = f.querySelector(".vt-legend-body");
               const host = document.querySelector(".vt-map-page").getBoundingClientRect();
               const over = [];
-              for (const sel of [".vt-map-fs-btn", ".vt-map-globe-btn", ".vt-map-analyst-btn", ".vt-map-timescrub-btn", ".vt-rail-menu", ".vt-nav-fab", ".vt-map-fab", ".vt-map-statusbar"]) {
+              for (const sel of [".vt-map-fs-btn", ".vt-map-globe-btn", ".vt-rail-menu", ".vt-map-search-field", ".vt-nav-fab", ".vt-map-fab", ".vt-map-statusbar"]) {
                 for (const e of document.querySelectorAll(sel)) { const q = e.getBoundingClientRect(); if (q.width > 0 && q.height > 0 && !(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom)) over.push(sel); }
               }
               let minFont = 99, smallText = "";
@@ -8326,7 +8433,7 @@ async function main() {
           // v2.4 occlusion rule re-checked WITH fields on: enabling a layer
           // grows the attribution strip — it may not spread under controls
           // (the 390px defect this caught: 2-line attribution over zoom-out).
-          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", "[data-vt-analyst]", "[data-vt-timescrub]"]) {
+          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", '[data-testid="map-search-input"]']) { // 2026-12-16: the search field stands where the analyst and Time Machine buttons stood (it is the way into both)
             const el = document.querySelector(sel);
             if (!el) { fails.push(`fields-on: map control ${sel} missing`); continue; }
             const r = el.getBoundingClientRect();
@@ -12465,12 +12572,17 @@ async function main() {
         await assertHeld("layers panel open", "layers-panel");
         await page.click('[aria-label="Collapse layers panel"]', { timeout: 3000 }).catch(() => {});
         // the Time Machine open
+        // (2026-12-16: opened from the search sheet and closed with the panel's own X; it was the rail button, twice)
         await page.mouse.move(Math.round(railBox.x + 30), Math.round(railBox.y));
-        await page.click("[data-vt-timescrub]", { timeout: 3000 }).catch((e) => fail(`@${tag}: Time Machine button: ${e.message.split("\n")[0]}`));
+        {
+          const tmWay = await openTimeMachineFromSearch(page, { ordinary: true });
+          for (const f of tmWay.fails) fail(`@${tag}: Time Machine from the search sheet: ${f}`);
+          if (!(await page.locator("[data-vt-timescrub-panel]").count())) fail(`@${tag}: the Time Machine did not open from the search sheet (the hold went untested)`);
+        }
         await page.mouse.move(Math.round(w * 0.75), Math.round(h * 0.3)).catch(() => {});
         await assertHeld("Time Machine open", "time-machine");
         await page.screenshot({ path: path.join(OUT, `data-chromefade-held-tm-${tag}.png`) }).catch(() => {});
-        await page.click("[data-vt-timescrub]", { timeout: 3000 }).catch(() => {});
+        await page.click('[data-vt-timescrub-panel] [aria-label="Close time machine"]', { timeout: 3000 }).catch((e) => fail(`@${tag}: the Time Machine's close control: ${e.message.split("\n")[0]}`));
         // a rail menu open (the pointer stays on it: a mouse leaving closes it by design)
         await page.click(".vt-preset-chip", { timeout: 3000 }).catch((e) => fail(`@${tag}: style button: ${e.message.split("\n")[0]}`));
         await assertHeld("rail menu open", "rail-menu");
@@ -14403,6 +14515,14 @@ async function main() {
   //             opens the Time Machine focused on it
   //   view      "Replay this view" with nothing typed (and for "time machine") opens the Time Machine on the view, the
   //             slider spanning the last 6 hours
+  //   rail      (2026-12-16; owner: the analyst and the Time Machine "leave the main view") at 1440, 768, 390 and the
+  //             S24 viewport (412x915): the rail holds exactly fullscreen, globe and style, evenly spaced with no hole,
+  //             and neither removed button; the sheet AT REST (field pressed, nothing typed) shows "Replay this view"
+  //             and "Ask the analyst", each 44 px tall below 768 px; each opens its panel and closes the sheet; the
+  //             analyst's code is not requested before its entry is pressed, and no question is ever sent; a panel
+  //             closed while focus is inside it (its X; Escape from its close button) parks focus on the search
+  //             field's frame, never on <body>, and the next Tab is the field; closed by Escape with nothing focused,
+  //             focus is not moved
   // `--page mapsearch` runs this battery alone.
   if (!only || only === "data" || only === "mapsearch") {
     const msFailures = [];
@@ -14742,6 +14862,166 @@ async function main() {
           const gt = await geometry();
           if (gt.over.length) fail(`with the Time Machine open the search covers ${gt.over.join(", ")}`);
           msInfo[`replay_view_${vp.w}`] = `panel ${!!panel}, span ${span ? span[1] - span[0] : null} s`;
+        }
+        if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
+      } catch (e) {
+        fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
+      }
+      await ctx.close();
+    }
+    // RAIL: the two buttons are gone and the search sheet is the way into both panels
+    for (const vp of [{ w: 1440, h: 900 }, { w: 768, h: 1024 }, { w: 390, h: 844 }, { w: 412, h: 915, s24: true }]) {
+      const tag = vp.s24 ? "s24" : String(vp.w);
+      const fail = (m) => msFailures.push(`map search @${tag} (rail): ${m}`);
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.s24 ? 2 : 1, isMobile: vp.w < 640, hasTouch: vp.w < 640 });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      const chunkReqs = [];
+      let analystPosts = 0;
+      page.on("request", (r) => {
+        try {
+          const u = new URL(r.url());
+          if (/\/assets\/(AnalystPane|TimeScrubber)-[^/]+\.js$/.test(u.pathname)) chunkReqs.push(u.pathname.replace(/^.*\/(AnalystPane|TimeScrubber)-.*$/, "$1"));
+          if (u.pathname === "/api/analyst") analystPosts++;
+        } catch {}
+      });
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+        await page.addInitScript(() => {
+          try {
+            sessionStorage.setItem("vt-gov-off", "1");
+            localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["aircraft"], camera: { lng: -40, lat: 30, zoom: 2.2, bearing: 0, pitch: 0 } }));
+          } catch {}
+        });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton") && !!document.querySelector("[data-vt-map-search]"))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        // 1 ── the rail: three buttons, no hole, neither removed button
+        const rail = await page.evaluate((gone) => {
+          const rows = [...document.querySelectorAll("[data-vt-rail-btn]")].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { k: el.getAttribute("data-vt-rail-btn"), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+          }).sort((a, b) => a.top - b.top);
+          return { rows, gone: document.querySelectorAll(gone).length, labels: [...document.querySelectorAll(".vt-map-page button[aria-label]")].map((b) => b.getAttribute("aria-label")).filter((l) => /analyst|time machine/i.test(l || "")) };
+        }, RAIL_GONE);
+        msInfo[`rail_${tag}`] = rail.rows.map((r) => `${r.k}@${r.top}`).join(" ");
+        if (rail.gone) fail(`${rail.gone} analyst / Time Machine rail button(s) on the page`);
+        if (rail.labels.length) fail(`a standing button labelled ${JSON.stringify(rail.labels)} is on the map page`);
+        if (rail.rows.map((r) => r.k).join(",") !== "fullscreen,globe,style") fail(`the rail holds ${rail.rows.map((r) => r.k).join(", ") || "nothing"} (top to bottom), not fullscreen, globe, style`);
+        else {
+          for (const r of rail.rows) if (Math.abs(r.w - 44) > 0.5 || Math.abs(r.h - 44) > 0.5) fail(`rail button ${r.k} is ${r.w}x${r.h}, not 44x44`);
+          if (new Set(rail.rows.map((r) => r.left)).size !== 1) fail(`the rail's buttons do not share one left edge (${rail.rows.map((r) => r.left).join(", ")})`);
+          const steps = rail.rows.slice(1).map((r, i) => Math.round((r.top - rail.rows[i].top) * 10) / 10);
+          if (new Set(steps).size !== 1) fail(`the rail has a hole: its buttons are ${steps.join(" and ")} px apart (tops ${rail.rows.map((r) => r.top).join(", ")})`);
+          else if (Math.abs(steps[0] - 50) > 0.5) fail(`the rail's buttons are ${steps[0]} px apart, not 50 (44 px button + 6 px gap)`);
+        }
+        await wakeChrome(page);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-rail-${tag}.png`) }).catch(() => {});
+        if (chunkReqs.length) fail(`panel code was requested before anything was opened (${chunkReqs.join(", ")}): closed must load none`);
+        // 2 ── the sheet at rest shows both entries
+        const rest = {};
+        for (const [id, label] of [["map-search-replay-view", "Replay this view"], ["map-search-ask-analyst", "Ask the analyst"]]) {
+          const e = await searchSheetEntry(page, id, label);
+          for (const f of e.fails) fail(`sheet at rest: ${f}`);
+          rest[id] = !!e.entry;
+        }
+        const restGeo = await page.evaluate(() => {
+          const sh = document.querySelector('[data-testid="map-search-sheet"]');
+          const r = sh?.getBoundingClientRect();
+          const a = document.querySelector('[data-testid="map-search-replay-view"]')?.getBoundingClientRect();
+          const b = document.querySelector('[data-testid="map-search-ask-analyst"]')?.getBoundingClientRect();
+          return { sheet: r ? r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight : false,
+            overlap: a && b ? !(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top) : null,
+            typed: document.querySelector('[data-testid="map-search-input"]')?.value ?? null };
+        });
+        if (!restGeo.sheet) fail("the sheet at rest is not inside the viewport");
+        if (restGeo.overlap) fail("the two entries overlap each other");
+        if (restGeo.typed !== "") fail(`the field holds "${restGeo.typed}" at rest`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsearch-rest-${tag}.png`) }).catch(() => {});
+        // …and typing a name that is not a request for it puts the analyst entry away; asking for it by name brings it back
+        const input = page.locator('[data-testid="map-search-input"]');
+        await input.fill("JFK");
+        await page.waitForTimeout(350);
+        if (await page.locator('[data-testid="map-search-ask-analyst"]').count()) fail('"JFK" still shows "Ask the analyst"');
+        await input.fill("analyst");
+        await page.waitForTimeout(350);
+        if (!(await page.locator('[data-testid="map-search-ask-analyst"]').count())) fail('"analyst" shows no "Ask the analyst" entry');
+        await input.fill("");
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(200);
+        // where focus is, as the page reports it
+        const focusAt = () => page.evaluate(() => {
+          const a = document.activeElement;
+          return !a || a === document.body ? "body" : a.matches("[data-vt-map-search-park]") ? "park" : a.matches('[data-testid="map-search-input"]') ? "input" : `${a.tagName.toLowerCase()}.${String(a.className).split(" ")[0]}`;
+        });
+        // three ways a panel closes: its X (focus is on the X), Escape with focus inside the panel (a keyboard
+        // user), and Escape with nothing focused. The first two took focus away with the panel: it parks on the
+        // search field's frame and the next Tab is the field. The third took nothing: focus is not moved.
+        const HOWS = ["x", "escape", "idle"];
+        const closeAndPark = async (what, panelSel, how) => {
+          const words = how === "x" ? "its X" : how === "escape" ? "Escape (focus inside it)" : "Escape (nothing focused)";
+          const closeSel = `${panelSel} [aria-label="Close ${what}"]`;
+          if (how === "x") await page.click(closeSel, { timeout: 3000 }).catch(() => fail(`${what}: close control unclickable`));
+          else {
+            if (how === "escape") await page.focus(closeSel, { timeout: 3000 }).catch(() => fail(`${what}: its close control cannot take focus`));
+            else await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
+            await page.keyboard.press("Escape");
+          }
+          await page.waitForTimeout(350);
+          if (await page.locator(panelSel).count()) { fail(`${what}: still open after ${words}`); return; }
+          const at = await focusAt();
+          if (how === "idle") {
+            if (at !== "body") fail(`${what}: closed with ${words}, focus was moved to ${at} (nothing was taken, nothing should move)`);
+            return;
+          }
+          if (at !== "park") fail(`${what}: after closing with ${words} focus is on ${at}, not the search field's frame`);
+          await page.keyboard.press("Tab");
+          const next = await focusAt();
+          if (next !== "input") fail(`${what}: after closing with ${words}, Tab went to ${next}, not the search field`);
+          await page.keyboard.press("Escape");
+          await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : null));
+          await page.waitForTimeout(150);
+        };
+        // 3 ── the analyst: opens from its entry, a lazy chunk, never sends, closes, focus parks
+        for (const how of HOWS) {
+          const before = chunkReqs.filter((c) => c === "AnalystPane").length;
+          if (how === "x" && before) fail("the analyst's code was requested before its entry was pressed");
+          const a = await openAnalystFromSearch(page);
+          for (const f of a.fails) fail(`analyst: ${f}`);
+          const aInput = await page.waitForSelector("[data-vt-analyst-input]", { timeout: 8000 }).catch(() => null);
+          if (!aInput) { fail(`analyst: the pane did not open from the sheet's entry (${how})`); continue; }
+          if (how === "x") {
+            if (!chunkReqs.includes("AnalystPane")) fail("analyst: the pane opened without its lazy chunk being requested (it is no longer a separate chunk?)");
+            await page.waitForTimeout(450);
+            await page.screenshot({ path: path.join(OUT, `data-mapsearch-analyst-open-${tag}.png`), animations: "disabled" }).catch(() => {});
+            if (await page.locator(RAIL_GONE).count()) fail("analyst: a removed rail button appeared with the pane open");
+            const st = await page.evaluate(() => ({ open: document.querySelector(".vt-map-page")?.getAttribute("data-vt-analyst-open"), holds: window.__vtChrome ? window.__vtChrome.state().holds : null }));
+            if (st.open !== "true") fail(`analyst: the page reports data-vt-analyst-open=${st.open} with the pane open`);
+          }
+          await closeAndPark("analyst", "[data-vt-analyst-panel]", how);
+        }
+        if (analystPosts) fail(`analyst: ${analystPosts} POST /api/analyst fired (nothing was asked)`);
+        // 4 ── the Time Machine: opens from its entry on the view's last 6 h, closes, focus parks
+        for (const how of HOWS) {
+          const cam0 = await page.evaluate(() => { const m = window.__vtMap; const c = m.getCenter(); return { lng: c.lng, lat: c.lat, zoom: m.getZoom() }; });
+          const t = await openTimeMachineFromSearch(page);
+          for (const f of t.fails) fail(`time machine: ${f}`);
+          const line = await page.waitForSelector("[data-vt-timescrub-replaying]", { timeout: 12000 }).catch(() => null);
+          if (!line) { fail(`time machine: the panel did not open on a replay from the sheet's entry (${how})`); continue; }
+          if (how === "x") {
+            await page.waitForTimeout(450);
+            await page.screenshot({ path: path.join(OUT, `data-mapsearch-tm-open-${tag}.png`), animations: "disabled" }).catch(() => {});
+            if (await page.locator(RAIL_GONE).count()) fail("time machine: a removed rail button appeared with the panel open");
+            const st = await page.evaluate(() => ({ open: document.querySelector(".vt-map-page")?.getAttribute("data-vt-timescrub-open"), text: document.querySelector("[data-vt-timescrub-replaying]")?.textContent || "" }));
+            if (st.open !== "true") fail(`time machine: the page reports data-vt-timescrub-open=${st.open} with the panel open`);
+            if (!/Replaying planes and ships/.test(st.text)) fail(`time machine: the panel's line reads "${st.text.slice(0, 80)}"`);
+            msInfo[`tm_camera_${tag}`] = t.framed ? `zoom ${cam0.zoom.toFixed(2)} ${t.framed.dZoom >= 0 ? "+" : ""}${t.framed.dZoom}, centre moved ${t.framed.dLng},${t.framed.dLat} deg (must be 0: checked in the helper)` : "not read";
+          }
+          await closeAndPark("time machine", "[data-vt-timescrub-panel]", how);
         }
         if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
       } catch (e) {

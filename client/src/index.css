@@ -3341,13 +3341,17 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* a page shorter than the menu: it scrolls inside its max-height (only then —
    an always-on overflow would clip the pill rows' drop shadows) */
 .vt-rail-flyout[data-vt-rail-scroll="true"] { overflow-y: auto; overscroll-behavior: contain; }
-/* Style presets (worldview-globe G1) — FOURTH button in the top-left
+/* Style presets (worldview-globe G1) — THIRD and last button in the top-left
    control column (2026-07-22: human "should look the same as those other
    icons and not be placed behind them" — was overlapping the fullscreen
    button at the same 12/12 slot). Collapsed = a 44px icon button matching
-   fullscreen/globe/analyst; hover/click opens the base-style pills to the
-   RIGHT as a rail menu; mouse-leave closes. */
-.vt-preset-switch { top: 162px; }
+   fullscreen/globe; hover/click opens the base-style pills to the
+   RIGHT as a rail menu; mouse-leave closes.
+   162 → 112 (2026-12-16): the analyst button (112) and the Time Machine
+   button (212) left the rail (owner: both "leave the main view"; they open
+   from the search sheet), so the style button moves up into the freed slot
+   and the rail is three buttons with no hole: 12 / 62 / 112. */
+.vt-preset-switch { top: 112px; }
 .vt-preset-chip {
   appearance: none; flex: 0 0 auto;
   width: 44px; height: 44px; border-radius: 10px;
@@ -3501,24 +3505,12 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.88) hue-rotate(180deg) brightness(1.05); }
 
 /* ── W6 ANALYST pane (console charter) ──────────────────────────────────
-   Toggle: third 44px control in the top-left column (fullscreen 12px,
-   globe 62px, analyst 112px). Panel: desktop/tablet side panel anchored
+   No rail button since 2026-12-16 (it opens from the search sheet's "Ask
+   the analyst" entry). Panel: desktop/tablet side panel anchored
    RIGHT of the control column (left 64px) so it can never cover the
    column, the bottom-left zoom/scale cluster, or the top-right layers
    panel (width capped to clear an open 320px panel at 768px). Phone:
    bottom sheet, same pattern as the detail card (.vt-site-card). */
-.vt-map-analyst-btn {
-  position: absolute; top: 112px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-analyst-btn:hover { color: var(--accent-bright); }
-.vt-map-analyst-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-.vt-map-analyst-btn:active { transform: scale(0.96); }
-
 .vt-analyst-panel {
   position: absolute; z-index: 12;
   left: 64px; top: 12px;
@@ -3707,28 +3699,13 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-filings-table td { word-break: break-word; overflow-wrap: anywhere; }
 
 /* ── W3 TIME SCRUBBER panel (console charter) ─────────────────────────────
-   Toggle: fourth 44px control in the top-left column (fullscreen 12px,
-   globe 62px, analyst 112px, time machine 162px) — same family, same
-   anchor rule as the analyst button above it. Panel: compact side panel
-   anchored right of the control column at desktop/tablet, bottom sheet at
-   phone widths — identical layout family to the analyst panel, just a
-   fixed short height (no scrolling message list to size around). */
-.vt-map-timescrub-btn {
-  /* moved 162 → 212 (2026-07-22): the always-visible preset icon button
-     now owns the 4th slot (162); the conditional time-scrubber tacks on
-     below it so the always-on column stays contiguous and nothing
-     overlaps (was colliding with the preset button). */
-  position: absolute; top: 212px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-timescrub-btn:hover { color: var(--accent-bright); }
-.vt-map-timescrub-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-.vt-map-timescrub-btn:active { transform: scale(0.96); }
-
+   No rail button since 2026-12-16 (it opens from the search sheet's "Replay
+   this view" entry and from a plane's or ship's card). Panel: compact side
+   panel anchored right of the control column at desktop/tablet (left 64px,
+   top 162px: under the search field and the HISTORICAL badge's row, where it
+   has always been), bottom sheet at phone widths — identical layout family
+   to the analyst panel, just a fixed short height (no scrolling message
+   list to size around). */
 .vt-timescrub-panel {
   position: absolute; z-index: 12;
   left: 64px; top: 162px;
@@ -6674,3 +6651,11 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 @media (max-width: 1279px) {
   .vt-map-page[data-vt-timescrub-open="true"] .vt-map-search { display: none; }
 }
+/* the sheet's standing entries (2026-12-16: "Replay this view" and "Ask the analyst", the way into the two panels
+   that left the rail): one wrapping row of the Replay entry's own chips */
+.vt-map-search-entries { display: flex; flex-wrap: wrap; align-items: center; }
+/* when the analyst or the Time Machine closes, focus parks on the field's frame (MapSearch: data-vt-map-search-park)
+   instead of falling to the page: a keyboard user sees the frame lit and the next Tab is the field; after a mouse or
+   touch close the frame looks as it does at rest */
+.vt-map-search-field:focus { outline: none; }
+.vt-map-search-field:focus:not(:focus-visible) { border-color: rgba(77, 159, 255, 0.25); }

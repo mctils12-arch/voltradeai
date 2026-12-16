@@ -10,6 +10,13 @@
 // at left 12, tops 12/62/112/162/212, 44px; map page 1440x844, 768x968,
 // 390x732), and the source assertions pin the structure that makes the bug
 // impossible — a fixed slot, an out-of-flow menu.
+//
+// 2026-12-16: the analyst and Time Machine buttons left the rail (owner: both
+// "leave the main view"; they open from the search sheet). The rail is now
+// three buttons at tops 12/62/112 with the style menu in the third slot. The
+// five-button cases below stay as measured (they are cases of the placement
+// rule, which did not change); the "three-button rail" cases after them are
+// today's page, and the source assertions pin today's structure.
 // Run: npx tsx --test client/src/lib/railFlyout.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -190,6 +197,73 @@ test("a phone bottom sheet is a control to step around; only a page-filling box 
   assert.equal(p.top, 149, "6px above the sheet, 13px above its button's top");
 });
 
+// ── the three-button rail (2026-12-16): fullscreen 12, globe 62, style 112 ──
+const RAIL3_TOPS = [12, 62, 112];
+const STYLE3 = railButton(112);
+const otherButtons3 = RAIL3_TOPS.filter((t) => t !== STYLE3.top).map(railButton);
+
+test("three-button rail: the rail has no hole (44px buttons, 6px apart)", () => {
+  for (let i = 1; i < RAIL3_TOPS.length; i++) assert.equal(RAIL3_TOPS[i] - RAIL3_TOPS[i - 1], 50, "44px button + 6px gap");
+  assert.equal(STYLE3.top, RAIL3_TOPS[RAIL3_TOPS.length - 1], "the style menu is the last button, in the slot the analyst button left");
+});
+
+for (const [label, container] of [
+  ["1440 desktop", { width: 1440, height: 844 }],
+  ["768 tablet", { width: 768, height: 968 }],
+  ["390 phone", { width: 390, height: 732 }],
+] as const) {
+  test(`three-button rail, ${label}: the menu opens right of the rail, level with its button, on the page`, () => {
+    const p = placeRailFlyout({ anchor: STYLE3, container, measure: styleMenu, obstacles: otherButtons3 });
+    assert.equal(p.mode, "beside");
+    assert.equal(p.left, STYLE3.left + STYLE3.width + RAIL_FLYOUT_GAP);
+    assert.equal(p.top, STYLE3.top);
+    const b = boxOf(p, p.maxWidth);
+    assert.ok(b.left + b.width <= container.width - RAIL_FLYOUT_MARGIN, "inside the right edge");
+    assert.ok(b.top + b.height <= container.height - RAIL_FLYOUT_MARGIN, "inside the bottom edge");
+    for (const btn of RAIL3_TOPS.map(railButton)) assert.equal(overlapArea(b, btn), 0, "covers no rail button");
+  });
+}
+
+test("three-button rail: the time machine open under the menu's row: the menu steps aside, covering nothing", () => {
+  // .vt-timescrub-panel: left 64, top 162 (unchanged). The menu beside its button (top 112, 90 tall) would
+  // reach 40px into the panel.
+  const timescrub: Box = { left: 64, top: 162, width: 300, height: 240 };
+  const obstacles = [...otherButtons3, timescrub];
+  const container = { width: 1440, height: 844 };
+  const p = placeRailFlyout({ anchor: STYLE3, container, measure: styleMenu, obstacles });
+  assert.equal(p.mode, "shifted");
+  const b = boxOf(p, p.maxWidth);
+  for (const o of obstacles) assert.equal(overlapArea(b, o), 0);
+  assert.equal(overlapArea(b, STYLE3), 0, "its own button stays uncovered");
+  assert.ok(b.left >= 62 && b.top >= RAIL_FLYOUT_MARGIN);
+  assert.ok(b.left + b.width <= container.width - RAIL_FLYOUT_MARGIN && b.top + b.height <= container.height - RAIL_FLYOUT_MARGIN);
+  // the smallest move: up beside the rail (46px) rather than 308px to the right
+  assert.equal(p.left, 62);
+  assert.equal(p.top, timescrub.top - RAIL_FLYOUT_GAP - b.height);
+});
+
+test("three-button rail: a full-height panel beside the rail (analyst pane): the menu opens past it, on its button's row", () => {
+  const analyst: Box = { left: 64, top: 12, width: 360, height: 820 };
+  const obstacles = [...otherButtons3, analyst];
+  const p = placeRailFlyout({ anchor: STYLE3, container: { width: 1440, height: 844 }, measure: styleMenu, obstacles });
+  assert.equal(p.mode, "shifted");
+  assert.equal(p.top, STYLE3.top);
+  assert.equal(p.left, analyst.left + analyst.width + RAIL_FLYOUT_GAP);
+  assert.equal(overlapArea(boxOf(p, p.maxWidth), analyst), 0);
+});
+
+test("three-button rail, phone: the menu clears the time machine's sheet without moving", () => {
+  // the sheet as measured at 390 (8, 307.4, 374x414.6); the phone menu is 320x152. From the third slot the
+  // menu ends at 264, above the sheet's top edge: beside its button, level with it.
+  const sheet: Box = { left: 8, top: 307.4, width: 374, height: 414.6 };
+  const phoneMenu = () => ({ width: 320, height: 152 });
+  const p = placeRailFlyout({ anchor: STYLE3, container: { width: 390, height: 732 }, measure: phoneMenu, obstacles: [...otherButtons3, sheet] });
+  assert.equal(p.mode, "beside");
+  assert.equal(p.left, 62);
+  assert.equal(p.top, STYLE3.top);
+  assert.equal(overlapArea({ left: p.left, top: p.top, width: 320, height: 152 }, sheet), 0);
+});
+
 test("width floor and touching boxes", () => {
   assert.equal(railFlyoutMaxWidth(STYLE, 100), RAIL_FLYOUT_MIN_WIDTH);
   assert.equal(railFlyoutMaxWidth(STYLE, 1440), 1440 - 62 - RAIL_FLYOUT_MARGIN);
@@ -221,14 +295,18 @@ test("the rail slot is a fixed 44px box and its menu is out of flow", () => {
 test("the style menu's slot no longer lays its menu out beside the button", () => {
   const sw = block(".vt-preset-switch");
   assert.doesNotMatch(sw, /inline-flex|align-items/, "the centring flex row that moved the button 23px");
-  assert.match(sw, /top:\s*162px/, "fourth slot of the rail");
+  assert.match(sw, /top:\s*112px/, "third slot of the rail (fullscreen 12, globe 62, style 112): no hole where the analyst button was");
 });
 
 test("the style menu is a RailMenu and every rail button is enumerable", () => {
   assert.match(page, /<RailMenu\s+id="style"/);
   assert.doesNotMatch(page, /onMouseEnter=\{\(\) => setPresetOpen\(true\)\}/, "hover-open on the wrapper raced the click on touch (tap opened then closed)");
-  for (const k of ["fullscreen", "globe", "analyst", "timescrub"]) {
+  for (const k of ["fullscreen", "globe"]) {
     assert.match(page, new RegExp(`data-vt-rail-btn="${k}"`), `rail button ${k}`);
+  }
+  // the analyst and Time Machine buttons left the rail (owner's layout; removed 2026-12-16): they must not come back
+  for (const k of ["analyst", "timescrub"]) {
+    assert.doesNotMatch(page, new RegExp(`data-vt-rail-btn="${k}"`), `rail button ${k} is back on the rail`);
   }
   assert.match(menu, /data-vt-rail-btn=\{id\}/);
 });

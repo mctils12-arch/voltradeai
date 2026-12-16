@@ -81,17 +81,19 @@ test("Replay uses the card's own track read and the cards' own decision", async 
   assert.deepEqual(await askSearchReplay(PLANE, { fetchImpl: down, nowSec: NOW }), { ok: false, reason: "The archive could not be read just now" });
 });
 
-test("Replay this view: shown for nothing typed and for 'replay' / 'time machine'; the last 6 h over the view's box", async () => {
+test("Replay this view: shown for nothing typed and for 'replay' / 'time machine'; the last 6 h, with no box (the camera stays put)", async () => {
   const { isReplayViewQuery, viewReplayAsk, VIEW_REPLAY_SPAN_SEC } = await import("./searchReplay.js");
   const { openReplay } = await import("../replay/openReplay.js");
   for (const t of ["", "  ", "rep", "Replay", "replay the gulf", "time", "Time Machine"]) assert.equal(isReplayViewQuery(t), true, t);
   for (const t of ["re", "ti", "AAL", "N123AA", "repair", "timer"]) assert.equal(isReplayViewQuery(t), false, t);
   assert.equal(VIEW_REPLAY_SPAN_SEC, 21600);
-  const a = viewReplayAsk([-100.12345, 25, -80, 35], NOW);
-  assert.deepEqual(a, { kind: "world", from: NOW - 21600, to: NOW, bbox: [-100.1234, 25, -80, 35] });
-  // across the antimeridian or invalid: no box (the world)
-  assert.equal(viewReplayAsk([170, 10, -170, 20], NOW).bbox, undefined);
-  assert.equal(viewReplayAsk(null, NOW).bbox, undefined);
+  // 2026-12-16: the ask carried the view's box (rounded) until the entry became the standing way into the Time
+  // Machine. A box only makes the panel frame the camera on it, and on a zoomed-out globe that swung the camera
+  // 40 degrees; the rule is now stricter: the view replay NEVER carries a box, whatever the view.
+  const a = viewReplayAsk(NOW);
+  assert.deepEqual(a, { kind: "world", from: NOW - 21600, to: NOW });
+  assert.equal(a.bbox, undefined);
+  assert.equal(viewReplayAsk(NOW + 0.9).to, NOW, "whole seconds");
   // the Time Machine takes it, at its finest step
   const r = openReplay(a, { nowSec: NOW });
   assert.ok(r.ok && r.replay.stepSec === 60 && r.replay.toSec - r.replay.fromSec === 21600);
