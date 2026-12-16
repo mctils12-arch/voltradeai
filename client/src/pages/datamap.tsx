@@ -8,6 +8,9 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
 import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import type { LayerBand } from "@shared/heightBands";
+import { GnssCloudLayer, type GnssCloudState } from "@/lib/gnssCloud/gnssCloudLayer";
+import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/gnssCloud/gnssCloudModel";
+import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
   registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
   AIRCRAFT_ICON, VESSEL_ICON, SITE_ICON, AIRCRAFT_CLASS_LABEL, VESSEL_CLASS_LABEL,
@@ -606,7 +609,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "boundary" | "timezone" | "line";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "boundary" | "timezone" | "line" | "gnsscloud";
   title: string;
   subtitle: string;
   body: string;
@@ -1057,7 +1060,7 @@ const LAYER_GROUP: Record<string, string> = {
   // proposal filed in wishlist.md (workflows are frozen).
   timezones: "base",
   celestial_paths: "base",
-  aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live",
+  aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live", gnss_cloud: "live",
   sites: "facilities", powerplants: "facilities", nukefacilities: "facilities", military_installations: "facilities",
   plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
@@ -1834,7 +1837,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions) && (
+          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions || enabled.gnss_cloud) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Live Tracking</div>
               <div className="vt-legend-items">
@@ -1950,6 +1953,14 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Outline read from the notice's text</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> A circle that encloses it (outline not sent)</span>
                     <span className="vt-legend-note">FAA public list (US) and FAA notice feed, each named on its card. The layer's status line says when the FAA's list was read; without that read this is not the FAA's complete list. Faint = starts within 6 hours. Not for flight planning.</span>
+                  </>
+                )}
+                {enabled.gnss_cloud && (
+                  <>
+                    {CLASS_LEGEND.map(([cls, label]) => (
+                      <span key={cls} className="vt-legend-chip" data-vt-gnss-cloud-legend={cls}><i style={{ background: GNSS_CLASS_COLOR[cls], opacity: cls === "thin" ? 0.5 : 0.85 }} /> {label}</span>
+                    ))}
+                    <span className="vt-legend-note">{GNSS_CLOUD_NAME}: one slab per grid cell and height band (below 10,000 ft · 10,000-25,000 ft · 25,000 ft and up), drawn at that height; tilt the globe to see the stack. NIC 0 can also come from equipment faults or spoofing. A data-quality overlay, no predictive claim.</span>
                   </>
                 )}
               </div>
@@ -12167,6 +12178,53 @@ export default function DataMapPage() {
     return () => { stop = true; ctl?.abort(); iv(); detach(); };
   }, [enabled.flight_restrictions, mapReady, setStatus]);
 
+  // ── GPS interference cloud (Map Master Prompt Part 19.3; RAW data-quality
+  // overlay, renderKind "volume"): lib/gnssCloud/. The layer polls the camera
+  // and its own read in the one frame loop (Law I), declares its caps and
+  // tears down on toggle-off (Law IV), and the status line carries the age of
+  // the newest report (Law V). A tap is picked against the slabs the last
+  // frame drew, AFTER every feature handler (planes, markers, lines) has had
+  // its say: a slab spans a whole region and must never swallow their clicks.
+  const gnssCloudRef = useRef<GnssCloudLayer | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!enabled.gnss_cloud) { setStatus("gnss_cloud", "off"); return; }
+    if (!map || !mapReady) return;
+    setStatus("gnss_cloud", "loading");
+    const onState = (st: GnssCloudState) => {
+      const now = Math.floor(Date.now() / 1000);
+      if (st.error) setStatus("gnss_cloud", "error", undefined, `${st.error}; retrying each minute`);
+      else if (st.data) setStatus("gnss_cloud", "active", st.data.cells.length, cloudStatusLine(st.data, now, st.loading));
+    };
+    const layer = new GnssCloudLayer({ map, onState });
+    try { map.addLayer(layer); } catch (err) { console.warn("[VT] gnss cloud layer not added:", err); }
+    gnssCloudRef.current = layer;
+    const seam = window as unknown as { __vtGnssCloud?: GnssCloudLayer | null };
+    seam.__vtGnssCloud = layer; // harness seam (prod-inert, like __vtAir)
+    const onClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      const seq = detailSeqRef.current;
+      window.setTimeout(() => {
+        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
+        const slab = layer.pickAt(point.x, point.y);
+        const data = layer.getState().data;
+        if (!slab || !data) return;
+        if (oe) oe.__vtFeatClaim = true;
+        setDetail({ kind: "gnsscloud", ...slabCard(slab, data, Math.floor(Date.now() / 1000)) });
+      }, 0);
+    };
+    map.on("click", onClick);
+    return () => {
+      try { map.off("click", onClick); } catch (err) { console.warn("[VT] gnss cloud click handler already gone:", err); }
+      layer.dispose();
+      if (gnssCloudRef.current === layer) gnssCloudRef.current = null;
+      if (seam.__vtGnssCloud === layer) seam.__vtGnssCloud = null;
+    };
+  }, [enabled.gnss_cloud, mapReady, setStatus]);
+
   // ── CBP land-border wait times (RAW — server/cbpBorderWait.ts's own
   // manifest named this map layer "deferred with the FAA one" since
   // 2026-07-05; both coordinate tables now exist). Position comes from a
@@ -15757,6 +15815,7 @@ export default function DataMapPage() {
     id === "nrc_reactor_status" ? <Zap size={15} /> :
     id === "faa_airports" ? <TowerControl size={15} /> :
     id === "flight_restrictions" ? <Ban size={15} /> :
+    id === "gnss_cloud" ? <Radar size={15} /> :
     id === "border_waits" ? <Milestone size={15} /> :
     id === "coal_mine_features" ? <Mountain size={15} /> :
     id === "coal_terminals" ? <ArrowLeftRight size={15} /> :
@@ -15819,7 +15878,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

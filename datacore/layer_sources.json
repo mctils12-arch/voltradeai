@@ -1322,6 +1322,11 @@
    "source": "row",
    "row": "dataset:data_centers",
    "note": "client fetches /datacenters/data_centers.json (scripts/data_centers_build.py; OpenStreetMap via Overpass, nearest mapped substation within 5 km)"
+  },
+  "gnss_cloud": {
+   "source": "row",
+   "row": "archive:aircraft",
+   "note": "/api/data/gnss_cloud counts NIC-0 position reports per cell and altitude band from the aircraft archive (server/replayGnss.ts)"
   }
  }
 }
