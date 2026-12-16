@@ -328,7 +328,7 @@ import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
-import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, type AnchoragePayload } from "@/lib/portAnchorageView";
+import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
@@ -15007,10 +15007,10 @@ export default function DataMapPage() {
               map.addSource(ANCHORAGE_SOURCE_ID, { type: "geojson", data: areas });
               const before = map.getLayer("portdwell-labels") ? "portdwell-labels" : undefined;
               map.addLayer({ id: ANCHORAGE_LAYER_IDS[0], type: "line", source: ANCHORAGE_SOURCE_ID, minzoom: 8,
-                paint: { "line-color": "#4ade80", "line-opacity": 0.55, "line-width": 1, "line-dasharray": [2, 2] } }, before);
+                paint: { "line-color": ANCHORAGE_LINE_COLOR, "line-opacity": 0.55, "line-width": 1, "line-dasharray": [2, 2] } }, before);
               map.addLayer({ id: ANCHORAGE_LAYER_IDS[1], type: "symbol", source: ANCHORAGE_SOURCE_ID, minzoom: 10,
                 layout: { "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"], "text-size": 9, "symbol-placement": "point" },
-                paint: { "text-color": "#86efac", "text-halo-color": "rgba(5,10,19,0.95)", "text-halo-width": 1.2 } }, before);
+                paint: { "text-color": ANCHORAGE_LINE_COLOR, "text-halo-color": "rgba(5,10,19,0.95)", "text-halo-width": 1.2 } }, before);
             }
           } catch (e) { console.warn("[portdwell] anchorage areas unavailable:", e); }
         }

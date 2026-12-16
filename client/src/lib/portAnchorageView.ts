@@ -4,6 +4,7 @@
 // RAW display only — counts and durations; the server's rule and caveat
 // text are passed through verbatim, never rewritten here. Hermetic (no
 // DOM / map), unit-tested with `npx tsx --test`.
+import { tokenColor } from "./designTokens";
 
 export interface WaitingVesselRow {
   mmsi: string; name: string | null; wait_h: number; since: string;
@@ -38,6 +39,8 @@ export interface AnchoragePayload {
 export const maxFeatures = 400;
 export const vramBudget = 2; // MB
 export const ANCHORAGE_SOURCE_ID = "portdwell-anchorages";
+/** Same green as the port-dwell labels (DESIGN.md --accent-green), via the token table. */
+export const ANCHORAGE_LINE_COLOR = tokenColor("--accent-green");
 export const ANCHORAGE_LAYER_IDS = ["portdwell-anchorage-line", "portdwell-anchorage-label"] as const;
 
 /** Toggle-off teardown: removes every layer and the source this layer adds. */
