@@ -323,6 +323,34 @@ const shapes: Record<string, () => ImageData> = {
     ctx.globalCompositeOperation = "source-over";
     ctx.beginPath(); ctx.arc(m, m + 3, 2, 0, Math.PI * 2); ctx.fill();           // its hub
   }),
+  // US dams (2026-12-16, lib/dams.ts): one silhouette per DAM TYPE as the NID codes it;
+  // colour carries hazard potential. Each is drawn in cross-section with the reservoir on the left.
+  // embankment (earth / rockfill): a wide trapezoid with gentle slopes
+  "vt-dam-embankment": () => draw(S, (ctx, s) => {
+    ctx.beginPath(); ctx.moveTo(3, s - 8); ctx.lineTo(15, 12); ctx.lineTo(23, 12); ctx.lineTo(s - 3, s - 8); ctx.closePath(); ctx.fill();
+    ctx.fillRect(2, s - 7, s - 4, 3);                                                      // foundation
+  }),
+  // concrete / gravity: a vertical upstream face, a steep straight downstream face, water against it
+  "vt-dam-concrete": () => draw(S, (ctx, s) => {
+    ctx.beginPath(); ctx.moveTo(16, 5); ctx.lineTo(23, 5); ctx.lineTo(s - 6, s - 7); ctx.lineTo(16, s - 7); ctx.closePath(); ctx.fill();
+    ctx.fillRect(2, s - 7, s - 4, 3);
+    ctx.lineWidth = 2.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(3, 13); ctx.lineTo(12, 13); ctx.moveTo(5, 18); ctx.lineTo(12, 18); ctx.stroke();   // water level
+  }),
+  // arch: the plan view, a thick arc bowed toward the reservoir, with its two abutments
+  "vt-dam-arch": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 6; ctx.lineCap = "butt";
+    ctx.beginPath(); ctx.arc(m + 10, m, 15, Math.PI * 0.68, Math.PI * 1.32); ctx.stroke();
+    ctx.fillRect(m + 1, 4, 9, 5); ctx.fillRect(m + 1, s - 9, 9, 5);                       // abutments
+  }),
+  // other or type not stated: a plain crest bar on three posts, drawn hollow (type not known)
+  "vt-dam-other": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3;
+    ctx.strokeRect(5, 9, s - 10, 9);
+    ctx.fillRect(8, 18, 4, s - 26); ctx.fillRect(s / 2 - 2, 18, 4, s - 26); ctx.fillRect(s - 12, 18, 4, s - 26);
+    ctx.fillRect(2, s - 8, s - 4, 3);
+  }),
   // offshore oil and gas installations (2026-12-07, lib/offshorePlatforms.ts):
   // one silhouette per STRUCTURE TYPE as the source codes it; colour carries status.
   // fixed platform: a deck on splayed jacket legs with a cross-brace

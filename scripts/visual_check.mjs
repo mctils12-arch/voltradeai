@@ -11090,6 +11090,163 @@ async function main() {
                    tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
+  // ── DAMS battery ([PIPELINE] 2026-12-16; the /data map's dams layer, zoom-gated PMTiles
+  // client/public/tiles/dams.pmtiles + dams.meta.json via lib/dams.ts, USACE National Inventory of Dams) ────
+  // Real map, real committed tiles: nothing fetched or drawn while off; switched on, ONE symbol layer on a vector
+  // source whose icon expression draws the four dam-type glyphs and whose colour expression carries the four hazard
+  // classes; the legend lists the four types and four hazard classes from the same registry; the biggest dams are
+  // drawn at zoom 3; a dam in Texas opens a card with the hazard-if-failed row, condition, height, storage,
+  // position confidence, data date and source, no filler, inside the window at 1440, 768, 390 and S24. Switched off,
+  // layer and source go. `--page dams` runs this battery alone.
+  if (!only || only === "data" || only === "dams") {
+    const dmFailures = [];
+    const dmInfo = {};
+    const fail = (m) => dmFailures.push("dams: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const dmErrors = [];
+    page.on("pageerror", (e) => dmErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "dams");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const DAM_ICONS = ["vt-dam-embankment", "vt-dam-concrete", "vt-dam-arch", "vt-dam-other"];
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/dams\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try { const l = m.getLayer("dams-symbol"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("dams-symbol", "icon-image")), color: JSON.stringify(m.getPaintProperty("dams-symbol", "icon-color")) }; } catch {}
+      try { const s = m.getSource("dams"); if (s) src = s.type; } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const clickDam = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97.3, 31.3], zoom: 7, pitch: 0, bearing: 0 }));
+      await settle();
+      let spot = null;
+      for (let i = 0; i < 20 && !spot; i++) {
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["dams-symbol"] })) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x < 100 || px.y < 120 || px.x > rect.width - 100 || px.y > Math.min(rect.height - 120, 700)) continue;
+              const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (!el || el.tagName !== "CANVAS") continue;
+              const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["dams-symbol"] });
+              if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, id: hit[0].properties.id };
+            }
+            return null;
+          } catch { return null; }
+        });
+        if (!spot) await page.waitForTimeout(500);
+      }
+      if (!spot) { fail(`${w}: no dam symbol rendered over Texas at z7`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a dam opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      dmInfo[`card${w}`] = { id: spot.id, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Hazard potential if the dam failed (not a condition rating)", "Condition assessment", "Dam type", "NID height", "NID storage", "Owner type", "Position", "Data as of", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/hazard potential/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (!/ft \(published in feet\)|m \(published in feet\)|not stated/.test(c?.facts["NID height"] || "")) fail(`${w}: NID height reads "${c?.facts["NID height"]}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-dams-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (tileCalls.length) fail(`${tileCalls.length} tile/meta requests before the layer is switched on`);
+      if (!(await flip("dams", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      dmInfo.layer = st?.layer?.type; dmInfo.source = st?.src;
+      if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st && { t: st.layer?.type, s: st.src })} (one symbol layer on a vector source)`);
+      for (const icon of DAM_ICONS) if (!(st?.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      for (const h of ["H", "S", "L", "U"]) if (!(st?.layer?.color || "").includes(`"${h}"`)) fail(`the colour expression has no hazard ${h}`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 3, pitch: 0, bearing: 0 }));
+      await settle();
+      dmInfo.renderedZ3 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["dams-symbol"] }).length);
+      if (!(dmInfo.renderedZ3 > 0)) fail("no dam drawn over the US at z3");
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate((icons) => ({
+        kinds: icons.filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length,
+        hazards: Array.from(document.querySelectorAll("[data-vt-dam-hazard]")).map((el) => el.getAttribute("data-vt-dam-hazard")),
+      }), DAM_ICONS);
+      dmInfo.legend = legend;
+      if (legend.kinds !== 4) fail(`the legend lists ${legend.kinds} of the 4 dam types`);
+      if (JSON.stringify(legend.hazards) !== JSON.stringify(["H", "S", "L", "U"])) fail(`hazard legend rows ${JSON.stringify(legend.hazards)}`);
+      await page.screenshot({ path: path.join(OUT, "data-dams-1440.png") }).catch(() => {});
+      await clickDam(1440);
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickDam(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("dams", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of dmErrors) fail("pageerror: " + e);
+    console.log("\n[DAMS] " + JSON.stringify(dmInfo) + (dmFailures.length ? "\n  ✗ " + dmFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-dams", width: 1440, label: "dams", screenshot: path.join(OUT, "data-dams-1440.png"),
+                   tti: null, perf: {}, failures: dmFailures, warnings: [], info: { dams: dmInfo } });
+  }
+
   // ── REPLAY THIS FLIGHT battery ([PRODUCT] 2026-12-08; the plane card's "Replay this flight" control,
   // lib/replay/flightReplay.ts → lib/replay/openReplay.ts → components/TimeScrubber.tsx → the fleet replay
   // controller's focusTrack) ────────────────────────────────────────────────────────────────────────────
