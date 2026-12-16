@@ -83,3 +83,37 @@ export function servingVerdict(payload: HealthPayload): ServingVerdict {
 export function healthHttpCode(payload: HealthPayload): 200 | 503 {
   return servingVerdict(payload).ok ? 200 : 503;
 }
+
+// ── HOW LONG THE ANSWER MAY TAKE (2026-12-15, KNOWN BROKEN #67) ─────────────
+// The contract above says the HTTP CODE depends only on the serving checks.
+// Until 2026-12-15 the TIME to answer still depended on the non-serving ones:
+// the handler awaited the Alpaca account read (its own limit: 15 s) and a
+// Python start (5 s) before it wrote a byte. Railway's probe does not wait
+// that long. On 2026-12-15 a fresh container was listening 7 s after it
+// started and no probe was answered in the 60 s window; the deploy failed,
+// and because the volume lets only one container run, the old one had
+// already been stopped: the site answered 502 for 8 minutes until a person
+// redeployed. Measured on the built bundle with the account read made to
+// hang: every /api/health took 15.1 s.
+//
+// THE RULE: a non-serving check gets HEALTH_CHECK_DEADLINE_MS to answer. Past
+// it the check reports "error" with the detail below (so `status` still reads
+// "degraded", exactly as a failed read does) and the handler moves on. The
+// underlying call is not cancelled here; it ends on its own limit.
+
+export const HEALTH_CHECK_DEADLINE_MS = 3_000;
+
+export function healthDeadlineDetail(what: string, ms: number = HEALTH_CHECK_DEADLINE_MS): string {
+  return `${what}: no answer within ${ms / 1000} s (the health answer does not wait longer for a non-serving check)`;
+}
+
+/** Resolves or rejects with `p`, or rejects with healthDeadlineDetail after `ms`, whichever is first. */
+export function withHealthDeadline<T>(p: Promise<T>, what: string, ms: number = HEALTH_CHECK_DEADLINE_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(healthDeadlineDetail(what, ms))), ms);
+    p.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); },
+    );
+  });
+}

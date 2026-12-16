@@ -173,3 +173,23 @@ test("the gate runs the deploy probe (KNOWN BROKEN #41) as a required suite", ()
   assert.match(smoke, /HEALTHCHECK_TIMEOUT_S = 60/, "the window must match railway.json's healthcheckTimeout");
   assert.match(smoke, /last\.status === 200/, "only HTTP 200 passes — a 503 is Railway's rejection");
 });
+
+test("the gate also times the health answer with the broker silent (KNOWN BROKEN #67) as a required suite", () => {
+  // 2026-12-15: a listening container answered no probe in Railway's window and the site went down
+  // for 8 minutes. The deploy probe above cannot see that (no broker key: Alpaca refuses at once).
+  const raw = fs.readFileSync(SCRIPT, "utf8");
+  const code = raw.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.match(code, /run_suite "health-latency smoke[^"]*"\s*\\?\s*\n?\s*node scripts\/health_latency_smoke\.mjs/,
+    "gated_tests.sh must run scripts/health_latency_smoke.mjs through run_suite (so a failure sets fail=1)");
+  // after the deploy probe, whose build it reuses
+  assert.ok(code.indexOf("deploy_gate_smoke.mjs") < code.indexOf("health_latency_smoke.mjs"));
+  const smoke = fs.readFileSync(path.join(repoRoot, "scripts", "health_latency_smoke.mjs"), "utf8");
+  assert.match(smoke, /BUDGET_MS = 5_000/, "each answer must come inside 5 s");
+  assert.match(smoke, /r\.status !== 200 \|\| r\.ms > BUDGET_MS/, "a late answer and a non-200 answer both fail");
+  assert.match(smoke, /no answer within/, "the run must prove the stall took: the payload has to say the read was given up");
+  const stall = fs.readFileSync(path.join(repoRoot, "scripts", "health_latency_stall.cjs"), "utf8");
+  assert.match(stall, /paper-api\.alpaca\.markets\/v2\/account/, "the preload stalls the account read the handler makes");
+  // the URL the preload stalls is the one bot.ts asks: if the base moves, this fails instead of the smoke passing on nothing
+  const bot = fs.readFileSync(path.join(repoRoot, "server", "bot.ts"), "utf8");
+  assert.match(bot, /const ALPACA_BASE = "https:\/\/paper-api\.alpaca\.markets"/);
+});
