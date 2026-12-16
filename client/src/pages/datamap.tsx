@@ -324,6 +324,7 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
+import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
@@ -3885,6 +3886,7 @@ export default function DataMapPage() {
   // keeps panel JSX (legends, chips, the toggle itself) re-rendering on change;
   // click handlers read the live pref at call time through the fmt* helpers.
   const unitSystem = useSyncExternalStore(subscribeUnits, getUnits, getUnits);
+  const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   // weather temp labels follow the global pref by default; its own °F/°C
   // chip still overrides for the map-label layer specifically.
   // ONE unit system site-wide (human 2026-07-20: "have that change all
@@ -5014,6 +5016,15 @@ export default function DataMapPage() {
       };
     },
     getCallsign: () => selectedCallsignOf(selectedHexLc()),
+    // ETA (Part 16): the plane's DRAWN position (planeMotion) + broadcast ground speed
+    getEtaPos: () => {
+      const lv = airFollowLiveRef.current;
+      if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
+      const row = (airPayloadRef.current || []).find((x) => x?.icao24 === lv.id);
+      const lat = Number.isFinite(lv.motion.lat) ? lv.motion.lat : lv.fix.la;
+      const lon = Number.isFinite(lv.motion.lon) ? lv.motion.lon : lv.fix.lo;
+      return { lat, lon, gsKt: lastLiveKtsRef.current, onGround: !!row?.on_ground };
+    },
     getSeam: () => {
       const e = flightTrackRef.current?.getTailEnd();
       if (e) return { mercX: e.mercX, mercY: e.mercY, altM: e.altZ, groundZ: e.groundZ };
@@ -16563,6 +16574,24 @@ export default function DataMapPage() {
               {/* every source's credit and licence (2026-12-15) — new tab so
                   the map keeps its view */}
               <a className="vt-credits-link" href={CREDITS_PATH} target="_blank" rel="noopener">Credits</a>
+            </div>
+            {/* Site-wide time display (Part 16, 2026-12-15): every clock time
+                on the map (ETA, ETD, track labels, plan changes, airport
+                programs) renders through lib/timeDisplay.ts. Local is the
+                device's own zone; Destination uses the selected flight's
+                destination airport and falls back to Local without one. */}
+            <div className="vt-units-toggle" role="group" aria-label="Time display" data-testid="time-display-toggle" style={{ flexWrap: "wrap" }}>
+              <span className="vt-streams-launch-sub" style={{ marginRight: 6 }}>Time</span>
+              {(["local", "zulu", "dest"] as const).map((id) => (
+                <button key={id}
+                        className={`vt-preset-pill${timeMode === id ? " vt-preset-pill-on" : ""}`}
+                        aria-pressed={timeMode === id}
+                        title={id === "dest" ? "Destination airport's local time for the selected flight (Local when there is none)" : undefined}
+                        aria-label={id === "dest" ? "Destination airport local time" : undefined}
+                        onClick={() => setTimeMode(id)}>
+                  {timeModeLabel(id, Date.now())}
+                </button>
+              ))}
             </div>
             {PANEL_GROUPS.flatMap((g) => {
               const members = layers.filter((l) => groupOf(l) === g.id);

@@ -13,6 +13,10 @@ import {
   listWords, listOk, textCheckWords, faaLimitWords, faaLimitChip, FEED_ROW_WITH_LIST_SENTENCE, LIST_RECORD_SENTENCE, listedSinceWords,
 } from "./flightRestrictions.ts";
 import { haversineNm } from "../../../../shared/flightPlanGeometry.ts";
+import { setTimeMode } from '../timeDisplay.js';
+// these assertions pin the Zulu rendering; the site-wide time setting
+// (Part 16, 2026-12-15) defaults to Local, tested in timeDisplay.test.ts
+setTimeMode('zulu');
 
 const NOW = Date.UTC(2026, 10, 21, 18, 7, 30);
 const H = 3600_000;
@@ -541,4 +545,12 @@ test("the text reader's running check: said only when a notice has been in both 
   for (const r of withText.rows.filter((x) => x.shape !== "text")) assert.equal(restrictionCard(r, NOW, U, true, withText.faaList).facts.find((x) => x.label === "Reader checked"), undefined, r.id);
   assert.equal(restrictionCard(textRow, NOW, U, true, none.faaList).facts.find((x) => x.label === "Reader checked"), undefined, "nothing judged, nothing said");
   assert.equal(restrictionCard(textRow, NOW, U, true).facts.find((x) => x.label === "Reader checked"), undefined);
+});
+
+test('chip time follows the site-wide time setting: the clock on the same day, the day otherwise (Part 16)', () => {
+  setTimeMode('local');
+  try {
+    assert.match(chipTime(NOW + H, NOW), /^\d{1,2}:\d{2} (AM|PM) \S+$/, 'same day: local clock with its zone');
+    assert.match(chipTime(NOW + 9 * 24 * H, NOW), /^[A-Z][a-z]{2} \d{1,2}$/, 'another day: the day only');
+  } finally { setTimeMode('zulu'); }
 });

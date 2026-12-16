@@ -284,6 +284,8 @@ export interface PlanRouteHandle {
   layer: PlanCurtainLayer;
   /** force a fetch now (tests / manual). */
   refetch(reason?: string): void;
+  /** the destination label's ETA line (Part 16; null hides it) */
+  setEtaText(text: string | null): void;
   stop(): void;
   isStopped(): boolean;
 }
@@ -307,8 +309,17 @@ export function createPlanLabelEl(doc: Document): HTMLElement {
     + 'font:600 10.5px/1.35 var(--font-mono);letter-spacing:.04em;color:var(--flight-ink);'
     + 'background:var(--flight-panel);border:1px solid var(--flight-panel-border);border-radius:6px;'
     + 'padding:2px 7px;';
+  // ETA line under the chip (Part 16, 2026-12-15) — written by the card's
+  // 1 Hz ETA tick through handle.setEtaText, empty = hidden
+  const eta = doc.createElement('span');
+  eta.setAttribute('data-vt-plan-dest-eta', '');
+  eta.style.cssText = 'position:absolute;left:0;top:7px;transform:translateX(-50%);white-space:nowrap;'
+    + 'font:500 10px/1.3 var(--font-mono);color:var(--flight-ink);'
+    + 'background:var(--flight-panel);border:1px solid var(--flight-panel-border);border-radius:6px;'
+    + 'padding:1px 6px;display:none;';
   el.appendChild(pin);
   el.appendChild(chip);
+  el.appendChild(eta);
   return el;
 }
 
@@ -605,6 +616,12 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
   return {
     layer,
     refetch: (reason = 'manual') => doFetch(reason),
+    setEtaText(text) {
+      const e = labelEl?.querySelector('[data-vt-plan-dest-eta]') as HTMLElement | null | undefined;
+      if (!e) return;
+      e.textContent = text ?? '';
+      e.style.display = text ? 'block' : 'none';
+    },
     isStopped: () => stopped,
     stop() {
       if (stopped) return;
