@@ -85,6 +85,26 @@ export function needsRefetch(prev: FetchFootprint | null, next: FetchFootprint):
   return movedDeg > 0.2 * servedRadiusDeg;
 }
 
+/**
+ * Is a settled camera a NEW QUESTION for the feed? ([REPAIR] 2026-12-16)
+ * Yes only when the view is covered by NEITHER the last good answer NOR the
+ * last ask that failed. Asking again for a view the feed has just failed to
+ * answer is not a new question: it is the same one, and the back-off timer
+ * already owns its retry.
+ *
+ * Why the second half exists: while the feed is down `lastGood` cannot move,
+ * so every settle away from it used to count as new. A camera that keeps
+ * moving (the follow camera riding a selected plane) then asked on every
+ * settle, held only by the one-per-5-s limit: read in the harness as an ask
+ * every ~8 s for the rest of an outage, where the back-off allows one per
+ * ~120 s (bisected to v1.0.1712, which changed when follow lets go).
+ */
+export function isNewQuestion(lastGood: FetchFootprint | null, lastFailedAsk: FetchFootprint | null, next: FetchFootprint): boolean {
+  if (!needsRefetch(lastGood, next)) return false;
+  if (lastFailedAsk && !needsRefetch(lastFailedAsk, next)) return false;
+  return true;
+}
+
 // ── (d) screen-space write cadence ─────────────────────────────────────────
 // A write is skipped only while the fastest thing the layer can hold could
 // not have moved LIVE_WRITE_MAX_LAG_PX on screen since the positions now
