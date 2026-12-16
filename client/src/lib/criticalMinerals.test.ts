@@ -81,6 +81,7 @@ test("Mountain Pass card: the release's own fields verbatim; no operator invente
   assert.match(x["Source"], /ver\. 3\.0, September 2026/);
   assert.match(c.body, /Reopened in 2022/);
   assert.equal(c.subtitle.split(" · ")[0], "Rare earths");
+  assert.equal(c.stats[0].value, "REE");
 });
 
 test("stringified array properties (MapLibre) still list every mineral", () => {

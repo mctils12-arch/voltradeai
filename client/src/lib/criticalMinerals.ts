@@ -35,6 +35,10 @@ export const MINERAL_CLASS_LABEL: Readonly<Record<MineralClass, string>> = {
   base: "Copper, lead, zinc, silver",
   other: "Other critical minerals",
 };
+/** Chip-width class names for the card's stat row (the long labels ellipsize at 390). */
+export const MINERAL_CLASS_SHORT: Readonly<Record<MineralClass, string>> = {
+  ree: "REE", battery: "Battery", pgm: "PGM", uranium: "Uranium", alloy: "Alloy/tech", industrial: "Industrial", base: "Cu-Pb-Zn-Ag", other: "Other",
+};
 export const MINERAL_CLASS_ICON: Readonly<Record<MineralClass, string>> = {
   ree: "vt-cm-ree", battery: "vt-cm-battery", pgm: "vt-cm-pgm", uranium: "vt-cm-uranium",
   alloy: "vt-cm-alloy", industrial: "vt-cm-industrial", base: "vt-cm-base", other: "vt-oremine",
@@ -158,7 +162,7 @@ export function mineralDetail(p: MineralProps, release: { release_version?: stri
   add("Source", `USGS, Critical mineral deposits of the United States${ver ? ` (${ver})` : ""}, CC0`);
 
   const stats: { label: string; value: string }[] = [];
-  stats.push({ label: "Class", value: MINERAL_CLASS_LABEL[cls].split(" (")[0] });
+  stats.push({ label: "Class", value: MINERAL_CLASS_SHORT[cls] });
   if (str(p.yr)) stats.push({ label: "Data year", value: String(p.yr) });
   if (str(p.st)) stats.push({ label: "State", value: String(p.st) });
 

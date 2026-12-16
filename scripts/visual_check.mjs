@@ -11148,7 +11148,9 @@ async function main() {
               const px = m.project(f.geometry.coordinates);
               if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
                 const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: [lid] });
-                if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, n: hit[0].properties.n };
+                // only a symbol with the map canvas on top (not under a control or panel) is clickable
+                const top = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (hit.length && top && top.closest("canvas.maplibregl-canvas")) return { x: rect.left + px.x, y: rect.top + px.y, n: hit[0].properties.n };
               }
             }
             return null;
