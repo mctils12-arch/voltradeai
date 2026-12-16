@@ -7,6 +7,7 @@ import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satell
 import "maplibre-gl/dist/maplibre-gl.css";
 import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
 import { FreshnessTracker, needsReconcile } from "@/render/freshness";
+import type { LayerBand } from "@shared/heightBands";
 import {
   registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
   AIRCRAFT_ICON, VESSEL_ICON, SITE_ICON, AIRCRAFT_CLASS_LABEL, VESSEL_CLASS_LABEL,
@@ -587,6 +588,13 @@ interface LayerMeta {
   // FAA chart base views (server/aeroCharts.ts): present on the imagery row
   // only — per-chart edition/effective/expiry for the freshness badge.
   aeroCharts?: unknown;
+  // REGISTRY v2 + HEIGHT BANDS (Map Master Prompt Part 19): served verbatim
+  // from datacore/layers.json. `band` is required in the registry (ratchet in
+  // server/layersRegistry.test.ts) but optional here so an older cached
+  // registry mid-deploy and the harness fixture keep working.
+  altitudeRef?: "surface" | "agl" | "msl" | "orbit" | "depth" | "underground";
+  renderKind?: "point-symbol" | "raster-field" | "vector" | "track" | "grid" | "custom" | "volume";
+  band?: LayerBand;
 }
 
 type RuntimeStatus = "off" | "loading" | "active" | "error" | "awaiting_key";
