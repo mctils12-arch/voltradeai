@@ -14107,8 +14107,7 @@ export default function DataMapPage() {
         detach();
         detach = attachLayerInteractions(map, HURRICANE_CLICK_LAYERS as string[], (e: any) => {
           // every hit layer runs this; all name the same, most specific feature under the tap
-          let hits: any[] = e.features || [];
-          try { hits = map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }); } catch { /* keep e.features */ }
+          const hits: any[] = e.point ? map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }) : (e.features || []);
           const f = pickStormHit(hits);
           const c = f && stormCard(String(f.properties?.storm || ""), latest, f.properties || null);
           if (c) setDetail({ kind: "hurricane", ...c });

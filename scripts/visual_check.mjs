@@ -10896,8 +10896,13 @@ async function main() {
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      // the eye at the centre of the map, so neither the layers panel nor the legend lies over it
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-84.3, 25.8], zoom: 5.2, pitch: 0, bearing: 0 }));
+      // the eye a fifth of the width left of centre: clear of the layers panel and the map controls
+      // (at 768 the rotate/pan pad sits on the centre line)
+      await page.evaluate(() => {
+        const m = window.__vtMap;
+        m.jumpTo({ center: [-84.3, 25.8], zoom: 5.2, pitch: 0, bearing: 0 });
+        m.panBy([Math.round(m.getContainer().clientWidth * 0.2), 0], { animate: false });
+      });
       let spot = null;
       for (let i = 0; i < 40 && !spot; i++) {
         await page.waitForTimeout(400);
