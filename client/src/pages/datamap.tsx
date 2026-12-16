@@ -7466,7 +7466,7 @@ export default function DataMapPage() {
         type: "raster", tiles: [gibsTileUrl(GIBS_SST, sstDate)], tileSize: 256, maxzoom: SST_MAX_ZOOM,
         attribution: "Sea surface temperature · GHRSST L4 MUR (JPL) · NASA GIBS/ESDIS (public domain)",
       } as any);
-      const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
+      const firstMarker = (map.getStyle().layers || []).find((l) => ["symbol", "circle", "line"].includes(l.type));
       map.addLayer({
         id: SST_LAYER, type: "raster", source: SST_SOURCE,
         paint: { "raster-opacity": opacityOf("sst") / 100, "raster-fade-duration": 250 },
