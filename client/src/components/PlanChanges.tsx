@@ -18,6 +18,7 @@
 // clock they come from (the FAA message's own, or our receive time) on hover.
 import { useEffect, useRef, useState } from "react";
 import { fmtKm, subscribeUnits } from "@/lib/units";
+import { useCardFull } from "@/lib/detailCard";
 import {
   HEX6_RE, PLAN_HISTORY_REFRESH_MS, fetchPlanHistory, offRouteLine, originNote, planChangesHeadline, positionWords, zulu,
   type PlanHistoryView,
@@ -56,7 +57,11 @@ export function usePlanChanges(opts: { hex: string | null | undefined; getCallsi
 }
 
 function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: number }) {
-  const [open, setOpen] = useState(false);
+  // NO DROPDOWNS ON A PHONE (owner 2026-12-15): the full-screen card shows the list open, growing with the page
+  // (one scroller); the side card keeps the compact expander
+  const full = useCardFull();
+  const [openState, setOpen] = useState(false);
+  const open = openState || full;
   const [, setTick] = useState(0);
   useEffect(() => subscribeUnits(() => setTick((t) => t + 1)), []);
   // the "fetched N ago" line ticks only while the list is open (zero cost otherwise)
@@ -73,6 +78,18 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
   return (
     <div data-testid="plan-changes-row" data-open={open ? "true" : undefined} style={{ padding: "8px 14px 0", flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+        {full ? (
+        <div
+          className="vt-flight-follow on" role="heading" aria-level={4}
+          data-vt-plan-changes-toggle
+          style={{ margin: 0, flex: "0 0 auto", padding: "0 12px", minHeight: 44, cursor: "default" }}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+            <path d="M4 7h10M4 12h16M4 17h7" /><circle cx="18" cy="7" r="2" /><circle cx="15" cy="17" r="2" />
+          </svg>
+          Plan changes
+        </div>
+        ) : (
         <button
           className={`vt-flight-follow${open ? " on" : ""}`}
           aria-expanded={open}
@@ -86,15 +103,16 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
           </svg>
           Plan changes
         </button>
+        )}
         <div data-vt-plan-changes-headline title={[v.label, v.honesty].filter(Boolean).join(" — ") || undefined}
-             style={{ flex: "1 1 auto", minWidth: 0, fontFamily: "var(--font-mono)", fontSize: 10.5, lineHeight: 1.4, color: dim }}>
+             style={{ flex: "1 1 auto", minWidth: 0, fontFamily: "var(--font-mono)", fontSize: full ? 12 : 10.5, lineHeight: 1.4, color: dim }}>
           <div style={open ? { overflowWrap: "anywhere" } : line}><span style={{ color: "var(--flight-ink)" }}>{headline}</span></div>
           {!open && off ? <div style={line}>{off}</div> : null}
         </div>
       </div>
       {open ? (
         <div data-vt-plan-changes-list role="list" aria-label={`Changes to the flight plan, newest first${v.callsign ? `, ${v.callsign}` : ""}`}
-             style={{ maxHeight: 148, overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column", gap: 4, fontFamily: "var(--font-mono)", fontSize: 10.5, lineHeight: 1.4, color: dim, paddingRight: 2 }}>
+             style={{ maxHeight: full ? undefined : 148, overflowY: full ? "visible" : "auto", overflowX: full ? "visible" : "hidden", display: "flex", flexDirection: "column", gap: 4, fontFamily: "var(--font-mono)", fontSize: full ? 12 : 10.5, lineHeight: 1.4, color: dim, paddingRight: 2 }}>
           {v.changes.length ? v.changes.map((c) => (
             <div key={c.key} role="listitem" data-vt-plan-change={c.version} style={{ display: "grid", gridTemplateColumns: "50px minmax(0, 1fr)", columnGap: 8 }}>
               <span title={c.atBasis === "message" ? "the FAA message's own time (UTC)" : "the time WE received the message (UTC); the message carried none"}

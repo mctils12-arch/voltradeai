@@ -6197,6 +6197,27 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-card-bar .vt-bar-stats small { font-size: 11px; color: var(--text-tertiary); }
   .vt-card-bar .vt-icon-btn { width: 48px; height: 48px; min-width: 48px; }
 }
+/* SPACE VIEW CARDS ON A PHONE (owner 2026-12-15: "anything that has that same
+   little card format"): the body card and the landing-site card stay a sheet
+   over the space frame (a full page would hide the body they describe) — they
+   have no dropdowns — but every control is finger-sized, the drag-only chrome
+   (scale, lock: dragging is desktop-only) steps aside, and type is readable. */
+@media (max-width: 767px) {
+  .vt-map-page .vt-site-card.vt-space-card { max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .vt-map-page .vt-site-card.vt-space-card .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-space-card [data-vt-scale-down],
+  .vt-map-page .vt-site-card.vt-space-card [data-vt-scale-up],
+  .vt-map-page .vt-site-card.vt-space-card .vt-lock-btn,
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-grip { display: none; }
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-detbody { overflow: visible; }
+  .vt-map-page .vt-site-card.vt-space-card a[href] {
+    display: inline-flex !important; align-items: center; min-height: 44px; font-size: 13px !important;
+  }
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-fact-l { font-size: 11px; }
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-fact-v { font-size: 14px; }
+  .vt-map-page .vt-site-card.vt-space-card p { font-size: 12px !important; }
+}
+
 /* DESKTOP / TABLET SIDE CARD — ONE SCROLL (owner 2026-12-15: "one full card
    with all the information that you just scroll up and down"; "desktop keeps
    its side card but gets the same content changes"). The card keeps its

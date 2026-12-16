@@ -237,3 +237,26 @@ test("every inventoried layer kind opens the one shared card", () => {
   assert.equal(roots.length, 1, "one full card element renders every kind");
   assert.doesNotMatch(page, /new maplibregl\.Popup|new Popup\(/, "no cramped map popups — features open the card");
 });
+
+// ── the card's sub-lists and the space cards (no dropdowns on a phone; finger-sized) ──
+
+const planChanges = readFileSync(new URL("../components/PlanChanges.tsx", import.meta.url), "utf-8");
+const airportTraffic = readFileSync(new URL("../components/AirportTraffic.tsx", import.meta.url), "utf-8");
+
+for (const [name, src] of [["Plan changes", planChanges], ["Traffic", airportTraffic]] as const) {
+  test(`${name}: open on the phone's full card, growing with the page (no expander, no inner scroll)`, () => {
+    assert.match(src, /const full = useCardFull\(\);/);
+    assert.match(src, /const open = openState \|\| /);
+    assert.match(src, /\{full \? \(\s*<div\s+className="vt-flight-follow on" role="heading"/, "on a phone the toggle is a heading, not a dead button");
+    assert.match(src, /maxHeight: full \? undefined : 148, overflowY: full \? "visible" : "auto"/);
+    assert.match(src, /fontSize: full \? 12 : 10\.5/);
+  });
+}
+
+test("space cards on a phone: finger-sized controls, no drag-only chrome, readable type", () => {
+  const i = css.indexOf(".vt-map-page .vt-site-card.vt-space-card .vt-icon-btn {");
+  assert.ok(i > 0);
+  assert.match(css.slice(i, css.indexOf("}", i)), /width:\s*44px;\s*height:\s*44px/);
+  assert.match(css, /\.vt-site-card\.vt-space-card a\[href\] \{[^}]*min-height:\s*44px/);
+  assert.match(css, /\.vt-site-card\.vt-space-card \.vt-lock-btn,[^{]*\{\s*display:\s*none/);
+});

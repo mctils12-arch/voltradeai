@@ -8912,15 +8912,20 @@ async function main() {
           listH: list ? Math.round(list.getBoundingClientRect().height) : 0, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
       });
       const want3 = `direct to TCUPS · dropped ZIPRR, WURLL`;
+      // below 768 px the card is the full-screen page with every section open (owner 2026-12-15: no dropdowns):
+      // the list is shown without a tap and grows with the page instead of scrolling inside 148 px
+      const full = page.viewportSize().width < 768;
       let r = await read();
       if (r.headline.split("No off-route")[0].trim() !== `4 plan versions · 3 changes · latest ${phZ(PH_T + 28 * 60_000)}: ${want3}`) fail(`the headline reads "${r.headline}"`);
-      if (!/No off-route stretch in the 41 positions we hold for this flight\./.test(r.headline)) fail(`the closed row lacks its off-route line: "${r.headline}"`);
+      if (!full && !/No off-route stretch in the 41 positions we hold for this flight\./.test(r.headline)) fail(`the closed row lacks its off-route line: "${r.headline}"`);
+      if (full && !r.open) fail("on the phone's full card the list is not open (no dropdowns)");
       if (r.right > 1 || r.outOfCard > 1) fail(`the row leaves the ${r.right > 1 ? "window" : "card"} by ${Math.max(r.right, r.outOfCard)}px`);
       const covered = await page.evaluate(() => { const b = document.querySelector("[data-vt-plan-changes-toggle]"); const q = b.getBoundingClientRect(); const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return top && !b.contains(top) && !top.contains(b) ? (top.className || top.tagName).toString().slice(0, 60) : null; });
       if (covered) fail(`the Plan changes control is covered by another element (${covered})`);
       if (page.viewportSize().width < 640 && r.btnH < 44) fail(`the control is ${r.btnH}px tall on a phone (44)`);
       const tgl = page.locator("[data-vt-plan-changes-toggle]");
-      await tgl.scrollIntoViewIfNeeded(); await tgl.click(); await page.waitForTimeout(250);
+      await tgl.scrollIntoViewIfNeeded();
+      if (!full) { await tgl.click(); await page.waitForTimeout(250); }
       r = await read();
       if (!r.open || r.items.length !== 3) fail(`opened, the list has ${r.items.length} changes (3 served)`);
       // each row is two grid cells (time | words): their text joins with no space between
@@ -8932,11 +8937,13 @@ async function main() {
       r.items.forEach((t, i) => { if (t !== want[i]) fail(`change ${i + 1} reads "${t}" (expected "${want[i]}")`); });
       if (!/Version 1 is the plan as we first saw it, not necessarily as filed\./.test(r.listText) || !/\* = the time we received the message/.test(r.listText) || !/derived by us\. Fetched \d+ (s|min) ago\./.test(r.listText)) fail(`the list lacks its origin, time-basis or source line: "${r.listText.slice(-260)}"`);
       if (/NaN|undefined|\bnull\b|Infinity|no data/.test(r.listText + r.headline)) fail("a bare NaN / undefined / null / 'no data' in the row");
-      if (r.listScrolls !== "auto" || r.listH > 150) fail(`the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px, the card's chrome may not grow further)`);
+      if (full ? /auto|scroll/.test(r.listScrolls || "") : (r.listScrolls !== "auto" || r.listH > 150)) fail(full ? `the open list scrolls inside the full card (overflow ${r.listScrolls}); the page is the one scroller` : `the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px, the card's chrome may not grow further)`);
       if (r.right > 1 || r.pageOver > 1) fail(`opened, the row leaves the window by ${r.right}px (page overflow ${r.pageOver}px)`);
       await page.locator('[data-testid="plan-changes-row"]').screenshot({ path: path.join(OUT, `data-planchanges-${page.viewportSize().width}.png`) }).catch(() => {});
-      await tgl.click(); await page.waitForTimeout(150);
-      if ((await read()).open) fail("the list does not close again");
+      if (!full) {
+        await tgl.click(); await page.waitForTimeout(150);
+        if ((await read()).open) fail("the list does not close again");
+      }
     };
 
     const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
@@ -9665,10 +9672,14 @@ async function main() {
     const checkAtl = async () => {
       const w = page.viewportSize().width;
       const fail = (m) => atFailures.push(`airport traffic ATL @${w}px: ${m}`);
+      // below 768 px the card is the full-screen page with every section open (owner 2026-12-15: no dropdowns):
+      // the list is shown without a tap (the runway line moves into it) and grows with the page
+      const full = w < 768;
       let r = await readRow();
       if (!r) { fail("no Traffic row"); return; }
       if (r.lines[0] !== HEAD) fail(`the first line reads "${r.lines[0]}" (expected "${HEAD}")`);
-      if (r.lines[1] !== CONFIG) fail(`the runway line reads "${r.lines[1]}" (expected "${CONFIG}")`);
+      if (!full && r.lines[1] !== CONFIG) fail(`the runway line reads "${r.lines[1]}" (expected "${CONFIG}")`);
+      if (full && !r.open) fail("on the phone's full card the list is not open (no dropdowns)");
       // first run, 1440px: the first line was cut to "Ground delay program · volume · u…": the end time was not readable
       if (r.headCut) fail("the first line is cut: the program's end time must be readable without opening the list");
       if (r.disabled) fail("the control is disabled although there is a list to open");
@@ -9681,7 +9692,8 @@ async function main() {
       if (r.right > 1 || r.outOfCard > 1) fail(`the row leaves the ${r.right > 1 ? "window" : "card"} by ${Math.max(r.right, r.outOfCard)}px`);
       if (w < 640 && r.btnH < 44) fail(`the control is ${r.btnH}px tall on a phone (44)`);
       const tgl = page.locator("[data-vt-airport-traffic-toggle]");
-      await tgl.scrollIntoViewIfNeeded(); await tgl.click(); await page.waitForTimeout(250);
+      await tgl.scrollIntoViewIfNeeded();
+      if (!full) { await tgl.click(); await page.waitForTimeout(250); }
       r = await readRow();
       if (!r.open) { fail("the list does not open"); return; }
       const wantProg = `Ground delay program · volume · until ${zd(GDP_END)} · ATCSCC ADVZY 059 ATL/ZTL CDM GROUND DELAY PROGRAM`;
@@ -9698,11 +9710,13 @@ async function main() {
       if (!r.source.startsWith(srcHead) || !/^\d+ (s|min) ago\.$/.test(r.source.slice(srcHead.length))) fail(`the source line reads "${r.source}"`);
       if (/starts again when the server restarts|restarts with the server/.test(r.source + r.lines.join(" "))) fail("the row still says the list restarts with the server, on a server that keeps it");
       if (/NaN|undefined|\bnull\b|Infinity/.test(r.listText + r.lines.join(" "))) fail("a bare NaN / undefined / null in the row");
-      if (r.listScrolls !== "auto" || r.listH > 150) fail(`the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px)`);
+      if (full ? /auto|scroll/.test(r.listScrolls || "") : (r.listScrolls !== "auto" || r.listH > 150)) fail(full ? `the open list scrolls inside the full card (overflow ${r.listScrolls}); the page is the one scroller` : `the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px)`);
       if (r.right > 1 || r.pageOver > 1) fail(`opened, the row leaves the window by ${r.right}px (page overflow ${r.pageOver}px)`);
       await page.locator('[data-testid="airport-traffic-row"]').screenshot({ path: path.join(OUT, `data-airporttraffic-${w}.png`) }).catch(() => {});
-      await tgl.click(); await page.waitForTimeout(150);
-      if ((await readRow()).open) fail("the list does not close again");
+      if (!full) {
+        await tgl.click(); await page.waitForTimeout(150);
+        if ((await readRow()).open) fail("the list does not close again");
+      }
     };
     try {
       if (!(await flip("faa_airports", true))) atFailures.push("airport traffic: the FAA airport layer toggle never landed");
