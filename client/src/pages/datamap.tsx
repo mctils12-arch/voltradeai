@@ -1,5 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Globe as GlobeIcon, Map as FlatMapIcon, MessageSquareText, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Globe as GlobeIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -96,6 +96,8 @@ const REGION_PICKER_PANEL_ASIDE_W = 900;
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
+// the analyst and the Time Machine are opened from the search sheet; a panel that closes parks the focus it took away on the search field
+import { attachFocusPark } from "@/lib/search/searchFocusPark";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
@@ -3448,6 +3450,30 @@ export default function DataMapPage() {
   const [timescrubOpen, setTimescrubOpen] = useState(false);
   // a replay asked for elsewhere opens the panel; the panel takes the request itself
   useEffect(() => subscribeOpenReplay(() => setTimescrubOpen(true)), []);
+  // NO RAIL BUTTONS (removed 2026-12-16; owner: "the Analyst chat, the Time
+  // Machine as a standing button … leave the main view"): both panels are opened from
+  // the search sheet (components/MapSearch: "Ask the analyst", "Replay this
+  // view"), the Time Machine also from a plane's or ship's card. These are the
+  // sheet's callbacks; the Time Machine's is the plain open the rail button
+  // gave, used only if a view replay's range is refused.
+  const openAnalystCb = useCallback(() => setAnalystOpen(true), []);
+  const openTimeMachineCb = useCallback(() => setTimescrubOpen(true), []);
+  // a panel that closes while focus was inside it would leave focus on <body>
+  // (the rail buttons were the place to come back to): park it on the search
+  // field's frame, the way back in (lib/search/searchFocusPark). Focus the
+  // close did not take away is left alone.
+  const focusParkRef = useRef<ReturnType<typeof attachFocusPark> | null>(null);
+  useEffect(() => {
+    const park = attachFocusPark(document);
+    focusParkRef.current = park;
+    return () => { park.detach(); focusParkRef.current = null; };
+  }, []);
+  const sidePanelsOpen = (analystOpen ? 1 : 0) + (timescrubOpen ? 1 : 0);
+  const sidePanelsWereOpenRef = useRef(0);
+  useEffect(() => {
+    if (sidePanelsOpen < sidePanelsWereOpenRef.current) focusParkRef.current?.panelClosed();
+    sidePanelsWereOpenRef.current = sidePanelsOpen;
+  }, [sidePanelsOpen]);
   // v2.3 fullscreen map mode — nav hidden via a body class; remembered per
   // session; the map needs a resize after the container jumps.
   const [fullscreen, setFullscreen] = useState<boolean>(() => {
@@ -6181,11 +6207,6 @@ export default function DataMapPage() {
   // the map search's reads of what the page already holds, and its "?" (the Legend)
   const getPlaneRowsCb = useCallback(() => airPayloadRef.current || [], []);
   const getSatCatalogCb = useCallback(() => orbitalGpRef.current, []);
-  // the view "Replay this view" replays: [west, south, east, north] of the camera now
-  const getViewBboxCb = useCallback((): [number, number, number, number] | null => {
-    const b = mapRef.current?.getBounds();
-    return b ? [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()] : null;
-  }, []);
   const openShipCb = useCallback((h: ShipHit): string | null => {
     try { mapRef.current?.easeTo({ center: [h.lon, h.lat], zoom: Math.max(mapRef.current.getZoom(), 8), duration: 1200 }); } catch (e) {
       bmark("ship-fly-failed", { err: String(e).slice(0, 80) });
@@ -16481,7 +16502,8 @@ export default function DataMapPage() {
         <MapSearch getPlaneRows={getPlaneRowsCb} getSatCatalog={getSatCatalogCb}
                    airFilter={airFilter} setAirFilter={setAirFilter}
                    onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb}
-                   onOpenShip={openShipCb} getViewBbox={getViewBboxCb} />
+                   onOpenShip={openShipCb}
+                   onOpenTimeMachine={openTimeMachineCb} onOpenAnalyst={openAnalystCb} />
       )}
 
       {/* v2.3 fullscreen: hide the site nav for a full-viewport map */}
@@ -16510,16 +16532,10 @@ export default function DataMapPage() {
           </button>
         );
       })()}
-      {/* W6 ANALYST toggle — third button in the top-left control column
-          (same 44px family as fullscreen/globe above it). The pane itself
-          is a lazy chunk: closed = zero analyst code loaded, ever. */}
-      <button className="vt-map-analyst-btn" data-vt-analyst data-vt-rail-btn="analyst"
-              aria-label={analystOpen ? "Close analyst" : "Open analyst"}
-              aria-pressed={analystOpen}
-              title="Analyst — ask questions answered strictly from the platform's own data"
-              onClick={() => setAnalystOpen((v) => !v)}>
-        <MessageSquareText size={18} />
-      </button>
+      {/* W6 ANALYST pane. Its rail button is gone (removed 2026-12-16; owner's
+          layout: the analyst leaves the main view): it opens from the search sheet's
+          "Ask the analyst" entry and closes with its own X or Escape. The
+          pane is a lazy chunk: closed = zero analyst code loaded, ever. */}
       {analystOpen && (
         <Suspense fallback={
           <div className="vt-analyst-panel vt-analyst-panel-boot" data-vt-analyst-panel
@@ -16531,15 +16547,11 @@ export default function DataMapPage() {
           <AnalystPane onClose={() => setAnalystOpen(false)} onMapCommand={runAnalystMapCommand} />
         </Suspense>
       )}
-      {/* W3 TIME SCRUBBER toggle — fourth button in the top-left control
-          column. Lazy chunk: closed = zero time-scrubber code loaded, ever. */}
-      <button className="vt-map-timescrub-btn" data-vt-timescrub data-vt-rail-btn="timescrub"
-              aria-label={timescrubOpen ? "Close time machine" : "Open time machine"}
-              aria-pressed={timescrubOpen}
-              title="Time Machine — scrub our own recorded archives across the past week"
-              onClick={() => setTimescrubOpen((v) => !v)}>
-        <Clock size={18} />
-      </button>
+      {/* W3 TIME SCRUBBER panel. Its rail button is gone (removed 2026-12-16; owner:
+          "Replay is reached from a plane's or ship's card … and from a
+          'Replay' entry in the search sheet"); it closes with its own X,
+          Escape or the HISTORICAL badge's "Back to live". Lazy chunk:
+          closed = zero time-scrubber code loaded, ever. */}
       {timescrubOpen && (
         <Suspense fallback={
           <div className="vt-timescrub-panel vt-timescrub-panel-boot" data-vt-timescrub-panel

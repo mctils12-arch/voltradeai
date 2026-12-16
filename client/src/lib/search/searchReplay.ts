@@ -79,16 +79,16 @@ export function isReplayViewQuery(text: string): boolean {
   return "replay".startsWith(q) || q.startsWith("replay") || "time machine".startsWith(q) || q.startsWith("time machine");
 }
 
-/** The ask for the current view: kind "world" over the view's box, the last
- *  VIEW_REPLAY_SPAN_SEC. A box openReplay would not take (across the
- *  antimeridian, or the whole globe) is left out: the replay then covers the
- *  world, which the Time Machine reads by the camera anyway. */
-export function viewReplayAsk(bbox: readonly number[] | null, nowSec: number): OpenReplayRequest {
+/** The ask for the current view: kind "world", the last VIEW_REPLAY_SPAN_SEC,
+ *  and NO box (2026-12-16). The Time Machine reads by the camera, and the
+ *  only thing a box does is make the panel frame the camera on it
+ *  (TimeScrubber: fitBounds). The view is already the view, so a box could
+ *  only move a camera that should stay put: on a zoomed-out globe, where the
+ *  map reports the whole longitude range as its bounds, the entry swung the
+ *  camera 40 degrees (read in the harness at -40, 30, zoom 2.2). This entry
+ *  is the standing way into the Time Machine since the rail button left, and
+ *  the rail button never moved the camera. */
+export function viewReplayAsk(nowSec: number): OpenReplayRequest {
   const to = Math.floor(nowSec);
-  const ask: OpenReplayRequest = { kind: "world", from: to - VIEW_REPLAY_SPAN_SEC, to };
-  if (bbox && bbox.length === 4) {
-    const [w, s, e, n] = bbox.map((x) => Math.round(x * 1e4) / 1e4);
-    if (w >= -180 && e <= 180 && s >= -90 && n <= 90 && w < e && s < n) ask.bbox = [w, s, e, n];
-  }
-  return ask;
+  return { kind: "world", from: to - VIEW_REPLAY_SPAN_SEC, to };
 }

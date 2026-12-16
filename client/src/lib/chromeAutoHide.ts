@@ -8,7 +8,9 @@
 // "fades with the controls"; the touch controls (MapNavCluster) stay.
 //
 // WHAT FADES (CHROME_FADE_SELECTOR): the left rail's buttons (fullscreen,
-// 2D/3D globe, analyst, Time Machine: [data-vt-rail-btn]) and its menu
+// 2D/3D globe: [data-vt-rail-btn]; the analyst and Time Machine buttons left
+// the rail 2026-12-16 and open from the search sheet, their open-panel holds
+// below are unchanged) and its menu
 // slots (style presets: .vt-rail-menu), the floating Legend
 // (.vt-legend-float) and the status line (.vt-map-statusbar).
 // WHAT DOES NOT: the nav cluster (the owner keeps it at rest), the layers
