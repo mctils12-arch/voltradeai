@@ -329,6 +329,7 @@ import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
+import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
@@ -1079,6 +1080,7 @@ const LAYER_GROUP: Record<string, string> = {
   wind_turbines: "facilities",
   dams: "facilities",
   comm_towers: "facilities",
+  roads: "base",
   offshore_platforms: "facilities",
   data_centers: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
@@ -1797,6 +1799,18 @@ const LegendPanel = memo(function LegendPanel({
                     FAA's key from memory here would be a fabricated legend;
                     the authoritative key is the FAA Chart User's Guide */}
                 <span className="vt-legend-note">symbols, airspace tints and airways are the FAA's own chart symbology — key: FAA Aeronautical Chart User's Guide · {aeroLegendEdition} · not for navigation</span>
+              </div>
+            </div>
+          )}
+          {enabled.roads && (
+            <div className="vt-legend-sec" data-vt-roads-legend>
+              <div className="vt-legend-sec-head">Roads</div>
+              <div className="vt-legend-items">
+                {roadLegendRows().map((r) => (
+                  <span key={r.cls} className="vt-legend-chip" data-vt-road-class={r.cls}><i style={{ background: r.color, width: 18, height: Math.min(6, r.width), borderRadius: 2, boxShadow: "0 0 0 1px rgba(5,10,19,0.6)" }} /> {r.label}</span>
+                ))}
+                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ width: 18, height: 4, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, ${ROAD_LINE_SPEC.classes.principal.color} 3px 6px)` }} /> One-way (direction not published)</span>
+                <span className="vt-legend-note">FHWA HPMS: each state DOT's own arterial inventory (public domain). Line width = class × through lanes as the state reports them; no lane count reported = class width. Interstates from far out, arterials as you zoom in. US only for now.</span>
               </div>
             </div>
           )}
@@ -9905,6 +9919,39 @@ export default function DataMapPage() {
     );
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.comm_towers, mapReady, setStatus]);
+
+  // ── major roads (RAW; FHWA HPMS, each state DOT's arterial inventory, public
+  // domain; scripts/roads_build.py -> zoom-gated PMTiles). Width = class x
+  // reported lanes; layer defs, card and the road-segment lookup the cameras
+  // layer uses live in lib/roads.ts. Zero cost when off (dispose on toggle). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.roads) {
+      disposeRoads();
+      setStatus("roads", "off");
+      return;
+    }
+    setStatus("roads", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(tilePath(ROAD_META), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const meta = await r.json();
+        if (signal.aborted) return;
+        addRoadLayer(map, `${window.location.origin}${tilePath(ROAD_TILES)}`);
+        detach.push(attachLayerInteractions(map, ROAD_LAYER_ID, (e: { features?: Array<{ properties: Record<string, unknown> }> }) => {
+          const f = e.features?.[0]; if (!f) return;
+          setDetail({ kind: "line", ...roadDetail(f.properties, getUnits(), meta?.data_year_by_state) });
+        }));
+        setStatus("roads", "active", meta?.segments, withDatasetAge(roadStatusNote(meta), "roads_us"));
+      },
+      (failures) => setStatus("roads", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.roads, mapReady, setStatus]);
 
   // ── weather radar (RAW; NOAA nowCOAST WMS — geospatial Tier-1(b), licensing
   // register 2026-07-04: public domain, no key, US-only. Honest gap stated in
