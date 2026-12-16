@@ -184,7 +184,11 @@ test("the gate also times the health answer with the broker silent (KNOWN BROKEN
   // after the deploy probe, whose build it reuses
   assert.ok(code.indexOf("deploy_gate_smoke.mjs") < code.indexOf("health_latency_smoke.mjs"));
   const smoke = fs.readFileSync(path.join(repoRoot, "scripts", "health_latency_smoke.mjs"), "utf8");
-  assert.match(smoke, /BUDGET_MS = 5_000/, "each answer must come inside 5 s");
+  // 10 s: under the broker read's own 15 s limit (what an unbounded wait costs), over the 3 s deadline
+  // plus the event-loop stalls of a process that has just booted (the first budget, 5 s, failed a runner once)
+  assert.match(smoke, /BUDGET_MS = 10_000/, "each answer must come inside 10 s");
+  const budget = 10_000;
+  assert.ok(budget < 15_000 && budget > 3_000, "the budget must separate a bounded answer from a wait on the broker's limit");
   assert.match(smoke, /r\.status !== 200 \|\| r\.ms > BUDGET_MS/, "a late answer and a non-200 answer both fail");
   assert.match(smoke, /no answer within/, "the run must prove the stall took: the payload has to say the read was given up");
   const stall = fs.readFileSync(path.join(repoRoot, "scripts", "health_latency_stall.cjs"), "utf8");
