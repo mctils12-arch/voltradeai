@@ -20,6 +20,7 @@
 // Law I: the page calls this from a user action (Enter in the Find box),
 // never from a map-event handler.
 
+import { fmtClockDay, type TimeMode } from '../timeDisplay.js';
 import { fmtMeters, getUnits, type UnitSystem } from '../units.js';
 import { WATCH_LIVE_MAX_AGE_MS, decodeLiveRow, fmtAgeShort, type WatchedRow } from './watchedLookup.js';
 
@@ -74,8 +75,9 @@ export interface FindFiledPlan {
   updated_at: number;
 }
 
-/** "18:30Z" */
-const fmtZulu = (ms: number): string => `${new Date(ms).toISOString().slice(11, 16)}Z`;
+/** a filed time in the site-wide time setting (lib/timeDisplay.ts — Part 16,
+ *  2026-12-15: no Zulu-only strings); `mode` pins it (tests) */
+const fmtFiled = (ms: number, nowMs: number, mode?: TimeMode): string => fmtClockDay(ms, nowMs, { mode });
 /** "in 1 h 35 min" / "25 min ago" */
 function relTime(ms: number, nowMs: number): string {
   const mins = Math.round((ms - nowMs) / 60_000);
@@ -89,7 +91,7 @@ function relTime(ms: number, nowMs: number): string {
  * ADS-B signal … look if there's a flight plan that's made … this is where
  * its ETA is"). FILED, never a position; '' when there is nothing to say.
  */
-export function filedPlanSentence(ans: Pick<PlaneFindAnswer, 'filed' | 'filed_plan'>, nowMs: number): string {
+export function filedPlanSentence(ans: Pick<PlaneFindAnswer, 'filed' | 'filed_plan'>, nowMs: number, mode?: TimeMode): string {
   if (ans.filed === 'withheld_ladd') {
     return 'its FAA flight plan is not shown: the owner limits its display through the FAA LADD privacy program';
   }
@@ -97,8 +99,8 @@ export function filedPlanSentence(ans: Pick<PlaneFindAnswer, 'filed' | 'filed_pl
   if (ans.filed !== 'found' || !p) return ans.filed === 'none' ? 'no FAA flight plan is on file for it right now' : '';
   const route = `${p.departure ?? '?'} → ${p.arrival ?? '?'}`;
   const parts = [`FAA flight plan on file: ${route}`];
-  if (finite(p.departure_time)) parts.push(`${p.departure_time > nowMs ? 'departs' : 'departed'} ${fmtZulu(p.departure_time)} (${relTime(p.departure_time, nowMs)})`);
-  if (finite(p.arrival_time)) parts.push(`${p.arrival_actual ? 'landed' : 'ETA'} ${fmtZulu(p.arrival_time)} (${relTime(p.arrival_time, nowMs)})`);
+  if (finite(p.departure_time)) parts.push(`${p.departure_time > nowMs ? 'departs' : 'departed'} ${fmtFiled(p.departure_time, nowMs, mode)} (${relTime(p.departure_time, nowMs)})`);
+  if (finite(p.arrival_time)) parts.push(`${p.arrival_actual ? 'landed' : 'ETA'} ${fmtFiled(p.arrival_time, nowMs, mode)} (${relTime(p.arrival_time, nowMs)})`);
   else parts.push('no ETA filed');
   return `${parts.join(', ')} — as filed with the FAA, not a tracked position`;
 }

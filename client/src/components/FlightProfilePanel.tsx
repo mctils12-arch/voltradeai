@@ -21,8 +21,9 @@
 // cadence); the playhead/clock are DOM-ref writes on a rAF that runs ONLY
 // while replaying (live mode updates on data ticks) — zero idle frames.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { getUnits, subscribeUnits } from "@/lib/units";
+import { fmtClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { sampleAt, type TrackSample } from "@/lib/air/trackModel";
 import { getPanelPrefs, savePanelPrefs } from "@/lib/panelLayout";
 
@@ -81,36 +82,14 @@ export function profileEdgeSec(historical: boolean | undefined, t1Sec: number, n
   return historical ? t1Sec : Math.max(t1Sec, nowSec);
 }
 
-// LOCAL TIME (human directive 2026-08-11: "normal time not zulu... based
-// on where you are"): display converts to the VIEWER's zone; storage stays
-// epoch. Aviation convention keeps a small Z readout beside the title clock.
-// [2026-08-11 follow-up] an unlabeled local time is ambiguous — the human
-// asked "where are the time zones", so the viewer's zone is named next to
-// the clock (EDT/CET/...). Falls back silently if Intl has no short name.
-// Intl.DateTimeFormat construction is one of the slower browser APIs and
-// this runs on every clock paint (1/sec live, per-frame while replaying) —
-// build it ONCE. The zone abbreviation only changes across a DST boundary,
-// so it is cached per UTC-day rather than recomputed per call.
-const TZ_FMT: Intl.DateTimeFormat | null = (() => {
-  try { return new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }); }
-  catch { return null; }
-})();
-let tzCacheDay = -1;
-let tzCacheVal = "";
-const tzShort = (d: Date): string => {
-  const day = Math.floor(d.getTime() / 86_400_000);
-  if (day === tzCacheDay) return tzCacheVal;
-  try {
-    tzCacheVal = TZ_FMT?.formatToParts(d).find((x) => x.type === "timeZoneName")?.value || "";
-  } catch { tzCacheVal = ""; }
-  tzCacheDay = day;
-  return tzCacheVal;
-};
-const localT = (tSec: number) => {
-  const d = new Date(tSec * 1000);
-  const z = tzShort(d);
-  return d.toLocaleTimeString(undefined, { hour12: false }) + (z ? ` ${z}` : "");
-};
+// LOCAL TIME (human directive 2026-08-11: "normal time not zulu... based on
+// where you are"; zone named next to the clock, 2026-08-11 follow-up). Since
+// 2026-12-15 the track's clock labels follow the site-wide time setting
+// (lib/timeDisplay.ts, Part 16): Local by default with the viewer's zone named next
+// to the clock (EST/CET/...), Zulu or the destination's zone on request. A
+// Zulu reading rides in parentheses unless the setting already is Zulu.
+// fmtClock caches its Intl formatter (this runs per frame while replaying).
+const localT = (tSec: number) => fmtClock(tSec * 1000, { seconds: true });
 const zuluT = (tSec: number) => new Date(tSec * 1000).toISOString().slice(11, 19) + "Z";
 
 export default function FlightProfilePanel({
@@ -125,6 +104,7 @@ export default function FlightProfilePanel({
   historical,
   tzMarks,
 }: FlightProfilePanelProps) {
+  const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   const [playing, setPlaying] = useState(false);
   const [live, setLive] = useState(!historical);
   // desktop remembers collapsed/expanded (layout memory, human 2026-07-20);
@@ -474,7 +454,7 @@ export default function FlightProfilePanel({
           )}
         </button>
         <div className="vt-flight-profile-title">
-          ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}<span className="vt-flight-profile-src">({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>
+          ALTITUDE / TIME <span className="vt-flight-clock" ref={clockElRef}>{localT(clockRef.current.live ? t1 : clockRef.current.t)}</span>{" "}{timeMode !== "zulu" && <span className="vt-flight-profile-src">({zuluT(clockRef.current.live ? t1 : clockRef.current.t)})</span>}
           <span className="vt-flight-profile-src"> · {sourceNote || "ADS-B track (our archive + live)"}</span>
           {!live && (
             <button className="vt-flight-live-btn" onClick={backToLive} title="Snap back to the latest position">

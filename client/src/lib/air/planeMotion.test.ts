@@ -10,7 +10,7 @@ import {
   MOTION_MAX_CATCHUP_SEC, MOTION_MAX_CORR_FRAC, MOTION_MAX_STEP_MS, MOTION_MIN_FWD_FRAC, MOTION_SNAP_GAP_MS,
   PLANE_ESTIMATED_AFTER_SEC, PLANE_HOLD_AFTER_SEC, PLANE_SLOW_MPS,
   createPlaneMotion, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, motionPhase,
-  planeMotionNote, reckonLimitSec, retargetPlaneMotion, selectedPlaneCadenceMs, stepPlaneMotion,
+  planeMotionNote, reckonLimitSec, retargetPlaneMotion, selectedPlaneCadenceMs, selectedPlaneRidesFrames, stepPlaneMotion,
   type MotionFix, type PlaneMotion,
 } from './planeMotion.js';
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_STEP_MS } from './airGlide.js';
@@ -393,4 +393,11 @@ test('the snap threshold is the long-step bound, and the saturation pace stays u
   assert.equal(MOTION_SNAP_GAP_MS, MOTION_MAX_STEP_MS);
   // the slowest pacing the page uses for the selected plane (terrain saturation: 3 glide steps)
   assert.ok(AIR_GLIDE_STEP_MS * 3 < MOTION_SNAP_GAP_MS);
+});
+
+test('paced plane still rides every drawn frame when a step would be seen (2026-12-15: not starved by the overload gate)', () => {
+  assert.equal(selectedPlaneRidesFrames({ stepVisible: true, correcting: false, overloaded: true }), true);
+  assert.equal(selectedPlaneRidesFrames({ stepVisible: false, correcting: true, overloaded: true }), true);
+  assert.equal(selectedPlaneRidesFrames({ stepVisible: false, correcting: false, overloaded: true }), false, 'sub-pixel step: nothing to show');
+  assert.equal(selectedPlaneRidesFrames({ stepVisible: true, correcting: true, overloaded: false }), false, 'not overloaded: the cadence is already per frame');
 });

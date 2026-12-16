@@ -168,7 +168,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
@@ -324,8 +324,10 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
+import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
+import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
@@ -2425,6 +2427,9 @@ const LegendPanel = memo(function LegendPanel({
   );
 });
 
+/** the water-label check (places_water.json), fetched once per page load */
+let placesWaterData: PlacesWaterData | null = null;
+
 export default function DataMapPage() {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<any>(null);
@@ -3911,6 +3916,7 @@ export default function DataMapPage() {
   // keeps panel JSX (legends, chips, the toggle itself) re-rendering on change;
   // click handlers read the live pref at call time through the fmt* helpers.
   const unitSystem = useSyncExternalStore(subscribeUnits, getUnits, getUnits);
+  const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   // weather temp labels follow the global pref by default; its own °F/°C
   // chip still overrides for the map-label layer specifically.
   // ONE unit system site-wide (human 2026-07-20: "have that change all
@@ -5040,6 +5046,15 @@ export default function DataMapPage() {
       };
     },
     getCallsign: () => selectedCallsignOf(selectedHexLc()),
+    // ETA (Part 16): the plane's DRAWN position (planeMotion) + broadcast ground speed
+    getEtaPos: () => {
+      const lv = airFollowLiveRef.current;
+      if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
+      const row = (airPayloadRef.current || []).find((x) => x?.icao24 === lv.id);
+      const lat = Number.isFinite(lv.motion.lat) ? lv.motion.lat : lv.fix.la;
+      const lon = Number.isFinite(lv.motion.lon) ? lv.motion.lon : lv.fix.lo;
+      return { lat, lon, gsKt: lastLiveKtsRef.current, onGround: !!row?.on_ground };
+    },
     getSeam: () => {
       const e = flightTrackRef.current?.getTailEnd();
       if (e) return { mercX: e.mercX, mercY: e.mercY, altM: e.altZ, groundZ: e.groundZ };
@@ -9406,10 +9421,24 @@ export default function DataMapPage() {
       });
       // water (italic-ish blue), admin (countries/states), cities — three passes
       // so styling differs by kind; each gated by the zoom rank.
+      // water labels: centred on their point (not offset onto the shore), and
+      // filtered by the water check (lib/placesWater.ts — Part 17, 2026-12-15:
+      // valley "coves"/"holes" are not water; tiny water waits for z12)
       if (!map.getLayer("places-water")) {
         map.addLayer({ id: "places-water", ...labelBase,
-          filter: ["all", showByZoom, ["==", ["get", "kind"], "water"]],
+          layout: { ...labelBase.layout, "text-offset": [0, 0] },
+          filter: waterLabelFilter(showByZoom, placesWaterData),
           paint: paintFor("rgba(125,211,252,0.95)") } as any);
+      }
+      if (!placesWaterData) {
+        void fetch(tilePath(PLACES_WATER_FILE)).then((r) => (r.ok ? r.json() : null)).then((d: PlacesWaterData | null) => {
+          if (!d || !d.drop_names) return;
+          placesWaterData = d;
+          if (map.getLayer("places-water")) map.setFilter("places-water", waterLabelFilter(showByZoom, d) as any);
+        }).catch((e) => {
+          // the check file is missing or the map went away: the rank gate alone, as before
+          console.warn("[places] water-label check not applied:", e);
+        });
       }
       if (!map.getLayer("places-admin")) {
         map.addLayer({ id: "places-admin", ...labelBase,
@@ -9425,7 +9454,7 @@ export default function DataMapPage() {
       placesDetach.current?.();
       placesDetach.current = attachLayerInteractions(map, ["places-city", "places-admin", "places-water"], (e: any) => {
         const f = e.features?.[0]; if (!f) return; const p = f.properties;
-        const KIND: Record<string, string> = { country: "Country", state: "State / province", city: "City / town", island: "Island", water: "Sea / bay" };
+        const KIND: Record<string, string> = { country: "Country", state: "State / province", city: "City / town", island: "Island", water: "Sea / bay / water" };
         setDetail({
           kind: "place",
           title: p.name || "Place",
@@ -10653,6 +10682,11 @@ export default function DataMapPage() {
     // terrain-saturation gate it runs at ~1.1 Hz — one plane's small tail
     // buffer and one forced frame per second, never a per-frame repaint on a
     // drowning renderer.
+    // DECOUPLED (2026-12-15, Mike: the selected aircraft "barely moving" with
+    // many layers on): between those paced ticks the plane still advances on
+    // every frame the map draws for other reasons, without asking for frames
+    // of its own (planeMotion.selectedPlaneRidesFrames + the layer's
+    // withoutRepaint) — the pace limits forced frames, not the plane.
     let planeTickMs = 0;
     const offPlaneFrame = frameCore().register((_dtMs, nowMs) => {
       const lv = airFollowLiveRef.current;
@@ -10667,8 +10701,13 @@ export default function DataMapPage() {
       const terrain = !!(map as any).getTerrain?.();
       // a correction counts while it is still a visible part of a pixel
       const correcting = Math.hypot(lv.motion.offE, lv.motion.offN) > 0.25 * metersPerPixel(lv.motion.lat, z);
-      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded: isOverloaded(), correcting }, AIR_GLIDE_STEP_MS);
-      if (nowMs - planeTickMs < every) return;
+      const overloaded = isOverloaded();
+      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded, correcting }, AIR_GLIDE_STEP_MS);
+      if (nowMs - planeTickMs < every) {
+        const ft = flightTrackRef.current; // rides frames drawn anyway (see above)
+        if (ft && selectedPlaneRidesFrames({ stepVisible, correcting, overloaded })) ft.withoutRepaint(() => updateFlightTail(nowMs));
+        return;
+      }
       planeTickMs = nowMs;
       updateFlightTail(nowMs);
     }, PRIORITY.SIM, { label: "selected-plane" });
@@ -16579,6 +16618,24 @@ export default function DataMapPage() {
               {/* every source's credit and licence (2026-12-15) — new tab so
                   the map keeps its view */}
               <a className="vt-credits-link" href={CREDITS_PATH} target="_blank" rel="noopener">Credits</a>
+            </div>
+            {/* Site-wide time display (Part 16, 2026-12-15): every clock time
+                on the map (ETA, ETD, track labels, plan changes, airport
+                programs) renders through lib/timeDisplay.ts. Local is the
+                device's own zone; Destination uses the selected flight's
+                destination airport and falls back to Local without one. */}
+            <div className="vt-units-toggle" role="group" aria-label="Time display" data-testid="time-display-toggle" style={{ flexWrap: "wrap" }}>
+              <span className="vt-streams-launch-sub" style={{ marginRight: 6 }}>Time</span>
+              {(["local", "zulu", "dest"] as const).map((id) => (
+                <button key={id}
+                        className={`vt-preset-pill${timeMode === id ? " vt-preset-pill-on" : ""}`}
+                        aria-pressed={timeMode === id}
+                        title={id === "dest" ? "Destination airport's local time for the selected flight (Local when there is none)" : undefined}
+                        aria-label={id === "dest" ? "Destination airport local time" : undefined}
+                        onClick={() => setTimeMode(id)}>
+                  {timeModeLabel(id, Date.now())}
+                </button>
+              ))}
             </div>
             {PANEL_GROUPS.flatMap((g) => {
               const members = layers.filter((l) => groupOf(l) === g.id);
