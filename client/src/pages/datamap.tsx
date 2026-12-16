@@ -14030,7 +14030,7 @@ export default function DataMapPage() {
             id: "alerts-line", type: "line", source: "alerts",
             // tornado / severe-thunderstorm warnings (and watches with a polygon) outlined in NWS's own
             // hazard colours, heavier (lib/severeStorms.ts); every other alert keeps its severity colour
-            paint: { "line-color": alertLineColorExpression(SEV_COLOR) as any, "line-width": alertLineWidthExpression(1.2) as any, "line-opacity": 0.85 },
+            paint: { "line-color": alertLineColorExpression(SEV_COLOR), "line-width": alertLineWidthExpression(1.2), "line-opacity": 0.85 },
           });
           detach = attachLayerInteractions(map, "alerts-fill", (e: any) => {
             const f = e.features?.[0];
@@ -14075,7 +14075,7 @@ export default function DataMapPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.storm_reports) {
-      removeStormLayers(map as any);
+      removeStormLayers(map);
       setStatus("storm_reports", "off");
       return;
     }
@@ -14090,12 +14090,12 @@ export default function DataMapPage() {
         if (signal.aborted) return;
         if (d.warming_up) { setStatus("storm_reports", "loading", 0, "warming up: first SPC check can take a minute"); return; }
         latest = d;
-        const dropped = addStormLayers(map as any, d);
+        const dropped = addStormLayers(map, d);
         if (!detach.length) {
           // a tap on a report also lands on the outlook under it: both handlers name the same feature
-          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook], (e: any) => {
-            const hits: any[] = e.point ? map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }) : (e.features || []);
-            const f = pickStormReportHit(hits);
+          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook], (e: MapMouseEvent) => {
+            const f = pickStormReportHit<{ layer?: { id?: string }; properties?: Record<string, unknown> | null }>(
+              map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }));
             if (!f) return;
             const c = f.layer?.id === STORM_LAYER.reports ? reportCard(Number(f.properties?.i), latest) : outlookCard(Number(f.properties?.i), latest);
             if (c) setDetail({ kind: "stormreport", ...c });

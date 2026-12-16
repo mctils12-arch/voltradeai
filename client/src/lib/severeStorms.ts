@@ -16,7 +16,7 @@
 //
 // RAW overlays. Hermetic: `npx tsx --test client/src/lib/severeStorms.test.ts`.
 
-import { fmtInches, fmtKmh, getUnits, type UnitSystem } from "./units.ts";
+import { fmtInches, fmtKmh, getUnits, KM_PER_MI, type UnitSystem } from "./units.ts";
 import { fmtClock, fmtRelative, type ClockOpts } from "./timeDisplay.ts";
 
 export type ReportKind = "tornado" | "wind" | "hail";
@@ -155,7 +155,7 @@ export function magnitudeText(r: Pick<StormReport, "k" | "mag" | "magRaw">, unit
       : r.k === "wind" ? "Not measured (damage report)" : "Size not reported";
   }
   if (r.k === "tornado") return `EF${r.mag}`;
-  if (r.k === "wind") return `${Math.round(r.mag * KT_PER_MPH)} kt (${r.mag} mph as reported; ${fmtKmh(r.mag * 1.609344, units)})`;
+  if (r.k === "wind") return `${Math.round(r.mag * KT_PER_MPH)} kt (${r.mag} mph as reported; ${fmtKmh(r.mag * KM_PER_MI, units)})`;
   return `${fmtInches(r.mag, 2, units)} hail${units === "imperial" ? "" : ` (${r.mag.toFixed(2)} in as reported)`}`;
 }
 

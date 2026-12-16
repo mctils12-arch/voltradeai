@@ -16,7 +16,7 @@ import { fmtInches } from "./units.ts";
 
 const CSV = readFileSync(new URL("../../../server/__fixtures__/spc_240506_rpts_filtered.csv", import.meta.url), "utf8");
 const OTLK = JSON.parse(readFileSync(new URL("../../../server/__fixtures__/spc_day1otlk_20240506_1630_cat.geojson", import.meta.url), "utf8"));
-const P = payloadFromFixture(CSV, "2024-05-06", OTLK, "2024-05-07T03:00:00.000Z", "spc_20240506") as any;
+const P = payloadFromFixture(CSV, "2024-05-06", OTLK, "2024-05-07T03:00:00.000Z", "spc_20240506");
 const NOW = Date.parse("2024-05-07T03:00:00.000Z");
 
 test("Law IV caps, teardown, credits", () => {
@@ -42,7 +42,7 @@ test("symbol per kind, colour per magnitude tier", () => {
   const pts = reportFeatures(P).features as any[];
   assert.equal(pts.length, 382);
   assert.equal(pts.filter((x) => x.properties.k === "hail" && x.properties.tier === "significant").length,
-    P.reports.filter((r: any) => r.k === "hail" && r.mag >= 2).length);
+    P.reports.filter((r) => r.k === "hail" && r.mag != null && r.mag >= 2).length);
   assert.equal(outlookFeatures(P).features.length, 6);
 });
 
@@ -51,7 +51,7 @@ test("add, refresh, remove", () => {
   const map = {
     getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, { ...(s as object), setData(d: unknown) { (this as any).data = d; } }); },
     removeSource: (id: string) => { sources.delete(id); },
-    getLayer: (id: string) => layers.get(id), addLayer: (d: any) => { layers.set(d.id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+    getLayer: (id: string) => layers.get(id), addLayer: (d: unknown) => { layers.set(String((d as { id: string }).id), d); }, removeLayer: (id: string) => { layers.delete(id); },
   };
   assert.equal(addStormLayers(map, P), 0);
   addStormLayers(map, P);
@@ -62,7 +62,7 @@ test("add, refresh, remove", () => {
 });
 
 test("report card: type, magnitude in the site's units, time, county/state, SPC comments, source", () => {
-  const i = P.reports.findIndex((r: any) => r.k === "hail" && r.loc === "Gatlinburg");
+  const i = P.reports.findIndex((r) => r.k === "hail" && r.loc === "Gatlinburg");
   const c = reportCard(i, P, NOW, "imperial", { mode: "zulu" })!;
   assert.equal(c.title, "Hail report: Gatlinburg, TN");
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));

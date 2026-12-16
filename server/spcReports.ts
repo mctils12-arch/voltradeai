@@ -115,10 +115,14 @@ export interface OutlookArea { label: string; label2: string; fill: string; stro
 export interface Outlook { issued: string | null; valid: string | null; expires: string | null; forecaster: string | null; areas: OutlookArea[] }
 
 /** SPC Day 1 categorical outlook GeoJSON → areas (lowest risk first, so the highest draws on top). */
-export function parseOutlook(json: any): Outlook | null {
-  const feats: any[] = Array.isArray(json?.features) ? json.features : [];
+type Props = Record<string, unknown>;
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function parseOutlook(json: unknown): Outlook | null {
+  const fs = (json as { features?: unknown } | null)?.features;
+  const feats = (Array.isArray(fs) ? fs : []) as Array<{ geometry?: unknown; properties?: Props | null } | null>;
   const areas: OutlookArea[] = [];
-  let p0: any = null;
+  let p0: Props | null = null;
   for (const f of feats) {
     const p = f?.properties || {};
     if (!f?.geometry || typeof p.LABEL !== "string") continue;
@@ -158,10 +162,10 @@ export interface ReportsPayload {
 
 // ── fetch + cache (one poll per server) ─────────────────────────────────────
 
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 async function getText(fetchImpl: FetchFn, url: string): Promise<string> {
-  const r = await fetchImpl(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(25_000) as any });
+  const r = await fetchImpl(url, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(25_000) });
   if (!r.ok) throw new Error(`${url} -> ${r.status}`);
   return r.text();
 }
@@ -196,14 +200,14 @@ export function buildPayload(): ReportsPayload | null {
   };
 }
 
-export async function refreshReports(fetchImpl: FetchFn = fetch as any, nowMs: number = Date.now()): Promise<void> {
+export async function refreshReports(fetchImpl: FetchFn = fetch, nowMs: number = Date.now()): Promise<void> {
   const day = reportDayOf(nowMs);
   const errors: string[] = [];
   try {
     const p = parseReportsCsv(await getText(fetchImpl, SPC_TODAY_URL), day, "today");
     today = { day, rows: p.rows, skipped: p.skipped, at: nowMs };
-  } catch (e: any) {
-    errors.push(`today: ${e?.message || e}`);
+  } catch (e) {
+    errors.push(`today: ${errMsg(e)}`);
     if (today && today.day !== day) today = null;   // never show last day's reports as today's
   }
   const yDay = addDays(day, -1);
@@ -211,16 +215,16 @@ export async function refreshReports(fetchImpl: FetchFn = fetch as any, nowMs: n
     try {
       const p = parseReportsCsv(await getText(fetchImpl, SPC_YESTERDAY_URL), yDay, "yesterday");
       yesterday = { day: yDay, rows: p.rows, skipped: p.skipped, at: nowMs };
-    } catch (e: any) {
-      errors.push(`yesterday: ${e?.message || e}`);
+    } catch (e) {
+      errors.push(`yesterday: ${errMsg(e)}`);
       if (yesterday && yesterday.day !== yDay) yesterday = null;
     }
   }
   if (!outlook || nowMs - outlook.at >= HOUR) {
     try {
       outlook = { at: nowMs, o: parseOutlook(JSON.parse(await getText(fetchImpl, SPC_OUTLOOK_URL))) };
-    } catch (e: any) {
-      errors.push(`outlook: ${e?.message || e}`);
+    } catch (e) {
+      errors.push(`outlook: ${errMsg(e)}`);
     }
   }
   lastCheck = nowMs;
@@ -230,7 +234,7 @@ export async function refreshReports(fetchImpl: FetchFn = fetch as any, nowMs: n
 }
 
 /** The fixture payload (tests + harness): a REAL archived SPC day and outlook. */
-export function payloadFromFixture(csv: string, day: string, outlookJson: any, checkedAt: string, name: string): ReportsPayload {
+export function payloadFromFixture(csv: string, day: string, outlookJson: unknown, checkedAt: string, name: string): ReportsPayload {
   const p = parseReportsCsv(csv, day, "today");
   const counts: Record<ReportKind, number> = { tornado: 0, wind: 0, hail: 0 };
   for (const r of p.rows) counts[r.k]++;
@@ -248,7 +252,8 @@ export function bootReportsPoll(intervalMs = 10 * 60_000): void {
   setInterval(() => { refreshReports(); }, intervalMs).unref?.();
 }
 
-export function registerStormReportRoutes(app: { get(path: string, h: (req: any, res: any) => void): void }): void {
+interface JsonRes { setHeader(name: string, value: string): unknown; json(body: unknown): unknown }
+export function registerStormReportRoutes(app: { get(path: string, h: (req: unknown, res: JsonRes) => unknown): unknown }): void {
   bootReportsPoll();
   app.get("/api/data/storm-reports", (_req, res) => {
     const p = buildPayload();
