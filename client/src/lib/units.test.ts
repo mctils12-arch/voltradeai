@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fmtKm, fmtMeters, fmtMetersSmall, fmtMillimeters, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtKilograms, splitUnit,
+  fmtAltitudeCompact, fmtKm, fmtMeters, fmtMetersSmall, fmtMillimeters, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtKilograms, splitUnit,
   getUnits, setUnits, subscribeUnits, readUnitsPref,
 } from './units.ts';
 
@@ -105,4 +105,11 @@ test('pipe diameters: millimetres in metric, whole inches in imperial', () => {
   assert.equal(fmtMillimeters(914, 'metric'), '914 mm');
   assert.equal(fmtMillimeters(914.4, 'imperial'), '36 in');
   assert.equal(fmtMillimeters(null, 'metric'), 'no data');
+});
+
+test('fmtAltitudeCompact: axis/chip altitudes in thousands of feet or whole km', () => {
+  assert.equal(fmtAltitudeCompact(32_400, 'imperial'), '106k ft');
+  assert.equal(fmtAltitudeCompact(32_400, 'metric'), '32 km');
+  assert.equal(fmtAltitudeCompact(5000 * 0.3048, 'imperial'), '5k ft');
+  assert.equal(fmtAltitudeCompact(null, 'metric'), 'no data');
 });

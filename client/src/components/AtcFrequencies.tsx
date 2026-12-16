@@ -7,7 +7,7 @@
 // containing it, or its ARTCC and nearest center transmitters. Which frequency
 // the crew is actually tuned to is not public; the rows say so (tag + title).
 
-import { fmtMeters, getUnits, type UnitSystem } from "@/lib/units";
+import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "@/lib/units";
 
 export interface AtcEntryData {
   role: string;
@@ -28,7 +28,6 @@ export interface AtcContextData {
 
 /** most frequencies shown on the card; geometry-singled-out entries first */
 export const ATC_MAX_ROWS = 4;
-const FT_TO_M = 0.3048;
 
 /** Pure: "118.1", "128.325", "120.05" (as published; trailing zeros past one decimal dropped). */
 export function fmtMhz(mhz: number): string {
@@ -40,7 +39,7 @@ const title = (s: string) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUp
 /** Pure: the published sector text with its altitudes in the user's units
  *  ("8000 FT & BLW" -> "8000 ft & BLW" | "2438 m & BLW"). */
 export function noteInUnits(note: string, system: UnitSystem = getUnits()): string {
-  return note.replace(/(\d{3,5}) FT\b/g, (_m, n: string) => fmtMeters(Number(n) * FT_TO_M, 0, system));
+  return note.replace(/(\d{3,5}) FT\b/g, (_m, n: string) => fmtMeters(Number(n) * M_PER_FT, 0, system));
 }
 
 /** Pure: the ARTCC line ("Atlanta Center (ZTL) · high"), or null. */

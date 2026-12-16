@@ -17,14 +17,13 @@
 // no per-frame work. Distances go through lib/units; times are Zulu, with the
 // clock they come from (the FAA message's own, or our receive time) on hover.
 import { useEffect, useRef, useState } from "react";
-import { fmtKm, subscribeUnits } from "@/lib/units";
+import { KM_PER_NM, fmtKm, subscribeUnits } from "@/lib/units";
 import { useCardFull } from "@/lib/detailCard";
 import {
   HEX6_RE, PLAN_HISTORY_REFRESH_MS, fetchPlanHistory, offRouteLine, originNote, planChangesHeadline, positionWords, zulu,
   type PlanHistoryView,
 } from "@/lib/air/planHistory";
 
-const NM_KM = 1.852;
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 const ageWords = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
 
@@ -70,7 +69,7 @@ function PlanChangesRow({ v, fetchedAt }: { v: PlanHistoryView; fetchedAt: numbe
     const iv = window.setInterval(() => setTick((t) => t + 1), 10_000);
     return () => window.clearInterval(iv);
   }, [open]);
-  const fmtNm = (nm: number) => fmtKm(nm * NM_KM, nm * NM_KM < 20 ? 1 : 0);
+  const fmtNm = (nm: number) => fmtKm(nm * KM_PER_NM, nm * KM_PER_NM < 20 ? 1 : 0);
   const headline = planChangesHeadline(v);
   const off = offRouteLine(v, fmtNm);
   const dim = "var(--flight-ink-dim)";

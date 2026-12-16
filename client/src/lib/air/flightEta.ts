@@ -18,8 +18,8 @@
 import type { FlightPlan } from "./flightPlan";
 import { ESTIMATE_MIN_GS_KT } from "../../../../shared/aircraftEstimate.js";
 import { distMeters } from "./trackModel";
+import { KM_PER_NM } from "../units";
 
-const KM_PER_NM = 1.852;
 const rad = (d: number) => (d * Math.PI) / 180;
 
 /** great-circle distance, km (the track model's haversine — one Earth radius) */

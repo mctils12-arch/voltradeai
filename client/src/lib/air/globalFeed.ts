@@ -23,6 +23,8 @@
 // camera-settle path (wireLivePoints.load); every request is abortable and
 // a superseding request or dispose() aborts the previous one.
 
+import { M_PER_FT } from "../units.js";
+
 /** Mirrors server/aircraftTiling.ts (pinned by globalFeed.test.ts). */
 export const MAX_DISCS_PER_REFRESH = 8;
 export const DISC_RADIUS_MAX_NM = 250;
@@ -214,7 +216,6 @@ export function mergeGlobalAnswer(held: HeldSet | null, raw: unknown, q: QueryBB
 }
 
 const KT_TO_MS = 0.5144; // the pipeline's own factor (server mapPointAircraft)
-const FT_TO_M = 0.3048;
 
 /** One live aircraft row in the viewport feed's shape (what every
  *  renderer downstream of wireLivePoints reads). */
@@ -291,7 +292,7 @@ export function adaptGlobalPayload(raw: unknown): AdaptedPayload {
       callsign: asStr(get(row, I.callsign)) ?? "",
       registration: asStr(get(row, I.reg)) ?? "",
       lon, lat,
-      altitude_m: altFt == null ? null : altFt * FT_TO_M,
+      altitude_m: altFt == null ? null : altFt * M_PER_FT,
       on_ground: gnd === 1 || gnd === true,
       velocity_ms: gsKt == null ? null : gsKt * KT_TO_MS,
       heading: asNum(get(row, I.trk)),
