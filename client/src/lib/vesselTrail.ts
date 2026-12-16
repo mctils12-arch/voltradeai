@@ -6,9 +6,11 @@
 // own line (the other one in the DESIGN.md warning orange) and never a line
 // joining the two, and reads the card's plain-words note.
 
+import { tokenColor } from "./designTokens";
+
 /** the main trail keeps its existing blue; another transmitter is --accent-orange (DESIGN.md: warning) */
 export const TRAIL_MAIN_COLOR = "#7cc4ff";
-export const TRAIL_OTHER_COLOR = "#fbb24c";
+export const TRAIL_OTHER_COLOR = tokenColor("--accent-orange");
 /** MapLibre line-color expression for the "trail-line" layer */
 export const TRAIL_LINE_COLOR = ["case", ["==", ["get", "other"], true], TRAIL_OTHER_COLOR, TRAIL_MAIN_COLOR];
 
