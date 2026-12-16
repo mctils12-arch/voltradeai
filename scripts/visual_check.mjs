@@ -10750,6 +10750,155 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── DATA CENTERS battery ([PIPELINE] 2026-12-16; the /data map's data_centers layer,
+  // client/public/datacenters/data_centers.json via lib/dataCenters.ts) ───────────────────────────────────
+  // Real map, real committed file: nothing fetched or drawn while off; switched on, ONE symbol layer drawing the
+  // registry's data-center glyph with colour = operator mapped or not, and the legend lists both colours from the
+  // same registry; a facility in northern Virginia opens the one card (operator, position confidence, nearest
+  // mapped substation with its caveat, source) inside the window at 1440, 768 and 390. Switched off, layer and
+  // source go. `--page datacenters` runs this battery alone.
+  if (!only || only === "data" || only === "datacenters") {
+    const dcFailures = [];
+    const dcInfo = {};
+    const fail = (m) => dcFailures.push("data centers: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const dcErrors = [];
+    page.on("pageerror", (e) => dcErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "data_centers");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/datacenters/data_centers.json")) fileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("data-centers"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("data-centers", "icon-image")), color: JSON.stringify(m.getPaintProperty("data-centers", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("data-centers"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickDc = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-77.47, 39.02], zoom: 11.5, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["data-centers"] })) {
+              if (f.properties.c !== "named") continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["data-centers"] });
+                const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (hit.length && under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no data-center symbol with a mapped operator rendered in northern Virginia`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-datacenters-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking a data center opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      dcInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Operator", "Nearest mapped high-voltage substation", "Nearest mapped substation (any)", "Position", "OSM element", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      for (const k of ["Nearest mapped high-voltage substation", "Nearest mapped substation (any)"]) {
+        if (c?.facts[k] && !/not a confirmed feed|none mapped within|the high-voltage substation above/.test(c.facts[k])) fail(`${w}: the "${k}" row lacks its caveat`);
+      }
+      if (!/OSM-mapped; unlisted facilities not included/.test(c?.text || "")) fail(`${w}: the coverage caveat is missing`);
+      if (!/ODbL/.test(c?.text || "")) fail(`${w}: the licence is missing`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-datacenters-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("data_centers", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      dcInfo.layer = st;
+      if (!st.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      if (!(st.layer?.icon || "").includes("vt-data-center")) fail("the layer does not draw the vt-data-center glyph");
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-data-center"]').length);
+      if (legend !== 2) fail(`the legend lists ${legend} of the 2 data-center colours`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-30, 30], zoom: 1.6, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-datacenters-1440.png") }).catch(() => {});
+      await clickDc(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickDc(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("data_centers", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of dcErrors) fail("pageerror: " + e);
+    console.log("\n[DATA CENTERS] " + JSON.stringify(dcInfo) + (dcFailures.length ? "\n  ✗ " + dcFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-datacenters", width: 1440, label: "data-centers", screenshot: path.join(OUT, "data-datacenters-1440.png"),
+                   tti: null, perf: {}, failures: dcFailures, warnings: [], info: { dataCenters: dcInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real

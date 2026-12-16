@@ -448,6 +448,29 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineTo(m - 3, m + 7); ctx.lineTo(m + 5, m - 1); ctx.lineTo(m + 1, m - 1);
     ctx.closePath(); ctx.fill();
   }),
+  // data center (2026-12-16, lib/dataCenters.ts): a server rack — a solid
+  // cabinet with three server bays cut out, each with a status light; reads
+  // apart from the substation's boxed bolt and the building/site glyphs.
+  "vt-data-center": () => draw(S, (ctx, s) => {
+    const x0 = 9, y0 = 5, x1 = s - 9, y1 = s - 5, r = 3;
+    ctx.beginPath();
+    ctx.moveTo(x0 + r, y0);
+    ctx.arcTo(x1, y0, x1, y1, r); ctx.arcTo(x1, y1, x0, y1, r);
+    ctx.arcTo(x0, y1, x0, y0, r); ctx.arcTo(x0, y0, x1, y0, r);
+    ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.globalCompositeOperation = "destination-out";
+    const bayH = 6.5, gap = 3.2;
+    for (let i = 0; i < 3; i++) {
+      const y = y0 + 4.5 + i * (bayH + gap);
+      ctx.fillRect(x0 + 3.5, y, x1 - x0 - 7, bayH);
+    }
+    ctx.restore();
+    for (let i = 0; i < 3; i++) {
+      const y = y0 + 4.5 + i * (bayH + gap) + bayH / 2;
+      ctx.beginPath(); ctx.arc(x1 - 7.5, y, 1.7, 0, Math.PI * 2); ctx.fill();
+      ctx.fillRect(x0 + 6, y - 0.9, 9, 1.8);
+    }
+  }),
   // biomass: leaf — two bezier lobes + midrib
   "vt-biomass": () => draw(S, (ctx, s) => {
     const m = s / 2;

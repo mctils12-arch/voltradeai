@@ -2367,6 +2367,28 @@
    }
   },
   {
+   "id": "data_centers",
+   "name": "Data centers (OpenStreetMap)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "OpenStreetMap telecom=data_center / building=data_center (and data_centre) via Overpass (© OpenStreetMap contributors, ODbL), nearest mapped power=substation from the same OSM data, compiled by scripts/data_centers_build.py",
+   "description": "5,041 data centers as OpenStreetMap maps them worldwide (elements tagged telecom=data_center or building=data_center, either spelling; OSM data of 2026-12-16): 4,230 mapped as a building or site outline, drawn at a point inside the outline, and 811 mapped as a single point (position approximate: in an imagery check 3 of 15 such points sat on no building, against 16 of 16 outlines; research/data_centers_alignment_2026-12-16.md). A point inside a mapped outline is merged into it (105 merged). One symbol, a server rack; colour = whether OSM names an operator (3,066 do). Each card gives the operator, place, start date, mapped footprint, any power or capacity tag as mapped, the website domain, the OSM element and its last edit date, and the nearest mapped power substation within 5 km from the same OSM data: the nearest high-voltage one (100 kV or more mapped, or tagged transmission; 4,554 facilities have one) and the nearest of any kind (4,947). That is a distance between two mapped objects, not a confirmed supply. Facilities nobody has mapped in OSM are not shown, and many mapped ones carry no name or operator. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "OpenStreetMap ODbL 1.0 (attribution, share-alike for a derived database)",
+    "commercialOk": true,
+    "coverage": "worldwide, as complete as OpenStreetMap mapping of data centers: facilities nobody has tagged are not shown",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "insider",
    "name": "Insider transactions (Form 4)",
    "kind": "raw",

@@ -43,6 +43,13 @@
    "source_date": "2026-08-11T13:20:00Z",
    "feature_count": 3143
   },
+  "data_centers": {
+   "dataset_id": "data_centers",
+   "version": "20261216T073147Z-c827d528",
+   "built_at": "2026-12-16T07:31:47Z",
+   "source_date": "2026-12-16T06:03:05Z",
+   "feature_count": 5041
+  },
   "gem_chemicals": {
    "dataset_id": "gem_chemicals",
    "version": "20260707T030626Z-bb2d118e",

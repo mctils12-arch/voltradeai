@@ -83,6 +83,25 @@
    }
   },
   {
+   "id": "data_centers",
+   "label": "Data centers (OpenStreetMap telecom= / building= data_center, nearest mapped substation)",
+   "layer": "data_centers",
+   "storage": "repo",
+   "builder": "scripts/data_centers_build.py",
+   "artifacts": [
+    "client/public/datacenters/data_centers.json"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 1800,
+   "rebuild_note": "OSM data-center mapping changes slowly (new halls, operator renames): monthly keeps it current; past 90 days the snapshot is called stale.",
+   "shrink": {
+    "feature_count": 0.1,
+    "outlines": 0.1,
+    "points": 0.15
+   }
+  },
+  {
    "id": "cable_ships",
    "label": "Cable ships (Wikidata cable layers with an MMSI)",
    "layer": "cable_ships",
