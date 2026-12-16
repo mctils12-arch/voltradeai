@@ -836,6 +836,26 @@ const shapes: Record<string, () => ImageData> = {
     ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
     ctx.stroke();
   }),
+  // ── cameras (2026-12-16, lib/cameras.ts): published public cameras ──
+  // camera seen from above, LENS POINTING UP (north) so icon-rotate turns it
+  // to the source's published heading: a body block, a lens flaring forward,
+  // and the pole mount as a ring behind it
+  "vt-camera": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.fillRect(m - 6, 15, 12, 15);                      // body
+    ctx.beginPath();                                       // lens hood, flaring forward
+    ctx.moveTo(m - 4, 16); ctx.lineTo(m - 8, 7); ctx.lineTo(m + 8, 7); ctx.lineTo(m + 4, 16);
+    ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 2.4;                                   // mount ring
+    ctx.beginPath(); ctx.arc(m, 34, 3.2, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m, 30); ctx.lineTo(m, 31); ctx.stroke();
+  }),
+  // the direction arrow drawn AHEAD of the lens (top edge of the canvas) —
+  // rotated with the camera, it points where the camera faces
+  "vt-camera-arrow": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 5, 6); ctx.lineTo(m - 5, 6); ctx.closePath(); ctx.fill();
+  }),
   // volcano: mountain triangle with a crater notch at the peak + a filled
   // vent dot and two rising ash puffs — deliberately distinct from
   // vt-mineinfra's flat-roof shed and vt-nukefacility's building+trefoil

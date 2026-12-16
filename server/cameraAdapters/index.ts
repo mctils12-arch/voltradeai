@@ -4,9 +4,18 @@
  * else (cache, rate limit, still proxy, snapping, client layer) is shared.
  * See ./README.md.
  */
-import type { CameraAdapter } from "../cameras";
+import type { Express } from "express";
+import { CameraService, registerCameraRoutes, type CameraAdapter } from "../cameras";
 import { caltransAdapter } from "./caltrans";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
   caltransAdapter,
 ];
+
+/** routes.ts calls this once: GET /api/data/cameras + /api/data/cameras/still/:id.
+ *  Catalogs load lazily on the first request (no upstream call at boot). */
+export function registerCameras(app: Express): CameraService {
+  const svc = new CameraService(CAMERA_ADAPTERS);
+  registerCameraRoutes(app, svc);
+  return svc;
+}
