@@ -9,6 +9,7 @@
 // than the per-layer level (that's streams.tsx / layerFreshness.ts).
 // Mobile-first (390px primary). DESIGN.md-governed: reuses the
 // .vt-filings-* shell + theme tokens only.
+import { fmtAgeH, layerHealthSummary, shownLayerRows, SOURCE_LABEL, type LayerHealthEntry } from "@/lib/layerContractView";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
@@ -73,6 +74,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
   const [fresh, setFresh] = useState<FreshnessTable | null>(null);
   const [freshError, setFreshError] = useState(false);
   const [allFresh, setAllFresh] = useState(false);
+  const [allLayers, setAllLayers] = useState(false);
   const loadFresh = async () => {
     try {
       const r = await fetch("/api/data/freshness");
@@ -255,6 +257,53 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                 </>
               )}
             </section>
+
+            {/* Map layers (2026-12-15, server/layerContract.ts): every layer's verdict from the
+                table above, through datacore/layer_sources.json — the same verdict its layer row shows */}
+            {fresh && Array.isArray((fresh as { layers?: unknown }).layers) && (() => {
+              const layers = (fresh as unknown as { layers: LayerHealthEntry[] }).layers;
+              return (
+                <section className="vt-quality-section" data-vt-quality-layers>
+                  <div className="vt-quality-section-head">
+                    <span>Map layers</span>
+                    <span className="vt-quality-section-sub">every /data layer against the source that feeds it</span>
+                  </div>
+                  <div className="vt-filings-sub" data-vt-layers-summary>{layerHealthSummary(layers)}</div>
+                  <div className="vt-filings-tablewrap vt-tablewrap-flow">
+                    <table className="vt-filings-table">
+                      <thead><tr><th>Layer</th><th>Fed by</th><th className="num">Age</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {shownLayerRows(layers, allLayers).map((l) => {
+                          return (
+                            <tr key={l.id} data-vt-layer-health={l.id} data-vt-layer-status={l.status} title={l.note}>
+                              <td data-l="Layer">
+                                {l.name}
+                                {(l.alarm || l.status === "unjudged") && <div className="vt-filings-sub" style={{ maxWidth: "60ch" }}>{l.note}</div>}
+                              </td>
+                              <td data-l="Fed by">{l.row ?? SOURCE_LABEL[l.source] ?? l.source}</td>
+                              <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtAgeH(l.age_h) || "—"}</td>
+                              <td data-l="Status" style={{ whiteSpace: "nowrap", color: l.status === "unjudged" ? "var(--text-tertiary)" : FRESH_COLOR[l.status as keyof typeof FRESH_COLOR] }}>
+                                {l.status === "unjudged" ? "not judged" : FRESH_LABEL[l.status as keyof typeof FRESH_LABEL] ?? l.status}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {layers.length > shownLayerRows(layers, false).length && (
+                    <button type="button" className="vt-pua-more" data-vt-layers-more onClick={() => setAllLayers((v) => !v)}>
+                      {allLayers ? "Show the flagged layers and the first rows only" : `Show all ${layers.length} layers`}
+                    </button>
+                  )}
+                  <div className="vt-filings-sub vt-streams-foot">
+                    A layer is judged by the freshness row of the archive, dataset or FAA cycle that feeds it; a flagged layer is
+                    also dimmed and labelled on its row in the layers panel. A layer the browser fetches straight from its provider,
+                    a bundled reference file, or the basemap is listed as not judged, with its provider named, rather than shown as fresh.
+                  </div>
+                </section>
+              );
+            })()}
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">

@@ -198,6 +198,7 @@ import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEve
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerFreshness } from "./layerFreshness";
+import { attachLayerContracts, layerHealthList } from "./layerContract";
 import {
   buildStreamHealthSummary as buildQualityStreamHealth,
   buildArchiveSummary as buildQualityArchive,
@@ -529,7 +530,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     // LAYER_TO_STREAM). Absent entirely — never a fabricated `freshness` —
     // for layers backed by static reference data, derived joins, or ones
     // not yet mapped.
-    const freshLayers = attachAeroChartEditions(attachLayerFreshness(layers, getStreamsInventoryCached()?.streams || []));
+    // Per-layer freshness CONTRACT (2026-12-15, server/layerContract.ts):
+    // every layer gets a verdict from the ONE freshness table via
+    // datacore/layer_sources.json, so a stale source is flagged on the layer
+    // itself, not only on the Data quality page.
+    const freshRows = (() => { try { return liveFreshnessTable(null).rows; } catch (e) { console.error("[layers] freshness:", e instanceof Error ? e.message : e); return []; } })();
+    const freshLayers = attachLayerContracts(attachAeroChartEditions(attachLayerFreshness(layers, getStreamsInventoryCached()?.streams || [])), freshRows);
     // server_version lets the client detect an OPEN-TAB VERSION SKEW: a
     // long-lived tab that remounts the /data page re-fetches this registry
     // (new layer rows) while still running an old bundle (no effects for
@@ -1290,7 +1296,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       let jobs: ReturnType<typeof publicJobsReport>["jobs"] | null = null;
       try { jobs = publicJobsReport().jobs; } catch (e: unknown) { console.error("[freshness] jobs:", e instanceof Error ? e.message : e); }
       res.setHeader("Cache-Control", "no-store");
-      res.json(liveFreshnessTable(jobs));
+      const table = liveFreshnessTable(jobs);
+      // per-layer verdicts (server/layerContract.ts) for the Data health list
+      res.json({ ...table, layers: layerHealthList(((datacoreLayers as any).layers || []) as { id: string; name: string }[], table.rows) });
     } catch (e: unknown) {
       res.status(500).json({ error: e instanceof Error ? e.message : "freshness table failed" });
     }
