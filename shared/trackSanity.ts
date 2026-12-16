@@ -51,6 +51,8 @@
 // upper bound for the class, not the ship's own maximum, so a fast ship's
 // small glitch below the cap is not removed.
 
+import { haversineNm } from "./flightPlanGeometry";
+
 export interface TrackFix { t: number; la: number; lo: number }
 
 /** AIS ship-type code (ITU-R M.1371-5, Table 53 "Identifiers to be used by
@@ -94,11 +96,9 @@ export const TIME_SLACK_SEC = 300;
 /** a segment this long is another transmitter; shorter ones are dropped glitches */
 export const MIN_SEGMENT_POINTS = 3;
 
+/** great-circle km (the shared flight-plan geometry's haversine; 1 nm = 1.852 km exactly) */
 export function haversineKm(aLa: number, aLo: number, bLa: number, bLo: number): number {
-  const R = 6371.0088, r = Math.PI / 180;
-  const dLa = (bLa - aLa) * r, dLo = (bLo - aLo) * r;
-  const s = Math.sin(dLa / 2) ** 2 + Math.cos(aLa * r) * Math.cos(bLa * r) * Math.sin(dLo / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  return haversineNm({ lat: aLa, lon: aLo }, { lat: bLa, lon: bLo }) * 1.852;
 }
 
 export interface TrackSanityOptions {
