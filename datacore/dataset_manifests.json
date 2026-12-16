@@ -7241,6 +7241,62 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    },
    "built_at_from": "commit"
+  },
+  "wind_turbines": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "wind_turbines",
+   "version": "20261216T060906Z-ae817518",
+   "status": "published",
+   "built_at": "2026-12-16T06:09:06Z",
+   "builder": {
+    "script": "scripts/wind_turbines_build.py",
+    "git_sha": "6fc2085301f6c70eadb24dd4c35564f7ba7ff0a7",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "U.S. Wind Turbine Database V9.1",
+     "as_of": "2026-12-16",
+     "licence": "USGS data release, US government work (public domain); use constraint None",
+     "id": "uswtdb",
+     "url": "https://energy.usgs.gov/api/uswtdb/v1/turbines",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 77839
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US public domain (USGS / LBNL / ACP data release)",
+   "attribution": "U.S. Wind Turbine Database (USGS, LBNL, ACP), public domain",
+   "feature_count": 77839,
+   "coverage": {
+    "by_kind.offshore": 112,
+    "by_kind.onshore": 77012,
+    "by_kind.unconfirmed": 715,
+    "rated_capacity_mw": 159587,
+    "states": 47
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/wind_turbines.meta.json",
+     "bytes": 1314,
+     "sha256": "7a675c30e21c7b803b74ff19a4ea039bff2e661f4befaea1229c06a29bd31b1c"
+    },
+    {
+     "path": "client/public/tiles/wind_turbines.pmtiles",
+     "bytes": 9680375,
+     "sha256": "b2caec74bdab0df5943ce4f10d9016c6c39cd3608fddbaa2709a4afe71df5035"
+    }
+   ],
+   "bytes": 9681689,
+   "content_hash": "sha256:ae817518029cc94e781222811ea6be068d55dba4bdffe0aa581a75ce7560b1e6",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
   }
  },
  "refused": {}

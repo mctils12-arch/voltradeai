@@ -11090,6 +11090,180 @@ async function main() {
                    tti: null, perf: {}, failures: plFailures, warnings: [], info: { pipelines: plInfo } });
   }
 
+  // ── WIND TURBINES battery ([PIPELINE] 2026-12-16; the /data map's wind_turbines layer, PMTiles
+  // client/public/tiles/wind_turbines.pmtiles + wind_turbines.meta.json via lib/windTurbines.ts) ─────────────
+  // Real map, real committed tiles: nothing fetched or drawn while off; switched on, ONE symbol layer on a vector
+  // source whose icon expression draws the three turbine glyphs and whose colour expression draws every capacity
+  // class; the legend lists the three kinds and the capacity classes from the same icon registry; the thinned
+  // national view still draws turbines at z4; a turbine in an Oklahoma farm opens the one card with the asked-for
+  // rows (make/model, capacity, heights through the unit formatters, confidence, source), no filler, inside the
+  // window at 1440, 768, 390 and S24. Switched off, layer and source go. `--page windturbines` runs this alone.
+  if (!only || only === "data" || only === "windturbines") {
+    const wtFailures = [];
+    const wtInfo = {};
+    const fail = (m) => wtFailures.push("wind turbines: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const wtErrors = [];
+    page.on("pageerror", (e) => wtErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "wind_turbines");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/wind_turbines\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const KINDS = ["vt-wind-turbine", "vt-wind-turbine-offshore", "vt-wind-turbine-unconfirmed"];
+    const CAPS = ["lt1", "1to2", "2to3", "3to4", "4to6", "ge6", "unk"];
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try { const l = m.getLayer("wind-turbines"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("wind-turbines", "icon-image")), color: JSON.stringify(m.getPaintProperty("wind-turbines", "icon-color")) }; } catch {}
+      try { const s = m.getSource("wind-turbines"); if (s) src = s.type; } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const clickTurbine = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // 25 Mile Creek, Ellis County OK: a 60-turbine farm, every turbine in the tiles at z12
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-99.775, 36.465], zoom: 12, pitch: 0, bearing: 0 }));
+      await settle();
+      let spot = null;
+      for (let i = 0; i < 20 && !spot; i++) {
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["wind-turbines"] })) {
+              const px = m.project(f.geometry.coordinates);
+              // the glyph is anchored at its bottom (the tower base): click a few px above the point, on the glyph
+              const y = px.y - 6;
+              if (px.x < 80 || y < 80 || px.x > rect.width - 80 || y > rect.height - 80) continue;
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + y);
+              if (!under || under.tagName !== "CANVAS") continue;
+              const hit = m.queryRenderedFeatures([px.x, y], { layers: ["wind-turbines"] });
+              if (hit.length) return { x: rect.left + px.x, y: rect.top + y, k: hit[0].properties.k };
+            }
+            return null;
+          } catch { return null; }
+        });
+        if (!spot) await page.waitForTimeout(500);
+      }
+      if (!spot) { fail(`${w}: no turbine symbol rendered over the Oklahoma farm at z12`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-windturbines-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking a turbine opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      wtInfo[`card${w}`] = { kind: spot.k, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["Turbine", "Rated capacity", "Hub height", "Rotor diameter", "Total height (to blade tip)", "Year online", "Project", "Location confidence", "Attribute confidence", "Position", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/ (ft|m)$/.test(c?.facts["Hub height"] || "")) fail(`${w}: hub height reads "${c?.facts["Hub height"]}" (not through the unit formatter)`);
+      if (!/Wind turbine/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (!/V9\.\d/.test(c?.facts.Source || "")) fail(`${w}: the Source row has no USWTDB release: "${c?.facts.Source}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-windturbines-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (tileCalls.length) fail(`${tileCalls.length} tile/meta requests before the layer is switched on`);
+      if (!(await flip("wind_turbines", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      wtInfo.layer = st?.layer?.type; wtInfo.source = st?.src;
+      if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one symbol layer on a vector source)`);
+      for (const icon of KINDS) if (!(st?.layer?.icon || "").includes(`"${icon}"`)) fail(`the icon expression does not draw ${icon}`);
+      for (const c of CAPS) if (!(st?.layer?.color || "").includes(`"${c}"`)) fail(`the colour expression has no ${c} class`);
+      // thinned national view still draws turbines
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-98, 39], zoom: 4, pitch: 0, bearing: 0 }));
+      await settle();
+      wtInfo.renderedZ4 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["wind-turbines"] }).length);
+      if (!(wtInfo.renderedZ4 > 0)) fail("no turbine drawn over the US at z4");
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate((kinds) => ({
+        kinds: kinds.filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length,
+        caps: Array.from(document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-wind-turbine"]')).filter((el) => /^\s*Rated /.test(el.textContent || "")).length,
+      }), KINDS);
+      wtInfo.legend = legend;
+      if (legend.kinds !== 3) fail(`the legend lists ${legend.kinds} of the 3 turbine kinds`);
+      if (legend.caps !== CAPS.length) fail(`the legend lists ${legend.caps} of the ${CAPS.length} capacity classes`);
+      await page.screenshot({ path: path.join(OUT, "data-windturbines-1440.png") }).catch(() => {});
+      await clickTurbine(1440);
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickTurbine(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-99.6, 36.4], zoom: 9.5, pitch: 0, bearing: 0 }));
+      await settle();
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(OUT, "data-windturbines-390.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("wind_turbines", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of wtErrors) fail("pageerror: " + e);
+    console.log("\n[WIND TURBINES] " + JSON.stringify(wtInfo) + (wtFailures.length ? "\n  ✗ " + wtFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-windturbines", width: 1440, label: "wind-turbines", screenshot: path.join(OUT, "data-windturbines-1440.png"),
+                   tti: null, perf: {}, failures: wtFailures, warnings: [], info: { windTurbines: wtInfo } });
+  }
+
   // ── REPLAY THIS FLIGHT battery ([PRODUCT] 2026-12-08; the plane card's "Replay this flight" control,
   // lib/replay/flightReplay.ts → lib/replay/openReplay.ts → components/TimeScrubber.tsx → the fleet replay
   // controller's focusTrack) ────────────────────────────────────────────────────────────────────────────
