@@ -32,6 +32,8 @@
 
 import { lineSpecFor, scaleOpacity, type LineStyleSpec } from "./lineHierarchy.ts";
 import type { LinePickFeature } from "./linePick.ts";
+import { metersPerPixel as lodMetersPerPixel } from "./lod.ts";
+import { GLOBE_RADIUS_M } from "./orbital/occlusion.ts";
 
 export const TRACE_PREFIX = "vt-trace";
 export const TRACE_ENDS_SOURCE = `${TRACE_PREFIX}-ends`;
@@ -175,7 +177,7 @@ export function resolveTarget(layers: TraceStyleLayer[], layerId: string, featur
 
 // ── geometry (metres; small distances, equirectangular is exact enough) ────────
 
-const R = 6371008.8;
+const R = GLOBE_RADIUS_M; // mean radius, as MapLibre's own distance maths
 const rad = Math.PI / 180;
 function toXY(p: [number, number], lat0: number): [number, number] {
   return [p[0] * rad * R * Math.cos(lat0 * rad), p[1] * rad * R];
@@ -221,9 +223,9 @@ export function trueEnds(pieces: Array<Array<[number, number]>>, tolM: number): 
   return ends;
 }
 
-/** metres per screen pixel at this zoom/latitude (512px tiles) */
+/** metres per screen pixel at this zoom/latitude (512px tiles; lib/lod.ts, the one definition) */
 export function metersPerPixel(zoom: number, lat: number): number {
-  return (2 * Math.PI * R * Math.cos(lat * rad)) / (512 * Math.pow(2, zoom));
+  return lodMetersPerPixel(lat, zoom);
 }
 
 // ── node + meeting-line descriptions ─────────────────────────────────────────
@@ -260,6 +262,11 @@ export function describeMeetingLine(layerId: string, p: Record<string, unknown>)
 
 // ── the tracer ───────────────────────────────────────────────────────────────
 
+/** a style call that failed mid-swap: said once on the console (Law V: never silent), never thrown */
+function soft(what: string, e: unknown): void {
+  console.warn(`[VT] line trace: ${what} skipped:`, e);
+}
+
 export interface LineTracer {
   /** trace the line under a pick (layer id + its features); returns the state (also sent to onChange) */
   trace(layerId: string, features: LinePickFeature[]): TraceState | null;
@@ -275,14 +282,14 @@ export function createLineTracer(map: TraceMap, onChange: (s: TraceState | null)
 
   const restore = () => {
     for (const [id, orig] of dimmed) {
-      try { if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", orig); } catch { /* layer gone mid-style-swap: nothing to restore */ }
+      try { if (map.getLayer(id)) map.setPaintProperty(id, "line-opacity", orig); } catch (e) { soft(`restore ${id}`, e); }
     }
     dimmed.clear();
     for (const a of [...added].reverse()) {
       try {
         if (a.kind === "layer" && map.getLayer(a.id)) map.removeLayer(a.id);
         if (a.kind === "source" && map.getSource(a.id)) map.removeSource(a.id);
-      } catch { /* already removed with its style */ }
+      } catch (e) { soft(`remove ${a.id}`, e); }
     }
     added = [];
   };
@@ -317,7 +324,7 @@ export function createLineTracer(map: TraceMap, onChange: (s: TraceState | null)
         map.setPaintProperty(l.id, "line-opacity-transition", { duration: TRACE_FADE_MS, delay: 0 });
         map.setPaintProperty(l.id, "line-opacity", scaleOpacity(orig, TRACE_DIM));
         dimmed.set(l.id, orig);
-      } catch { /* a layer that rejects the scaled value keeps its own opacity: never a broken style */ }
+      } catch (e) { soft(`dim ${l.id}`, e); } // that layer keeps its own opacity: never a broken style
     }
 
     // 2. HIGHLIGHT the whole line (filtered layers per source, or the tapped geometry)
@@ -332,7 +339,7 @@ export function createLineTracer(map: TraceMap, onChange: (s: TraceState | null)
       }
       try {
         for (const q of map.querySourceFeatures(t.source, { sourceLayer: t.sourceLayer, filter: t.filter })) pieces.push(...lineGeometries(q.geometry));
-      } catch { /* source not loaded yet: the highlight still draws as tiles arrive; ends computed from what is loaded */ }
+      } catch (e) { soft(`read ${t.source}`, e); } // the highlight still draws as tiles arrive
     });
     if (target.geometry?.length) {
       try {
