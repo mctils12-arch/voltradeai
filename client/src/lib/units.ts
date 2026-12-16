@@ -112,6 +112,15 @@ export function fmtKmh(kmh: number | null | undefined, system: UnitSystem = curr
     : `${Number(kmh).toFixed(0)} km/h`;
 }
 
+/** Area in km² → "450 km²" | "174 mi²" (2026-12-16, GLM lightning flash
+ *  area; storage stays km²). Under 10 shows one decimal. */
+export function fmtKm2(km2: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(km2)) return "no data";
+  const v = system === "imperial" ? Number(km2) / (KM_PER_MI * KM_PER_MI) : Number(km2);
+  const s = Math.abs(v) < 10 ? v.toFixed(1) : Math.round(v).toLocaleString("en-US");
+  return `${s} ${system === "imperial" ? "mi²" : "km²"}`;
+}
+
 /** Mass in kilograms → "18.2M t" | "20.0M short tons".
  *
  *  Compact, because cargo masses span kilograms to teragrams in one column and

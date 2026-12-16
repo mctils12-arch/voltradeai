@@ -13,3 +13,6 @@ anthropic>=0.69.0
 # EIA's legacy .xls, stb_rail.py the STB .xlsx. Pure Python, no compiled parts.
 xlrd>=2.0.1
 openpyxl>=3.1.0
+# glm_lightning.py (/data lightning layer, server/glmLightning.ts): GOES GLM L2
+# files are netCDF-4/HDF5. Manylinux wheel bundles libhdf5; no system package.
+h5py>=3.10

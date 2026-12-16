@@ -178,6 +178,7 @@ import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPe
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { frameCore, PRIORITY } from "@/render/frameCore";
+import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
 import { SOURCE_WRITE_METRIC } from "@/lib/sourceWrite";
@@ -1045,6 +1046,7 @@ const LAYER_GROUP: Record<string, string> = {
   floods: "environmental",
   rivergauges: "environmental",
   alerts: "environmental",
+  lightning: "environmental",
   spaceweather: "environmental", meteors: "environmental",
   earthquakes: "environmental",
   volcanoes: "environmental",
@@ -2042,7 +2044,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2113,6 +2115,13 @@ const LegendPanel = memo(function LegendPanel({
                       .map(([t, c]) => (
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t} Alert</span>
                       ))}
+                  </>
+                )}
+                {enabled.lightning && (
+                  <>
+                    {LIGHTNING_AGE_BANDS.map((b) => <LegendIcon key={b.label} icon={LIGHTNING_ICON} color={b.color} label={b.label} />)}
+                    <span className="vt-legend-chip"><i style={{ background: LIGHTNING_FOV_COLOR }} /> GLM coverage edge (dashed)</span>
+                    <span className="vt-legend-note">NOAA GOES-East/West GLM: total lightning, ~20 s files + 1-min read; nothing is seen outside the dashed boxes</span>
                   </>
                 )}
                 {enabled.spaceweather && (
@@ -14047,6 +14056,49 @@ export default function DataMapPage() {
     const iv = pollWhenVisible(load, 5 * 60_000);
     return () => { stop = true; iv(); detach(); };
   }, [enabled.alerts, mapReady, setStatus]);
+
+  // ── lightning (RAW; NOAA GOES-19/18 GLM flashes, server/glmLightning.ts —
+  // one shared poll per server while anyone is looking). Symbols fade by age
+  // on the shared frame loop (lib/lightning.ts startAgeFade, Law I); data is
+  // read on a timer with the viewport at that moment, never on a map event. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.lightning) {
+      removeLightningLayers(map);
+      setStatus("lightning", "off");
+      return;
+    }
+    setStatus("lightning", "loading");
+    let stop = false;
+    let doc: LightningResponse | null = null;
+    let detach: (() => void) | null = null;
+    const stopFade = startAgeFade(map, (fn, o) => frameCore().register(fn, PRIORITY.RENDER, o));
+    const load = async () => {
+      try {
+        const b = map.getBounds();
+        const bbox = `${b.getWest().toFixed(2)},${b.getSouth().toFixed(2)},${b.getEast().toFixed(2)},${b.getNorth().toFixed(2)}`;
+        const r = await fetch(`/api/data/lightning?bbox=${bbox}`);
+        const d: LightningResponse = await r.json();
+        if (stop) return;
+        if (!r.ok) { setStatus("lightning", "error"); return; }
+        if (d.warming_up) { setStatus("lightning", "loading", undefined, "reading the first GLM files…"); return; }
+        doc = d;
+        addLightningLayers(map, d);
+        detach ??= attachLayerInteractions(map, LIGHTNING_LAYER_ID, (e: { features?: Array<{ properties?: { i?: unknown } }> }) => {
+          const c = lightningDetail(Number(e.features?.[0]?.properties?.i), doc);
+          // kind "alert": the weather-event card family (kind only picks no special UI)
+          if (c) setDetail({ kind: "alert", ...c });
+        });
+        setStatus("lightning", d.decoder_error && !(d.flashes || []).length ? "error" : "active", d.count ?? 0, lightningStatusNote(d));
+      } catch {
+        if (!stop) setStatus("lightning", "error");
+      }
+    };
+    load();
+    const iv = pollWhenVisible(load, LIGHTNING_POLL_MS);
+    return () => { stop = true; iv(); stopFade(); detach?.(); };
+  }, [enabled.lightning, mapReady, setStatus]);
 
   // ── NOAA SWPC space weather (RAW overlay): aurora viewing-probability
   // FORECAST (OVATION Prime model — always labeled forecast, never passed

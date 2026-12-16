@@ -288,6 +288,22 @@ const shapes: Record<string, () => ImageData> = {
     ctx.lineTo(m - 4, s - 5); ctx.lineTo(m + 8, m - 2); ctx.lineTo(m + 1, m - 2);
     ctx.closePath(); ctx.fill();
   }),
+  // ── lightning (2026-12-16, lib/lightning.ts) ──
+  // GLM lightning flash: a cloud with a bolt dropping out of it — reads as
+  // weather lightning, distinct from vt-power's bare bolt (a power plant)
+  "vt-lightning": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath();                                                     // the cloud
+    ctx.arc(m - 7, 13, 6, Math.PI * 0.5, Math.PI * 1.5);
+    ctx.arc(m - 1, 8, 7, Math.PI, Math.PI * 1.85);
+    ctx.arc(m + 8, 12, 6, Math.PI * 1.3, Math.PI * 0.5);
+    ctx.closePath(); ctx.fill();
+    ctx.beginPath();                                                     // the bolt, below the cloud
+    ctx.moveTo(m + 2, 18); ctx.lineTo(m - 7, s - 13); ctx.lineTo(m - 1, s - 13);
+    ctx.lineTo(m - 5, s - 2); ctx.lineTo(m + 8, s - 17); ctx.lineTo(m + 2, s - 17);
+    ctx.lineTo(m + 6, 18);
+    ctx.closePath(); ctx.fill();
+  }),
   // cable section end (submarine cables, 2026-12-07): a short cable stub that
   // stops at a bar, then three dots — "the mapped section ends here; the cable
   // continues, its route is not in our source". Deliberately not a terminus or

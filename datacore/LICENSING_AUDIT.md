@@ -15,6 +15,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 | EIA (crude storage) | US public domain | YES | none |
 | USDA (CDL) | US public domain | YES | none |
 | NASA FIRMS (fires) | Open, attribution | YES | credit NASA FIRMS/LANCE; safety-of-life disclaimer travels with every response |
+| NOAA GOES-R GLM L2 LCFA lightning flashes (lightning layer, 2026-12-16; noaa-goes19 / noaa-goes18 S3 buckets) | US government work, public domain; NOAA Open Data Dissemination on AWS (registry.opendata.aws/noaa-goes, read 2026-12-16) | YES | courtesy credit NOAA GOES-R GLM; "not for safety-of-life use" on every card |
 | Digitraffic FI (trains) | CC BY 4.0 | YES | attribution required |
 | Entur NO (trains) | NLOD | YES | attribution required |
 | adsb.lol (aircraft) | ODbL 1.0 | YES, share-alike | derived DATABASES must be offered under ODbL + attribution; constrains exclusivity claims; positions + aircraft-derived stats endpoints carry the mark |

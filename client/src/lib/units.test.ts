@@ -106,3 +106,11 @@ test('pipe diameters: millimetres in metric, whole inches in imperial', () => {
   assert.equal(fmtMillimeters(914.4, 'imperial'), '36 in');
   assert.equal(fmtMillimeters(null, 'metric'), 'no data');
 });
+
+test('fmtKm2: km² in, km² or mi² out (GLM lightning flash area, 2026-12-16)', async () => {
+  const { fmtKm2 } = await import('./units.ts');
+  assert.equal(fmtKm2(449.7, 'metric'), '450 km²');
+  assert.equal(fmtKm2(449.7, 'imperial'), '174 mi²');
+  assert.equal(fmtKm2(2.59, 'imperial'), '1.0 mi²');
+  assert.equal(fmtKm2(null, 'metric'), 'no data');
+});
