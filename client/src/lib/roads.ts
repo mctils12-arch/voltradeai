@@ -294,6 +294,8 @@ export const NOT_REPORTED = "not reported by the state DOT";
 
 export interface RoadCard {
   title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; sourceTag: string; sourceUrl: string;
+  /** the always-visible chips: lanes first (the owner's question), then speed limit and class */
+  stats: { label: string; value: string }[];
 }
 
 export function lanesWords(lanes: unknown, facility: unknown): string {
@@ -347,7 +349,13 @@ export function roadDetail(p: Props, units: UnitSystem = getUnits(), dataYearByS
     "Source: FHWA Highway Performance Monitoring System, the state DOT's own inventory of its arterial roads (public domain). Lane count, speed limit and traffic are the state's reported values; a blank field is shown as not reported, never estimated.",
     "Geometry is the state's linear-referencing centreline; a divided road may be drawn as one line or as two carriageways, as the state submitted it.",
   ].join("\n\n");
-  return { title, subtitle, body, facts, sourceTag: "FHWA HPMS", sourceUrl: "https://www.fhwa.dot.gov/policyinformation/hpms.cfm" };
+  const lanesN = num(p.lanes);
+  const stats = [
+    { label: "LANES", value: lanesN != null && lanesN > 0 ? String(lanesN) : "not reported" },
+    { label: "LIMIT", value: spd != null ? fmtKmh(spd * KM_PER_MI, units) : "not reported" },
+    { label: "CLASS", value: ROAD_CLASS_LABEL[cls] },
+  ];
+  return { title, subtitle, body, facts, stats, sourceTag: "FHWA HPMS", sourceUrl: "https://www.fhwa.dot.gov/policyinformation/hpms.cfm" };
 }
 
 export interface RoadMeta {
