@@ -125874,7 +125874,6 @@ HARNESS: airporttraffic, flightrestrictions, replayflight, layerspanel, panelord
 NOT DONE (honest): no harness battery renders the ETA row itself (no plan fixture in the batteries) — covered by unit and wiring tests only. Time strings OUTSIDE aviation still read UTC: GOES fire-temperature scan time, NOTAM issue times, satellite epochs, meteor times, the straits-replay hour label — each a small follow-up through the same formatter.
 ROLLBACK TRIGGER: an ETA that jumps by minutes every second, or a time shown in the wrong zone → revert.
 STARVED: yes.
-
 ## 2026-12-15 [PRODUCT] /data selected aircraft keeps moving on every frame the map draws, even when the device is overloaded (v1.0.1709)
 
 TERRITORY: T-CLIENT (client/src/lib/air/planeMotion.ts, flightTrackLayer.ts, pages/datamap.tsx) + SHARED (package.json, research/*). Map Master Prompt Part 17 SPEED (Mike, 2026-12-15 screenshot: many layers on, "selected aircraft barely moving"); the companion of the terrain re-bake batching PR (#2080), one logical change each.
@@ -125884,7 +125883,6 @@ CHANGE: planeMotion.selectedPlaneRidesFrames (overloaded and a per-frame step wo
 TESTS: planeMotion.test.ts (the rule), flightTrackLayer.test.ts (no repaint inside withoutRepaint; the hold is released even when the update throws); visual harness plane-glide battery PASS (0 backward travel, 0 gap px).
 LIMITS: not measured on an overloaded real device (needs the governor's overload state on a real GPU); the cost is one small tail-buffer rebuild per drawn frame for one plane.
 ROLLBACK TRIGGER: the selected plane jitters or runs ahead of its tail on a slow machine → revert this PR.
-
 ## 2026-12-15 [PRODUCT] /data layers panel: an "On now" section lists every active layer first (v1.0.1708)
 
 TERRITORY: T-CLIENT (client/src/lib/layersOnNow.ts, pages/datamap.tsx, index.css, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "Layers that are on float to the top. Under the panel's count line ("5 on, N off"), an 'On now' section lists every active layer first, each with its toggle… Turning a layer on moves it up; turning it off returns it to its group. The group lists below stay as they are."
@@ -125893,7 +125891,6 @@ HARNESS: the panel-order battery's "nothing stacked above the groups" rule now m
 DOWNSTREAM: a layer row now moves when toggled (from its group to On now and back) — the row the user just tapped leaves under their finger; the count line and the toggle's own state say where it went. With many layers on, On now grows long (capped at 12 rows + show all).
 ROLLBACK TRIGGER: a layer that is on and missing from On now, or listed twice → revert.
 STARVED: yes.
-
 ## 2026-12-15 [PRODUCT] /data 3D terrain: re-bakes batched on every machine — still camera stops re-baking (v1.0.1706)
 
 TERRITORY: T-CLIENT (client/src/lib/terrainBakeBatcher.ts, terrainBakeKeeper.ts, pages/datamap.tsx) + scripts/all_layers_bench.mjs + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15), SPEED item, a RECURRENCE: #2071-#2073 shipped 2026-12-14/15 and the map is still frozen on Mike's computer with many layers on. Root cause, not a patch: #2073 only shrank the bake on software renderers; the re-bake itself ran on every machine.
@@ -125961,7 +125958,6 @@ TESTS: lib/regionPicker.test.ts (11): family from the registry, every grid group
 DOWNSTREAM: per-region rows no longer render in the panel, so the panel's self-see now reaches those layers through the picker (the regionpicker battery checks it); the analyst's toggle_layer still names per-region ids. The heavy option (many regions on) is one "All on" away at the top level — the picker says "Heavy" past 20 and points to All power grids.
 ROLLBACK TRIGGER: a region that the picker shows on but the map does not draw (or the reverse), a picker that leaves the screen, or a saved per-region selection lost on reload → revert this PR (the drop-downs return).
 STARVED: yes — the picker's family stems list has one family; a second region-split family (if one ships) only needs a REGION_FAMILY_STEMS entry.
-
 ## 2026-12-15 [REPAIR] /data plane card: a newly clicked plane never shows the previous plane's track or readouts — #2007 finished on current main (v1.0.1716)
 
 TERRITORY: T-CLIENT (client/src/lib/air/selectedTrack.ts + test, pages/datamap.tsx) + SHARED (package.json, ci/counter_baseline.txt, research/experiments.md). Nightly [PRODUCT] run; FINISH WHAT WAS STARTED: 10-11 PRs open (at the cap), three non-manual PRs older than 48 h (#2000, #2007, #2014), all conflicting with a main 64-77 commits ahead. #2007 picked first: it is an owner-reported bug (N685GD, 2026-12-08: "it seemed to display an older version of the card when first clicked on") and its own commit is small and independent.
@@ -125973,7 +125969,6 @@ TESTS: selectedTrack.test.ts 10 (pure helpers + source pins; the key pin replace
 ROLLBACK TRIGGER: a selected plane's card shows dashes that never fill, or the tail/follow camera stops attaching after a plane switch → revert this PR.
 OTHER STALE PRs, not touched tonight: #2014 (Legend avoids the layers panel) and #2000 (ranked panel arbiter) overlap each other and both rewrite overlay placement in datamap.tsx and #2082 (detail card full page, merged tonight) just rewrote the same card and overlay lines; finishing them needs one reconciliation pass, queued for the next run. #1973, #2049, #2078 are manual-review (Mike's).
 STARVED: yes (the two panel PRs remain).
-
 ## 2026-12-15 [REPAIR] — /api/health no longer waits on the broker or on Python before it answers; a smoke that boots with the broker silent (KNOWN BROKEN #67) (v1.0.1717)
 
 TERRITORY: server/healthGate.ts + test, scripts/health_latency_smoke.mjs + scripts/health_latency_stall.cjs (new), scripts/gated_tests.sh, server/gatedTests.test.ts, and 10 lines in the /api/health handler of server/bot.ts. The bot.ts lines are why this PR carries `manual-review` and waits for the owner: the lead's standing instruction is not to touch the bot's files.
@@ -126049,7 +126044,6 @@ NOT CHANGED: any parameter, any risk limit, the measurement code.
 TESTS: test_reaction_speed_study.py 11 new (V1 equals floor_study.run_v1 bit for bit; no design reads the return it is held over; EWMA seed/recursion; F2 never above V1; F3 halves under the 200-day; F4 latch at −10%/release at −5%; buy-and-hold pays no tax before the end; a short-term gain taxed at the short rate; highest-cost-first never pays more than FIFO; fall detection; a false exit counted).
 ROLLBACK: revert (tooling and research text only).
 STARVED: yes — queued: (rs1) with a DIAG_TOKEN, (aa3)'s script, (rs3).
-
 ## 2026-12-15 [REPAIR] — the health-latency smoke's budget was too tight for a loaded runner: 5 s -> 10 s (scripts/health_latency_smoke.mjs, server/gatedTests.test.ts, scripts/gated_tests.sh) (v1.0.1719)
 
 WHAT BROKE: the required suite added an hour earlier with v1.0.1717 failed CI on an unrelated PR (#2079, 03:04Z): "LATE: 1 of 3 health answers were not HTTP 200 inside 5000 ms". The three answers took 3,176, 5,142 and 3,033 ms, each saying the account read was given up at 3 s. So the handler did what it should; the process, asked seconds after boot, stalled about 2 s on one of them. A gate that fails one run in a few for a reason unrelated to the change under test blocks every session's merges at random.
@@ -126073,7 +126067,6 @@ LICENCE: TeleGeography 2022 CC BY-NC-SA 3.0 -> attributions.json `telegeography-
 CONFLICT FILED: server/layersRegistry.test.ts LICENSE RATCHET forbids a layer declaring provenance.commercialOk=false; Mike's 2026-12-15 instruction allows NC while not commercial. Not resolved here (no test weakened; the submarine_cables entry declares no provenance block); wishlist 2026-12-16.
 ROLLBACK TRIGGER: a cable drawn twice, a schematic line over a charted route, or a wrong owner/landing attribution reported on a card -> revert this PR (the OSM and approximate files are untouched; removing submarine_cables_extra.json restores the old layer).
 STARVED: yes — Part B (underwater sensors) is its own PR; the TeleGeography gaps in dense corridors are filed.
-
 ## 2026-12-16 [PIPELINE] Underwater sensors layer: Argo floats, gliders, DART bottom-pressure stations, CTBTO hydroacoustic stations, cabled observatory nodes, moorings, historical SOSUS shore stations (v1.0.1722)
 TERRITORY: T-DATACORE (scripts/ocean_sensors_build.py, client/public/ocean/) with the layer's client half (client/src/lib/oceanSensors.ts, datamap.tsx effect + legend, mapIcons.ts seven glyphs) and its harness battery; shared files last.
 ASK (Mike, 2026-12-15, by voice): "can we find these underwater sonar beacons ... any public data out there that's been classified, declassified, found out ... look for it and then implement. We do have buoys already on the map." LIMIT: official / declassified / openly licensed only; no leaks; no current military sensors; nothing inferred.
@@ -126123,6 +126116,7 @@ RATCHET: client/src/lib/choroplethStyle.test.ts (8 tests) compiles each opacity 
 VERIFIED: before/after screenshots of steel_raw_materials (real GEM data via the built server) at 390/768/1440, globe z1.6 / mid z3.8 / close z6.5 — after: imagery and terrain visible through the violet tint at globe zoom, outlines only at z6.5.
 NOT CHANGED: data, routes, any server module, the trading bot.
 ROLLBACK: revert (display only).
+STARVED: no.
 
 ## 2026-12-16 [REPAIR] — vessel tracks no longer zigzag: one MMSI heard from two transmitters is split, impossible jumps dropped (shared/trackSanity.ts, server/vesselTrackSanity.ts, client/src/lib/vesselTrail.ts)
 
