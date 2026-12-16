@@ -144,3 +144,14 @@ test("state survives a restart (Law V)", async () => {
   assert.equal(tidesSnapshot().read, 1);
   assert.equal(loadState(path.join(dir, "missing")), false);
 });
+
+test("a failing station list is retried after 30 min, not on every 6-s step", async () => {
+  _resetTidesForTests();
+  const now = Date.parse("2026-12-16T09:00:00Z");
+  const calls: string[] = [];
+  const bad = fakeFetch([], calls);
+  for (let i = 0; i < 5; i++) await sweepOne(bad, now + i * 6_000);
+  assert.equal(calls.length, 1);
+  await sweepOne(bad, now + 31 * 60_000);
+  assert.equal(calls.length, 2);
+});

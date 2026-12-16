@@ -187,7 +187,8 @@ export async function ensurePredictions(s: TideStation, f: FetchLike = defaultFe
 
 /** One sweep step: the next station's last hour → its newest point, the prediction at that minute, the residual. */
 export async function sweepOne(f: FetchLike = defaultFetch, now = Date.now()): Promise<string | null> {
-  if (!stations.length || now - stationsAt > STATIONS_REFRESH_MS) await refreshStations(f, now);
+  // a failed list fetch moves stationsAt so the retry waits 30 min — never a station-list call every 6-s tick
+  if (now - stationsAt > STATIONS_REFRESH_MS) await refreshStations(f, now);
   if (!stations.length) return null;
   if (cursor >= stations.length) { cursor = 0; saveState(); }
   if (cursor === 0) sweepStarted = now;
