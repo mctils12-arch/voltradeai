@@ -39,9 +39,9 @@
 # — do not "fix" it by raising the pin. The script prints a per-code diff on
 # failure so the two cases are distinguishable at a glance.
 
-TOTAL 6
+TOTAL 5
 
 TS2339 3
-TS2345 1
+TS2345 0
 TS2349 1
 TS7016 1
