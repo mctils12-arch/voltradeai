@@ -75,6 +75,7 @@ import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed } from "./vesselStream";
 import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
 import { cableShipsHandler } from "./cableShips";
@@ -642,7 +643,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const meta = vesRes && vesRes.ok ? await vesRes.json().catch(() => null) : null;
       const fixes = freshAisFixes(mapDigitrafficAis(await locRes.json(), meta, nowSec), nowSec);
       for (const f of fixes) {
-        vesselPositions.set(f.mmsi, {
+        // never write an older fix over a newer one (aisstream may hold a newer fix of this ship)
+        if (newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) vesselPositions.set(f.mmsi, {
           lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
           name: f.name || f.mmsi, at: f.at * 1000,
         });
@@ -1010,12 +1012,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (Number.isFinite(fromSec) && Number.isFinite(toSec) && toSec > fromSec) {
         const fixes = await fullTrackAsync(kind, id, archiveBaseDir(),
           { fromSec, toSec, maxPoints: 2000 });
-        return res.json({ kind, id, points: fixes.map((f) => ({ t: f.t, la: f.la, lo: f.lo, al: f.al ?? undefined })),
-                          count: fixes.length, range: { from: fromSec, to: toSec },
+        const pts = fixes.map((f) => ({ t: f.t, la: f.la, lo: f.lo, al: f.al ?? undefined }));
+        // vessels: one MMSI can be two transmitters — the track sanity filter splits them (server/vesselTrackSanity.ts)
+        const vs = kind === "vessels" ? vesselTrackPayload(pts, vesselStatics.get(id)?.shiptype) : null;
+        return res.json({ kind, id, points: vs ? vs.points : pts, ...(vs ? { other_transmitters: vs.other_transmitters, sanity: vs.sanity } : {}),
+                          count: vs ? vs.points.length : fixes.length, range: { from: fromSec, to: toSec },
                           note: fixes.length === 0 ? "no archived positions in this range (raw fixes retained 7 days)" : undefined });
       }
-      const points = await recentTrackCached(kind, id);
-      res.json({ kind, id, points, count: points.length,
+      const raw = await recentTrackCached(kind, id);
+      const vs = kind === "vessels" ? vesselTrackPayload(raw, vesselStatics.get(id)?.shiptype) : null;
+      const points = vs ? vs.points : raw;
+      res.json({ kind, id, points, count: points.length, ...(vs ? { other_transmitters: vs.other_transmitters, sanity: vs.sanity } : {}),
                  note: points.length === 0 ? "no archived positions yet for this id (archive began 2026-07-03)" : undefined });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || "track read failed" });
