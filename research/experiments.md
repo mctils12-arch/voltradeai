@@ -126368,6 +126368,7 @@ STARVED: yes.
 
 ### ADDENDUM (production, v1.0.1732, 2026-12-16T11:49Z) — the harness driver repair is live
 - v1.0.1732 (#2098) went live at 06:49:09 ET with one failed probe at the switch-over; `/api/health` 200 in 0.45 s, status ok, bot active. It carries no runtime code. It took nine re-slots: three other sessions were merging every 13 to 16 minutes and each merge invalidated the run in progress.
+
 ## 2026-12-16 — [PIPELINE] Cameras foundation: shared schema + ingest + floating viewer; first source Caltrans CWWP2 (3,624 cameras)
 TERRITORY: T-DATACORE server module (server/cameras.ts, server/cameraAdapters/) + T-CLIENT (lib/cameras.ts, lib/camerasLayer.ts, components/CameraViewer.tsx); SHARED edits in one commit (layers.json, routes.ts, PANEL_GROUPS/LAYER_GROUP, UI_COVERAGE, research).
 EXISTING-LAYER DECISION: nothing camera-like existed (grep webcam/weathercam/511/cctv over client, server, datacore — only the map "camera"); new "Cameras" panel group with one sub-layer per source (`cameras_<source>`). The floating viewer does NOT reuse panelDragProps (it is disabled below 768 px and stores in localStorage; Mike asked for phones and per-session memory) but reuses its contract: whole-box clamp. When PR #2000's panel arbiter lands, the viewers should register in DATA_PANELS.
