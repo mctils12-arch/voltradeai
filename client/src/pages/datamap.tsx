@@ -1033,6 +1033,7 @@ const LAYER_GROUP: Record<string, string> = {
   superfund: "hazards", nucleartests: "hazards", quakehistory: "hazards", waterviolators: "hazards",
   radiation: "hazards", nukeaccidents: "hazards", floodzones: "hazards", pfas: "hazards", cancerrates: "hazards",
   fires: "environmental", surfacewater: "environmental", forest: "environmental",
+  fire_perimeters: "environmental",
   nightlights: "environmental",
   methane_plumes: "environmental",
   aerosol: "environmental",
@@ -13863,7 +13864,7 @@ export default function DataMapPage() {
         }
         doc = d;
         addPerimeterLayers(map, d);
-        detach ??= attachLayerInteractions(map, [FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID], (e: any) => {
+        detach ??= attachLayerInteractions(map, [FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID], (e: MapMouseEvent & { features?: Array<{ properties?: { i?: unknown } }> }) => {
           if (pointFeatureOwnsClick(map.queryRenderedFeatures(e.point))) return;
           const c = perimeterDetail(Number(e.features?.[0]?.properties?.i), doc);
           if (c) setDetail({ kind: "fire", ...c });

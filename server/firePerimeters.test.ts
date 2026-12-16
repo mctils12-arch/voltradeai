@@ -11,7 +11,7 @@ import {
 
 const square = (x: number, y: number, d: number) => [[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]];
 
-function feat(over: Record<string, unknown> = {}, geometry: any = { type: "Polygon", coordinates: [square(-105, 38, 0.1)] }) {
+function feat(over: Record<string, unknown> = {}, geometry: unknown = { type: "Polygon", coordinates: [square(-105, 38, 0.1)] }) {
   return {
     type: "Feature", geometry,
     properties: {
@@ -73,23 +73,24 @@ test("serve: viewport filter, largest-first cap stated honestly, FIRMS tie, data
   const small = parseWfigsFeature(feat({ GlobalID: "small", poly_GISAcres: 5 }, { type: "Polygon", coordinates: [square(-104.5, 38, 0.01)] }))!;
   const far = parseWfigsFeature(feat({ GlobalID: "far", poly_GISAcres: 50 }, { type: "Polygon", coordinates: [square(-80, 30, 0.01)] }))!;
   const c = { at: 1_000_000, perimeters: [small, far, big], dropped: 1 };
-  const r: any = buildPerimetersResponse(c, "-106,37,-104,39", 1_060_000, null, 1);
+  const r = buildPerimetersResponse(c, "-106,37,-104,39", 1_060_000, null, 1);
   assert.equal(r.count_in_view, 2);
   assert.equal(r.count, 1);
   assert.equal(r.capped, true);
   assert.equal(r.count_before_cap, 2);
-  assert.equal(r.features[0].properties.id, "big");
-  assert.equal(r.features[0].properties.firms_inside, null);
+  const props0 = (x: Record<string, unknown>) => (x.features as Array<{ properties: { id: string; firms_inside: number | null } }>)[0].properties;
+  assert.equal(props0(r).id, "big");
+  assert.equal(props0(r).firms_inside, null);
   assert.equal(r.firms_tie, null);
   assert.equal(r.age_s, 60);
   assert.equal(r.total, 3);
   assert.equal(r.dropped_unreadable, 1);
-  const all: any = buildPerimetersResponse(c, undefined, 1_000_000, []);
+  const all = buildPerimetersResponse(c, undefined, 1_000_000, []);
   assert.equal(all.count, 3);
   assert.equal(all.capped, undefined);
-  assert.equal(all.features[0].properties.firms_inside, 0);
+  assert.equal(props0(all).firms_inside, 0);
   // vertex cap bites too
-  const v: any = buildPerimetersResponse(c, undefined, 1_000_000, null, 100, 6);
+  const v = buildPerimetersResponse(c, undefined, 1_000_000, null, 100, 6);
   assert.equal(v.count, 1);
   assert.equal(v.capped, true);
 });
@@ -123,7 +124,7 @@ test("one upstream call per server: concurrent requests share a fetch; failure k
   assert.equal(loadSnapshot(dir)?.perimeters.length, 1, "last good set persisted for a cold boot");
   const fail = async () => ({ ok: false, status: 503, text: async () => "" });
   await refreshPerimeters(fail, 20 * 60_000, dir);
-  const r: any = buildPerimetersResponse(await ensurePerimeters(fail, 20 * 60_000, dir), undefined, 20 * 60_000, null);
+  const r = buildPerimetersResponse(await ensurePerimeters(fail, 20 * 60_000, dir), undefined, 20 * 60_000, null);
   assert.equal(r.count, 1);
   assert.equal(r.stale, true);
   assert.match(String(r.error), /503/);

@@ -180,12 +180,16 @@ export function labelPoint(g: PerimeterGeometry): [number, number] {
   return mid;
 }
 
+interface WfigsFeature { geometry?: { type?: unknown; coordinates?: unknown } | null; properties?: Record<string, unknown> | null }
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
 /** One WFIGS GeoJSON feature -> FirePerimeter, or null when it carries no
  *  usable polygon (dropped and counted by the caller, never guessed). */
-export function parseWfigsFeature(f: any): FirePerimeter | null {
-  const g = f?.geometry;
+export function parseWfigsFeature(feature: unknown): FirePerimeter | null {
+  const f = (feature && typeof feature === "object" ? feature : {}) as WfigsFeature;
+  const g = f.geometry;
   if (!g || (g.type !== "Polygon" && g.type !== "MultiPolygon") || !Array.isArray(g.coordinates)) return null;
-  const geometry: PerimeterGeometry = { type: g.type, coordinates: g.coordinates };
+  const geometry: PerimeterGeometry = { type: g.type, coordinates: g.coordinates as PolyCoords | PolyCoords[] };
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, vertices = 0;
   for (const poly of polygonsOf(geometry)) for (const ring of poly) for (const p of ring) {
     if (!Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
@@ -194,7 +198,7 @@ export function parseWfigsFeature(f: any): FirePerimeter | null {
     if (p[1] < minY) minY = p[1]; if (p[1] > maxY) maxY = p[1];
   }
   if (vertices < 4) return null;
-  const a = f.properties || {};
+  const a: Record<string, unknown> = f.properties || {};
   const pct = num(a.attr_PercentContained);
   return {
     id: str(a.GlobalID) || String(a.OBJECTID ?? `${minX},${minY}`),
@@ -243,22 +247,22 @@ export function tieFirms(perims: FirePerimeter[], dets: FireDetection[] | null):
 
 // ── fetch ───────────────────────────────────────────────────────────────────
 
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 export interface FetchResult { perimeters: FirePerimeter[]; dropped: number }
 
-export async function fetchPerimeters(fetchImpl: FetchFn = fetch as any): Promise<FetchResult> {
+export async function fetchPerimeters(fetchImpl: FetchFn = fetch): Promise<FetchResult> {
   const out: FirePerimeter[] = [];
   let dropped = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
     const r = await fetchImpl(wfigsQueryUrl(page * PAGE), {
       headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" },
-      signal: AbortSignal.timeout(30_000) as any,
+      signal: AbortSignal.timeout(30_000),
     });
     if (!r.ok) throw new Error(`WFIGS HTTP ${r.status}`);
-    const d = JSON.parse(await r.text());
-    if (d?.error) throw new Error(`WFIGS error ${d.error.code ?? ""} ${d.error.message ?? ""}`.trim());
-    const feats: any[] = Array.isArray(d?.features) ? d.features : [];
+    const d = JSON.parse(await r.text()) as { error?: { code?: unknown; message?: unknown }; features?: unknown; exceededTransferLimit?: unknown; properties?: { exceededTransferLimit?: unknown } } | null;
+    if (d?.error) throw new Error(`WFIGS error ${String(d.error.code ?? "")} ${String(d.error.message ?? "")}`.trim());
+    const feats: unknown[] = Array.isArray(d?.features) ? d.features : [];
     for (const f of feats) {
       const p = parseWfigsFeature(f);
       if (p) out.push(p); else dropped++;
@@ -285,8 +289,8 @@ export function saveSnapshot(c: Cache, baseDir?: string): void {
   try {
     fs.mkdirSync(path.dirname(fp), { recursive: true });
     fs.writeFileSync(fp, JSON.stringify({ at: c.at, dropped: c.dropped, perimeters: c.perimeters }));
-  } catch (e: any) {
-    console.error("[datacore] fire perimeters snapshot write:", e?.message || e);
+  } catch (e) {
+    console.error("[datacore] fire perimeters snapshot write:", errMsg(e));
   }
 }
 
@@ -300,14 +304,14 @@ export function loadSnapshot(baseDir?: string): Cache | null {
   }
 }
 
-export async function refreshPerimeters(fetchImpl: FetchFn = fetch as any, nowMs: number = Date.now(), baseDir?: string): Promise<void> {
+export async function refreshPerimeters(fetchImpl: FetchFn = fetch, nowMs: number = Date.now(), baseDir?: string): Promise<void> {
   try {
     const { perimeters, dropped } = await fetchPerimeters(fetchImpl);
     cache = { at: nowMs, perimeters, dropped };
     lastError = null;
     saveSnapshot(cache, baseDir);
-  } catch (e: any) {
-    lastError = { at: nowMs, message: String(e?.message || e) };
+  } catch (e) {
+    lastError = { at: nowMs, message: errMsg(e) };
     // LOUD (Law V): the layer keeps the last good set and says how old it is.
     console.error(`[datacore] fire perimeters: WFIGS fetch failed (${lastError.message}); serving ${cache ? "the last good set" : "nothing yet"}`);
     if (!cache) cache = loadSnapshot(baseDir);
@@ -317,7 +321,7 @@ export async function refreshPerimeters(fetchImpl: FetchFn = fetch as any, nowMs
 /** Returns the cache, refreshing it first when stale. Concurrent callers share
  *  one upstream request. A stale or disk-loaded set is served at once while the
  *  refresh runs (first paint never waits on upstream if we hold any set). */
-export async function ensurePerimeters(fetchImpl: FetchFn = fetch as any, nowMs: number = Date.now(), baseDir?: string): Promise<Cache | null> {
+export async function ensurePerimeters(fetchImpl: FetchFn = fetch, nowMs: number = Date.now(), baseDir?: string): Promise<Cache | null> {
   if (!cache) cache = loadSnapshot(baseDir);
   const stale = !cache || cache.from_disk || nowMs - cache.at > PERIM_TTL_MS;
   const recentlyFailed = lastError && nowMs - lastError.at < 60_000;
@@ -388,14 +392,15 @@ export function buildPerimetersResponse(
 }
 
 /** The route. One import + one call in routes.ts. */
-export function registerFirePerimeterRoutes(app: { get: (p: string, h: (req: any, res: any) => void) => void }): void {
+interface RouteRes { set(k: string, v: string): unknown; json(body: unknown): unknown; status(code: number): RouteRes }
+export function registerFirePerimeterRoutes(app: { get: (p: string, h: (req: { query?: Record<string, unknown> }, res: RouteRes) => void) => void }): void {
   app.get("/api/data/fire-perimeters", async (req, res) => {
     try {
       const c = await ensurePerimeters();
       res.set("Cache-Control", "public, max-age=120");
       res.json(buildPerimetersResponse(c, req.query?.bbox));
-    } catch (e: any) {
-      console.error("[datacore] fire perimeters route:", e?.message || e);
+    } catch (e) {
+      console.error("[datacore] fire perimeters route:", errMsg(e));
       res.status(500).json({ kind: "raw", error: "fire perimeters unavailable", count: 0, type: "FeatureCollection", features: [] });
     }
   });

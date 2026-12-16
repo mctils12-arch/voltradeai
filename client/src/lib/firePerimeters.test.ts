@@ -38,28 +38,29 @@ test("sources: one polygon and one label point per perimeter, indexed to the res
   const { polys, points } = perimeterSources(resp([props(), props({ id: "b", type: "RX" })]));
   assert.equal(polys.features.length, 2);
   assert.equal(points.features.length, 2);
-  assert.deepEqual((points.features[1] as any).properties, { i: 1, t: "RX" });
+  assert.deepEqual((points.features[1] as { properties: unknown }).properties, { i: 1, t: "RX" });
 });
 
 test("layer defs: fill + outline + symbol, RX outline dashed, colour by type with a legend entry per type", () => {
   const defs = perimeterLayerDefs();
   assert.deepEqual(defs.map((d) => d.id), [FIRE_PERIM_FILL_ID, FIRE_PERIM_LINE_ID, FIRE_PERIM_SYM_ID]);
-  const line: any = defs[1];
+  const line = defs[1] as { paint: Record<string, unknown> };
   assert.equal(JSON.stringify(line.paint["line-dasharray"]).includes('"RX"'), true);
   assert.equal(PERIM_TYPE_ORDER.every((k) => /^#[0-9a-f]{6}$/i.test(PERIM_TYPE_COLOR[k])), true);
-  assert.equal((defs[0] as any).paint["fill-opacity"][0], "interpolate", "translucent fill");
+  assert.equal((defs[0] as { paint: Record<string, unknown[]> }).paint["fill-opacity"][0], "interpolate", "translucent fill");
 });
 
 function fakeMap(withFires: boolean) {
   const layers: Array<{ id: string; before?: string }> = withFires ? [{ id: FIRES_POINT_LAYER_ID }] : [];
-  const sources = new Map<string, any>();
+  type Src = Record<string, unknown> & { data?: { features: unknown[] }; setData: (x: unknown) => void };
+  const sources = new Map<string, Src>();
   return {
     layers, sources,
     getSource: (id: string) => sources.get(id),
-    addSource: (id: string, s: any) => { sources.set(id, { ...s, setData: (x: unknown) => { sources.get(id).data = x; } }); },
+    addSource: (id: string, s: unknown) => { sources.set(id, { ...(s as Record<string, unknown>), setData: (x: unknown) => { sources.get(id)!.data = x as { features: unknown[] }; } }); },
     removeSource: (id: string) => { sources.delete(id); },
     getLayer: (id: string) => layers.find((l) => l.id === id),
-    addLayer: (def: any, before?: string) => { layers.push({ id: def.id, before }); },
+    addLayer: (def: unknown, before?: string) => { layers.push({ id: String((def as { id: string }).id), before }); },
     removeLayer: (id: string) => { const i = layers.findIndex((l) => l.id === id); if (i >= 0) layers.splice(i, 1); },
   };
 }
@@ -70,7 +71,7 @@ test("perimeters draw below the FIRMS hotspot symbols; refresh uses setData; tea
   assert.equal(m.layers.filter((l) => l.before === FIRES_POINT_LAYER_ID).length, 3);
   addPerimeterLayers(m, resp([props(), props({ id: "b" })]));
   assert.equal(m.layers.length, 4, "no duplicate layers on refresh");
-  assert.equal(m.sources.get("fire-perimeters").data.features.length, 2);
+  assert.equal(m.sources.get("fire-perimeters")!.data!.features.length, 2);
   dispose();
   assert.equal(m.layers.length, 1);
   assert.equal(m.sources.size, 0);

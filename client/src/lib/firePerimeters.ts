@@ -29,7 +29,7 @@ export const PERIM_TYPE_LABEL: Readonly<Record<PerimType, string>> = {
 export const PERIM_TYPE_COLOR: Readonly<Record<PerimType, string>> = {
   WF: "#ff5a36",
   RX: "#f5b041",
-  other: "#c084fc",
+  other: "#a78bfa",
 };
 export const PERIM_ICON = "vt-fire-perimeter";
 
