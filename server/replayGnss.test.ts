@@ -227,5 +227,9 @@ test("route: 200 with cells, 400 with a message, wired once in routes.ts", async
 test("datacore boundary: the module imports no trading code", () => {
   const src = fs.readFileSync(new URL("./replayGnss.ts", import.meta.url), "utf8");
   const local = Array.from(src.matchAll(/from "\.\/([^"]+)"/g)).map((m) => m[1]).sort();
-  assert.deepEqual(local, ["aircraftWindow", "datacoreArchive", "viewport"]);
+  // gnssIntegrityQuery (the gate-2 root's band split) joined 2026-12-16 for the
+  // banded cloud; it is datacore too, and pinned below to import only the archive
+  assert.deepEqual(local, ["aircraftWindow", "datacoreArchive", "gnssIntegrityQuery", "viewport"]);
+  const q2 = fs.readFileSync(new URL("./gnssIntegrityQuery.ts", import.meta.url), "utf8");
+  assert.deepEqual(Array.from(q2.matchAll(/from "\.\/([^"]+)"/g)).map((m) => m[1]), ["datacoreArchive"]);
 });
