@@ -125832,7 +125832,7 @@ NEXT BIGGEST COSTS (re-ranked): (1) weak tier main thread — long tasks during 
 ROLLBACK TRIGGER: layers that stay stale on 3D terrain for more than ~3 s with the camera still, a blank terrain tile, or a layer that stays visible on terrain after it is turned off → revert this PR (stock behaviour returns at once).
 STARVED: yes — the weak-tier main-thread work and the moving-camera bake cost are queued.
 
-## 2026-12-16 [PIPELINE] Underwater sensors layer: Argo floats, gliders, DART bottom-pressure stations, CTBTO hydroacoustic stations, cabled observatory nodes, moorings, historical SOSUS shore stations (v1.0.VERSION_B)
+## 2026-12-16 [PIPELINE] Underwater sensors layer: Argo floats, gliders, DART bottom-pressure stations, CTBTO hydroacoustic stations, cabled observatory nodes, moorings, historical SOSUS shore stations (v1.0.1712)
 TERRITORY: T-DATACORE (scripts/ocean_sensors_build.py, client/public/ocean/) with the layer's client half (client/src/lib/oceanSensors.ts, datamap.tsx effect + legend, mapIcons.ts seven glyphs) and its harness battery; shared files last.
 ASK (Mike, 2026-12-15, by voice): "can we find these underwater sonar beacons ... any public data out there that's been classified, declassified, found out ... look for it and then implement. We do have buoys already on the map." LIMIT: official / declassified / openly licensed only; no leaks; no current military sensors; nothing inferred.
 PRIOR: public data would cover science and hazard networks well (Argo, DART, observatories) and military acoustic systems only as acknowledged history; no current sonar-array positions would be published anywhere lawful.
