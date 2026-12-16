@@ -515,6 +515,8 @@ function ensureSatcat(): Promise<void> {
 // (lib/clientVersion.ts).
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
 import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
+import { useCardFull, bodyShown, flightsOf, visibleTrips, fmtTripDuration, tripRoute, showAllLabel } from "@/lib/detailCard";
+import { isDeliberatePan, edgeArrow, greatCircleKm, avoidRects, type Rect as ArrowRect } from "@/lib/selectionCamera";
 
 /**
  * /data — the data-intelligence map (v2).
@@ -3086,28 +3088,31 @@ export default function DataMapPage() {
   // so async enrichments of the same card never yank the expander.
   const detailOpenKey = detail ? `${detail.kind}|${detail.title ?? ""}` : null;
   const [detailsOpenKey, setDetailsOpenKey] = useState<string | null>(detailOpenKey);
+  // FULL-SCREEN CARD (owner 2026-12-15, lib/detailCard.ts): below 768 px the
+  // card is one scrolling page with every section open — no DETAILS expander,
+  // no sheet handle — and the flight log starts at its newest rows again for
+  // every new card. The flown-track toggle is per card too (default: shown).
+  const cardFull = useCardFull();
+  const [tripsShowAll, setTripsShowAll] = useState(false);
+  const [flownHidden, setFlownHidden] = useState(false);
+  // the map search sits under the full-screen card: focusing it ("/",
+  // Ctrl-K, a tap that reaches it) folds the card to its bar so the search
+  // and its sheet are on screen — the selection stays
+  useEffect(() => {
+    if (!cardFull) return;
+    const onFocus = (e: FocusEvent) => {
+      const t = e.target as Element | null;
+      if (t && t.closest?.("[data-vt-map-search]") && detailRef.current) setDetailMin(true);
+    };
+    document.addEventListener("focusin", onFocus);
+    return () => document.removeEventListener("focusin", onFocus);
+  }, [cardFull]);
   if (detailsOpenKey !== detailOpenKey) {
     setDetailsOpenKey(detailOpenKey);
     setDetailsOpen(!(detail?.stats && detail.stats.length > 0));
+    setTripsShowAll(false);
+    setFlownHidden(false);
   }
-  // bottom-sheet drag handle (phone): drag up = expand, drag down = collapse
-  // (a second down-drag dismisses), tap = toggle.
-  const sheetDragY = useRef<number | null>(null);
-  const onHandleDown = useCallback((e: React.PointerEvent) => {
-    sheetDragY.current = e.clientY;
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-  }, []);
-  const onHandleUp = useCallback((e: React.PointerEvent) => {
-    const start = sheetDragY.current;
-    sheetDragY.current = null;
-    if (start == null) return;
-    const dy = e.clientY - start;
-    if (dy > 40) {
-      if (detailsOpen) setDetailsOpen(false);
-      else { setDetail(null); setDetailMin(false); }
-    } else if (dy < -40) setDetailsOpen(true);
-    else setDetailsOpen((v) => !v);
-  }, [detailsOpen, setDetail]);
   // O6 round 6 + layout memory (human 2026-07-20): the card is DRAGGABLE by
   // its header and the spot is REMEMBERED automatically (panelLayout lib) —
   // a new card opens where you left the last one, not back at the default.
@@ -4335,10 +4340,10 @@ export default function DataMapPage() {
       window.setTimeout(() => {
         if (detailSeqRef.current !== seq) return; // a handler claimed the click
         if (!detailRef.current) return;           // nothing open
-        setDetail(null);
-        setDetailMin(false);
-        clearTrail();
-        stopSatFocusRef.current?.();
+        // SELECTION IS STICKY (owner 2026-12-15): empty ground folds the card
+        // to its bar — the selected feature stays highlighted with its track;
+        // only "Clear selection" (or Escape) ends it.
+        setDetailMin(true);
       }, 60);
     };
     map.on("click", onClick);
@@ -4575,6 +4580,13 @@ export default function DataMapPage() {
   // layer, the profile chart, the marker/tag and the flight-card readouts
   // (terrain sampled once per point, the handoff's shared-samples contract).
   const flightTrackRef = useRef<FlightTrackLayer | null>(null);
+  // "Flown track" half of the card's two-option route control (owner
+  // 2026-12-15): hides only the archived/live track geometry — the plane's
+  // marker, the selection and the filed-plan curtain stay. Per card.
+  useEffect(() => {
+    flightTrackRef.current?.setTrackHidden(flownHidden);
+    mapRef.current?.triggerRepaint?.();
+  }, [flownHidden]);
   const trackSamplesRef = useRef<{
     id: string;
     samples: TrackSample[];
@@ -4934,9 +4946,10 @@ export default function DataMapPage() {
           const planeSelected = det?.trailKind === "aircraft" || !!airCrumbsRef.current.id;
           if (!planeSelected) return;
           if (oe?.__vtFeatClaim) { clearTrail(); return; } // curtain goes; the new card stays
-          setDetail(null);
-          setDetailMin(false);
-          clearTrail();
+          // SELECTION IS STICKY (owner 2026-12-15): empty ground folds the plane's
+          // card to its bar; the plane, its curtain and its follow stay until
+          // "Clear selection"
+          setDetailMin(true);
         } catch {}
       }, 0);
     };
@@ -4946,6 +4959,169 @@ export default function DataMapPage() {
   }, [mapReady]);
   const flightMarkerPosRef = useRef<{ lng: number; lat: number } | null>(null);
   const flightShapeRef = useRef(0);
+  // ── FOLLOW ↔ FREE LOOK around the selection (owner 2026-12-15; lib/selectionCamera.ts) ──
+  // Where the selected MOVING thing is drawn right now: the plane's marker (it glides between fixes), else
+  // its last real fix; a satellite's propagated position. Static features (lines, sites) have no arrow.
+  const selectedLonLat = (): { lon: number; lat: number } | null => {
+    const d = detailRef.current;
+    if (!d) return null;
+    if (d.kind === "aircraft") {
+      const m = flightMarkerPosRef.current;
+      if (m) return { lon: m.lng, lat: m.lat };
+      const lv = airFollowLiveRef.current;
+      if (lv && String(lv.id).toLowerCase() === String(d.trailId || "").toLowerCase()) return { lon: lv.fix.lo, lat: lv.fix.la };
+      return null;
+    }
+    if (d.kind === "satellite") {
+      const t = followTarget(satLayerRef.current?.getPositions() ?? null, satFollowRef.current?.index ?? -1);
+      return t ? { lon: t.lonDeg, lat: t.latDeg } : null;
+    }
+    return null;
+  };
+  const selectionFollowing = () => flightFollowRef.current || !!satFollowRef.current?.lockMode;
+  // FREE LOOK: hand the camera back; the selection, its highlight and its track stay
+  const releaseToFreeLook = () => {
+    pendingFollowRef.current = null;
+    if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+    const f = satFollowRef.current;
+    if (f && f.lockMode) { f.lockMode = null; setSatLockMode(null); }
+  };
+  // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
+  const resumeFollow = () => {
+    const map = mapRef.current;
+    const d = detailRef.current;
+    const pos = selectedLonLat();
+    if (!map || !d || !pos) return;
+    const key = `resume:${d.kind}:${String(d.trailId ?? satFollowRef.current?.noradId ?? "")}:${Date.now()}`;
+    pendingFollowRef.current = key;
+    try {
+      map.flyTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), d.kind === "satellite" ? 3 : 7.5), duration: 1400 });
+      map.once("moveend", () => {
+        if (pendingFollowRef.current !== key) return; // a drag / close / new pick disarmed it
+        pendingFollowRef.current = null;
+        if (detailRef.current?.kind === "aircraft") { flightFollowRef.current = true; setFlightFollow(true); }
+        const f = satFollowRef.current;
+        if (detailRef.current?.kind === "satellite" && f) { f.lockMode = "sat"; setSatLockMode("sat"); }
+      });
+    } catch (e) {
+      console.warn("[selection] could not fly back to the selection", e);
+    }
+  };
+  // the plane view's mouse scheme is on (the same condition MapNavCluster's dragScheme gets below)
+  const planeViewRef = useRef(false);
+  planeViewRef.current = detail?.kind === "aircraft" && !!flightProfile && !spaceActive;
+  // harness probe (visual_check --page detailcard): is the camera following the selection?
+  if (typeof window !== "undefined") (window as any).__vtSelFollow = selectionFollowing;
+  // A DELIBERATE pan ends FOLLOW: a one-finger / left-button drag longer than a third of the map's short side.
+  // Rotate, tilt, zoom, pinch and small pans keep it (the rig composes them around the craft). Pointer Events
+  // set the state only; nothing visual is computed here (Law I).
+  useEffect(() => {
+    if (!mapReady) return;
+    const map = mapRef.current;
+    const el: HTMLElement | null = (() => { try { return map?.getCanvasContainer?.() ?? null; } catch { return null; } })();
+    if (!el) return;
+    const down = new Set<number>();
+    let start: { x: number; y: number; id: number } | null = null;
+    const onDown = (e: PointerEvent) => {
+      down.add(e.pointerId);
+      // a plain drag only: one pointer, primary button, no rotate/tilt modifier
+      // which gestures are a PAN: a finger or pen always; a mouse depends on the scheme — in the plane view
+      // (MapNavCluster dragScheme) a left drag ORBITS the plane and right / shift-drag pans; elsewhere
+      // MapLibre's native scheme: left drag pans, right / ctrl-drag rotates
+      const mouse = e.pointerType === "mouse";
+      const pan = !mouse ? true
+        : planeViewRef.current ? (e.button === 2 || (e.button === 0 && e.shiftKey))
+        : (e.button === 0 && !e.ctrlKey && !e.metaKey && !e.shiftKey);
+      start = down.size === 1 && pan ? { x: e.clientX, y: e.clientY, id: e.pointerId } : null;
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!start || e.pointerId !== start.id || down.size !== 1) return;
+      // measured against the MAP's box (the canvas container itself is a zero-height wrapper)
+      const box = map.getContainer() as HTMLElement;
+      if (!isDeliberatePan(e.clientX - start.x, e.clientY - start.y, box.clientWidth, box.clientHeight)) return;
+      start = null;
+      if (detailRef.current && (selectionFollowing() || pendingFollowRef.current)) releaseToFreeLook();
+    };
+    const onUp = (e: PointerEvent) => { down.delete(e.pointerId); if (!down.size || start?.id === e.pointerId) start = null; };
+    // the drag starts on the map; it is followed on the WINDOW (as MapLibre follows its own drags), so a
+    // finger that slides over the Legend or a bar mid-drag is still the same pan
+    el.addEventListener("pointerdown", onDown, { passive: true });
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", onUp, { passive: true });
+    window.addEventListener("pointercancel", onUp, { passive: true });
+    return () => {
+      el.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+  // THE EDGE ARROW: while the selection is off screen (or behind the globe), an arrow on the screen edge points
+  // to it with its name and distance; a tap flies back and resumes FOLLOW. Driven by the one frame loop; the
+  // early return makes it free when nothing is selected.
+  const selArrowRef = useRef<HTMLButtonElement | null>(null);
+  // the map chrome the arrow must never cover
+  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, [data-vt-rail-btn], .vt-map-fs-btn, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
+  useEffect(() => {
+    if (!mapReady) return;
+    const map = mapRef.current;
+    if (!map) return;
+    let lastText = 0;
+    let lastObs = -Infinity;
+    let obstacles: ArrowRect[] = [];
+    const off = frameCore().register((_dt, nowMs) => {
+      const el = selArrowRef.current;
+      if (!el) return;
+      const pos = detailRef.current && !spaceActiveRef.current ? selectedLonLat() : null;
+      let arrow: ReturnType<typeof edgeArrow> = null;
+      if (pos) {
+        try {
+          const c = map.getContainer() as HTMLElement;
+          const w = c.clientWidth, h = c.clientHeight;
+          const p = map.project([pos.lon, pos.lat]);
+          const behind = !!map.transform?.isLocationOccluded?.({ lng: pos.lon, lat: pos.lat });
+          // keep clear of the map's own chrome: the button rail + search (left / top), the nav cluster (right,
+          // desktop), the bottom bars and Legend
+          const phone = w < 768;
+          arrow = edgeArrow({ x: p.x, y: p.y }, w, h, behind, { left: 84, top: 76, right: phone ? 28 : 180, bottom: phone ? 160 : 130 });
+        } catch { arrow = null; }
+      }
+      if (!arrow) { if (el.style.display !== "none") el.style.display = "none"; return; }
+      if (el.style.display === "none") el.style.display = "";
+      const head = el.firstElementChild as HTMLElement | null;
+      if (head) head.style.transform = `rotate(${(arrow.angleDeg - 90).toFixed(1)}deg)`;
+      if (nowMs - lastText > 250) {
+        lastText = nowMs;
+        const c = map.getCenter();
+        const name = (detailRef.current?.title || "").replace(/^✈\s*/, "");
+        const txt = `${name} · ${fmtKm(greatCircleKm(c.lng, c.lat, pos!.lon, pos!.lat))}`;
+        const label = el.lastElementChild as HTMLElement | null;
+        if (label && label.textContent !== txt) label.textContent = txt;
+        el.setAttribute("aria-label", `Back to ${name} — ${txt.split(" · ").pop()} away`);
+      }
+      // the pill never leaves the map and never covers the map's own chrome (Standing UI Law): it slides
+      // along its edge past an obstacle, and hides if that edge has no free spot
+      const cont = map.getContainer() as HTMLElement;
+      const cr = cont.getBoundingClientRect();
+      if (nowMs - lastObs > 500) {
+        lastObs = nowMs;
+        obstacles = [];
+        for (const o of cont.closest(".vt-map-page")?.querySelectorAll(ARROW_OBSTACLES) ?? []) {
+          const q = (o as HTMLElement).getBoundingClientRect();
+          const st = getComputedStyle(o as HTMLElement);
+          if (q.width < 2 || q.height < 2 || st.display === "none" || st.visibility === "hidden" || +st.opacity === 0) continue;
+          obstacles.push({ left: q.left - cr.left, top: q.top - cr.top, right: q.right - cr.left, bottom: q.bottom - cr.top });
+        }
+      }
+      const spot = avoidRects({ x: arrow.x, y: arrow.y }, el.offsetWidth, el.offsetHeight, obstacles,
+        { left: 8, top: 8, right: cont.clientWidth - 8, bottom: cont.clientHeight - 8 });
+      if (!spot) { el.style.display = "none"; return; }
+      el.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px) translate(-50%, -50%)`;
+    }, PRIORITY.RENDER, { label: "selection-arrow" });
+    return () => off();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
   // [REPAIR 2026-10-14] the LIVE tail's end point, computed ONCE per tick by
   // updateFlightTail and reused by the marker + floating tag, so the line,
   // the plane and its label can never disagree (owner report: "the line is
@@ -5009,6 +5185,7 @@ export default function DataMapPage() {
     hex: detail?.kind === "aircraft" ? String(detail.trailId || "") : null,
     suppressed: tripReplay != null, // an archived trip owns the curtain
     registry: customLayerRegistryRef.current,
+    flown: { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
     getLive: () => {
       const lv = airFollowLiveRef.current;
       if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
@@ -9784,8 +9961,18 @@ export default function DataMapPage() {
       const f = e.features?.[0];
       if (f) {
         // feature claim (round 16): a landed live-point click keeps its own
-        // card while the deferred click-off handler drops the plane curtain
-        try { if (e?.originalEvent) e.originalEvent.__vtFeatClaim = true; } catch {}
+        // card while the deferred click-off handler drops the plane curtain.
+        // A PLANE symbol click is the plane's own pick (__vtAirClaim, like
+        // the 3D pick): stamped as "another feature" it made the click-off
+        // handler clearTrail the plane just picked, which disarmed the
+        // click-to-follow ease — FOLLOW never started below 3D zoom (found
+        // 2026-12-15 by the detailcard battery).
+        try {
+          if (e?.originalEvent) {
+            if (id === "aircraft") e.originalEvent.__vtAirClaim = true;
+            else e.originalEvent.__vtFeatClaim = true;
+          }
+        } catch {}
         opts.onClick(f.properties, e.lngLat);
       }
     };
@@ -17506,42 +17693,71 @@ export default function DataMapPage() {
           on-screen methodology essay; honesty lives in the card's chips) */}
       {detail && detailMin && (
         // O6 minimize (human-requested): the card collapses to a pill so the
-        // globe shows through — the focus/follow keeps running underneath;
-        // click the pill to restore, ✕ still ends everything.
-        <div ref={detailCardRef} className="vt-site-card vt-site-card-min" role="dialog" aria-label={detail.title}
-             style={{ cursor: cardLocked ? "default" : "grab", touchAction: "none" }}
-             {...cardDrag}>
-          <span className="vt-card-grip" aria-hidden>⠿</span>
+        // globe shows through — the focus/follow keeps running underneath.
+        // SELECTION BAR (owner 2026-12-15): this is also where the card's ✕
+        // and "Show on map" land, so the picked feature is never lost — on a
+        // phone a bar along the bottom (name + its live numbers; tap reopens
+        // the full card), on desktop the remembered pill. Only "Clear
+        // selection" ends the selection.
+        <div ref={detailCardRef} className={`vt-site-card vt-site-card-min${cardFull ? " vt-card-bar" : ""}`}
+             role="dialog" aria-label={detail.title} data-vt-selection-bar
+             style={cardFull ? undefined : { cursor: cardLocked ? "default" : "grab", touchAction: "none" }}
+             {...(cardFull ? {} : cardDrag)}>
+          {!cardFull && <span className="vt-card-grip" aria-hidden>⠿</span>}
           <button className="vt-site-card-restore" onClick={() => setDetailMin(false)}
-                  aria-label="Restore details">
-            {detail.title}
+                  aria-label="Restore details" data-vt-bar-open>
+            <span className="vt-bar-title">{detail.title}</span>
+            {cardFull && (detail.kind === "aircraft" ? (
+              // the same DOM-ref readouts the full card's grid carries — the
+              // flight clock writes them here while the card is folded
+              <span className="vt-bar-stats" ref={flightGridRef}>
+                <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
+              </span>
+            ) : detail.stats && detail.stats.length > 0 ? (
+              <span className="vt-bar-stats">
+                {detail.stats.slice(0, 2).map((st) => `${st.label} ${st.value}`).join(" · ")}
+              </span>
+            ) : (
+              <span className="vt-bar-stats">{detail.subtitle}</span>
+            ))}
           </button>
-          <button className={`vt-icon-btn vt-lock-btn${cardLocked ? " on" : ""}`} aria-pressed={cardLocked}
-                  aria-label={cardLocked ? "Unlock card position" : "Lock card position"}
-                  title={cardLocked ? "Position locked — click to unlock" : "Lock position"}
-                  onClick={toggleCardLock}>
-            {cardLocked ? <Lock size={13} /> : <LockOpen size={13} />}
-          </button>
-          <button className="vt-icon-btn" aria-label="Close details"
+          {!cardFull && (
+            <button className={`vt-icon-btn vt-lock-btn${cardLocked ? " on" : ""}`} aria-pressed={cardLocked}
+                    aria-label={cardLocked ? "Unlock card position" : "Lock card position"}
+                    title={cardLocked ? "Position locked — click to unlock" : "Lock position"}
+                    onClick={toggleCardLock}>
+              {cardLocked ? <Lock size={13} /> : <LockOpen size={13} />}
+            </button>
+          )}
+          <button className="vt-icon-btn vt-bar-clear" aria-label="Clear selection" title="Clear selection"
+                  data-vt-clear-selection
                   onClick={() => { setDetail(null); setDetailMin(false); clearTrail(); stopSatFocusRef.current?.(); }}>
             <X size={15} />
           </button>
         </div>
       )}
+      {/* EDGE ARROW to the selection while it is off screen (lib/selectionCamera.ts): placed, turned and
+          labelled by the frame loop; a tap flies back and resumes FOLLOW */}
+      {detail && (detail.kind === "aircraft" || detail.kind === "satellite") && (
+        <button ref={selArrowRef} className="vt-sel-arrow" data-vt-sel-arrow style={{ display: "none" }}
+                onClick={resumeFollow} aria-label="Back to the selection">
+          <span className="vt-sel-arrow-head" aria-hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M4 12l16-8-6 8 6 8z" transform="rotate(180 12 12)" /></svg>
+          </span>
+          <span className="vt-sel-arrow-text" />
+        </button>
+      )}
       {detail && !detailMin && (
         <div ref={detailCardRef}
-             className={`vt-site-card${!detailsOpen ? " vt-card-closed" : ""}`}
-             role="dialog" aria-label={detail.title}>
-          {/* phone bottom-sheet drag handle (design 1c/1d): tap or drag up =
-              expand, drag down = collapse then dismiss. display:none ≥768px. */}
-          <button className="vt-card-handle" aria-label={detailsOpen ? "Collapse details sheet" : "Expand details sheet"}
-                  onPointerDown={onHandleDown} onPointerUp={onHandleUp} onPointerCancel={onHandleUp}>
-            <i aria-hidden />
-          </button>
-          <div className="vt-site-card-head" style={{ cursor: cardLocked ? "default" : "grab", touchAction: "none" }}
-               title={cardLocked ? "Position locked" : "Drag to move · double-click to reset · spot is remembered"}
-               {...cardDrag}>
-            <span className="vt-card-grip" aria-hidden>⠿</span>
+             className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}`}
+             role="dialog" aria-label={detail.title} data-vt-detail-card={detail.kind}>
+          {/* (the phone bottom-sheet handle is gone: below 768 px the card is a
+              full-screen page — lib/detailCard.ts) */}
+          <div className="vt-site-card-head"
+               style={cardFull ? undefined : { cursor: cardLocked ? "default" : "grab", touchAction: "none" }}
+               title={cardFull ? undefined : cardLocked ? "Position locked" : "Drag to move · double-click to reset · spot is remembered"}
+               {...(cardFull ? {} : cardDrag)}>
+            {!cardFull && <span className="vt-card-grip" aria-hidden>⠿</span>}
             <div style={{ flex: "1 1 auto", minWidth: 132 }}>
               <div className="vt-site-card-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <span title={detail.title}
@@ -17583,26 +17799,42 @@ export default function DataMapPage() {
               </div>
             </div>
             <div className="vt-card-head-actions">
-            <button className="vt-icon-btn" data-vt-scale-down aria-label="Shrink card"
-                    title="Smaller (size is remembered)" onClick={() => bumpCardScale(-1)}>
-              <ZoomOut size={14} />
-            </button>
-            <button className="vt-icon-btn" data-vt-scale-up aria-label="Enlarge card"
-                    title="Bigger (size is remembered)" onClick={() => bumpCardScale(1)}>
-              <ZoomIn size={14} />
-            </button>
-            <button className={`vt-icon-btn vt-lock-btn${cardLocked ? " on" : ""}`} aria-pressed={cardLocked}
-                    aria-label={cardLocked ? "Unlock card position" : "Lock card position"}
-                    title={cardLocked ? "Position locked — click to unlock" : "Lock position"}
-                    onClick={toggleCardLock}>
-              {cardLocked ? <Lock size={14} /> : <LockOpen size={14} />}
-            </button>
-            <button className="vt-icon-btn" aria-label="Minimize details"
+            {cardFull ? (
+              // full-screen card: the map is behind it, so the way back to the
+              // map is a clear labelled button (the selection stays)
+              <button className="vt-card-showmap" data-vt-show-on-map aria-label="Show on map"
+                      onClick={() => setDetailMin(true)}>
+                <FlatMapIcon size={16} aria-hidden /> Show on map
+              </button>
+            ) : (
+              <>
+                <button className="vt-icon-btn" data-vt-scale-down aria-label="Shrink card"
+                        title="Smaller (size is remembered)" onClick={() => bumpCardScale(-1)}>
+                  <ZoomOut size={14} />
+                </button>
+                <button className="vt-icon-btn" data-vt-scale-up aria-label="Enlarge card"
+                        title="Bigger (size is remembered)" onClick={() => bumpCardScale(1)}>
+                  <ZoomIn size={14} />
+                </button>
+                <button className={`vt-icon-btn vt-lock-btn${cardLocked ? " on" : ""}`} aria-pressed={cardLocked}
+                        aria-label={cardLocked ? "Unlock card position" : "Lock card position"}
+                        title={cardLocked ? "Position locked — click to unlock" : "Lock position"}
+                        onClick={toggleCardLock}>
+                  {cardLocked ? <Lock size={14} /> : <LockOpen size={14} />}
+                </button>
+                <button className="vt-icon-btn" aria-label="Minimize details" data-vt-show-on-map
+                        title="Fold the card — the selection stays on the map"
+                        onClick={() => setDetailMin(true)}>
+                  <Minus size={17} />
+                </button>
+              </>
+            )}
+            {/* ✕ closes the CARD, never the selection (owner 2026-12-15: "if
+                I'm following it on the map and I click X, I don't know where
+                the dang airplane is") — it folds to the selection bar, whose
+                own ✕ is "Clear selection". */}
+            <button className="vt-icon-btn" aria-label="Close details" title="Close the card — the selection stays on the map"
                     onClick={() => setDetailMin(true)}>
-              <Minus size={17} />
-            </button>
-            <button className="vt-icon-btn" aria-label="Close details"
-                    onClick={() => { setDetail(null); clearTrail(); stopSatFocusRef.current?.(); }}>
               <X size={17} />
             </button>
             </div>
@@ -17688,51 +17920,67 @@ export default function DataMapPage() {
                   ) : cardTrips.trips.length === 0 ? (
                     <span className="vt-card-trips-note">no archived flights in the last 30 days (raw-fix retention window)</span>
                   ) : (
-                    <div className="vt-trips-list">
-                      {/* QC-2 (2026-08-11): FLIGHTS only — "a plane could get
-                          turned on and just taxi... that is not a flight".
-                          Ground logs collapse into one honest count line. */}
-                      <span className="vt-legend-note">Flights — our own archive, last 30 days ({cardTrips.trips.filter((t: any) => t.is_flight !== false).length}):</span>
-                      {cardTrips.trips.filter((t: any) => t.is_flight !== false).slice(0, 8).map((t: any) => {
-                        const d0 = new Date(t.start_t * 1000);
-                        const durMin = Math.round(t.duration_s / 60);
-                        const on = tripReplay === t.start_t;
-                        return (
-                          <button key={t.start_t}
-                                  className={`vt-satfinder-chip${on ? " vt-satfinder-chip-on" : ""}`}
-                                  title={`${t.quality ? `[${String(t.quality).replace(/_/g, " ")}] ${t.quality_basis || ""} · ` : ""}${t.fixes} archived fixes · ${(t.callsigns || []).join("/") || "no callsign"} · durations are lower bounds (thinned sampling)`}
-                                  onClick={() => {
-                                    setTripReplay(on ? null : t.start_t);
-                                    if (!on && Array.isArray(t.bbox) && t.bbox.length === 4) {
-                                      // 2026-08-11 directive: a past log zooms to WHERE the
-                                      // flight happened, then the curtain draws there. maxZoom
-                                      // keeps short hops from slamming to street level; follow
-                                      // works during replay exactly like live (same clock rig).
-                                      try {
-                                        mapRef.current?.fitBounds(
-                                          [[t.bbox[0], t.bbox[1]], [t.bbox[2], t.bbox[3]]],
-                                          { padding: 90, duration: 1200, maxZoom: 11 },
-                                        );
-                                      } catch { /* bad bbox — replay still loads */ }
-                                    }
-                                    void showTrail("aircraft", hex, on ? undefined : { from: t.start_t, to: t.end_t });
-                                  }}>
-                            {TRIP_QUALITY_LABEL[String(t.quality)] || ""}{d0.toLocaleString(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })} · {durMin >= 60 ? `${Math.floor(durMin / 60)}h${String(durMin % 60).padStart(2, "0")}` : `${durMin}m`}
-                            {t.from_airport?.id && t.to_airport?.id ? ` · ${t.from_airport.id}→${t.to_airport.id}${t.verified ? " ✓" : ""}` : t.max_alt_m != null ? ` · ${fmtMeters(t.max_alt_m)}` : ""}
-                          </button>
-                        );
-                      })}
-                      {(() => {
-                        const fl = cardTrips.trips.filter((t: any) => t.is_flight !== false);
-                        const ground = cardTrips.trips.length - fl.length;
-                        return (
-                          <>
-                            {fl.length > 8 && <span className="vt-legend-note">+{fl.length - 8} older flights within the window</span>}
-                            {ground > 0 && <span className="vt-legend-note">+{ground} ground log{ground > 1 ? "s" : ""} (ADS-B on, never flew — not flights)</span>}
-                          </>
-                        );
-                      })()}
-                    </div>
+                    // FLIGHT LOG (owner 2026-12-15: "a section of tracked logs, with a way to expand and scroll
+                    // through all of them ... larger than that"): full-width rows — when, from → to, how long —
+                    // newest first; "Show all" expands the list in place. A row replays that flight on the map.
+                    // QC-2 (2026-08-11) stands: FLIGHTS only — ground logs collapse into one honest count line.
+                    (() => {
+                      const fl = flightsOf(cardTrips.trips as any[]);
+                      const ground = cardTrips.trips.length - fl.length;
+                      const more = showAllLabel(fl.length, tripsShowAll);
+                      return (
+                        <section className={`vt-trips-list vt-flight-log${tripsShowAll ? " vt-flight-log-all" : ""}`}
+                                 aria-label="Flight log" data-vt-flight-log>
+                          <h3 className="vt-card-section-h">
+                            Flight log <span className="vt-card-section-sub">our own archive · last 30 days · {fl.length} flight{fl.length === 1 ? "" : "s"}</span>
+                          </h3>
+                          {visibleTrips(fl, tripsShowAll).map((t: any) => {
+                            const d0 = new Date(t.start_t * 1000);
+                            const on = tripReplay === t.start_t;
+                            const route = tripRoute(t);
+                            return (
+                              <button key={t.start_t} data-vt-trip-row
+                                      className={`vt-trip-row${on ? " on" : ""}`} aria-pressed={on}
+                                      title={`${t.quality ? `[${String(t.quality).replace(/_/g, " ")}] ${t.quality_basis || ""} · ` : ""}${t.fixes} archived fixes · ${(t.callsigns || []).join("/") || "no callsign"} · durations are lower bounds (thinned sampling)`}
+                                      onClick={() => {
+                                        setTripReplay(on ? null : t.start_t);
+                                        if (!on && Array.isArray(t.bbox) && t.bbox.length === 4) {
+                                          // 2026-08-11 directive: a past log zooms to WHERE the
+                                          // flight happened, then the curtain draws there. maxZoom
+                                          // keeps short hops from slamming to street level; follow
+                                          // works during replay exactly like live (same clock rig).
+                                          try {
+                                            mapRef.current?.fitBounds(
+                                              [[t.bbox[0], t.bbox[1]], [t.bbox[2], t.bbox[3]]],
+                                              { padding: 90, duration: 1200, maxZoom: 11 },
+                                            );
+                                          } catch { /* bad bbox — replay still loads */ }
+                                          // on a phone the full card covers the map: fold it so the
+                                          // drawn flight is on screen (the bar reopens the card)
+                                          if (cardFull) setDetailMin(true);
+                                        }
+                                        void showTrail("aircraft", hex, on ? undefined : { from: t.start_t, to: t.end_t });
+                                      }}>
+                                <span className="vt-trip-when">
+                                  {d0.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
+                                </span>
+                                <span className="vt-trip-route">
+                                  {TRIP_QUALITY_LABEL[String(t.quality)] || ""}{route ?? (t.max_alt_m != null ? `max ${fmtMeters(t.max_alt_m)}` : "airports not identified")}
+                                </span>
+                                <span className="vt-trip-dur">{fmtTripDuration(t.duration_s)}</span>
+                              </button>
+                            );
+                          })}
+                          {more && (
+                            <button className="vt-trip-more" data-vt-trips-all aria-expanded={tripsShowAll}
+                                    onClick={() => setTripsShowAll((v) => !v)}>
+                              {more}
+                            </button>
+                          )}
+                          {ground > 0 && <span className="vt-legend-note">+{ground} ground log{ground > 1 ? "s" : ""} (ADS-B on, never flew — not flights)</span>}
+                        </section>
+                      );
+                    })()
                   )
                 )}
               </div>
@@ -17807,11 +18055,15 @@ export default function DataMapPage() {
               {detail.sourceTag && <span className="vt-card-srctag">{detail.sourceTag}</span>}
             </div>
           )}
-          <button className="vt-card-details-toggle" aria-expanded={detailsOpen}
-                  onClick={() => setDetailsOpen((v) => !v)}>
-            {detailsOpen ? "DETAILS ▴" : "DETAILS ▾"}
-          </button>
-          {detailsOpen && (
+          {/* DETAILS ▾ on a wider screen only: a phone's full-screen card has
+              every section open (owner 2026-12-15 — no dropdowns) */}
+          {!cardFull && (
+            <button className="vt-card-details-toggle" aria-expanded={detailsOpen}
+                    onClick={() => setDetailsOpen((v) => !v)}>
+              {detailsOpen ? "DETAILS ▴" : "DETAILS ▾"}
+            </button>
+          )}
+          {bodyShown(cardFull, detailsOpen) && (
           <div className="vt-card-detbody om-sb">
           {detail.facts && detail.facts.length > 0 && (
             <div className="vt-card-facts">

@@ -59,6 +59,9 @@ export interface UsePlannedRouteOpts {
   /** the plane's DRAWN position and broadcast ground speed, for the ETA
    *  (Part 16); null = no live fix, no ETA */
   getEtaPos?: () => { lat: number; lon: number; gsKt: number | null; onGround: boolean } | null;
+  /** the other half of the card's two-option route control (owner
+   *  2026-12-15): the actual flown track, shown or hidden on the map. */
+  flown?: { shown: boolean; onToggle: () => void } | null;
 }
 
 /** The ETA readout for the selected plane, shared by the card row and the
@@ -134,6 +137,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
       on={on}
       suppressed={!!opts.suppressed}
       onToggle={() => setOffFor(on ? hex : null)}
+      flown={opts.flown ?? null}
     />
   ) : null;
   // the store rides out too (read-only use: FlightProcedures reads the
@@ -141,14 +145,13 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   return { row, store, eta };
 }
 
-const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
-
-function PlannedRouteRow({ store, eta, on, suppressed, onToggle }: {
+function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
   store: PlanRouteStore;
   eta: EtaReadout | null;
   on: boolean;
   suppressed: boolean;
   onToggle: () => void;
+  flown: { shown: boolean; onToggle: () => void } | null;
 }) {
   const st = useSyncExternalStore(store.subscribe, store.get, store.get);
   const [, setTick] = useState(0);
@@ -221,25 +224,51 @@ function PlannedRouteRow({ store, eta, on, suppressed, onToggle }: {
     ];
   }
 
+  // TWO-OPTION ROUTE CONTROL (owner 2026-12-15: "make sure there's no overlap
+  // between the buttons for the flight-plan route they filed with the FAA and
+  // the actual route they flew"): the two toggles share one row as equal
+  // halves of a grid with a fixed gap — they can never overlap each other —
+  // and the plan's provenance lines sit on their OWN full-width line below,
+  // never squeezed beside a button. Each half is a finger-sized (44 px on a
+  // phone) two-line button: what it draws, and where that comes from.
   return (
-    <div data-testid="planned-route-row"
-         style={{ padding: "10px 14px 0", flex: "0 0 auto", display: "flex", gap: 10, alignItems: "flex-start" }}>
-      <button
-        className={`vt-flight-follow${on ? " on" : ""}`}
-        aria-pressed={on}
-        data-vt-plan-toggle
-        style={{ margin: 0, flex: "0 0 auto", padding: "0 12px", minHeight: isPhone() ? 44 : 32 }}
-        title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = FAA flight plan · PREDICTED = estimated route)"
-        onClick={onToggle}
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
-          <path d="M4 18c4-1 5-8 9-9s5 3 7-3" strokeDasharray="3 3" /><circle cx="20" cy="6" r="2" />
-        </svg>
-        {on ? "Planned route" : "Planned route · off"}
-      </button>
+    <div data-testid="planned-route-row" className="vt-route-row">
+      <div className="vt-route-seg" role="group" aria-label="Routes drawn on the map">
+        <button
+          className={`vt-route-opt vt-route-opt-plan${on ? " on" : ""}`}
+          aria-pressed={on}
+          data-vt-plan-toggle
+          title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = FAA flight plan · PREDICTED = estimated route)"
+          onClick={onToggle}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+            <path d="M4 18c4-1 5-8 9-9s5 3 7-3" strokeDasharray="3 3" /><circle cx="20" cy="6" r="2" />
+          </svg>
+          <span className="vt-route-opt-text">
+            <span className="vt-route-opt-l">{on ? "Planned route" : "Planned route · off"}</span>
+            <span className="vt-route-opt-s">FAA filed plan</span>
+          </span>
+        </button>
+        {flown && (
+          <button
+            className={`vt-route-opt vt-route-opt-flown${flown.shown ? " on" : ""}`}
+            aria-pressed={flown.shown}
+            data-vt-flown-toggle
+            title="Flown track — the colored curtain of where this aircraft actually flew (our own ADS-B archive + live fixes)"
+            onClick={flown.onToggle}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden>
+              <path d="M3 17c4 0 5-9 9-9s5 6 9 6" />
+            </svg>
+            <span className="vt-route-opt-text">
+              <span className="vt-route-opt-l">{flown.shown ? "Flown track" : "Flown track · off"}</span>
+              <span className="vt-route-opt-s">our ADS-B archive</span>
+            </span>
+          </button>
+        )}
+      </div>
       {lines.length > 0 && (
-        <div data-vt-plan-provenance title={tip}
-             style={{ flex: "1 1 auto", minWidth: 0, fontFamily: "var(--font-mono)", fontSize: 10.5, lineHeight: 1.4, color: "var(--flight-ink-dim)" }}>
+        <div data-vt-plan-provenance title={tip} className="vt-route-prov">
           {lines}
         </div>
       )}

@@ -8912,15 +8912,20 @@ async function main() {
           listH: list ? Math.round(list.getBoundingClientRect().height) : 0, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
       });
       const want3 = `direct to TCUPS · dropped ZIPRR, WURLL`;
+      // below 768 px the card is the full-screen page with every section open (owner 2026-12-15: no dropdowns):
+      // the list is shown without a tap and grows with the page instead of scrolling inside 148 px
+      const full = page.viewportSize().width < 768;
       let r = await read();
       if (r.headline.split("No off-route")[0].trim() !== `4 plan versions · 3 changes · latest ${phZ(PH_T + 28 * 60_000)}: ${want3}`) fail(`the headline reads "${r.headline}"`);
-      if (!/No off-route stretch in the 41 positions we hold for this flight\./.test(r.headline)) fail(`the closed row lacks its off-route line: "${r.headline}"`);
+      if (!full && !/No off-route stretch in the 41 positions we hold for this flight\./.test(r.headline)) fail(`the closed row lacks its off-route line: "${r.headline}"`);
+      if (full && !r.open) fail("on the phone's full card the list is not open (no dropdowns)");
       if (r.right > 1 || r.outOfCard > 1) fail(`the row leaves the ${r.right > 1 ? "window" : "card"} by ${Math.max(r.right, r.outOfCard)}px`);
       const covered = await page.evaluate(() => { const b = document.querySelector("[data-vt-plan-changes-toggle]"); const q = b.getBoundingClientRect(); const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return top && !b.contains(top) && !top.contains(b) ? (top.className || top.tagName).toString().slice(0, 60) : null; });
       if (covered) fail(`the Plan changes control is covered by another element (${covered})`);
       if (page.viewportSize().width < 640 && r.btnH < 44) fail(`the control is ${r.btnH}px tall on a phone (44)`);
       const tgl = page.locator("[data-vt-plan-changes-toggle]");
-      await tgl.scrollIntoViewIfNeeded(); await tgl.click(); await page.waitForTimeout(250);
+      await tgl.scrollIntoViewIfNeeded();
+      if (!full) { await tgl.click(); await page.waitForTimeout(250); }
       r = await read();
       if (!r.open || r.items.length !== 3) fail(`opened, the list has ${r.items.length} changes (3 served)`);
       // each row is two grid cells (time | words): their text joins with no space between
@@ -8932,11 +8937,13 @@ async function main() {
       r.items.forEach((t, i) => { if (t !== want[i]) fail(`change ${i + 1} reads "${t}" (expected "${want[i]}")`); });
       if (!/Version 1 is the plan as we first saw it, not necessarily as filed\./.test(r.listText) || !/\* = the time we received the message/.test(r.listText) || !/derived by us\. Fetched \d+ (s|min) ago\./.test(r.listText)) fail(`the list lacks its origin, time-basis or source line: "${r.listText.slice(-260)}"`);
       if (/NaN|undefined|\bnull\b|Infinity|no data/.test(r.listText + r.headline)) fail("a bare NaN / undefined / null / 'no data' in the row");
-      if (r.listScrolls !== "auto" || r.listH > 150) fail(`the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px, the card's chrome may not grow further)`);
+      if (full ? /auto|scroll/.test(r.listScrolls || "") : (r.listScrolls !== "auto" || r.listH > 150)) fail(full ? `the open list scrolls inside the full card (overflow ${r.listScrolls}); the page is the one scroller` : `the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px, the card's chrome may not grow further)`);
       if (r.right > 1 || r.pageOver > 1) fail(`opened, the row leaves the window by ${r.right}px (page overflow ${r.pageOver}px)`);
       await page.locator('[data-testid="plan-changes-row"]').screenshot({ path: path.join(OUT, `data-planchanges-${page.viewportSize().width}.png`) }).catch(() => {});
-      await tgl.click(); await page.waitForTimeout(150);
-      if ((await read()).open) fail("the list does not close again");
+      if (!full) {
+        await tgl.click(); await page.waitForTimeout(150);
+        if ((await read()).open) fail("the list does not close again");
+      }
     };
 
     const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
@@ -9665,10 +9672,14 @@ async function main() {
     const checkAtl = async () => {
       const w = page.viewportSize().width;
       const fail = (m) => atFailures.push(`airport traffic ATL @${w}px: ${m}`);
+      // below 768 px the card is the full-screen page with every section open (owner 2026-12-15: no dropdowns):
+      // the list is shown without a tap (the runway line moves into it) and grows with the page
+      const full = w < 768;
       let r = await readRow();
       if (!r) { fail("no Traffic row"); return; }
       if (r.lines[0] !== HEAD) fail(`the first line reads "${r.lines[0]}" (expected "${HEAD}")`);
-      if (r.lines[1] !== CONFIG) fail(`the runway line reads "${r.lines[1]}" (expected "${CONFIG}")`);
+      if (!full && r.lines[1] !== CONFIG) fail(`the runway line reads "${r.lines[1]}" (expected "${CONFIG}")`);
+      if (full && !r.open) fail("on the phone's full card the list is not open (no dropdowns)");
       // first run, 1440px: the first line was cut to "Ground delay program · volume · u…": the end time was not readable
       if (r.headCut) fail("the first line is cut: the program's end time must be readable without opening the list");
       if (r.disabled) fail("the control is disabled although there is a list to open");
@@ -9681,7 +9692,8 @@ async function main() {
       if (r.right > 1 || r.outOfCard > 1) fail(`the row leaves the ${r.right > 1 ? "window" : "card"} by ${Math.max(r.right, r.outOfCard)}px`);
       if (w < 640 && r.btnH < 44) fail(`the control is ${r.btnH}px tall on a phone (44)`);
       const tgl = page.locator("[data-vt-airport-traffic-toggle]");
-      await tgl.scrollIntoViewIfNeeded(); await tgl.click(); await page.waitForTimeout(250);
+      await tgl.scrollIntoViewIfNeeded();
+      if (!full) { await tgl.click(); await page.waitForTimeout(250); }
       r = await readRow();
       if (!r.open) { fail("the list does not open"); return; }
       const wantProg = `Ground delay program · volume · until ${zd(GDP_END)} · ATCSCC ADVZY 059 ATL/ZTL CDM GROUND DELAY PROGRAM`;
@@ -9698,11 +9710,13 @@ async function main() {
       if (!r.source.startsWith(srcHead) || !/^\d+ (s|min) ago\.$/.test(r.source.slice(srcHead.length))) fail(`the source line reads "${r.source}"`);
       if (/starts again when the server restarts|restarts with the server/.test(r.source + r.lines.join(" "))) fail("the row still says the list restarts with the server, on a server that keeps it");
       if (/NaN|undefined|\bnull\b|Infinity/.test(r.listText + r.lines.join(" "))) fail("a bare NaN / undefined / null in the row");
-      if (r.listScrolls !== "auto" || r.listH > 150) fail(`the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px)`);
+      if (full ? /auto|scroll/.test(r.listScrolls || "") : (r.listScrolls !== "auto" || r.listH > 150)) fail(full ? `the open list scrolls inside the full card (overflow ${r.listScrolls}); the page is the one scroller` : `the open list is ${r.listH}px tall with overflow ${r.listScrolls} (it must scroll inside 148px)`);
       if (r.right > 1 || r.pageOver > 1) fail(`opened, the row leaves the window by ${r.right}px (page overflow ${r.pageOver}px)`);
       await page.locator('[data-testid="airport-traffic-row"]').screenshot({ path: path.join(OUT, `data-airporttraffic-${w}.png`) }).catch(() => {});
-      await tgl.click(); await page.waitForTimeout(150);
-      if ((await readRow()).open) fail("the list does not close again");
+      if (!full) {
+        await tgl.click(); await page.waitForTimeout(150);
+        if ((await readRow()).open) fail("the list does not close again");
+      }
     };
     try {
       if (!(await flip("faa_airports", true))) atFailures.push("airport traffic: the FAA airport layer toggle never landed");
@@ -10313,6 +10327,7 @@ async function main() {
         }),
         facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
         open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        full: c.classList.contains("vt-card-full"), detailsToggle: !!c.querySelector(".vt-card-details-toggle"),
         left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
         pageOver: document.documentElement.scrollWidth - window.innerWidth,
       };
@@ -10360,7 +10375,9 @@ async function main() {
             if (!(n instanceof Element)) continue;
             const body = n.matches(".vt-card-detbody") ? n : n.querySelector(".vt-card-detbody");
             const card = body && body.closest('.vt-site-card[role="dialog"]');
-            if (card && card.querySelector(".vt-card-stat")) window.__vtCardFlash.push({ ms: Math.round(performance.now() - t0), title: card.getAttribute("aria-label") });
+            // (a phone's full-screen card opens with every section shown by design — owner 2026-12-15 — so only
+            // the side card's compact-first open is checked here)
+            if (card && !card.classList.contains("vt-card-full") && card.querySelector(".vt-card-stat")) window.__vtCardFlash.push({ ms: Math.round(performance.now() - t0), title: card.getAttribute("aria-label") });
           }
         });
         mo.observe(document.body, { childList: true, subtree: true });
@@ -10388,7 +10405,10 @@ async function main() {
       // when a source states it), no chip cut off at any width
       const chipLabels = (c.chips || []).map((x) => x.l);
       if (!chipLabels.length) fail(`${w}: the cable card has no chip row`);
-      else if (c.open) fail(`${w}: the card opened expanded; it should open compact on its chips`);
+      // below 768 px the card is the full-screen page with every section open and no expander (owner 2026-12-15,
+      // superseding the compact-first phone sheet of 2026-12-08 for phones only); wider, it still opens compact
+      else if (c.open && !c.full) fail(`${w}: the card opened expanded; it should open compact on its chips`);
+      else if (c.full && (c.detailsToggle || !c.open)) fail(`${w}: the full-screen card ${c.detailsToggle ? "still has a DETAILS expander" : "does not show its details"}`);
       const order = ["Owners", "Since", "Nations", "Length", "Mapped"];
       if (chipLabels.some((l) => !order.includes(l)) || chipLabels.map((l) => order.indexOf(l)).some((i, k, a) => k > 0 && i <= a[k - 1])) fail(`${w}: chips read ${JSON.stringify(c.chips)}`);
       for (const ch of c.chips || []) if (ch.cut > 1) fail(`${w}: chip "${ch.l}: ${ch.v}" is cut by ${ch.cut}px`);
@@ -11459,6 +11479,390 @@ async function main() {
     console.log("\n[REPLAY FLIGHT] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-replayflight", width: 1440, label: "replayflight", screenshot: path.join(OUT, "data-replayflight-1440.png"),
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });
+  }
+
+  // ── THE ONE DETAIL CARD (owner 2026-12-15, by voice on his Galaxy S24; lib/detailCard.ts). A live plane is
+  // picked by tapping it on the map, at 390, the S24's 412×915, 768 and 1440:
+  //   - below 768 px the card fills the map area as ONE page: no DETAILS expander, no sheet handle, the body
+  //     open, a sticky header with "Show on map" and close; it scrolls by itself (overscroll contained) and
+  //     nothing inside it scrolls on its own;
+  //   - every control in the card is at least 44 × 44 px there, and no two controls' boxes touch;
+  //   - the planned-route and flown-track toggles never overlap each other, the plan's provenance line, or
+  //     anything else, and stay inside the card and the window at every width;
+  //   - the flight log is a section of full-width rows: the newest 5, "Show all 9 flights" expands in place,
+  //     a row replays that flight (a track read for its range) and, on a phone, folds the card to its bar;
+  //   - "Show on map" and ✕ fold the card to the selection bar (bottom of the map on a phone, with the live
+  //     numbers); the plane stays selected after a pan to the other side of the world; the bar reopens the
+  //     card; only "Clear selection" removes it.
+  // `--page detailcard` runs this battery alone.
+  if (!only || only === "data" || only === "detailcard") {
+    const dcFailures = [];
+    const dcInfo = {};
+    const fail = (m) => dcFailures.push("detail card: " + m);
+    const json = (route, body) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    const HEX = "a685d1";
+    const N_FIX = 120, SPAN = 3600;
+    const T_END = Math.floor(Date.now() / 1000) - 20;
+    const T_START = T_END - SPAN;
+    const fixes = [];
+    for (let k = 0; k < N_FIX; k++) {
+      const f = k / (N_FIX - 1);
+      fixes.push({ t: T_START + Math.round(f * SPAN), la: 33.6 + f * 2.2, lo: -112.0 + f * 3.1, al: Math.round(9000 * Math.min(1, 4 * f, 4 * (1 - f)) + 300) });
+    }
+    const head = fixes[N_FIX - 1];
+    // nine archived flights, newest first by start time (the card sorts them itself)
+    const AP = [["KPHX", "KLAS"], ["KLAS", "KSAN"], ["KSAN", "KPHX"], ["KPHX", "KDEN"], ["KDEN", "KABQ"], ["KABQ", "KPHX"], ["KPHX", "KSLC"], ["KSLC", "KBOI"], ["KBOI", "KPHX"]];
+    const trips = AP.map(([a, b], i) => {
+      const st = T_START - (i + 1) * 86400;
+      return { start_t: st, end_t: st + 5400 + i * 60, duration_s: 5400 + i * 60, is_flight: true, quality: "complete", fixes: 200,
+        callsigns: ["N685GD"], from_airport: { id: a }, to_airport: { id: b }, verified: i % 2 === 0, max_alt_m: 9000, bbox: [-118, 32, -104, 44] };
+    });
+    trips.push({ start_t: T_START - 30 * 3600, end_t: T_START - 30 * 3600 + 600, duration_s: 600, is_flight: false, quality: "taxi_only", fixes: 12, callsigns: [], bbox: [-112.1, 33.4, -111.9, 33.5] });
+    for (const [w, h] of [[390, 844], [412, 915], [768, 1024], [1440, 900]].filter(([w]) => !process.env.VT_DC_WIDTHS || process.env.VT_DC_WIDTHS.split(",").includes(String(w)))) {
+      const tag = w === 412 ? "s24" : String(w);
+      const phone = w < 768;
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: w === 412 ? 2 : 1, hasTouch: w < 768 });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      if (process.env.VT_DC_DEBUG) page.on("console", (m) => { if (/\[dbg\]/.test(m.text())) console.log(`  [${tag}] ${m.text()}`); });
+      const rangeReads = [];
+      await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+      await page.route("**/api/data/track/aircraft/**", (route) => {
+        const u = new URL(route.request().url());
+        const hex = u.pathname.split("/").pop();
+        if (hex !== HEX) return json(route, { kind: "aircraft", id: hex, points: [], count: 0, flight: null });
+        const from = parseInt(u.searchParams.get("from") || "", 10);
+        if (Number.isFinite(from)) rangeReads.push(from);
+        return json(route, { kind: "aircraft", id: hex, points: fixes, count: N_FIX, flight: { start_t: T_START, end_t: T_END, fixes: N_FIX, in_progress: true }, points_total: N_FIX, thinned: false, step_s: null, max_points: 600 });
+      });
+      await page.route("**/api/data/aircraft/trips/**", (route) => json(route, { hex: HEX, trips, trip_count: trips.length, coverage: { raw_days: 30, note: "fixture" } }));
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        if (u.pathname.startsWith("/api/data/aircraft/trips/")) return route.fallback();
+        if (u.pathname !== "/api/data/aircraft") return json(route, u.pathname === "/api/data/aircraft/global" || u.pathname.startsWith("/api/data/aircraft/live/") ? { at: Date.now(), fields: [], rows: [], source: "snapshot" } : {});
+        return json(route, { source: "detail-card fixture", kind: "raw", time: Math.floor(Date.now() / 1000), count: 1, aircraft: [{
+          icao24: HEX, callsign: "N685GD", registration: "N685GD", lon: head.lo, lat: head.la, altitude_m: head.al, on_ground: false,
+          velocity_ms: 120, heading: 60, type: "C68A", category: "A2", seen_pos: 5, provider: "adsblol" }] });
+      });
+      try {
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+          await page.waitForTimeout(250);
+        }
+        // the first-visit layer set has live aircraft on (no panel needed); the fixture serves the one plane
+        await page.waitForTimeout(1500);
+        await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 7, pitch: 0, bearing: 0 }), [head.lo, head.la]);
+        let spot = null;
+        for (let i = 0; i < 40 && !spot; i++) {
+          await page.waitForTimeout(500);
+          spot = await page.evaluate((hx) => {
+            try {
+              const m = window.__vtMap;
+              const f = m.querySourceFeatures("aircraft").find((x) => x.properties.icao24 === hx);
+              if (!f || m.isMoving()) return null;
+              const px = m.project(f.geometry.coordinates);
+              const rect = m.getContainer().getBoundingClientRect();
+              return { x: rect.left + px.x, y: rect.top + px.y };
+            } catch { return null; }
+          }, HEX);
+        }
+        if (!spot) throw new Error("the fixture plane never rendered as a clickable symbol");
+        await page.mouse.click(spot.x, spot.y);
+        if (!(await page.waitForSelector('[data-vt-flight-log]', { timeout: 15000 }).catch(() => null))) throw new Error("the plane's card opened no flight log");
+        await page.waitForSelector('[data-vt-flown-toggle]', { timeout: 8000 }).catch(() => null);
+        await page.waitForTimeout(600);
+
+        // ── layout of the open card
+        const readCard = () => page.evaluate(() => {
+          const card = document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)');
+          if (!card) return null;
+          const R = (el) => { const q = el.getBoundingClientRect(); return { l: q.left, r: q.right, t: q.top, b: q.bottom, w: q.width, h: q.height }; };
+          const mapPage = card.closest(".vt-map-page");
+          const cs = getComputedStyle(card);
+          const visible = (el) => { const q = el.getBoundingClientRect(); const s = getComputedStyle(el); return q.width > 0 && q.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+          // the part of a control a finger can reach: its box clipped by every scrolling/clipping ancestor
+          const visR = (el) => {
+            const q = el.getBoundingClientRect();
+            let l = q.left, r = q.right, t = q.top, b = q.bottom;
+            for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+              const s = getComputedStyle(p);
+              if (s.overflowX !== "visible" || s.overflowY !== "visible") {
+                const pq = p.getBoundingClientRect();
+                l = Math.max(l, pq.left); r = Math.min(r, pq.right); t = Math.max(t, pq.top); b = Math.min(b, pq.bottom);
+              }
+            }
+            return { l, r, t, b, w: Math.max(0, r - l), h: Math.max(0, b - t) };
+          };
+          const ctrls = [...card.querySelectorAll('button, a[href], [role="button"], [role="switch"], select, input')].filter(visible)
+            .map((el) => ({ el, r: visR(el), full: R(el), name: (el.getAttribute("aria-label") || el.textContent || el.tagName).replace(/\s+/g, " ").trim().slice(0, 40) }));
+          const small = ctrls.filter((c) => c.full.w < 43.5 || c.full.h < 43.5).map((c) => ({ ...c, r: c.full })).map((c) => `${c.name} ${Math.round(c.r.w)}×${Math.round(c.r.h)}`);
+          const touching = [];
+          for (let i = 0; i < ctrls.length; i++) for (let j = i + 1; j < ctrls.length; j++) {
+            const a = ctrls[i], b = ctrls[j];
+            if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+            const ox = Math.min(a.r.r, b.r.r) - Math.max(a.r.l, b.r.l), oy = Math.min(a.r.b, b.r.b) - Math.max(a.r.t, b.r.t);
+            if (ox > 0.5 && oy > 0.5) touching.push(`${a.name} ∩ ${b.name}`);
+          }
+          // nested scrollers: anything inside the card that scrolls on its own
+          const inner = [...card.querySelectorAll("*")].filter((el) => { const s = getComputedStyle(el); return /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2; })
+            .map((el) => (el.className || el.tagName).toString().slice(0, 50));
+          const plan = card.querySelector("[data-vt-plan-toggle]"), flown = card.querySelector("[data-vt-flown-toggle]"), prov = card.querySelector("[data-vt-plan-provenance]");
+          const coveredBy = (el) => { if (!el) return null; const q = el.getBoundingClientRect(); const cx = q.left + q.width / 2, cy = q.top + q.height / 2; if (cy < 0 || cy > innerHeight) return "offscreen"; const top = document.elementFromPoint(cx, cy); return top && !el.contains(top) && !top.contains(el) ? (top.className || top.tagName).toString().slice(0, 60) : null; };
+          return {
+            card: R(card), map: mapPage ? R(mapPage) : null, vw: innerWidth, vh: innerHeight,
+            full: card.classList.contains("vt-card-full"), overscroll: cs.overscrollBehaviorY, overflowY: cs.overflowY, scrollable: card.scrollHeight > card.clientHeight + 4,
+            detailsToggle: !!card.querySelector(".vt-card-details-toggle"), handle: !!card.querySelector(".vt-card-handle"), body: !!card.querySelector(".vt-card-detbody"),
+            showMap: !!card.querySelector("[data-vt-show-on-map]"), headSticky: getComputedStyle(card.querySelector(".vt-site-card-head")).position,
+            small, touching, inner, n: ctrls.length,
+            plan: plan && R(plan), flown: flown && R(flown), prov: prov && R(prov), planCovered: coveredBy(plan), flownCovered: coveredBy(flown),
+            rows: card.querySelectorAll("[data-vt-trip-row]").length, more: (card.querySelector("[data-vt-trips-all]")?.textContent || "").trim(),
+            pageOver: Math.max(0, document.documentElement.scrollWidth - innerWidth),
+          };
+        });
+        const ovl = (a, b) => a && b && Math.min(a.r, b.r) - Math.max(a.l, b.l) > 0.5 && Math.min(a.b, b.b) - Math.max(a.t, b.t) > 0.5;
+        let c = await readCard();
+        if (!c) throw new Error("no open card");
+        dcInfo[`card_${tag}`] = { full: c.full, card: c.card, map: c.map, small: c.small, touching: c.touching, inner: c.inner, n: c.n, rows: c.rows, more: c.more };
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-top-${tag}.png`) }).catch(() => {});
+        if (phone) {
+          if (!c.full) fail(`@${tag}: the card is not the full-screen page`);
+          if (c.map && (Math.abs(c.card.l - c.map.l) > 1 || Math.abs(c.card.r - c.map.r) > 1 || Math.abs(c.card.t - c.map.t) > 1 || Math.abs(c.card.b - c.map.b) > 1))
+            fail(`@${tag}: the card does not fill the map area (card ${JSON.stringify(c.card)} map ${JSON.stringify(c.map)})`);
+          if (c.detailsToggle || c.handle) fail(`@${tag}: the full card still has a ${c.detailsToggle ? "DETAILS expander" : "sheet handle"}`);
+          if (!c.body) fail(`@${tag}: the card's details are not open`);
+          if (!c.showMap) fail(`@${tag}: no "Show on map" button`);
+          if (c.headSticky !== "sticky") fail(`@${tag}: the header is not sticky (${c.headSticky})`);
+          if (c.overscroll !== "contain" || !/auto|scroll/.test(c.overflowY)) fail(`@${tag}: the card does not scroll by itself with overscroll contained (${c.overflowY}, ${c.overscroll})`);
+          if (c.inner.length) fail(`@${tag}: something inside the card scrolls on its own: ${c.inner.join(", ")}`);
+          if (c.small.length) fail(`@${tag}: ${c.small.length} control(s) under 44×44 px: ${c.small.join(" · ")}`);
+        } else if (c.full) fail(`@${tag}: the card went full-screen at a desktop width`);
+        if (c.touching.length) fail(`@${tag}: controls overlap: ${c.touching.join(" · ")}`);
+        if (!c.plan || !c.flown) fail(`@${tag}: the route control lacks ${!c.plan ? "the planned-route" : "the flown-track"} toggle`);
+        else {
+          if (ovl(c.plan, c.flown)) fail(`@${tag}: the planned-route and flown-track toggles overlap`);
+          if (ovl(c.plan, c.prov) || ovl(c.flown, c.prov)) fail(`@${tag}: a route toggle overlaps the plan's provenance line`);
+          for (const [nm, r] of [["planned-route", c.plan], ["flown-track", c.flown]]) {
+            if (r.l < c.card.l - 1 || r.r > c.card.r + 1 || r.r > c.vw + 1) fail(`@${tag}: the ${nm} toggle leaves the card or the window ${JSON.stringify(r)}`);
+            if (phone && (r.h < 44 || r.w < 44)) fail(`@${tag}: the ${nm} toggle is ${Math.round(r.w)}×${Math.round(r.h)}`);
+          }
+          if (Math.abs(c.plan.t - c.flown.t) > 1) fail(`@${tag}: the two route toggles are not one row`);
+          if (c.planCovered && c.planCovered !== "offscreen") fail(`@${tag}: the planned-route toggle is covered by ${c.planCovered}`);
+          if (c.flownCovered && c.flownCovered !== "offscreen") fail(`@${tag}: the flown-track toggle is covered by ${c.flownCovered}`);
+        }
+        if (c.pageOver > 1) fail(`@${tag}: the page overflows sideways by ${c.pageOver}px`);
+
+        // ── FOLLOW ↔ FREE LOOK, on the map (a phone folds its full card to the bar first)
+        if (phone) { await page.click("[data-vt-show-on-map]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
+        // ── FOLLOW ↔ FREE LOOK (lib/selectionCamera.ts). Picking the plane armed FOLLOW (the click-frame ease).
+        const following = () => page.evaluate(() => !!window.__vtSelFollow?.());
+        let fol = false;
+        for (let i = 0; i < 30 && !(fol = await following()); i++) await page.waitForTimeout(200);
+        if (!fol) fail(`@${tag}: picking the plane did not start FOLLOW (probe ${await page.evaluate(() => JSON.stringify({ t: typeof window.__vtSelFollow, btn: document.querySelector("[data-vt-flight-follow]")?.getAttribute("aria-pressed") ?? null, rig: window.__vtRigFollowAt ? Math.round(performance.now() - window.__vtRigFollowAt) : null }))})`);
+        const box = await page.evaluate((ph) => { const q = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: q.left + q.width * (ph ? 0.5 : 0.72), y: q.top + q.height * 0.4, w: q.width, h: q.height }; }, phone);
+        // a PAN: one finger on a phone (CDP touch → pointerType "touch"); on a desktop the plane view's mouse
+        // pan, a right-button drag (its left drag orbits the plane)
+        const cdp = phone ? await ctx.newCDPSession(page) : null;
+        const drag = async (dx, dy, button = "right") => {
+          if (cdp) {
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: box.x, y: box.y }] });
+            for (let k = 1; k <= 8; k++) { await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: box.x + (dx * k) / 8, y: box.y + (dy * k) / 8 }] }); await page.waitForTimeout(16); }
+            await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          } else {
+            await page.mouse.move(box.x, box.y);
+            await page.mouse.down({ button });
+            for (let k = 1; k <= 8; k++) { await page.mouse.move(box.x + (dx * k) / 8, box.y + (dy * k) / 8); await page.waitForTimeout(16); }
+            await page.mouse.up({ button });
+          }
+          await page.waitForTimeout(400);
+        };
+        // a small pan, a zoom and a rotate keep the lock
+        await drag(Math.round(Math.min(box.w, box.h) * 0.12), 0);
+        if (!(await following())) fail(`@${tag}: a small pan broke FOLLOW (it must offset around the plane)`);
+        await page.mouse.move(box.x, box.y);
+        await page.mouse.wheel(0, -240);
+        await page.waitForTimeout(500);
+        if (!(await following())) fail(`@${tag}: zooming broke FOLLOW`);
+        await page.keyboard.press("q").catch(() => {});
+        await page.waitForTimeout(500);
+        if (!(await following())) fail(`@${tag}: rotating broke FOLLOW`);
+        // desktop: a long LEFT drag orbits the plane (rotate / tilt) — never a free look
+        if (!phone) {
+          await drag(-Math.round(Math.min(box.w, box.h) * 0.6), 0, "left");
+          if (!(await following())) fail(`@${tag}: orbiting the plane (a long left drag) broke FOLLOW`);
+        }
+        // a deliberate pan away frees the camera; the selection stays
+        await drag(-Math.round(Math.min(box.w, box.h) * 0.6), Math.round(Math.min(box.w, box.h) * 0.1));
+        if (await following()) fail(`@${tag}: a deliberate pan away did not free the camera`);
+        if (!(await page.locator('.vt-site-card[role="dialog"]').count())) fail(`@${tag}: free look dropped the selection`);
+        // the other side of the world (China): the selection stays, an edge arrow points to it. (The nav rig
+        // finishes gliding the pan first — a jump while it still settles is taken back by its spring.)
+        for (let i = 0; i < 4; i++) {
+          await page.waitForTimeout(700);
+          await page.evaluate(() => window.__vtMap.jumpTo({ center: [116.4, 39.9], zoom: 4, pitch: 0, bearing: 0 }));
+          await page.waitForTimeout(400);
+          if (await page.evaluate(() => Math.abs(window.__vtMap.getCenter().lng - 116.4) < 1)) break;
+        }
+        if (!(await page.locator('.vt-site-card[role="dialog"]').count())) fail(`@${tag}: panning to China dropped the selection`);
+        const arrow = await page.evaluate(() => {
+          const a = document.querySelector("[data-vt-sel-arrow]");
+          if (!a || getComputedStyle(a).display === "none") return null;
+          const q = a.getBoundingClientRect(), m = window.__vtMap.getCanvas().getBoundingClientRect();
+          const top = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+          return { l: q.left, r: q.right, t: q.top, b: q.bottom, w: q.width, h: q.height, ml: m.left, mr: m.right, mt: m.top, mb: m.bottom,
+            text: (a.textContent || "").trim(), covered: top && !a.contains(top) ? (top.className?.baseVal ?? top.className ?? top.tagName).toString().slice(0, 60) : null };
+        });
+        dcInfo[`arrow_${tag}`] = arrow;
+        if (!arrow) fail(`@${tag}: with the plane off screen there is no edge arrow `);
+        else {
+          if (!/N685GD · [\d,.]+ (mi|km)/.test(arrow.text)) fail(`@${tag}: the arrow reads "${arrow.text}" (name · distance)`);
+          if (arrow.l < arrow.ml - 1 || arrow.r > arrow.mr + 1 || arrow.t < arrow.mt - 1 || arrow.b > arrow.mb + 1) fail(`@${tag}: the arrow leaves the map ${JSON.stringify(arrow)}`);
+          if (arrow.h < 44 || arrow.w < 44) fail(`@${tag}: the arrow is ${Math.round(arrow.w)}×${Math.round(arrow.h)}`);
+          if (arrow.covered) fail(`@${tag}: the arrow is covered by ${arrow.covered}`);
+          await page.screenshot({ path: path.join(OUT, `data-detailcard-arrow-${tag}.png`) }).catch(() => {});
+          // a tap flies back and resumes FOLLOW
+          await page.click("[data-vt-sel-arrow]", { timeout: 3000 }).catch(() => {});
+          let back = false;
+          for (let i = 0; i < 25 && !(back = await following()); i++) await page.waitForTimeout(200);
+          if (!back) fail(`@${tag}: tapping the arrow did not resume FOLLOW`);
+          const near = await page.evaluate(([lo, la]) => { const m = window.__vtMap; const p = m.project([lo, la]); const c = m.getCanvas(); return Math.hypot(p.x - c.clientWidth / 2, p.y - c.clientHeight / 2) / Math.min(c.clientWidth, c.clientHeight); }, [head.lo, head.la]);
+          if (!(near < 0.35)) fail(`@${tag}: after the arrow the plane is ${Math.round(near * 100)}% of the screen from the centre`);
+          if (await page.evaluate(() => { const a = document.querySelector("[data-vt-sel-arrow]"); return !!a && getComputedStyle(a).display !== "none"; })) fail(`@${tag}: the arrow stays up with the plane back on screen`);
+        }
+        if (phone) { await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {}); await page.waitForTimeout(500); }
+
+        // ── the flown-track toggle
+        await page.locator("[data-vt-flown-toggle]").scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-routes-${tag}.png`) }).catch(() => {});
+        await page.click("[data-vt-flown-toggle]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(200);
+        if ((await page.getAttribute("[data-vt-flown-toggle]", "aria-pressed").catch(() => null)) !== "false") fail(`@${tag}: the flown-track toggle does not switch off`);
+        await page.click("[data-vt-flown-toggle]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(200);
+        if ((await page.getAttribute("[data-vt-flown-toggle]", "aria-pressed").catch(() => null)) !== "true") fail(`@${tag}: the flown-track toggle does not switch back on`);
+
+        // ── the flight log: 5 newest rows, "Show all 9 flights" expands in place
+        if (c.rows !== 5) fail(`@${tag}: the flight log shows ${c.rows} rows (the newest 5 expected)`);
+        if (c.more !== "Show all 9 flights") fail(`@${tag}: the show-all control reads "${c.more}"`);
+        const firstRow = await page.evaluate(() => (document.querySelector("[data-vt-trip-row]")?.textContent || "").replace(/\s+/g, " ").trim());
+        dcInfo[`firstRow_${tag}`] = firstRow;
+        if (!/KPHX → KLAS ✓/.test(firstRow) || !/1h30/.test(firstRow)) fail(`@${tag}: the newest row reads "${firstRow}" (expected KPHX → KLAS ✓ · 1h30)`);
+        await page.locator("[data-vt-trips-all]").scrollIntoViewIfNeeded().catch(() => {});
+        await page.click("[data-vt-trips-all]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+        if (c.rows !== 9) fail(`@${tag}: "Show all" shows ${c.rows} rows (9 flights)`);
+        if (c.more !== "Show fewer") fail(`@${tag}: expanded, the control reads "${c.more}"`);
+        if (phone && c.inner.length) fail(`@${tag}: the expanded log scrolls inside the card (${c.inner.join(", ")})`);
+        if (phone && c.small.length) fail(`@${tag}: expanded, ${c.small.length} control(s) under 44×44 px: ${c.small.join(" · ")}`);
+        await page.locator("[data-vt-flight-log]").scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-log-${tag}.png`) }).catch(() => {});
+        // the card scrolls; the map behind it does not move (no scroll chaining)
+        if (phone) {
+          // (zoom / pitch / bearing: the centre itself may be riding the followed plane)
+          const cam0 = await page.evaluate(() => { const m = window.__vtMap; return [m.getPitch(), m.getBearing(), m.getZoom()]; });
+          const box = await page.evaluate(() => { const q = document.querySelector(".vt-card-full").getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
+          await page.mouse.move(box.x, box.y);
+          for (let k = 0; k < 6; k++) { await page.mouse.wheel(0, 1200); await page.waitForTimeout(60); }
+          await page.waitForTimeout(300);
+          const after = await page.evaluate(() => ({ st: document.querySelector(".vt-card-full")?.scrollTop ?? 0, cam: (() => { const m = window.__vtMap; return [m.getPitch(), m.getBearing(), m.getZoom()]; })() }));
+          if (after.st < 10) fail(`@${tag}: the card did not scroll (scrollTop ${after.st})`);
+          if (after.cam.some((v, i) => Math.abs(v - cam0[i]) > 0.01)) fail(`@${tag}: scrolling the card moved the map behind it (${JSON.stringify(cam0)} → ${JSON.stringify(after.cam)})`);
+        }
+        // a row replays that flight
+        const nReads = rangeReads.length;
+        await page.locator("[data-vt-trip-row]").nth(1).scrollIntoViewIfNeeded().catch(() => {});
+        await page.locator("[data-vt-trip-row]").nth(1).click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(900);
+        if (!rangeReads.slice(nReads).includes(trips[1].start_t)) fail(`@${tag}: tapping a log row read no track for that flight (reads ${JSON.stringify(rangeReads.slice(nReads))})`);
+        if (phone && !(await page.locator("[data-vt-selection-bar]").count())) fail(`@${tag}: after tapping a log row the full card still covers the map`);
+        if (await page.locator("[data-vt-selection-bar]").count()) await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        // replay off again (tap the same row)
+        const onRow = page.locator('[data-vt-trip-row][aria-pressed="true"]').first();
+        if (await onRow.count()) { await onRow.scrollIntoViewIfNeeded().catch(() => {}); await onRow.click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(400); }
+        if (await page.locator("[data-vt-selection-bar]").count()) await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
+
+        // ── "Show on map" → the selection bar
+        await page.click("[data-vt-show-on-map]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        const readBar = () => page.evaluate(() => {
+          const b = document.querySelector("[data-vt-selection-bar]");
+          if (!b) return null;
+          const q = b.getBoundingClientRect();
+          const mp = b.closest(".vt-map-page").getBoundingClientRect();
+          const btns = [...b.querySelectorAll("button")].map((x) => { const r = x.getBoundingClientRect(); return { n: x.getAttribute("aria-label"), w: r.width, h: r.height }; });
+          return { l: q.left, r: q.right, t: q.top, b: q.bottom, h: q.height, mapB: mp.bottom, mapH: mp.height, vw: innerWidth,
+            title: (b.querySelector(".vt-bar-title")?.textContent || "").trim(), stats: (b.querySelector(".vt-bar-stats")?.textContent || "").replace(/\s+/g, " ").trim(), btns,
+            card: !!document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)') };
+        });
+        let bar = await readBar();
+        dcInfo[`bar_${tag}`] = bar;
+        if (!bar) fail(`@${tag}: "Show on map" left no selection bar`);
+        else {
+          if (bar.card) fail(`@${tag}: the full card is still open behind the bar`);
+          if (!/N685GD/.test(bar.title)) fail(`@${tag}: the bar is titled "${bar.title}"`);
+          if (bar.l < -1 || bar.r > bar.vw + 1 || bar.b > bar.mapB + 1) fail(`@${tag}: the bar leaves the map ${JSON.stringify(bar)}`);
+          if (phone) {
+            if (bar.mapB - bar.b > 24) fail(`@${tag}: the bar is not along the bottom of the map (gap ${Math.round(bar.mapB - bar.b)}px)`);
+            if (bar.h > bar.mapH * 0.2) fail(`@${tag}: the bar takes ${Math.round(bar.h)}px of a ${Math.round(bar.mapH)}px map (most of the screen must be map)`);
+            await page.waitForTimeout(1200);
+            bar = await readBar();
+            if (!/\d/.test(bar?.stats || "")) fail(`@${tag}: the bar shows no live numbers ("${bar?.stats}")`);
+            for (const x of bar?.btns || []) if (x.w < 44 || x.h < 44) fail(`@${tag}: the bar's ${x.n} is ${Math.round(x.w)}×${Math.round(x.h)}`);
+            // nothing on the map page covers the bar, and the bar covers nothing (Standing UI Law)
+            const hits = await page.evaluate(() => {
+              const b = document.querySelector("[data-vt-selection-bar]");
+              const q = b.getBoundingClientRect();
+              const out = [];
+              for (const el of b.closest(".vt-map-page").querySelectorAll("*")) {
+                if (b.contains(el) || el.contains(b)) continue;
+                const s = getComputedStyle(el);
+                if (s.position !== "absolute" && s.position !== "fixed") continue;
+                if (s.display === "none" || s.visibility === "hidden" || +s.opacity === 0 || s.pointerEvents === "none") continue;
+                if (el.closest(".maplibregl-canvas-container") || el.classList.contains("maplibregl-canvas-container") || el.tagName === "CANVAS") continue;
+                const r = el.getBoundingClientRect();
+                if (r.width < 2 || r.height < 2) continue;
+                if (r.width >= innerWidth - 1 && r.height >= q.height * 4) continue; // full-page layers (the map's own wrappers)
+                const ox = Math.min(r.right, q.right) - Math.max(r.left, q.left), oy = Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top);
+                if (ox > 1 && oy > 1) out.push((el.className?.baseVal ?? el.className ?? el.tagName).toString().slice(0, 60));
+              }
+              return out;
+            });
+            if (hits.length) fail(`@${tag}: the selection bar overlaps ${hits.join(", ")}`);
+          }
+        }
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-bar-${tag}.png`) }).catch(() => {});
+        // the selection survives a pan to the other side of the world (China)
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [116.4, 39.9], zoom: 4 }));
+        await page.waitForTimeout(700);
+        if (!(await page.locator("[data-vt-selection-bar]").count())) fail(`@${tag}: panning to China dropped the selection`);
+        // the bar reopens the card
+        await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        if (!(await page.locator('.vt-site-card[role="dialog"]:not(.vt-site-card-min) [data-vt-flight-log]').count())) fail(`@${tag}: tapping the bar did not reopen the card`);
+        // ✕ closes the card, never the selection
+        await page.click('.vt-site-card:not(.vt-site-card-min) [aria-label="Close details"]', { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        bar = await readBar();
+        if (!bar || !/N685GD/.test(bar.title)) fail(`@${tag}: ✕ dropped the selection (no bar for N685GD after closing the card)`);
+        const trackOn = await page.evaluate(() => !!window.__vtMap.getLayer("flight-track-3d"));
+        if (!trackOn) fail(`@${tag}: after ✕ the plane's track is no longer drawn`);
+        // only "Clear selection" ends it
+        await page.click("[data-vt-clear-selection]", { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        if (await page.locator('.vt-site-card[role="dialog"]').count()) fail(`@${tag}: "Clear selection" left a card or bar on screen`);
+        for (const e of errs) fail(`@${tag}: pageerror: ` + e);
+      } catch (e) {
+        fail(`@${tag}: ${e.message}`);
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-error-${tag}.png`) }).catch(() => {});
+      }
+      await ctx.close();
+    }
+    console.log("\n[DETAIL CARD] " + JSON.stringify(dcInfo) + (dcFailures.length ? "\n  ✗ " + dcFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-detailcard", width: 390, label: "detailcard", screenshot: path.join(OUT, "data-detailcard-top-390.png"),
+                   tti: null, perf: {}, failures: dcFailures, warnings: [], info: { detailcard: dcInfo } });
   }
 
   // ── THE LAYERS PANEL IS CLOSED BY DEFAULT (target layout, 2026-12-11; lib/panelLayout
@@ -13831,6 +14235,21 @@ async function main() {
         const satCard = await cardOpen();
         if (!satCard) fail("picking the satellite opened no card");
         msInfo[`satellite_${vp.w}`] = `count ${satCount}, arrow lands on ${satActive}, card ${satCard}`;
+        // the satellite's card (owner 2026-12-15: satellites use the same card system — full page on a phone,
+        // every control finger-sized): shot for review, and no control under 44 px below 768 px
+        if (satCard) {
+          await page.waitForTimeout(800);
+          await page.screenshot({ path: path.join(OUT, `data-mapsearch-satcard-${vp.w}.png`) }).catch(() => {});
+          if (vp.w < 768) {
+            const small = await page.evaluate(() => {
+              const c = document.querySelector('.vt-site-card[role="dialog"]:not(.vt-site-card-min)');
+              if (!c) return ["no full card"];
+              return [...c.querySelectorAll('button, a[href], [role="button"]')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && (r.width < 43.5 || r.height < 43.5); })
+                .map((e) => `${(e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 30)} ${Math.round(e.getBoundingClientRect().width)}x${Math.round(e.getBoundingClientRect().height)}`);
+            });
+            if (small.length) fail(`the satellite card has controls under 44 px on a phone: ${small.join(" · ")}`);
+          }
+        }
 
         // AIRPORT: Enter picks the first result and flies there
         await boot();
