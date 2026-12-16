@@ -48,7 +48,7 @@ export const PIPE_SUBSTANCE_COLOR: Readonly<Record<PipeSubstance, string>> = {
   crude: "#1c1917",    // near-black: crude reads as oil at a glance (human-directed 2026-12-14)
   oil: "#6b3f1d",      // dark oil brown (human-directed 2026-12-14)
   products: "#ef4444", // red
-  gas: "#f59e0b",      // amber (Part 15.1 "gas amber/orange"; was sky, which read as the grid's 100–230 kV class — line hierarchy 2026-12-16)
+  gas: "#f97316",      // orange (Part 15.1 "gas amber/orange"; was sky, which read as the grid's 100–230 kV class, and amber read as its ≥230 kV yellow — line hierarchy 2026-12-16)
   ngl: "#a78bfa",      // violet
   oil_gas: "#c2410c",  // burnt orange: between oil brown and gas amber (was #fb923c, too close to the new gas amber)
   co2: "#94a3b8",      // slate
