@@ -9397,8 +9397,11 @@ export default function DataMapPage() {
         void fetch(tilePath(PLACES_WATER_FILE)).then((r) => (r.ok ? r.json() : null)).then((d: PlacesWaterData | null) => {
           if (!d || !d.drop_names) return;
           placesWaterData = d;
-          try { if (map.getLayer("places-water")) map.setFilter("places-water", waterLabelFilter(showByZoom, d) as any); } catch { /* map gone */ }
-        }).catch(() => { /* the rank gate alone, as before */ });
+          if (map.getLayer("places-water")) map.setFilter("places-water", waterLabelFilter(showByZoom, d) as any);
+        }).catch((e) => {
+          // the check file is missing or the map went away: the rank gate alone, as before
+          console.warn("[places] water-label check not applied:", e);
+        });
       }
       if (!map.getLayer("places-admin")) {
         map.addLayer({ id: "places-admin", ...labelBase,
