@@ -372,6 +372,19 @@ export function selectedPlaneCadenceMs(o: { stepVisible: boolean; correcting: bo
   return o.stepVisible || o.correcting ? 0 : stepMs;
 }
 
+/**
+ * Between the paced ticks above, should the selected plane still advance on
+ * each frame the map draws anyway (without requesting one)? Yes whenever the
+ * pacing is the overload gate and a per-frame step would be visible: the
+ * gate exists to stop the plane FORCING frames on a drowning renderer, not
+ * to freeze it on the frames the map draws regardless (2026-12-15, Mike:
+ * the selected aircraft "barely moving" with many layers on — it moved only
+ * on its ~1 Hz forced ticks while the map drew several frames between them).
+ */
+export function selectedPlaneRidesFrames(o: { stepVisible: boolean; correcting: boolean; overloaded: boolean }): boolean {
+  return o.overloaded && (o.stepVisible || o.correcting);
+}
+
 /** A feed row as a MotionFix (on the ground the altitude is 0, as the track's fixes have it). */
 export function motionFixFromRow(row: {
   lon: number; lat: number; altitude_m?: number | null; heading?: number | null;

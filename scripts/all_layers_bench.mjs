@@ -38,8 +38,9 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const DIST = path.join(ROOT, "dist", "public");
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
+// --dist <dir>: serve a different build's client (e.g. a saved "before" build) with --local
+const DIST = path.resolve(arg("--dist", path.join(ROOT, "dist", "public")));
 const has = (k) => process.argv.includes(k);
 
 const ORIGIN = arg("--origin", "https://voltradeai.com");
@@ -51,9 +52,17 @@ const BUDGET = has("--budget");
 const MAX_USED_SOURCES = Number(arg("--max-sources", "90"));
 const MAX_DRAWING_LAYERS = Number(arg("--max-drawing", "130"));
 const MAX_P50_RATIO = Number(arg("--max-p50-ratio", "9"));
+// terrain re-bakes per frame with the camera STILL, after the settle (2026-12-15,
+// Part 17 terrain batching): a still camera must not keep re-drawing every draped
+// layer into the terrain textures. Before the batching (v1.0.1702): 4.3-10 per
+// frame (median 7.0 full, 5.3 weak); after: 0.3-0.8 full, 0.35-1.3 weak
+// (SwiftShader frames are 300-900 ms, so time-paced re-bakes read high per frame).
+const MAX_STILL_BAKES = Number(arg("--max-still-bakes", "1.5"));
+const STILL_MS = Number(arg("--still", "8000"));
 const OUTF = arg("--out", path.join(ROOT, ".visual", "all_layers_bench.json"));
 const ONLY = arg("--layers", null); // comma list; default = every registry layer
 const EXCLUDE_GROUP = arg("--exclude-group", null); // panel group to leave OFF (rank-by-group runs)
+let NO_TERRAIN_RUN = false;
 const SETTLE_MS = Number(arg("--settle", "25000"));
 const W = Number(arg("--w", "1440")), H = Number(arg("--h", "900"));
 
@@ -94,6 +103,7 @@ async function main() {
     ids = ids.filter((id) => grp.get(id) !== EXCLUDE_GROUP && !(EXCLUDE_GROUP === "grid_all" && /^grid/.test(grp.get(id) || "")));
   }
   const NO_TERRAIN = has("--no-terrain");
+  NO_TERRAIN_RUN = NO_TERRAIN;
   // seafloor meshes the ocean with terrain too, so "no terrain" leaves both off
   if (NO_TERRAIN) ids = ids.filter((i) => i !== "terrain" && i !== "seafloor");
   else if (!ids.includes("terrain")) ids.push("terrain");
@@ -111,9 +121,9 @@ async function main() {
   if (BUDGET) {
     baseline = await measure(browser, NO_TERRAIN ? ["imagery"] : ["imagery", "terrain"], "BASELINE");
   }
-  const { mapMs, loadInfo, seq, netRows } = await measure(browser, ids, "ALL-ON");
+  const { mapMs, loadInfo, seq, still, netRows } = await measure(browser, ids, "ALL-ON");
   const out = { when: new Date().toISOString(), origin: ORIGIN, local: LOCAL, tier: TIER, viewport: [W, H],
-    server_version: reg.server_version, layers: ids.length, mapVisibleMs: mapMs, load: loadInfo, sequence: seq,
+    server_version: reg.server_version, layers: ids.length, mapVisibleMs: mapMs, load: loadInfo, still, sequence: seq, dist: LOCAL ? DIST : null,
     baseline: baseline && { load: baseline.loadInfo, sequence: { ...baseline.seq, perLayer: undefined } },
     network: netRows.slice(0, 40), renderer: "SwiftShader (headless, CPU) — relative numbers only" };
   mkdirSync(path.dirname(OUTF), { recursive: true });
@@ -126,8 +136,11 @@ async function main() {
     const fails = [];
     if (loadInfo.usedSources > MAX_USED_SOURCES) fails.push(`${loadInfo.usedSources} sources loading tiles at the opening view (budget ${MAX_USED_SOURCES})`);
     if (loadInfo.drawingLayers > MAX_DRAWING_LAYERS) fails.push(`${loadInfo.drawingLayers} style layers drawing at the opening view (budget ${MAX_DRAWING_LAYERS})`);
+    if (NO_TERRAIN_RUN) { /* no terrain: no bakes to bound */ }
+    else if (!(still.terrainFrames > 0)) fails.push("the still-camera window drew no terrain frame, so terrain bakes could not be counted");
+    else if (still.bakesPerFrame > MAX_STILL_BAKES) fails.push(`${still.bakesPerFrame} terrain re-bakes per frame with the camera still (budget ${MAX_STILL_BAKES}) — draped tile arrivals are re-baking terrain every frame again`);
     if (ratio > MAX_P50_RATIO) fails.push(`frame p50 ${seq.p50}ms is ${ratio.toFixed(1)}x the imagery+terrain baseline's ${baseline.seq.p50}ms (budget ${MAX_P50_RATIO}x)`);
-    console.log(`[budget] sources ${loadInfo.usedSources}/${MAX_USED_SOURCES} · drawing layers ${loadInfo.drawingLayers}/${MAX_DRAWING_LAYERS} · p50 ratio ${ratio.toFixed(1)}/${MAX_P50_RATIO}`);
+    console.log(`[budget] sources ${loadInfo.usedSources}/${MAX_USED_SOURCES} · drawing layers ${loadInfo.drawingLayers}/${MAX_DRAWING_LAYERS} · p50 ratio ${ratio.toFixed(1)}/${MAX_P50_RATIO} · still bakes/frame ${still.bakesPerFrame}/${MAX_STILL_BAKES}`);
     if (fails.length) { console.error(`[budget] FAIL — every layer on is over budget:\n  ${fails.join("\n  ")}`); process.exit(1); }
     console.log("[budget] PASS");
   }
@@ -192,6 +205,9 @@ async function measure(browser, ids, label) {
       tier: window.__vtDeviceTier?.tier ?? null, govRatio: window.__vtGovRatio ?? null };
   });
   console.log(`[bench] ${label}: map visible ${mapMs}ms; after ${SETTLE_MS}ms settle: ${JSON.stringify(loadInfo)}`);
+  const bakeHook = await page.evaluate(installBakeCounters);
+  const still = await page.evaluate(stillWindow, STILL_MS);
+  console.log(`[bench] ${label} still camera ${STILL_MS}ms (bake counters ${bakeHook}): ${fmtStill(still)}`);
 
   const PROFILE = has("--profile");
   if (PROFILE) { await cdp.send("Profiler.enable"); await cdp.send("Profiler.setSamplingInterval", { interval: 500 }); await cdp.send("Profiler.start"); }
@@ -206,8 +222,62 @@ async function measure(browser, ids, label) {
 
   const netRows = [...net.entries()].map(([k, v]) => ({ route: k, kb: Math.round(v.bytes / 1024), n: v.n })).sort((a, b) => b.kb - a.kb);
   await ctx.close();
-  return { mapMs, loadInfo, seq, netRows };
+  return { mapMs, loadInfo, seq, still, netRows };
 }
+
+// TERRAIN BAKE COUNTERS (2026-12-15). Prototype-level wraps on MapLibre's
+// RenderPool.stampObject (called exactly once per terrain-tile bake, per
+// stack), TerrainTileManager.freeRtt (tile frees from source data events)
+// and RenderToTexture.prepareForRender (frames with terrain). Prototype
+// wraps survive setTerrain rebuilding the pool, and are injected by the
+// bench itself, so a BEFORE build without any bake instrumentation is
+// measured by exactly the same counter as an AFTER build.
+function installBakeCounters() {
+  const m = window.__vtMap; const b = window.__bench;
+  b.bakes = b.bakes || 0; b.frees = b.frees || 0; b.freesAll = b.freesAll || 0; b.rttFrames = b.rttFrames || 0;
+  const rtt = m?.painter?.renderToTexture;
+  const tm = m?.terrain?.tileManager;
+  if (!rtt || !tm) return "no-terrain";
+  const pp = Object.getPrototypeOf(rtt.pool);
+  if (!pp.__benchWrapped) {
+    const o = pp.stampObject; pp.stampObject = function (obj) { b.bakes++; return o.call(this, obj); }; pp.__benchWrapped = true;
+  }
+  const tp = Object.getPrototypeOf(tm);
+  if (!tp.__benchWrapped) {
+    const o = tp.freeRtt; tp.freeRtt = function (id) { if (id) b.frees++; else b.freesAll++; return o.call(this, id); }; tp.__benchWrapped = true;
+  }
+  const rp = Object.getPrototypeOf(rtt);
+  if (!rp.__benchWrapped) {
+    const o = rp.prepareForRender; rp.prepareForRender = function (st, z) { b.rttFrames++; return o.call(this, st, z); }; rp.__benchWrapped = true;
+  }
+  return "on";
+}
+// camera untouched for `ms`: frame gaps and bakes per frame — what an idle
+// map costs while data keeps streaming in
+function stillWindow(ms) {
+  return new Promise((res) => {
+    const b = window.__bench; const m = window.__vtMap;
+    const k0 = { bakes: b.bakes || 0, frees: b.frees || 0, freesAll: b.freesAll || 0, rttFrames: b.rttFrames || 0 };
+    const bs0 = window.__vtBakeBatcher?.stats?.() ?? null;
+    const deltas = []; let last = performance.now(); let run = true;
+    const tick = (t) => { deltas.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    setTimeout(() => {
+      run = false;
+      const frames = deltas.length; deltas.sort((a, z) => a - z);
+      const q = (p) => Math.round(deltas[Math.min(frames - 1, Math.floor(frames * p))] * 10) / 10;
+      const rf = (b.rttFrames || 0) - k0.rttFrames;
+      const tiles = m?.terrain?.tileManager?.getRenderableTiles?.().length ?? null;
+      res({ p50: q(0.5), p95: q(0.95), frames, terrainTiles: tiles, terrainFrames: rf,
+        bakes: (b.bakes || 0) - k0.bakes, bakesPerFrame: +(((b.bakes || 0) - k0.bakes) / Math.max(1, rf)).toFixed(2),
+        tileFrees: (b.frees || 0) - k0.frees, fullFrees: (b.freesAll || 0) - k0.freesAll,
+        // the batcher's own counters over this window (after builds only)
+        batcher: (() => { const s1 = window.__vtBakeBatcher?.stats?.(); if (!s1 || !bs0) return null;
+          const o = {}; for (const k of Object.keys(s1)) o[k] = typeof s1[k] === "number" && k !== "queued" ? s1[k] - bs0[k] : s1[k]; return o; })() });
+    }, ms);
+  });
+}
+function fmtStill(s) { return `p50=${s.p50}ms p95=${s.p95}ms frames=${s.frames} terrainTiles=${s.terrainTiles} bakes/frame=${s.bakesPerFrame} (${s.bakes} bakes over ${s.terrainFrames} terrain frames) tileFrees=${s.tileFrees} fullFrees=${s.fullFrees}${s.batcher ? ` batcher=${JSON.stringify(s.batcher)}` : ""}`; }
 // self time by function (and by script) from a CDP CPU profile
 function summarizeProfile(p, top = 25) {
   const byId = new Map(p.nodes.map((n) => [n.id, n]));
@@ -222,7 +292,7 @@ function summarizeProfile(p, top = 25) {
   return [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, top).map(([fn, ms]) => ({ fn, ms: Math.round(ms) }));
 }
 
-function fmt(s) { return `p50=${s.p50}ms p95=${s.p95}ms max=${s.max}ms frames=${s.frames} draws/frame=${s.drawsPerFrame} kverts/frame=${s.kVertsPerFrame} textures=${s.textures} longTasks=${s.longTasks}(${s.longTaskMs}ms) heap=${s.heapMB}MB styleLayers=${s.styleLayers}`; }
+function fmt(s) { return `p50=${s.p50}ms p95=${s.p95}ms max=${s.max}ms frames=${s.frames} bakes/frame=${s.bakesPerFrame}${s.batcher ? ` (batcher ${JSON.stringify(s.batcher)})` : ""} draws/frame=${s.drawsPerFrame} kverts/frame=${s.kVertsPerFrame} textures=${s.textures} longTasks=${s.longTasks}(${s.longTaskMs}ms) heap=${s.heapMB}MB styleLayers=${s.styleLayers}`; }
 
 // pan → zoom in → tilt → rotate → zoom out; the camera ends where it began.
 // `short` halves the durations (ranking passes).
@@ -239,7 +309,8 @@ async function sequence(page, short = false) {
       e.draws += b.draws - dd; e.verts += b.verts - vv; e.ms += performance.now() - t;
       return r;
     };
-    const d0 = b.draws, v0 = b.verts, lt0 = b.longTasks, ltm0 = b.longTaskMs;
+    const d0 = b.draws, v0 = b.verts, lt0 = b.longTasks, ltm0 = b.longTaskMs, bk0 = b.bakes || 0, rf0 = b.rttFrames || 0;
+    const bs0 = window.__vtBakeBatcher?.stats?.() ?? null;
     const start = { center: m.getCenter(), zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() };
     const deltas = []; let last = performance.now(); let run = true;
     const tick = (t) => { deltas.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
@@ -260,6 +331,9 @@ async function sequence(page, short = false) {
       drawsPerFrame: Math.round((b.draws - d0) / Math.max(1, frames)),
       kVertsPerFrame: Math.round((b.verts - v0) / Math.max(1, frames) / 1000), textures: b.tex,
       longTasks: b.longTasks - lt0, longTaskMs: Math.round(b.longTaskMs - ltm0),
+      bakesPerFrame: +(((b.bakes || 0) - bk0) / Math.max(1, (b.rttFrames || 0) - rf0)).toFixed(2),
+      batcher: (() => { const s1 = window.__vtBakeBatcher?.stats?.(); if (!s1 || !bs0) return null;
+        const o = {}; for (const k of Object.keys(s1)) o[k] = typeof s1[k] === "number" && k !== "queued" ? s1[k] - bs0[k] : s1[k]; return o; })(),
       heapMB: performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null,
       styleLayers: s?.layers?.length ?? null,
       perLayer: Object.entries(per).map(([id, e]) => ({ id, drawsPerFrame: +(e.draws / frames).toFixed(1), kVertsPerFrame: +(e.verts / frames / 1000).toFixed(1), msPerFrame: +(e.ms / frames).toFixed(2) }))

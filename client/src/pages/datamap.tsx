@@ -168,7 +168,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
@@ -324,9 +324,14 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
+<<<<<<< HEAD
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel } from "@/lib/timeDisplay";
+=======
+import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
+>>>>>>> origin/main
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
-type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper };
+import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
+type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
 import {
   AERO_LAYER_ID, AERO_NOT_FOR_NAV, AERO_OPACITY_MIN, AERO_SOURCE_ID, AERO_UNDER_LAYER_ID, AERO_UNDER_SOURCE_ID, aeroBadge, aeroPaint,
   aeroSourceSpec, aeroUnderlayFor, aeroViewReducer, beforeIdAbove,
@@ -4073,6 +4078,7 @@ export default function DataMapPage() {
     let offScaleUnits: (() => void) | null = null;
     let offDrapeGuard: (() => void) | null = null;
     let bakeKeeper: TerrainBakeKeeper | null = null;
+    let bakeBatcher: TerrainBakeBatcher | null = null;
     (async () => {
       try {
         const maplibregl = (await import("maplibre-gl")).default;
@@ -4206,8 +4212,18 @@ export default function DataMapPage() {
         // feeds icons (aircraft, vessels, trains…) no longer frees MapLibre's
         // terrain bake — only sources that draw into it do. One re-bake per
         // tick per live layer was the cost left after the one-stack fix.
-        bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0]);
+        // TERRAIN BAKE BATCHING (2026-12-15, lib/terrainBakeBatcher.ts): every
+        // machine, not just slow ones. Draped tile arrivals and style changes
+        // are queued and re-baked once the camera is still (or after 2 s at
+        // most) instead of each one re-baking terrain on the next frame. The
+        // previous bake stays on screen meanwhile; nothing is dropped.
+        bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0]);
+        const batcher = bakeBatcher;
+        bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],
+          (id) => { if (!batcher.active()) return false; batcher.markDirty(id as TileIDLike); return true; },
+          () => { if (!batcher.active()) return false; batcher.markAllDirty(); return true; });
         (window as unknown as BakeKeeperSeam).__vtBakeKeeper = bakeKeeper; // harness seam (prod-inert, like __vtMap)
+        (window as unknown as BakeKeeperSeam).__vtBakeBatcher = bakeBatcher;
         let readyFired = false;
         const ready = () => {
           if (cancelled || readyFired) return;
@@ -4271,7 +4287,9 @@ export default function DataMapPage() {
       try { offScaleUnits?.(); } catch {}
       try { offDrapeGuard?.(); } catch {}
       bakeKeeper?.dispose();
+      bakeBatcher?.dispose();
       (window as unknown as BakeKeeperSeam).__vtBakeKeeper = undefined;
+      (window as unknown as BakeKeeperSeam).__vtBakeBatcher = undefined;
       try { delete (window as any).__vtMap; } catch {}
       try { mapRef.current?.remove(); mapRef.current = null; } catch {}
     };
@@ -10623,6 +10641,11 @@ export default function DataMapPage() {
     // terrain-saturation gate it runs at ~1.1 Hz — one plane's small tail
     // buffer and one forced frame per second, never a per-frame repaint on a
     // drowning renderer.
+    // DECOUPLED (2026-12-15, Mike: the selected aircraft "barely moving" with
+    // many layers on): between those paced ticks the plane still advances on
+    // every frame the map draws for other reasons, without asking for frames
+    // of its own (planeMotion.selectedPlaneRidesFrames + the layer's
+    // withoutRepaint) — the pace limits forced frames, not the plane.
     let planeTickMs = 0;
     const offPlaneFrame = frameCore().register((_dtMs, nowMs) => {
       const lv = airFollowLiveRef.current;
@@ -10637,8 +10660,13 @@ export default function DataMapPage() {
       const terrain = !!(map as any).getTerrain?.();
       // a correction counts while it is still a visible part of a pixel
       const correcting = Math.hypot(lv.motion.offE, lv.motion.offN) > 0.25 * metersPerPixel(lv.motion.lat, z);
-      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded: isOverloaded(), correcting }, AIR_GLIDE_STEP_MS);
-      if (nowMs - planeTickMs < every) return;
+      const overloaded = isOverloaded();
+      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded, correcting }, AIR_GLIDE_STEP_MS);
+      if (nowMs - planeTickMs < every) {
+        const ft = flightTrackRef.current; // rides frames drawn anyway (see above)
+        if (ft && selectedPlaneRidesFrames({ stepVisible, correcting, overloaded })) ft.withoutRepaint(() => updateFlightTail(nowMs));
+        return;
+      }
       planeTickMs = nowMs;
       updateFlightTail(nowMs);
     }, PRIORITY.SIM, { label: "selected-plane" });
@@ -15780,15 +15808,52 @@ export default function DataMapPage() {
   // drop-down, shown only when it is open, never counted against
   // GROUP_ROW_CAP). The header, the count and the collapse rule are the same
   // for every group.
+  // the panel's single on/off rule, shared by the count line, On now and the groups
+  const isLayerOn = (l: LayerMeta) => !!enabled[l.id] && toggleable(l);
+  // ON NOW (Part 17, 2026-12-15): every active layer, in panel order, with its
+  // own toggle, right under the count line — nothing to scroll for
+  const renderOnNow = () => {
+    const ordered = PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id));
+    const onNow = layersOnNow(ordered, isLayerOn);
+    const total = ordered.filter(toggleable).length;
+    const showAll = onNow.length <= GROUP_ROW_CAP || !!groupShowAll._onnow;
+    const shown = showAll ? onNow : onNow.slice(0, GROUP_ROW_CAP);
+    return (
+      <>
+        <div className="vt-layer-countline" role="status" data-testid="layers-count-line">{panelCountLine(onNow.length, total)}</div>
+        <section className="vt-layer-onnow" data-testid="layers-on-now" aria-label="Layers on now">
+          <div className="vt-layer-onnow-head">
+            <span>On now</span>
+            <span className="vt-layer-group-count">{onNow.length}</span>
+          </div>
+          {onNow.length === 0 && (
+            <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
+          )}
+          {shown.map((l) => renderLayerRow(l))}
+          {!showAll && (
+            <button className="vt-layer-showmore"
+                    onClick={() => setGroupShowAll((s) => ({ ...s, _onnow: true }))}>
+              + {onNow.length - GROUP_ROW_CAP} more — show all
+            </button>
+          )}
+        </section>
+      </>
+    );
+  };
+
   const renderPanelGroup = (id: string, label: string, members: LayerMeta[], lead?: React.ReactNode) => {
     if (members.length === 0) return null;
-    const onCount = members.filter((l) => !!enabled[l.id] && toggleable(l)).length;
+    const onCount = members.filter(isLayerOn).length;
     // groups outside PANEL_GROUPS (the "_more" catch-all) have no entry in
     // groupCollapsed's initial state — default those to collapsed, same
     // rule OPEN_GROUPS_BY_DEFAULT already applies to every named group.
     const isCollapsed = groupCollapsed[id] !== undefined ? groupCollapsed[id] : !OPEN_GROUPS_BY_DEFAULT.has(id);
-    const showAll = members.length <= GROUP_ROW_CAP || !!groupShowAll[id];
-    const shown = showAll ? members : members.slice(0, GROUP_ROW_CAP);
+    // a layer that is on is listed in "On now" at the top of the panel and
+    // returns here when turned off (lib/layersOnNow.ts); the count still
+    // counts the whole group
+    const rows = groupRowsOff(members, isLayerOn);
+    const showAll = rows.length <= GROUP_ROW_CAP || !!groupShowAll[id];
+    const shown = showAll ? rows : rows.slice(0, GROUP_ROW_CAP);
     return (
       <div key={id} className="vt-layer-group">
         <button className="vt-layer-group-head" aria-expanded={!isCollapsed}
@@ -15801,10 +15866,13 @@ export default function DataMapPage() {
           <>
             {lead}
             {shown.map((l) => renderLayerRow(l))}
+            {rows.length === 0 && (
+              <div className="vt-layer-desc" role="note" data-vt-group-all-on>all {members.length} on — listed under On now</div>
+            )}
             {!showAll && (
               <button className="vt-layer-showmore"
                       onClick={() => setGroupShowAll((s) => ({ ...s, [id]: true }))}>
-                + {members.length - GROUP_ROW_CAP} more — show all
+                + {rows.length - GROUP_ROW_CAP} more — show all
               </button>
             )}
           </>
@@ -16492,6 +16560,7 @@ export default function DataMapPage() {
                 the globe returns after a healthy session.
               </div>
             )}
+            {layers.length > 0 && renderOnNow()}
             {/* Site-wide unit system (human directive 2026-07-13): every
                 measurement in cards/panels renders through lib/units.ts.
                 Open cards keep their units until reopened. */}

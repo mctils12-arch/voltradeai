@@ -487,3 +487,17 @@ density on weak tiers.
   frees from tile arrivals to at most one re-bake per terrain tile per N ms
   while the camera moves (MapLibre internals; the bake keeper is the seam);
   (b) big GeoJSON → PMTiles on R2; (c) raster-stack LOD.
+
+- 2026-12-15 (SCALE slice 4, v1.0.1706): TERRAIN RE-BAKE BATCHING on every
+  machine (lib/terrainBakeBatcher.ts; Part 17, Mike 2026-12-15 — a
+  recurrence). Tile frees, MapLibre's fingerprint clears and style frees are
+  queued; the previous bake stays on screen; re-bakes are granted once the
+  camera and the stream settle (2 tiles/frame; style changes coalesced into
+  one), or one overdue tile every 4 frames. Still camera, full tier: re-bakes
+  7.0 → 0.31 per frame, p50 1200 → 317 ms, p95 1533 → 483 ms. Moving,
+  full: p50 1233 → 450 ms, p95 unchanged. Weak tier: re-bakes 5.3 → 0.35,
+  frame time unchanged (moving p95 maybe worse) — main-thread bound. Full numbers and verdict in
+  experiments.md. --budget gains a still-camera re-bake bound.
+  NEXT (re-ranked): (a) weak-tier main thread: the big GeoJSON payloads →
+  PMTiles (queue (b) above); (b) moving-camera new-tile bakes: lean bake only
+  while moving, or raster-stack LOD; (c) sequence p95 spikes — profile them.
