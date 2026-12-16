@@ -126251,6 +126251,7 @@ STARVED: yes.
   - closing the Time Machine with its X left focus on the search field's frame; no page error at either width.
 - SEEN ON THE PHONE WIDTH, not from this change (hd-5 on production): with a replay open the HISTORICAL badge lies over the fullscreen button and the layers button; and the "rendering without GPU acceleration" notice (shown to a software renderer, which the headless browser is) opens on top of the Time Machine's sheet, over its controls.
 - NOT READ: the analyst answering a question (no question was sent: the route was aborted); the S24 and 768 widths; a real phone.
+
 ## 2026-12-16 [PRODUCT] Curved long lines: one shared great-circle module (shared/geodesic.ts); submarine cables curve along the great circle
 TERRITORY: shared/geodesic.ts (new), shared/flightPlanGeometry.ts (re-exports), client/src/lib/submarineCables.ts + one cable-effect hunk in datamap.tsx, client/src/lib/cameoEvents.ts (one constant), scripts/visual_check.mjs (cables battery).
 ASK (Mike, item 4): "like an airplane, you don't fly straight — curve the cable." Densify sparse long lines along the great circle, never invent routes, schematic stays "approximate", build/serve time not per frame, within memory budgets.
