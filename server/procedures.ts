@@ -48,6 +48,7 @@ import { laddRegistry } from "./laddRegistry";
 import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
+import { airportWxWind } from "./airportWx";
 import { runwayEnds, classifyRunwayFix, departureRunway, runwayStateLabel, RUNWAY_HONESTY, type RunwayFix } from "./runwayDetect";
 import { loadAtcData, atcContext, ATC_HONESTY } from "./atcFrequencies";
 import { setDtppStatusSource } from "./freshnessTable";
@@ -233,9 +234,18 @@ export interface ProceduresContext {
 }
 
 export const METAR_TTL_MS = 10 * 60_000;
-export function metarFetcher(fetchImpl: typeof fetch = fetch, now: () => number = () => Date.now()): (icao: string) => Promise<Wind | null> {
+/** `bulk` (2026-12-16, airport weather layer): the server-wide METAR cache poll
+ *  (server/airportWx.ts) answers first when it holds a report under 90 min old,
+ *  so a runway suggestion makes no per-airport aviationweather.gov call; the
+ *  single-station request stays as the fallback (cold boot, station not in the cache). */
+export function metarFetcher(
+  fetchImpl: typeof fetch = fetch, now: () => number = () => Date.now(),
+  bulk: (icao: string, nowMs: number) => Wind | null = airportWxWind,
+): (icao: string) => Promise<Wind | null> {
   const cache = new Map<string, { at: number; w: Wind | null }>();
   return async (icao) => {
+    const fromBulk = bulk(icao, now());
+    if (fromBulk) return fromBulk;
     const hit = cache.get(icao);
     if (hit && now() - hit.at < METAR_TTL_MS) return hit.w;
     const ac = new AbortController();

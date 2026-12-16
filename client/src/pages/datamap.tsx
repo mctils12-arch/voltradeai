@@ -139,6 +139,8 @@ import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfile
 import { usePlannedRoute } from "@/components/PlannedRoute";
 import { usePlanChanges } from "@/components/PlanChanges";
 import { useAirportTraffic } from "@/components/AirportTraffic";
+import { useAirportWeather } from "@/components/AirportWeather";
+import { upsertAirportWxLayer, removeAirportWxLayer, airportWxCard, airportWxStatusNote, AIRPORT_WX_LAYER_ID, AIRPORT_WX_POLL_MS, BARB_ICON_CALM, BARB_ICON_VRB, FLIGHT_CATS, FLIGHT_CAT_COLOR, FLIGHT_CAT_LABEL, type AirportWxDetail, type AirportWxPayload } from "@/lib/airportWx";
 import { useRunwayStatus } from "@/components/RunwayStatus";
 import { useFlightProcedures } from "@/components/FlightProcedures";
 import { sampleOrbitArc, ARC_GAP } from "@/lib/orbital/orbitArc";
@@ -575,7 +577,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "boundary" | "timezone" | "line";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "boundary" | "timezone" | "line";
   title: string;
   subtitle: string;
   body: string;
@@ -1021,7 +1023,7 @@ const LAYER_GROUP: Record<string, string> = {
   celestial_paths: "base",
   aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live",
   sites: "facilities", powerplants: "facilities", nukefacilities: "facilities", military_installations: "facilities",
-  plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", border_waits: "facilities",
+  plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", airport_wx: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
   iron_ore_mines: "facilities",
   iron_steel_plants: "facilities",
@@ -1881,7 +1883,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -1965,6 +1967,15 @@ const LegendPanel = memo(function LegendPanel({
                     <LegendIcon icon="vt-airport" color={faaEventColor("ground_delay")} label="Ground Delay Program" />
                     <LegendIcon icon="vt-airport" color={faaEventColor("delay")} label="Arrival/Departure Delay" />
                     <span className="vt-legend-note">FAA National Airspace System status — curated major-airport subset, snapshot only (not an event log)</span>
+                  </>
+                )}
+                {enabled.airport_wx && (
+                  <>
+                    {FLIGHT_CATS.map((c) => <LegendIcon key={c} icon="vt-wxbarb-15" color={FLIGHT_CAT_COLOR[c]} label={FLIGHT_CAT_LABEL[c]} />)}
+                    <LegendIcon icon="vt-wxbarb-15" color={FLIGHT_CAT_COLOR.none} label={FLIGHT_CAT_LABEL.none} />
+                    <LegendIcon icon={BARB_ICON_CALM} color={FLIGHT_CAT_COLOR.VFR} label="Calm" />
+                    <LegendIcon icon={BARB_ICON_VRB} color={FLIGHT_CAT_COLOR.VFR} label="Variable wind (no direction)" />
+                    <span className="vt-legend-note">Airport weather (METAR): the staff points into the reported wind; half barb 5 kt, barb 10 kt, pennant 50 kt. Colour is the FAA flight category AWC publishes (VFR green, MVFR blue, IFR red, LIFR magenta). NOAA/NWS Aviation Weather Center; not for flight planning.</span>
                   </>
                 )}
                 {enabled.border_waits && (
@@ -5211,6 +5222,17 @@ export default function DataMapPage() {
   // FAA code ("faaairport:<CODE>:<time>"). Fetch, refresh, teardown and the row live in components/AirportTraffic.tsx.
   const airportTraffic = useAirportTraffic({
     code: detail?.kind === "faaairport" ? (/^faaairport:([A-Z0-9]{3,4}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
+  });
+  // AIRPORT WEATHER (2026-12-16): the METAR/trend/TAF row — full on the airport-weather card, compact on the
+  // FAA airport card (the tie: its Weather button opens the weather card and turns the layer on).
+  const airportWeather = useAirportWeather({
+    id: detail?.kind === "airportwx" || detail?.kind === "faaairport"
+      ? (/^(?:airportwx|faaairport):([A-Z0-9]{3,5}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
+    compact: detail?.kind === "faaairport",
+    onOpen: (d: AirportWxDetail) => {
+      setEnabled((s) => (s.airport_wx ? s : { ...s, airport_wx: true }));
+      setDetail({ kind: "airportwx", ...airportWxCard(d), dossierKey: `airportwx:${d.id}:${Date.now()}` });
+    },
   });
   const plannedRoute = usePlannedRoute({
     mapRef, mapReady,
@@ -11621,6 +11643,61 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.faa_airports, mapReady, setStatus]);
 
+  // ── AIRPORT WEATHER (RAW; every reporting METAR station worldwide, from the
+  // Aviation Weather Center's bulk cache, polled once per SERVER every 5 min —
+  // server/airportWx.ts). One symbol layer: a station-model wind barb rotated to
+  // the reported direction, coloured by the FAA flight category AWC publishes.
+  // Layer def, legend tables and card in lib/airportWx.ts; the trend + TAF row
+  // in components/AirportWeather.tsx (also shown on the FAA airport card). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!enabled.airport_wx) {
+      removeAirportWxLayer(map);
+      setStatus("airport_wx", "off");
+      return;
+    }
+    if (!map || !mapReady) return;
+    setStatus("airport_wx", "loading");
+    let stop = false;
+    let detach = () => {};
+    let attached = false;
+    let clickAc: AbortController | null = null;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/data/airport-wx");
+        const d: AirportWxPayload = await r.json();
+        if (stop) return;
+        if (d.warming_up) { setStatus("airport_wx", "loading", 0, "warming up — first poll can take a minute"); return; }
+        upsertAirportWxLayer(map, d);
+        if (!stop && !attached && map.getLayer(AIRPORT_WX_LAYER_ID)) {
+          attached = true;
+          detach = attachLayerInteractions(map, AIRPORT_WX_LAYER_ID, (e: { features?: Array<{ properties: { id?: string } }>; lngLat?: { lat: number; lng: number } }) => {
+            const id = String(e.features?.[0]?.properties?.id || "");
+            if (!id) return;
+            clickAc?.abort();
+            clickAc = new AbortController();
+            fetch(`/api/data/airport-wx/${encodeURIComponent(id)}`, { signal: clickAc.signal })
+              .then((x) => (x.ok ? x.json() : null))
+              .then((det: AirportWxDetail | null) => {
+                if (!det || stop) return;
+                const dossierKey = `airportwx:${det.id}:${Date.now()}`;
+                setDetail({ kind: "airportwx", ...airportWxCard(det), dossierKey });
+                // METAR stations aren't Everything Graph nodes — lat/lon-only dossier.
+                fetchDossier(dossierKey, null, det.obs?.lat ?? e.lngLat?.lat, det.obs?.lon ?? e.lngLat?.lng);
+              })
+              .catch(() => { /* aborted by a newer click, or the card simply does not open */ });
+          });
+        }
+        setStatus("airport_wx", "active", undefined, airportWxStatusNote(d));
+      } catch {
+        if (!stop) setStatus("airport_wx", "error");
+      }
+    };
+    load();
+    const iv = pollWhenVisible(load, AIRPORT_WX_POLL_MS);
+    return () => { stop = true; iv(); detach(); clickAc?.abort(); };
+  }, [enabled.airport_wx, mapReady, setStatus]);
+
   // ── Flight restrictions (RAW; GET /api/data/swim/notam/tfrs, the FAA notice
   // feed's restrictions in force now or starting within 6 hours, and the US
   // restrictions on the FAA's own public list, each row labelled). Parsing,
@@ -15226,6 +15303,7 @@ export default function DataMapPage() {
     id === "plant_operations" ? <Gauge size={15} /> :
     id === "nrc_reactor_status" ? <Zap size={15} /> :
     id === "faa_airports" ? <TowerControl size={15} /> :
+    id === "airport_wx" ? <Wind size={15} /> :
     id === "flight_restrictions" ? <Ban size={15} /> :
     id === "border_waits" ? <Milestone size={15} /> :
     id === "coal_mine_features" ? <Mountain size={15} /> :
@@ -18188,6 +18266,8 @@ export default function DataMapPage() {
           {/* an FAA airport: ground stops and delay programs, restrictions, runways and rates from the FAA's
               traffic-management feed — components/AirportTraffic.tsx */}
           {detail.kind === "faaairport" && airportTraffic.row}
+          {/* METAR, recent trend and TAF — components/AirportWeather.tsx (compact on the FAA card, full on its own) */}
+          {(detail.kind === "faaairport" || detail.kind === "airportwx") && airportWeather.row}
           {/* instrument procedures: filed DP/STAR, suggested approaches, CIFP
               path + georeferenced plate — components/FlightProcedures.tsx */}
           {detail.kind === "aircraft" && flightProcedures.row}

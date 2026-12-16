@@ -1177,6 +1177,51 @@ const shapes: Record<string, () => ImageData> = {
   }),
 };
 
+// ── airport weather (2026-12-16, lib/airportWx.ts): station-model wind barbs ──
+// Station circle at the canvas centre (the icon's rotation pivot), staff pointing
+// up = north = INTO the wind; icon-rotate turns it to the reported direction.
+// Feathers on the staff's right (northern-hemisphere station model): pennant 50 kt,
+// barb 10 kt, half barb 5 kt; 0 = staff only (1-2 kt). One shape per 5-kt bucket.
+function drawBarb(ctx: CanvasRenderingContext2D, s: number, kt: number): void {
+  const m = s / 2, r = 4.2, top = 1.5, len = 8.5, gap = 2.7;
+  ctx.beginPath(); ctx.arc(m, m, r, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(m, m - r); ctx.lineTo(m, top); ctx.stroke();
+  let rest = kt, y = top;
+  const pennants = Math.floor(rest / 50); rest -= pennants * 50;
+  const barbs = Math.floor(rest / 10); rest -= barbs * 10;
+  for (let i = 0; i < pennants; i++) {
+    ctx.beginPath(); ctx.moveTo(m, y); ctx.lineTo(m + len, y + 1.6); ctx.lineTo(m, y + 3.6); ctx.closePath(); ctx.fill();
+    y += 4.3;
+  }
+  for (let i = 0; i < barbs; i++) { ctx.beginPath(); ctx.moveTo(m, y); ctx.lineTo(m + len, y - 2.4); ctx.stroke(); y += gap; }
+  if (rest >= 5) {
+    if (pennants === 0 && barbs === 0) y += gap; // a lone half barb sits in from the tip, so it never reads as a full one
+    ctx.beginPath(); ctx.moveTo(m, y); ctx.lineTo(m + len / 2, y - 1.2); ctx.stroke();
+  }
+}
+for (let kt = 0; kt <= 95; kt += 5) shapes[`vt-wxbarb-${kt}`] = () => draw(S, (ctx, s) => drawBarb(ctx, s, kt));
+// calm: the station model's double circle
+shapes["vt-wxbarb-calm"] = () => draw(S, (ctx, s) => {
+  const m = s / 2;
+  ctx.lineWidth = 2.2; ctx.beginPath(); ctx.arc(m, m, 8, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(m, m, 3.6, 0, Math.PI * 2); ctx.fill();
+});
+// variable (VRB): the station circle inside a ring with an arrowhead, no direction
+shapes["vt-wxbarb-vrb"] = () => draw(S, (ctx, s) => {
+  const m = s / 2;
+  ctx.beginPath(); ctx.arc(m, m, 4.2, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 2; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.arc(m, m, 9, -Math.PI * 0.35, Math.PI * 1.35); ctx.stroke();
+  const a = -Math.PI * 0.35, x = m + 9 * Math.cos(a), y = m + 9 * Math.sin(a);
+  ctx.beginPath(); ctx.moveTo(x + 3.2, y + 1.2); ctx.lineTo(x - 0.6, y - 3); ctx.lineTo(x - 1.8, y + 2.6); ctx.closePath(); ctx.fill();
+});
+// no wind group in the report: the station circle alone
+shapes["vt-wxbarb-nowind"] = () => draw(S, (ctx, s) => {
+  const m = s / 2;
+  ctx.beginPath(); ctx.arc(m, m, 4.6, 0, Math.PI * 2); ctx.fill();
+});
+
 /** One raster per shape for the whole session: the map registration, the
  *  legend, a second map (the landing globe, the procedures panel) and a
  *  re-registration after a lost WebGL context all read the same pixels
