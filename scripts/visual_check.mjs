@@ -11074,6 +11074,199 @@ async function main() {
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
   }
 
+  // ── SEVERE STORMS battery ([PIPELINE] 2026-12-16; the /data map's storm_reports layer, GET
+  // /api/data/storm-reports via server/spcReports.ts + lib/severeStorms.ts, and the alerts layer's
+  // per-class warning outlines) ──────────────────────────────────────────────────────────────────────────
+  // Owner work order item 11: "SEVERE STORMS / TORNADOES — NWS warnings (if not already in alerts) and SPC
+  // storm reports". Two states: (1) a quiet December day — no reports — is SAID with the check time;
+  // (2) a REAL archived SPC day (2024-05-06: 46 tornado, 257 wind, 79 hail reports + the 1630Z Day 1
+  // outlook with a HIGH risk; server/__fixtures__) draws one symbol layer whose icon expression gives each
+  // kind its own glyph, the legend lists the three kinds from the same registry, the outlook draws under
+  // it, and a hail report opens a card (type, size, time, county/state, SPC comments) inside the window at
+  // 1440, 768 and 390. The existing alerts layer outlines a Tornado Warning in NWS red, heavier. Switched
+  // off, layers and sources go. `--page stormreports` runs this battery alone.
+  if (!only || only === "data" || only === "stormreports") {
+    const svFailures = [];
+    const svInfo = {};
+    const fail = (m) => svFailures.push("storm reports: " + m);
+    const { payloadFromFixture } = await import("../server/spcReports.ts");
+    const csv = readFileSync(path.join(ROOT, "server", "__fixtures__", "spc_240506_rpts_filtered.csv"), "utf8");
+    const otlk = JSON.parse(readFileSync(path.join(ROOT, "server", "__fixtures__", "spc_day1otlk_20240506_1630_cat.geojson"), "utf8"));
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const svErrors = [];
+    page.on("pageerror", (e) => svErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "storm_reports");
+    if (!realEntry) fail("no storm_reports entry in datacore/layers.json");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    let mode = "empty";
+    const calls = [];
+    await page.route("**/api/data/storm-reports", (route) => {
+      calls.push(mode);
+      const now = new Date().toISOString();
+      const body = mode === "empty"
+        ? { kind: "raw", source: "SPC", checked_at: now, ok: true, days: [{ label: "today", day: "x" }, { label: "yesterday", day: "y" }], counts: { tornado: 0, wind: 0, hail: 0 }, reports: [], outlook: { issued: null, valid: null, expires: null, forecaster: null, areas: [] } }
+        : payloadFromFixture(csv, "2024-05-06", otlk, now, "spc_20240506");
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const IDS = ["storm-outlook-fill", "storm-outlook-line", "storm-reports-sym"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      const srcs = ["storm-reports", "storm-outlook"].filter((id) => { try { return !!m.getSource(id); } catch { return false; } });
+      let icon = null;
+      try { icon = JSON.stringify(m.getLayoutProperty("storm-reports-sym", "icon-image")); } catch {}
+      return { layers, srcs, icon };
+    }, IDS);
+    const rowText = () => page.evaluate(() => (document.querySelector('[data-vt-layer="storm_reports"]')?.textContent || "").replace(/\s+/g, " "));
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), kind: c.getAttribute("data-vt-detail-card"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickHail = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // Gatlinburg, TN: a lone 1.50 in hail report at the map's centre
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-83.49, 35.72], zoom: 9, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["storm-reports-sym"] })) {
+              if (f.properties.k !== "hail") continue;
+              const px = m.project(f.geometry.coordinates);
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        await page.screenshot({ path: path.join(OUT, `data-stormreports-nospot-${w}.png`) }).catch(() => {});
+        fail(`${w}: the Gatlinburg hail report did not render / is covered`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-stormreports-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking the hail report opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      svInfo[`card${w}`] = { title: c?.title, kind: c?.kind, facts: c && c.facts };
+      if (c?.title !== "Hail report: Gatlinburg, TN") fail(`${w}: card title "${c?.title}"`);
+      if (c?.kind !== "stormreport") fail(`${w}: card kind ${c?.kind}`);
+      for (const k of ["Report type", "Hail size", "Time", "Where", "SPC comments", "Reporting NWS office"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/^1\.50 in/.test(c?.facts["Hail size"] || "")) fail(`${w}: hail size reads "${c?.facts["Hail size"]}"`);
+      if (!/Sevier County, TN/.test(c?.facts["Where"] || "")) fail(`${w}: place reads "${c?.facts["Where"]}"`);
+      if (/\bundefined\b|NaN|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-stormreports-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.srcs.length) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before the layer is switched on`);
+      if (!(await flip("storm_reports", true))) fail("the layer toggle never landed");
+      let txt = "";
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(300); txt = await rowText(); if (/No storm reports/.test(txt)) break; }
+      svInfo.emptyRow = txt.slice(0, 220);
+      if (!/No storm reports \(SPC today \+ yesterday, checked \d{2}:\d{2}Z\)/.test(txt)) fail(`quiet day not stated with its check time: "${txt.slice(0, 160)}"`);
+      if (!(await flip("storm_reports", false))) fail("the layer would not switch off (empty)");
+      await page.waitForTimeout(600);
+      mode = "fixture";
+      if (!(await flip("storm_reports", true))) fail("the layer toggle never landed (fixture)");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === IDS.length) break; }
+      svInfo.layer = st;
+      if (st.layers.length !== IDS.length) fail(`expected ${IDS.length} style layers, got ${JSON.stringify(st.layers)}`);
+      for (const icon of ["vt-svr-tornado", "vt-svr-wind", "vt-svr-hail"]) if (!(st.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      const legend = await page.evaluate(() => ["vt-svr-tornado", "vt-svr-wind", "vt-svr-hail"].filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length);
+      if (legend !== 3) fail(`the legend lists ${legend} of the 3 report kinds`);
+      svInfo.row = (await rowText()).slice(0, 220);
+      if (!/46 tornado, 257 wind, 79 hail reports/.test(svInfo.row)) fail(`status row reads "${svInfo.row}"`);
+      // the alerts layer: the fixture's Tornado Warning (Payne, OK) outlined in NWS red
+      if (!(await flip("alerts", true))) fail("the alerts toggle never landed");
+      await page.waitForTimeout(1500);
+      svInfo.alertsLine = await page.evaluate(() => { try { return JSON.stringify(window.__vtMap.getPaintProperty("alerts-line", "line-color")); } catch { return null; } });
+      if (!/Tornado Warning","#ff0000"/.test(svInfo.alertsLine || "")) fail(`alerts-line does not outline Tornado Warnings in NWS red: ${svInfo.alertsLine}`);
+      const chips = await page.evaluate(() => document.querySelectorAll(".vt-legend-chip[data-vt-alert-event]").length);
+      if (chips !== 4) fail(`the alerts legend lists ${chips} of the 4 convective warning/watch outlines`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-96.5, 36.5], zoom: 5, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      const drawn = await page.evaluate(() => {
+        const m = window.__vtMap; const out = {};
+        for (const id of ["storm-outlook-fill", "storm-reports-sym", "alerts-line"]) { try { out[id] = m.queryRenderedFeatures({ layers: [id] }).length; } catch { out[id] = -1; } }
+        return out;
+      });
+      svInfo.drawn = drawn;
+      for (const [id, n] of Object.entries(drawn)) if (!(n > 0)) fail(`${id} rendered nothing over the Plains`);
+      await page.screenshot({ path: path.join(OUT, "data-stormreports-1440.png") }).catch(() => {});
+      if (!(await flip("alerts", false))) fail("the alerts layer would not switch off");
+      await clickHail(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickHail(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("storm_reports", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.srcs.length) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of svErrors) fail("pageerror: " + e);
+    console.log("\n[STORM REPORTS] " + JSON.stringify(svInfo) + (svFailures.length ? "\n  ✗ " + svFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-stormreports", width: 1440, label: "storm-reports", screenshot: path.join(OUT, "data-stormreports-1440.png"),
+                   tti: null, perf: {}, failures: svFailures, warnings: [], info: { stormReports: svInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real

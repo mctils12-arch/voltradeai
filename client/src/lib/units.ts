@@ -96,6 +96,15 @@ export function fmtMillimeters(mm: number | null | undefined, system: UnitSystem
     : `${Number(mm).toFixed(0)} mm`;
 }
 
+/** Small sizes published in INCHES (hail stones) → "1.75 in" | "44 mm". The source
+ *  unit stays inches; only display converts (2026-12-16, severe storms layer). */
+export function fmtInches(inches: number | null | undefined, digits = 2, system: UnitSystem = current): string {
+  if (bad(inches)) return "no data";
+  return system === "imperial"
+    ? `${Number(inches).toFixed(digits)} in`
+    : `${(Number(inches) * 25.4).toFixed(0)} mm`;
+}
+
 /** Speed in m/s → "3.0 m/s" | "6.7 mph". */
 export function fmtMetersPerSec(ms: number | null | undefined, system: UnitSystem = current): string {
   if (bad(ms)) return "no data";

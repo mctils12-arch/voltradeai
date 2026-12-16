@@ -11,6 +11,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 |---|---|---|---|
 | SEC EDGAR (Form 4, 8-K) | US public domain | YES | none; courtesy attribution |
 | NOAA/NWS (radar) | US public domain | YES (as display tiles we don't — see OWM row for why tiles differ) | none |
+| NOAA/NWS Storm Prediction Center (storm_reports layer: today/yesterday filtered storm-report CSVs + Day 1 categorical outlook GeoJSON; archived 2024-05-06 day as test fixture) | US Government work, public domain (weather.gov/disclaimer, read 2026-12-16) | YES | courtesy credit; reports labelled preliminary/unverified, outlook labelled a forecast |
 | USGS (3DEP, Landsat) | US public domain | YES | none |
 | EIA (crude storage) | US public domain | YES | none |
 | USDA (CDL) | US public domain | YES | none |

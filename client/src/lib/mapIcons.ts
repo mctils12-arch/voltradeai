@@ -582,6 +582,33 @@ const shapes: Record<string, () => ImageData> = {
     ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
     ctx.stroke();
   }),
+  // ── SPC storm reports (2026-12-16, lib/severeStorms.ts): one glyph per report kind ──
+  // tornado: the funnel — wide cloud base narrowing to a touchdown point
+  "vt-svr-tornado": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath();
+    ctx.moveTo(4, 7); ctx.lineTo(s - 4, 7);
+    ctx.quadraticCurveTo(m + 6, 16, m + 3, 24);
+    ctx.quadraticCurveTo(m + 1, 30, m + 3, s - 4);
+    ctx.lineTo(m - 1, s - 4);
+    ctx.quadraticCurveTo(m - 3, 30, m - 4, 24);
+    ctx.quadraticCurveTo(m - 7, 16, 4, 7);
+    ctx.closePath(); ctx.fill();
+  }),
+  // damaging wind: three gust streaks, the top and bottom curling back
+  "vt-svr-wind": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3.6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(4, 12); ctx.lineTo(26, 12); ctx.arc(26, 8, 4, Math.PI / 2, -Math.PI * 0.9, true); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(4, 20); ctx.lineTo(s - 5, 20); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(4, 28); ctx.lineTo(22, 28); ctx.arc(22, 32, 4, -Math.PI / 2, Math.PI * 0.9, false); ctx.stroke();
+  }),
+  // hail: a cluster of three stones
+  "vt-svr-hail": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    for (const [x, y, r] of [[m - 7, m + 5, 6], [m + 7, m + 5, 6], [m, m - 7, 6]] as const) {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+  }),
   // meteor blast (CNEOS fireball): 4-point starburst — the terminal flash,
   // deliberately distinct from vt-quake's 8-ray epicenter. Upright, never
   // rotated; blast energy drives icon-color, flash energy icon-size; the
