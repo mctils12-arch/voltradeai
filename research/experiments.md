@@ -126146,4 +126146,10 @@ NOT APPLIED: aircraft tracks (they do not share this code: server/aircraftFlight
 LIMITS: two transmitters close enough that one ship could sail between consecutive fixes cannot be separated by position alone.
 TESTS: server/trackSanity.test.ts (9, three captured production tracks in server/__fixtures__/vessel_zigzag/), server/vesselTrackSanity.test.ts (6, incl. readWindow), client/src/lib/vesselTrail.test.ts (5); harness battery "TRACK SANITY" at 390/768/1440.
 ROLLBACK TRIGGER: a real single ship's track split into two lines or a real voyage's fixes dropped as jumps on a card -> revert.
+## 2026-12-16 [REPAIR] Layer freshness contract — finishing pass salvaged after #2099 (version: set at merge)
+TERRITORY: T-CLIENT (client/src/pages/qualityDashboard.tsx, scripts/visual_check.mjs); SHARED: this entry.
+CONTEXT: the freshness contract was finished twice in parallel: #2099 (from claude/layer-freshness-contract-v2) merged first; this session's claude/layer-freshness-contract-v3 carried a finishing pass on the same work. Supersession precedent: first-merged wins, the duplicate salvages its unique delta. Already on main via #2099, so dropped here: the contract itself, the UI_COVERAGE regeneration, the const rename (main calls it LAYER_SOURCE_CONTRACTS), the ocean_sensors contract entry.
+UNIQUE DELTA SHIPPED: at 390 px the Data quality "Map layers" cell squeezed a layer's name into a one-word column beside its note ("Nigh / light / (VIIR / S)"); name and note are now one block, and the quality battery fails any name cell under 120 px.
+OWED BENCH RUN (from the v3 branch, `npm run bench:layers -- --origin https://voltradeai.com --local`, two alternating runs each, shared 2-CPU box): ALL-ON frame p50/p95 main 600/2067 and 767/2717 ms vs branch 667/2933 and 567/2050 ms; the run-to-run spread is as large as the gap between builds, so no slowdown is measurable. The chip is one span in the layers panel and draws nothing on the map.
+ROLLBACK: revert (display only).
 STARVED: no.
