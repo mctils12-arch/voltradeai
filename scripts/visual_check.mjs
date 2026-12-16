@@ -9569,9 +9569,18 @@ async function main() {
       });
       const clickPort = async (w) => {
         await page.keyboard.press("Escape").catch(() => {});
-        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-118.22, 33.71], zoom: 10.2, pitch: 0, bearing: 0 }));
+        await page.click('[aria-label="Close details"]', { timeout: 1000 }).catch(() => {});
         let spot = null;
-        for (let i = 0; i < 40 && !spot; i++) {
+        // the card / layer panel may cover the middle of a tablet-width map: put the port at several x positions
+        for (const fx of [0.5, 0.3, 0.7, 0.2, 0.8]) {
+          if (spot) break;
+          await page.evaluate((fx) => {
+            const m = window.__vtMap;
+            m.jumpTo({ center: [-118.213, 33.70], zoom: 10.2, pitch: 0, bearing: 0 });
+            const W = m.getContainer().getBoundingClientRect().width;
+            m.panBy([(0.5 - fx) * W, 0], { animate: false });
+          }, fx);
+        for (let i = 0; i < 12 && !spot; i++) {
           await page.waitForTimeout(400);
           spot = await page.evaluate(() => {
             try {
@@ -9592,6 +9601,7 @@ async function main() {
               return null;
             } catch { return null; }
           });
+        }
         }
         if (!spot) { fail(`${w}: the Long Beach label is not drawn in an uncovered part of its view`); return; }
         await page.mouse.click(spot.x, spot.y);
