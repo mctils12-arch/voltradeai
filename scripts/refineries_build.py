@@ -171,10 +171,9 @@ def parse_refcap(rows):
                                     "ad": {}, "units": {}, "prod": {}})
         product = str(product or "").strip()
         supply = str(supply or "")
-        try:
-            q = float(qty)
-        except (TypeError, ValueError):
-            continue
+        if not isinstance(qty, (int, float)) or isinstance(qty, bool):
+            continue   # a blank or non-numeric quantity cell is not a capacity
+        q = float(qty)
         basis = "cd" if "calendar day" in supply else "sd"
         if supply.startswith("Atmospheric Crude Distillation"):
             rec["ad"][(product, basis)] = q

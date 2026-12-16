@@ -11216,7 +11216,9 @@ async function main() {
               const px = m.project(f.geometry.coordinates);
               if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
                 const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["refineries"] });
-                if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, site: hit[0].properties.site };
+                // only a symbol with the map canvas on top (not under a control or panel) is clickable
+                const top = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (hit.length && top && top.closest("canvas.maplibregl-canvas")) return { x: rect.left + px.x, y: rect.top + px.y, site: hit[0].properties.site };
               }
             }
             return null;
@@ -11270,7 +11272,8 @@ async function main() {
       // the card's one action turns the SO2 layer on (context only)
       await page.locator('.vt-site-card[role="dialog"] button', { hasText: "View SO" }).first().click({ timeout: 2000 }).catch(() => fail("could not press View SO2 here"));
       await page.waitForTimeout(800);
-      rfInfo.so2On = await page.evaluate(() => !!document.querySelector('[data-layer-id="so2"] input:checked, [data-vt-layer="so2"][aria-checked="true"]'));
+      rfInfo.so2On = await page.evaluate(() => document.querySelector('[data-vt-layer="so2"] [role="switch"]')?.getAttribute("aria-checked") === "true");
+      if (!rfInfo.so2On) fail("View SO2 here did not turn the so2 layer on");
       for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
         await page.setViewportSize({ width: w, height: h });
         await page.waitForTimeout(1200);
