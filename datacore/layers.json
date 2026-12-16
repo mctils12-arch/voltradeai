@@ -2838,6 +2838,30 @@
    "description": "Active NWS warnings/watches with polygons, colored by severity, ~10-min refresh. Official alerts displayed as-is; zone-coded alerts without polygons are counted, not drawn (follow-up filed). Not for safety-of-life use."
   },
   {
+   "id": "hurricanes",
+   "name": "Hurricanes & tropical storms (NHC)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "source": "NOAA National Hurricane Center / Central Pacific Hurricane Center (public domain): CurrentStorms.json + the NWS tropical ArcGIS service",
+   "description": "Every active Atlantic, East Pacific and Central Pacific tropical cyclone as NHC publishes it: the forecast cone (translucent, the probable path of the CENTER only), the forecast track (dashed) and past track (solid), current, forecast and past positions as a symbol per storm class coloured by Saffir-Simpson intensity, and the current 34/50/64-kt wind radii BY QUADRANT exactly as published (never smoothed into circles). The card gives name, class, max sustained wind (kt), gusts, central pressure (hPa), movement and the advisory time with its age. Polled once per server every 15 min. Off-season it says 'No active tropical cyclones' with the time NHC was checked. West Pacific / Indian Ocean (JTWC) not included. RAW overlay; not for safety-of-life use.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "vector",
+   "lod": {"camMaxKm": 40000},
+   "provenance": {
+    "license": "US Government work, public domain (NOAA/NWS NHC and CPHC)",
+    "commercialOk": true,
+    "updateFreq": "advisories every 6 h (intermediate 3 h); polled every 15 min",
+    "coverage": "Atlantic, East Pacific, Central Pacific basins (NHC + CPHC); JTWC basins not included",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "spaceweather",
    "name": "Space weather (NOAA SWPC)",
    "kind": "raw",

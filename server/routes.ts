@@ -115,6 +115,7 @@ import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
+import { registerHurricaneRoutes } from "./nhcStorms";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -2031,6 +2032,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // official warnings displayed as-is with attribution, no predictive
   // claim. Zone-only alerts (no polygon) are COUNTED in the payload —
   // a visible cap, never silent. Boots eagerly.
+  registerHurricaneRoutes(app); // NHC/CPHC tropical cyclones: GET /api/data/hurricanes (server/nhcStorms.ts, one 15-min NHC poll per server)
   bootAlertsPoll();
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
