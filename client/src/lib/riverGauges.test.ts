@@ -42,9 +42,9 @@ test("decodeNational keeps absent readings absent and sorts the corridor first",
 test("layer filter: zoom LOD always, plus the 14-gauge barge corridor when asked", () => {
   assert.deepEqual(layerFilter(false), lodFilter());
   assert.deepEqual(layerFilter(true), ["all", lodFilter(), ["==", ["get", "corridor"], 1]]);
-  assert.deepEqual(lodFilter(), ["<", ["coalesce", ["get", "rk"], 0], ["step", ["zoom"], 700, 4, 1500, 5, 3000, 6, 6000, 7, 1e9]]);
-  assert.equal(lodLimitAt(3.2), 700);
-  assert.equal(lodLimitAt(5.5), 3000);
+  assert.deepEqual(lodFilter(), ["<", ["coalesce", ["get", "rk"], 0], ["step", ["zoom"], 400, 4, 900, 5, 2000, 6, 4500, 7, 1e9]]);
+  assert.equal(lodLimitAt(3.2), 400);
+  assert.equal(lodLimitAt(5.5), 2000);
   assert.equal(lodLimitAt(9), Infinity);
 });
 

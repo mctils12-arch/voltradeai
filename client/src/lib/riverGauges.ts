@@ -106,7 +106,7 @@ export function decodeNational(rows: NationalRow[]): {
 /** Density LOD: how many of the most important gauges draw below each zoom
  *  (MapLibre evaluates zoom in filters at integer levels, in the tile worker
  *  — no per-frame collision pass over 10k symbols). Everything from z7. */
-export const LOD_STEPS: ReadonlyArray<readonly [number, number]> = [[0, 700], [4, 1500], [5, 3000], [6, 6000], [7, Infinity]];
+export const LOD_STEPS: ReadonlyArray<readonly [number, number]> = [[0, 400], [4, 900], [5, 2000], [6, 4500], [7, Infinity]];
 
 export function lodFilter(): unknown[] {
   const e: unknown[] = ["step", ["zoom"], LOD_STEPS[0][1]];
