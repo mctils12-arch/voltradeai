@@ -1107,6 +1107,56 @@ const shapes: Record<string, () => ImageData> = {
     ctx.moveTo(m, ys[2] + 2.5); ctx.lineTo(m + 5, ys[2] + 7); ctx.lineTo(m, ys[2] + 11.5); ctx.lineTo(m - 5, ys[2] + 7);
     ctx.closePath(); ctx.fill();
   }),
+  // ── USGS critical-mineral deposits (2026-12-16, lib/criticalMinerals.ts): one
+  // silhouette per COMMODITY CLASS (presence-priority over the release's own
+  // critical-mineral list); colour carries the release's production/resources
+  // category. Same mine family as vt-oremine, never a bare dot. ──
+  // copper / lead / zinc / silver: crossed pick and hammer (the classic mine mark)
+  "vt-cm-base": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 3.2; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(7, s - 6); ctx.lineTo(s - 9, 9); ctx.stroke();      // pick handle
+    ctx.beginPath(); ctx.moveTo(s - 6, s - 6); ctx.lineTo(9, 9); ctx.stroke();      // hammer handle
+    ctx.beginPath(); ctx.moveTo(s - 17, 5); ctx.quadraticCurveTo(s - 7, 6, s - 4, 16); ctx.stroke();   // pick head
+    ctx.save(); ctx.translate(9, 9); ctx.rotate(Math.PI / 4); ctx.fillRect(-7, -3.5, 14, 7); ctx.restore();   // hammer head
+  }),
+  // battery metals: a battery outline with its terminal and a charge bar
+  "vt-cm-battery": () => draw(S, (ctx, s) => {
+    ctx.lineWidth = 2.8;
+    ctx.strokeRect(9, 7, s - 18, s - 11);
+    ctx.fillRect(s / 2 - 4, 3, 8, 4);
+    ctx.fillRect(13, s / 2 + 1, s - 26, s / 2 - 9);
+  }),
+  // rare earths: a hexagonal crystal with a centre dot
+  "vt-cm-ree": () => draw(S, (ctx, s) => {
+    const m = s / 2; ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; const x = m + 13 * Math.cos(a), y = m + 13 * Math.sin(a); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y); }
+    ctx.closePath(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(m, m, 4, 0, Math.PI * 2); ctx.fill();
+  }),
+  // platinum-group metals: a filled faceted gem (diamond)
+  "vt-cm-pgm": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m - 13, m - 4); ctx.lineTo(m - 7, m - 11); ctx.lineTo(m + 7, m - 11); ctx.lineTo(m + 13, m - 4); ctx.lineTo(m, m + 13); ctx.closePath(); ctx.fill();
+  }),
+  // uranium: an atom (two crossed orbits and a nucleus); deliberately not the radiation trefoil
+  "vt-cm-uranium": () => draw(S, (ctx, s) => {
+    const m = s / 2; ctx.lineWidth = 2.4;
+    for (const a of [Math.PI / 4, -Math.PI / 4]) { ctx.beginPath(); ctx.ellipse(m, m, 14, 6, a, 0, Math.PI * 2); ctx.stroke(); }
+    ctx.beginPath(); ctx.arc(m, m, 3.6, 0, Math.PI * 2); ctx.fill();
+  }),
+  // alloy / tech metals: an anvil
+  "vt-cm-alloy": () => draw(S, (ctx, s) => {
+    ctx.beginPath();
+    ctx.moveTo(4, 9); ctx.lineTo(s - 6, 9); ctx.lineTo(s - 6, 15); ctx.lineTo(s - 11, 17); ctx.lineTo(s - 11, 21);
+    ctx.lineTo(s - 6, s - 5); ctx.lineTo(8, s - 5); ctx.lineTo(13, 21); ctx.lineTo(13, 17); ctx.quadraticCurveTo(6, 16, 4, 9);
+    ctx.closePath(); ctx.fill();
+  }),
+  // industrial minerals: a stockpile cone on a slab
+  "vt-cm-industrial": () => draw(S, (ctx, s) => {
+    ctx.beginPath(); ctx.moveTo(4, s - 8); ctx.lineTo(s / 2, 7); ctx.lineTo(s - 4, s - 8); ctx.closePath(); ctx.fill();
+    ctx.fillRect(3, s - 6, s - 6, 3);
+  }),
   // chemical plant: Erlenmeyer flask — neck, flared body, liquid fill line
   "vt-flask": () => draw(S, (ctx, s) => {
     const m = s / 2;

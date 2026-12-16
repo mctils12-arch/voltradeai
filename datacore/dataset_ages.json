@@ -43,6 +43,20 @@
    "source_date": "2026-08-11T13:20:00Z",
    "feature_count": 3143
   },
+  "critical_minerals": {
+   "dataset_id": "critical_minerals",
+   "version": "20261216T092151Z-56086da6",
+   "built_at": "2026-12-16T09:21:51Z",
+   "source_date": null,
+   "feature_count": 1271,
+   "source_limits": [
+    {
+     "id": "usgs_cm",
+     "as_of": "2026-09-09",
+     "max_age_h": 17520
+    }
+   ]
+  },
   "gem_chemicals": {
    "dataset_id": "gem_chemicals",
    "version": "20260707T030626Z-bb2d118e",

@@ -22,6 +22,7 @@ import {
   CHEMICAL_FEEDSTOCK_LABEL, chemicalFeedstockColor,
   LNG_SHIPYARD_COUNTRY_LABEL, lngShipyardCountryTier, LNG_SHIPYARD_COUNTRY_COLOR,
 } from "@/lib/mapIcons";
+import { addMineralLayer, removeMineralLayer, mineralDetail, mineralStatusNote, MINERAL_LAYER_ID, MINERAL_DATA_URL, MINERAL_CLASS_ORDER, MINERAL_CLASS_ICON, MINERAL_CLASS_LABEL, MINERAL_CATEGORY_ORDER, MINERAL_CATEGORY_COLOR, MINERAL_CATEGORY_LABEL, MINERAL_NOT_SHOWN_NOTE, type MineralProps } from "@/lib/criticalMinerals";
 import { decodePurpose, decodeType, testingAgency, yieldContext, blastRadiusKm, decodeSite, siteLocationNote, siteHostCountry, testedAtHome } from "@/lib/nukeCodes";
 import { AIRPORT_COORDS, faaEventColor, faaEventLabel, faaCardStats, type FaaEventType } from "@/lib/faaAirports";
 import { parseRestrictionHistory, historyHeadWords, historyRows, HISTORY_FOOT, RESTRICTION_HISTORY_URL, RESTRICTION_HISTORY_REFRESH_MS, type RestrictionHistoryView } from "@/lib/air/restrictionHistory";
@@ -582,7 +583,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "boundary" | "timezone" | "line";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "boundary" | "timezone" | "line";
   title: string;
   subtitle: string;
   body: string;
@@ -1031,6 +1032,7 @@ const LAYER_GROUP: Record<string, string> = {
   plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
   iron_ore_mines: "facilities",
+  critical_minerals: "facilities",
   iron_steel_plants: "facilities",
   chemicals: "facilities",
   lng_shipyards: "facilities",
@@ -1892,7 +1894,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -2009,6 +2011,17 @@ const LegendPanel = memo(function LegendPanel({
                       <LegendIcon key={st} icon="vt-oremine" color={ironOreStatusColor(st)} label={IRON_ORE_STATUS_LABEL[st]} />
                     ))}
                     <span className="vt-legend-note">Global Energy Monitor — Global Iron Ore Mines Tracker: colour = lifecycle operating status. Off by default. No production or valuation claim.</span>
+                  </>
+                )}
+                {enabled.critical_minerals && (
+                  <>
+                    {MINERAL_CLASS_ORDER.filter((c) => c !== "other").map((c) => (
+                      <LegendIcon key={c} icon={MINERAL_CLASS_ICON[c]} color="#e2e8f0" label={MINERAL_CLASS_LABEL[c]} />
+                    ))}
+                    {MINERAL_CATEGORY_ORDER.filter((c) => c !== "unknown").map((c) => (
+                      <span key={c} className="vt-legend-item" data-vt-mineral-cat={c}><img src={iconDataURL(MINERAL_CLASS_ICON.base, MINERAL_CATEGORY_COLOR[c])} width={15} height={15} alt="" aria-hidden /> {MINERAL_CATEGORY_LABEL[c]}</span>
+                    ))}
+                    <span className="vt-legend-note">USGS, Critical mineral deposits of the United States (CC0). Symbol = commodity class, colour = the release's production/resources category. {MINERAL_NOT_SHOWN_NOTE}</span>
                   </>
                 )}
                 {enabled.iron_steel_plants && (
@@ -12938,6 +12951,40 @@ export default function DataMapPage() {
     );
     return () => { stopLoad(); detach(); };
   }, [enabled.iron_ore_mines, mapReady, mapSettled, setStatus]);
+
+  // ── US critical-mineral deposits and mines (RAW; USGS data release "Critical
+  // mineral deposits of the United States", CC0; scripts/critical_minerals_build.py).
+  // Static committed GeoJSON fetched only when the layer is on; one symbol layer
+  // (commodity class) tinted by the release's production/resources category;
+  // layer def, legend tables and card in lib/criticalMinerals.ts. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.critical_minerals) {
+      removeMineralLayer(map);
+      setStatus("critical_minerals", "off");
+      return;
+    }
+    setStatus("critical_minerals", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(MINERAL_DATA_URL, { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d = await r.json();
+        if (signal.aborted) return;
+        addMineralLayer(map, d);
+        detach.push(attachLayerInteractions(map, MINERAL_LAYER_ID, (e: { features?: Array<{ properties: MineralProps }> }) => {
+          const f = e.features?.[0]; if (!f) return;
+          setDetail({ kind: "criticalmineral", ...mineralDetail(f.properties, d?.meta ?? null) });
+        }));
+        setStatus("critical_minerals", "active", d?.features?.length, withDatasetAge(mineralStatusNote(d), "critical_minerals"));
+      },
+      (failures) => setStatus("critical_minerals", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.critical_minerals, mapReady, setStatus]);
 
   // ── GEM iron & steel plants (RAW; server/gemIronSteelPlants.ts) — 1,293
   // plants worldwide. One symbol for the whole layer (reuses the existing

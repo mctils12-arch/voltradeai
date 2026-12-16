@@ -18,6 +18,7 @@ import { NOAA_HILLSHADE_ATTRIBUTION } from "./oceanBasemap";
 import { CABLE_ATTRIBUTION, CABLE_APPROX_ATTRIBUTION, CABLE_EXTRA_ATTRIBUTION } from "./submarineCables";
 import { ASSET_EVENT_ATTRIBUTION } from "./assetEvents";
 import { PIPELINE_ATTRIBUTION } from "./pipelines";
+import { MINERAL_ATTRIBUTION } from "./criticalMinerals";
 import { GEBCO_ATTRIBUTION } from "./seafloorV2";
 import { MILKY_WAY_CREDIT } from "./celestial/spaceAssets";
 import { STAR_CATALOG_CREDIT } from "./celestial/starCatalog";
@@ -49,7 +50,7 @@ function attributionLiterals(): Array<{ file: string; text: string }> {
 const CONSTANTS = [
   WELL_ATTRIBUTION, PLATFORM_ATTRIBUTION, AERO_ATTRIBUTION, DAILY_TRUECOLOR_ATTRIB,
   NOAA_HILLSHADE_ATTRIBUTION, CABLE_ATTRIBUTION, CABLE_APPROX_ATTRIBUTION, CABLE_EXTRA_ATTRIBUTION, ASSET_EVENT_ATTRIBUTION,
-  PIPELINE_ATTRIBUTION, GEBCO_ATTRIBUTION, MILKY_WAY_CREDIT, STAR_CATALOG_CREDIT, "© Esri, Maxar, Earthstar Geographics",
+  PIPELINE_ATTRIBUTION, MINERAL_ATTRIBUTION, GEBCO_ATTRIBUTION, MILKY_WAY_CREDIT, STAR_CATALOG_CREDIT, "© Esri, Maxar, Earthstar Geographics",
 ];
 
 test("every attribution string on the site is registered (no unregistered source can ship)", () => {

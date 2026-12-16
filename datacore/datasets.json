@@ -697,6 +697,23 @@
    }
   },
   {
+   "id": "critical_minerals",
+   "label": "US critical-mineral deposits (USGS)",
+   "layer": "critical_minerals",
+   "storage": "repo",
+   "builder": "scripts/critical_minerals_build.py",
+   "artifacts": [
+    "client/public/minerals/critical_minerals.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 17520,
+   "budget_s": 900,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.25
+   }
+  },
+  {
    "id": "gem_iron_steel_plants",
    "label": "Iron and steel plants (GEM)",
    "layer": "iron_steel_plants",

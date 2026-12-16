@@ -11074,6 +11074,163 @@ async function main() {
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
   }
 
+  // ── CRITICAL MINERALS battery ([PIPELINE] 2026-12-16; the /data map's critical_minerals layer,
+  // client/public/minerals/critical_minerals.json via lib/criticalMinerals.ts) ───────────────────────────
+  // Work order item 14: "CRITICAL-MINERAL MINES — USGS mineral resources data". Real map, real committed file:
+  // nothing fetched or drawn while off; on, one SYMBOL layer drawing the vt-cm-* registry shapes; the legend lists
+  // seven commodity classes and five USGS categories; a deposit opens a card with the release's minerals, category,
+  // "not in this USGS release" for the operator and the data year, inside the window at 1440/768/390/S24; below z6
+  // the declutter rule draws fewer than the view holds; off, layer and source go. `--page minerals` runs it alone.
+  if (!only || only === "data" || only === "minerals") {
+    const cmFailures = [];
+    const cmInfo = {};
+    const fail = (m) => cmFailures.push("critical minerals: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const cmErrors = [];
+    page.on("pageerror", (e) => cmErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "critical_minerals");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/minerals/critical_minerals.json")) fileCalls.push(r.url()); });
+    const LID = "critical-minerals";
+    const mapState = () => page.evaluate((lid) => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer(lid); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty(lid, "icon-image")) }; } catch {}
+      try { src = !!m.getSource(lid); } catch {}
+      return { layer, src };
+    }, LID);
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickDeposit = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-110.9, 33.2], zoom: 8, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate((lid) => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: [lid] })) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: [lid] });
+                if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, n: hit[0].properties.n };
+              }
+            }
+            return null;
+          } catch { return null; }
+        }, LID);
+      }
+      if (!spot) { fail(`${w}: no deposit symbol rendered in the Arizona view`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a deposit opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      cmInfo[`card${w}`] = { n: spot.n, title: c?.title, facts: c && Object.keys(c.facts) };
+      for (const k of ["Critical minerals", "Status (USGS category)", "Operator", "Latest year cited in the record", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (c?.facts["Operator"] !== "not in this USGS release") fail(`${w}: Operator reads "${c?.facts["Operator"]}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-minerals-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("critical_minerals", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      cmInfo.layer = st?.layer; cmInfo.fileCalls = fileCalls.length;
+      if (st?.layer?.type !== "symbol" || !/vt-cm-ree/.test(st?.layer?.icon || "")) fail(`the layer is ${JSON.stringify(st?.layer)} (a symbol layer drawing the vt-cm-* registry shapes)`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => ({
+        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-cm-"]')).map((el) => el.getAttribute("data-vt-icon")),
+        cats: Array.from(document.querySelectorAll("[data-vt-mineral-cat]")).map((el) => el.getAttribute("data-vt-mineral-cat")),
+      }));
+      cmInfo.legend = legend;
+      if (JSON.stringify(legend.icons.slice(0, 7)) !== JSON.stringify(["vt-cm-ree", "vt-cm-battery", "vt-cm-pgm", "vt-cm-uranium", "vt-cm-alloy", "vt-cm-industrial", "vt-cm-base"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
+      if (JSON.stringify(legend.cats) !== JSON.stringify(["recent", "past_res", "past", "past_noncm", "resources"])) fail(`legend categories ${JSON.stringify(legend.cats)}`);
+      const drawnAt = async (z, center) => {
+        await page.evaluate(([zz, c]) => window.__vtMap.jumpTo({ center: c, zoom: zz, pitch: 0, bearing: 0 }), [z, center]);
+        for (let i = 0; i < 20; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+        await page.waitForTimeout(600);
+        return page.evaluate((lid) => {
+          const m = window.__vtMap; const b = m.getBounds();
+          const inView = m.querySourceFeatures(lid).filter((f) => b.contains(f.geometry.coordinates));
+          return { drawn: m.queryRenderedFeatures({ layers: [lid] }).length, inView: new Set(inView.map((f) => JSON.stringify(f.geometry.coordinates))).size };
+        }, LID);
+      };
+      cmInfo.declutterZ4 = await drawnAt(4, [-112, 40]);
+      if (!(cmInfo.declutterZ4.drawn < cmInfo.declutterZ4.inView)) fail(`at z4 ${cmInfo.declutterZ4.drawn} of ${cmInfo.declutterZ4.inView} deposits drawn: the declutter rule is not in force`);
+      await page.screenshot({ path: path.join(OUT, "data-minerals-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickDeposit(1440);
+      await page.screenshot({ path: path.join(OUT, "data-minerals-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickDeposit(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("critical_minerals", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of cmErrors) fail("pageerror: " + e);
+    console.log("\n[CRITICAL MINERALS] " + JSON.stringify(cmInfo) + (cmFailures.length ? "\n  ✗ " + cmFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-minerals", width: 1440, label: "critical-minerals", screenshot: path.join(OUT, "data-minerals-1440.png"),
+                   tti: null, perf: {}, failures: cmFailures, warnings: [], info: { criticalMinerals: cmInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real
