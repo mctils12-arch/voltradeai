@@ -362,5 +362,9 @@ export const CABLE_LINE_STYLE = registerLineStyle(/^submarine-cables-/, {
   labelField: "n",
 });
 
+/** The one Legend line every line layer shares (the hierarchy and the tap-to-trace, in words). */
+export const LINE_HIERARCHY_LEGEND_NOTE =
+  "Line width = importance from the source's own field (voltage, pipe diameter or trunk class); untagged lines are drawn thinnest, never guessed. Minor lines fade when zoomed out. Tap any line to trace it end to end: the rest dims and its card lists what its ends connect to.";
+
 /** Dark pipeline classes that get the imagery halo (Part 15.1). */
 export const DARK_PIPE_CLASSES: readonly string[] = ["crude", "oil"];
