@@ -214,8 +214,9 @@ export function pipelineLayerDef(contractTiles = false): Record<string, unknown>
 
 /** Thin light halo under the DARK classes only (crude near-black, oil brown) so they read over imagery. */
 export function pipelineHaloLayerDef(): Record<string, unknown> {
-  // dark classes on trunk/major lines only, from z5: local lines are hairlines where a halo adds vertices, not legibility
-  return haloLayerDef({ id: PIPELINE_LAYER_ID, source: PIPELINE_SOURCE_ID, "source-layer": PIPELINE_SOURCE_LAYER, minzoom: 5 }, PIPELINE_LINE_STYLE,
+  // dark classes on trunk/major lines only, from z7 (where a line is read against the imagery): below that, and on
+  // local hairlines, a halo adds vertices, not legibility (all-line-layers bench 2026-12-16)
+  return haloLayerDef({ id: PIPELINE_LAYER_ID, source: PIPELINE_SOURCE_ID, "source-layer": PIPELINE_SOURCE_LAYER, minzoom: 7 }, PIPELINE_LINE_STYLE,
     { filter: ["all", ["match", ["get", "c"], [...DARK_PIPE_CLASSES], true, false], [">=", ["to-number", ["get", "tr"], 0], 1]], extraPx: 1.4, opacity: 0.4 });
 }
 
