@@ -62,7 +62,7 @@ test("formatPortDetail: anchorage section + chips appear only when the feature c
   assert.doesNotMatch(plain.body, /anchor/);
   const card = formatPortDetail({ ...base, anchorage: JSON.stringify(ROW), anchorage_rule: "R", anchorage_caveat: "C" });
   assert.equal(card.subtitle, "5 vessels in port now · 2 waiting at anchor · 7d window");
-  assert.deepEqual(card.stats!.map((s) => s.label), ["AT ANCHOR", "AVG WAIT", "LONGEST", "IN PORT"]);
+  assert.deepEqual(card.stats!.map((s) => s.label), ["WAITING", "AVG WAIT", "LONGEST", "IN PORT"]);
   assert.match(card.body, /Waiting at anchor \(8 NOAA-charted/);
   assert.ok(card.body.indexOf("Waiting at anchor") < card.body.indexOf("DWELL CAVEAT"));
   assert.doesNotThrow(() => formatPortDetail({ ...base, anchorage: "{not json" }));

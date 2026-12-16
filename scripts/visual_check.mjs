@@ -9653,7 +9653,7 @@ async function main() {
   // The portdwell layer switched on through the real map with an anchorage payload answering as the server does
   // (Long Beach: 3 ships waiting, one with a blank AIS destination) and the REAL committed NOAA anchorage polygons.
   // Switched on: the charted-anchorage outline layer is drawn and the port label says how many ships are at anchor.
-  // A click on the Long Beach label opens the port card with AT ANCHOR / AVG WAIT / LONGEST chips, the waiting list
+  // A click on the Long Beach label opens the port card with WAITING / AVG WAIT / LONGEST chips, the waiting list
   // (verbatim destination, or "destination not reported"), the 30-day trend line and the rule text; the card stays
   // inside the window at 1440, 768, 390 and the S24 viewport. Switched off: the outline source and layers are gone.
   // `--page portanchorage` runs this battery alone.
@@ -9746,15 +9746,24 @@ async function main() {
               for (const f of m.queryRenderedFeatures({ layers: ["portdwell-labels"] })) {
                 if (f.properties.name !== "Port of Long Beach") continue;
                 const px = m.project(f.geometry.coordinates);
-                if (px.x > 40 && px.y > 40 && px.x < rect.width - 40 && px.y < rect.height - 40) return { x: rect.left + px.x, y: rect.top + px.y + 22 };
+                if (!(px.x > 40 && px.y > 40 && px.x < rect.width - 40 && px.y < rect.height - 40)) continue;
+                // the label text hangs below its point (text-offset 1.4 em): take the first offset the map canvas owns
+                for (const dy of [22, 16, 30, 38]) {
+                  const x = rect.left + px.x, y = rect.top + px.y + dy;
+                  const el = document.elementFromPoint(x, y);
+                  if (el && el.tagName === "CANVAS") return { x, y };
+                }
               }
               return null;
             } catch { return null; }
           });
         }
-        if (!spot) { fail(`${w}: the Long Beach label is not drawn in its view`); return; }
+        if (!spot) { fail(`${w}: the Long Beach label is not drawn in an uncovered part of its view`); return; }
         await page.mouse.click(spot.x, spot.y);
-        if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking the port label opened no card`); return; }
+        if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+          await page.screenshot({ path: path.join(OUT, `data-portanchorage-noclick-${w}.png`) }).catch(() => {});
+          fail(`${w}: clicking the port label at ${JSON.stringify(spot)} opened no card`); return;
+        }
         let c = await readCard();
         if (c && !c.open) {
           await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
@@ -9769,7 +9778,7 @@ async function main() {
         paInfo[`card${w}`] = { title: c?.title, cat: c?.cat };
         if (!/Long Beach/.test(c?.title || "")) fail(`${w}: the card is titled ${JSON.stringify(c?.title)}`);
         if (!/3 waiting at anchor/.test(c?.cat || "")) fail(`${w}: the subtitle is ${JSON.stringify(c?.cat)}`);
-        for (const want of ["AT ANCHOR", "AVG WAIT", "LONGEST", "2 d 4 h", "27.2 h"]) if (!(c?.text || "").includes(want)) fail(`${w}: the card lacks ${JSON.stringify(want)}`);
+        for (const want of ["WAITING", "AVG WAIT", "LONGEST", "2 d 4 h", "27.2 h"]) if (!(c?.text || "").includes(want)) fail(`${w}: the card lacks ${JSON.stringify(want)}`);
         if (c?.open) {
           for (const want of ["FIXTURE TRADER: 2 d 4 h → USLGB>USLAX", "MMSI 999100003: 3.4 h → destination not reported", "8 NOAA-charted anchorage areas", "fixture rule text", "▁"]) {
             if (!(c?.text || "").includes(want)) fail(`${w}: the card body lacks ${JSON.stringify(want)}`);

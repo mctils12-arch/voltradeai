@@ -88,7 +88,7 @@ export interface AnchorageCardPart {
  *  rule and caveat verbatim). */
 export function anchorageCardPart(a: AnchoragePortRow, rule?: string, caveat?: string, generatedAt?: string): AnchorageCardPart {
   const stats = [
-    { label: "AT ANCHOR", value: String(a.waiting_now) },
+    { label: "WAITING", value: String(a.waiting_now) },
     { label: "AVG WAIT", value: fmtWait(a.avg_wait_h) },
     { label: "LONGEST", value: fmtWait(a.longest_wait_h) },
   ];
@@ -108,7 +108,7 @@ export function anchorageCardPart(a: AnchoragePortRow, rule?: string, caveat?: s
   const trend = sparkline((a.series || []).map((s) => s.waiting_avg));
   const sampled = (a.series || []).filter((s) => s.waiting_avg != null).length;
   lines.push(trend
-    ? `  Ships at anchor, daily mean, last ${(a.series || []).length} d: ${trend}  (${sampled} d recorded; · = not recorded)`
+    ? `  At anchor, daily mean, ${(a.series || []).length} d: ${trend}\n  (${sampled} d recorded; · = no record that day)`
     : "  Daily series: recording started — no full day yet");
   if (generatedAt) lines.push(`  As of ${generatedAt.slice(0, 16).replace("T", " ")}Z`);
   if (rule) lines.push(`\nRule: ${rule}`);
