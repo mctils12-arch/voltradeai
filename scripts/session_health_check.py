@@ -1177,6 +1177,42 @@ def check_quiet_archives(inventory, poll_routes=None, now_ms=None):
     return finding(OK, label, f"{len(polled) - len(stale)} of {len(polled)} polled streams inside their cadence" + tail)
 
 
+def check_map_layers(freshness):
+    """Map layers whose source is late, stale or has no record (2026-12-15,
+    owner directive "it can't get stale over time"): GET /api/data/freshness
+    `layers` (server/layerContract.ts) joins every /data layer to the freshness
+    row that feeds it. This is the stale-layer section of the after-close
+    summary: each flagged layer with its age and the reason its row gives.
+    WARN, never ALARM: the source rows are already judged by the freshness
+    table; this line names which LAYERS a viewer sees affected."""
+    label = "Map layers"
+    layers = freshness.get("layers") if isinstance(freshness, dict) else None
+    if not isinstance(layers, list) or not layers:
+        return finding(WARN, label, "/api/data/freshness carries no per-layer list (an older build, or unreadable)",
+                       "read /api/data/freshness again after the next deploy")
+    flagged = [l for l in layers if isinstance(l, dict) and l.get("alarm")]
+    unjudged = sum(1 for l in layers if isinstance(l, dict) and l.get("status") == "unjudged")
+
+    def age(h):
+        if not isinstance(h, (int, float)):
+            return "no record"
+        return f"{h / 24:.0f} d old" if h >= 48 else f"{h:.1f} h old"
+
+    if not flagged:
+        return finding(OK, label, f"{len(layers) - unjudged} of {len(layers)} layers judged current or quiet by design; "
+                                  f"{unjudged} fetched by the browser, static or basemap (not judged)")
+    by_row = {}
+    for l in flagged:
+        by_row.setdefault(l.get("row") or "?", []).append(l)
+    parts = []
+    for row, ls in sorted(by_row.items(), key=lambda kv: -len(kv[1])):
+        names = ", ".join(str(l.get("id")) for l in ls[:4]) + (f" +{len(ls) - 4} more" if len(ls) > 4 else "")
+        parts.append(f"{names} ({row}, {ls[0].get('status')}, {age(ls[0].get('age_h'))}: {ls[0].get('note')})")
+    return finding(WARN, label, f"{len(flagged)} of {len(layers)} layers show stale or missing data: " + "; ".join(parts),
+                   "each flagged layer is dimmed and labelled on the map; fix the source row it names "
+                   "(research/wishlist.md carries the owner-blocked ones)")
+
+
 def gather_poll_routes(base_url, inventory, fetch=None):
     """The route of each STALE stream of SOURCE_POLL_ROUTES (no request at all
     while they are inside their cadence); None where the route did not answer."""
@@ -1412,6 +1448,7 @@ def main():
         findings.append(check_ladder_verdicts(gather_ladder_verdicts(args.base_url, diag_token)))
     inventory = _fetch_json(f"{args.base_url}/api/data/streams")
     findings.append(check_quiet_archives(inventory, gather_poll_routes(args.base_url, inventory)))
+    findings.append(check_map_layers(_fetch_json(f"{args.base_url}/api/data/freshness")))
 
     if not args.no_ops:
         plan_status, intent_cov, offload, governor, latency, uptime_s = gather_ops(args.base_url, health)

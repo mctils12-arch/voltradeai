@@ -1,0 +1,1292 @@
+{
+ "_doc": "Per-layer freshness contract (2026-12-15, owner directive 'it can't get stale over time'). One entry per datacore/layers.json id, machine-checked by server/layerContract.test.ts. source: row = the layer's data is judged by that row of the ONE freshness table (server/freshnessTable.ts; traced layer -> client fetch -> route -> the writer of that row); client = the browser fetches the provider directly, so the server cannot see its age (cadence_min is the provider's own cadence); server-live = a server route polls or derives it but no freshness row covers it yet (a gap, listed, not hidden); static = bundled reference data, judged by its build; base = basemap or computed client-side; planned = not wired. Never guess a row: a layer whose path was not traced is not 'row'.",
+ "layers": {
+  "imagery": {
+   "source": "base",
+   "note": "Esri World Imagery tiles (+ /api/data/polar caps)"
+  },
+  "terrain": {
+   "source": "base",
+   "note": "Mapterhorn / AWS terrarium DEM tiles"
+  },
+  "seafloor": {
+   "source": "base",
+   "note": "GEBCO WMS + AWS terrarium + repo pmtiles (dataset:seafloor_gebco_mariana blended on top)"
+  },
+  "seafloor_confidence": {
+   "source": "row",
+   "row": "dataset:seafloor_gebco_mariana",
+   "note": "/tiles/seafloor_tid_mariana.pmtiles is that dataset's artifact"
+  },
+  "daynight": {
+   "source": "base",
+   "note": "computed ephemeris client-side"
+  },
+  "weather": {
+   "source": "client",
+   "provider": "nowcoast.noaa.gov",
+   "cadence_min": 5,
+   "note": "WMS radar mosaic, client re-buckets tiles every 5 min"
+  },
+  "weather_temp": {
+   "source": "server-live",
+   "route": "/api/data/wxtile/:layer/:z/:x/:y",
+   "note": "proxies OpenWeatherMap temp_new tiles; /api/data/weather/global/status + /api/data/weather/grid"
+  },
+  "weather_wind": {
+   "source": "server-live",
+   "route": "/api/data/wxtile/:layer/:z/:x/:y",
+   "note": "proxies OpenWeatherMap wind_new tiles; /api/data/weather/grid for arrows"
+  },
+  "aircraft": {
+   "source": "row",
+   "row": "archive:aircraft"
+  },
+  "vessels": {
+   "source": "row",
+   "row": "archive:vessels"
+  },
+  "cable_ships": {
+   "source": "row",
+   "row": "archive:vessels",
+   "note": "/api/data/cable_ships filters the in-memory vessel snapshot by datacore/cable_ships.json (dataset:cable_ships = the MMSI list, not the positions)"
+  },
+  "trains": {
+   "source": "row",
+   "row": "archive:trains"
+  },
+  "orbital_sats": {
+   "source": "client",
+   "provider": "celestrak.org",
+   "cadence_min": 120,
+   "note": "browser fetches CelesTrak GP+SATCAT; fallback /api/data/orbital/catalog relays the 6h GitHub mirror; server archive:satellites is dead (CelesTrak firewalls Railway)"
+  },
+  "flight_restrictions": {
+   "source": "row",
+   "row": "archive:flightrestrictions",
+   "note": "/api/data/swim/notam/tfrs = FAA TFR list (faaTfrList.ts, archived by faaTfrArchive.ts) merged with SWIM FNS NOTAM store (no row); job:faa_tfr_list also covers the list read"
+  },
+  "sites": {
+   "source": "static",
+   "file": "datacore/sites/strategic_sites.json",
+   "note": "/api/data/sites; hand-curated (dataset strategic_sites has no freshness row)"
+  },
+  "powerplants": {
+   "source": "row",
+   "row": "dataset:powerplants",
+   "note": "/api/data/powerplants -> LAZY_TABLES.usPowerPlants datacore/powerplants/us_power_plants.json"
+  },
+  "plant_operations": {
+   "source": "row",
+   "row": "archive:epacamd"
+  },
+  "nrc_reactor_status": {
+   "source": "row",
+   "row": "archive:nrcreactorstatus",
+   "note": "/api/data/nrc-reactor-status -> nrcReactorStatus.ts"
+  },
+  "faa_airports": {
+   "source": "row",
+   "row": "archive:faastatus"
+  },
+  "border_waits": {
+   "source": "row",
+   "row": "archive:cbpborderwait"
+  },
+  "nukefacilities": {
+   "source": "row",
+   "row": "dataset:nukefacilities",
+   "note": "/api/data/nukefacilities -> datacore/nuclear_facilities.json"
+  },
+  "military_installations": {
+   "source": "row",
+   "row": "dataset:military_installations",
+   "note": "/api/data/military_installations -> datacore/military_installations.json"
+  },
+  "superfund": {
+   "source": "server-live",
+   "route": "/api/data/superfund",
+   "note": "superfund.ts polls EPA ArcGIS NPL service; no archive manifest"
+  },
+  "nucleartests": {
+   "source": "static",
+   "file": "datacore/nuclear_tests.json",
+   "note": "/api/data/nucleartests via LAZY_TABLES; no row"
+  },
+  "quakehistory": {
+   "source": "static",
+   "file": "datacore/quake_history.json",
+   "note": "/api/data/quakehistory via LAZY_TABLES; no row"
+  },
+  "waterviolators": {
+   "source": "server-live",
+   "route": "/api/data/waterviolators",
+   "note": "waterViolators.ts polls EPA ECHO; no archive manifest"
+  },
+  "pfas": {
+   "source": "row",
+   "row": "dataset:pfas",
+   "note": "/api/data/pfas -> pfas.ts -> datacore/pfas/ucmr5_detections.json"
+  },
+  "cancerrates": {
+   "source": "row",
+   "row": "dataset:cancerrates",
+   "note": "/api/data/cancer-rates -> cdcCancer.ts -> datacore/cdc_cancer/county_rates.json"
+  },
+  "radiation": {
+   "source": "server-live",
+   "route": "/api/data/radiation",
+   "note": "ambientRadiation.ts polls BfS/Health Canada/FMI/RadNet; dataset:radnet_stations is only RadNet station locations"
+  },
+  "nukeaccidents": {
+   "source": "row",
+   "row": "dataset:nukeaccidents",
+   "note": "/api/data/nukeaccidents -> datacore/nuclear_accidents.json"
+  },
+  "floodzones": {
+   "source": "client",
+   "provider": "hazards.fema.gov",
+   "cadence_min": null,
+   "note": "FEMA NFHL MapServer export, rendered live by FEMA"
+  },
+  "powergrid": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_us.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_hifld": {
+   "source": "row",
+   "row": "dataset:powergrid_hifld",
+   "note": "/tiles-r2/power_hifld.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_hifld_sub": {
+   "source": "row",
+   "row": "dataset:powergrid_hifld",
+   "note": "/tiles-r2/power_hifld_sub.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_hifld_plants": {
+   "source": "row",
+   "row": "dataset:powergrid_hifld",
+   "note": "/tiles-r2/power_hifld_plants.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_al": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_al.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ak": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ak.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_az": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_az.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ar": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ar.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ca.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_co": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_co.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ct": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ct.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_de": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_de.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_dc": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_dc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_fl": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_fl.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ga": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ga.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_hi": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_hi.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_id": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_id.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_il": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_il.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_in": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_in.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ia": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ia.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ks": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ks.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ky": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ky.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_la": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_la.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_me": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_me.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_md": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_md.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ma": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ma.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_mi": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_mi.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_mn": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_mn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ms": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ms.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_mo": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_mo.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_mt": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_mt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ne": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ne.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_nv": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_nv.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_nh": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_nh.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_nj": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_nj.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_nm": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_nm.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ny": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ny.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_nc": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_nc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_nd": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_nd.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_oh": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_oh.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ok": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ok.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_or": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_or.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_pa": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_pa.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ri": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ri.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sc": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_sc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sd": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_sd.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_tn": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_tn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_tx": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_tx.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ut": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_ut.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_vt": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_vt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_va": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_va.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_wa": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_wa.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_wv": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_wv.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_wi": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_wi.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_wy": {
+   "source": "row",
+   "row": "dataset:powergrid_us",
+   "note": "/tiles-r2/power_wy.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_canada": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_canada.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_ab": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_ab.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_bc": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_bc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_mb": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_mb.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_nb": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_nb.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_nl": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_nl.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_nt": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_nt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_ns": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_ns.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_nu": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_nu.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_on": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_on.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_pe": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_pe.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_qc": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_qc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_sk": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_sk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_ca_yt": {
+   "source": "row",
+   "row": "dataset:powergrid_canada",
+   "note": "/tiles-r2/power_ca_yt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_southamerica": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_southamerica.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_ar": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_ar.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_bo": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_bo.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_br": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_br.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_cl": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_cl.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_co": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_co.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_ec": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_ec.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_gf": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_gf.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_gy": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_gy.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_py": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_py.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_pe": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_pe.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_sr": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_sr.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_uy": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_uy.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_sa_ve": {
+   "source": "row",
+   "row": "dataset:powergrid_southamerica",
+   "note": "/tiles-r2/power_sa_ve.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_europe": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_europe.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_al": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_al.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ad": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ad.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_at": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_at.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_by": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_by.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_be": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_be.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ba": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ba.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_bg": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_bg.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_hr": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_hr.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_cy": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_cy.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_cz": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_cz.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_dk": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_dk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ee": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ee.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_fo": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_fo.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_fi": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_fi.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_fr": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_fr.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ge": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ge.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_de": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_de.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_gb": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_gb.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_gr": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_gr.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_gg": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_gg.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_hu": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_hu.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_is": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_is.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ie": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ie.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_im": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_im.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_it": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_it.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_xk": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_xk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_lv": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_lv.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_li": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_li.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_lt": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_lt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_lu": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_lu.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_mt": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_mt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_md": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_md.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_mc": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_mc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_me": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_me.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_nl": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_nl.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_mk": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_mk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_no": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_no.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_pl": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_pl.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_pt": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_pt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ro": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ro.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_rs": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_rs.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_sk": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_sk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_si": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_si.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_es": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_es.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_se": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_se.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ch": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ch.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_tr": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_tr.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_eu_ua": {
+   "source": "row",
+   "row": "dataset:powergrid_europe",
+   "note": "/tiles-r2/power_eu_ua.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_asia": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_asia.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_af": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_af.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_am": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_am.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_az": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_az.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_bd": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_bd.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_bt": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_bt.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_kh": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_kh.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_cn": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_cn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_gcc": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_gcc.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_in": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_in.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_id": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_id.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_ir": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_ir.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_iq": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_iq.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_il": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_il.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_jp": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_jp.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_jo": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_jo.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_kz": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_kz.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_kg": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_kg.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_la": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_la.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_lb": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_lb.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_my": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_my.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_mv": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_mv.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_mn": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_mn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_mm": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_mm.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_np": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_np.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_kp": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_kp.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_pk": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_pk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_ph": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_ph.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_ru": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_ru.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_kr": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_kr.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_lk": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_lk.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_sy": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_sy.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_tw": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_tw.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_tj": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_tj.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_th": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_th.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_tm": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_tm.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_uz": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_uz.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_vn": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_vn.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "powergrid_as_ye": {
+   "source": "row",
+   "row": "dataset:powergrid_asia",
+   "note": "/tiles-r2/power_as_ye.pmtiles (R2 bucket via same-origin proxy); file is an artifact of that dataset"
+  },
+  "submarine_cables": {
+   "source": "row",
+   "row": "dataset:submarine_cables",
+   "note": "client fetches /cables/submarine_cables.json; also submarine_cables_approx.json and cable_faults.json (rows dataset:submarine_cables_approx, dataset:cable_faults)"
+  },
+  "pipelines": {
+   "source": "row",
+   "row": "dataset:pipelines",
+   "note": "/tiles/pipelines.pmtiles + pipelines.meta.json"
+  },
+  "offshore_platforms": {
+   "source": "row",
+   "row": "dataset:offshore_platforms",
+   "note": "/platforms/offshore_platforms.json"
+  },
+  "insider": {
+   "source": "row",
+   "row": "archive:filings"
+  },
+  "earnings": {
+   "source": "row",
+   "row": "archive:earnings8k"
+  },
+  "shortvol": {
+   "source": "row",
+   "row": "archive:finrashortvol"
+  },
+  "ats_summary": {
+   "source": "row",
+   "row": "archive:finraweekly",
+   "note": "/api/data/ats-summary -> finraQuery.ts latestFinraAts; refreshFinraAts also writes archive:finramonthly and archive:finrablocks"
+  },
+  "midas": {
+   "source": "row",
+   "row": "archive:secmidas",
+   "note": "/api/data/microstructure -> secMidas.ts"
+  },
+  "fleet_utilization": {
+   "source": "server-live",
+   "route": "/api/data/fleet-utilization",
+   "note": "derived from aircraft archive x FAA entity spine (fleetUtilization.ts peekFleetSeries); payload carries as_of"
+  },
+  "grid_demand": {
+   "source": "row",
+   "row": "archive:griddemand",
+   "note": "/api/data/grid-demand -> gridDemand.ts (EIA_API_KEY-gated)"
+  },
+  "grid_generation": {
+   "source": "row",
+   "row": "archive:gridgeneration",
+   "note": "/api/data/grid-generation -> gridGeneration.ts (EIA_API_KEY-gated)"
+  },
+  "occ_volume": {
+   "source": "row",
+   "row": "archive:occvolume",
+   "note": "/api/data/occ-volume -> occVolume.ts"
+  },
+  "secftd": {
+   "source": "row",
+   "row": "archive:secftd",
+   "note": "/api/data/ftd -> secFtd.ts"
+  },
+  "attention": {
+   "source": "row",
+   "row": "archive:wikiattention"
+  },
+  "cot": {
+   "source": "row",
+   "row": "archive:cftccot"
+  },
+  "tff": {
+   "source": "row",
+   "row": "archive:cftctff",
+   "note": "/api/data/tff -> cftcTff.ts"
+  },
+  "treasury_auctions": {
+   "source": "row",
+   "row": "archive:treasuryauctions",
+   "note": "/api/data/treasury-auctions -> treasuryAuctions.ts"
+  },
+  "treasury_dts": {
+   "source": "row",
+   "row": "archive:treasurydts",
+   "note": "/api/data/dts -> treasuryDts.ts"
+  },
+  "fda_events": {
+   "source": "row",
+   "row": "archive:fda",
+   "note": "/api/data/fda-events -> fdaEvents.ts"
+  },
+  "clinical_trials": {
+   "source": "row",
+   "row": "archive:clinical_trials",
+   "note": "/api/data/clinical-trials -> clinicalTrials.ts"
+  },
+  "vehicle_complaints": {
+   "source": "row",
+   "row": "archive:nhtsacomplaints",
+   "note": "/api/data/vehicle-complaints -> nhtsaComplaints.ts"
+  },
+  "bank_failures": {
+   "source": "row",
+   "row": "archive:fdicfailures",
+   "note": "/api/data/bank-failures -> fdicBanks.ts; event-type row"
+  },
+  "contracts": {
+   "source": "row",
+   "row": "archive:usaspending",
+   "note": "/api/data/contracts -> usaSpending.ts"
+  },
+  "shadowstats": {
+   "source": "server-live",
+   "route": "/api/data/shadowstats",
+   "note": "derived over the vessels AIS archive (precedent: deliberately unmapped)"
+  },
+  "portdwell": {
+   "source": "server-live",
+   "route": "/api/data/portdwell",
+   "note": "derived over the vessels AIS archive (precedent: deliberately unmapped)"
+  },
+  "graph": {
+   "source": "server-live",
+   "route": "/api/data/graph",
+   "note": "derived join: Form 4 + entity_map.json + port-dwell"
+  },
+  "fires": {
+   "source": "row",
+   "row": "archive:fires"
+  },
+  "nightlights": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440
+  },
+  "aerosol": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440
+  },
+  "vegetation": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 11520,
+   "note": "8-day composite"
+  },
+  "soilmoisture": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440,
+   "note": "~6-day latency; client defaults 7 days back"
+  },
+  "no2": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440
+  },
+  "so2": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 1440
+  },
+  "floods": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 4320,
+   "note": "3-day composite"
+  },
+  "biomass": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": null,
+   "note": "GEDI L4B mission-life mean, static"
+  },
+  "firetemp": {
+   "source": "client",
+   "provider": "gibs.earthdata.nasa.gov",
+   "cadence_min": 10,
+   "note": "GOES-East ABI ~10-min"
+  },
+  "methane_plumes": {
+   "source": "row",
+   "row": "dataset:gem_methane_emitters",
+   "note": "/api/data/methane-plumes -> gemMethane.ts datacore/gem/methane_emitters.json.gz"
+  },
+  "coal_mine_features": {
+   "source": "row",
+   "row": "dataset:gem_coal_mine_features"
+  },
+  "coal_terminals": {
+   "source": "row",
+   "row": "dataset:gem_coal_terminals"
+  },
+  "iron_ore_mines": {
+   "source": "row",
+   "row": "dataset:gem_iron_ore_mines"
+  },
+  "iron_steel_plants": {
+   "source": "row",
+   "row": "dataset:gem_iron_steel_plants",
+   "note": "also joins datacore/gem/steel_units.json (no own row)"
+  },
+  "steel_raw_materials": {
+   "source": "row",
+   "row": "dataset:gem_steel_raw_materials"
+  },
+  "chemicals": {
+   "source": "row",
+   "row": "dataset:gem_chemicals"
+  },
+  "lng_shipyards": {
+   "source": "row",
+   "row": "dataset:gem_lng_carriers"
+  },
+  "rivergauges": {
+   "source": "row",
+   "row": "archive:usgswater"
+  },
+  "alerts": {
+   "source": "row",
+   "row": "archive:nwsalerts"
+  },
+  "spaceweather": {
+   "source": "row",
+   "row": "archive:spaceweather",
+   "note": "/api/data/spaceweather -> spaceWeather.ts latestSpaceWeather; archiveSpaceWeather"
+  },
+  "meteors": {
+   "source": "server-live",
+   "route": "/api/data/meteors",
+   "note": "meteors.ts poller (NASA/JPL CNEOS) writes meteors.json but has no manifest/row; payload carries fetched_at"
+  },
+  "earthquakes": {
+   "source": "row",
+   "row": "archive:earthquakes"
+  },
+  "volcanoes": {
+   "source": "row",
+   "row": "archive:volcanoes",
+   "note": "/api/data/volcanoes -> usgsVolcanoes.ts; event-type row"
+  },
+  "buoys": {
+   "source": "row",
+   "row": "archive:buoys"
+  },
+  "surfacewater": {
+   "source": "client",
+   "provider": "storage.googleapis.com",
+   "cadence_min": null,
+   "note": "JRC GSW 1984-2021 static tiles"
+  },
+  "forest": {
+   "source": "client",
+   "provider": "tiles.globalforestwatch.org",
+   "cadence_min": null,
+   "note": "JRC GFC2020 static tiles"
+  },
+  "boundaries": {
+   "source": "static",
+   "file": "datacore/boundaries/ne_110m_admin0.json",
+   "note": "/api/data/boundaries"
+  },
+  "timezones": {
+   "source": "row",
+   "row": "dataset:timezones",
+   "note": "/tz/timezone_lines.json"
+  },
+  "boundaries_admin1": {
+   "source": "static",
+   "file": "datacore/boundaries/ne_50m_admin1_lines.json",
+   "note": "/api/data/boundaries_admin1"
+  },
+  "celestial_paths": {
+   "source": "base",
+   "note": "astronomy-engine ephemeris, computed"
+  },
+  "places": {
+   "source": "row",
+   "row": "dataset:places",
+   "note": "/tiles/places.pmtiles"
+  },
+  "tank_fill": {
+   "source": "planned",
+   "note": "status planned, kind signal (ladder gate 2); no fetch or route wired yet"
+  }
+ }
+}

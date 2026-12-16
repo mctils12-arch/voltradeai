@@ -1,4 +1,5 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
 import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Globe as GlobeIcon, Map as FlatMapIcon, MessageSquareText, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, TowerControl, Ban, Milestone, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Gem, Truck } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
@@ -551,6 +552,9 @@ interface LayerMeta {
   // "light" fallbacks below — additive fields, no breaking migration.
   group?: string;
   costTier?: "light" | "moderate" | "heavy";
+  /** per-layer freshness contract (server/layerContract.ts): every layer's
+   *  verdict from the one freshness table; dims and flags a stale source */
+  contract?: LayerContractLite;
   // Phase 5 per-layer freshness chip (server/layerFreshness.ts): present
   // only for the layers this session could honestly join to one archived
   // stream's health — absent, never fabricated, for everything else
@@ -1405,6 +1409,7 @@ const costWeightOf = (l: LayerMeta): number => COST_WEIGHT[l.costTier || "light"
 // Phase 5 per-layer freshness chip label: human age off the raw age_hours
 // the server already computed (server/streamsInventory.ts) — never a
 // re-derived "how stale" judgment, just a compact unit conversion.
+
 function freshnessLabel(f: NonNullable<LayerMeta["freshness"]>): string {
   if (f.health === "no-data") return "no archive yet";
   if (f.age_hours == null) return f.health;
@@ -15302,7 +15307,7 @@ export default function DataMapPage() {
     const unwired = !(l.id in LAYER_GROUP) && l.kind !== "signal" && l.status !== "planned";
     return (
       <div key={l.id}>
-        <div className={`vt-layer-row${toggleable(l) ? "" : " vt-layer-row-disabled"}`} data-vt-layer={l.id}
+        <div className={`vt-layer-row${toggleable(l) ? "" : " vt-layer-row-disabled"}${l.contract?.alarm ? " vt-layer-row-stale" : ""}`} data-vt-layer={l.id}
              data-vt-rt={runtime[l.id]?.status || "none"} data-vt-since={statusAtRef.current[l.id] || 0}>
           <span className="vt-layer-ic">{layerIcon(l.id)}</span>
           <span className="vt-layer-name">
@@ -15321,6 +15326,15 @@ export default function DataMapPage() {
                 <i /> {freshnessLabel(l.freshness)}
               </span>
             )}
+            {toggleable(l) && !unwired && (() => {
+              const chip = contractChip(l.contract, !!l.freshness);
+              return chip ? (
+                <span className={`vt-layer-contract vt-layer-contract-${chip.tone}`}
+                      data-testid={`layer-contract-${l.id}`} title={chip.title}>
+                  <i /> {chip.text}
+                </span>
+              ) : null;
+            })()}
             {unwired && <span className="vt-layer-covnote">site updated — reload the page to enable this new layer</span>}
             {!unwired && st.note && <LayerNote text={st.note} />}
           </span>

@@ -1141,6 +1141,18 @@ const PAGES = {
       return {
         evaluated_at: ago(0), status: "degraded", counts, rows, missing_inputs: [],
         not_fresh: rows.filter((x) => ["late", "stale", "dead"].includes(x.status)).map((x) => x.id), rules: "",
+        // per-layer verdicts (server/layerContract.ts, 2026-12-15): production's shape that night
+        layers: [
+          { id: "powerplants", name: "US power plants", source: "row", row: "dataset:powerplants", status: "stale", alarm: true, age_h: 2231.3, newest: ago(2231.3),
+            note: "20260914T003420Z-4a101b66, 14,428 features; built 2026-09-14, 93 d old; STALE: past its 90 d limit" },
+          { id: "aircraft", name: "Live aircraft (ADS-B)", source: "row", row: "archive:aircraft", status: "fresh", alarm: false, age_h: 0.1, newest: ago(0.1), note: "aircraft: newest record 0.1 h old" },
+          { id: "spaceweather", name: "Space weather (NOAA SWPC)", source: "row", row: "archive:spaceweather", status: "fresh", alarm: false, age_h: 0.2, newest: ago(0.2), note: "spaceweather: newest record 0.2 h old" },
+          { id: "bank_failures", name: "Bank failures (FDIC)", source: "row", row: "archive:fdicfailures", status: "event", alarm: false, age_h: 2445.8, newest: ago(2445.8), note: "bank failures as they occur" },
+          { id: "nightlights", name: "Night lights (VIIRS)", source: "client", row: null, status: "unjudged", alarm: false, age_h: null, newest: null,
+            note: "fetched by the browser from gibs.earthdata.nasa.gov, which updates about every 24 h; the server cannot see its age" },
+          { id: "superfund", name: "Superfund sites (EPA NPL)", source: "server-live", row: null, status: "unjudged", alarm: false, age_h: null, newest: null,
+            note: "served live by /api/data/superfund; no freshness row covers it yet" },
+        ],
       };
     },
     "/api/data/fires/completeness": () => ({
@@ -1527,7 +1539,9 @@ const FIXTURES = {
       { id: "vessels", name: "Live vessels (AIS)", kind: "raw", status: "awaiting_key", group: "live", costTier: "moderate", source: "aisstream.io", description: "Needs AISSTREAM_KEY." },
       { id: "trains", name: "Live trains (rail)", kind: "raw", status: "live", group: "live", costTier: "light", source: "Digitraffic FI + Entur NO", description: "FI+NO launch coverage." },
       { id: "sites", name: "Strategic sites", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "datacore/sites", description: "Reference sites." },
-      { id: "powerplants", name: "US power plants", kind: "raw", status: "live", group: "facilities", costTier: "moderate", source: "WRI GPPD (CC BY 4.0)", description: "US plants by fuel." },
+      { id: "powerplants", name: "US power plants", kind: "raw", status: "live", group: "facilities", costTier: "moderate", source: "WRI GPPD (CC BY 4.0)", description: "US plants by fuel.",
+        // per-layer freshness contract (server/layerContract.ts): production's verdict on 2026-12-15
+        contract: { source: "row", row: "dataset:powerplants", status: "stale", alarm: true, age_h: 2231.3, newest: null, note: "built 2026-09-14, 93 d old; STALE: past its 90 d limit" } },
       // [REPAIR R15 2026-07-07] powergrid was absent here, so the
       // toggle-consistency battery never clicked it — and the missing
       // LAYER_GROUP entry (permanent "reload to enable") shipped unseen.
@@ -4883,6 +4897,25 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-offsite.png`) });
         await page.locator("[data-vt-quality-checks]").scrollIntoViewIfNeeded().catch(() => {});
         await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-checks.png`) });
+        // MAP LAYERS (2026-12-15, server/layerContract.ts): the flagged layer first with its reason
+        // readable without hover, the summary counts, no sideways scroll at any width
+        const fl = (m) => checks.failures.push(`quality @ ${vp.w}px, map layers: ` + m);
+        await page.waitForSelector("[data-vt-quality-layers] tbody tr", { timeout: 8000 }).catch(() => {});
+        const lrows = await page.$$eval("[data-vt-quality-layers] tbody tr", (trs) => trs.map((tr) => [tr.getAttribute("data-vt-layer-health"), tr.textContent]));
+        if (!lrows.length) fl("no layer rows rendered");
+        else {
+          if (lrows[0][0] !== "powerplants") fl(`first row is ${lrows[0][0]}, expected the stale powerplants layer`);
+          if (!/past its 90 d limit/.test(lrows[0][1] || "")) fl(`the stale row does not show its reason: ${lrows[0][1]}`);
+          if (!/93 d/.test(lrows[0][1] || "")) fl(`the stale row does not show its age: ${lrows[0][1]}`);
+          const nl = lrows.find((r) => r[0] === "nightlights");
+          if (!nl || !/not judged/.test(nl[1]) || !/gibs\.earthdata\.nasa\.gov/.test(nl[1])) fl(`the browser-fetched layer is not shown as not judged with its provider: ${nl && nl[1]}`);
+        }
+        const lsum = await page.$eval("[data-vt-layers-summary]", (el) => el.textContent).catch(() => "");
+        if (!/^6 layers: 1 flagged \(1 stale\)/.test(lsum)) fl(`summary reads "${lsum}"`);
+        const lover = await page.$eval("[data-vt-quality-layers]", (el) => el.scrollWidth > el.clientWidth + 1).catch(() => false);
+        if (lover) fl("the section scrolls sideways");
+        await page.locator("[data-vt-quality-layers]").scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-layers.png`) });
       }
       // ── SCHEDULED JOBS on Pipeline health ([PRODUCT] 2026-11-21; `jobs` in /api/data/pipeline-health-dashboard):
       // failing rows first with their cause in words, the chip never cut, no sideways scroll at any width
