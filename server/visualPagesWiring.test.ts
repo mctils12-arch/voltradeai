@@ -92,3 +92,31 @@ test("no harness route handler awaits route.fetch() outside a try", () => {
   const bare = lines.map((l, i) => [i + 1, l] as const).filter(([, l]) => /route\.fetch\(/.test(l) && !/^\s*\/\//.test(l) && !/try \{/.test(l));
   assert.deepEqual(bare.map(([n, l]) => `${n}: ${l.trim().slice(0, 80)}`), [], "wrap the read: a reset connection must cost one battery line, not the run");
 });
+
+// [RULE-REVIEW] 2026-12-16 (zc-1): the "all layers off costs nothing" check
+// was red on main for six days on two calls that are base imagery (the pole
+// caps our server bakes), which left it unable to notice a new layer call.
+// This pins what the check allows, so the list cannot grow quietly: the
+// registry, sign-in state and health; and, counted apart and bounded at one
+// ask each, the two polar base-imagery paths. Anything else is a failure.
+test("the zero-cost check allows exactly the registry, auth, health, and one ask per pole of base imagery", () => {
+  const src = fs.readFileSync(path.join(here, "..", "scripts", "visual_check.mjs"), "utf8");
+  const start = src.indexOf("v2.4 ZERO-COST-WHEN-OFF + interactive budget");
+  assert.ok(start > 0, "the zero-cost check is still in the harness");
+  const body = src.slice(start, src.indexOf('label: "zero-cost"', start));
+  const set = (name: string) => {
+    const m = new RegExp(`const ${name} = new Set\\(\\[([^\\]]*)\\]\\)`).exec(body);
+    assert.ok(m, `${name} is declared in the check`);
+    return m![1].split(",").map((x) => x.trim().replace(/^"|"$/g, "")).filter(Boolean).sort();
+  };
+  assert.deepEqual(set("ALLOWED"), ["/api/auth/me", "/api/data/layers", "/api/health"]);
+  assert.deepEqual(set("BASE_IMAGERY"), ["/api/data/polar/north", "/api/data/polar/south"]);
+  // every other /api path is a failure, and a pole asked twice is one too
+  assert.match(body, /if \(BASE_IMAGERY\.has\(u\.pathname\)\) baseImageryCalls\.push\(u\.pathname\);\s*else if \(!ALLOWED\.has\(u\.pathname\)\) disallowed\.push\(u\.pathname\);/);
+  assert.match(body, /if \(n > 1\) failures\.push\(`ZERO-COST-WHEN-OFF violated: base imagery/);
+  assert.match(body, /if \(disallowed\.length\) failures\.push\(`ZERO-COST-WHEN-OFF violated: layer-data calls/);
+  // the base imagery really is on under the all-off switch (the premise of the allowance)
+  const datamap = fs.readFileSync(path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
+  assert.match(datamap, /Under ALL_OFF only the imagery mounts/);
+  assert.match(datamap, /const showImagery = !!enabled\.imagery && \(mapPreset === "natural" \|\| mapPreset === "terrain" \|\| mapPreset === "daily"\);/);
+});

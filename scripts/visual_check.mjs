@@ -8889,16 +8889,31 @@ async function main() {
   // With every layer toggled off, the page must (a) make NO layer-data API
   // calls (registry + auth are the only allowed /api hits) and (b) go
   // interactive fast — the regression guard for "the site got slower".
-  if (!only || only === "data") {
+  //
+  // BASE IMAGERY FROM OUR OWN SERVER ([RULE-REVIEW] 2026-12-16, zc-1). Under
+  // the all-off switch the base imagery still mounts (datamap.tsx ALL_OFF).
+  // Since 2026-12-10 the part of that imagery past 85 degrees is baked by our
+  // server (/api/data/polar/north|south, server/polarImagery.ts) instead of
+  // being stretched from the tile host's edge pixels, so the same base map
+  // now makes two /api calls this check used to call layer data. The check
+  // was red on main from that day and could no longer notice a NEW layer
+  // call. The two paths are base imagery: counted apart, and bounded at ONE
+  // ask per pole in the window, so a re-ask loop still fails.
+  // `--page alloff` runs this check alone.
+  if (!only || only === "data" || only === "alloff") {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     await page.addInitScript(() => sessionStorage.setItem("vt-layers-all-off", "1"));
     const disallowed = [];
     const ALLOWED = new Set(["/api/data/layers", "/api/auth/me", "/api/health"]);
+    const BASE_IMAGERY = new Set(["/api/data/polar/north", "/api/data/polar/south"]);
+    const baseImageryCalls = [];
     page.on("request", (r) => {
       try {
         const u = new URL(r.url());
-        if (u.pathname.startsWith("/api/") && !ALLOWED.has(u.pathname)) disallowed.push(u.pathname);
+        if (!u.pathname.startsWith("/api/")) return;
+        if (BASE_IMAGERY.has(u.pathname)) baseImageryCalls.push(u.pathname);
+        else if (!ALLOWED.has(u.pathname)) disallowed.push(u.pathname);
       } catch {}
     });
     await page.route("**/*", (route) => {
@@ -8919,8 +8934,12 @@ async function main() {
     if (ttiOff == null) failures.push("all-off: skeleton never cleared");
     else if (ttiOff > 2500) failures.push(`all-off TTI ${ttiOff}ms > 2500ms budget (headless)`);
     if (disallowed.length) failures.push(`ZERO-COST-WHEN-OFF violated: layer-data calls with all layers off: ${[...new Set(disallowed)].join(", ")}`);
+    for (const p of BASE_IMAGERY) {
+      const n = baseImageryCalls.filter((x) => x === p).length;
+      if (n > 1) failures.push(`ZERO-COST-WHEN-OFF violated: base imagery ${p} asked ${n} times with all layers off (one ask per pole)`);
+    }
     results.push({ page: "data-all-off", width: 1440, label: "zero-cost", screenshot: "-", tti: ttiOff,
-                   failures, warnings: [], info: { disallowed: disallowed.length } });
+                   failures, warnings: [], info: { disallowed: disallowed.length, baseImageryCalls: baseImageryCalls.length } });
     await ctx.close();
   }
 
