@@ -26,6 +26,7 @@
 
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
+import { CABLE_LINE_STYLE, lineWidthExpression } from "./lineHierarchy.ts";
 
 export type CableType = "fibre" | "telephone" | "telecom" | "power" | "other" | "untagged";
 export type CableStatus = "disused" | "planned";
@@ -613,8 +614,9 @@ export function cableLayerDefs(): Record<keyof typeof CABLE_LAYER_IDS, Record<st
   // "zoom" may only drive a TOP-LEVEL interpolate (style-spec rule; a zoom
   // curve nested inside "*" fails validation and MapLibre drops the layer), so
   // the thinner untagged/other lines are a match inside each zoom stop.
-  const stop = (w: number) => ["match", ["get", "t"], ["untagged", "other"], Math.round(w * 0.75 * 100) / 100, w];
-  const width = ["interpolate", ["linear"], ["zoom"], 2, stop(0.7), 8, stop(1.5), 14, stop(2.4)];
+  // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): power cables weighted by
+  // their voltage tag, telecom one tier, other/untagged the lowest — never guessed.
+  const width = lineWidthExpression(CABLE_LINE_STYLE);
   return {
     active: {
       id: CABLE_LAYER_IDS.active, type: "line", source: CABLE_SOURCE_ID,
@@ -690,7 +692,7 @@ export const CABLE_APPROX_ATTRIBUTION = "Wikidata (CC0) · Wikipedia infobox fac
  *  OSM lines) and TeleGeography schematic routes (thin dash-dot, faded): one source. */
 export function cableExtraLayerDefs(): Record<keyof typeof CABLE_EXTRA_LAYER_IDS, Record<string, unknown>> {
   const color = cableColorExpression();
-  const width = ["interpolate", ["linear"], ["zoom"], 2, 0.7, 8, 1.5, 14, 2.4];
+  const width = lineWidthExpression(CABLE_LINE_STYLE);
   const emod = ["==", ["get", "source"], "emodnet"];
   return {
     route: { id: CABLE_EXTRA_LAYER_IDS.route, type: "line", source: CABLE_EXTRA_SOURCE_ID,
