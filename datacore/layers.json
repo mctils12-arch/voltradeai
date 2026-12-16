@@ -179,6 +179,29 @@
    "description": "Live passenger-rail positions. Coverage: Finland + Norway (launch). US freight positions are proprietary — no free source exists."
   },
   {
+   "id": "rail_network",
+   "name": "Rail network (track lines)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "US DOT BTS National Transportation Atlas Database, North American Rail Network Lines, from the Federal Railroad Administration (US government work, public domain), compiled by scripts/rail_network_build.py into zoom-gated PMTiles",
+   "description": "296,411 track segments (~393,994 km) of the FRA North American Rail Network: US 230,459, Canada 63,557, Mexico 2,395 (abandoned, removed and rail-trail segments are not drawn). Colour and dash = FRA network class (main line, ferry, industrial lead, passing siding, yard, other track, out of service); width = importance from FRA's own fields (2018 STRACNET corridor or 2+ main-line tracks widest, then other main line, then leads/sidings, then yards). Trunk lines at every zoom, other main lines from z4, sidings from z8, yards from z10. Card: owners and trackage-rights railroads (FRA reporting marks), division/subdivision/branch/yard, main-line track count, passenger service, STRACNET. A live train's card names the track it is on by measured distance (North America only; today's live trains are Finland/Norway, so they read 'outside coverage'). OpenStreetMap railways elsewhere are not in this build. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "vector",
+   "lod": {"camMaxKm": 40000},
+   "provenance": {
+    "license": "US government work (public domain, 17 U.S.C. § 105)",
+    "commercialOk": true,
+    "coverage": "US, Canada and Mexico (FRA NARN); no coverage elsewhere yet",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "orbital_sats",
    "name": "Satellites (live)",
    "kind": "raw",
