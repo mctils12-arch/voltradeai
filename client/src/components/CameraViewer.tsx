@@ -16,7 +16,7 @@ import {
   defaultViewerSize, fitViewer, fmtAge, loadViewerBox, openCameraViewer, openCameraViewers, pinchResize, roadLabel,
   saveViewerBox, stackedOrigin, stillAge, subscribeCameraViewers, type CameraSource,
 } from "@/lib/cameras";
-import { fmtCelsius, fmtMetersPerSec, fmtKm, subscribeUnits } from "@/lib/units";
+import { fmtCelsius, fmtMetersPerSec, fmtKm, fmtMeters, subscribeUnits } from "@/lib/units";
 
 // the layers panel and the map controls are never covered (Standing UI Law); other
 // floating panels are the panel arbiter's job once PR #2000 lands
@@ -54,6 +54,7 @@ function sensorValue(v: number | string | null, unit: string | null): string {
     if (unit === "C") return fmtCelsius(v);
     if (unit === "m/s") return fmtMetersPerSec(v);
     if (unit === "km") return fmtKm(v, 1);
+    if (unit === "m") return fmtMeters(v, 1); // wave height (NDBC buoy cameras)
     return `${v}${unit ? ` ${unit}` : ""}`;
   }
   return `${v}${unit ? ` ${unit}` : ""}`;

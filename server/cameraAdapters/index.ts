@@ -7,10 +7,12 @@
 import type { Express } from "express";
 import { CameraService, registerCameraRoutes, type CameraAdapter } from "../cameras";
 import { caltransAdapter } from "./caltrans";
+import { ndbcBuoycamAdapter } from "./ndbc_buoycam";
 import { usgsAshcamAdapter } from "./usgs_ashcam";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
   caltransAdapter,
+  ndbcBuoycamAdapter,
   usgsAshcamAdapter,
 ];
 
