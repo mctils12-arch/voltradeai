@@ -11155,8 +11155,13 @@ async function main() {
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      // Gatlinburg, TN: a lone 1.50 in hail report at the map's centre
-      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-83.49, 35.72], zoom: 9, pitch: 0, bearing: 0 }));
+      // Gatlinburg, TN (a 1.50 in hail report) a fifth of the width left of centre: clear of the layers
+      // panel and of the map controls, which sit on the centre line at 768
+      await page.evaluate(() => {
+        const m = window.__vtMap;
+        m.jumpTo({ center: [-83.49, 35.72], zoom: 9, pitch: 0, bearing: 0 });
+        m.panBy([Math.round(m.getContainer().clientWidth * 0.2), 0], { animate: false });
+      });
       let spot = null;
       for (let i = 0; i < 40 && !spot; i++) {
         await page.waitForTimeout(400);
