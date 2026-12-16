@@ -199,7 +199,6 @@ import { bootUsgsPoll, latestGauges } from "./usgsWater";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
-import { attachLayerFreshness } from "./layerFreshness";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import {
   buildStreamHealthSummary as buildQualityStreamHealth,
@@ -525,19 +524,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           })()
         : l
     );
-    // Per-layer freshness (Phase 5, wishlist.md): joins the already-computed
-    // streams-inventory health (zero incremental IO — same cache the
-    // Streams tab reads) onto every layer this session can honestly map to
-    // one archived stream (server/layerFreshness.ts's hand-verified
-    // LAYER_TO_STREAM). Absent entirely — never a fabricated `freshness` —
-    // for layers backed by static reference data, derived joins, or ones
-    // not yet mapped.
     // Per-layer freshness CONTRACT (2026-12-15, server/layerContract.ts):
     // every layer gets a verdict from the ONE freshness table via
     // datacore/layer_sources.json, so a stale source is flagged on the layer
-    // itself, not only on the Data quality page.
+    // itself, not only on the Data quality page. (The older per-layer
+    // `freshness` join, layerFreshness.ts, judged 16 layers by a second
+    // ruler; removed 2026-12-16, its traced rows live on in the contract.)
     const freshRows = (() => { try { return liveFreshnessTable(null).rows; } catch (e) { console.error("[layers] freshness:", e instanceof Error ? e.message : e); return []; } })();
-    const freshLayers = attachLayerContracts(attachAeroChartEditions(attachLayerFreshness(layers, getStreamsInventoryCached()?.streams || [])), freshRows);
+    const freshLayers = attachLayerContracts(attachAeroChartEditions(layers), freshRows);
     // server_version lets the client detect an OPEN-TAB VERSION SKEW: a
     // long-lived tab that remounts the /data page re-fetches this registry
     // (new layer rows) while still running an old bundle (no effects for
