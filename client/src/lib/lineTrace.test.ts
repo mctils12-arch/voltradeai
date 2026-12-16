@@ -57,7 +57,7 @@ const GRID_LAYERS: TraceStyleLayer[] = [
 test("geometry: point-to-segment and metres-per-pixel are sane", () => {
   assert.ok(Math.abs(distM([0, 0], [0.001, 0]) - 111.2) < 0.5);
   assert.ok(segDistM([0.0005, 0.0001], [0, 0], [0.001, 0]) < 12);
-  assert.ok(Math.abs(metersPerPixel(0, 0) / 78271.5 - 1) < 0.005, "≈ 78 km/px at z0 with 512 px tiles");
+  assert.ok(Math.abs(metersPerPixel(0, 0) / 78271 - 1) < 0.005, "≈ 78 km/px at z0 with 512 px tiles");
 });
 
 test("true ends: tile-clip seams and way splits are not ends; the line's two real ends are", () => {
