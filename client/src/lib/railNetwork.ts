@@ -26,6 +26,7 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/railNetwork.test.ts`.
 import { fmtKm, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { dashSwatch } from "./assetStatus.ts";
+import { GLOBE_RADIUS_M } from "./orbital/occlusion.ts";
 import { registerLineStyle, lineWidthExpression, lineOpacityExpression, lineLabelLayerDef } from "./lineHierarchy.ts";
 
 export type RailNet = "M" | "I" | "F" | "S" | "Y" | "O" | "X";
@@ -216,7 +217,7 @@ export function railDetail(p: RailProps, units: UnitSystem = getUnits()): RailCa
     : netWords.endsWith(")") ? `${netWords.slice(0, -1)}, FRA NET ${n})` : `${netWords} (FRA NET ${n})`);
   const tr = str(p.tr);
   add("Importance", tr && RAIL_TIER_LABEL[tr] ? RAIL_TIER_LABEL[tr] : null);
-  add("Owner / operator", railMarks(str(p.o)) ? `${railMarks(str(p.o))}: the railroads FRA lists for dispatching, maintenance and/or ownership` : RAIL_NOT_LISTED);
+  add("Owner / operator", railMarks(str(p.o)) ? `${railMarks(str(p.o))}: the railroads FRA lists as dispatcher, maintainer and/or owner of the line` : RAIL_NOT_LISTED);
   add("Trackage rights", railMarks(str(p.r)) ?? RAIL_NOT_LISTED);
   add("Division", str(p.dv));
   add("Subdivision", str(p.sd));
@@ -278,7 +279,6 @@ export function inRailCoverage(lon: number, lat: number): boolean {
 type Ring = ReadonlyArray<readonly [number, number] | number[]>;
 export interface RailGeomFeature { properties?: RailProps | null; geometry?: { type: string; coordinates: unknown } | null }
 
-const R_EARTH_M = 6371008.8;
 /** metres from (lon, lat) to segment a-b on a local equirectangular plane (exact enough below a few km) */
 function segDistM(lon: number, lat: number, a: readonly number[], b: readonly number[]): number {
   const k = Math.cos((lat * Math.PI) / 180);
@@ -287,7 +287,7 @@ function segDistM(lon: number, lat: number, a: readonly number[], b: readonly nu
   const L = dx * dx + dy * dy;
   const t = L > 0 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
   const px = ax + t * dx, py = ay + t * dy;
-  return (Math.sqrt(px * px + py * py) * Math.PI / 180) * R_EARTH_M;
+  return (Math.sqrt(px * px + py * py) * Math.PI / 180) * GLOBE_RADIUS_M;
 }
 
 function lines(g: RailGeomFeature["geometry"]): Ring[] {

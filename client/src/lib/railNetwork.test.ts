@@ -122,3 +122,18 @@ test("build cap mirrors the client's declared cap", () => {
   const py = readFileSync(new URL("../../../scripts/rail_network_build.py", import.meta.url), "utf8");
   assert.match(py, new RegExp(`MAX_FEATURES = ${RAIL_MAX_FEATURES}\\b`));
 });
+
+test("no card, for any decoded code, reads like filler to the harness (its /NaN/i also matches inside words)", () => {
+  const filler = /\bunknown\b|NaN|undefined|\bnull\b/i;
+  for (const net of [...RAIL_NET_ORDER, undefined]) {
+    for (const p of [...Object.keys(RAIL_PASSENGER_LABEL), undefined]) {
+      for (const sn of ["S", "C", undefined]) {
+        for (const c of ["US", "CA", "MX", undefined]) {
+          const card = railDetail({ net, p, sn, c, o: "BNSF, UP, CN, CPKC, CSXT, NS, AMTK, VIA", r: "AMTK", tk: 1, km: 2, tr: 2 }, "metric");
+          const text = [card.title, card.subtitle, card.body, ...card.facts.map((f) => `${f.label} ${f.value}`)].join(" ");
+          assert.equal(filler.exec(text), null, `${net}/${p}/${sn}/${c}: ${filler.exec(text)?.[0]}`);
+        }
+      }
+    }
+  }
+});
