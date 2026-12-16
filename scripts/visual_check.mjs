@@ -11078,7 +11078,7 @@ async function main() {
   // through gibs.ts + lib/seaSurfaceTemp.ts) ─────────────────────────────────────────────────────────────────────
   // Nothing drawn while off; switched on, ONE raster layer on the GIBS MUR tile template at the layer's verified
   // matrix set (Level7), inserted BELOW the first symbol/line layer (a translucent field under the points), at the
-  // field-default opacity; the legend shows GIBS's colour bar with five ticks in the viewer's unit system and the date;
+  // field-default opacity; the legend shows GIBS's colour bar with four ticks in the viewer's unit system and the date;
   // the panel carries the day scrubber; switching the site units flips the ticks °F <-> °C. Switched off, layer and
   // source go. Legend fits at 1440, 768 and 390. `--page sst` runs it alone.
   if (!only || only === "data" || only === "sst") {
@@ -11153,11 +11153,16 @@ async function main() {
       if (st?.layer && !(st.layer.opacity > 0 && st.layer.opacity < 1)) fail(`opacity ${st?.layer?.opacity} is not translucent`);
       const scrub = await page.locator('[aria-label="Sea surface temperature date"]').count();
       if (!scrub) fail("no day scrubber in the panel");
+      const openLegend = async () => {
+        await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 800 }).catch(() => {});
+        await page.waitForTimeout(250);
+      };
+      await openLegend();
       let lg = await legend();
       sstInfo.legend1440 = lg;
       if (!lg) fail("no colour bar in the legend");
       else {
-        if (lg.ticks.length !== 5) fail(`${lg.ticks.length} ticks`);
+        if (lg.ticks.length !== 4) fail(`${lg.ticks.length} ticks`);
         if (!/gradient/.test(lg.bg || "")) fail("bar has no gradient");
         if (!lg.note || !/\d{4}-\d{2}-\d{2}/.test(lg.note)) fail("legend does not state the date");
         if (lg.tickOut) fail("1440: a tick label spills out of the bar");
@@ -11176,8 +11181,13 @@ async function main() {
       for (const [w, h] of [[768, 1024], [390, 844]]) {
         await page.setViewportSize({ width: w, height: h });
         await page.waitForTimeout(1200);
+        // the layers panel covers the map at phone width: collapse it, then open the legend
+        await page.click('[aria-label="Collapse layers panel"]', { timeout: 1000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        await openLegend();
         const l2 = await legend();
         sstInfo[`legend${w}`] = l2 && { ticks: l2.ticks, w: l2.w, tickOut: l2.tickOut };
+        if (!l2) fail(`${w}: no colour bar in the legend`);
         if (l2 && l2.tickOut) fail(`${w}: a tick label spills out of the bar`);
         await page.screenshot({ path: path.join(OUT, `data-sst-${w}.png`) }).catch(() => {});
       }

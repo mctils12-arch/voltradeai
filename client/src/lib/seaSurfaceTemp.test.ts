@@ -28,9 +28,9 @@ test("legend stops are GIBS's colour map, cold to warm, every 2 °C from 0 to 32
 });
 
 test("ticks follow the unit setting; open-ended classes say so", () => {
-  assert.deepEqual(sstTicks("metric").map((t) => t.label), ["≤ 0 °C", "8 °C", "16 °C", "24 °C", "≥ 32 °C"]);
-  assert.deepEqual(sstTicks("imperial").map((t) => t.label), ["≤ 32 °F", "46 °F", "61 °F", "75 °F", "≥ 90 °F"]);
-  assert.deepEqual(sstTicks("metric").map((t) => t.pct), [0, 25, 50, 75, 100]);
+  assert.deepEqual(sstTicks("metric").map((t) => t.label), ["≤ 0 °C", "10 °C", "20 °C", "≥ 32 °C"]);
+  assert.deepEqual(sstTicks("imperial").map((t) => t.label), ["≤ 32 °F", "50 °F", "68 °F", "≥ 90 °F"]);
+  assert.deepEqual(sstTicks("metric").map((t) => t.pct), [0, 31.25, 62.5, 100]);
 });
 
 test("status states the date, the lag and that there is no value read-out", () => {

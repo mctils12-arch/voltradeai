@@ -72,7 +72,8 @@ export function sstGradientCss(): string {
  *  ends say what GIBS's legend says: "< 0" and "≥ 32" (°C) are open classes. */
 export function sstTicks(system: UnitSystem = getUnits()): Array<{ pct: number; label: string }> {
   const span = SST_MAX_C - SST_MIN_C;
-  return [0, 8, 16, 24, 32].map((c) => {
+  // four ticks: five crowded a 240 px phone legend ("≤ 32 °F46 °F")
+  return [0, 10, 20, 32].map((c) => {
     const t = fmtCelsius(c, 0, system);
     const label = c === SST_MIN_C ? `≤ ${t}` : c === SST_MAX_C ? `≥ ${t}` : t;
     return { pct: ((c - SST_MIN_C) / span) * 100, label };
