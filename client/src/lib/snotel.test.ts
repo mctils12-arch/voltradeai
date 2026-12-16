@@ -38,7 +38,7 @@ test("depth classes: 0 is bare ground (a reading), missing is no class", () => {
 
 test("features: no reading s = -1 (hollow, grey), 0 stays 0; capped", () => {
   const fc = snowFeatures({ stations: [ALTA, SILENT, BARE, { ...ALTA, lat: NaN }] });
-  assert.deepEqual(fc.features.map((f: any) => f.properties), [{ i: 0, s: 32 }, { i: 1, s: -1 }, { i: 2, s: 0 }]);
+  assert.deepEqual(fc.features.map((f) => (f as { properties: unknown }).properties), [{ i: 0, s: 32 }, { i: 1, s: -1 }, { i: 2, s: 0 }]);
   assert.equal(snowFeatures({ stations: Array.from({ length: SNOW_MAX_FEATURES + 9 }, () => ALTA) }).features.length, SNOW_MAX_FEATURES);
   const e = snowColorExpression() as any[];
   assert.deepEqual(e.slice(0, 5), ["step", ["get", "s"], NO_READING_COLOR, 0, DEPTH_CLASSES[0].color]);
@@ -49,9 +49,9 @@ test("features: no reading s = -1 (hollow, grey), 0 stays 0; capped", () => {
 test("add, refresh, remove (Law IV teardown)", () => {
   const sources = new Map<string, any>(); const layers = new Map<string, any>();
   const map = {
-    getSource: (id: string) => sources.get(id), addSource: (id: string, s: any) => { sources.set(id, { ...s, setData(d: any) { this.data = d; } }); },
+    getSource: (id: string) => sources.get(id), addSource: (id: string, s: object) => { sources.set(id, { ...s, data: (s as { data?: unknown }).data, setData(d: unknown) { this.data = d; } }); },
     removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
-    addLayer: (d: any) => { layers.set(d.id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+    addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
   };
   addSnowLayer(map, { stations: [ALTA] });
   addSnowLayer(map, { stations: [ALTA, SILENT] });

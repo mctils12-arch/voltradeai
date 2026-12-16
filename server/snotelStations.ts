@@ -30,6 +30,8 @@
  * display through client/src/lib/units.ts.
  */
 
+import type { Express } from "express";
+
 export const AWDB_BASE = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1";
 export const ELEMENTS = ["SNWD", "WTEQ", "TOBS"] as const;
 export type ElementCode = (typeof ELEMENTS)[number];
@@ -113,7 +115,7 @@ export function newestWithin(vals: Array<{ date: string; value: number }> | unde
 }
 
 // ── cache (one per server) ────────────────────────────────────────────────────
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 const state = {
   meta: [] as StationMeta[],
@@ -167,8 +169,8 @@ export async function refreshSnotel(fetchImpl: FetchFn = fetch as any, nowMs = D
           const parsed = parseData(await getJson(dataUrl(st, duration, nowMs), fetchImpl));
           const into = duration === "HOURLY" ? state.hourly : state.daily;
           for (const [k, v] of parsed) into.set(k, v);
-        } catch (e: any) {
-          failed.push(`${st} ${duration.toLowerCase()}: ${String(e?.message || e)}`);
+        } catch (e) {
+          failed.push(`${st} ${duration.toLowerCase()}: ${String((e as Error)?.message || e)}`);
         }
         await sleep(spacingMs);
       }
@@ -180,9 +182,9 @@ export async function refreshSnotel(fetchImpl: FetchFn = fetch as any, nowMs = D
     if (doDaily) state.dailyAt = nowMs;
     state.lastError = null;
     state.consecutiveFailures = 0;
-  } catch (e: any) {
+  } catch (e) {
     state.consecutiveFailures++;
-    state.lastError = String(e?.message || e);
+    state.lastError = String((e as Error)?.message || e);
     // Law V: a failing provider is logged loudly, never silently served stale
     console.error(`[datacore] snotel: poll failed (${state.consecutiveFailures} in a row): ${state.lastError}`);
   }
@@ -234,7 +236,7 @@ export function snotelStatus(): { hourly_at: string | null; daily_at: string | n
 }
 
 // ── routes (one import + one call in routes.ts) ───────────────────────────────
-export function registerSnotelRoutes(app: { get: (path: string, h: (req: any, res: any) => void) => void }): void {
+export function registerSnotelRoutes(app: Express): void {
   bootSnotelPoll();
   app.get("/api/data/snow-depth", (_req, res) => {
     const st = snotelStatus();
