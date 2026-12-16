@@ -21,6 +21,7 @@ import {
   type AirportTrafficView,
 } from "@/lib/air/airportTraffic";
 
+import { useCardFull } from "@/lib/detailCard";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 const ageWords = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
 
@@ -55,7 +56,11 @@ export function useAirportTraffic(opts: { code: string | null | undefined }): { 
 }
 
 function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: AirportTrafficView | null; fetchedAt: number; failed: string | null }) {
-  const [open, setOpen] = useState(false);
+  // NO DROPDOWNS ON A PHONE (owner 2026-12-15): the full-screen card shows the list open, growing with the page
+  // (one scroller); the side card keeps the compact expander
+  const full = useCardFull();
+  const [openState, setOpen] = useState(false);
+  const open = openState || (full && !!v);
   const [, setTick] = useState(0);
   // the "read N ago" line ticks only while the list is open (zero cost otherwise)
   useEffect(() => {
@@ -72,6 +77,18 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
   return (
     <div data-testid="airport-traffic-row" data-open={open ? "true" : undefined} data-airport={code} style={{ padding: "8px 14px 0", flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6 }}>
       <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+        {full ? (
+        <div
+          className="vt-flight-follow on" role="heading" aria-level={4}
+          data-vt-airport-traffic-toggle
+          style={{ margin: 0, flex: "0 0 auto", padding: "0 12px", minHeight: 44, cursor: "default" }}
+        >
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+            <path d="M12 3v18M5 8l7-5 7 5M7 21h10" />
+          </svg>
+          Traffic
+        </div>
+        ) : (
         <button
           className={`vt-flight-follow${open ? " on" : ""}`}
           aria-expanded={open}
@@ -86,7 +103,8 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
           </svg>
           Traffic
         </button>
-        <div data-vt-airport-traffic-headline style={{ flex: "1 1 auto", minWidth: 0, fontFamily: "var(--font-mono)", fontSize: 10.5, lineHeight: 1.4, color: dim }}>
+        )}
+        <div data-vt-airport-traffic-headline style={{ flex: "1 1 auto", minWidth: 0, fontFamily: "var(--font-mono)", fontSize: full ? 12 : 10.5, lineHeight: 1.4, color: dim }}>
           {/* the first line wraps, never cuts: its end is the program's end time (first run: "… volume · u…" at 352 px) */}
           <div style={{ overflowWrap: "anywhere" }}><span style={{ color: "var(--flight-ink)" }}>{headline}</span></div>
           {!open && config ? <div style={line} title={config}>{config}</div> : null}
@@ -94,7 +112,7 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
       </div>
       {open && v ? (
         <div data-vt-airport-traffic-list role="list" aria-label={`FAA traffic management for ${code}`}
-             style={{ maxHeight: 148, overflowY: "auto", overflowX: "hidden", display: "flex", flexDirection: "column", gap: 4, fontFamily: "var(--font-mono)", fontSize: 10.5, lineHeight: 1.4, color: dim, paddingRight: 2 }}>
+             style={{ maxHeight: full ? undefined : 148, overflowY: full ? "visible" : "auto", overflowX: full ? "visible" : "hidden", display: "flex", flexDirection: "column", gap: 4, fontFamily: "var(--font-mono)", fontSize: full ? 12 : 10.5, lineHeight: 1.4, color: dim, paddingRight: 2 }}>
           {v.programs.map((p) => (
             <div key={p.key} role="listitem" data-vt-traffic-program={p.kind} style={{ overflowWrap: "anywhere" }}>
               <span style={{ color: "var(--flight-ink)", fontWeight: 600 }}>{PROGRAM_WORDS[p.kind]}</span>
