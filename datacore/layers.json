@@ -2774,6 +2774,32 @@
    "description": "949 iron ore mines worldwide. One symbol for the whole layer (a single catalogued kind, unlike Coal Terminals' per-row role field); colour = lifecycle Operating status as catalogued by GEM (Operating / Proposed / Mothballed / Retired / Shelved / Cancelled / status not stated) — never a production or valuation claim. Also carries catalogued production tonnage (2022-2024) and reserve/resource tonnage, shown in the detail popup only, not as a symbol dimension. Locations/status/tonnage as catalogued by GEM. Off by default (same GEM-family precedent as Coal Terminals & Coal Mine Boundaries)."
   },
   {
+   "id": "critical_minerals",
+   "name": "Critical-mineral deposits & mines (USGS)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "USGS data release \"Critical mineral deposits of the United States\" (ver. 3.0, Sept 2026, doi:10.5066/P9K1HBNT, CC0 1.0), compiled by scripts/critical_minerals_build.py",
+   "description": "1,271 US deposits and mines with critical minerals on the 2025 US list (copper, lithium, rare earths, cobalt, nickel, uranium, tungsten, PGMs and more), as USGS compiled them from USMIN, MRDS, ARDF and company reports. Symbol = commodity class (rare earths, battery metals, platinum-group, uranium, alloy/tech metals, industrial minerals, copper-lead-zinc-silver; first match over the release's own mineral list); colour = the release's production/resources category: production reported since 2015 (52), past producer with resources, past producer, past producer of other minerals with critical-mineral resources, resources only (prospects). The card shows the minerals, category and rank, mineral system, deposit type, and the production and resource text verbatim with the latest year it cites. The release has no operator and no live operating status; the card says so. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "CC0 1.0 (USGS data release)",
+    "commercialOk": true,
+    "updateFreq": "USGS revision every 1-2 years",
+    "coverage": "United States including Alaska",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "iron_steel_plants",
    "name": "Iron & steel plants (GEM)",
    "kind": "raw",
