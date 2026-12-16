@@ -336,6 +336,7 @@ import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
+import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
@@ -1701,6 +1702,9 @@ interface LegendPanelProps {
   onOpenWatched: (p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null }) => void;
   /** "Take me there" on an airline (2026-12-10): stable parent callback */
   onFleetFly: (t: FlyTarget) => void;
+  /** the parent's layer state setter (stable): the "Covering the map"
+   *  section's Off buttons (Part 17, 2026-12-15) */
+  setEnabled: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
 }
 
 const LegendPanel = memo(function LegendPanel({
@@ -1713,8 +1717,11 @@ const LegendPanel = memo(function LegendPanel({
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
-  wlTick, onFindPlane, onOpenWatched, onFleetFly,
+  wlTick, onFindPlane, onOpenWatched, onFleetFly, setEnabled,
 }: LegendPanelProps) {
+  // whole-map environmental overlays that are on (lib/fullCoverageLayers.ts):
+  // named on the legend head even while it is collapsed, and listed first
+  const fullOn = activeFullCoverage(enabled);
   // plane search feedback is legend-local state (memo-safe)
   const [airSearchMiss, setAirSearchMiss] = useState<string | null>(null);
   // watchlist chip marks re-render when the tracked registry's rows refresh.
@@ -1756,9 +1763,28 @@ const LegendPanel = memo(function LegendPanel({
               onClick={() => setLegendOpen((v) => !v)}>
         <span className={`vt-layer-group-chev${legendOpen ? "" : " closed"}`}>▾</span>
         <span>Legend</span>
+        {fullOn.length > 0 && (
+          <span className="vt-legend-fullcov-head" data-testid="legend-fullcov-head">{fullCoverageHeadline(fullOn)}</span>
+        )}
       </button>
       {legendOpen && (
         <div className="vt-legend-body" ref={bodyRef} onClick={onNoteTap}>
+          {fullOn.length > 0 && (
+            <div className="vt-legend-sec" data-testid="legend-fullcov">
+              <div className="vt-legend-sec-head">Covering the map</div>
+              <div className="vt-legend-items">
+                {fullOn.map((f) => (
+                  <div key={f.id} className="vt-legend-fullcov-row" data-vt-fullcov={f.id}>
+                    <span><b>{f.name}</b> <span className="vt-legend-note">{f.what}</span></span>
+                    <button type="button" className="vt-preset-pill" aria-label={`Turn off ${f.name}`}
+                            onClick={(e) => { e.stopPropagation(); setEnabled((s) => ({ ...s, [f.id]: false })); }}>
+                      Off
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {aeroLegendTitle && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Base chart</div>
@@ -17678,7 +17704,7 @@ export default function DataMapPage() {
             nightlightsDate={nightlightsDate} aerosolDate={aerosolDate}
             vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate}
             no2Date={no2Date} so2Date={so2Date} floodsDate={floodsDate} firetempScanTime={firetempScanTime}
-            tempUnitF={tempUnitF} windArrows={windArrows}
+            tempUnitF={tempUnitF} windArrows={windArrows} setEnabled={setEnabled}
             orbitalGpRef={orbitalGpRef} gpVersion={gpVersion}
             satGroup={satGroup} satGroupCount={satGroupCount}
             satGroupOrbits={satGroupOrbits} satArcInfo={satArcInfo}
