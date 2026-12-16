@@ -126105,6 +126105,7 @@ NOT DONE: no second "Time Machine" entry that opens the panel on its ordinary 24
 SEEN ON PRODUCTION: nothing yet; read after deploy and added as an addendum.
 ROLLBACK: revert the commit; the two buttons return and the view replay frames the camera again.
 STARVED: yes (settings gear, 2D/3D into the nav cluster, Watch vs Follow, Legend replacement, place search all queued).
+
 ## 2026-12-16 [PRODUCT] Choropleths stop burying the map: one shared rule (cap 0.35, fade to outlines, level-labelled legend), steel ramp green -> violet
 TERRITORY: T-CLIENT (client/src/lib/choroplethStyle.ts + test, datamap.tsx steel/cancer effects + legends + the field-opacity slider path); SHARED: datacore/layers.json (steel_raw_materials field:false -> true), this entry.
 ASK (Mike, item 1): "STEEL OVERLAY BURIES THE MAP" — the steel_raw_materials country fill painted every country opaque green over the imagery; he thought the map was broken. Fix it, then one rule for EVERY country/region choropleth, with a test that no choropleth ships above the cap.
