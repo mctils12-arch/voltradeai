@@ -76,6 +76,7 @@ test("card: depth/SWE/temp with time + age, elevation and temperature through un
   assert.match(met["Air temperature (observed)"], /^-11\.7 °C,/);
   assert.equal(met["Elevation"], "3441 m");
   assert.match(imp.body, /provisional/);
+  assert.deepEqual(imp.stats.map((x) => x.value), ["32 in", "7.6 in", "10.9 °F", "1h old"]);
 });
 
 test("card: no current reading is said, never 0; bare ground is said as such", () => {

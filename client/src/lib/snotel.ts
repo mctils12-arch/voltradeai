@@ -134,7 +134,13 @@ export function ageWords(iso: string | null | undefined, now: number = Date.now(
   if (mins < 48 * 60) return `${Math.round(mins / 60)} h old`;
   return `${Math.round(mins / 1440)} d old`;
 }
-const shortAge = (iso: string | null | undefined, now: number) => (ageWords(iso, now) || "").replace(" min old", "m old").replace(" h old", "h old").replace(" d old", "d old") || null;
+/** Chip-sized age ("40m old", "2h old", "3d old"): a phone chip fits about 8 characters. */
+export function shortAge(iso: string | null | undefined, now: number = Date.now()): string | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return null;
+  const mins = Math.max(0, Math.round((now - t) / 60_000));
+  return mins < 60 ? `${mins}m old` : mins < 48 * 60 ? `${Math.round(mins / 60)}h old` : `${Math.round(mins / 1440)}d old`;
+}
 
 const utcStamp = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
 
