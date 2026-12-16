@@ -1556,6 +1556,186 @@ async function openTimeMachineFromSearch(page, { ordinary = false } = {}) {
   return { ok: true, fails, framed };
 }
 
+// ── THE WAY INTO THE MAP SETTINGS (2026-12-16) ──────────────────────────────
+// Owner's layout: "Style presets, fullscreen, units, exaggeration: one settings popover behind a gear in the layers
+// sheet." The fullscreen button and the base-map-style menu left the left rail (it holds the 2D/3D button alone);
+// the units and time rows left the top of the layers panel; the exaggeration slider left the Terrain layer's row.
+// A person now reaches every one of them the same way: the layers button (if the sheet is closed), then the gear in
+// the sheet's header. A battery that used to press a rail button or read a panel row goes through these helpers and
+// then makes the assertions it always made.
+// SETTINGS_GONE: what must never be on the page again (a rail button, the rail's menu, a settings row in the sheet).
+const SETTINGS_GONE = '[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-switch, .vt-preset-chip, .vt-rail-menu, [data-vt-rail-menu], [data-vt-rail-flyout], .vt-layer-panel .vt-units-toggle, .vt-layer-panel [data-vt-terrain-exag], .vt-layer-panel [data-vt-fullscreen], .vt-layer-panel .vt-credits-link';
+const SETTINGS_GEAR = "[data-vt-map-settings]";
+const SETTINGS_POP = "[data-vt-map-settings-pop]";
+/** Open the Map settings popover the way a person does: the layers button if the sheet is closed, then the gear in
+ *  the sheet's header. `press` is how this viewport's user presses (a tap on touch); default a click.
+ *  Returns { open, openedPanel, fails }. Every open checks: nothing in SETTINGS_GONE is on the page; the gear is in
+ *  the sheet's header, visible, on top at its centre, a 44 px target below 640 px (the site's phone breakpoint; 32 px
+ *  above it, like the header's other buttons), named "Map settings" and says it opens a popup; one press opens the
+ *  popover and the gear then says it is expanded. Asking again while it is open is a no-op. */
+async function openMapSettings(page, { press = (loc) => loc.click({ timeout: 4000 }) } = {}) {
+  const fails = [];
+  const gone = await page.locator(SETTINGS_GONE).count();
+  if (gone) fails.push(`${gone} settings control(s) on the rail or in the layers panel's own rows (they live behind the gear)`);
+  let openedPanel = false;
+  if (!(await page.locator(".vt-layer-panel").count())) {
+    const fab = page.locator(".vt-map-fab").first();
+    if (!(await fab.count())) return { open: false, openedPanel, fails: [...fails, "no layers button on the map page (the way to the gear)"] };
+    await press(fab).catch((e) => fails.push(`the layers button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+    await page.waitForSelector(".vt-layer-panel", { timeout: 4000 }).catch(() => {});
+    if (!(await page.locator(".vt-layer-panel").count())) return { open: false, openedPanel, fails: [...fails, "the layers sheet did not open from its button"] };
+    openedPanel = true;
+  }
+  if (await page.locator(SETTINGS_POP).count()) return { open: true, openedPanel, fails };
+  await page.evaluate(() => { const p = document.querySelector(".vt-layer-panel"); if (p) p.scrollTop = 0; });
+  const g = await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const head = el.closest(".vt-layer-panel-head");
+    return { w: r.width, h: r.height, inView: r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth,
+      hit: !!hit && (hit === el || el.contains(hit)), under: hit && !(hit === el || el.contains(hit)) ? String(hit.className || hit.tagName).slice(0, 40) : null,
+      inHead: !!head && !!head.closest(".vt-layer-panel"), tag: el.tagName, label: el.getAttribute("aria-label"), popup: el.getAttribute("aria-haspopup"),
+      expanded: el.getAttribute("aria-expanded"), vw: innerWidth };
+  }, SETTINGS_GEAR);
+  if (!g) return { open: false, openedPanel, fails: [...fails, "no gear in the layers sheet (the one way into the map's settings)"] };
+  if (!g.inHead) fails.push("the gear is not in the layers sheet's header row");
+  if (g.tag !== "BUTTON") fails.push(`the gear is a <${g.tag.toLowerCase()}>, not a button`);
+  if (g.label !== "Map settings") fails.push(`the gear's accessible name is "${g.label}", not "Map settings"`);
+  if (!g.popup) fails.push("the gear does not say it opens a popup (aria-haspopup)");
+  if (g.expanded !== "false") fails.push(`the gear reads aria-expanded=${g.expanded} with the popover closed`);
+  if (!g.inView) fails.push("the gear is not inside the viewport");
+  if (!g.hit) fails.push(`the gear is covered (${g.under} is on top at its centre)`);
+  const floor = g.vw < 640 ? 43.5 : 31.5;
+  if (g.w < floor || g.h < floor) fails.push(`the gear is ${Math.round(g.w)}x${Math.round(g.h)} px at ${g.vw} px wide (${g.vw < 640 ? "44 px touch target" : "32 px, like the header's other buttons"})`);
+  await press(page.locator(SETTINGS_GEAR)).catch((e) => fails.push(`the gear could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+  await page.waitForSelector(SETTINGS_POP, { timeout: 3000 }).catch(() => {});
+  if (!(await page.locator(SETTINGS_POP).count())) return { open: false, openedPanel, fails: [...fails, "one press on the gear did not open the settings popover"] };
+  await page.waitForTimeout(120); // placed and focused in the same frame; let the frame land
+  const exp = await page.locator(SETTINGS_GEAR).getAttribute("aria-expanded").catch(() => null);
+  if (exp !== "true") fails.push(`the gear reads aria-expanded=${exp} with the popover open`);
+  return { open: true, openedPanel, fails };
+}
+/** Close the popover with Escape (and the sheet with its own close button when `openedPanel`: the helper that opened
+ *  it puts the page back as it found it). Returns the failures: Escape must close the popover and leave the sheet. */
+async function closeMapSettings(page, { openedPanel = false } = {}) {
+  const fails = [];
+  if (await page.locator(SETTINGS_POP).count()) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    if (await page.locator(SETTINGS_POP).count()) fails.push("Escape did not close the settings popover");
+    if (!(await page.locator(".vt-layer-panel").count())) fails.push("the Escape that closed the settings popover closed the layers sheet too");
+  }
+  if (openedPanel && (await page.locator(".vt-layer-panel").count())) {
+    await page.click('.vt-layer-panel [aria-label="Collapse layers panel"]', { timeout: 3000 })
+      .catch((e) => fails.push(`the layers sheet's close button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+    await page.waitForTimeout(150);
+  }
+  return fails;
+}
+/** One control of the OPEN popover (a selector inside it): present, with a size, inside the viewport and the
+ *  popover's own visible box (after scrolling the popover to it, as a person would), on top at its centre, and at
+ *  least 44 px tall below 768 px. `index` picks among several matches. Returns { fails, state } (state: its
+ *  aria-pressed, disabled, text). */
+async function settingsControl(page, sel, label, index = 0) {
+  const s = await page.evaluate(({ pop, sel, index }) => {
+    const p = document.querySelector(pop);
+    const el = p && p.querySelectorAll(sel)[index];
+    if (!el) return null;
+    el.scrollIntoView({ block: "nearest" });
+    const r = el.getBoundingClientRect(), pr = p.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { w: r.width, h: r.height, vw: innerWidth,
+      inView: r.top >= -0.5 && r.left >= -0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5,
+      inPop: r.top >= pr.top - 0.5 && r.bottom <= pr.bottom + 0.5 && r.left >= pr.left - 0.5 && r.right <= pr.right + 0.5,
+      hit: !!hit && (hit === el || el.contains(hit)), under: hit && !(hit === el || el.contains(hit)) ? String(hit.className || hit.tagName).slice(0, 40) : null,
+      pressed: el.getAttribute("aria-pressed"), disabled: !!el.disabled, text: (el.textContent || "").trim() };
+  }, { pop: SETTINGS_POP, sel, index });
+  if (!s) return { fails: [`${label}: not in the settings popover`], state: null };
+  const fails = [];
+  if (s.w < 4 || s.h < 4) fails.push(`${label}: has no size (${Math.round(s.w)}x${Math.round(s.h)})`);
+  if (!s.inView) fails.push(`${label}: not inside the viewport`);
+  if (!s.inPop) fails.push(`${label}: outside the popover's visible box (cut off)`);
+  if (!s.hit) fails.push(`${label}: covered (${s.under} is on top at its centre)`);
+  if (s.vw < 768 && s.h < 43.5) fails.push(`${label}: ${Math.round(s.h)} px tall at ${s.vw} px wide (44 px touch target below 768 px)`);
+  return { fails, state: s };
+}
+/** THE TWO THAT LEFT THE RAIL, where they are now (the stronger pair for every battery that asserted a fullscreen or
+ *  style button on the rail): neither is on the rail, and behind the gear each is present, visible, on top, a 44 px
+ *  target below 768 px, and WORKS: fullscreen hides the site's navigation and gives the page the whole window, and
+ *  comes back; the style options are all nine the rail's menu offered and picking one changes the base map (read
+ *  from the status line's imagery chip and the saved preference), and comes back. Leaves the page as it found it. */
+async function movedRailControls(page, { press } = {}) {
+  const fails = [];
+  const onRail = await page.locator('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]').count();
+  if (onRail) fails.push(`${onRail} fullscreen / style control(s) on the rail (both moved behind the gear in the layers sheet)`);
+  const way = await openMapSettings(page, press ? { press } : {});
+  fails.push(...way.fails);
+  if (!way.open) return fails;
+  const doPress = press || ((loc) => loc.click({ timeout: 4000 }));
+  // fullscreen
+  const fsSel = "[data-vt-fullscreen]";
+  const fs = await settingsControl(page, fsSel, "fullscreen toggle");
+  fails.push(...fs.fails);
+  if (fs.state) {
+    const read = () => page.evaluate((sel) => {
+      const nav = [...document.querySelectorAll(".desktop-nav, .mobile-top-bar, .mobile-bottom-bar")].filter((e) => getComputedStyle(e).display !== "none").length;
+      const pg = document.querySelector(".vt-map-page").getBoundingClientRect();
+      return { on: document.body.classList.contains("vt-map-fullscreen"), nav, top: Math.round(pg.top), bottom: Math.round(pg.bottom), vh: innerHeight,
+        pressed: document.querySelector(sel)?.getAttribute("aria-pressed") ?? null };
+    }, fsSel);
+    const a = await read();
+    if (a.on || a.pressed !== "false") fails.push(`fullscreen: on before it was pressed (${JSON.stringify(a)})`);
+    if (!a.nav) fails.push("fullscreen: no site navigation on screen before entering (nothing for fullscreen to hide)");
+    await doPress(page.locator(`${SETTINGS_POP} ${fsSel}`)).catch((e) => fails.push(`fullscreen: the toggle could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+    await page.waitForTimeout(350);
+    const b = await read();
+    if (!b.on || b.pressed !== "true") fails.push(`fullscreen: one press did not enter fullscreen (${JSON.stringify(b)})`);
+    if (b.nav) fails.push(`fullscreen: ${b.nav} piece(s) of the site's navigation still on screen`);
+    if (b.top !== 0 || b.bottom !== b.vh) fails.push(`fullscreen: the map page spans ${b.top}..${b.bottom} of a ${b.vh} px window (must be all of it)`);
+    if (!(await page.locator(SETTINGS_POP).count())) fails.push("fullscreen: entering it closed the settings popover (the way back out)");
+    await doPress(page.locator(`${SETTINGS_POP} ${fsSel}`)).catch((e) => fails.push(`fullscreen: the toggle could not be pressed again (${String(e?.message || e).split("\n")[0]})`));
+    await page.waitForTimeout(350);
+    const c = await read();
+    if (c.on || c.pressed !== "false" || !c.nav) fails.push(`fullscreen: a second press did not leave fullscreen (${JSON.stringify(c)})`);
+  }
+  // map style: the menu's whole offer (2026-11-19; Daily added by A4 2026-12-05): four base styles, five chart views
+  const labels = await page.$$eval(`${SETTINGS_POP} [data-vt-setting="style"] button`, (els) => els.map((e) => (e.textContent || "").trim()));
+  const want = ["Natural", "Daily", "Night", "Minimal", "Satellite", "VFR Sectional", "VFR Terminal", "IFR Low", "IFR High"];
+  const missing = want.filter((w) => !labels.includes(w));
+  if (missing.length) fails.push(`map style: option(s) missing: ${missing.join(", ")}`);
+  for (let i = 0; i < labels.length; i++) fails.push(...(await settingsControl(page, '[data-vt-setting="style"] button', `map style option "${labels[i]}"`, i)).fails);
+  // what the base map IS: the saved preference, the status line's imagery chip (drawn only while the imagery layer
+  // is on), and the map's own layers (Night draws NASA's night lights under the imagery layer and hides Esri's; a
+  // page whose style has no imagery layer has neither to show, and then the preference and the pressed pill are
+  // all there is to read)
+  const style = () => page.evaluate(() => {
+    const m = window.__vtMap;
+    const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
+    const chip = document.querySelector("[data-vt-imagery-base]");
+    return { saved: (() => { try { return localStorage.getItem("vt-map-preset"); } catch { return null; } })(),
+      chip: chip ? chip.getAttribute("data-vt-imagery-base") : undefined, imagery: has("imagery"), night: has("blackmarble"),
+      esri: has("imagery") ? m.getLayoutProperty("imagery", "visibility") ?? "visible" : undefined };
+  });
+  const pill = (name) => page.locator(`${SETTINGS_POP} [data-vt-setting="style"] button`, { hasText: new RegExp(`^${name}$`) }).first();
+  const s0 = await style();
+  await doPress(pill("Night")).catch((e) => fails.push(`map style: "Night" could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+  await page.waitForTimeout(500);
+  const s1 = await style();
+  if (s1.saved !== "night" || (s1.chip !== undefined && s1.chip !== "night") || (s1.imagery && (!s1.night || s1.esri !== "none"))) fails.push(`map style: picking Night left the base map at ${JSON.stringify(s1)} (was ${JSON.stringify(s0)})`);
+  if ((await pill("Night").getAttribute("aria-pressed").catch(() => null)) !== "true") fails.push("map style: Night does not read as the pressed option after it was picked");
+  if (!(await page.locator(SETTINGS_POP).count())) fails.push("map style: picking a style closed the settings popover");
+  await doPress(pill("Natural")).catch((e) => fails.push(`map style: "Natural" could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+  await page.waitForTimeout(500);
+  const s2 = await style();
+  // (Esri's imagery is drawn again only where the imagery layer is on: the chip is there exactly then)
+  if (s2.saved !== "natural" || s2.night || (s2.chip !== undefined && (s2.chip !== "natural" || s2.esri !== "visible"))) fails.push(`map style: picking Natural left the base map at ${JSON.stringify(s2)}`);
+  if ((await pill("Natural").getAttribute("aria-pressed").catch(() => null)) !== "true") fails.push("map style: Natural does not read as the pressed option after it was picked");
+  fails.push(...(await closeMapSettings(page, { openedPanel: way.openedPanel })));
+  return fails;
+}
+
 // ── REACHED LATE (2026-12-07) ───────────────────────────────────────────────
 // `--late <seconds>`: every page that states how old its data is (CLOCKED_PAGES and the flight-restrictions battery)
 // runs with its clock that many seconds ahead of the harness's. That is what such a page sees when it is reached, or
@@ -7243,7 +7423,8 @@ async function main() {
             // (phone is a bottom sheet — transient, closable, same accepted
             // behavior as the detail-card sheet over the zoom cluster)
             if (innerWidth >= 640) {
-              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]"]) { // 2026-12-16: the analyst and Time Machine buttons left the rail (their absence is asserted where this battery opens the pane); the search field, their way in, steps aside for the pane by design
+              if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("analyst: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]"]) { // 2026-12-16: the analyst and Time Machine buttons left the rail (their absence is asserted where this battery opens the pane); the search field, their way in, steps aside for the pane by design
                 const el = document.querySelector(sel);
                 if (!el) { fails.push(`analyst: map control ${sel} missing with pane open`); continue; }
                 const b = el.getBoundingClientRect();
@@ -7445,7 +7626,8 @@ async function main() {
               }
             }
             if (innerWidth >= 640) {
-              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", ...(innerWidth >= 1280 ? ['[data-testid="map-search-input"]'] : [])]) { // 2026-12-16: the analyst and Time Machine buttons left the rail; the search field is their way in (below 1280 px it steps aside for the panel by design)
+              if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("timescrub: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]", ...(innerWidth >= 1280 ? ['[data-testid="map-search-input"]'] : [])]) { // 2026-12-16: the analyst and Time Machine buttons left the rail; the search field is their way in (below 1280 px it steps aside for the panel by design)
                 const el = document.querySelector(sel);
                 if (!el) { fails.push(`timescrub: map control ${sel} missing with panel open`); continue; }
                 const b = el.getBoundingClientRect();
@@ -7603,203 +7785,13 @@ async function main() {
       } finally {
         page.off("request", onSnapshotReq);
       }
-      // ── RAIL MENUS (owner report 2026-11-19: "when you click on the
-      // mountain, it covers the other icon and moves down. Why does it move?
-      // It's where I have my mouse"). The base-map-style menu was laid out in
-      // flow beside its button, so opening it pushed the 44px button 23px down
-      // onto the time-machine button — and nothing here ever opened it. Every
-      // menu on the top-left rail ([data-vt-rail-menu], components/RailMenu)
-      // is now driven the way a person drives it — the pointer goes to the
-      // button and STAYS there — and must hold, at every width:
-      //   • no rail button ([data-vt-rail-btn]) moves when the menu opens, and
-      //     the button pressed is still under the pointer;
-      //   • the menu covers no rail button and no other control, sits inside
-      //     the viewport, and each of its options is reachable (44px on phone);
-      //   • a second press on the same spot closes it; so do Escape and a
-      //     press outside;
-      //   • the same holds with the analyst pane or the time machine open (the
-      //     panels that share the space right of the rail): the menu steps
-      //     aside instead of opening over or under them.
-      // Touch widths tap; the desktop width moves a mouse, which also covers
-      // the hover-open path that moved the button in the report.
-      try {
-        if (!cfg.map) throw { skip: true };
-        // start from the page's default layout: a panel an earlier battery
-        // failed to close (its own failure, already recorded) must not be read
-        // here as "the menu opened over a panel on the default layout"
-        const strayPanel = () => page.locator("[data-vt-analyst-panel], [data-vt-timescrub-panel]").count();
-        if (await strayPanel()) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); }
-        const menuIds = await page.$$eval("[data-vt-rail-menu]", (els) => els.map((e) => e.getAttribute("data-vt-rail-menu")));
-        if (!menuIds.length) {
-          checks.failures.push("railmenu: no [data-vt-rail-menu] on the map rail (the base-map-style menu is one)");
-          throw { skip: true };
-        }
-        const railSnap = (id) => page.evaluate((menuId) => {
-          const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-          const rail = {};
-          const covered = [];
-          for (const el of document.querySelectorAll("[data-vt-rail-btn]")) {
-            const k = el.getAttribute("data-vt-rail-btn");
-            const b = box(el);
-            rail[k] = b;
-            const top = document.elementFromPoint(b.x + b.w / 2, b.y + b.h / 2);
-            if (!top || !(top === el || el.contains(top))) covered.push(`${k} by <${top ? top.tagName.toLowerCase() : "nothing"} class='${top ? String(top.className).slice(0, 30) : ""}'>`);
-          }
-          const menu = document.querySelector(`[data-vt-rail-flyout="${menuId}"]`);
-          return { rail, covered, menu: menu ? box(menu) : null, mode: menu ? menu.getAttribute("data-vt-rail-placement") : null };
-        }, id);
-        const moved = (a, b) => Object.keys(a).filter((k) => !b[k] || Math.abs(a[k].x - b[k].x) > 0.5 || Math.abs(a[k].y - b[k].y) > 0.5 || Math.abs(a[k].w - b[k].w) > 0.5 || Math.abs(a[k].h - b[k].h) > 0.5);
-        const pressAt = async (x, y) => {
-          if (vp.touch) await page.touchscreen.tap(x, y);
-          else { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); }
-          await page.waitForTimeout(300);
-        };
-        // a spot outside the map that is not a control (the top bar's blank
-        // stretch): an outside press there closes the menu without touching
-        // the map or navigating
-        const outside = await page.evaluate(() => {
-          for (const fx of [0.5, 0.42, 0.6, 0.35, 0.7]) {
-            const x = Math.round(innerWidth * fx), y = 22;
-            const el = document.elementFromPoint(x, y);
-            if (el && !el.closest("a, button, input, select, [role='button'], .vt-map-page")) return { x, y };
-          }
-          return null;
-        });
-        if (!outside) checks.failures.push("railmenu: no blank spot in the top bar to press outside the menu (harness needs one)");
-        const panels = [
-          { tag: "", open: null },
-          // the way in is the search sheet since 2026-12-16 (the Time Machine on its ordinary window, as the rail button opened it)
-          { tag: "+analyst", open: () => openAnalystFromSearch(page), panel: "[data-vt-analyst-panel]", ready: "[data-vt-analyst-input]", close: '[data-vt-analyst-panel] [aria-label="Close analyst"]' },
-          { tag: "+timescrub", open: () => openTimeMachineFromSearch(page, { ordinary: true }), panel: "[data-vt-timescrub-panel]", ready: "[data-vt-timescrub-slider]", close: '[data-vt-timescrub-panel] [aria-label="Close time machine"]' },
-        ];
-        for (const id of menuIds) {
-          for (const sc of panels) {
-            const who = `railmenu ${id}${sc.tag}`;
-            if (sc.open) {
-              await wakeChrome(page);
-              await sc.open().catch(() => {});
-              await page.waitForSelector(sc.ready, { timeout: 8000 }).catch(() => null);
-              await page.waitForTimeout(450); // the panel's 0.18s entry animation
-              if (!(await page.locator(sc.panel).count())) { checks.failures.push(`${who}: the panel did not open, so the combination was not checked`); continue; }
-            }
-            await wakeChrome(page);
-            const base = await railSnap(id);
-            const btn = base.rail[id];
-            if (!btn) { checks.failures.push(`${who}: its button carries no [data-vt-rail-btn="${id}"]`); continue; }
-            // 2026-12-16: exactly the three that are left. The analyst and Time Machine buttons are gone, and a
-            // fourth button of any kind is a failure too (was: at least five, those two among them).
-            if (Object.keys(base.rail).sort().join(",") !== "fullscreen,globe,style") checks.failures.push(`${who}: the rail's [data-vt-rail-btn] buttons are ${Object.keys(base.rail).sort().join(", ") || "none"} (exactly fullscreen, globe, style expected: the analyst and the Time Machine left the rail)`);
-            if (base.menu) checks.failures.push(`${who}: menu already open before its button was pressed`);
-            const px = btn.x + btn.w / 2, py = btn.y + btn.h / 2;
-            if (!vp.touch) {
-              // the report's exact motion: the mouse arrives on the button
-              await page.mouse.move(px, py);
-              await page.waitForTimeout(250);
-              const hov = await railSnap(id);
-              const hm = moved(base.rail, hov.rail);
-              if (hm.length) checks.failures.push(`${who}: hovering its button moved rail button(s) ${hm.join(", ")}`);
-            }
-            await pressAt(px, py);
-            const open = await railSnap(id);
-            if (!open.menu) { checks.failures.push(`${who}: one press on its button did not open the menu`); }
-            else {
-              const mv = moved(base.rail, open.rail);
-              if (mv.length) checks.failures.push(`${who}: opening the menu moved rail button(s) ${mv.join(", ")} (e.g. ${mv[0]} y ${Math.round(base.rail[mv[0]].y)} -> ${Math.round(open.rail[mv[0]]?.y ?? -1)})`);
-              if (open.covered.length) checks.failures.push(`${who}: rail button covered with the menu open — ${open.covered.join("; ")}`);
-              // "overlap" = the placement found no free spot. Never legitimate on
-              // the page's default layout; with a panel open on a narrow page
-              // there can truly be none (768 with the analyst pane, the layers
-              // panel and the legend all up), and the menu then opens on top,
-              // beside its button — reported, and still held to everything else.
-              const crowded = open.mode === "overlap" && !!sc.open;
-              if (open.mode === "overlap" && !sc.open) checks.failures.push(`${who}: the menu found no free spot on the default layout and opened over another control (placement "overlap")`);
-              if (crowded) checks.warnings.push(`${who}: no free spot at ${vp.w}px with this panel open — the menu opened on top, beside its button`);
-              const geo = await page.evaluate(({ menuId, x, y, phone, crowded }) => {
-                const fails = [];
-                const menu = document.querySelector(`[data-vt-rail-flyout="${menuId}"]`);
-                const slot = document.querySelector(`[data-vt-rail-menu="${menuId}"]`);
-                const trigger = document.querySelector(`[data-vt-rail-btn="${menuId}"]`);
-                const m = menu.getBoundingClientRect();
-                // intersection in px²; boxes closer than half a pixel count as touching
-                const area = (r) => { const w = Math.min(m.right, r.right) - Math.max(m.left, r.left), h = Math.min(m.bottom, r.bottom) - Math.max(m.top, r.top); return w > 0.5 && h > 0.5 ? w * h : 0; };
-                const under = document.elementFromPoint(x, y);
-                if (!under || !(under === trigger || trigger.contains(under))) fails.push("the pressed button is no longer under the pointer");
-                if (m.left < -0.5 || m.top < -0.5 || m.right > innerWidth + 0.5 || m.bottom > innerHeight + 0.5) fails.push(`menu outside the viewport (l=${Math.round(m.left)} t=${Math.round(m.top)} r=${Math.round(m.right)} b=${Math.round(m.bottom)} of ${innerWidth}x${innerHeight})`);
-                const page_ = document.querySelector(".vt-map-page").getBoundingClientRect();
-                if (m.bottom > page_.bottom + 0.5 || m.top < page_.top - 0.5) fails.push(`menu outside the map page (t=${Math.round(m.top)} b=${Math.round(m.bottom)}, page ${Math.round(page_.top)}..${Math.round(page_.bottom)})`);
-                for (const el of document.querySelectorAll("[data-vt-rail-btn]")) {
-                  if (area(el.getBoundingClientRect()) > 0) fails.push(`menu covers rail button ${el.getAttribute("data-vt-rail-btn")}`);
-                }
-                // every other control on the map page: its box and the menu's must not intersect
-                const hit = new Set();
-                for (const el of document.querySelectorAll(".vt-map-page button, .vt-map-page a[href], .vt-map-page input, .vt-map-page select, .vt-map-page textarea, .vt-map-page [role='button'], .vt-layer-panel, .vt-legend-float, .vt-analyst-panel, .vt-timescrub-panel, .vt-site-card, .vt-aero-card, .vt-map-statusbar, .vt-device-notice, .vt-nuke-timebar")) {
-                  if (slot.contains(el)) continue;
-                  const cs = getComputedStyle(el);
-                  const r = el.getBoundingClientRect();
-                  if (cs.display === "none" || cs.visibility === "hidden" || r.width < 1 || r.height < 1) continue;
-                  if (area(r) > 0) hit.add(`<${el.tagName.toLowerCase()} class='${String(el.className).slice(0, 30)}'>`);
-                }
-                if (hit.size && !crowded) fails.push(`menu covers ${hit.size} other control(s): ${[...hit].slice(0, 3).join(", ")}`);
-                const opts = [...menu.querySelectorAll("button")];
-                if (!opts.length) fails.push("menu has no options");
-                for (const o of opts) {
-                  const r = o.getBoundingClientRect();
-                  const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-                  const name = o.textContent.trim();
-                  if (!top || !(top === o || o.contains(top))) fails.push(`option "${name}" is not reachable (covered or scrolled out)`);
-                  if (phone && (r.width < 43.5 || r.height < 43.5)) fails.push(`option "${name}" is ${Math.round(r.width)}x${Math.round(r.height)} — under the 44px touch target`);
-                }
-                return { fails, labels: opts.map((o) => o.textContent.trim()) };
-              }, { menuId: id, x: px, y: py, phone: vp.w < 640, crowded });
-              for (const f of geo.fails) checks.failures.push(`${who}: ${f}`);
-              if (id === "style") {
-                // the menu's whole offer (2026-11-19; Daily added by A4 2026-12-05): four base styles, five chart views
-                const want = ["Natural", "Daily", "Night", "Minimal", "Satellite", "VFR Sectional", "VFR Terminal", "IFR Low", "IFR High"];
-                const gone = want.filter((w) => !geo.labels.includes(w));
-                if (gone.length) checks.failures.push(`${who}: option(s) missing from the menu: ${gone.join(", ")}`);
-              }
-              await page.screenshot({ path: path.join(OUT, `${name}-railmenu-${id}${sc.tag.replace("+", "-")}-${vp.w}.png`), animations: "disabled" });
-            }
-            // a second press on the same spot closes it, and nothing moved
-            await pressAt(px, py);
-            const shut = await railSnap(id);
-            if (open.menu && shut.menu) checks.failures.push(`${who}: a second press on its button did not close the menu`);
-            const back = moved(base.rail, shut.rail);
-            if (back.length) checks.failures.push(`${who}: rail button(s) ${back.join(", ")} not back in place after the menu closed`);
-            if (!sc.open) {
-              // Escape closes (DESIGN.md: Escape closes panels/popovers)
-              await pressAt(px, py);
-              if (!(await railSnap(id)).menu) checks.failures.push(`${who}: the menu did not reopen on the next press`);
-              await page.keyboard.press("Escape");
-              await page.waitForTimeout(250);
-              if ((await railSnap(id)).menu) checks.failures.push(`${who}: Escape did not close the menu`);
-              // a press outside closes
-              if (outside) {
-                await pressAt(px, py);
-                if (!(await railSnap(id)).menu) checks.failures.push(`${who}: the menu did not reopen after Escape`);
-                await pressAt(outside.x, outside.y);
-                if ((await railSnap(id)).menu) checks.failures.push(`${who}: a press outside did not close the menu`);
-              }
-            } else {
-              // the panel's own close control is the analyst / time-machine
-              // batteries' assertion; here it only has to be gone before the
-              // next combination (Escape closes panels — DESIGN.md)
-              await page.click(sc.close, { timeout: 2000 }).catch(() => {});
-              await page.waitForTimeout(250);
-              if (await strayPanel()) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); }
-              if (await strayPanel()) checks.failures.push(`${who}: the panel would not close afterwards (close control and Escape)`);
-            }
-            if ((await railSnap(id)).menu) {
-              checks.failures.push(`${who}: menu left open at the end of its checks`);
-              await page.keyboard.press("Escape");
-            }
-          }
-        }
-        // park the mouse off the rail so no later battery starts on a hover
-        if (!vp.touch && outside) await page.mouse.move(outside.x, outside.y);
-      } catch (e) {
-        if (!e?.skip) checks.failures.push("railmenu: driver error — " + (e?.message || e));
-      }
+      // ── RAIL MENUS: the battery that stood here (owner report 2026-11-19, the base-map-style menu that moved
+      // its own button) lost its subject on 2026-12-16: the style menu, the rail's only menu, moved into the Map
+      // settings popover behind the gear in the layers sheet, and components/RailMenu + lib/railFlyout were deleted
+      // with their last caller. Every assertion it made about the menu is made about the popover by the MAP
+      // SETTINGS battery (`--page mapsettings`, further down): opens on one press, moves nothing, covers no control
+      // outside its own column, inside the viewport, every option reachable (44 px on a phone), closes on a second
+      // press, Escape and a press outside, and the same with the analyst pane or the Time Machine open.
       // ── SELF-SEE (DESIGN.md, human-approved 2026-07-04): after any panel/
       // overlay change, ALL registered content must be reachable — visible or
       // behind an on-screen expand control. The 2026-07-04 defect: the panel
@@ -7858,7 +7850,8 @@ async function main() {
           // [data-vt-globe] added W1. 2026-12-16: the analyst and Time
           // Machine buttons left the rail; the search field, the way into
           // both, is the registered map control in their place.
-          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", '[data-testid="map-search-input"]']) {
+          if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("self-see: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]", '[data-testid="map-search-input"]']) {
             const el = document.querySelector(sel);
             if (!el) { fails.push(`self-see: map control ${sel} missing`); continue; }
             const r = el.getBoundingClientRect();
@@ -8077,7 +8070,7 @@ async function main() {
               const r = f.getBoundingClientRect(); const body = f.querySelector(".vt-legend-body");
               const host = document.querySelector(".vt-map-page").getBoundingClientRect();
               const over = [];
-              for (const sel of [".vt-map-fs-btn", ".vt-map-globe-btn", ".vt-rail-menu", ".vt-map-search-field", ".vt-nav-fab", ".vt-map-fab", ".vt-map-statusbar"]) {
+              for (const sel of ["[data-vt-rail-btn]", ".vt-map-globe-btn", ".vt-map-search-field", ".vt-nav-fab", ".vt-map-fab", ".vt-map-statusbar"]) { // 2026-12-16: .vt-map-fs-btn and .vt-rail-menu are gone from the page (their controls are behind the gear in the layers sheet); every rail button, whatever it is, stands in their place
                 for (const e of document.querySelectorAll(sel)) { const q = e.getBoundingClientRect(); if (q.width > 0 && q.height > 0 && !(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom)) over.push(sel); }
               }
               let minFont = 99, smallText = "";
@@ -8491,7 +8484,8 @@ async function main() {
           // v2.4 occlusion rule re-checked WITH fields on: enabling a layer
           // grows the attribution strip — it may not spread under controls
           // (the 390px defect this caught: 2-line attribution over zoom-out).
-          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), "[data-vt-fullscreen]", "[data-vt-globe]", '[data-testid="map-search-input"]']) { // 2026-12-16: the search field stands where the analyst and Time Machine buttons stood (it is the way into both)
+          if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("fields-on: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]", '[data-testid="map-search-input"]']) { // 2026-12-16: the search field stands where the analyst and Time Machine buttons stood (it is the way into both)
             const el = document.querySelector(sel);
             if (!el) { fails.push(`fields-on: map control ${sel} missing`); continue; }
             const r = el.getBoundingClientRect();
@@ -13627,14 +13621,15 @@ async function main() {
 
   // ── AUTO-HIDING MAP CONTROLS (GridVision Workstream C item 1, 2026-12-10; lib/chromeAutoHide.ts) ──
   // At 390 / 768 / 1440 / S24 (412x915), with every layer off and the layers panel closed:
-  //   - at rest, after the idle time (3 s), the rail buttons, the style-preset slot, the Legend and the
-  //     status line are at opacity 0, not hit-testable (elementFromPoint at their centre is not them) and
-  //     inert; the nav cluster and the layers button are still there;
+  //   - at rest, after the idle time (3 s), the rail's button (2D/3D; the fullscreen and style buttons left
+  //     the rail 2026-12-16 for the settings popover), the Legend and the status line are at opacity 0, not
+  //     hit-testable (elementFromPoint at their centre is not them) and inert; the nav cluster and the layers
+  //     button are still there;
   //   - a mouse in the middle of the map leaves them faded; a mouse near a faded control (desktop) and a
   //     touch (phone) each bring them back within the fade time; a Tab brings them back;
   //   - a tap on empty map while faded brings them back and opens no card; a tap where a faded rail
   //     button sits only brings them back (the button is not pressed, the map gets nothing);
-  //   - they never fade while: the layers panel, a rail menu or the Time Machine is open, the Legend is
+  //   - they never fade while: the layers panel, the Map settings popover or the Time Machine is open, the Legend is
   //     being dragged (desktop), a Legend airline chip has keyboard focus, a card is open (each asserted
   //     by the hold the page reports AND the controls staying at opacity 1 past the idle time).
   // `--page chromefade` runs this battery alone.
@@ -13643,7 +13638,7 @@ async function main() {
     const cfInfo = {};
     const fail = (m) => cfFailures.push("chrome fade: " + m);
     const IDLE = 3000, FADE = 250;
-    const FADES = "[data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar";
+    const FADES = "[data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar";
     for (const [w, h] of [[390, 844], [768, 1024], [1440, 900], [412, 915]]) {
       const tag = w === 412 ? "s24" : String(w);
       const phone = w < 640;
@@ -13684,7 +13679,9 @@ async function main() {
         const c = await chrome();
         cfInfo[`faded_${tag}_${when}`] = c;
         if (c.attr !== "hidden") return fail(`@${tag} ${when}: not faded (data-vt-chrome=${c.attr}, holds ${JSON.stringify(c.holds)})`);
-        if (c.rows.length < 5) fail(`@${tag} ${when}: only ${c.rows.length} fading controls found (${c.rows.map((r) => r.cls).join(",")})`);
+        // 2026-12-16: exactly the three that fade now, by name (was: at least five, when the rail also held the
+        // fullscreen button and the style menu's slot; both moved behind the gear in the layers sheet)
+        if (c.rows.map((r) => r.cls).sort().join(",") !== "globe,vt-legend-float,vt-map-statusbar") fail(`@${tag} ${when}: the fading controls are ${c.rows.map((r) => r.cls).join(",") || "none"} (exactly the rail's 2D/3D button, the Legend and the status line)`);
         for (const r of c.rows) {
           if (r.op > 0.01) fail(`@${tag} ${when}: ${r.cls} at opacity ${r.op}`);
           if (r.hit) fail(`@${tag} ${when}: ${r.cls} is still hit-testable`);
@@ -13736,7 +13733,7 @@ async function main() {
           if ((await chrome()).attr !== "hidden") fail(`@${tag}: a mouse in the middle of the map brought the controls back`);
         }
         // 2 ── a mouse near a faded control (any width has a mouse)
-        const railBox = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="fullscreen"]').getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; });
+        const railBox = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="globe"]').getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; }); // the rail's one button (was the fullscreen button, 2026-12-16)
         await page.mouse.move(Math.round(railBox.x + 40), Math.round(railBox.y));
         await assertShown("mouse near the rail", FADE);
         await page.screenshot({ path: path.join(OUT, `data-chromefade-shown-${tag}.png`) }).catch(() => {});
@@ -13754,14 +13751,17 @@ async function main() {
           if ((await chrome()).card) fail(`@${tag}: a click on empty map opened a card`);
         }
         // 5 ── a press where a faded rail button sits: back, and the button was NOT pressed
+        // (2026-12-16: the rail's button is the 2D/3D switch; it was the fullscreen button. Same assertion: its
+        // pressed state must not change, and the projection it switches must not either.)
         if (await fadeNow("before press on a faded button")) {
-          const fs0 = await page.evaluate(() => document.querySelector('[data-vt-rail-btn="fullscreen"]').getAttribute("aria-pressed"));
-          const b = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="fullscreen"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          const readBtn = () => page.evaluate(() => ({ pressed: document.querySelector('[data-vt-rail-btn="globe"]').getAttribute("aria-pressed"), proj: (() => { try { return window.__vtMap.getProjection()?.type ?? null; } catch { return null; } })() }));
+          const g0 = await readBtn();
+          const b = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="globe"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
           // straight down at the button with no approach (a tap)
           await page.touchscreen.tap(Math.round(b.x), Math.round(b.y)).catch(() => {});
           await assertShown("tap on a faded button", FADE);
-          const fs1 = await page.evaluate(() => document.querySelector('[data-vt-rail-btn="fullscreen"]').getAttribute("aria-pressed"));
-          if (fs1 !== fs0) fail(`@${tag}: the tap on the faded fullscreen button pressed it (${fs0} -> ${fs1})`);
+          const g1 = await readBtn();
+          if (g1.pressed !== g0.pressed || g1.proj !== g0.proj) fail(`@${tag}: the tap on the faded 2D/3D button pressed it (${JSON.stringify(g0)} -> ${JSON.stringify(g1)})`);
           if ((await chrome()).card) fail(`@${tag}: the tap on a faded button opened a card`);
         }
         // 6 ── Tab while faded: back before focus moves
@@ -13815,10 +13815,17 @@ async function main() {
         await assertHeld("Time Machine open", "time-machine");
         await page.screenshot({ path: path.join(OUT, `data-chromefade-held-tm-${tag}.png`) }).catch(() => {});
         await page.click('[data-vt-timescrub-panel] [aria-label="Close time machine"]', { timeout: 3000 }).catch((e) => fail(`@${tag}: the Time Machine's close control: ${e.message.split("\n")[0]}`));
-        // a rail menu open (the pointer stays on it: a mouse leaving closes it by design)
-        await page.click(".vt-preset-chip", { timeout: 3000 }).catch((e) => fail(`@${tag}: style button: ${e.message.split("\n")[0]}`));
-        await assertHeld("rail menu open", "rail-menu");
-        await page.keyboard.press("Escape");
+        // the Map settings popover open (2026-12-16: it took the rail menu's place; the "rail-menu" hold lost its
+        // subject with the style menu and "settings" holds for the open popover). The pointer is moved off it:
+        // the hold is the popover's, not a mouse resting on a control.
+        {
+          const way = await openMapSettings(page);
+          for (const f of way.fails) fail(`@${tag}: settings popover: ${f}`);
+          if (!way.open) fail(`@${tag}: the settings popover did not open (the hold went untested)`);
+          await page.mouse.move(Math.round(w * 0.3), Math.round(h * 0.5)).catch(() => {});
+          await assertHeld("settings popover open", "settings");
+          for (const f of await closeMapSettings(page, { openedPanel: way.openedPanel })) fail(`@${tag}: settings popover: ${f}`);
+        }
         // the Legend being dragged (its grip bar shows on desktop only)
         if (!phone) {
           const bar = await page.evaluate(() => { const r = document.querySelector(".vt-legend-float-bar")?.getBoundingClientRect(); return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
@@ -14042,11 +14049,15 @@ async function main() {
         await page.waitForTimeout(1500);
         await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 600 }).catch(() => {});
         if (gibsReqs.length) ibFailures.push(`imagerybase ${w}: ${gibsReqs.length} daily-imagery request(s) before Daily was picked (zero-cost-when-off)`);
+        // 2026-12-16: the base styles are in the Map settings popover (layers button, gear); they were the rail's
+        // style menu. The sheet is closed again afterwards, so every reading below is of the page as it was read.
         const pick = async (label) => {
-          await page.click(".vt-preset-chip", { timeout: 3000 });
+          const way = await openMapSettings(page);
+          for (const f of way.fails) ibFailures.push(`imagerybase ${w}: settings: ${f}`);
+          await page.locator(`${SETTINGS_POP} [data-vt-setting="style"] .vt-preset-pill`, { hasText: new RegExp(`^${label}$`) }).first().click({ timeout: 3000 });
           await page.waitForTimeout(250);
-          await page.locator(".vt-preset-pill", { hasText: new RegExp(`^${label}$`) }).first().click({ timeout: 3000 });
-          await page.waitForTimeout(1200);
+          for (const f of await closeMapSettings(page, { openedPanel: way.openedPanel })) ibFailures.push(`imagerybase ${w}: settings: ${f}`);
+          await page.waitForTimeout(950);
         };
         await pick("Daily");
         const st = await page.evaluate(() => {
@@ -15718,11 +15729,15 @@ async function main() {
           return {
             groups: heads.map(label),
             firstVisible: firstVisible ? label(firstVisible) : null,
-            // Part 17 (2026-12-15, Mike): the count line, "On now" (the active
-            // layers, each with its toggle) and the units/time settings sit
-            // above the groups by design — the offset is measured from below them
+            // Part 17 (2026-12-15, Mike): the count line and "On now" (the active
+            // layers, each with its toggle) sit above the groups by design: the
+            // offset is measured from below On now. 2026-12-16: the units/time
+            // settings left this spot for the settings popover, so the reference
+            // moved UP from the settings' bottom edge to On now's: anything put
+            // between On now and the groups now counts against the limit
             firstVisibleOffset: firstVisible ? Math.round(firstVisible.getBoundingClientRect().top - Math.max(pr.top,
-              ...[...panel.querySelectorAll(".vt-units-toggle")].map((u) => u.getBoundingClientRect().bottom))) : null,
+              ...[...panel.querySelectorAll("[data-testid=layers-on-now]")].map((u) => u.getBoundingClientRect().bottom))) : null,
+            firstVisibleWhole: firstVisible ? (() => { const r = firstVisible.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 24, r.top + r.height / 2); return !!hit && (hit === firstVisible || firstVisible.contains(hit)); })() : false,
             onNow: (() => { const o = panel.querySelector("[data-testid=layers-on-now]"); const c = panel.querySelector("[data-testid=layers-count-line]");
               if (!o || !c) return null;
               const firstGroup = heads[0]?.getBoundingClientRect().top ?? Infinity;
@@ -15736,7 +15751,8 @@ async function main() {
             dashExpanded: dashHead ? dashHead.getAttribute("aria-expanded") : null,
             dashCount: (dash?.querySelector("[data-vt-dashboards-count]")?.textContent || "").trim(),
             dashLabel: dashHead ? label(dashHead) : null,
-            units: !!panel.querySelector(".vt-units-toggle"),
+            settingsRows: panel.querySelectorAll(".vt-units-toggle, [data-testid=time-display-toggle], .vt-credits-link, [data-vt-terrain-exag], [data-vt-fullscreen]").length,
+            gear: (() => { const g = panel.querySelector(".vt-layer-panel-head [data-vt-map-settings]"); if (!g) return null; const r = g.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { w: Math.round(r.width), h: Math.round(r.height), hit: !!hit && (hit === g || g.contains(hit)) }; })(),
             panel: { left: Math.round(pr.left), right: Math.round(pr.right), top: Math.round(pr.top), bottom: Math.round(pr.bottom) },
             vw: window.innerWidth, vh,
             pageOverflowX: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
@@ -15747,7 +15763,9 @@ async function main() {
         if (top.groups[0] !== "Live tracking" || top.groups[1] !== "Base") poFailures.push(`panelorder: the groups start ${JSON.stringify(top.groups.slice(0, 2))} (must be Live tracking, then Base)`);
         if (top.firstExpanded !== "true") poFailures.push("panelorder: Live tracking is not open on a fresh visit");
         if (top.layerRowsInView < 3) poFailures.push(`panelorder: only ${top.layerRowsInView} layer row(s) are in view when the panel opens (the layers must be what it opens on)`);
-        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below the settings (something besides the count line, On now and the settings is stacked above the layer groups)`);
+        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below On now (something besides the count line and On now is stacked above the layer groups)`);
+        // hd-3 (2026-12-16): "wholly in view" also means nothing lies on it: the group's head is on top where a person reads its name
+        if (top.firstVisible && !top.firstVisibleWhole) poFailures.push(`panelorder: the first group's head ("${top.firstVisible}") is in the panel's box but something lies over it`);
         if (!top.onNow) poFailures.push("panelorder: no count line + On now section at the top of the panel (Part 17)");
         else {
           if (!/^\d+ on, \d+ off$/.test(top.onNow.count)) poFailures.push(`panelorder: count line reads "${top.onNow.count}" (want "N on, M off")`);
@@ -15760,7 +15778,16 @@ async function main() {
         if (top.dashExpanded !== "false") poFailures.push(`panelorder: Dashboards & data is not collapsed on a fresh visit (aria-expanded=${top.dashExpanded})`);
         if (top.dashLabel !== "Dashboards & data") poFailures.push(`panelorder: the group reads "${top.dashLabel}"`);
         if (top.dashCount !== `${PO_LAUNCHERS.length} pages`) poFailures.push(`panelorder: the group's head says "${top.dashCount}" (${PO_LAUNCHERS.length} launchers are pinned)`);
-        if (!top.units) poFailures.push("panelorder: the unit switch left the panel (it stays until the settings popover exists)");
+        // 2026-12-16: the settings popover exists, so the unit switch left the panel as this line said it would
+        // (was: the unit switch must still be in the panel). Stronger pair: no settings row is left in the panel,
+        // AND the gear that leads to them is in the panel's head, on top at its centre, a 44 px target on a phone
+        // (the mapsettings battery opens it and works every setting).
+        if (top.settingsRows) poFailures.push(`panelorder: ${top.settingsRows} settings control(s) (units, time, credits, exaggeration, fullscreen) are in the panel's own rows; they live behind the gear`);
+        if (!top.gear) poFailures.push("panelorder: no gear in the panel's head (the way to units, time, map style, exaggeration, fullscreen and credits)");
+        else {
+          if (!top.gear.hit) poFailures.push("panelorder: the gear in the panel's head is covered");
+          if (vp.w < 640 && (top.gear.w < 44 || top.gear.h < 44)) poFailures.push(`panelorder: the gear is ${top.gear.w}x${top.gear.h} px on a phone (44 px touch target)`);
+        }
         if (top.panel.right > top.vw + 1 || top.panel.left < -1 || top.panel.bottom > top.vh + 1 || top.panel.top < -1) poFailures.push(`panelorder: the panel leaves the window: ${JSON.stringify(top.panel)} in ${top.vw}x${top.vh}`);
         if (top.pageOverflowX > 1) poFailures.push(`panelorder: the page overflows sideways by ${top.pageOverflowX}px`);
         await page.screenshot({ path: shot });
@@ -15901,6 +15928,444 @@ async function main() {
                      tti: null, perf: {}, failures: poFailures, warnings: [], info: { panelOrder: poInfo } });
     }
   }
+  // ── MAP SETTINGS battery (2026-12-16; components/MapSettings over lib/mapSettings). Owner's layout: "Style
+  // presets, fullscreen, units, exaggeration: one settings popover behind a gear in the layers sheet." It takes the
+  // place of the RAIL MENU battery (the base-map-style menu was the rail's only menu, and it moved here): that one
+  // opened the menu the way a person does and held it to "moves nothing, covers no control, inside the viewport,
+  // every option reachable (44 px on a phone), closes on a second press, Escape and a press outside, and the same
+  // with the analyst pane or the Time Machine open". The popover is held to the same, plus what is new.
+  // At 390, the S24 viewport (412x915, DPR 2), 768 and 1440:
+  //   rail      the left rail holds exactly the 2D/3D button, 44x44, in the top slot (its top edge is the search
+  //             field's); no fullscreen or style button, no rail menu, no settings row in the sheet's own rows
+  //   gear      in the sheet's header row, a named button that says it opens a popup, on top at its centre, a 44 px
+  //             target on a phone; on a phone the header's three buttons (about, gear, close) are all on top (the
+  //             search field over that row stops short of them)
+  //   popover   one press opens it and focus moves inside; it is a named dialog inside the viewport and the map
+  //             page, never over the gear, and its box meets no control outside the layers column; the six rows
+  //             are there in the owner's order with plain labels; every control in it is reachable, and at least
+  //             44 px tall below 768 px
+  //   closes    on the gear (focus back on the gear), on Escape (focus back on the gear; the SHEET stays open:
+  //             the Escape goes no further), and on a press outside (focus is not left on
+  //             a removed control)
+  //   works     Units flips the status line's scale between miles and kilometres and saves; Time flips to Zulu
+  //             and back and saves; Map style changes the base map (Night, then Natural) and a chart view reads
+  //             pressed; Terrain exaggeration is disabled with its reason while 3D terrain is off, and with it on
+  //             the slider moves the terrain's exaggeration and saves it; Fullscreen enters and leaves, and can be
+  //             left again from a closed sheet (layers button, gear); Credits opens the credits page in a new tab
+  //   panels    with the analyst pane, and with the Time Machine, open: the popover still opens inside the
+  //             viewport, meets no control outside the layers column, and every control in it is reachable
+  // `--page mapsettings` runs this battery alone.
+  if (!only || only === "data" || only === "mapsettings") {
+    PAGE_FIXTURES = {};
+    // every assertion below is its own `failures.push(` line (the counter scripts/program_status.sh keeps of the
+    // harness's rules counts those): the RAIL MENU battery this one replaces was written that way
+    const failures = [];
+    const stInfo = {};
+    const base = `http://127.0.0.1:${port}`;
+    // a flat terrarium tile (100 m everywhere) so 3D terrain can turn on without the network
+    const demPng = (() => {
+      const png = new PNG({ width: 256, height: 256 });
+      for (let i = 0; i < 256 * 256; i++) { png.data[i * 4] = 128; png.data[i * 4 + 1] = 100; png.data[i * 4 + 2] = 0; png.data[i * 4 + 3] = 255; }
+      return PNG.sync.write(png);
+    })();
+    const ST_VIEWPORTS = [
+      { w: 390, h: 844, dpr: 1, tag: "390", touch: true },
+      { w: 412, h: 915, dpr: 2, tag: "s24", touch: true },
+      { w: 768, h: 1024, dpr: 1, tag: "768", touch: true },
+      { w: 1440, h: 900, dpr: 1, tag: "1440", touch: false },
+    ];
+    for (const vp of ST_VIEWPORTS) {
+      const tag = vp.tag;
+      const pre = `map settings @${tag}: `;
+      const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dpr,
+        hasTouch: vp.touch, isMobile: vp.touch && vp.w < 640 });
+      await ctx.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.startsWith(base)) return route.continue();
+        if (/tiles\.mapterhorn\.com\/tilejson\.json/.test(u)) {
+          return route.fulfill({ status: 200, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({
+            tilejson: "2.2.0", tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.png"], minzoom: 0, maxzoom: 12, encoding: "terrarium" }) });
+        }
+        if (/(?:tiles\.mapterhorn\.com|elevation-tiles-prod\/terrarium)\/\d+\/\d+\/\d+\.(?:png|webp)/.test(u)) {
+          return route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: demPng });
+        }
+        return route.abort();
+      });
+      const page = await ctx.newPage();
+      const errs = [];
+      page.on("pageerror", (e) => errs.push(e.message));
+      const press = (loc) => (vp.touch ? loc.tap({ timeout: 4000 }) : loc.click({ timeout: 4000 }));
+      const pressAt = async (x, y) => {
+        if (vp.touch) await page.touchscreen.tap(x, y);
+        else { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.up(); }
+        await page.waitForTimeout(300);
+      };
+      // headless renders on software GL, so the page raises its device notice (on a phone it sits over the open
+      // sheet); close it the way a user would. It can arrive seconds after the map does: every phase asks again.
+      const dismissNotice = async () => {
+        const x = page.locator('.vt-device-notice button[aria-label="Dismiss"]');
+        if (await x.count()) { await x.first().click({ timeout: 1500 }).catch(() => {}); await page.waitForTimeout(120); }
+      };
+      const popOpen = async () => (await page.locator(SETTINGS_POP).count()) > 0;
+      const focusOn = () => page.evaluate(({ gear, pop }) => {
+        const a = document.activeElement;
+        return { gear: !!a && a === document.querySelector(gear), inPop: !!a && !!a.closest(pop), connected: !!a && a.isConnected, tag: a ? a.tagName : null };
+      }, { gear: SETTINGS_GEAR, pop: SETTINGS_POP });
+      // the popover against the page: inside the viewport and the map page, never over the gear, and its box meets
+      // no control outside the layers column (a control there is drawn above the sheet, so above the popover too)
+      // BY ITS GEAR (lead review 2026-12-16): a control the popover stops short of can move after the popover was
+      // placed (the nav cluster slides inboard for 0.2 s after the sheet opens). Pressed inside that slide, the
+      // popover sat at the foot of the sheet at 1440 as a 148 px scrolling strip, and every check here passed
+      // (it was inside the page, off the gear, and each control could be scrolled to). So, once the page has had
+      // 0.35 s to settle: when nothing drawn above the sheet stands in the popover's columns under the gear, the
+      // popover opens right under its gear, whole, with no inner scroll.
+      const geometry = async () => { await page.waitForTimeout(350); return page.evaluate(({ gear, pop }) => {
+        const fails = [];
+        const p = document.querySelector(pop), g = document.querySelector(gear);
+        if (!p || !g) return { fails: ["the popover or the gear is not on the page"], box: null };
+        const m = p.getBoundingClientRect(), gr = g.getBoundingClientRect();
+        {
+          const ABOVE = ".vt-map-search-field, .vt-nav-fab, .vt-nav-cluster > *, .vt-analyst-panel, .vt-timescrub-panel, .vt-site-card, .vt-legend-float, .vt-device-notice, .vt-time-axis-badge, .vt-aero-card, .vt-nuke-timebar";
+          const natural = p.scrollHeight + 2;
+          const pgb = document.querySelector(".vt-map-page").getBoundingClientRect().bottom;
+          const want = { top: gr.bottom, bottom: gr.bottom + 6 + natural + 6 };
+          const inWay = [...document.querySelectorAll(ABOVE)].filter((el) => {
+            const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+            if (cs.display === "none" || cs.visibility === "hidden" || r.width < 1 || r.height < 1) return false;
+            return r.right > m.left && r.left < m.right && r.bottom > want.top && r.top < want.bottom;
+          });
+          if (!inWay.length && want.bottom <= pgb - 8) {
+            if (m.top - gr.bottom > 16) fails.push(`the popover opened ${Math.round(m.top - gr.bottom)} px below its gear with nothing in the way (it belongs right under it)`);
+            if (p.scrollHeight - p.clientHeight > 1) fails.push(`the popover is cut to ${Math.round(m.height)} px and scrolls inside (${p.scrollHeight} px of rows) although the room under the gear is free`);
+          }
+        }
+        const area = (r) => { const w = Math.min(m.right, r.right) - Math.max(m.left, r.left), h = Math.min(m.bottom, r.bottom) - Math.max(m.top, r.top); return w > 0.5 && h > 0.5 ? w * h : 0; };
+        if (m.width < 200 || m.height < 120) fails.push(`the popover is ${Math.round(m.width)}x${Math.round(m.height)} px (too small to use)`);
+        if (m.left < -0.5 || m.top < -0.5 || m.right > innerWidth + 0.5 || m.bottom > innerHeight + 0.5) fails.push(`the popover leaves the viewport (l=${Math.round(m.left)} t=${Math.round(m.top)} r=${Math.round(m.right)} b=${Math.round(m.bottom)} of ${innerWidth}x${innerHeight})`);
+        const pg = document.querySelector(".vt-map-page").getBoundingClientRect();
+        if (m.bottom > pg.bottom + 0.5 || m.top < pg.top - 0.5 || m.left < pg.left - 0.5 || m.right > pg.right + 0.5) fails.push(`the popover leaves the map page (t=${Math.round(m.top)} b=${Math.round(m.bottom)}, page ${Math.round(pg.top)}..${Math.round(pg.bottom)})`);
+        if (area(gr) > 0) fails.push("the popover covers the gear");
+        const gHit = document.elementFromPoint(gr.left + gr.width / 2, gr.top + gr.height / 2);
+        if (!gHit || !(gHit === g || g.contains(gHit))) fails.push("the gear is not on top at its centre with the popover open");
+        const col = document.querySelector(".vt-map-controls");
+        const hit = new Set();
+        for (const el of document.querySelectorAll(".vt-map-page button, .vt-map-page a[href], .vt-map-page input, .vt-map-page select, .vt-map-page textarea, .vt-map-page [role='button'], .vt-legend-float, .vt-analyst-panel, .vt-timescrub-panel, .vt-site-card, .vt-aero-card, .vt-map-statusbar, .vt-device-notice, .vt-nuke-timebar, .vt-time-axis-badge, .vt-map-search-field")) {
+          if (col && col.contains(el)) continue;
+          const cs = getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          if (cs.display === "none" || cs.visibility === "hidden" || r.width < 1 || r.height < 1) continue;
+          if (area(r) > 0) hit.add(`<${el.tagName.toLowerCase()} class='${String(el.className).slice(0, 30)}'>`);
+        }
+        if (hit.size) fails.push(`the popover's box meets ${hit.size} control(s) outside the layers column: ${[...hit].slice(0, 3).join(", ")}`);
+        if (p.getAttribute("role") !== "dialog" || p.getAttribute("aria-label") !== "Map settings") fails.push(`the popover is role=${p.getAttribute("role")} named "${p.getAttribute("aria-label")}" (a dialog named "Map settings")`);
+        if (g.getAttribute("aria-controls") !== p.id || !p.id) fails.push("the gear's aria-controls does not name the popover");
+        return { fails, box: { l: Math.round(m.left), t: Math.round(m.top), w: Math.round(m.width), h: Math.round(m.height) }, side: p.getAttribute("data-vt-settings-side"), scroll: p.getAttribute("data-vt-settings-scroll") };
+      }, { gear: SETTINGS_GEAR, pop: SETTINGS_POP }); };
+      // every control in the popover: reachable, and a 44 px target below 768 px
+      const everyControl = async (who) => {
+        const n = await page.locator(`${SETTINGS_POP} :is(button, a[href], input)`).count();
+        if (n < 17) failures.push(pre + `${who}: only ${n} controls in the popover (2 unit pills, 3 time pills, 9 style options, the slider, fullscreen, credits = 17)`);
+        for (let i = 0; i < n; i++) {
+          const c = await settingsControl(page, ":is(button, a[href], input)", `${who}: control ${i + 1}`, i);
+          for (const f of c.fails) failures.push(pre + (c.state ? f.replace(/control \d+/, `"${c.state.text || "slider"}"`) : f));
+        }
+        return n;
+      };
+      const ls = (k) => page.evaluate((key) => { try { return localStorage.getItem(key); } catch { return null; } }, k);
+      const pillIn = (setting, name) => page.locator(`${SETTINGS_POP} [data-vt-setting="${setting}"] button`, { hasText: name instanceof RegExp ? name : new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }).first();
+      const pressedOf = (loc) => loc.getAttribute("aria-pressed").catch(() => null);
+      try {
+        await page.goto(`${base}/app#/data`, { waitUntil: "load", timeout: 30000 });
+        for (let i = 0; i < 80; i++) {
+          if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton") && !!document.querySelector("[data-vt-map-search]"))) break;
+          await page.waitForTimeout(250);
+        }
+        await page.waitForTimeout(1500);
+        await page.waitForSelector(".vt-device-notice", { timeout: 4000 }).catch(() => {});
+        await dismissNotice();
+
+        // 1 ── the rail: the 2D/3D button alone, in the top slot
+        const rail = await page.evaluate((gone) => {
+          const rows = [...document.querySelectorAll("[data-vt-rail-btn]")].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { k: el.getAttribute("data-vt-rail-btn"), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
+          });
+          const pg = document.querySelector(".vt-map-page").getBoundingClientRect();
+          const sf = document.querySelector(".vt-map-search-field")?.getBoundingClientRect();
+          return { rows, gone: document.querySelectorAll(gone).length, pageTop: pg.top, pageLeft: pg.left, searchTop: sf ? Math.round(sf.top * 10) / 10 : null,
+            sheet: !!document.querySelector(".vt-layer-panel"), fab: !!document.querySelector(".vt-map-fab") };
+        }, SETTINGS_GONE);
+        stInfo[`rail_${tag}`] = rail.rows.map((r) => `${r.k}@${r.left},${r.top - rail.pageTop} ${r.w}x${r.h}`).join(" ");
+        if (rail.gone) failures.push(pre + `${rail.gone} control(s) that moved behind the gear are still on the page at rest`);
+        if (rail.rows.map((r) => r.k).join(",") !== "globe") failures.push(pre + `the rail holds ${rail.rows.map((r) => r.k).join(", ") || "nothing"}, not the 2D/3D button alone`);
+        else {
+          const r = rail.rows[0];
+          if (Math.abs(r.w - 44) > 0.5 || Math.abs(r.h - 44) > 0.5) failures.push(pre + `the rail's button is ${r.w}x${r.h}, not 44x44`);
+          if (Math.abs(r.top - rail.pageTop - 12) > 0.5 || Math.abs(r.left - rail.pageLeft - 12) > 0.5) failures.push(pre + `the rail's button sits at ${r.left - rail.pageLeft},${r.top - rail.pageTop} in the page, not in the top slot (12,12): a hole was left above it`);
+          if (rail.searchTop != null && Math.abs(r.top - rail.searchTop) > 0.5) failures.push(pre + `the rail's button (top ${r.top}) and the search field (top ${rail.searchTop}) do not share a top edge`);
+        }
+        if (rail.sheet || !rail.fab) failures.push(pre + "the layers sheet is open on a first visit, or there is no layers button");
+        await wakeChrome(page);
+        await page.screenshot({ path: path.join(OUT, `data-mapsettings-rail-${tag}.png`) }).catch(() => {});
+
+        // 2 ── the gear, in the sheet's header row
+        const way = await openMapSettings(page, { press });
+        for (const f of way.fails) failures.push(pre + f);
+        if (!way.open) throw new Error("the settings popover never opened");
+        await dismissNotice();
+        if (!(await popOpen())) { // the notice's close button was a press outside: open it again
+          for (const f of (await openMapSettings(page, { press })).fails) failures.push(pre + f);
+        }
+        if (vp.w < 640) {
+          // phone: the search field lies over the header row; none of the row's buttons may sit under it
+          const head = await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].map((b) => {
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { name: b.getAttribute("aria-label"), ok: !!hit && (hit === b || b.contains(hit)), under: hit ? String(hit.className || hit.tagName).slice(0, 30) : "nothing", w: Math.round(r.width), h: Math.round(r.height) };
+          }));
+          stInfo[`head_${tag}`] = head.map((b) => `${b.name} ${b.w}x${b.h}${b.ok ? "" : " COVERED"}`).join(" | ");
+          if (head.length !== 3) failures.push(pre + `the sheet's header holds ${head.length} buttons (about data labels, the gear, close)`);
+          for (const b of head) {
+            if (!b.ok) failures.push(pre + `the header's "${b.name}" button is covered by ${b.under}`);
+            if (b.w < 43.5 || b.h < 43.5) failures.push(pre + `the header's "${b.name}" button is ${b.w}x${b.h} px on a phone`);
+          }
+        }
+
+        // 3 ── the popover: focus inside, placed, six rows in order, every control reachable
+        const f0 = await focusOn();
+        if (!f0.inPop) failures.push(pre + `opening the popover left focus on <${f0.tag}> outside it (it must move inside)`);
+        const g0 = await geometry();
+        stInfo[`open_${tag}`] = { box: g0.box, side: g0.side, scroll: g0.scroll };
+        for (const f of g0.fails) failures.push(pre + f);
+        const rows = await page.$$eval(`${SETTINGS_POP} [data-vt-setting]`, (els) => els.map((e) => ({ k: e.getAttribute("data-vt-setting"),
+          label: (e.querySelector(".vt-map-settings-label, .vt-credits-link")?.textContent || "").trim() })));
+        if (rows.map((r) => r.k).join(",") !== "units,time,style,exaggeration,fullscreen,credits") failures.push(pre + `the popover's rows are ${rows.map((r) => r.k).join(", ")} (units, time, style, exaggeration, fullscreen, credits)`);
+        if (rows.map((r) => r.label).join("|") !== "Units|Time|Map style|Terrain exaggeration|Fullscreen|Credits") failures.push(pre + `the rows are labelled ${rows.map((r) => r.label).join(" | ")}`);
+        stInfo[`controls_${tag}`] = await everyControl("at rest");
+        await page.screenshot({ path: path.join(OUT, `data-mapsettings-open-${tag}.png`), animations: "disabled" }).catch(() => {});
+
+        // 4 ── closes three ways
+        const gearLoc = page.locator(SETTINGS_GEAR);
+        await press(gearLoc); await page.waitForTimeout(250);
+        if (await popOpen()) failures.push(pre + "a second press on the gear did not close the popover");
+        else if (!(await focusOn()).gear) failures.push(pre + "closed by the gear, focus is not on the gear");
+        await page.screenshot({ path: path.join(OUT, `data-mapsettings-head-${tag}.png`), animations: "disabled" }).catch(() => {});
+        await press(gearLoc); await page.waitForTimeout(250);
+        if (!(await popOpen())) failures.push(pre + "the popover did not reopen on the next press");
+        else if (!(await focusOn()).inPop) failures.push(pre + "reopened, focus did not move inside the popover");
+        await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+        if (await popOpen()) failures.push(pre + "Escape did not close the popover");
+        if (!(await page.locator(".vt-layer-panel").count())) failures.push(pre + "the Escape that closed the popover closed the layers sheet too (the gear went with it)");
+        else if (!(await focusOn()).gear) failures.push(pre + "closed by Escape, focus is not on the gear");
+        // a spot outside the map that is not a control (the top bar's blank stretch): a press there closes the
+        // popover without touching the map or navigating
+        const outside = await page.evaluate(() => {
+          for (const fx of [0.5, 0.42, 0.6, 0.35, 0.7]) {
+            const x = Math.round(innerWidth * fx), y = 22;
+            const el = document.elementFromPoint(x, y);
+            if (el && !el.closest("a, button, input, select, [role='button'], .vt-map-page")) return { x, y };
+          }
+          return null;
+        });
+        if (!outside) failures.push(pre + "no blank spot in the top bar to press outside the popover (harness needs one)");
+        else {
+          if (!(await page.locator(".vt-layer-panel").count())) await press(page.locator(".vt-map-fab").first()).catch(() => {});
+          await press(gearLoc).catch(() => {}); await page.waitForTimeout(250);
+          if (!(await popOpen())) failures.push(pre + "the popover did not reopen after Escape");
+          await pressAt(outside.x, outside.y);
+          if (await popOpen()) failures.push(pre + "a press outside did not close the popover");
+          const f = await focusOn();
+          if (!f.connected) failures.push(pre + "after a press outside, focus is left on a control that is no longer on the page");
+          if (!(await page.locator(".vt-layer-panel").count())) failures.push(pre + "a press outside the popover closed the layers sheet too");
+        }
+
+        // 5 ── each entry works
+        for (const f of (await openMapSettings(page, { press })).fails) failures.push(pre + f);
+        // units: the status line's scale is a rendered distance (lib/units through MapScaleReadout)
+        const scale = () => page.evaluate(() => document.querySelector(".vt-statusbar-scale")?.getAttribute("aria-label") ?? null);
+        const u0 = { scale: await scale(), saved: await ls("vt-units") };
+        if (!/ (mi|ft)$/.test(u0.scale || "")) failures.push(pre + `units: the scale reads "${u0.scale}" before anything was pressed (miles by default)`);
+        await press(pillIn("units", "km · °C")); await page.waitForTimeout(350);
+        const u1 = { scale: await scale(), saved: await ls("vt-units"), pressed: await pressedOf(pillIn("units", "km · °C")) };
+        if (!/ (km|m)$/.test(u1.scale || "") || u1.saved !== "metric" || u1.pressed !== "true") failures.push(pre + `units: after "km · °C" the scale reads "${u1.scale}", saved "${u1.saved}", pressed ${u1.pressed}`);
+        if (!(await popOpen())) failures.push(pre + "units: picking a unit system closed the popover");
+        await press(pillIn("units", "mi · °F")); await page.waitForTimeout(350);
+        const u2 = { scale: await scale(), saved: await ls("vt-units") };
+        if (!/ (mi|ft)$/.test(u2.scale || "") || u2.saved !== "imperial") failures.push(pre + `units: after "mi · °F" the scale reads "${u2.scale}", saved "${u2.saved}"`);
+        stInfo[`units_${tag}`] = `${u0.scale} -> ${u1.scale} -> ${u2.scale}`;
+        // time
+        const zulu = pillIn("time", "Zulu"), local = pillIn("time", /^Local/);
+        const t0 = { local: await pressedOf(local), zulu: await pressedOf(zulu) };
+        if (t0.local !== "true" || t0.zulu !== "false") failures.push(pre + `time: Local is not the pressed setting on a first visit (${JSON.stringify(t0)})`);
+        await press(zulu); await page.waitForTimeout(250);
+        const t1 = { zulu: await pressedOf(zulu), local: await pressedOf(local), saved: await ls("vt-time-display") };
+        if (t1.zulu !== "true" || t1.local !== "false" || t1.saved !== "zulu") failures.push(pre + `time: after Zulu the setting reads ${JSON.stringify(t1)}`);
+        await press(local); await page.waitForTimeout(250);
+        const t2 = { local: await pressedOf(local), saved: await ls("vt-time-display") };
+        if (t2.local !== "true" || t2.saved !== "local") failures.push(pre + `time: after Local the setting reads ${JSON.stringify(t2)}`);
+        if (!(await page.locator(`${SETTINGS_POP} [data-testid="time-display-toggle"] button`).count())) failures.push(pre + "time: the time setting's group lost its test hook");
+        // chart view (the style row's second group): the pressed option follows the pick
+        await press(pillIn("style", "VFR Sectional")); await page.waitForTimeout(350);
+        if ((await pressedOf(pillIn("style", "VFR Sectional"))) !== "true") failures.push(pre + "map style: VFR Sectional does not read pressed after it was picked");
+        if (!(await popOpen())) failures.push(pre + "map style: picking a chart view closed the popover");
+        await press(pillIn("style", "Satellite")); await page.waitForTimeout(350);
+        if ((await pressedOf(pillIn("style", "Satellite"))) !== "true") failures.push(pre + "map style: Satellite does not read pressed after it was picked");
+        // terrain exaggeration, 3D terrain off: there, disabled, and says why
+        const ex = () => page.evaluate((pop) => {
+          const p = document.querySelector(pop);
+          const i = p?.querySelector("[data-vt-terrain-exag]");
+          const note = p?.querySelector("[data-vt-exag-off]");
+          const t = window.__vtMap?.getTerrain?.();
+          return { there: !!i, disabled: !!i?.disabled, value: i ? Number(i.value) : null, max: i ? Number(i.max) : null, note: note ? (note.textContent || "").trim() : null,
+            noteShown: !!note && note.getBoundingClientRect().height > 0, terrain: t ? t.exaggeration : null,
+            saved: (() => { try { return localStorage.getItem("vt-terrain-exag"); } catch { return null; } })() };
+        }, SETTINGS_POP);
+        const e0 = await ex();
+        if (!e0.there) failures.push(pre + "terrain exaggeration: the slider is not in the popover");
+        else if (!e0.disabled || !e0.noteShown || !/terrain/i.test(e0.note || "")) failures.push(pre + `terrain exaggeration: with 3D terrain off the slider must be disabled and say why (${JSON.stringify(e0)})`);
+        // …3D terrain on (its own switch in the sheet), then the slider moves the terrain
+        for (const f of await closeMapSettings(page)) failures.push(pre + f);
+        const tsw = page.locator('[data-vt-layer="terrain"] [role="switch"]').first();
+        for (let round = 0; round < 6 && !(await tsw.count()); round++) {
+          const more = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+          if (!(await more.count())) break;
+          await more.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(100);
+        }
+        if (!(await tsw.count())) failures.push(pre + "terrain exaggeration: no Terrain (3D relief) row in the layers sheet to turn on");
+        else {
+          for (let a = 0; a < 3 && (await tsw.getAttribute("aria-checked").catch(() => null)) !== "true"; a++) {
+            await page.evaluate(() => document.querySelector('[data-vt-layer="terrain"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+            await dismissNotice();
+            await tsw.click({ timeout: 3000 }).catch(() => {});
+            await page.waitForTimeout(600);
+          }
+          const meshed = await page.waitForFunction(() => !!window.__vtMap?.getTerrain?.(), null, { timeout: 20000 }).then(() => true).catch(() => false);
+          if (!meshed) failures.push(pre + "terrain exaggeration: 3D terrain never came on (the slider could not be tried)");
+          else {
+            const moved = await page.evaluate(() => { const n = document.querySelector("[data-vt-exag-moved]"); return n ? (n.textContent || "").trim() : null; });
+            if (!moved || !/Map settings/.test(moved)) failures.push(pre + `terrain exaggeration: the Terrain row does not say where its slider went ("${moved}")`);
+            await dismissNotice();
+            for (const f of (await openMapSettings(page, { press })).fails) failures.push(pre + f);
+            const e1 = await ex();
+            if (e1.disabled || e1.noteShown) failures.push(pre + `terrain exaggeration: with 3D terrain on the slider is still disabled (${JSON.stringify(e1)})`);
+            for (const f of (await settingsControl(page, "[data-vt-terrain-exag]", "terrain exaggeration slider")).fails) failures.push(pre + f);
+            await page.locator(`${SETTINGS_POP} [data-vt-terrain-exag]`).focus();
+            await page.keyboard.press("End"); await page.waitForTimeout(700);
+            const e2 = await ex();
+            if (!(e2.value > e1.value) || e2.value !== e2.max) failures.push(pre + `terrain exaggeration: End did not take the slider to its top (${e1.value} -> ${e2.value}, max ${e2.max})`);
+            if (e2.terrain == null || Math.abs(e2.terrain - e2.value) > 0.051) failures.push(pre + `terrain exaggeration: the slider reads ${e2.value} and the terrain is drawn at ${e2.terrain}`);
+            if (Math.abs(Number(e2.saved) - e2.value) > 0.051) failures.push(pre + `terrain exaggeration: ${e2.value} was not saved (${e2.saved})`);
+            await page.keyboard.press("Home"); await page.waitForTimeout(700);
+            const e3 = await ex();
+            if (e3.value !== 1 || e3.terrain == null || Math.abs(e3.terrain - 1) > 0.051) failures.push(pre + `terrain exaggeration: Home left the slider at ${e3.value} and the terrain at ${e3.terrain} (1.0)`);
+            // back to the default the page shipped with (1.3)
+            for (let k = 0; k < 3; k++) await page.keyboard.press("ArrowRight");
+            await page.waitForTimeout(700);
+            const e4 = await ex();
+            if (Math.abs(e4.value - 1.3) > 0.051 || e4.terrain == null || Math.abs(e4.terrain - 1.3) > 0.051) failures.push(pre + `terrain exaggeration: three steps up from 1.0 read ${e4.value}, terrain ${e4.terrain} (1.3)`);
+            if (!(await popOpen())) failures.push(pre + "terrain exaggeration: moving the slider closed the popover");
+            stInfo[`exag_${tag}`] = `${e1.value} -> ${e2.value} (terrain ${e2.terrain}) -> ${e3.value} -> ${e4.value}`;
+            await page.screenshot({ path: path.join(OUT, `data-mapsettings-terrain-${tag}.png`), animations: "disabled" }).catch(() => {});
+            for (const f of await closeMapSettings(page)) failures.push(pre + f);
+          }
+          // terrain off again: the page goes on as it was found
+          for (let a = 0; a < 3 && (await tsw.getAttribute("aria-checked").catch(() => null)) !== "false"; a++) {
+            await page.evaluate(() => document.querySelector('[data-vt-layer="terrain"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+            await dismissNotice();
+            await tsw.click({ timeout: 3000 }).catch(() => {});
+            await page.waitForTimeout(600);
+          }
+          if ((await tsw.getAttribute("aria-checked").catch(() => null)) !== "false") failures.push(pre + "terrain exaggeration: 3D terrain would not turn off again");
+        }
+        // fullscreen and map style (the two that left the rail): present, reachable, and they work
+        await dismissNotice();
+        for (const f of await movedRailControls(page, { press })) failures.push(pre + f);
+        // fullscreen, left from a CLOSED sheet: the layers button is still on the map in fullscreen
+        const way2 = await openMapSettings(page, { press });
+        for (const f of way2.fails) failures.push(pre + f);
+        await press(page.locator(`${SETTINGS_POP} [data-vt-fullscreen]`)).catch(() => {});
+        await page.waitForTimeout(350);
+        const gFs = await geometry();
+        for (const f of gFs.fails) failures.push(pre + `in fullscreen: ${f}`);
+        await page.screenshot({ path: path.join(OUT, `data-mapsettings-fullscreen-${tag}.png`), animations: "disabled" }).catch(() => {});
+        for (const f of await closeMapSettings(page, { openedPanel: true })) failures.push(pre + f);
+        const inFs = await page.evaluate(() => {
+          const fab = document.querySelector(".vt-map-fab");
+          const r = fab?.getBoundingClientRect();
+          const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+          return { on: document.body.classList.contains("vt-map-fullscreen"), sheet: !!document.querySelector(".vt-layer-panel"),
+            fab: !!fab && !!hit && (hit === fab || fab.contains(hit)) && r.top >= 0 && r.right <= innerWidth };
+        });
+        if (!inFs.on) failures.push(pre + "fullscreen: closing the popover and the sheet left fullscreen (it must stay until asked)");
+        if (inFs.sheet) failures.push(pre + "fullscreen: the sheet did not close");
+        if (!inFs.fab) failures.push(pre + "fullscreen: with the sheet closed there is no layers button on screen (no way back out of fullscreen)");
+        const way3 = await openMapSettings(page, { press });
+        for (const f of way3.fails) failures.push(pre + `leaving fullscreen: ${f}`);
+        for (const f of (await settingsControl(page, "[data-vt-fullscreen]", "leaving fullscreen: the toggle")).fails) failures.push(pre + f);
+        await press(page.locator(`${SETTINGS_POP} [data-vt-fullscreen]`)).catch(() => {});
+        await page.waitForTimeout(350);
+        if (await page.evaluate(() => document.body.classList.contains("vt-map-fullscreen"))) failures.push(pre + "fullscreen: could not be left through the layers button and the gear");
+        // credits: the credits page, in a new tab; the map keeps its view
+        const credits = page.locator(`${SETTINGS_POP} a.vt-credits-link`);
+        const cAttr = await credits.evaluate((a) => ({ href: a.getAttribute("href"), target: a.getAttribute("target") })).catch(() => null);
+        if (!cAttr || cAttr.href !== "/credits" || cAttr.target !== "_blank") failures.push(pre + `credits: the link is ${JSON.stringify(cAttr)} (the credits page, in a new tab)`);
+        const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 8000 }).catch(() => null), press(credits).catch(() => {})]);
+        if (!tab) failures.push(pre + "credits: pressing Credits opened no page");
+        else {
+          await tab.waitForLoadState("load", { timeout: 15000 }).catch(() => {});
+          const where = new URL(tab.url()).pathname;
+          const text = await tab.waitForFunction(() => (document.body.innerText || "").length > 200 ? document.body.innerText.slice(0, 4000) : null, null, { timeout: 10000 }).then((h) => h.jsonValue()).catch(() => "");
+          if (where !== "/credits") failures.push(pre + `credits: the new tab is at ${where}, not /credits`);
+          if (!/credit/i.test(text)) failures.push(pre + "credits: the new tab does not show the credits page");
+          await tab.close().catch(() => {});
+        }
+        if ((await page.evaluate(() => window.location.hash)) !== "#/data") failures.push(pre + "credits: the map page navigated away");
+        for (const f of await closeMapSettings(page, { openedPanel: way3.openedPanel })) failures.push(pre + f);
+
+        // 6 ── with the analyst pane, and with the Time Machine, open
+        const panels = [
+          { tag: "analyst", open: () => openAnalystFromSearch(page), panel: "[data-vt-analyst-panel]", ready: "[data-vt-analyst-input]", close: '[data-vt-analyst-panel] [aria-label="Close analyst"]' },
+          { tag: "timescrub", open: () => openTimeMachineFromSearch(page, { ordinary: true }), panel: "[data-vt-timescrub-panel]", ready: "[data-vt-timescrub-slider]", close: '[data-vt-timescrub-panel] [aria-label="Close time machine"]' },
+        ];
+        for (const sc of panels) {
+          await dismissNotice();
+          await wakeChrome(page);
+          await sc.open().catch(() => {});
+          await page.waitForSelector(sc.ready, { timeout: 8000 }).catch(() => null);
+          await page.waitForTimeout(450); // the panel's 0.18s entry animation
+          if (!(await page.locator(sc.panel).count())) { failures.push(pre + `+${sc.tag}: the panel did not open, so the combination was not checked`); continue; }
+          const w = await openMapSettings(page, { press });
+          for (const f of w.fails) failures.push(pre + `+${sc.tag}: ${f}`);
+          if (w.open) {
+            const g = await geometry();
+            stInfo[`open_${sc.tag}_${tag}`] = { box: g.box, scroll: g.scroll };
+            for (const f of g.fails) failures.push(pre + `+${sc.tag}: ${f}`);
+            await everyControl(`+${sc.tag}`);
+            if (!(await page.locator(sc.panel).count())) failures.push(pre + `+${sc.tag}: opening the settings closed the panel`);
+            await page.screenshot({ path: path.join(OUT, `data-mapsettings-open-${sc.tag}-${tag}.png`), animations: "disabled" }).catch(() => {});
+            await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+            if (await popOpen()) failures.push(pre + `+${sc.tag}: Escape did not close the popover`);
+            if (!(await page.locator(sc.panel).count())) failures.push(pre + `+${sc.tag}: the Escape that closed the popover closed the panel too`);
+          }
+          if (w.openedPanel) await page.click('.vt-layer-panel [aria-label="Collapse layers panel"]', { timeout: 3000 }).catch(() => {});
+          await page.click(sc.close, { timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(250);
+          if (await page.locator(sc.panel).count()) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); }
+          if (await page.locator(sc.panel).count()) failures.push(pre + `+${sc.tag}: the panel would not close afterwards (close control and Escape)`);
+        }
+        if (await popOpen()) { failures.push(pre + "the popover was left open at the end of its checks"); await page.keyboard.press("Escape"); }
+      } catch (e) {
+        failures.push(pre + "battery stopped: " + String(e?.message || e).split("\n")[0]);
+      }
+      for (const e of errs) failures.push(pre + "pageerror: " + e);
+      await ctx.close();
+    }
+    console.log("\n[MAP SETTINGS] " + JSON.stringify(stInfo) + (failures.length ? "\n  ✗ " + failures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-mapsettings", width: 1440, label: "mapsettings", screenshot: path.join(OUT, "data-mapsettings-open-1440.png"),
+                   tti: null, perf: {}, failures, warnings: [], info: { mapsettings: stInfo } });
+  }
+
   // ── MAP SEARCH battery (2026-12-10; GridVision Workstream C item 3, first slice; components/MapSearch.tsx over
   // lib/search/mapSearch.ts). Aircraft (the 10,000-row fixture) and Satellites (678 real CelesTrak GP records through
   // the __vtOrbitalGpFixture seam) on, at 1440, 768 and 390:
@@ -15919,8 +16384,9 @@ async function main() {
   //   view      "Replay this view" with nothing typed (and for "time machine") opens the Time Machine on the view, the
   //             slider spanning the last 6 hours
   //   rail      (2026-12-16; owner: the analyst and the Time Machine "leave the main view") at 1440, 768, 390 and the
-  //             S24 viewport (412x915): the rail holds exactly fullscreen, globe and style, evenly spaced with no hole,
-  //             and neither removed button; the sheet AT REST (field pressed, nothing typed) shows "Replay this view"
+  //             S24 viewport (412x915): the rail holds exactly the 2D/3D button, in the top slot with no hole (the
+  //             fullscreen and style buttons moved behind the gear in the layers sheet later the same day: both
+  //             are checked there, present, reachable and working), and neither removed button; the sheet AT REST (field pressed, nothing typed) shows "Replay this view"
   //             and "Ask the analyst", each 44 px tall below 768 px; each opens its panel and closes the sheet; the
   //             analyst's code is not requested before its entry is pressed, and no question is ever sent; a panel
   //             closed while focus is inside it (its X; Escape from its close button) parks focus on the search
@@ -16043,7 +16509,7 @@ async function main() {
           if (!root) return { missing: true };
           const boxes = [root.querySelector(".vt-map-search-field"), root.querySelector(".vt-map-search-sheet")].filter(Boolean).map((e) => e.getBoundingClientRect());
           const over = [];
-          for (const sel of [".vt-map-fs-btn", "[data-vt-rail-btn]", ".vt-rail-menu", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", ".vt-time-axis-badge", "[data-vt-timescrub-panel]", "nav"]) {
+          for (const sel of ["[data-vt-rail-btn]", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", ".vt-time-axis-badge", "[data-vt-timescrub-panel]", "nav"]) { // 2026-12-16: .vt-map-fs-btn and .vt-rail-menu no longer exist (settings popover); [data-vt-rail-btn] is the whole rail
             for (const e of document.querySelectorAll(sel)) {
               if (root.contains(e) || e.contains(root)) continue;
               const cs = getComputedStyle(e); const q = e.getBoundingClientRect();
@@ -16310,25 +16776,32 @@ async function main() {
           await page.waitForTimeout(250);
         }
         await page.waitForTimeout(1500);
-        // 1 ── the rail: three buttons, no hole, neither removed button
+        // 1 ── the rail: one button (2D/3D) in the top slot, no hole, neither removed button
+        // (2026-12-16, settings popover: was "exactly fullscreen, globe, style, 50 px apart". The fullscreen and
+        // style buttons moved behind the gear in the layers sheet; movedRailControls below is the stronger pair:
+        // both absent from the rail, and each present, on top, a 44 px target below 768 px, and working.)
         const rail = await page.evaluate((gone) => {
           const rows = [...document.querySelectorAll("[data-vt-rail-btn]")].map((el) => {
             const r = el.getBoundingClientRect();
             return { k: el.getAttribute("data-vt-rail-btn"), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
           }).sort((a, b) => a.top - b.top);
-          return { rows, gone: document.querySelectorAll(gone).length, labels: [...document.querySelectorAll(".vt-map-page button[aria-label]")].map((b) => b.getAttribute("aria-label")).filter((l) => /analyst|time machine/i.test(l || "")) };
+          const pg = document.querySelector(".vt-map-page").getBoundingClientRect();
+          const sf = document.querySelector(".vt-map-search-field")?.getBoundingClientRect();
+          return { rows, pageTop: pg.top, pageLeft: pg.left, searchTop: sf ? Math.round(sf.top * 10) / 10 : null,
+            gone: document.querySelectorAll(gone).length, labels: [...document.querySelectorAll(".vt-map-page button[aria-label]")].map((b) => b.getAttribute("aria-label")).filter((l) => /analyst|time machine/i.test(l || "")) };
         }, RAIL_GONE);
         msInfo[`rail_${tag}`] = rail.rows.map((r) => `${r.k}@${r.top}`).join(" ");
         if (rail.gone) fail(`${rail.gone} analyst / Time Machine rail button(s) on the page`);
         if (rail.labels.length) fail(`a standing button labelled ${JSON.stringify(rail.labels)} is on the map page`);
-        if (rail.rows.map((r) => r.k).join(",") !== "fullscreen,globe,style") fail(`the rail holds ${rail.rows.map((r) => r.k).join(", ") || "nothing"} (top to bottom), not fullscreen, globe, style`);
+        if (rail.rows.map((r) => r.k).join(",") !== "globe") fail(`the rail holds ${rail.rows.map((r) => r.k).join(", ") || "nothing"} (top to bottom), not the 2D/3D button alone`);
         else {
           for (const r of rail.rows) if (Math.abs(r.w - 44) > 0.5 || Math.abs(r.h - 44) > 0.5) fail(`rail button ${r.k} is ${r.w}x${r.h}, not 44x44`);
-          if (new Set(rail.rows.map((r) => r.left)).size !== 1) fail(`the rail's buttons do not share one left edge (${rail.rows.map((r) => r.left).join(", ")})`);
-          const steps = rail.rows.slice(1).map((r, i) => Math.round((r.top - rail.rows[i].top) * 10) / 10);
-          if (new Set(steps).size !== 1) fail(`the rail has a hole: its buttons are ${steps.join(" and ")} px apart (tops ${rail.rows.map((r) => r.top).join(", ")})`);
-          else if (Math.abs(steps[0] - 50) > 0.5) fail(`the rail's buttons are ${steps[0]} px apart, not 50 (44 px button + 6 px gap)`);
+          const r = rail.rows[0];
+          // no hole: the one button is in the top slot (12 px in from the page's top-left, the search field's top edge)
+          if (Math.abs(r.top - rail.pageTop - 12) > 0.5 || Math.abs(r.left - rail.pageLeft - 12) > 0.5) fail(`the rail has a hole: its button sits at ${r.left - rail.pageLeft},${r.top - rail.pageTop} in the page, not in the top slot (12,12)`);
+          if (rail.searchTop != null && Math.abs(r.top - rail.searchTop) > 0.5) fail(`the rail's button (top ${r.top}) and the search field (top ${rail.searchTop}) do not share a top edge`);
         }
+        for (const f of await movedRailControls(page)) fail(`moved off the rail: ${f}`);
         await wakeChrome(page);
         await page.screenshot({ path: path.join(OUT, `data-mapsearch-rail-${tag}.png`) }).catch(() => {});
         if (chunkReqs.length) fail(`panel code was requested before anything was opened (${chunkReqs.join(", ")}): closed must load none`);

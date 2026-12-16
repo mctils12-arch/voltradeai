@@ -12,7 +12,7 @@ import {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const none: ChromeSnapshot = {
-  panelOpen: false, analystOpen: false, timeMachineOpen: false, cardOpen: false, railMenuOpen: false,
+  panelOpen: false, analystOpen: false, timeMachineOpen: false, cardOpen: false, settingsOpen: false,
   dialogOpen: false, focusInControl: false, pressedOnControl: false, mouseOverControl: false,
   legendOpenAfterTouch: false,
 };
@@ -67,6 +67,18 @@ test("holds: never fades while any applies; a hold that appears while faded brin
   assert.deepEqual(holdsFrom({ ...none, panelOpen: true, mouseOverControl: true }), ["layers-panel", "hover"]);
   // a phone: the Legend opened by a finger is being read, and a finger cannot hover over it
   assert.deepEqual(holdsFrom({ ...none, legendOpenAfterTouch: true }), ["legend-touch"]);
+  // 2026-12-16: the Map settings popover (the gear in the layers sheet) took the rail menu's place: the style
+  // menu left the rail, so the "rail-menu" hold lost its subject and "settings" holds for the open popover
+  assert.deepEqual(holdsFrom({ ...none, settingsOpen: true }), ["settings"]);
+});
+
+test("the settings hold reads the open popover the page renders, and nothing still names the rail menu", () => {
+  const dom = fs.readFileSync(path.join(here, "chromeAutoHideDom.ts"), "utf8");
+  assert.match(dom, /settingsOpen: !!root\.querySelector\("\[data-vt-map-settings-pop\]"\)/);
+  const shell = fs.readFileSync(path.join(here, "..", "components", "MapSettings.tsx"), "utf8");
+  assert.match(shell, /\n\s+data-vt-map-settings-pop\n/, "the popover carries the attribute the hold looks for");
+  assert.ok(!/vt-rail-menu|rail-menu|railMenu/.test(dom), "the DOM side still looks for a rail menu");
+  assert.ok(!CHROME_FADE_SELECTOR.includes("rail-menu"), "the fade list still names the rail's menu slot");
 });
 
 test("near: within 64 px of a faded control's box; a press on a faded control is swallowed, one on open map is not", () => {
@@ -91,7 +103,7 @@ test("the CSS fades exactly CHROME_FADE_SELECTOR, hides from hit-testing, and dr
   const list = CHROME_FADE_SELECTOR.split(",").map((x) => x.trim()).join(", ");
   const hidden = new RegExp(`\\.vt-map-page\\[data-vt-chrome="hidden"\\] :is\\(${list.replace(/[[\]().-]/g, "\\$&")}\\) \\{\\s*opacity: 0; pointer-events: none;`);
   assert.match(css, hidden);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*:is\(\[data-vt-rail-btn\], \.vt-rail-menu, \.vt-legend-float, \.vt-map-statusbar\) \{ transition: none; \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^}]*:is\(\[data-vt-rail-btn\], \.vt-legend-float, \.vt-map-statusbar\) \{ transition: none; \}/);
   // the nav cluster and the layers button are not faded
   assert.ok(!/vt-map-nav|vt-map-fab/.test(CHROME_FADE_SELECTOR));
 });

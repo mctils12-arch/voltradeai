@@ -3300,22 +3300,15 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 @media (max-width: 639px) {
   body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
-.vt-map-fs-btn {
-  position: absolute; top: 12px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-fs-btn:hover { color: var(--accent-bright); }
-
-/* W1 globe/flat projection toggle — stacked directly under the fullscreen
-   button (top-left column; the layers panel owns the right edge, the
-   zoom/scale controls own bottom-left, so this column collides with
-   nothing). Same 44px control family as the fullscreen button. */
+/* THE LEFT RAIL holds one button: the globe/flat projection toggle (W1), in
+   the top slot. The fullscreen button (was top 12) and the base-map-style
+   menu (was top 112) left the rail on 2026-12-16 (owner's layout: "Style
+   presets, fullscreen, units, exaggeration: one settings popover behind a
+   gear in the layers sheet"); the 2D/3D switch moves up from 62 so the rail
+   has no hole. Top-left column: the layers panel owns the right edge, the
+   status line the bottom-left, so this column collides with nothing. */
 .vt-map-globe-btn {
-  position: absolute; top: 62px; left: 12px; z-index: 10;
+  position: absolute; top: 12px; left: 12px; z-index: 10;
   width: 44px; height: 44px; border-radius: 10px;
   display: inline-flex; align-items: center; justify-content: center;
   background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
@@ -3327,53 +3320,67 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-map-globe-btn:active:not(:disabled) { transform: scale(0.96); }
 .vt-map-globe-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* RAIL MENU (components/RailMenu + lib/railFlyout) — the one layout for a
-   menu opened from the top-left icon rail. Owner report 2026-11-19: "when
-   you click on the mountain, it covers the other icon and moves down. Why
-   does it move? It's where I have my mouse" — the style menu was an in-flow
-   sibling of its button inside a centring inline-flex row, so the taller
-   menu re-centred the 44px button 23px lower, over the button beneath it.
-   Now the SLOT is a fixed 44px box and the menu is absolutely positioned out
-   of flow: opening it cannot move or cover a rail button. RailMenu writes
-   left/top/max-width/max-height (right of the rail, inside the page, clear
-   of other controls); the values below are only the pre-measure fallback. */
-.vt-rail-menu {
-  position: absolute; left: 12px; z-index: 10;
-  display: flex; width: 44px; height: 44px;
+/* MAP SETTINGS (components/MapSettings + lib/mapSettings; owner's layout
+   2026-12-16) — the gear in the layers sheet's header and the one popover
+   behind it: units, time, map style, terrain exaggeration, fullscreen,
+   credits. The popover is a sibling of the sheet inside the layers column
+   (.vt-map-controls); MapSettings writes left/top/max-width/max-height from
+   layout (below the gear, inside the page, clear of the controls drawn above
+   the sheet); the values below are only the pre-measure fallback. It reuses
+   the sheet's own surface and the .vt-preset-pill / .vt-units-toggle /
+   .vt-field-slider controls that stood elsewhere: no new visual family. */
+.vt-map-settings-btn[aria-expanded="true"] { color: var(--accent); background: rgba(77, 159, 255, 0.12); }
+.vt-map-settings-pop {
+  position: absolute; top: 52px; right: 8px; z-index: 2;
+  width: 304px; max-width: calc(100% - 16px);
+  display: flex; flex-direction: column;
+  padding: 10px 12px 5px;
+  background: var(--bg-secondary); color: var(--text-primary);
+  border: 1px solid rgba(77, 159, 255, 0.25); border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  font-family: var(--font-body);
+  overflow: hidden auto; overscroll-behavior: contain;
 }
-/* open: above the panels beside the rail, so a menu that found no free spot
-   is still usable rather than hidden under one */
-.vt-rail-menu-open { z-index: 20; }
-.vt-rail-flyout {
-  position: absolute; left: calc(100% + 6px); top: 0;
-  width: max-content; max-width: calc(100vw - 70px);
+/* a row keeps its own height: a popover shorter than its rows scrolls, it
+   never squeezes them into each other */
+.vt-map-settings-pop > * { flex: 0 0 auto; }
+.vt-map-settings-title {
+  padding-bottom: 2px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--text-secondary);
 }
-/* a page shorter than the menu: it scrolls inside its max-height (only then —
-   an always-on overflow would clip the pill rows' drop shadows) */
-.vt-rail-flyout[data-vt-rail-scroll="true"] { overflow-y: auto; overscroll-behavior: contain; }
-/* Style presets (worldview-globe G1) — THIRD and last button in the top-left
-   control column (2026-07-22: human "should look the same as those other
-   icons and not be placed behind them" — was overlapping the fullscreen
-   button at the same 12/12 slot). Collapsed = a 44px icon button matching
-   fullscreen/globe; hover/click opens the base-style pills to the
-   RIGHT as a rail menu; mouse-leave closes.
-   162 → 112 (2026-12-16): the analyst button (112) and the Time Machine
-   button (212) left the rail (owner: both "leave the main view"; they open
-   from the search sheet), so the style button moves up into the freed slot
-   and the rail is three buttons with no hole: 12 / 62 / 112. */
-.vt-preset-switch { top: 112px; }
-.vt-preset-chip {
-  appearance: none; flex: 0 0 auto;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  transition: color 0.15s;
+/* label, then its control on the same line; a control too wide for the line
+   (a long time-zone name) drops under its label instead of overflowing */
+.vt-map-settings-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 32px; padding: 5px 0; }
+.vt-map-settings-row + .vt-map-settings-row { border-top: 1px solid rgba(77, 159, 255, 0.1); }
+/* label above its controls (map style's two groups, the slider and its note) */
+.vt-map-settings-row-stack { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
+.vt-map-settings-foot { justify-content: space-between; }
+.vt-map-settings-inline { display: inline-flex; align-items: center; gap: 10px; }
+.vt-map-settings-label { flex: 0 0 auto; min-width: 44px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.vt-map-settings-note { font-size: 11px; line-height: 1.4; color: var(--text-tertiary); }
+.vt-map-settings-pop .vt-units-toggle { margin: 0; }
+.vt-map-settings-pop .vt-preset-pills { flex-wrap: wrap; align-self: flex-start; box-shadow: none; }
+.vt-map-settings-pop .vt-preset-pill { padding: 6px 10px; font-size: 0.75rem; }
+.vt-map-settings-pop .vt-field-slider { flex: 1 1 auto; }
+.vt-map-settings-pop .vt-credits-link { margin: 0; }
+.vt-map-settings-pop .vt-preset-pill.vt-map-settings-fs { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(77, 159, 255, 0.25); }
+.vt-map-settings-pop .vt-preset-pill:disabled, .vt-map-settings-pop input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+/* below 768px every control in the popover is a 44px touch target (DESIGN.md) */
+@media (max-width: 767px) {
+  .vt-map-settings-pop .vt-preset-pill { min-height: 44px; min-width: 44px; }
+  .vt-map-settings-pop .vt-credits-link { min-height: 44px; min-width: 44px; justify-content: center; }
+  .vt-map-settings-pop .vt-field-slider input[type="range"] { min-height: 44px; }
 }
-.vt-preset-chip:hover { color: var(--accent-bright); }
-.vt-preset-open .vt-preset-chip { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-/* the pop-out row of base-style pills, to the right of the icon */
+/* phone: the search field lies over the open sheet's header row. It stops
+   short of the header's three buttons (about data labels, the gear, close)
+   so none of them sits under it; while the search itself is in use (its
+   sheet open) it takes its full width back. Was: the field covered the
+   "about data labels" button whenever the sheet was open below 580px. */
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { width: min(360px, calc(100% - 220px)); }
+}
+/* a row of base-style pills (Map settings: the map style and chart view groups) */
 .vt-preset-pills {
   display: inline-flex; align-items: center; gap: 2px; padding: 3px;
   background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.2);
@@ -3394,18 +3401,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 @media (max-width: 480px) {
   .vt-preset-pills { padding: 2px; }
   .vt-preset-pill { padding: 6px 10px; font-size: 0.72rem; }
-}
-/* FAA chart base views (lib/aeroCharts) — the preset popout becomes two
-   stacked pill rows (base style, then chart view). Wraps instead of running
-   off-screen at 390px. */
-.vt-preset-pop {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
-}
-.vt-preset-pop .vt-preset-pills { flex-wrap: wrap; }
-/* phone: every option in the menu is a 44px touch target (DESIGN.md) — the
-   base-style row was shorter than the 44px chart row */
-@media (max-width: 480px) {
-  .vt-preset-pop .vt-preset-pill { min-height: 44px; min-width: 44px; }
 }
 /* chart freshness card: top-centre, clear of the left control column and
    the top-right layers button; honesty tone on the left rule */
@@ -3465,16 +3460,16 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-aero-card-op { min-height: 32px; }
   .vt-aero-card-cov { display: none; }
 }
-/* Units toggle in the layers panel — reuses the .vt-preset-pill visuals but
-   its own container (decoupled 2026-07-22 when the map preset switch became
-   a top-left icon button): a static boxed inline row, never positioned. */
+/* Units and time toggles (Map settings) — reuse the .vt-preset-pill visuals
+   in their own container (decoupled 2026-07-22 from the map preset switch):
+   a static boxed inline row, never positioned. */
 .vt-units-toggle {
   display: inline-flex; align-items: center; gap: 2px;
   margin: 6px 10px 2px; padding: 3px;
   background: rgba(8, 16, 30, 0.6); border: 1px solid rgba(77, 159, 255, 0.16);
   border-radius: 12px;
 }
-/* Credits link (2026-12-15): small, after the units pills; every source's
+/* Credits link (2026-12-15; the last row of Map settings): every source's
    credit and licence lives on /credits. */
 .vt-credits-link {
   margin-left: 8px; padding: 4px 6px; font-size: 11px; color: #8fa3c0;
@@ -6562,15 +6557,15 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
    CHROME_FADE_SELECTOR (a test keeps them equal). Hidden = transparent and
    not hit-testable (the elements are also `inert`, so not focusable). The
    nav cluster and the layers button are not in the list: they never fade. */
-.vt-map-page :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) {
+.vt-map-page :is([data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar) {
   transition: opacity 250ms ease;
 }
-.vt-map-page[data-vt-chrome="hidden"] :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) {
+.vt-map-page[data-vt-chrome="hidden"] :is([data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar) {
   opacity: 0; pointer-events: none;
 }
 @media (prefers-reduced-motion: reduce) {
   /* no animated fade: they still hide, at once */
-  .vt-map-page :is([data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar) { transition: none; }
+  .vt-map-page :is([data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar) { transition: none; }
 }
 
 /* ── the map's one search field (GridVision Workstream C item 3, first slice,

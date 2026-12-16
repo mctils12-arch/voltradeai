@@ -37,7 +37,7 @@ export function attachChromeAutoHide(root: HTMLElement, opts: { now?: () => numb
   let lastWasTouch = false;
 
   const fading = (): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(CHROME_FADE_SELECTOR))
-    // a rail menu's flyout lives inside its slot: only the top-level fading elements
+    // only the top-level fading elements (one nested inside another fades with it)
     .filter((el) => !el.parentElement?.closest(CHROME_FADE_SELECTOR));
   const boxes = (): Box[] => fading().map((el) => el.getBoundingClientRect())
     .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
@@ -73,7 +73,7 @@ export function attachChromeAutoHide(root: HTMLElement, opts: { now?: () => numb
       analystOpen: root.getAttribute("data-vt-analyst-open") === "true",
       timeMachineOpen: root.getAttribute("data-vt-timescrub-open") === "true",
       cardOpen: !!root.querySelector(".vt-site-card:not(.vt-site-card-min)"),
-      railMenuOpen: !!root.querySelector(".vt-rail-menu-open"),
+      settingsOpen: !!root.querySelector("[data-vt-map-settings-pop]"),
       dialogOpen: !!root.querySelector('[role="dialog"]:not(.vt-site-card-min)'),
       focusInControl,
       pressedOnControl,

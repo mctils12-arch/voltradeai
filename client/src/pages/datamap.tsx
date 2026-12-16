@@ -125,7 +125,7 @@ import { idbGetCatalog, idbSetCatalog, catalogPlan, staleCatalogNote } from "@/l
 // class-representative form drawn at its live position on the globe.
 import MapNavCluster from "@/components/MapNavCluster";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
-import { RailMenu } from "@/components/RailMenu";
+import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
 import { ArcLayer } from "@/lib/orbital/arcLayer";
 // FLIGHT TRACK 3D (design_handoff_flight_track_3d, human-approved,
@@ -3617,10 +3617,14 @@ export default function DataMapPage() {
     // terrain layer keeps its own persisted on/off state independently.
     try { const p = window.localStorage.getItem("vt-map-preset") || "natural"; return p === "terrain" ? "natural" : p; } catch { return "natural"; }
   });
-  // preset popout (human 2026-07-21): collapsed chip in the top-left,
-  // expands to the right on hover/click, collapses on mouse-leave. The
-  // open/close behaviour and the placement live in components/RailMenu.
-  const [presetOpen, setPresetOpen] = useState(false);
+  // MAP SETTINGS (owner's layout 2026-12-16: "Style presets, fullscreen,
+  // units, exaggeration: one settings popover behind a gear in the layers
+  // sheet"): the gear sits in the layers sheet's header; the popover's
+  // open/close behaviour and placement live in components/MapSettings. It
+  // belongs to the sheet, so it closes with it.
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsBtnRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { if (!panelOpen) setSettingsOpen(false); }, [panelOpen]);
   // A4 "Daily" base (lib/baseImagery): NASA GIBS true color for the Time
   // Machine's date (yesterday when live). Followed in the axis effect below.
   const [dailyImageryDate, setDailyImageryDate] = useState<string>(() => gibsDateForAxis(getTimeAxis(), Date.now()).dateISO);
@@ -5063,7 +5067,7 @@ export default function DataMapPage() {
     try {
       if (window.sessionStorage.getItem("vt-gl-safe-mode") === "1") {
         window.sessionStorage.removeItem("vt-gl-safe-mode");
-        setDeviceNotice("Recovered from a 3D graphics crash — terrain exaggeration was reset to keep the map stable. You can raise it again in the Terrain layer.");
+        setDeviceNotice("Recovered from a 3D graphics crash — terrain exaggeration was reset to keep the map stable. You can raise it again in Map settings (the gear in the layers panel).");
       }
     } catch {}
   }, []);
@@ -5306,7 +5310,7 @@ export default function DataMapPage() {
   // early return makes it free when nothing is selected.
   const selArrowRef = useRef<HTMLButtonElement | null>(null);
   // the map chrome the arrow must never cover
-  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, [data-vt-rail-btn], .vt-map-fs-btn, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
+  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, [data-vt-rail-btn], .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
   useEffect(() => {
     if (!mapReady) return;
     const map = mapRef.current;
@@ -15918,68 +15922,11 @@ export default function DataMapPage() {
             </button>
           </div>
         )}
+        {/* Terrain exaggeration moved to Map settings (the gear in this sheet's
+            header) on 2026-12-16; the row says where, so nobody hunts for it */}
         {l.id === "terrain" && on && (
-          <div className="vt-field-controls" role="group" aria-label="Terrain relief controls">
-            {/* ONE vertical datum (user question 2026-07-20 "is it supposed
-                to?"): exaggeration scales terrain AND flight-track heights
-                together — otherwise a plane at 10k ft would render inside a
-                mountain drawn 3× taller. Displayed numbers stay true. */}
-            <label className="vt-field-slider"
-                   title="Scales ALL vertical relief — terrain and flight-track heights share one datum so planes never sink into stretched mountains; displayed altitudes stay true">
-              <span style={{ letterSpacing: "1.5px", fontSize: "10px", color: "var(--text-tertiary)" }}>
-                EXAG
-              </span>
-              <input
-                type="range" min={TERRAIN_EXAG_MIN} max={maxExag} step={0.1}
-                value={terrainExag}
-                aria-label="Terrain vertical exaggeration — scales terrain and flight-track heights together"
-                data-vt-terrain-exag
-                onChange={(e) => {
-                  // clamp to the device ceiling (weak GPUs crashed at 3.0)
-                  const v = Math.min(maxExag, Number(e.target.value));
-                  setTerrainExag(v);
-                  terrainExagRef.current = v; // live value for every reader
-                  // rAF-COALESCED APPLY (human 2026-07-20: "when you would
-                  // slide there was bugs"): a drag fires dozens of input
-                  // events per second, and each one re-applied the terrain
-                  // mesh AND rebuilt the whole curtain — GL thrash, visible
-                  // glitching. Now the label updates per event (cheap) and
-                  // the mesh/datum/curtain apply once per frame at the
-                  // LATEST value.
-                  if (exagRafRef.current == null) {
-                    exagRafRef.current = requestAnimationFrame(() => {
-                      exagRafRef.current = null;
-                      const map = mapRef.current;
-                      const vv = terrainExagRef.current;
-                      try {
-                        const t = map?.getTerrain?.();
-                        if (map && t) map.setTerrain({ source: (t as any).source, exaggeration: vv } as any);
-                        // altScale stays 1 (true-altitude datum) — but the
-                        // clamp heights changed with the mesh, so the fleet
-                        // re-datums against the new exaggeration
-                        (window as any).__vtAir?.setAltScale?.(1);
-                        airRebuildRef.current?.();
-                      } catch {}
-                    });
-                  }
-                  // the TRACK rebuild is the heavy half (thousands of
-                  // terrain queries, cache datum-flushed each time) — a
-                  // per-frame rebuild during the drag was the "very laggy"
-                  // report; trail re-datums once, 250ms after the last move
-                  if (exagTrailTimerRef.current != null) window.clearTimeout(exagTrailTimerRef.current);
-                  exagTrailTimerRef.current = window.setTimeout(() => {
-                    exagTrailTimerRef.current = null;
-                    try { repaintTrail3d(); } catch {}
-                  }, 250);
-                }}
-              />
-              <span style={{ fontSize: "11.5px", fontVariantNumeric: "tabular-nums", marginLeft: "auto" }}>
-                {terrainExag.toFixed(1)}×
-              </span>
-            </label>
-            {/* design ref (human 2026-07-20): the row is JUST the compact
-                EXAG slider + value — the full approved explainer lives
-                behind the ⓘ (registry description), verbatim */}
+          <div className="vt-layer-desc" role="note" data-vt-exag-moved>
+            Vertical exaggeration ({terrainExag.toFixed(1)}×) is set in Map settings, the gear at the top of this panel.
           </div>
         )}
         {(l as any).field && on && (
@@ -16614,6 +16561,202 @@ export default function DataMapPage() {
   // ON NOW (Part 17, 2026-12-15): every active layer, in panel order, with its
   // own toggle, right under the count line — nothing to scroll for. A region
   // family is one row here too ("Power grid — 7 of 163 regions on").
+  // MAP SETTINGS rows — what the popover behind the gear in the layers sheet's
+  // header holds (shell: components/MapSettings; owner's layout 2026-12-16:
+  // "Style presets, fullscreen, units, exaggeration: one settings popover
+  // behind a gear in the layers sheet"). Every control is the one that stood
+  // elsewhere, moved with its behaviour and its saved value: Units and Time
+  // came from the top of this panel, Map style from the left rail's menu,
+  // Terrain exaggeration from the Terrain layer's row, Fullscreen from the
+  // left rail, Credits from beside the unit pills. A setting that cannot
+  // apply right now is shown disabled with the reason, never hidden.
+  const renderMapSettings = () => {
+    // on exactly when the Terrain layer's own row reads on (where the slider stood)
+    const terrainLayer = layers.find((l) => l.id === "terrain");
+    const terrainOn = !!terrainLayer && isLayerOn(terrainLayer);
+    return (
+      <>
+        <div className="vt-map-settings-title">Map settings</div>
+        {/* Site-wide unit system (human directive 2026-07-13): every
+            measurement in cards/panels renders through lib/units.ts.
+            Open cards keep their units until reopened. */}
+        <div className="vt-map-settings-row" data-vt-setting="units">
+          <span className="vt-map-settings-label">Units</span>
+          <div className="vt-units-toggle" role="group" aria-label="Unit system">
+            {([["imperial", "mi · °F"], ["metric", "km · °C"]] as const).map(([id, label]) => (
+              <button key={id}
+                      className={`vt-preset-pill${unitSystem === id ? " vt-preset-pill-on" : ""}`}
+                      aria-pressed={unitSystem === id}
+                      onClick={() => setUnits(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Site-wide time display (Part 16, 2026-12-15): every clock time
+            on the map (ETA, ETD, track labels, plan changes, airport
+            programs) renders through lib/timeDisplay.ts. Local is the
+            device's own zone; Destination uses the selected flight's
+            destination airport and falls back to Local without one. */}
+        <div className="vt-map-settings-row" data-vt-setting="time">
+          <span className="vt-map-settings-label">Time</span>
+          <div className="vt-units-toggle" role="group" aria-label="Time display" data-testid="time-display-toggle" style={{ flexWrap: "wrap" }}>
+            {(["local", "zulu", "dest"] as const).map((id) => (
+              <button key={id}
+                      className={`vt-preset-pill${timeMode === id ? " vt-preset-pill-on" : ""}`}
+                      aria-pressed={timeMode === id}
+                      title={id === "dest" ? "Destination airport's local time for the selected flight (Local when there is none)" : undefined}
+                      aria-label={id === "dest" ? "Destination airport local time" : undefined}
+                      onClick={() => setTimeMode(id)}>
+                {timeModeLabel(id, Date.now())}
+              </button>
+            ))}
+          </div>
+        </div>
+        {/* Style presets (worldview-globe G1): real-first geographic looks
+            for the BASE map. "Terrain" preset dropped 2026-07-22 (it only
+            duplicated Natural + the Layers-tab 3D-relief toggle). The space
+            frame draws no base map, so both groups are disabled there, with
+            the reason (they were hidden with the rail's button before). */}
+        <div className="vt-map-settings-row vt-map-settings-row-stack" data-vt-setting="style">
+          <span className="vt-map-settings-label">Map style</span>
+          <div className="vt-preset-pills" role="group" aria-label="Map style preset">
+            {([
+              ["natural", "Natural"],
+              ["daily", "Daily"],
+              ["night", "Night"],
+              ["minimal", "Minimal"],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                className={`vt-preset-pill${mapPreset === id ? " vt-preset-pill-on" : ""}`}
+                aria-pressed={mapPreset === id}
+                disabled={spaceActive}
+                onClick={() => setMapPreset(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {/* FAA chart base views (lib/aeroCharts): the opacity slider is in
+              the on-map chart card; Satellite = chart off. */}
+          <div className="vt-preset-pills vt-aero-pills" role="group" aria-label="Aeronautical chart view">
+            {([
+              ["satellite", "Satellite"],
+              ["sectional", "VFR Sectional"],
+              ["tac", "VFR Terminal"],
+              ["ifrlow", "IFR Low"],
+              ["ifrhigh", "IFR High"],
+            ] as ReadonlyArray<readonly [AeroViewId, string]>).map(([id, label]) => (
+              <button
+                key={id}
+                className={`vt-preset-pill${aeroView.view === id ? " vt-preset-pill-on" : ""}`}
+                aria-pressed={aeroView.view === id}
+                disabled={spaceActive}
+                title={id === "satellite" ? "No chart — satellite imagery only" : `${aeroMeta[id].label} (FAA) — not for navigation`}
+                onClick={() => dispatchAero({ type: "setView", view: id })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {spaceActive && (
+            <span className="vt-map-settings-note" role="note">The map style applies to the Earth map. Zoom back in to change it.</span>
+          )}
+        </div>
+        {/* ONE vertical datum (user question 2026-07-20 "is it supposed
+            to?"): exaggeration scales terrain AND flight-track heights
+            together — otherwise a plane at 10k ft would render inside a
+            mountain drawn 3× taller. Displayed numbers stay true. It only
+            does anything with the Terrain (3D relief) layer on: off, the
+            slider is disabled and the row says how to turn it on. */}
+        <div className="vt-map-settings-row vt-map-settings-row-stack" data-vt-setting="exaggeration">
+          <span className="vt-map-settings-label" id="vt-map-settings-exag-label">Terrain exaggeration</span>
+          <label className="vt-field-slider"
+                 title="Scales ALL vertical relief — terrain and flight-track heights share one datum so planes never sink into stretched mountains; displayed altitudes stay true">
+            <input
+              type="range" min={TERRAIN_EXAG_MIN} max={maxExag} step={0.1}
+              value={terrainExag}
+              disabled={!terrainOn}
+              aria-label="Terrain vertical exaggeration — scales terrain and flight-track heights together"
+              aria-describedby={terrainOn ? undefined : "vt-map-settings-exag-off"}
+              data-vt-terrain-exag
+              onChange={(e) => {
+              // clamp to the device ceiling (weak GPUs crashed at 3.0)
+              const v = Math.min(maxExag, Number(e.target.value));
+              setTerrainExag(v);
+              terrainExagRef.current = v; // live value for every reader
+              // rAF-COALESCED APPLY (human 2026-07-20: "when you would
+              // slide there was bugs"): a drag fires dozens of input
+              // events per second, and each one re-applied the terrain
+              // mesh AND rebuilt the whole curtain — GL thrash, visible
+              // glitching. Now the label updates per event (cheap) and
+              // the mesh/datum/curtain apply once per frame at the
+              // LATEST value.
+              if (exagRafRef.current == null) {
+                exagRafRef.current = requestAnimationFrame(() => {
+                  exagRafRef.current = null;
+                  const map = mapRef.current;
+                  const vv = terrainExagRef.current;
+                  try {
+                    const t = map?.getTerrain?.();
+                    if (map && t) map.setTerrain({ source: (t as any).source, exaggeration: vv } as any);
+                    // altScale stays 1 (true-altitude datum) — but the
+                    // clamp heights changed with the mesh, so the fleet
+                    // re-datums against the new exaggeration
+                    (window as any).__vtAir?.setAltScale?.(1);
+                    airRebuildRef.current?.();
+                  } catch {}
+                });
+              }
+              // the TRACK rebuild is the heavy half (thousands of
+              // terrain queries, cache datum-flushed each time) — a
+              // per-frame rebuild during the drag was the "very laggy"
+              // report; trail re-datums once, 250ms after the last move
+              if (exagTrailTimerRef.current != null) window.clearTimeout(exagTrailTimerRef.current);
+              exagTrailTimerRef.current = window.setTimeout(() => {
+                exagTrailTimerRef.current = null;
+                try { repaintTrail3d(); } catch {}
+              }, 250);
+              }}
+            />
+            <span style={{ fontSize: "11.5px", fontVariantNumeric: "tabular-nums", marginLeft: "auto" }}>
+              {terrainExag.toFixed(1)}×
+            </span>
+          </label>
+          {!terrainOn && (
+            <span className="vt-map-settings-note" role="note" id="vt-map-settings-exag-off" data-vt-exag-off>
+              3D terrain is off. Turn on Terrain (3D relief) under Base to use this.
+            </span>
+          )}
+        </div>
+        {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The
+            layers button stays on the map in fullscreen, so this toggle is
+            always two presses away (layers button, gear). Credits (every
+            source's credit and licence, 2026-12-15) closes the same line and
+            opens in a new tab, so the map keeps its view. */}
+        <div className="vt-map-settings-row vt-map-settings-foot">
+          <div className="vt-map-settings-inline" data-vt-setting="fullscreen">
+            <span className="vt-map-settings-label">Fullscreen</span>
+            <button type="button"
+                    className={`vt-preset-pill vt-map-settings-fs${fullscreen ? " vt-preset-pill-on" : ""}`}
+                    data-vt-fullscreen
+                    aria-label={fullscreen ? "Exit fullscreen map" : "Enter fullscreen map"}
+                    aria-pressed={fullscreen}
+                    onClick={() => setFullscreen((v) => !v)}>
+              {fullscreen ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+              {fullscreen ? "Exit" : "Enter"}
+            </button>
+          </div>
+          <div className="vt-map-settings-inline" data-vt-setting="credits">
+            <a className="vt-credits-link" href={CREDITS_PATH} target="_blank" rel="noopener"
+               title="Every source's credit and licence (opens in a new tab)">Credits</a>
+          </div>
+        </div>
+      </>
+    );
+  };
+
   const renderOnNow = () => {
     const ordered = collapseFamilies(PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), regionFams);
     const onNow = layersOnNow(ordered, isEntryOn);
@@ -16952,17 +17095,14 @@ export default function DataMapPage() {
                    onOpenTimeMachine={openTimeMachineCb} onOpenAnalyst={openAnalystCb} />
       )}
 
-      {/* v2.3 fullscreen: hide the site nav for a full-viewport map */}
-      <button className="vt-map-fs-btn" data-vt-fullscreen data-vt-rail-btn="fullscreen"
-              aria-label={fullscreen ? "Exit fullscreen map" : "Fullscreen map"}
-              aria-pressed={fullscreen}
-              onClick={() => setFullscreen((v) => !v)}>
-        {fullscreen ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
-      </button>
-      {/* W1 globe/flat projection toggle — same control family as the
-          fullscreen button above it (icon shows the action it performs,
-          matching the fullscreen convention). Disabled-with-reason when
-          the runtime can't do globe; the map stays flat, never broken. */}
+      {/* THE LEFT RAIL holds ONE button: the globe/flat projection toggle (W1).
+          The fullscreen and base-map-style buttons left it on 2026-12-16
+          (owner's layout: "Style presets, fullscreen, units, exaggeration:
+          one settings popover behind a gear in the layers sheet"); both are
+          in Map settings now (components/MapSettings, the gear in the layers
+          sheet's header). The icon shows the action the button performs.
+          Disabled-with-reason when the runtime can't do globe; the map stays
+          flat, never broken. */}
       {(() => {
         const globeActive = globeOn && globeSupport !== "unavailable";
         return (
@@ -17024,76 +17164,6 @@ export default function DataMapPage() {
           />
           <span className="vt-nuke-year">{histYear}</span>
         </div>
-      )}
-      {/* Style presets (worldview-globe G1) — real-first geographic looks.
-          RELOCATED + POPOUT (human 2026-07-21: "natural night terrain
-          minimal need to be moved somewhere else, maybe the left-hand top
-          corner and when you click on it it pops out to the right … when
-          your mouse is not over it it goes away"): a 44px ICON button in
-          the top-left column (human 2026-07-22: "should look the same as
-          those other icons and not be placed behind them"); hover/click
-          opens the pills to the RIGHT; mouse-leave (or picking a base
-          style) closes. "Terrain" preset dropped 2026-07-22 — it only
-          duplicated Natural + the Layers-tab 3D-relief toggle.
-          RAIL MENU (owner 2026-11-19: "when you click on the mountain, it
-          covers the other icon and moves down. Why does it move? It's
-          where I have my mouse"): the menu is a RailMenu flyout — out of
-          flow, so the button's slot never moves and no rail button is
-          covered; a second click, Escape or an outside press closes it.
-          Hidden while the space frame owns the viewport (unchanged). */}
-      {!spaceActive && (
-      <RailMenu
-        id="style"
-        open={presetOpen}
-        onOpenChange={setPresetOpen}
-        className="vt-preset-switch" openClassName="vt-preset-open"
-        groupLabel="Map style preset"
-        buttonClassName="vt-preset-chip"
-        buttonLabel={`Map style: ${mapPreset}. Change base style`}
-        buttonTitle="Base map style"
-        icon={<Mountain size={18} aria-hidden />}
-        menuClassName="vt-preset-pop"
-      >
-          <div className="vt-preset-pills">
-            {([
-              ["natural", "Natural"],
-              ["daily", "Daily"],
-              ["night", "Night"],
-              ["minimal", "Minimal"],
-            ] as const).map(([id, label]) => (
-              <button
-                key={id}
-                className={`vt-preset-pill${mapPreset === id ? " vt-preset-pill-on" : ""}`}
-                aria-pressed={mapPreset === id}
-                onClick={() => { setMapPreset(id); setPresetOpen(false); }}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {/* FAA chart base views (lib/aeroCharts): picking one keeps the
-              popout open so the opacity slider (in the on-map chart card)
-              is the next thing in reach; Satellite = chart off. */}
-          <div className="vt-preset-pills vt-aero-pills" role="group" aria-label="Aeronautical chart view">
-            {([
-              ["satellite", "Satellite"],
-              ["sectional", "VFR Sectional"],
-              ["tac", "VFR Terminal"],
-              ["ifrlow", "IFR Low"],
-              ["ifrhigh", "IFR High"],
-            ] as ReadonlyArray<readonly [AeroViewId, string]>).map(([id, label]) => (
-              <button
-                key={id}
-                className={`vt-preset-pill${aeroView.view === id ? " vt-preset-pill-on" : ""}`}
-                aria-pressed={aeroView.view === id}
-                title={id === "satellite" ? "No chart — satellite imagery only" : `${aeroMeta[id].label} (FAA) — not for navigation`}
-                onClick={() => dispatchAero({ type: "setView", view: id })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-      </RailMenu>
       )}
 
       {/* FAA chart freshness card (Law V: every layer says how old it is):
@@ -17318,6 +17388,13 @@ export default function DataMapPage() {
 
       {/* Layers control — top-right; collapsed by default on phone */}
       <div className="vt-map-controls">
+        {/* MAP SETTINGS popover: a sibling of the sheet, not a child (the
+            sheet scrolls and clips); it stacks above the sheet (z-index) */}
+        {panelOpen && settingsOpen && (
+          <MapSettingsPopover onOpenChange={setSettingsOpen} btnRef={settingsBtnRef}>
+            {renderMapSettings()}
+          </MapSettingsPopover>
+        )}
         {!panelOpen ? (
           <button className="vt-map-fab" aria-label="Open layers panel"
                   onClick={() => { setPanelOpen(true); savePanelPrefs("layers-panel", { min: false }); }}>
@@ -17340,6 +17417,9 @@ export default function DataMapPage() {
                         onClick={() => setShowRawInfo(v => !v)}>
                   <Info size={15} />
                 </button>
+                {/* MAP SETTINGS: units, time, map style, terrain exaggeration,
+                    fullscreen, credits (owner's layout 2026-12-16) */}
+                <MapSettingsButton open={settingsOpen} onOpenChange={setSettingsOpen} btnRef={settingsBtnRef} />
                 <button className="vt-icon-btn" aria-label="Collapse layers panel"
                         onClick={() => { setPanelOpen(false); savePanelPrefs("layers-panel", { min: true }); }}>
                   <X size={15} />
@@ -17384,41 +17464,6 @@ export default function DataMapPage() {
               </div>
             )}
             {layers.length > 0 && renderOnNow()}
-            {/* Site-wide unit system (human directive 2026-07-13): every
-                measurement in cards/panels renders through lib/units.ts.
-                Open cards keep their units until reopened. */}
-            <div className="vt-units-toggle" role="group" aria-label="Unit system">
-              <span className="vt-streams-launch-sub" style={{ marginRight: 6 }}>Units</span>
-              {([["imperial", "mi · °F"], ["metric", "km · °C"]] as const).map(([id, label]) => (
-                <button key={id}
-                        className={`vt-preset-pill${unitSystem === id ? " vt-preset-pill-on" : ""}`}
-                        aria-pressed={unitSystem === id}
-                        onClick={() => setUnits(id)}>
-                  {label}
-                </button>
-              ))}
-              {/* every source's credit and licence (2026-12-15) — new tab so
-                  the map keeps its view */}
-              <a className="vt-credits-link" href={CREDITS_PATH} target="_blank" rel="noopener">Credits</a>
-            </div>
-            {/* Site-wide time display (Part 16, 2026-12-15): every clock time
-                on the map (ETA, ETD, track labels, plan changes, airport
-                programs) renders through lib/timeDisplay.ts. Local is the
-                device's own zone; Destination uses the selected flight's
-                destination airport and falls back to Local without one. */}
-            <div className="vt-units-toggle" role="group" aria-label="Time display" data-testid="time-display-toggle" style={{ flexWrap: "wrap" }}>
-              <span className="vt-streams-launch-sub" style={{ marginRight: 6 }}>Time</span>
-              {(["local", "zulu", "dest"] as const).map((id) => (
-                <button key={id}
-                        className={`vt-preset-pill${timeMode === id ? " vt-preset-pill-on" : ""}`}
-                        aria-pressed={timeMode === id}
-                        title={id === "dest" ? "Destination airport's local time for the selected flight (Local when there is none)" : undefined}
-                        aria-label={id === "dest" ? "Destination airport local time" : undefined}
-                        onClick={() => setTimeMode(id)}>
-                  {timeModeLabel(id, Date.now())}
-                </button>
-              ))}
-            </div>
             {PANEL_GROUPS.flatMap((g) => {
               // a region family's members leave their groups: the family is
               // ONE row, in the slot of its first group (REGION PICKER)
