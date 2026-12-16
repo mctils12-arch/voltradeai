@@ -83,6 +83,7 @@ import { mapDigitraffic, mapEntur, ENTUR_VEHICLES_QUERY, trainsBackgroundDue, TR
 import { computeShadowStatsAsync } from "./shadowFleet";
 import { setFoldMismatchHook } from "./vesselArchiveFold";
 import { computePortDwellAsync, portsFromSites } from "./portDwell";
+import { registerPortAnchorage } from "./portAnchorage";
 import { cachedGraphSync, bootGraphPoll, neighborhood, resolveEntityId, setGraphPollAuditWriter } from "./entityGraph";
 import { cachedGemMethaneProximity, MATCH_RADIUS_KM } from "./gemMethaneProximity";
 import { cachedGemCoalMineFeatures } from "./gemCoalMineFeatures";
@@ -600,7 +601,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // key, a lazy singleton subscriber keeps an in-memory latest-positions map
   // (US coastal boxes, PositionReports only), pruned for staleness and
   // capped in size. The frontend polls this route only (boundary rule).
-  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number }> = new Map();
+  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null }> = new Map();
   // Static data (ship type, destination) arrives in separate AIS messages —
   // kept in a side map and merged into position reads.
   const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null }> = new Map();
@@ -644,7 +645,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       for (const f of fixes) {
         vesselPositions.set(f.mmsi, {
           lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
-          name: f.name || f.mmsi, at: f.at * 1000,
+          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
         });
         if (f.name || f.shiptype != null || f.destination) {
           vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name });
@@ -717,7 +718,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             lat, lon,
             sog: pos.Sog ?? null, cog: pos.Cog ?? null,
             name: String(meta.ShipName || "").trim() || mmsi,
-            at: Date.now(),
+            at: Date.now(), ns: pos.NavigationalStatus ?? null,
           });
           // bound memory: prune stale (>20min) when large, then cap hard
           if (vesselPositions.size > 20_000) {
@@ -858,7 +859,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const st = vesselStatics.get(mmsi);
         pts.push({ mmsi, name: st?.name || v.name, lat: v.lat, lon: v.lon,
                    sog: v.sog, cog: v.cog, shiptype: st?.shiptype ?? null,
-                   destination: st?.destination ?? null });
+                   destination: st?.destination ?? null, nav_status: v.ns ?? null });
       });
       archiveVessels(pts, ARCHIVE_SITES);
     } catch (e: any) { console.error("[archive] vessel tick:", e?.message || e); }
@@ -4386,6 +4387,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.set("Cache-Control", "public, max-age=300");
     res.json({ ...dwellCache.data, generated_at: new Date(dwellCache.at).toISOString() });
   });
+  // PORT CONGESTION upgrade (2026-12-16): ships waiting at anchor per port (server/portAnchorage.ts)
+  registerPortAnchorage(app, portsFromSites((datacoreSites as any).sites || []), guardedRefresh);
 
   // GNSS INTEGRITY SIGNAL — the first root to reach the "gated-SIGNAL
   // /data surface" milestone (research/open_questions.md's

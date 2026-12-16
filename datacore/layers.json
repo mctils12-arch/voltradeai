@@ -2583,8 +2583,8 @@
    "status": "live",
    "group": "filings",
    "costTier": "light",
-   "source": "Derived from our own AIS archive + imagery-verified port geofences",
-   "description": "Per-port vessel dwell statistics from our own archive: completed calls, ships in port now, median/p90 dwell, and 3x-median anomaly FLAGS (suppressed under 10 completed calls — thin history). Dwell figures are lower bounds (coverage gaps split visits). The dwell-anomaly SIGNAL (congestion predicts returns) stays gated at ladder gate 2 vs published congestion indices."
+   "source": "Derived from our own AIS archive + imagery-verified port geofences + NOAA ENC charted anchorage areas (public domain)",
+   "description": "Per-port vessel dwell statistics from our own archive: completed calls, ships in port now, median/p90 dwell, and 3x-median anomaly FLAGS (suppressed under 10 completed calls — thin history). Dwell figures are lower bounds (coverage gaps split visits). Since 2026-12-16 also ships WAITING AT ANCHOR outside each port (NOAA-charted anchorage areas, radius rule where none is charted; AIS status at anchor or SOG < 0.5 kn for >= 30 min): count, average and longest wait live, a daily series, each ship's own AIS destination or \"destination not reported\". RAW counts. The dwell-anomaly SIGNAL (congestion predicts returns) stays gated at ladder gate 2 vs published congestion indices."
   },
   {
    "id": "graph",
