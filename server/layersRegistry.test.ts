@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bandProblem, bandAgreesWithAltitudeRef, HEIGHT_BANDS, type LayerBand } from "../shared/heightBands.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const registry = JSON.parse(
@@ -215,7 +216,7 @@ test("seafloor_confidence layer: GEBCO TID attribution + measured-vs-predicted h
 const V2_ALTITUDE_REFS = new Set(["surface", "agl", "msl", "orbit", "depth", "underground"]);
 const V2_TIME_MODES = new Set(["live", "dated-daily", "dated-subdaily", "archive", "static"]);
 const V2_CONFIDENCES = new Set(["verified", "derived", "estimated", "inferred", "placeholder"]);
-const V2_RENDER_KINDS = new Set(["point-symbol", "raster-field", "vector", "track", "grid", "custom"]);
+const V2_RENDER_KINDS = new Set(["point-symbol", "raster-field", "vector", "track", "grid", "custom", "volume"]);
 
 test("registry v2: altitudeRef, when present, is a known vertical datum", () => {
   for (const l of registry.layers) {
@@ -396,4 +397,66 @@ test("registry v2 exemplars: the five annotated layers keep their contract (E0-1
   const smap: any = byId.get("soilmoisture");
   assert.ok(smap?.time?.latencyDays >= 5,
     "soilmoisture must declare its ~6-day processing lag so the time axis defaults honestly");
+});
+
+// ── HEIGHT BANDS (Map Master Prompt Part 19, 2026-12-16) ──
+// Every layer sits at the height its data really lives at. Unlike the v2
+// fields above this one is REQUIRED from day one: the band was filled in for
+// every existing layer in the same PR, so a new layer without one fails here.
+test("height bands ratchet: every layer declares a well-formed band", () => {
+  const bad: string[] = [];
+  for (const l of registry.layers) {
+    if (!("band" in l)) { bad.push(`${l.id}: no band`); continue; }
+    const p = bandProblem(l.band);
+    if (p) bad.push(`${l.id}: ${p}`);
+  }
+  assert.deepEqual(bad, [], `every layer must declare its height band (shared/heightBands.ts):\n${bad.join("\n")}`);
+});
+
+test("height bands: band agrees with altitudeRef (one scheme, not two)", () => {
+  for (const l of registry.layers) {
+    assert.ok(bandAgreesWithAltitudeRef(l.altitudeRef, l.band as LayerBand),
+      `${l.id}: band ${l.band?.id}/${l.band?.basis} contradicts altitudeRef ${l.altitudeRef}`);
+  }
+});
+
+test("height bands: the honest placements hold (spec 19.1 table)", () => {
+  const band = (id: string): LayerBand => registry.layers.find((l: { id: string }) => l.id === id)?.band;
+  assert.equal(band("orbital_sats").id, "orbit");
+  assert.equal(band("orbital_sats").basis, "propagated");
+  assert.equal(band("aircraft").id, "flight_levels");
+  assert.equal(band("aircraft").floorM, 0, "aircraft span the ground through the flight levels");
+  assert.equal(band("seafloor").id, "underground");
+  assert.equal(band("spaceweather").id, "ionosphere");
+  assert.equal(band("spaceweather").basis, "modelled", "the aurora oval's height is a modelled band (19.4)");
+  for (const id of ["submarine_cables", "pipelines"]) {
+    assert.equal(band(id).id, "underground");
+    assert.equal(band(id).basis, "nominal", `${id}: no depth in the data, so the basis is nominal, never measured`);
+  }
+  // a layer with no map geometry is "unplaced", never silently "surface"
+  for (const id of ["insider", "cot", "treasury_dts", "graph"]) assert.equal(band(id).id, "unplaced");
+  // every band the legend will group by is a known one, top to bottom
+  assert.equal(HEIGHT_BANDS[0].id, "sky");
+  assert.equal(HEIGHT_BANDS[HEIGHT_BANDS.length - 1].id, "unplaced");
+});
+
+test("height bands: volume layers carry a real floor and ceiling", () => {
+  for (const l of registry.layers) {
+    if (l.renderKind !== "volume") continue;
+    assert.ok(typeof l.band?.floorM === "number" && typeof l.band?.ceilM === "number" && l.band.ceilM > l.band.floorM,
+      `${l.id}: a volume layer draws slabs between floorM and ceilM, so both must be numbers with ceil > floor`);
+  }
+});
+
+test("height bands: the checker rejects the dishonest shapes it exists to catch", () => {
+  assert.match(bandProblem({ id: "surface", floorM: 0, ceilM: 10, basis: "measured" })!, /0\.\.0/);
+  assert.match(bandProblem({ id: "orbit", floorM: 0, ceilM: 1000, basis: "propagated" })!, /below the orbit band/);
+  assert.match(bandProblem({ id: "unplaced", floorM: 0, ceilM: 0, basis: "none" })!, /no height/);
+  assert.match(bandProblem({ id: "surface", floorM: 0, ceilM: 0, basis: "none" })!, /only for unplaced/);
+  assert.match(bandProblem({ id: "stratosphere", floorM: 0, ceilM: 0, basis: "measured" })!, /band\.id/);
+  assert.equal(bandProblem({ id: "low_airspace", floorM: 0, ceilM: 3048, basis: "measured" }), null);
+  // a surface-referenced layer may sit underground only as nominal
+  assert.equal(bandAgreesWithAltitudeRef("surface", { id: "underground", floorM: -10, ceilM: 0, basis: "measured" }), false);
+  assert.equal(bandAgreesWithAltitudeRef("surface", { id: "underground", floorM: -10, ceilM: 0, basis: "nominal" }), true);
+  assert.equal(bandAgreesWithAltitudeRef("msl", { id: "surface", floorM: 0, ceilM: 0, basis: "measured" }), false);
 });
