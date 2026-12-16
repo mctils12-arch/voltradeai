@@ -15462,6 +15462,166 @@ async function main() {
                    tti: null, perf: {}, failures: vmFailures, warnings: [], info: { viewMemory: vmInfo } });
   }
 
+  // ── CAMERAS battery (item 22, 2026-12-16; lib/cameras.ts, lib/camerasLayer.ts, components/CameraViewer.tsx) ──
+  // Mike: "on the road it shows the pinpoint of the camera, and the arrow of the direction ... As you zoom in
+  // you get more detail; when you move away, it goes away to a degree." Fixture catalog (3 cameras near Oakland:
+  // one with a TEST heading of 135 deg, one with none, one out of service) and a fixture still. Asserts: nothing
+  // fetched or drawn while off; far out hidden, mid-out clusters, close individual icons + arrow only for the
+  // camera with a heading; icon rotation = heading; NO still request until a camera is tapped; the floating
+  // viewer opens over the map, stays fully on-screen when dragged off-page and across 1440 -> 768 -> 390;
+  // closing it removes it and no further still requests follow; switched off, layers and source go.
+  // `--page cameras` runs this battery alone.
+  if (!only || only === "data" || only === "cameras") {
+    const camFailures = [];
+    const camInfo = {};
+    const fail = (m) => camFailures.push("cameras: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const camErrors = [];
+    page.on("pageerror", (e) => camErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "cameras_caltrans");
+    const mk = (id, name, lat, lon, heading, inService) => ({
+      id: "caltrans:" + id, source: "caltrans", source_id: id, name, src_lat: lat, src_lon: lon, lat, lon,
+      snapped: false, snap_m: null, snap_ref: null, heading_deg: heading, heading_field: heading == null ? null : "fixture",
+      road: { ref: "I-580", travel_direction: "West", locality: "Oakland" }, stream_url: null, in_service: inService,
+      still_update_s: 300, sensors: [], record_at: null,
+    });
+    const camFixture = { kind: "raw", count: 3, sources: [{ id: "caltrans", label: "Caltrans (California DOT)", credit: "Caltrans CWWP2 — California Department of Transportation", commercial_ok: true, terms_url: "https://dot.ca.gov/programs/traffic-operations/traveler-information/cwwp", count: 3, fetched_at: new Date().toISOString(), error: null }],
+      cameras: [mk("d4-a", "TV102 -- I-580 : West of SR-24", 37.82539, -122.27291, 135, true), mk("d4-b", "TV103 -- I-580 : Harrison St", 37.8178, -122.2600, null, true), mk("d4-c", "TV104 -- I-580 : Lakeshore", 37.8135, -122.2480, null, false)] };
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.route("**/api/data/cameras", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(camFixture) }));
+    const stillCalls = [];
+    const STILL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAIAAAD+Tyo8AAACMklEQVR42u3TsQmAQBAAwa/EAgQzEUEjA8HEUCt4S7AE6xa8JjwYmAoWtjTdCiRVJAADAwYGDAwGBgwMGBgwMBgYMDBgYDAwYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDgG7idDiApA4OBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAQAw/bBSRlYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgZi4OW8gaQMDAYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwEAMvNcHSMrAYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDMTA/TgDSRkYDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAYWAUwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgwMBgZ+4AWA4Zug9lHIDwAAAABJRU5ErkJggg==", "base64");
+    await page.route("**/api/data/cameras/still/**", (route) => { stillCalls.push(route.request().url()); route.fulfill({ status: 200, contentType: "image/png", body: STILL,
+      headers: { "X-Image-Upstream-Modified": new Date(Date.now() - 180_000).toISOString(), "X-Image-Fetched-At": new Date().toISOString(), "X-Image-Stale": "0", "Access-Control-Expose-Headers": "X-Image-Fetched-At, X-Image-Upstream-Modified, X-Image-Stale" } }); });
+    const catalogCalls = [];
+    page.on("request", (r) => { if (/\/api\/data\/cameras$/.test(r.url())) catalogCalls.push(r.url()); });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break; await page.waitForTimeout(250); }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const ids = ["cameras-clusters", "cameras-icons", "cameras-arrows", "cameras-labels", "cameras-cone"];
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = false; try { src = !!m.getSource("cameras"); } catch {}
+      return { layers, src };
+    });
+    const rendered = (layer) => page.evaluate((l) => { try { return window.__vtMap.queryRenderedFeatures({ layers: [l] }).map((f) => f.properties); } catch { return []; } }, layer);
+    const settle = async (center, zoom) => {
+      await page.evaluate(([c, z]) => window.__vtMap.jumpTo({ center: c, zoom: z, pitch: 0, bearing: 0 }), [center, zoom]);
+      for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.areTilesLoaded())) break; }
+      await page.waitForTimeout(600);
+    };
+    const viewerBox = () => page.evaluate(() => {
+      const v = document.querySelector("[data-vt-camera-viewer]");
+      if (!v) return null;
+      const r = v.getBoundingClientRect();
+      return { left: Math.round(r.left), top: Math.round(r.top), right: Math.round(window.innerWidth - r.right), bottom: Math.round(window.innerHeight - r.bottom),
+        w: Math.round(r.width), h: Math.round(r.height), img: !!v.querySelector(".vt-cam-img img"), age: (v.querySelector("[data-vt-camera-age]")?.textContent || "").trim(),
+        text: v.textContent || "", pageOver: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    const onScreen = (b) => b && b.left >= 0 && b.top >= 0 && b.right >= 0 && b.bottom >= 0 && b.pageOver <= 1;
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail("drawn before the layer is switched on: " + JSON.stringify(before));
+      if (catalogCalls.length || stillCalls.length) fail("requests before the layer is switched on");
+      if (!(await flip("cameras_caltrans", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.src && st.layers.length === 5) break; }
+      camInfo.layers = st;
+      if (!st || st.layers.length !== 5) fail("expected 5 camera layers, got " + JSON.stringify(st));
+      const legend = await page.evaluate(() => !!document.querySelector('[data-vt-legend-cameras] .vt-legend-item[data-vt-icon="vt-camera"]'));
+      if (!legend) fail("no Cameras legend entry drawn from the icon registry");
+      // far out: hidden
+      await settle([-122.26, 37.82], 3);
+      const far = [...await rendered("cameras-clusters"), ...await rendered("cameras-icons")];
+      camInfo.far = far.length;
+      if (far.length) fail("cameras rendered at zoom 3 (should be hidden)");
+      // mid-out: a cluster count, no individual icons
+      await settle([-122.26, 37.82], 7);
+      const cl = await rendered("cameras-clusters");
+      camInfo.clusterAt7 = cl.map((p) => p.point_count);
+      if (!cl.length) fail("no cluster count at zoom 7");
+      if ((await rendered("cameras-labels")).length) fail("labels at zoom 7 (mid tiers carry none)");
+      await page.screenshot({ path: path.join(OUT, "data-cameras-clusters-1440.png") }).catch(() => {});
+      // close: individual icons; arrow only for the camera with a heading; rotation = heading
+      await settle([-122.26, 37.819], 15);
+      const icons = await rendered("cameras-icons");
+      const arrows = await rendered("cameras-arrows");
+      camInfo.close = { icons: icons.map((p) => [p.id, p.rot, p.dir]), arrows: arrows.map((p) => p.id) };
+      const a = icons.find((p) => p.id === "caltrans:d4-a"), b = icons.find((p) => p.id === "caltrans:d4-b");
+      if (!a || a.rot !== 135 || a.dir !== 1) fail("the camera with heading 135 is not rotated 135 with an arrow: " + JSON.stringify(a));
+      if (!b || b.rot !== 0 || b.dir !== 0) fail("the camera with no heading is rotated or has an arrow: " + JSON.stringify(b));
+      if (arrows.some((p) => p.id !== "caltrans:d4-a")) fail("an arrow drawn for a camera without a published heading");
+      await page.screenshot({ path: path.join(OUT, "data-cameras-close-1440.png") }).catch(() => {});
+      if (stillCalls.length) fail(stillCalls.length + " still requests before any camera was tapped (must be lazy)");
+      // tap a camera -> floating viewer
+      const spot = await page.evaluate(() => {
+        const m = window.__vtMap; const rect = m.getContainer().getBoundingClientRect();
+        const px = m.project([-122.2600, 37.8178]);
+        return { x: rect.left + px.x, y: rect.top + px.y };
+      });
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector("[data-vt-camera-viewer] .vt-cam-img img", { timeout: 8000 }).catch(() => null))) fail("tapping a camera opened no viewer with a still");
+      let vb = await viewerBox();
+      camInfo.viewer1440 = vb && { ...vb, text: undefined };
+      if (stillCalls.length !== 1) fail("expected exactly 1 still request after one tap, got " + stillCalls.length);
+      if (!/min old/.test(vb?.age || "")) fail("the viewer shows no image age: " + vb?.age);
+      if (!/not published by the source/.test(vb?.text || "")) fail("the viewer does not say the camera direction is not published");
+      if (!/Caltrans CWWP2/.test(vb?.text || "")) fail("no source credit in the viewer");
+      if (!onScreen(vb)) fail("viewer off-screen at 1440: " + JSON.stringify(vb));
+      // drag it far off the bottom-right: it must stay fully on-screen
+      const head = await page.locator("[data-vt-camera-viewer] .vt-cam-title").boundingBox();
+      if (head) {
+        await page.mouse.move(head.x + 10, head.y + 8); await page.mouse.down();
+        await page.mouse.move(2400, 1600, { steps: 6 }); await page.mouse.up();
+        await page.waitForTimeout(200);
+        vb = await viewerBox();
+        camInfo.dragged = vb && { left: vb.left, top: vb.top, right: vb.right, bottom: vb.bottom };
+        if (!onScreen(vb)) fail("viewer dragged off-page: " + JSON.stringify(camInfo.dragged));
+      }
+      await page.screenshot({ path: path.join(OUT, "data-cameras-viewer-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(900);
+        vb = await viewerBox();
+        camInfo["viewer" + w] = vb && { left: vb.left, top: vb.top, right: vb.right, bottom: vb.bottom, w: vb.w, h: vb.h };
+        if (!onScreen(vb)) fail("viewer off-screen at " + w + ": " + JSON.stringify(camInfo["viewer" + w]));
+        if (w === 390 && vb && vb.h > 844 * 0.6) fail("the phone viewer is not a small floating panel (h=" + vb.h + ")");
+        await page.screenshot({ path: path.join(OUT, "data-cameras-viewer-" + w + ".png") }).catch(() => {});
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(500);
+      const n = stillCalls.length;
+      await page.click('[aria-label="Close camera viewer"]', { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      if (await page.locator("[data-vt-camera-viewer]").count()) fail("the viewer did not close");
+      if (stillCalls.length !== n) fail("still requests after the viewer closed");
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("cameras_caltrans", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail("switched off, the map still holds " + JSON.stringify(off));
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of camErrors) fail("pageerror: " + e);
+    console.log("\n[CAMERAS] " + JSON.stringify(camInfo) + (camFailures.length ? "\n  ✗ " + camFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-cameras", width: 1440, label: "cameras", screenshot: path.join(OUT, "data-cameras-viewer-1440.png"),
+                   tti: null, perf: {}, failures: camFailures, warnings: [], info: { cameras: camInfo } });
+  }
+
   // ── LAYERS PANEL ORDER (GridVision Workstream C item 2, 2026-12-06; owner:
   // "the panel top is a stack of page launchers … and you scroll past all of
   // them to reach the actual map layers. Flip it"). The layer groups come
