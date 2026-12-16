@@ -127,6 +127,13 @@
    "source_date": "2026-07-12",
    "feature_count": 66
   },
+  "ocean_sensors": {
+   "dataset_id": "ocean_sensors",
+   "version": "20261216T003351Z-23fa14ba",
+   "built_at": "2026-12-16T00:33:51Z",
+   "source_date": "2026-12-16",
+   "feature_count": 4544
+  },
   "offshore_platforms": {
    "dataset_id": "offshore_platforms",
    "version": "20261208-440f6617",

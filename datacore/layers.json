@@ -2889,6 +2889,27 @@
    "description": "Latest wave height, period, and pressure readings from ~889 NDBC/C-MAN stations worldwide. Raw observations as published; missing sensors reported as no-data, never zero."
   },
   {
+   "id": "ocean_sensors",
+   "name": "Underwater sensors (floats, sea-floor stations, hydrophones)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "source": "Argo Program GDAC index (CC BY 4.0), NOAA NDBC DART stations (public domain), CTBTO IMS map (May 2026), NSF Ocean Observatories Initiative, MBARI MARS, U.S. IOOS Glider DAC, US Navy CUS history pages; compiled by scripts/ocean_sensors_build.py (inventory and exclusions: research/ocean_sensors.md)",
+   "description": "Underwater and sea-floor instruments from officially published or openly licensed sources, one symbol per kind: 4,417 Argo profiling floats at their last surfacing (they drift at depth between surfacings), 14 ocean gliders at their last report, 76 DART tsunami bottom-pressure stations (not in the NDBC buoy feed the buoys layer draws), the 11 CTBTO hydroacoustic stations at their nominal published location (0.1 degree; individual hydrophone positions are not public), 17 cabled sea-floor observatory nodes (OOI, MBARI MARS), 5 OOI research moorings with sea-floor or sub-surface instruments, and 4 historical Cold War SOSUS shore stations the US Navy documents (declassified 1991; no offshore array position was ever published and none is shown). No current military sensor positions, nothing from leaks, nothing inferred. Snapshot rebuilt daily; every card states its data age. RAW overlay, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "Argo CC BY 4.0; NOAA and US Navy public domain; CTBTO public-information map, OOI (free with acknowledgement) and IOOS glider datasets with commercial use not verified (commercial_ok null in datacore/attributions.json, on the MONETIZATION TRIPWIRE list); no non-commercial source",
+    "coverage": "global for Argo floats and DART; the 11 CTBTO hydroacoustic stations; OOI and MBARI cabled nodes off Oregon and California; ONC, EMSO and Japan's DONET/S-net not included (token or terms, research/ocean_sensors.md)",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "surfacewater",
    "name": "Surface water (1984–2021)",
    "kind": "raw",

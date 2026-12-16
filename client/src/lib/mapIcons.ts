@@ -300,6 +300,66 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
     for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
   }),
+  // ── ocean sensors (2026-12-15, lib/oceanSensors.ts): one glyph per instrument kind ──
+  // Argo float: an upright cylinder with an antenna (the instrument as it surfaces)
+  "vt-argo-float": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.ellipse(m, 9, 5, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillRect(m - 5, 9, 10, s - 18);
+    ctx.beginPath(); ctx.ellipse(m, s - 9, 5, 2.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m, 9); ctx.lineTo(m, 2.5); ctx.stroke();
+  }),
+  // glider: a torpedo body with swept wings, seen from above
+  "vt-glider": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.ellipse(m, m, 3.6, m - 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(m, m - 2); ctx.lineTo(s - 3, m + 6); ctx.lineTo(s - 3, m + 9); ctx.lineTo(m, m + 4);
+    ctx.lineTo(3, m + 9); ctx.lineTo(3, m + 6); ctx.closePath(); ctx.fill();
+  }),
+  // sea-floor pressure recorder: a dome on the sea bed with a pressure wave above it
+  "vt-seafloor-pressure": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.fillRect(3, s - 6, s - 6, 3);                                                  // sea bed
+    ctx.beginPath(); ctx.arc(m, s - 6, 7, Math.PI, 0); ctx.fill();                     // the recorder
+    ctx.lineWidth = 2.5; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(4, 10);
+    for (let x = 4; x <= s - 4; x += 1) ctx.lineTo(x, 10 - Math.sin((x - 4) / 3) * 4);   // the wave
+    ctx.stroke();
+  }),
+  // hydrophone: a microphone capsule with sound arcs
+  "vt-hydrophone": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.ellipse(m - 4, m, 4.5, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.lineCap = "round";
+    for (const r of [7, 12]) { ctx.beginPath(); ctx.arc(m - 4, m, r + 2, -Math.PI / 4, Math.PI / 4); ctx.stroke(); }
+  }),
+  // observatory node: a square junction box with cable stubs on two sides
+  "vt-observatory-node": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.fillRect(m - 6, m - 6, 12, 12);
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(3, m); ctx.lineTo(m - 6, m); ctx.moveTo(m + 6, m); ctx.lineTo(s - 3, m); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m, m + 6); ctx.lineTo(m, s - 3); ctx.stroke();
+  }),
+  // mooring: an anchor line from the sea bed to a sub-surface float
+  "vt-mooring": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.arc(m, 8, 5, 0, Math.PI * 2); ctx.fill();                     // float
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(m, 13); ctx.lineTo(m, s - 7); ctx.stroke();             // line
+    ctx.fillRect(m - 6, s - 7, 12, 4);                                                  // anchor
+    ctx.beginPath(); ctx.arc(m + 4, m + 2, 2.2, 0, Math.PI * 2); ctx.fill();           // instrument on the line
+  }),
+  // historical SOSUS shore station: a building with a cable running out to sea, drawn hollow (history, not live)
+  "vt-sosus-station": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(4, m); ctx.lineTo(m - 2, 5); ctx.lineTo(m + 8, 5); ctx.lineTo(m + 8, m); ctx.closePath(); ctx.stroke();
+    ctx.strokeRect(4, m, m + 4, m - 5);
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m + 8, s - 6); ctx.lineTo(s - 3, s - 6); ctx.stroke();
+  }),
   // a REPORTED cable fault (2026-12-08, lib/cableFaults.ts): an outline ring (hollow:
   // the marker is the place the source names, not the fault position) around a
   // broken line with a spark gap. Outline only, so it never reads as a measured point.
