@@ -267,6 +267,49 @@ const shapes: Record<string, () => ImageData> = {
     }
     ctx.beginPath(); ctx.arc(hx, hy, 3, 0, Math.PI * 2); ctx.fill();
   }),
+  // ── individual wind turbines (2026-12-16, lib/windTurbines.ts; USWTDB). Distinct from the
+  // wind PLANT glyph above: a slender tapered tower on a foundation pad, long thin blades,
+  // hub high in the frame. One glyph per drawn kind. ──
+  // onshore turbine, location confirmed in imagery
+  "vt-wind-turbine": () => draw(S, (ctx, s) => {
+    const m = s / 2, hy = 12;
+    ctx.beginPath(); ctx.moveTo(m - 1.2, hy); ctx.lineTo(m + 1.2, hy); ctx.lineTo(m + 2.4, s - 6); ctx.lineTo(m - 2.4, s - 6); ctx.closePath(); ctx.fill(); // tapered tower
+    ctx.fillRect(m - 6, s - 6, 12, 3);                                                         // foundation pad
+    ctx.lineWidth = 2.4; ctx.lineCap = "round";
+    for (const a of [-Math.PI / 2 + 0.3, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 + 0.3]) {      // blades
+      ctx.beginPath(); ctx.moveTo(m, hy); ctx.lineTo(m + 11 * Math.cos(a), hy + 11 * Math.sin(a)); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(m, hy, 2.6, 0, Math.PI * 2); ctx.fill();
+  }),
+  // offshore turbine: the same turbine standing on a monopile above two wave lines
+  "vt-wind-turbine-offshore": () => draw(S, (ctx, s) => {
+    const m = s / 2, hy = 10;
+    ctx.beginPath(); ctx.moveTo(m - 1.2, hy); ctx.lineTo(m + 1.2, hy); ctx.lineTo(m + 2.2, s - 13); ctx.lineTo(m - 2.2, s - 13); ctx.closePath(); ctx.fill();
+    ctx.fillRect(m - 4, s - 14, 8, 3);                                                         // transition piece
+    ctx.lineWidth = 2.2; ctx.lineCap = "round";
+    for (const a of [-Math.PI / 2 + 0.3, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 + 0.3]) {
+      ctx.beginPath(); ctx.moveTo(m, hy); ctx.lineTo(m + 9.5 * Math.cos(a), hy + 9.5 * Math.sin(a)); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(m, hy, 2.4, 0, Math.PI * 2); ctx.fill();
+    for (const y of [s - 8, s - 3.5]) {                                                         // waves
+      ctx.beginPath(); ctx.moveTo(4, y);
+      for (let x = 4; x + 8 <= s - 4; x += 8) { ctx.quadraticCurveTo(x + 2, y - 3, x + 4, y); ctx.quadraticCurveTo(x + 6, y + 3, x + 8, y); }
+      ctx.stroke();
+    }
+  }),
+  // location NOT confirmed in imagery (USWTDB t_conf_loc 1-2): the turbine drawn in OUTLINE only,
+  // so it never reads as a seen, standing machine
+  "vt-wind-turbine-unconfirmed": () => draw(S, (ctx, s) => {
+    const m = s / 2, hy = 12;
+    ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m - 1.6, hy + 3); ctx.lineTo(m - 3, s - 6); ctx.lineTo(m + 3, s - 6); ctx.lineTo(m + 1.6, hy + 3); ctx.stroke();
+    ctx.setLineDash([3, 2.5]);
+    for (const a of [-Math.PI / 2 + 0.3, Math.PI / 6 + 0.3, (5 * Math.PI) / 6 + 0.3]) {
+      ctx.beginPath(); ctx.moveTo(m + 3.4 * Math.cos(a), hy + 3.4 * Math.sin(a)); ctx.lineTo(m + 11 * Math.cos(a), hy + 11 * Math.sin(a)); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.beginPath(); ctx.arc(m, hy, 3, 0, Math.PI * 2); ctx.stroke();
+  }),
   // solar: sun — disc + rays
   "vt-solar": () => draw(S, (ctx, s) => {
     const m = s / 2;

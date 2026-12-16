@@ -1292,6 +1292,11 @@
    "source": "row",
    "row": "dataset:ocean_sensors",
    "note": "client fetches /ocean/ocean_sensors.json (scripts/ocean_sensors_build.py)"
+  },
+  "wind_turbines": {
+   "source": "row",
+   "row": "dataset:wind_turbines",
+   "note": "client reads /tiles/wind_turbines.pmtiles + wind_turbines.meta.json (scripts/wind_turbines_build.py; USWTDB V9.1, 2026-09-28)"
   }
  }
 }

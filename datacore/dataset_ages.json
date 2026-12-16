@@ -286,6 +286,13 @@
    "built_at": "2026-08-11T22:32:45Z",
    "source_date": null,
    "feature_count": 129
+  },
+  "wind_turbines": {
+   "dataset_id": "wind_turbines",
+   "version": "20261216T060906Z-ae817518",
+   "built_at": "2026-12-16T06:09:06Z",
+   "source_date": "2026-12-16",
+   "feature_count": 77839
   }
  },
  "refused": {},

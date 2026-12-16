@@ -146,6 +146,22 @@
    }
   },
   {
+   "id": "wind_turbines",
+   "label": "US wind turbines (U.S. Wind Turbine Database, USGS / LBNL / ACP)",
+   "layer": "wind_turbines",
+   "storage": "repo",
+   "builder": "scripts/wind_turbines_build.py",
+   "artifacts": [
+    "client/public/tiles/wind_turbines.meta.json",
+    "client/public/tiles/wind_turbines.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2880,
+   "budget_s": 600,
+   "rebuild_note": "USWTDB is updated as often as quarterly and lags installations by about a quarter (USGS data page): monthly picks up a new release within weeks; past 120 days a newer release has probably shipped.",
+   "shrink": {"feature_count": 0.05, "by_kind.onshore": 0.05, "states": 0.05}
+  },
+  {
    "id": "places",
    "label": "Places and labels",
    "layer": "places",
