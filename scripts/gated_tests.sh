@@ -162,6 +162,14 @@ run_suite "python" python3 -m pytest -q $py_ignores
 if [ "${DEPLOY_GATE_SMOKE:-1}" != "0" ]; then
   run_suite "deploy-gate smoke (build + boot + /api/health == 200)" \
     node scripts/deploy_gate_smoke.mjs
+  # Gate 1c (KNOWN BROKEN #67, 2026-12-15): the smoke above boots with no broker
+  # key, so Alpaca refuses at once and the answer is always quick. On 2026-12-15
+  # a fresh container was listening and answered no probe in the 60 s window;
+  # the deploy failed and, the old container already stopped, the site was down
+  # for 8 minutes. This boots the same bundle with the Alpaca account read made
+  # to HANG and requires every /api/health answer inside 5 s. Reuses the build.
+  run_suite "health-latency smoke (broker silent: /api/health inside 5 s)" \
+    node scripts/health_latency_smoke.mjs
 fi
 
 # ── Quarantined tests: run, report, never block ─────────────────────────────

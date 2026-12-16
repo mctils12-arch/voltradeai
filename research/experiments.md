@@ -125893,3 +125893,59 @@ TESTS: selectedTrack.test.ts 10 (pure helpers + source pins; the key pin replace
 ROLLBACK TRIGGER: a selected plane's card shows dashes that never fill, or the tail/follow camera stops attaching after a plane switch → revert this PR.
 OTHER STALE PRs, not touched tonight: #2014 (Legend avoids the layers panel) and #2000 (ranked panel arbiter) overlap each other and both rewrite overlay placement in datamap.tsx and #2082 (detail card full page, merged tonight) just rewrote the same card and overlay lines; finishing them needs one reconciliation pass, queued for the next run. #1973, #2049, #2078 are manual-review (Mike's).
 STARVED: yes (the two panel PRs remain).
+## 2026-12-15 [REPAIR] — /api/health no longer waits on the broker or on Python before it answers; a smoke that boots with the broker silent (KNOWN BROKEN #67) (v1.0.1717)
+
+TERRITORY: server/healthGate.ts + test, scripts/health_latency_smoke.mjs + scripts/health_latency_stall.cjs (new), scripts/gated_tests.sh, server/gatedTests.test.ts, and 10 lines in the /api/health handler of server/bot.ts. The bot.ts lines are why this PR carries `manual-review` and waits for the owner: the lead's standing instruction is not to touch the bot's files.
+
+WHAT HAPPENED (production, 2026-12-15, all times UTC):
+- 22:10:03 a docs-only merge (#2077) started deployment f8c8482c, code v1.0.1704.
+- 22:11:15 the running container (953ad46f, same code) got SIGTERM and stopped at 22:11:18. This service has a volume, so Railway stops the old container before the new one is checked.
+- 22:11:19 the new container started; 22:11:26 "serving on port 8080"; 22:11:29 the bot's first scan started.
+- 22:11:20 to 22:12:20 Railway's health check ("Path: /api/health, Retry window: 1m0s") got no 200. "1/1 replicas never became healthy". Deployment FAILED at 22:12:21 and the container was stopped at 22:12:27.
+- From 22:11:18 every route answered 502 "Application failed to respond". Nothing was running and nothing restarts by itself.
+- 22:17 the lead session, resuming after a four-day gap, found the 502, read the deployment list and logs, and at 22:18 redeployed build 299a9f37 (v1.0.1703). 22:19:00 the site answered again. Outage: about 8 minutes, after the close. Open orders had been cancelled by the normal shutdown path.
+- 22:27 another session's PR (#2076) merged; its deploy of main (v1.0.1705) passed and went live at 22:28:56. Production equals main again.
+
+PRIOR (written before the local test): the health route's answer waits on something that can be slow at boot. First suspect was the new polar-imagery bake (its "baked" lines end the failed container's log). That was WRONG: the bake starts 60 s after boot. Second suspect: the two awaits in the handler, the Alpaca account read (15 s limit) and a Python start (5 s).
+
+WHAT THE LOGS SHOW:
+- The failed container logged no completed /api/health request at all in its 68 seconds.
+- The earlier boot of the same code (953ad46f) logged "GET /api/health 200 in 822ms" at 21:39:50.655 and its first scan at 21:39:50.676: the probe was answered 20 ms before the scan began. Listening at +7 s, scan at +10 s, in both boots.
+- Both boots show an event-loop stall of about 4.6 s before "serving", and stalls of about 1 s during the scan.
+
+MEASURED LOCALLY (built bundle of main, booted as the deploy-gate smoke boots it):
+- Alpaca refusing at once (no key): /api/health in 0.08 to 2.8 s. This is all the existing smoke can ever see.
+- Alpaca's account read made to hang (a preload): 15.08, 15.14, 15.06, 15.04 s. Four of four.
+- With this change, same preload: 3.35, 3.02, 3.01 s, HTTP 200, payload "degraded", alpaca check "error: the Alpaca account read: no answer within 3 s".
+
+NOT ESTABLISHED: which wait was slow on production at 22:11, or whether it was one of these two at all. The container's log does not time the handler, the health path is not traced, and Railway's own wait per probe is not in the documentation pages I read. What is established is that the handler CAN take 15 s for a reason that has nothing to do with whether the container can serve, and that the gate's contract (healthGate.ts: only the serving checks decide) covered the HTTP code and not the time.
+
+THE CHANGE:
+- server/healthGate.ts: `withHealthDeadline(promise, what, 3000)`. A non-serving check that has not answered in 3 s reports "error" with words that say so; `status` reads "degraded" exactly as for a failed read. The call itself is not cancelled; it ends on its own limit.
+- server/bot.ts /api/health: the account read and the Python start begin together, each under the deadline. Worst case 3 s instead of 20 s. Nothing else in the handler changes: same checks, same fields, same HTTP rule.
+- A drawdown figure in the payload needs the account's equity; when the read is given up it reads as it does for a failed read today (not valid), never a made-up number.
+
+RATCHET (the repair's regression tests):
+- healthGate.test.ts, 3 new: an in-time answer or error passes through; a silent check is given up at the deadline with the stated words and a late answer changes nothing; and a source ratchet: every `await` in the handler before the answer is one of the two deadline-bounded checks, both created with withHealthDeadline and both started before either is awaited. A new `await somethingSlow()` in front of the answer fails it.
+- scripts/health_latency_smoke.mjs, a required suite in gated_tests.sh right after the deploy-gate smoke (it reuses that build): boots the bundle with the account read hanging and requires 3 of 3 answers to be HTTP 200 inside 5 s, the payload to say the read was given up (or the run proved nothing), and `status` "degraded". On main without the change the same boot answers in 15 s, so the suite fails there.
+- gatedTests.test.ts pins that the suite stays wired, stays after the deploy probe, and that the URL the preload stalls is the one bot.ts asks.
+
+MEASUREMENT NOTE: /api/health is read by the DAILY routines. Before this change a broker that took 4 to 15 s to answer showed alpaca "ok"; now it shows "error: no answer within 3 s" and `status` "degraded". That is a stricter reading of the same thing, in the direction of more alarms, not fewer. No trading rule reads this payload.
+
+WHAT THIS DOES NOT FIX (filed in wishlist.md and open_questions.md #67):
+- A failed health check takes the whole site down, because the old container is already stopped. Any slow boot does it, whatever the cause.
+- Nothing told anyone. The server-side error alerts cannot fire when no server is running. An outside uptime check is the missing piece.
+- railway.json / railway.toml (FROZEN) give the check 60 s.
+
+CHECKS: healthGate + gatedTests 20 of 20; tsc 6 <= 6; the latency smoke PASS (slowest 3,346 ms). Whole client and server suites, counters and the Python suite as CI runs it: on the slot.
+STARVED: no (the queue behind this: search slice 2 re-slot, settings gear).
+
+## 2026-12-15 ADDENDUM — production job readings due 2026-12-11, taken 2026-12-15T22:35Z on v1.0.1705 (the session was stopped for four days)
+
+- Form 4 completeness pass on the EDGAR daily-index fallback (v1.0.1690): `form4_completeness_nightly` ok, 2026-12-15 07:04:50Z to 07:07:09Z. It has run nightly since.
+- 13F: `filings13f_completeness_nightly` ok 11:04Z, `filings13f_clusters_nightly` ok 10:04Z.
+- FAA nightly jobs: `nasr_refresh_nightly` ok 05:04Z, `plate_rollover_nightly` ok 05:04 to 05:05Z.
+- GDELT backlog (2,030 slots behind on 12-10): the 22:11Z container logged "asked 1, read 0, 404 1 ... 1 slots behind", so the backlog is cleared and the poller is at the newest slot.
+- `earnings_qoq_weekly` (jw-1, cut by a deploy on 12-06): ran ok on Sunday 12-13, 23:29:55Z to 23:34:17Z. The lost week was the only cost. `dtcc_trs_gate2_weekly` ok 12-13 23:00Z; `github_gate2_weekly` ok 12-14 00:29Z.
+- NOT FRESH and real, on the freshness table: archive:satellites (dead; CelesTrak firewall), archive:airquality (stale; Google API off), the four FAA chart rows (bake blocked on the bucket ids), and one NEW row: dataset:powerplants, built 2026-09-14, 93 days old, past its 90-day limit.
+- Sentry has no uptime monitor on any project (read 2026-12-15); see wishlist.md of the same date.

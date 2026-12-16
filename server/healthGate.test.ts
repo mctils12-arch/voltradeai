@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { healthHttpCode, servingVerdict, SERVING_CHECKS, type HealthPayload } from "./healthGate";
+import { healthHttpCode, servingVerdict, withHealthDeadline, healthDeadlineDetail, HEALTH_CHECK_DEADLINE_MS, SERVING_CHECKS, type HealthPayload } from "./healthGate";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -123,4 +123,48 @@ test("bot.ts's /api/health handler derives its HTTP code from healthGate only", 
   // their power over the deploy, not their voice
   assert.match(handler, /if \(lv\.dark\) checks\.status = "degraded"/, "liveness alarm still degrades `status`");
   assert.match(handler, /scannerDegraded\(tier2ConsecutiveFailures\)\) checks\.status = "degraded"/);
+});
+
+// ── KNOWN BROKEN #67 (2026-12-15): the answer may not WAIT on a non-serving check ──
+// A fresh container was listening and still answered no probe in Railway's 60 s:
+// the handler awaited the Alpaca account read (15 s limit) and a Python start.
+test("a non-serving check that answers in time passes through unchanged, value or error", async () => {
+  assert.equal(await withHealthDeadline(Promise.resolve(7), "x", 50), 7);
+  await assert.rejects(withHealthDeadline(Promise.reject(new Error("Alpaca 401")), "x", 50), /Alpaca 401/);
+});
+
+test("a non-serving check that does not answer is given up at the deadline, with words that say so", async () => {
+  const never = new Promise<number>(() => undefined);
+  const t0 = Date.now();
+  await assert.rejects(withHealthDeadline(never, "the Alpaca account read", 40), (e: Error) => {
+    assert.equal(e.message, healthDeadlineDetail("the Alpaca account read", 40));
+    assert.match(e.message, /no answer within 0\.04 s/);
+    return true;
+  });
+  const waited = Date.now() - t0;
+  assert.ok(waited >= 35 && waited < 1000, `gave up after ${waited} ms`);
+  // a slow answer that arrives after the deadline changes nothing and throws nothing
+  let late: (v: number) => void = () => undefined;
+  const slow = new Promise<number>((r) => { late = r; });
+  await assert.rejects(withHealthDeadline(slow, "y", 20));
+  late(1);
+  await new Promise((r) => setTimeout(r, 10));
+});
+
+test("the deadline is short next to Railway's probe: 3 s, and the handler's two non-serving checks run under it at the same time", () => {
+  assert.equal(HEALTH_CHECK_DEADLINE_MS, 3000);
+  const bot = fs.readFileSync(path.join(HERE, "bot.ts"), "utf8");
+  const start = bot.indexOf('app.get("/api/health"');
+  const answered = bot.indexOf("res.status(httpCode).json(checks)", start);
+  assert.ok(start > 0 && answered > start, "health handler and its answer not found");
+  const beforeAnswer = bot.slice(start, answered);
+  // RATCHET: every await before the answer is one of the two deadline-bounded checks.
+  // A new `await somethingSlow()` in front of the answer is exactly how the outage happened.
+  const awaits = [...beforeAnswer.matchAll(/\bawait\s+([A-Za-z_$][\w$.]*)/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(awaits)].sort(), ["healthAcctP", "healthPythonP"],
+    `the handler awaits ${JSON.stringify(awaits)} before it answers; anything it waits for must be under withHealthDeadline`);
+  assert.match(beforeAnswer, /const healthAcctP = withHealthDeadline\(alpaca\("\/v2\/account"\)/);
+  assert.match(beforeAnswer, /const healthPythonP = withHealthDeadline\(execPythonSerialized\(/);
+  // both are started before either is awaited, so the two limits do not add up
+  assert.ok(beforeAnswer.indexOf("const healthPythonP") < beforeAnswer.indexOf("await healthAcctP"));
 });

@@ -142,7 +142,7 @@ import { cleanupOrphanedTempFiles, TMP_CLEANUP_INTERVAL_MS, TMP_CLEANUP_AUDIT_TH
 import { isSlowDbWrite, formatSlowWriteMessage } from "./dbWriteTiming";
 import { tier2Disabled, tier3Disabled } from "./bisectionFlags";
 import { shouldDispatchTierAction, tierDeferAuditMessage } from "./tierDispatchGate";
-import { healthHttpCode, servingVerdict } from "./healthGate";
+import { healthHttpCode, servingVerdict, withHealthDeadline } from "./healthGate";
 import { beat, noteJobError, withJobBeat, evaluate as evaluateHeartbeats, heartbeatStore, healthJobsBlock, publicJobsView, type PublicJobsView, JOB_REGISTRY, zonedParts } from "./jobHeartbeat";
 import { tier2ScanDecision, closedDayScansEnabled, closedDayAuditLine } from "./tier2SessionGate"; // closed-day gate 2026-11-15
 import {
@@ -2189,10 +2189,18 @@ print(json.dumps(data))
       checks.status = "degraded";
     }
     
+    // Checks 3 and 4 are not serving checks: they may not hold the answer
+    // (healthGate.ts HEALTH_CHECK_DEADLINE_MS, KNOWN BROKEN #67: a probe that
+    // waited on the 15 s account read failed a deploy and took the site down).
+    // Both start now and each gets the deadline; a late one reports "error".
+    const healthAcctP = withHealthDeadline(alpaca("/v2/account"), "the Alpaca account read");
+    const healthPythonP = withHealthDeadline(execPythonSerialized('python3 -c "print(\'ok\')"', { timeout: 5000 }), "the Python start");
+    healthPythonP.catch(() => undefined); // awaited below; never an unhandled rejection while Check 3 is read first
+
     // Check 3: Alpaca API
     let healthAcctEquity: unknown = null;
     try {
-      const acct = await alpaca("/v2/account");
+      const acct = await healthAcctP;
       healthAcctEquity = acct.equity;
       checks.checks.alpaca = { status: "ok", account_status: acct.status };
     } catch (err: any) {
@@ -2202,7 +2210,7 @@ print(json.dumps(data))
     
     // Check 4: Python engine
     try {
-      const { stdout } = await execPythonSerialized('python3 -c "print(\'ok\')"', { timeout: 5000 });
+      const { stdout } = await healthPythonP;
       checks.checks.python = { status: stdout.trim() === "ok" ? "ok" : "error" };
     } catch (err: any) {
       checks.checks.python = { status: "error", detail: err?.message };
