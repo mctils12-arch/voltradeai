@@ -2889,6 +2889,32 @@
    "description": "Latest wave height, period, and pressure readings from ~889 NDBC/C-MAN stations worldwide. Raw observations as published; missing sensors reported as no-data, never zero."
   },
   {
+   "id": "air_monitors",
+   "name": "Air quality monitors (EPA AirNow)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "source": "U.S. EPA AirNow hourly observations (files.airnowtech.org HourlyAQObs; preliminary data from the reporting agencies)",
+   "description": "About 2,300 air-quality monitoring stations reporting to AirNow (US, Canada, Mexico, US embassy monitors abroad): each station's hourly AQI and its PM2.5, ozone, PM10, NO2, CO and SO2 readings exactly as AirNow publishes them, coloured by the US EPA AQI category. PRELIMINARY data (not fully verified or validated). Stations with no reading in the last 3 hours are drawn hollow and say so, never zero. The card shows the measured hour, its age, the reporting agency, elevation and a 24 h trend. Server polls once an hour. RAW overlay, no ladder gating. OpenAQ (outside these countries) awaits an API key.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US Government programme data under the AirNow Data Exchange Guidelines (preliminary label, agency credit, values as received, EPA AQI colours)",
+    "commercialOk": true,
+    "updateFreq": "hourly",
+    "coverage": "US, Canada, Mexico and US Department of State embassy monitors; no other countries until OpenAQ is keyed",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "ocean_sensors",
    "name": "Underwater sensors (floats, sea-floor stations, hydrophones)",
    "kind": "raw",

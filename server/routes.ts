@@ -138,6 +138,7 @@ import { bootEuLoadPoll, latestLoad, euLoadEnabled } from "./euLoad";
 import { bootEuGenerationMixPoll, latestGenMix, euGenerationMixEnabled } from "./euGenerationMix";
 import { bootEuDayAheadPricesPoll, latestPrices as latestEuPrices, euDayAheadPricesEnabled } from "./euDayAheadPrices";
 import { bootAirQualityPoll, latestAirQuality, airQualityEnabled } from "./airQuality";
+import { registerAirNowRoutes } from "./airNowMonitors";
 import { bootSatellitesPoll, satellitesResponse } from "./satellites";
 import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookupCropConditionHistory, readConditionsAggregateHistory } from "./cropConditions";
 import { bootOccPoll, latestOcc } from "./occVolume";
@@ -2685,6 +2686,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // on GOOGLE_MAPS_API_KEY, activates on API-enable). Serves the poller's
   // cache only (event-loop rule); never fetches on request. Free-tier budget
   // guard in the module keeps polling under 150 calls/day.
+  // EPA AirNow monitors map layer (air_monitors; RAW, preliminary; hourly poll, server/airNowMonitors.ts)
+  registerAirNowRoutes(app);
   bootAirQualityPoll();
   app.get("/api/data/air-quality", (_req, res) => {
     if (!airQualityEnabled()) {
