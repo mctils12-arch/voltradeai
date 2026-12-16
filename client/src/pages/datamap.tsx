@@ -36,6 +36,7 @@ import GraphView from "./graph";
 import StreamsView from "./streams";
 import QualityDashboardView from "./qualityDashboard";
 import { fireSatelliteName, firesEmptyNote, firesSourceNote } from "@/lib/fireSource";
+import { addPerimeterLayers, removePerimeterLayers, perimeterDetail, perimeterStatusNote, pointFeatureOwnsClick, FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID, FIRE_PERIM_POLL_MS, PERIM_ICON, PERIM_TYPE_ORDER, PERIM_TYPE_COLOR, PERIM_TYPE_LABEL, type PerimResponse } from "@/lib/firePerimeters";
 import SignalLadderView from "./signalLadder";
 import ValidatedSignalsView from "./validatedSignals";
 import PipelineHealthDashboardView from "./pipelineHealthDashboard";
@@ -2040,7 +2041,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2049,6 +2050,12 @@ const LegendPanel = memo(function LegendPanel({
                     <LegendIcon icon="vt-fire" color={FIRE_CONFIDENCE_COLOR.high} label="Fire — High Confidence" />
                     <LegendIcon icon="vt-fire" color={FIRE_CONFIDENCE_COLOR.nominal} label="Fire — Nominal" />
                     <LegendIcon icon="vt-fire" color={FIRE_CONFIDENCE_COLOR.low} label="Fire — Low Confidence" />
+                  </>
+                )}
+                {enabled.fire_perimeters && (
+                  <>
+                    {PERIM_TYPE_ORDER.map((k) => <LegendIcon key={k} icon={PERIM_ICON} color={PERIM_TYPE_COLOR[k]} label={PERIM_TYPE_LABEL[k]} />)}
+                    <span className="vt-legend-note">NIFC WFIGS: translucent fill = mapped fire area, dashed edge = prescribed fire; mapped edge on its date, not a live front</span>
                   </>
                 )}
                 {enabled.methane_plumes && (
@@ -13827,6 +13834,50 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.fires, mapReady, layers, setStatus]);
 
+  // ── wildfire perimeters (RAW; NIFC WFIGS current interagency perimeters,
+  // keyless, server/firePerimeters.ts — one upstream call per server per 10
+  // min). Sibling of `fires` above, drawn BELOW its hotspot symbols; layer
+  // defs, card and status line in lib/firePerimeters.ts. Polls on a timer
+  // only (no map-event refetch, Law I); teardown on toggle-off (Law IV). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.fire_perimeters) {
+      removePerimeterLayers(map);
+      setStatus("fire_perimeters", "off");
+      return;
+    }
+    setStatus("fire_perimeters", "loading");
+    let stop = false;
+    let doc: PerimResponse | null = null;
+    let detach: (() => void) | null = null;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/data/fire-perimeters");
+        const d: PerimResponse = await r.json();
+        if (stop) return;
+        if (d.warming_up) { setStatus("fire_perimeters", "loading"); return; }
+        if (!r.ok || !d.fetched_at) {
+          setStatus("fire_perimeters", "error", undefined, d.error ? `NIFC WFIGS unreachable (${d.error}) — retrying` : undefined);
+          return;
+        }
+        doc = d;
+        addPerimeterLayers(map, d);
+        detach ??= attachLayerInteractions(map, [FIRE_PERIM_FILL_ID, FIRE_PERIM_SYM_ID], (e: any) => {
+          if (pointFeatureOwnsClick(map.queryRenderedFeatures(e.point))) return;
+          const c = perimeterDetail(Number(e.features?.[0]?.properties?.i), doc);
+          if (c) setDetail({ kind: "fire", ...c });
+        });
+        setStatus("fire_perimeters", "active", d.count ?? 0, perimeterStatusNote(d));
+      } catch {
+        if (!stop) setStatus("fire_perimeters", "error");
+      }
+    };
+    load();
+    const iv = pollWhenVisible(load, FIRE_PERIM_POLL_MS);
+    return () => { stop = true; iv(); detach?.(); };
+  }, [enabled.fire_perimeters, mapReady, setStatus]);
+
   // ── USGS river gauges (RAW; stream #6 surface — 14 barge-corridor
   // gauges, raw stage/discharge as published; the low-water SIGNAL stays
   // gate-2-locked). Off by default (reference layer; initial-load budget). ──
@@ -15237,6 +15288,7 @@ export default function DataMapPage() {
     id === "military_installations" ? <Shield size={15} /> :
     id === "trains" ? <TrainFront size={15} /> :
     id === "fires" ? <Flame size={15} /> :
+    id === "fire_perimeters" ? <Flame size={15} /> :
     id === "methane_plumes" ? <Cloud size={15} /> :
     id === "nightlights" ? <Moon size={15} /> :
     id === "aerosol" ? <CloudFog size={15} /> :
@@ -15287,7 +15339,7 @@ export default function DataMapPage() {
     if (rt?.status === "active") {
       const c = rt.count;
       const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
-      return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
+      return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
   };

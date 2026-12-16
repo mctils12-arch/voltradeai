@@ -551,6 +551,20 @@ const shapes: Record<string, () => ImageData> = {
     ctx.bezierCurveTo(m - 4, s - 6, m - 5, m + 5, m, m + 2);
     ctx.closePath(); ctx.fill();
   }),
+  // ── wildfire perimeters (2026-12-16, lib/firePerimeters.ts) ──
+  // fire perimeter: a small flame inside a dashed boundary ring — reads as
+  // "mapped fire area", distinct from vt-fire's bare hotspot flame
+  "vt-fire-perimeter": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 3; ctx.setLineDash([5, 3.5]);
+    ctx.beginPath(); ctx.arc(m, m, m - 3, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.moveTo(m, m - 9);
+    ctx.bezierCurveTo(m + 7, m - 3, m + 6, m + 6, m, m + 8);
+    ctx.bezierCurveTo(m - 6, m + 6, m - 7, m - 3, m, m - 9);
+    ctx.closePath(); ctx.fill();
+  }),
   // wind arrow: slim shaft + head, points "up"/north — icon-rotate turns it
   // to the wind bearing (direction wind blows TOWARD, so rotate = deg+180
   // from OWM's from-direction; the caller owns that conversion)

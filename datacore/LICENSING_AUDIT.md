@@ -15,6 +15,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 | EIA (crude storage) | US public domain | YES | none |
 | USDA (CDL) | US public domain | YES | none |
 | NASA FIRMS (fires) | Open, attribution | YES | credit NASA FIRMS/LANCE; safety-of-life disclaimer travels with every response |
+| NIFC WFIGS Interagency Fire Perimeters, current (fire_perimeters layer, 2026-12-16) | US interagency government data (National Interagency Fire Center / WFIGS); item "Terms of use" (nifc.maps.arcgis.com item 5e72b1699bf74eefb3f3aff6f4ba5511 family, read 2026-12-16) is a no-warranty / not-a-legal-document disclaimer with no use restriction | YES | courtesy credit NIFC WFIGS; "not for safety-of-life use" on every card |
 | Digitraffic FI (trains) | CC BY 4.0 | YES | attribution required |
 | Entur NO (trains) | NLOD | YES | attribution required |
 | adsb.lol (aircraft) | ODbL 1.0 | YES, share-alike | derived DATABASES must be offered under ODbL + attribution; constrains exclusivity claims; positions + aircraft-derived stats endpoints carry the mark |

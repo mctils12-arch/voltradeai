@@ -106,3 +106,15 @@ test('pipe diameters: millimetres in metric, whole inches in imperial', () => {
   assert.equal(fmtMillimeters(914.4, 'imperial'), '36 in');
   assert.equal(fmtMillimeters(null, 'metric'), 'no data');
 });
+
+test('fmtAcres: acres in, acres or hectares out (fire perimeters, 2026-12-16)', async () => {
+  const { fmtAcres, HA_PER_ACRE } = await import('./units.ts');
+  assert.equal(HA_PER_ACRE, 0.40468564224);
+  assert.equal(fmtAcres(102003.4, 'imperial'), '102,003 acres');
+  assert.equal(fmtAcres(102003.4, 'metric'), '41,279 ha');
+  assert.equal(fmtAcres(2.68, 'imperial'), '2.7 acres');
+  assert.equal(fmtAcres(2.68, 'metric'), '1.1 ha');
+  assert.equal(fmtAcres(0, 'imperial'), '0 acres');
+  assert.equal(fmtAcres(null, 'metric'), 'no data');
+  assert.equal(fmtAcres(Number.NaN, 'imperial'), 'no data');
+});

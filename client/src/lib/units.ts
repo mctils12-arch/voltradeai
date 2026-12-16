@@ -157,3 +157,20 @@ export function fmtCelsius(c: number | null | undefined, digits = 1, system: Uni
     ? `${(Number(c) * 9 / 5 + 32).toFixed(digits)} °F`
     : `${Number(c).toFixed(digits)} °C`;
 }
+
+// ── area (2026-12-16, fire perimeters) ───────────────────────────────────────
+/** Exact: 1 international acre = 4046.8564224 m² = 0.40468564224 ha. */
+export const HA_PER_ACRE = 0.40468564224;
+
+/** Land area. Takes ACRES, the native unit of US fire reporting (NIFC/IRWIN
+ *  publish acres; archives are never converted) → "102,003 acres" |
+ *  "41,279 ha". Under 10 shows one decimal ("2.7 acres") so a small spot
+ *  fire does not read as zero; grouped thousands for large incidents. */
+export function fmtAcres(acres: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(acres)) return "no data";
+  const v = system === "imperial" ? Number(acres) : Number(acres) * HA_PER_ACRE;
+  const unit = system === "imperial" ? "acres" : "ha";
+  const a = Math.abs(v);
+  const s = a < 10 ? (a === 0 ? "0" : v.toFixed(1)) : Math.round(v).toLocaleString("en-US");
+  return `${s} ${unit}`;
+}
