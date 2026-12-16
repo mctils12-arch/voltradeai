@@ -25859,3 +25859,9 @@ Also not scheduled although a builder exists: the GEM set (8 files under datacor
 - WHY: client/src/pages/datamap.tsx fetches `/api/data/polar/<pole>` on every load for the globe's pole caps (v1.0.1704, #2062). The check allows no `/api/data/` call with every layer off, and was not given this one.
 - TWO WAYS TO SETTLE IT, for whoever owns the polar imagery: (a) the pole caps are part of the base globe, like the base tiles: add the two routes to the check's allowed base calls and say so in its comment; or (b) they are a cost a visitor with everything off should not pay: fetch them only when the globe is actually showing a pole. The visual harness is run by sessions, not by CI, so this fails silently for anyone who does not run the whole data page.
 - TESTABLE FORM: the whole data page reports 0 hard failures on main.
+
+
+## 2026-12-16 — underwater sensors (ocean_sensors layer; research/ocean_sensors.md)
+- (os-1) Is the OOI Regional Cabled Array backbone (Pacific City, Oregon; "900 kilometers of electro-optical cables", OOI) charted in our cable files (OSM / EMODnet)? Test: cable features within 5 km of the RCA nodes. Prior: absent from EMODnet (European waters only), probably partly in OSM near shore. If absent, the honest fix is an OSM contribution, not drawing OOI's schematic.
+- (os-2) Live refresh: a daily server poll of ar_index_this_week_prof.txt (1.7 MB) and the glider DAC would replace the committed daily snapshot. RAW overlay, no ladder gates.
+- (os-3) ANGLE (speculative, ladder gate 1 first): do DART bottom-pressure feeds or OOI sea-floor pressure at Axial Seamount show anything that precedes cable faults or shipping disruption? Prior: no tradable signal (natural-hazard data, well watched); logged so it is not re-asked.

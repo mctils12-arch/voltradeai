@@ -55,6 +55,19 @@
    "shrink": {"feature_count": 0.2, "km_after": 0.25, "landing_stations": 0.1}
   },
   {
+   "id": "ocean_sensors",
+   "label": "Underwater and sea-floor sensors (Argo floats, gliders, DART, CTBTO hydroacoustic, cabled observatories, moorings, historical SOSUS shore stations)",
+   "layer": "ocean_sensors",
+   "storage": "repo",
+   "builder": "scripts/ocean_sensors_build.py",
+   "artifacts": ["client/public/ocean/ocean_sensors.json"],
+   "rebuild_every_h": 24,
+   "max_age_h": 240,
+   "budget_s": 900,
+   "rebuild_note": "Argo floats surface about every 10 days and gliders report hourly: daily keeps the positions honest; past 10 days the snapshot no longer shows where the floats are (the card says 'last surfaced', always).",
+   "shrink": {"feature_count": 0.25, "floats": 0.25, "fixed": 0.2}
+  },
+  {
    "id": "cable_faults",
    "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
    "layer": "submarine_cables",
