@@ -72,6 +72,7 @@ Last updated: 2026-10-29 ~06:00 UTC (master-plan session, overnight push). The d
 - **ML honesty:** with the leaks removed, AUC is about 0.50 for both the current model and the v3 candidate. The current "58% accuracy" comes from the leak.
 
 ## In flight
+- 2026-12-16 ~00:30 UTC (data-freshness session, 18:52 ET routine): branch `claude/layer-freshness-contract` (v1.0.1710) is finished, tested and pushed WITHOUT a PR because the repo sat at 9 open PRs (cap: under 10). Next session with room under the cap: rebase on main (version read-and-increment), open the PR, merge after the close. It gives every /data layer a freshness verdict (stale layers flag themselves), a Map layers section on Data quality, and a Map layers line in session_health_check. Audit: research/data_health_audit_2026-12-15.md. NOT STARTED from the same directive: altitude-stacked layer schema + volume renderer, GPS-interference 3D cloud, space weather on an ionosphere shell — plan written as Part 19 of Mike's Map Master Prompt doc; the data path already exists (server/replayGnss.ts NIC-0 counts + gnssIntegrityQuery.ts bandForRow).
 Nothing queued from the master-plan session (as of 2026-10-29 ~06:10 UTC). Routines: new work starts from the "Waiting on me" and "Parked" lists below.
 
 ## Waiting on me (Mike)
