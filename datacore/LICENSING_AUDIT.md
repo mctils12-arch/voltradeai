@@ -12,6 +12,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 | SEC EDGAR (Form 4, 8-K) | US public domain | YES | none; courtesy attribution |
 | NOAA/NWS (radar) | US public domain | YES (as display tiles we don't — see OWM row for why tiles differ) | none |
 | USGS (3DEP, Landsat) | US public domain | YES | none |
+| USGS Ashcam webcam API (cameras_usgs_ashcam layer: AVO/HVO/CVO/YVO volcano webcams + FAA cameras USGS re-serves; positions, bearing, stills proxied on open) | US public domain (usgs.gov copyrights-and-credits; FAA imagery is also a federal work); API docs at avo-volcview.wr.usgs.gov/ashcam-api state no other terms (read 2026-12-16) | YES | USGS credit in every viewer; rows whose externalUrl is off .gov (resort/contractor cameras) are dropped — their imagery is not public domain |
 | EIA (crude storage) | US public domain | YES | none |
 | USDA (CDL) | US public domain | YES | none |
 | NASA FIRMS (fires) | Open, attribution | YES | credit NASA FIRMS/LANCE; safety-of-life disclaimer travels with every response |
