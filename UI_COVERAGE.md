@@ -194,6 +194,8 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `POST /api/bot/run-now` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/diagnostics` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/insight` | `server/bot.ts` | a page calls it |
+| route | `GET /api/data/cameras` | `server/cameras.ts` | a page calls it |
+| route | `GET /api/data/cameras/still/:id` | `server/cameras.ts` | a page calls it |
 | route | `GET /api/data/fires/completeness` | `server/firesCompleteness.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan-history/:hex` | `server/flightPlanHistory.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan/:hex` | `server/flightPlans.ts` | a page calls it |
