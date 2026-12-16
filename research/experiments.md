@@ -126312,6 +126312,7 @@ RATCHET: client/src/lib/timeDisplay.ratchet.test.ts greps client/src for hand-bu
 RESULT: related unit tests pass; harness airporttraffic, planeglide, replayflight 0 hard failures (390/768/1440 reviewed).
 ROLLBACK TRIGGER: a map time shown in a zone other than the setting's, or a date off by a day near midnight -> revert.
 STARVED: yes — datamap's 6 source stamps, streams.tsx and euPower.tsx are pinned in the allowlist, not migrated.
+
 ## 2026-12-16 [PRODUCT] Port congestion: ships waiting at anchor outside each port-dwell port (count, average and longest wait, live + daily series)
 TERRITORY: T-DATACORE (server/portAnchorage.ts, scripts/portdwell_anchorages_build.py, datacore/sites/port_anchorages.json) with the layer's client half (client/src/lib/portAnchorageView.ts, portDetail.ts, the datamap portdwell effect). No bot wiring.
 ASK (Mike, item 6): "extend to show ships waiting at anchor outside each port (count + average wait), live and archived, using our AIS feed; RAW overlay, no bot wiring."
