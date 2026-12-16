@@ -2367,6 +2367,32 @@
    }
   },
   {
+   "id": "refineries",
+   "name": "US petroleum refineries (EIA)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "US EIA Refinery Capacity Report (Form EIA-820, public domain) for every capacity; locations from EIA's U.S. Energy Atlas refinery layer (2021 edition) and, for 5 refineries, EPA GHGRP facility locations; nearest EIA pipeline lines from EIA's pipeline layers (DOE NETL). Compiled by scripts/refineries_build.py.",
+   "description": "129 of the 130 US refineries in EIA's Refinery Capacity Report (capacity as of January 1, 2026; one small asphalt plant has no public location and is listed as not placed). Symbol = what EIA lists for the plant (cracking or coking units / crude distillation only / no crude distillation); colour = published atmospheric crude distillation capacity class, grey when the plant reported zero operating capacity on 1 January. The card shows the operator and parent as EIA lists them, crude capacity in barrels per calendar day and per stream day, every downstream unit and production capacity EIA publishes, the nearest EIA-mapped pipeline of each class with its distance (to EIA's generalised line; no claim the line serves the plant), and a button that turns on the SO2 layer for context (no emissions figure is inferred). Throughput is not published per refinery and is not shown. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US government public domain (EIA, EPA)",
+    "commercialOk": true,
+    "updateFreq": "annual (EIA-820, published each June)",
+    "coverage": "US refineries in EIA's annual Refinery Capacity Report",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "insider",
    "name": "Insider transactions (Form 4)",
    "kind": "raw",
