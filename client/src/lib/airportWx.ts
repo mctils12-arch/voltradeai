@@ -246,7 +246,7 @@ export function airportWxCard(d: AirportWxDetail, now: number = Date.now(), unit
     stats.push({ label: "Category", value: o.cat ?? "—" });
     // knots stay knots in both unit systems (aviation convention, lib/units.ts); the unit sits in the label so the chip never cuts
     stats.push({ label: "Wind kt", value: o.wind === "calm" ? "Calm" : o.wind === "vrb" ? `VRB ${o.wspd ?? "?"}` : o.wind === "dir" ? `${String(o.wdir).padStart(3, "0")}° ${o.wspd}${o.wgst ? `G${o.wgst}` : ""}` : "—" });
-    stats.push({ label: "Temp", value: o.tempC == null ? "—" : fmtCelsius(o.tempC, 0, units) });
+    // three chips, so the wind value ("040° 18G27") fits at 768 and 390; the temperature rides in the subtitle
     stats.push({ label: "Ceiling", value: o.ceilingFt == null ? "None" : fmtMeters(o.ceilingFt * FT_M, 0, units) });
     facts.push({ label: "Flight category", value: FLIGHT_CAT_LABEL[o.cat ?? "none"] });
     facts.push({ label: "Wind", value: windWords(o) });
@@ -269,7 +269,7 @@ export function airportWxCard(d: AirportWxDetail, now: number = Date.now(), unit
   ].filter(Boolean).join("\n\n");
   return {
     title: stationTitle(d),
-    subtitle: o ? `${o.cat ?? "No category"} · observed ${fmtRelative(o.t, now)}` : "No current observation",
+    subtitle: o ? `${o.cat ?? "No category"}${o.tempC != null ? ` · ${fmtCelsius(o.tempC, 0, units)}` : ""} · observed ${fmtRelative(o.t, now)}` : "No current observation",
     body, stats, facts,
     links: [{ label: "AWC METAR/TAF for this station", href: `https://aviationweather.gov/data/metar/?id=${encodeURIComponent(d.id)}&hours=12&taf=1` }],
     sourceTag: "AWC METAR",

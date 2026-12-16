@@ -11085,12 +11085,17 @@ async function main() {
     });
     const clickStation = async (layerId, want, center, zoom) => {
       await page.keyboard.press("Escape").catch(() => {});
+      // below desktop width the open card and the layers panel between them cover the map's middle: put both away first
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      if ((page.viewportSize()?.width || 1440) < 1000 && (await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
       let spot = null;
       // the card and the panels cover part of the map at 768 / 390: the station is tried at the centre, then left, then right of it
-      for (let i = 0; i < 45 && !spot; i++) {
-        if (i % 15 === 0) await page.evaluate(([c, z, dx]) => window.__vtMap.jumpTo({ center: [c[0] + dx, c[1]], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, [0, 2.5 * 2 ** (7 - zoom), -2.5 * 2 ** (7 - zoom)][i / 15]]);
+      // five placements: centre, left, right, higher, lower (a quarter of the map apart at this zoom)
+      const offs = [[0, 0], [1, 0], [-1, 0], [0, -0.6], [0, 0.6]];
+      for (let i = 0; i < 50 && !spot; i++) {
+        if (i % 10 === 0) await page.evaluate(([c, z, o]) => window.__vtMap.jumpTo({ center: [c[0] + o[0] * 2.5 * 2 ** (7 - z), c[1] + o[1] * 2.5 * 2 ** (7 - z)], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, offs[i / 10]]);
         await page.waitForTimeout(400);
         spot = await page.evaluate(([lid, w]) => {
           try {
@@ -11109,9 +11114,24 @@ async function main() {
           } catch { return null; }
         }, [layerId, want]);
       }
-      if (!spot) return false;
+      if (!spot) {
+        // why: is the symbol drawn at all, and what is on top of it
+        awInfo[`miss${page.viewportSize()?.width}`] = await page.evaluate(([lid, w]) => {
+          try {
+            const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
+            const f = m.queryRenderedFeatures({ layers: [lid] }).find((x) => (x.properties.id || x.properties.airport) === w);
+            if (!f) return { drawn: m.queryRenderedFeatures({ layers: [lid] }).length, target: false, map: [Math.round(rect.width), Math.round(rect.height)] };
+            const px = m.project(f.geometry.coordinates);
+            const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return { px: [Math.round(px.x), Math.round(px.y)], map: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)], over: el ? `${el.tagName}.${String(el.className).slice(0, 60)}` : null };
+          } catch (e) { return String(e); }
+        }, [layerId, want]);
+        await page.screenshot({ path: path.join(OUT, `data-airportwx-miss-${page.viewportSize()?.width}.png`) }).catch(() => {});
+        return false;
+      }
       await page.mouse.click(spot.x, spot.y);
-      return !!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null));
+      // the card that answers THIS click (the previous station's card may still be up while the detail loads)
+      return !!(await page.waitForFunction((n) => (document.querySelector('.vt-site-card[role="dialog"]')?.getAttribute("aria-label") || "").includes(n), want, { timeout: 10000 }).catch(() => null));
     };
     const checkCard = async (w) => {
       if (!(await clickStation("airport-wx-sym", "KBOS", [-71.0, 42.36], 7))) { fail(`${w}: clicking Boston opened no card`); return; }
@@ -11126,6 +11146,9 @@ async function main() {
       if (!/KBOS/.test(c?.title || "")) fail(`${w}: card title "${c?.title}"`);
       if (!(c?.stats || []).some((x) => /IFR/.test(x))) fail(`${w}: no flight-category chip`);
       if (!(c?.stats || []).some((x) => /Wind kt.*040° 18G27/.test(x))) fail(`${w}: wind chip is not the report's 040° 18G27 kt`);
+      // the chip values must show whole: the wind chip is the longest ("040° 18G27")
+      const cut = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-site-card[role="dialog"] .vt-card-stat-v')).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      if (cut.length) fail(`${w}: chip values cut: ${JSON.stringify(cut)}`);
       for (const k of ["Wind", "Visibility", "Ceiling", "Altimeter", "Observed"]) if (!c?.facts[k]) fail(`${w}: no "${k}" row`);
       if (!/inHg/.test(c?.facts.Altimeter || "") || !/hPa/.test(c?.facts.Altimeter || "")) fail(`${w}: altimeter not in inHg and hPa`);
       if ((c?.lines || 0) < 3) fail(`${w}: ${c?.lines} trend sparklines`);

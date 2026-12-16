@@ -14,10 +14,10 @@
 // work. Units through lib/units.ts; times through lib/timeDisplay.ts.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import {
-  AIRPORT_WX_POLL_MS, FLIGHT_CAT_COLOR, STATION_ID_RE, airportWxCard, sparkPath, tafLines, trendCats, trendSeries, windWords, visWords, ceilingWords,
+  AIRPORT_WX_POLL_MS, FLIGHT_CAT_COLOR, STATION_ID_RE, sparkPath, tafLines, trendCats, trendSeries, windWords, visWords, ceilingWords,
   type AirportWxDetail,
 } from "@/lib/airportWx";
-import { getUnits, subscribeUnits } from "@/lib/units";
+import { fmtCelsius, getUnits, subscribeUnits } from "@/lib/units";
 import { fmtClockDay, fmtRelative } from "@/lib/timeDisplay";
 import { useCardFull } from "@/lib/detailCard";
 
@@ -74,7 +74,6 @@ function AirportWeatherRow({ id, d, failed, onOpen, compact }: { id: string; d: 
   const t0 = d.trend.length ? d.trend[0][0] : now;
   const t1 = d.trend.length ? d.trend[d.trend.length - 1][0] : now;
   const taf = tafLines(d.taf, now, units);
-  const card = compact ? airportWxCard(d, now, units) : null;
   return (
     <div data-testid="airport-wx-row" data-station={id} style={{ padding: "8px 14px 0", flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 6 }}>
       {compact && (
@@ -95,7 +94,7 @@ function AirportWeatherRow({ id, d, failed, onOpen, compact }: { id: string; d: 
               <>
                 <span style={{ color: FLIGHT_CAT_COLOR[o.cat ?? "none"], fontWeight: 700 }}>{o.cat ?? "No category"}</span>
                 <span style={{ color: "var(--flight-ink)" }}>{` · ${windWords(o)} · visibility ${visWords(o.visSm, o.visPlus, units)} · ${ceilingWords(o.ceilingFt, units).replace(" (no broken or overcast layer)", "")}`}</span>
-                <div>{`METAR ${d.id}, observed ${fmtRelative(o.t, now)}`}{card?.stats[2] ? ` · ${card.stats[2].value}` : ""}</div>
+                <div>{`METAR ${d.id}, observed ${fmtRelative(o.t, now)}`}{o.tempC != null ? ` · ${fmtCelsius(o.tempC, 0, units)}` : ""}</div>
               </>
             ) : <span>{`No current METAR for ${d.id}; latest TAF below`}</span>}
           </div>
