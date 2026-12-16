@@ -53,7 +53,7 @@ test("add then remove leaves no layer and no source (Law IV teardown)", () => {
 });
 
 test("card decodes FRA codes from the data dictionary and says 'none listed' for what FRA leaves blank", () => {
-  const c = railDetail({ n: "M", tr: 3, o: "BNSF, XYZ", r: "AMTK", sd: "TRANSCON", tk: 2, p: "A", sn: "S", km: 3.2, st: "KS", c: "US", id: 123 }, "metric");
+  const c = railDetail({ net: "M", tr: 3, o: "BNSF, XYZ", r: "AMTK", sd: "TRANSCON", tk: 2, p: "A", sn: "S", km: 3.2, st: "KS", c: "US", id: 123 }, "metric");
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(c.title, "TRANSCON");
   assert.match(f["Network class"], /Main line .*FRA NET M/);
@@ -64,14 +64,14 @@ test("card decodes FRA codes from the data dictionary and says 'none listed' for
   assert.equal(f["Strategic network"], RAIL_STRACNET_LABEL.S);
   assert.equal(f["Length of this segment"], "3.2 km");
   assert.match(f["Positional accuracy"], /1:24,000/);
-  assert.match(Object.fromEntries(railDetail({ n: "M", c: "MX" }).facts.map((x) => [x.label, x.value]))["Positional accuracy"], /not stated by FRA outside the US/);
-  const blank = Object.fromEntries(railDetail({ n: "Y", tk: 0 }, "imperial").facts.map((x) => [x.label, x.value]));
+  assert.match(Object.fromEntries(railDetail({ net: "M", c: "MX" }).facts.map((x) => [x.label, x.value]))["Positional accuracy"], /not stated by FRA outside the US/);
+  const blank = Object.fromEntries(railDetail({ net: "Y", tk: 0 }, "imperial").facts.map((x) => [x.label, x.value]));
   assert.equal(blank["Owner / operator"], "none listed by FRA");
   assert.equal(blank["Passenger service"], "none listed by FRA");
   assert.match(blank["Main-line tracks"], /not stated/);
   assert.equal(blank["Strategic network"], "not on STRACNET");
   // an undefined code is shown as published, never guessed
-  assert.match(Object.fromEntries(railDetail({ n: "Q", p: "Z" }).facts.map((x) => [x.label, x.value]))["Passenger service"], /FRA code Z/);
+  assert.match(Object.fromEntries(railDetail({ net: "Q", p: "Z" }).facts.map((x) => [x.label, x.value]))["Passenger service"], /FRA code Z/);
   assert.equal(railMarks("UP, PVTX"), "UP (Union Pacific Railroad), PVTX");
 });
 

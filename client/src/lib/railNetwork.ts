@@ -126,10 +126,10 @@ export function isRailNet(v: unknown): v is RailNet {
 }
 
 export function railColorExpression(): unknown[] {
-  return ["match", ["get", "n"], ...RAIL_NET_ORDER.flatMap((n) => [n, RAIL_NET_COLOR[n]]), RAIL_NET_COLOR.O];
+  return ["match", ["get", "net"], ...RAIL_NET_ORDER.flatMap((n) => [n, RAIL_NET_COLOR[n]]), RAIL_NET_COLOR.O];
 }
 export function railDashExpression(): unknown[] {
-  return ["match", ["get", "n"], "X", ["literal", RAIL_NET_DASH.X], "F", ["literal", RAIL_NET_DASH.F], ["literal", RAIL_NET_DASH.M]];
+  return ["match", ["get", "net"], "X", ["literal", RAIL_NET_DASH.X], "F", ["literal", RAIL_NET_DASH.F], ["literal", RAIL_NET_DASH.M]];
 }
 
 /** Legend rows from the same tables the map draws (one row per drawn class). */
@@ -207,11 +207,13 @@ export interface RailCard {
 }
 
 export function railDetail(p: RailProps, units: UnitSystem = getUnits()): RailCard {
-  const n = str(p.n);
+  const n = str(p.net);
   const netWords = isRailNet(n) ? RAIL_NET_LABEL[n] : n ? `FRA network code ${n}` : "not stated";
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
-  add("Network class", `${netWords}${n ? ` (FRA NET ${n})` : ""}`);
+  // "Main line (FRA main sub network, FRA NET M)"; a code the dictionary does not define reads "FRA network code Q"
+  add("Network class", !n || !isRailNet(n) ? netWords
+    : netWords.endsWith(")") ? `${netWords.slice(0, -1)}, FRA NET ${n})` : `${netWords} (FRA NET ${n})`);
   const tr = str(p.tr);
   add("Importance", tr && RAIL_TIER_LABEL[tr] ? RAIL_TIER_LABEL[tr] : null);
   add("Owner / operator", railMarks(str(p.o)) ? `${railMarks(str(p.o))}: the railroads FRA lists for dispatching, maintenance and/or ownership` : RAIL_NOT_LISTED);
@@ -319,7 +321,7 @@ export function trainTrackFact(lon: number, lat: number, feats: readonly RailGeo
   const hit = nearestTrack(lon, lat, feats);
   if (!hit) return { label, value: `no mapped track within ${fmtMeters(RAIL_TRAIN_MATCH_M, 0, units)} of this fix` };
   const p = hit.props;
-  const name = str(p.ln) || str(p.sd) || str(p.br) || str(p.yd) || (isRailNet(str(p.n)) ? RAIL_NET_LABEL[str(p.n) as RailNet] : "a mapped track");
+  const name = str(p.ln) || str(p.sd) || str(p.br) || str(p.yd) || (isRailNet(str(p.net)) ? RAIL_NET_LABEL[str(p.net) as RailNet] : "a mapped track");
   return { label, value: `${name}, ${fmtMeters(hit.meters, 0, units)} from the reported position (FRA NARN)` };
 }
 

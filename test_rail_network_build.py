@@ -37,6 +37,7 @@ def test_record_drops_non_track_and_keeps_codes():
     assert p["o"] == "BNSF" and p["r"] == "AMTK, UP"
     assert p["ln"] == "BNSF · TRANSCON"
     assert "dv" not in p                    # FRA's "#N\A" means none
+    assert p["net"] == "M" and "n" not in p  # "n" is a line NAME to the shared tap-to-trace
     r, _ = rb.record(feat(NET="Y", TRACKS=0))
     assert "ln" not in r["properties"] and r["properties"]["zg"] == 10
 

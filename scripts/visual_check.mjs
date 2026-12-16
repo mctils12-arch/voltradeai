@@ -11235,7 +11235,7 @@ async function main() {
                 const el = document.elementFromPoint(rect.left + x, rect.top + y);
                 if (!el || el.tagName !== "CANVAS") continue;
                 const hit = m.queryRenderedFeatures([x, y], { layers: ["rail-network-line"] });
-                if (hit.length) return { x: rect.left + x, y: rect.top + y, s: hit[0].properties.n };
+                if (hit.length) return { x: rect.left + x, y: rect.top + y, s: hit[0].properties.net };
               }
             }
             return null;
@@ -11255,7 +11255,7 @@ async function main() {
       rnInfo[`card${w}`] = { src: spot.s, title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
       for (const k of ["Network class", "Owner / operator", "Trackage rights", "Main-line tracks", "Passenger service", "Strategic network", "Positional accuracy", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
       if (!/FRA NET [MIFSYOX]/.test(c?.facts["Network class"] || "")) fail(`${w}: Network class reads "${c?.facts["Network class"]}"`);
-      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      { const fm = /\bunknown\b|NaN|undefined|\bnull\b/i.exec(c?.text || ""); if (fm) fail(`${w}: filler on the card: "…${(c?.text || "").slice(Math.max(0, fm.index - 60), fm.index + 30)}…"`); }
       if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
       await page.waitForTimeout(700);
       await page.screenshot({ path: path.join(OUT, `data-rail-network-card-${w}.png`) }).catch(() => {});

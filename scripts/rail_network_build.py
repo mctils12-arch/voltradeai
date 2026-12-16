@@ -184,7 +184,7 @@ def record(feat):
     sub, br = clean(a.get("SUBDIV")), clean(a.get("BRANCH"))
     props = {
         "id": a.get("FRAARCID"),
-        "n": net,
+        "net": net,  # never "n": the shared tap-to-trace reads "n" as a line's NAME (lib/lineTrace.ts describeMeetingLine)
         "tr": tr,
         "zg": MINZOOM[tr],
         "o": ", ".join(owners) or None,
@@ -217,7 +217,7 @@ def summarize(recs, dropped, fetched):
     total_km, passenger, stracnet = 0.0, 0, 0
     for r in recs:
         p = r["properties"]
-        by_net[p["n"]] = by_net.get(p["n"], 0) + 1
+        by_net[p["net"]] = by_net.get(p["net"], 0) + 1
         by_tier[str(p["tr"])] = by_tier.get(str(p["tr"]), 0) + 1
         c = p.get("c", "?")
         by_country[c] = by_country.get(c, 0) + 1
