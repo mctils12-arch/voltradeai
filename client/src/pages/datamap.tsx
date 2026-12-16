@@ -322,7 +322,7 @@ import { attachLayerInteractions, clickTargetFor, registerClickTarget } from "@/
 import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
-import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, lineWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
+import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE, tierWidthExpression, lineOpacityExpression, lineLabelLayerDef, LINE_HIERARCHY_LEGEND_NOTE } from "@/lib/lineHierarchy";
 import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
 import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
@@ -9161,14 +9161,15 @@ export default function DataMapPage() {
     // voltage as a number; -1 = missing/unparseable (to-number fallback)
     const V = ["to-number", ["get", "voltage"], -1] as any;
     const isLine = ["match", ["get", "power"], ["line", "minor_line", "cable"], true, false] as any;
-    // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): width grows with the
-    // voltage tag inside every class; minor/untagged lines fade below z9 so the
-    // trunk network reads first with every line layer on. Untagged = lowest.
-    const PW = lineWidthExpression(POWER_LINE_STYLE) as any;
+    // LINE HIERARCHY (lib/lineHierarchy.ts, 2026-12-16): width by voltage class
+    // (zoom-only, one tier per class layer: the cheapest form); minor/untagged
+    // lines fade below z9 so the trunk network reads first with every line
+    // layer on. Untagged = the lowest tier.
+    const PW = (c: keyof typeof POWER_CLASS_IMPORTANCE) => tierWidthExpression(POWER_LINE_STYLE, POWER_CLASS_IMPORTANCE[c]) as any;
     // the LOD fade only on the minor classes (<100 kV, untagged): ≥100 kV is importance ≥0.45, where the
     // fade is ~1 anyway, and a constant opacity keeps those layers off the per-vertex path (bench 2026-12-16)
     const PO = lineOpacityExpression(POWER_LINE_STYLE, 1) as any;
-    const HW = lineWidthExpression(HIFLD_LINE_STYLE) as any;
+    const HW = (c: keyof typeof POWER_CLASS_IMPORTANCE) => tierWidthExpression(HIFLD_LINE_STYLE, POWER_CLASS_IMPORTANCE[c]) as any;
     const HO = lineOpacityExpression(HIFLD_LINE_STYLE, 1) as any;
     const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle"].includes(l.type));
     const add = (def: any) => { if (!map.getLayer(def.id)) map.addLayer(def, firstMarker?.id); };
@@ -9224,16 +9225,16 @@ export default function DataMapPage() {
             paint: { "fill-color": "rgba(74,222,128,0.10)", "fill-outline-color": "rgba(74,222,128,0.5)" } });
       add({ id: `${src}-unknown`, type: "line", source: src, "source-layer": "power",
             minzoom: 8, filter: ["all", isLine, ["<", V, 0]],
-            paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": PW, "line-opacity": PO, "line-dasharray": [2, 2] } });
+            paint: { "line-color": "rgba(216,180,254,0.55)", "line-width": PW("unknown"), "line-opacity": PO, "line-dasharray": [2, 2] } });
       add({ id: `${src}-low`, type: "line", source: src, "source-layer": "power",
             minzoom: 11, filter: ["all", isLine, [">=", V, 0], ["<", V, 100000]],
-            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": PW, "line-opacity": PO } });
+            paint: { "line-color": "rgba(148,163,184,0.55)", "line-width": PW("low"), "line-opacity": PO } });
       add({ id: `${src}-mv`, type: "line", source: src, "source-layer": "power",
             minzoom: 6, filter: ["all", isLine, [">=", V, 100000], ["<", V, 230000]],
-            paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW } });
+            paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW("mv") } });
       add({ id: `${src}-hv`, type: "line", source: src, "source-layer": "power",
             filter: ["all", isLine, [">=", V, 230000]],
-            paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW } });
+            paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW("hv") } });
       // named ≥100 kV lines, line-placed and collision-culled (the higher voltage's name wins)
       const lbl = lineLabelLayerDef(`${src}-label`, src, POWER_LINE_STYLE, { sourceLayer: "power", minzoom: 10, minImportance: 0.45, color: "#fef9c3", filter: isLine });
       if (lbl && !map.getLayer(lbl.id as string)) map.addLayer(lbl as any);
@@ -9356,17 +9357,17 @@ export default function DataMapPage() {
               // LOD (line hierarchy 2026-12-16): the lowest tier (voltage untagged) joins from z7, as the OSM
               // grid's untagged class does from z8 — still drawn, dashed, never filtered out; was minzoom 4
               minzoom: 7, filter: ["<", V, 0],
-              paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": HW, "line-opacity": HO, "line-dasharray": [2, 2] } });
+              paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": HW("unknown"), "line-opacity": HO, "line-dasharray": [2, 2] } });
         add({ id: `${hSrc}-low`, type: "line", source: hSrc, "source-layer": "power",
               // LOD: <100 kV joins from z7 (was 6), so the ≥100 kV network reads first when zoomed out
               minzoom: 7, filter: ["all", [">=", V, 0], ["<", V, 100000]],
-              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW, "line-opacity": HO } });
+              paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW("low"), "line-opacity": HO } });
         add({ id: `${hSrc}-mv`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["all", [">=", V, 100000], ["<", V, 230000]],
-              paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW } });
+              paint: { "line-color": "rgba(56,189,248,0.85)", "line-width": HW("mv") } });
         add({ id: `${hSrc}-hv`, type: "line", source: hSrc, "source-layer": "power",
               filter: [">=", V, 230000],
-              paint: { "line-color": "rgba(250,204,21,1)", "line-width": HW } });
+              paint: { "line-color": "rgba(250,204,21,1)", "line-width": HW("hv") } });
         gridDetach.push(attachLayerInteractions(map,
           [`${hSrc}-hv`, `${hSrc}-mv`, `${hSrc}-low`, `${hSrc}-unknown`], (e: any) => {
             const f = e.features?.[0]; if (!f) return;
