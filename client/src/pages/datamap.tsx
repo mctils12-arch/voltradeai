@@ -308,7 +308,7 @@ import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } fr
 import { Cctv } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
-import { CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_ARROW_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
+import { CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
 // when a live poll may ask again after a failure, a Retry-After or a partial answer
 import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
@@ -2149,7 +2149,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-items">
                 <LegendIcon icon={CAMERA_ICON} color={CAMERA_COLOR} label="Camera (rotated to its published heading)" />
                 <LegendIcon icon={CAMERA_ICON} color={CAMERA_OUT_COLOR} label="Out of service (per source)" />
-                <LegendIcon icon={CAMERA_ARROW_ICON} color={CAMERA_COLOR} label="Facing arrow + faint cone, close zoom — only when the source publishes a heading; cone width is drawn, not published" />
+                <LegendIcon icon="vt-camera-facing" color={CAMERA_COLOR} label="Facing arrow + faint cone, close zoom — only when the source publishes a heading; cone width is drawn, not published" />
               </div>
               <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. No heading published = un-rotated icon, no arrow. Tap a camera for its latest still.</div>
             </div>

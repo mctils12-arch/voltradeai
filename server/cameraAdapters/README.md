@@ -45,7 +45,18 @@ Per camera (`IngestedCamera`, schema in `server/cameras.ts`):
   converts through `units.ts`.
 
 ## 2. Register
-Add one line to `CAMERA_ADAPTERS` in `index.ts` (alphabetical).
+Add one line to `CAMERA_ADAPTERS` in `index.ts` (alphabetical). Then, for the
+panel row (SHARED commit): a `cameras_<id>` entry in `datacore/layers.json`
+with `"group": "cameras"` (copy `cameras_caltrans`), and a
+`cameras_<id>: "cameras",` line in datamap.tsx's `LAYER_GROUP` (the
+layersWiring ratchet requires it). The client picks the source up by the
+`cameras_` prefix — no other client change: icon, tiers, legend, viewer and
+the `?sources=` catalog filter are shared.
+
+Sources that serve a still only through an HTML page or a login are not
+adapters. A source with a live stream: set `stream_url` only to an HTTPS
+stream the source publishes for embedding (HLS plays natively in Safari; the
+viewer offers "Live video" only where the browser can play it).
 
 ## 3. Attribution + licensing
 Additive entries in `datacore/attributions.json` (`commercial_ok`),

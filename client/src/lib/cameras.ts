@@ -209,7 +209,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
         "icon-image": CAMERA_ICON,
         "icon-rotate": ["get", "rot"],
         "icon-rotation-alignment": "map",
-        "icon-size": ["interpolate", ["linear"], ["zoom"], T.clusterMin, 0.3, T.individualMin, 0.5, T.detailMin, 0.7],
+        "icon-size": ["interpolate", ["linear"], ["zoom"], T.clusterMin, 0.35, T.individualMin, 0.6, T.detailMin, 0.85],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
       },
       paint: {
@@ -223,7 +223,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
       filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "dir"], 1]],
       layout: {
         "icon-image": CAMERA_ARROW_ICON, "icon-rotate": ["get", "rot"], "icon-rotation-alignment": "map",
-        "icon-size": 0.7, "icon-allow-overlap": true, "icon-ignore-placement": true,
+        "icon-size": 0.85, "icon-allow-overlap": true, "icon-ignore-placement": true,
       },
       paint: { "icon-color": live, "icon-opacity": ramp(T.detailMin - T.fade, T.detailMin, 0, 1) },
     },
