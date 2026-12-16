@@ -70,6 +70,8 @@ test("card: lanes, speed through units.ts, and 'not reported' when blank", () =>
   assert.equal(imp["Speed limit"], "65 mph");
   assert.match(imp["Traffic (AADT)"], /90,000–120,000 vehicles\/day/);
   assert.deepEqual(roadDetail(p, "imperial").stats, [{ label: "LANES", value: "8" }, { label: "LIMIT", value: "65 mph" }, { label: "CLASS", value: "Interstate" }]);
+  assert.equal(roadDetail(p, "imperial").title, "I-95");
+  assert.equal(roadDetail({ id: "x", cls: "principal", ref: "SR 7", name: "RI-7 N" }, "imperial").title, "SR 7 · RI-7 N");
   assert.equal(roadDetail({ id: "x", cls: "minor" }, "imperial").stats[0].value, "not reported");
   const met = facts(roadDetail(p, "metric"));
   assert.equal(met["Speed limit"], "105 km/h (posted 65 mph)");

@@ -1765,9 +1765,9 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-sec-head">Roads</div>
               <div className="vt-legend-items">
                 {roadLegendRows().map((r) => (
-                  <span key={r.cls} className="vt-legend-chip" data-vt-road-class={r.cls}><i style={{ background: r.color, height: Math.min(6, r.width), borderRadius: 2, boxShadow: "0 0 0 1px rgba(5,10,19,0.6)" }} /> {r.label}</span>
+                  <span key={r.cls} className="vt-legend-chip" data-vt-road-class={r.cls}><i style={{ background: r.color, width: 18, height: Math.min(6, r.width), borderRadius: 2, boxShadow: "0 0 0 1px rgba(5,10,19,0.6)" }} /> {r.label}</span>
                 ))}
-                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ height: 3, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, ${ROAD_LINE_SPEC.classes.principal.color} 3px 6px)` }} /> One-way (direction not published)</span>
+                <span className="vt-legend-chip" data-vt-road-oneway><i style={{ width: 18, height: 4, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, ${ROAD_LINE_SPEC.classes.principal.color} 3px 6px)` }} /> One-way (direction not published)</span>
                 <span className="vt-legend-note">FHWA HPMS: each state DOT's own arterial inventory (public domain). Line width = class × through lanes as the state reports them; no lane count reported = class width. Interstates from far out, arterials as you zoom in. US only for now.</span>
               </div>
             </div>
