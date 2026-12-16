@@ -10,6 +10,8 @@ import {
   indexServiceLayers, fetchStorms, refreshStorms, latestStorms, _setStormsCache, CURRENT_STORMS_URL, NHC_ARCGIS,
 } from "./nhcStorms";
 
+type TF = { properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } };
+const feats = (p: { features: { features: unknown[] } }) => p.features.features as TF[];
 const FX = JSON.parse(readFileSync(new URL("./__fixtures__/nhc_al142024_adv018.json", import.meta.url), "utf8"));
 
 test("Milton advisory 18: the card numbers are NHC's own", () => {
@@ -40,10 +42,10 @@ test("wind field stays BY QUADRANT as published (never one radius)", () => {
   assert.deepEqual(s.windRadiiNm.map((w) => w.kt), [34, 50, 64]);
   const r34 = s.windRadiiNm[0];
   assert.deepEqual([r34.ne, r34.se, r34.sw, r34.nw], [140, 120, 130, 150]);
-  const wind = payloadFromFixture(FX, "x").features.features.filter((f: any) => f.properties.part === "wind");
+  const wind = feats(payloadFromFixture(FX, "x")).filter((f) => f.properties.part === "wind");
   assert.equal(wind.length, 3);
   // the polygon is NHC's own quadrant shape: its NW extent (150 nm) exceeds its SE extent (120 nm)
-  const ring34 = wind.find((f: any) => f.properties.kt === 34).geometry.coordinates[0];
+  const ring34 = (wind.find((f) => f.properties.kt === 34)!.geometry.coordinates as number[][][])[0];
   const [cx, cy] = [-84.3, 25.8];
   const far = (pick: (x: number, y: number) => boolean) =>
     Math.max(...ring34.filter(([x, y]: number[]) => pick(x - cx, y - cy)).map(([x, y]: number[]) => Math.hypot((x - cx) * Math.cos(cy * Math.PI / 180), y - cy)));
@@ -51,22 +53,22 @@ test("wind field stays BY QUADRANT as published (never one radius)", () => {
 });
 
 test("every part draws: cone, forecast track, past track, current + forecast + past points", () => {
-  const f = payloadFromFixture(FX, "x").features.features;
-  const by = (part: string) => f.filter((x: any) => x.properties.part === part);
+  const f = feats(payloadFromFixture(FX, "x"));
+  const by = (part: string) => f.filter((x) => x.properties.part === part);
   assert.equal(by("cone").length, 1);
   assert.equal(by("cone")[0].geometry.type, "Polygon");
-  assert.ok(by("cone")[0].geometry.coordinates[0].length <= 361, "cone decimated for display");
+  assert.ok((by("cone")[0].geometry.coordinates as number[][][])[0].length <= 361, "cone decimated for display");
   assert.equal(by("track").length, 1);
   assert.equal(by("past").length, 1);
   const pts = by("point");
-  assert.equal(pts.filter((x: any) => x.properties.when === "current").length, 1);
-  assert.equal(pts.filter((x: any) => x.properties.when === "forecast").length, 8);
-  assert.equal(pts.filter((x: any) => x.properties.when === "past").length, 21);
-  const t12 = pts.find((x: any) => x.properties.tau === 12);
+  assert.equal(pts.filter((x) => x.properties.when === "current").length, 1);
+  assert.equal(pts.filter((x) => x.properties.when === "forecast").length, 8);
+  assert.equal(pts.filter((x) => x.properties.when === "past").length, 21);
+  const t12 = pts.find((x) => x.properties.tau === 12)!;
   assert.equal(t12.properties.mb, null, "9999 (not forecast) is not a pressure");
   assert.equal(t12.properties.kt, 110);
   // forecast decays: tau 120 is a subtropical depression, drawn with the depression glyph
-  assert.equal(pts.find((x: any) => x.properties.tau === 120).properties.glyph, "depression");
+  assert.equal(pts.find((x) => x.properties.tau === 120)!.properties.glyph, "depression");
   for (const x of f) assert.equal(x.properties.storm, "al142024");
 });
 
@@ -141,7 +143,7 @@ test("live: an active storm's bin is resolved from the service's own layer list,
   assert.equal(p.storms[0].classification, "HU", "CurrentStorms classification wins over the point's");
   assert.equal(p.storms[0].bin, "AT1");
   assert.deepEqual(p.storms[0].windRadiiNm, [], "a failed wind-field query is an absent wind field, not a guessed one");
-  assert.ok(p.features.features.some((f: any) => f.properties.part === "cone"));
+  assert.ok(feats(p).some((f) => f.properties.part === "cone"));
 });
 
 test("a failed poll keeps the last good payload and flags it", async () => {

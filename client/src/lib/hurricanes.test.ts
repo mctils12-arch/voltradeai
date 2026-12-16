@@ -56,7 +56,7 @@ test("add then remove leaves nothing behind (toggle-off teardown)", () => {
   const map = {
     getSource: (id: string) => sources.get(id), addSource: (id: string, s: unknown) => { sources.set(id, { ...(s as object), setData(d: unknown) { (this as any).data = d; } }); },
     removeSource: (id: string) => { sources.delete(id); },
-    getLayer: (id: string) => layers.get(id), addLayer: (d: any) => { layers.set(d.id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+    getLayer: (id: string) => layers.get(id), addLayer: (d: unknown) => { layers.set(String((d as { id: string }).id), d); }, removeLayer: (id: string) => { layers.delete(id); },
   };
   const n = addHurricaneLayers(map, P);
   assert.ok(n > 30);

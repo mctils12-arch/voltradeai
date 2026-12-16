@@ -43,7 +43,20 @@ export const GIS_PARTS = {
 } as const;
 export type GisPart = keyof typeof GIS_PARTS;
 
-type FC = { type: "FeatureCollection"; features: any[] };
+type Props = Record<string, unknown>;
+type Geom = { type: string; coordinates: unknown };
+export interface Feat { type?: string; geometry?: Geom | null; properties?: Props | null }
+type FC = { type: "FeatureCollection"; features: Feat[] };
+
+/** One CurrentStorms.json activeStorms entry (only the fields this layer reads). */
+export interface StormMeta {
+  id?: string; binNumber?: string; name?: string; classification?: string; intensity?: string | number; pressure?: string | number;
+  latitudeNumeric?: number; longitudeNumeric?: number; lastUpdate?: string;
+  publicAdvisory?: { advNum?: string; issuance?: string; url?: string } | null;
+  forecastGraphics?: { url?: string } | null;
+}
+
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** NHC storm-type codes (stormtype / classification) → words. Unknown codes are shown as published. */
 export const CLASS_LABEL: Readonly<Record<string, string>> = {
@@ -55,7 +68,7 @@ export const CLASS_LABEL: Readonly<Record<string, string>> = {
 
 /** The symbol kind a classification draws with (SYMBOLS NOT DOTS). */
 export type StormGlyph = "hurricane" | "storm" | "depression" | "other";
-export function glyphOf(code: string | null | undefined): StormGlyph {
+export function glyphOf(code: unknown): StormGlyph {
   const c = String(code || "").toUpperCase();
   if (c === "HU" || c === "MH" || c === "TY") return "hurricane";
   if (c === "TS" || c === "STS" || c === "SS") return "storm";
@@ -118,15 +131,15 @@ export function decimate(coords: number[][], max: number): number[][] {
   if (tail[0] !== last[0] || tail[1] !== last[1]) out.push(last);
   return out;
 }
-function decimateGeometry(g: any, max: number): any {
-  if (!g || !g.type) return null;
+function decimateGeometry(g: Geom | null | undefined, max: number): Geom | null {
+  if (!g || !g.type || !Array.isArray(g.coordinates)) return null;
   const ring = (r: number[][]) => decimate(r, max);
   switch (g.type) {
     case "Point": return g;
-    case "LineString": return { type: g.type, coordinates: ring(g.coordinates) };
-    case "MultiLineString": return { type: g.type, coordinates: g.coordinates.map(ring) };
-    case "Polygon": return { type: g.type, coordinates: g.coordinates.map(ring) };
-    case "MultiPolygon": return { type: g.type, coordinates: g.coordinates.map((p: number[][][]) => p.map(ring)) };
+    case "LineString": return { type: g.type, coordinates: ring(g.coordinates as number[][]) };
+    case "MultiLineString":
+    case "Polygon": return { type: g.type, coordinates: (g.coordinates as number[][][]).map(ring) };
+    case "MultiPolygon": return { type: g.type, coordinates: (g.coordinates as number[][][][]).map((p) => p.map(ring)) };
     default: return null;
   }
 }
@@ -175,10 +188,10 @@ const MAX_RING = 360;
  * CurrentStorms.json entry (may be null — the fixture has none) → summary +
  * display features. Pure.
  */
-export function parseStorm(parts: Partial<Record<GisPart, FC>>, meta: any, binHint?: string | null): { storm: StormSummary; features: any[] } | null {
+export function parseStorm(parts: Partial<Record<GisPart, FC>>, meta: StormMeta | null, binHint?: string | null): { storm: StormSummary; features: Feat[] } | null {
   const pts = (parts.forecastPoints?.features || []).filter((f) => f?.geometry?.type === "Point");
   const tau0 = pts.find((f) => num(f.properties?.tau) === 0) || null;
-  const p0 = tau0?.properties || {};
+  const p0: Props = tau0?.properties || {};
   const idRaw = String(meta?.id || parts.windField?.features?.[0]?.properties?.stormid || "").toLowerCase();
   const nameRaw = String(meta?.name || p0.stormname || "").replace(/^(Hurricane|Major Hurricane|Tropical Storm|Tropical Depression|Subtropical Storm|Subtropical Depression|Potential Tropical Cyclone|Post-Tropical Cyclone|Remnants of)\s+/i, "").trim();
   if (!idRaw && !nameRaw) return null;
@@ -190,7 +203,7 @@ export function parseStorm(parts: Partial<Record<GisPart, FC>>, meta: any, binHi
     .filter((p) => num(p.radii) != null)
     .map((p) => ({ kt: num(p.radii)!, ne: num(p.ne), se: num(p.se), sw: num(p.sw), nw: num(p.nw) }))
     .sort((a, b) => a.kt - b.kt);
-  const coords = tau0?.geometry?.coordinates;
+  const coords = tau0?.geometry?.coordinates as number[] | undefined;
   const advText = p0.advdate ? String(p0.advdate) : null;
   const storm: StormSummary = {
     id,
@@ -215,8 +228,8 @@ export function parseStorm(parts: Partial<Record<GisPart, FC>>, meta: any, binHi
     basin: (p0.basin ? String(p0.basin) : id.slice(0, 2)).toUpperCase() || null,
     windRadiiNm: winds,
   };
-  const out: any[] = [];
-  const push = (part: string, f: any, props: Record<string, unknown>) => {
+  const out: Feat[] = [];
+  const push = (part: string, f: Feat, props: Props) => {
     const g = decimateGeometry(f?.geometry, MAX_RING);
     if (!g) return;
     out.push({ type: "Feature", geometry: g, properties: { part, storm: id, ...props } });
@@ -249,29 +262,32 @@ export function parseStorm(parts: Partial<Record<GisPart, FC>>, meta: any, binHi
 
 // ── live fetch ──────────────────────────────────────────────────────────────
 
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; json(): Promise<any> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>;
 
 /** "AT1 Forecast Cone" → its layer id, from the service's own layer list (never hard-coded ids). */
-export function indexServiceLayers(svc: any): Map<string, number> {
+export function indexServiceLayers(svc: unknown): Map<string, number> {
   const idx = new Map<string, number>();
-  for (const l of svc?.layers || []) if (typeof l?.name === "string" && Number.isInteger(l?.id)) idx.set(l.name.trim(), l.id);
+  const layers = (svc as { layers?: Array<{ id?: unknown; name?: unknown }> } | null)?.layers;
+  for (const l of Array.isArray(layers) ? layers : []) {
+    if (typeof l?.name === "string" && typeof l.id === "number" && Number.isInteger(l.id)) idx.set(l.name.trim(), l.id);
+  }
   return idx;
 }
 
 let layerIndex: Map<string, number> | null = null;
 
-async function getJson(fetchImpl: FetchFn, url: string): Promise<any> {
-  const r = await fetchImpl(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(25_000) as any });
+async function getJson(fetchImpl: FetchFn, url: string): Promise<unknown> {
+  const r = await fetchImpl(url, { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(25_000) });
   if (!r.ok) throw new Error(`${url.split("?")[0]} -> ${r.status}`);
   return r.json();
 }
 
-export async function fetchStorms(fetchImpl: FetchFn = fetch as any): Promise<StormsPayload> {
+export async function fetchStorms(fetchImpl: FetchFn = fetch): Promise<StormsPayload> {
   const checked = new Date().toISOString();
-  const cur = await getJson(fetchImpl, CURRENT_STORMS_URL);
-  const active: any[] = Array.isArray(cur?.activeStorms) ? cur.activeStorms : [];
+  const cur = (await getJson(fetchImpl, CURRENT_STORMS_URL)) as { activeStorms?: unknown } | null;
+  const active: StormMeta[] = Array.isArray(cur?.activeStorms) ? (cur.activeStorms as StormMeta[]) : [];
   const storms: StormSummary[] = [];
-  const features: any[] = [];
+  const features: Feat[] = [];
   if (active.length) {
     if (!layerIndex) layerIndex = indexServiceLayers(await getJson(fetchImpl, `${NHC_ARCGIS}?f=json`));
     for (const s of active) {
@@ -281,10 +297,10 @@ export async function fetchStorms(fetchImpl: FetchFn = fetch as any): Promise<St
         const lid = layerIndex.get(`${bin} ${suffix}`);
         if (lid == null) continue;
         try {
-          parts[part] = await getJson(fetchImpl, `${NHC_ARCGIS}/${lid}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson`);
-        } catch (e: any) {
+          parts[part] = (await getJson(fetchImpl, `${NHC_ARCGIS}/${lid}/query?where=1%3D1&outFields=*&outSR=4326&f=geojson`)) as FC;
+        } catch (e) {
           // one missing product must not hide the storm; say so loudly (Law V)
-          console.error(`[datacore] nhc ${bin} ${suffix}: ${e?.message || e}`);
+          console.error(`[datacore] nhc ${bin} ${suffix}: ${errMsg(e)}`);
         }
       }
       const parsed = parseStorm(parts, s, bin);
@@ -297,7 +313,7 @@ export async function fetchStorms(fetchImpl: FetchFn = fetch as any): Promise<St
 export const SOURCE_LINE = "NOAA National Hurricane Center / Central Pacific Hurricane Center (public domain)";
 
 /** The archived-advisory fixture (tests + harness) → the same payload shape as a live poll. */
-export function payloadFromFixture(fx: any, checkedAt: string): StormsPayload {
+export function payloadFromFixture(fx: { fixture?: string; bin?: string; layers?: Partial<Record<GisPart, FC>> } | null, checkedAt: string): StormsPayload {
   const parsed = parseStorm(fx?.layers || {}, null, fx?.bin || null);
   return {
     kind: "raw", source: SOURCE_LINE, checked_at: checkedAt, ok: true, fixture: String(fx?.fixture || "fixture"),
@@ -321,11 +337,11 @@ export function _setStormsCache(p: StormsPayload | null): void {
   layerIndex = null;
 }
 
-export async function refreshStorms(fetchImpl: FetchFn = fetch as any): Promise<void> {
+export async function refreshStorms(fetchImpl: FetchFn = fetch): Promise<void> {
   try {
     cache = await fetchStorms(fetchImpl);
-  } catch (e: any) {
-    const msg = String(e?.message || e);
+  } catch (e) {
+    const msg = errMsg(e);
     console.error(`[datacore] nhc storms refresh FAILED (serving last good, if any): ${msg}`);
     cache = cache
       ? { ...cache, ok: false, error: msg }
@@ -342,7 +358,8 @@ export function bootStormsPoll(intervalMs = 15 * 60_000): void {
 }
 
 /** Express handler body for GET /api/data/hurricanes. */
-export function registerHurricaneRoutes(app: { get(path: string, h: (req: any, res: any) => void): void }): void {
+interface JsonRes { setHeader(name: string, value: string): unknown; json(body: unknown): unknown }
+export function registerHurricaneRoutes(app: { get(path: string, h: (req: unknown, res: JsonRes) => unknown): unknown }): void {
   bootStormsPoll();
   app.get("/api/data/hurricanes", (_req, res) => {
     const hit = latestStorms();

@@ -14088,7 +14088,7 @@ export default function DataMapPage() {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.hurricanes) {
-      removeHurricaneLayers(map as any);
+      removeHurricaneLayers(map);
       setStatus("hurricanes", "off");
       return;
     }
@@ -14103,12 +14103,11 @@ export default function DataMapPage() {
         if (signal.aborted) return;
         if (d.warming_up) { setStatus("hurricanes", "loading", 0, "warming up: first NHC check can take a minute"); return; }
         latest = d;
-        addHurricaneLayers(map as any, d);
+        addHurricaneLayers(map, d);
         detach();
-        detach = attachLayerInteractions(map, HURRICANE_CLICK_LAYERS as string[], (e: any) => {
+        detach = attachLayerInteractions(map, HURRICANE_CLICK_LAYERS as string[], (e: MapMouseEvent) => {
           // every hit layer runs this; all name the same, most specific feature under the tap
-          const hits: any[] = e.point ? map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }) : (e.features || []);
-          const f = pickStormHit(hits);
+          const f = pickStormHit<{ properties?: Record<string, unknown> | null }>(map.queryRenderedFeatures(e.point, { layers: HURRICANE_CLICK_LAYERS as string[] }));
           const c = f && stormCard(String(f.properties?.storm || ""), latest, f.properties || null);
           if (c) setDetail({ kind: "hurricane", ...c });
         });
