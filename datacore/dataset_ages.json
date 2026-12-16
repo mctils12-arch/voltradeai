@@ -237,6 +237,30 @@
    "source_date": "2026-07-12",
    "feature_count": 76
   },
+  "refineries": {
+   "dataset_id": "refineries",
+   "version": "20261216T090625Z-5c120f0b",
+   "built_at": "2026-12-16T09:06:25Z",
+   "source_date": "2026-12-16",
+   "feature_count": 129,
+   "source_limits": [
+    {
+     "id": "eia820",
+     "as_of": "2026-01-01",
+     "max_age_h": 13140
+    },
+    {
+     "id": "eia_atlas",
+     "as_of": "2021-01-01",
+     "max_age_h": 87600
+    },
+    {
+     "id": "epa_ghgrp",
+     "as_of": "2023-12-31",
+     "max_age_h": 87600
+    }
+   ]
+  },
   "seafloor_gebco_mariana": {
    "dataset_id": "seafloor_gebco_mariana",
    "version": "20260716T035027Z-812fe0e8",

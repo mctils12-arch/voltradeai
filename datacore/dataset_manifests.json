@@ -6905,6 +6905,87 @@
    },
    "built_at_from": "commit"
   },
+  "refineries": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "refineries",
+   "version": "20261216T090625Z-5c120f0b",
+   "status": "published",
+   "built_at": "2026-12-16T09:06:25Z",
+   "builder": {
+    "script": "scripts/refineries_build.py",
+    "git_sha": "719b3d3008a3b534adbde7210bd662a1e5faf237",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "EIA Refinery Capacity Report (Form EIA-820)",
+     "as_of": "2026-01-01",
+     "licence": "US government public domain (EIA)",
+     "id": "eia820",
+     "url": "https://www.eia.gov/petroleum/refinerycapacity/",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 129,
+     "max_age_h": 13140,
+     "max_age_note": "published once a year (capacity as of 1 January); stale once a newer edition should exist (18 months)"
+    },
+    {
+     "name": "EIA U.S. Energy Atlas petroleum refineries layer (locations, 2021 edition)",
+     "as_of": "2021-01-01",
+     "licence": "US government public domain (EIA)",
+     "id": "eia_atlas",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 124,
+     "max_age_h": 87600,
+     "max_age_note": "locations only; the 2021 edition is the newest EIA point layer readable without a token, checked against imagery"
+    },
+    {
+     "name": "EPA Greenhouse Gas Reporting Program facility locations",
+     "as_of": "2023-12-31",
+     "licence": "US government public domain (EPA)",
+     "id": "epa_ghgrp",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 5,
+     "max_age_h": 87600,
+     "max_age_note": "locations only, for refineries the atlas lacks or misplaces"
+    },
+    {
+     "name": "EIA pipeline layers via DOE NETL (nearest-line distances)",
+     "as_of": "2026-12-16",
+     "licence": "US government public domain (EIA)",
+     "id": "eia_pipelines",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 0
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US government public domain (EIA, EPA)",
+   "attribution": "U.S. Energy Information Administration; U.S. EPA GHGRP",
+   "feature_count": 129,
+   "coverage": {
+    "by_location_source.eia_atlas": 124,
+    "by_location_source.epa_ghgrp": 5
+   },
+   "artifacts": [
+    {
+     "path": "client/public/refineries/refineries.json",
+     "bytes": 139238,
+     "sha256": "f83e61af538baf880808b64a6168a32fd2b99f3d078784193a6292f090f1ccbe"
+    }
+   ],
+   "bytes": 139238,
+   "content_hash": "sha256:5c120f0bd1b941312ee8cbf0c46ffdf6102e47309a68dd0c78049bfe170ac121",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "seafloor_gebco_mariana": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "seafloor_gebco_mariana",

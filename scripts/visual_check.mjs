@@ -11140,6 +11140,162 @@ async function main() {
                    tti: null, perf: {}, failures: opFailures, warnings: [], info: { offshorePlatforms: opInfo } });
   }
 
+  // ── REFINERIES battery ([PIPELINE] 2026-12-16; the /data map's refineries layer,
+  // client/public/refineries/refineries.json via lib/refineries.ts) ───────────────────────────────────────
+  // Work order item 13: "REFINERIES — EIA refinery capacity (public), capacity in the card; tie to pipelines/SO2
+  // where real." Real map, real committed file: nothing fetched or drawn while off; on, one SYMBOL layer drawing the
+  // three vt-refinery* registry shapes; the legend lists the three kinds and the six capacity classes in the colours
+  // the map draws; a Houston Ship Channel refinery opens a card with EIA's capacity, the as-of date, the nearest
+  // pipeline lines and the SO2 button, inside the window at 1440/768/390/S24; the SO2 button turns the so2 layer on;
+  // off, layer and source go. `--page refineries` runs this battery alone.
+  if (!only || only === "data" || only === "refineries") {
+    const rfFailures = [];
+    const rfInfo = {};
+    const fail = (m) => rfFailures.push("refineries: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const rfErrors = [];
+    page.on("pageerror", (e) => rfErrors.push(e.message));
+    const reg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
+    const realEntries = reg.filter((l) => l.id === "refineries" || l.id === "so2");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => !realEntries.some((r) => r.id === l.id)), ...realEntries] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/refineries/refineries.json")) fileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("refineries"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("refineries", "icon-image")), iconColor: JSON.stringify(m.getPaintProperty("refineries", "icon-color")) }; } catch {}
+      try { src = !!m.getSource("refineries"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        buttons: Array.from(c.querySelectorAll("button")).map((b) => (b.textContent || "").trim()),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickRefinery = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-95.1, 29.72], zoom: 10, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["refineries"] })) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["refineries"] });
+                if (hit.length) return { x: rect.left + px.x, y: rect.top + px.y, site: hit[0].properties.site };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no refinery symbol rendered in the Houston view`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a refinery opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      rfInfo[`card${w}`] = { site: spot.site, title: c?.title, facts: c && Object.keys(c.facts), buttons: c?.buttons };
+      for (const k of ["What it is", "Operator (as EIA lists it)", "Throughput / utilisation", "Location from", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!Object.keys(c?.facts || {}).some((k) => /^Crude distillation/.test(k))) fail(`${w}: no crude distillation row`);
+      if (!/as of January 1, 20\d\d/.test(c?.text || "")) fail(`${w}: the card does not say which year's capacity it shows`);
+      if (!/No emissions figure is inferred/.test(c?.text || "")) fail(`${w}: the SO2 context line is missing`);
+      if (!(c?.buttons || []).some((b) => /View SO/.test(b))) fail(`${w}: no "View SO2 here" button`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-refineries-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("refineries", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      rfInfo.layer = st?.layer; rfInfo.fileCalls = fileCalls.length;
+      if (st?.layer?.type !== "symbol" || !/vt-refinery-simple/.test(st?.layer?.icon || "")) fail(`the layer is ${JSON.stringify(st?.layer)} (a symbol layer drawing the vt-refinery* registry shapes)`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => ({
+        icons: Array.from(document.querySelectorAll('[data-vt-legend-float] [data-vt-icon^="vt-refinery"]')).map((el) => el.getAttribute("data-vt-icon")),
+        caps: Array.from(document.querySelectorAll("[data-vt-refinery-cap]")).map((el) => el.getAttribute("data-vt-refinery-cap")),
+      }));
+      rfInfo.legend = legend;
+      if (JSON.stringify(legend.icons.slice(0, 3)) !== JSON.stringify(["vt-refinery", "vt-refinery-simple", "vt-refinery-downstream"])) fail(`legend icons ${JSON.stringify(legend.icons)}`);
+      if (JSON.stringify(legend.caps) !== JSON.stringify(["ge300", "150to300", "50to150", "lt50", "idle", "none"])) fail(`legend capacity classes ${JSON.stringify(legend.caps)}`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-94.5, 30.0], zoom: 6.5, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, "data-refineries-legend-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      await clickRefinery(1440);
+      await page.screenshot({ path: path.join(OUT, "data-refineries-1440.png") }).catch(() => {});
+      // the card's one action turns the SO2 layer on (context only)
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "View SO" }).first().click({ timeout: 2000 }).catch(() => fail("could not press View SO2 here"));
+      await page.waitForTimeout(800);
+      rfInfo.so2On = await page.evaluate(() => !!document.querySelector('[data-layer-id="so2"] input:checked, [data-vt-layer="so2"][aria-checked="true"]'));
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickRefinery(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("refineries", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of rfErrors) fail("pageerror: " + e);
+    console.log("\n[REFINERIES] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-refineries", width: 1440, label: "refineries", screenshot: path.join(OUT, "data-refineries-1440.png"),
+                   tti: null, perf: {}, failures: rfFailures, warnings: [], info: { refineries: rfInfo } });
+  }
+
   // ── PIPELINES battery ([PRODUCT] 2026-12-07; the /data map's pipelines layer, zoom-gated PMTiles
   // client/public/tiles/pipelines.pmtiles + pipelines.meta.json via lib/pipelines.ts) ──────────────────────
   // Owner 2026-12-07: "add ... pipe lines and the info on them". Driven through the real map with the real committed

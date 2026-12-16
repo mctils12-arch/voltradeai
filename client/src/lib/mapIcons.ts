@@ -1122,6 +1122,37 @@ const shapes: Record<string, () => ImageData> = {
     ctx.moveTo(m - 7, m + 5.5); ctx.lineTo(m - 11, m + 14); ctx.lineTo(m + 11, m + 14); ctx.lineTo(m + 7, m + 5.5);
     ctx.closePath(); ctx.fill();
   }),
+  // ── US petroleum refineries (2026-12-16, lib/refineries.ts): one silhouette
+  // per KIND as read from EIA's published unit list; colour carries the
+  // published crude-distillation capacity class. Deliberately not vt-oil
+  // (a power plant's fuel) nor vt-flask (a chemical plant). ──
+  // refinery with cracking/coking units: a tall distillation column, a second
+  // shorter (cracker) column joined by a pipe rack, and a flare stack
+  "vt-refinery": () => draw(S, (ctx, s) => {
+    ctx.fillRect(7, 5, 6, s - 9);                                // main column
+    ctx.fillRect(17, 12, 7, s - 16);                             // cracker / coker drum
+    ctx.fillRect(4, s - 6, s - 8, 3);                            // ground slab
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(13, 15); ctx.lineTo(17, 15); ctx.stroke();   // pipe rack
+    ctx.fillRect(s - 7, 4, 2.5, s - 8);                          // flare stack
+    ctx.beginPath(); ctx.moveTo(s - 5.75, 0.5); ctx.lineTo(s - 3.5, 4.5); ctx.lineTo(s - 8, 4.5); ctx.closePath(); ctx.fill();
+  }),
+  // refinery, no cracking/coking published: a single distillation column with trays and a slab
+  "vt-refinery-simple": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 2.6;
+    ctx.strokeRect(m - 5, 4, 10, s - 9);
+    for (const y of [11, 17, 23]) { ctx.beginPath(); ctx.moveTo(m - 5, y); ctx.lineTo(m + 5, y); ctx.stroke(); }
+    ctx.fillRect(m - 13, s - 6, 26, 3);
+  }),
+  // plant without crude distillation (downstream units only): a squat drum on a slab, no column
+  "vt-refinery-downstream": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 2.6;
+    ctx.strokeRect(m - 10, 12, 20, s - 18);
+    ctx.beginPath(); ctx.moveTo(m - 10, 18); ctx.lineTo(m + 10, 18); ctx.stroke();
+    ctx.fillRect(m - 1.5, 5, 3, 7);
+    ctx.fillRect(m - 13, s - 6, 26, 3);
+  }),
   // LNG shipyard: gantry crane (two legs + boom, the real silhouette a
   // shipbuilding yard reads as from above) over a hull on the ways below —
   // deliberately NOT vt-tanker/vt-cargo (a BUILD site, not a vessel
