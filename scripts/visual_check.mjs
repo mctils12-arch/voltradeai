@@ -9648,6 +9648,194 @@ async function main() {
                    tti: null, perf: {}, failures: frFailures, warnings: [], info: {} });
   }
 
+  // ── PORT ANCHORAGE battery (2026-12-16; PORT CONGESTION upgrade of the portdwell layer:
+  // client/src/lib/portAnchorageView.ts over GET /api/data/portdwell/anchorage[/areas]) ──────────────
+  // The portdwell layer switched on through the real map with an anchorage payload answering as the server does
+  // (Long Beach: 3 ships waiting, one with a blank AIS destination) and the REAL committed NOAA anchorage polygons.
+  // Switched on: the charted-anchorage outline layer is drawn and the port label says how many ships are at anchor.
+  // A click on the Long Beach label opens the port card with WAITING / AVG WAIT / LONGEST chips, the waiting list
+  // (verbatim destination, or "destination not reported"), the 30-day trend line and the rule text; the card stays
+  // inside the window at 1440, 768, 390 and the S24 viewport. Switched off: the outline source and layers are gone.
+  // `--page portanchorage` runs this battery alone.
+  if (!only || only === "data" || only === "portanchorage") {
+    const paFailures = [];
+    const paInfo = {};
+    const fail = (m) => paFailures.push("port anchorage: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const paErrors = [];
+    page.on("pageerror", (e) => paErrors.push(e.message));
+    try {
+      const areasDoc = JSON.parse(readFileSync(path.join(ROOT, "datacore", "sites", "port_anchorages.json"), "utf8"));
+      const areasFc = { type: "FeatureCollection", features: areasDoc.areas.map((a) => ({ type: "Feature", geometry: a.geometry,
+        properties: { id: a.id, port_id: a.port_id, name: a.name || "Charted anchorage (unnamed)", source_date: a.source_date } })) };
+      const PA_NOW = Date.now();
+      const iso = (hAgo) => new Date(PA_NOW - hAgo * 3600_000).toISOString();
+      const series = Array.from({ length: 30 }, (_, i) => {
+        const day = new Date(PA_NOW - (29 - i) * 86400_000).toISOString().slice(0, 10);
+        const v = i < 18 ? null : [2, 3, 5, 4, 6, 8, 7, 5, 4, 3, 3, 3][i - 18];
+        return { day, waiting_avg: v, waiting_max: v == null ? null : v + 1, avg_wait_h: v == null ? null : 20 + v, completed: v == null ? null : 2, completed_median_h: v == null ? null : 18 };
+      });
+      const vessels = [
+        { mmsi: "999100001", name: "FIXTURE TRADER", wait_h: 52.3, since: iso(52.3), area: "Commercial Anchorage F", destination: "USLGB>USLAX", window_edge: false },
+        { mmsi: "999100002", name: "FIXTURE BULKER", wait_h: 26.0, since: iso(26), area: "Long Beach Harbor Anchorage D", destination: "LONG BEACH", window_edge: false },
+        { mmsi: "999100003", name: null, wait_h: 3.4, since: iso(3.4), area: "Commercial Anchorage G", destination: "destination not reported", window_edge: false },
+      ];
+      const portRow = (id, name, method, areas, vs) => ({ id, name, method, areas, waiting_now: vs.length,
+        avg_wait_h: vs.length ? Math.round(vs.reduce((s, v) => s + v.wait_h, 0) / vs.length * 10) / 10 : null,
+        longest_wait_h: vs.length ? vs[0].wait_h : null, longest: vs[0] || null, window_edge_count: 0, vessels: vs,
+        completed_waits: vs.length ? 9 : 0, completed_median_h: vs.length ? 18.5 : null, series: vs.length ? series : [] });
+      const ANCH = { kind: "raw", generated_at: new Date(PA_NOW - 240_000).toISOString(), window_hours: 168,
+        rule: "Waiting at anchor = inside a NOAA-charted anchorage area (fixture rule text)", source: "fixture",
+        caveat: "RAW counts from our own terrestrial-AIS archive (fixture caveat).",
+        ports: [portRow("port_la", "Port of Los Angeles", "documented", 2, []),
+                portRow("port_lb", "Port of Long Beach", "documented", 8, vessels),
+                portRow("port_savannah", "Port of Savannah (Garden City)", "radius", 0, [])] };
+      let anchCalls = 0;
+      await page.route("**/api/data/portdwell/anchorage/areas", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(areasFc) }));
+      await page.route("**/api/data/portdwell/anchorage", (route) => { anchCalls++; return route.fulfill({ contentType: "application/json", body: JSON.stringify(ANCH) }); });
+      await page.reload({ waitUntil: "load" });
+      for (let i = 0; i < 60; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+        await page.waitForTimeout(250);
+      }
+      await page.waitForTimeout(2000);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (let round = 0; round < 8; round++) {
+        const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+        if (!(await head.count())) break;
+        await head.click().catch(() => {});
+        await page.waitForTimeout(100);
+      }
+      for (let round = 0; round < 8; round++) {
+        const more = page.locator(".vt-layer-showmore").first();
+        if (!(await more.count())) break;
+        await more.click().catch(() => {});
+        await page.waitForTimeout(120);
+      }
+      const mapState = () => page.evaluate(() => {
+        const m = window.__vtMap;
+        const has = (fn) => { try { return !!fn(); } catch { return false; } };
+        let labels = [];
+        try { labels = m.querySourceFeatures("portdwell").map((f) => f.properties.label); } catch {}
+        return { src: has(() => m.getSource("portdwell-anchorages")), line: has(() => m.getLayer("portdwell-anchorage-line")),
+                 name: has(() => m.getLayer("portdwell-anchorage-label")), labels };
+      });
+      const readCard = () => page.evaluate(() => {
+        const c = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!c) return null;
+        const r = c.getBoundingClientRect();
+        return {
+          title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+          chips: c.textContent || "", open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+          left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+          pageOver: document.documentElement.scrollWidth - window.innerWidth,
+        };
+      });
+      const clickPort = async (w) => {
+        await page.keyboard.press("Escape").catch(() => {});
+        await page.click('[aria-label="Close details"]', { timeout: 1000 }).catch(() => {});
+        let spot = null;
+        // the card / layer panel may cover the middle of a tablet-width map: put the port at several x positions
+        for (const fx of [0.5, 0.3, 0.7, 0.2, 0.8]) {
+          if (spot) break;
+          await page.evaluate((fx) => {
+            const m = window.__vtMap;
+            m.jumpTo({ center: [-118.213, 33.70], zoom: 10.2, pitch: 0, bearing: 0 });
+            const W = m.getContainer().getBoundingClientRect().width;
+            m.panBy([(0.5 - fx) * W, 0], { animate: false });
+          }, fx);
+        for (let i = 0; i < 12 && !spot; i++) {
+          await page.waitForTimeout(400);
+          spot = await page.evaluate(() => {
+            try {
+              const m = window.__vtMap;
+              if (m.isMoving()) return null;
+              const rect = m.getContainer().getBoundingClientRect();
+              for (const f of m.queryRenderedFeatures({ layers: ["portdwell-labels"] })) {
+                if (f.properties.name !== "Port of Long Beach") continue;
+                const px = m.project(f.geometry.coordinates);
+                if (!(px.x > 40 && px.y > 40 && px.x < rect.width - 40 && px.y < rect.height - 40)) continue;
+                // the label text hangs below its point (text-offset 1.4 em): take the first offset the map canvas owns
+                for (const dy of [22, 16, 30, 38]) {
+                  const x = rect.left + px.x, y = rect.top + px.y + dy;
+                  const el = document.elementFromPoint(x, y);
+                  if (el && el.tagName === "CANVAS") return { x, y };
+                }
+              }
+              return null;
+            } catch { return null; }
+          });
+        }
+        }
+        if (!spot) { fail(`${w}: the Long Beach label is not drawn in an uncovered part of its view`); return; }
+        await page.mouse.click(spot.x, spot.y);
+        if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+          await page.screenshot({ path: path.join(OUT, `data-portanchorage-noclick-${w}.png`) }).catch(() => {});
+          fail(`${w}: clicking the port label at ${JSON.stringify(spot)} opened no card`); return;
+        }
+        let c = await readCard();
+        if (c && !c.open) {
+          await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(250);
+          c = await readCard();
+        }
+        if (c && !c.open) {
+          await page.locator('.vt-site-card[role="dialog"] .vt-card-handle').first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(350);
+          c = await readCard();
+        }
+        paInfo[`card${w}`] = { title: c?.title, cat: c?.cat };
+        if (!/Long Beach/.test(c?.title || "")) fail(`${w}: the card is titled ${JSON.stringify(c?.title)}`);
+        if (!/3 waiting at anchor/.test(c?.cat || "")) fail(`${w}: the subtitle is ${JSON.stringify(c?.cat)}`);
+        for (const want of ["WAITING", "AVG WAIT", "LONGEST", "2 d 4 h", "27.2 h"]) if (!(c?.text || "").includes(want)) fail(`${w}: the card lacks ${JSON.stringify(want)}`);
+        if (c?.open) {
+          for (const want of ["FIXTURE TRADER: 2 d 4 h → USLGB>USLAX", "MMSI 999100003: 3.4 h → destination not reported", "8 NOAA-charted anchorage areas", "fixture rule text", "▁"]) {
+            if (!(c?.text || "").includes(want)) fail(`${w}: the card body lacks ${JSON.stringify(want)}`);
+          }
+        }
+        if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+        if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window (${JSON.stringify([c.left, c.right, c.top, c.bottom, c.pageOver])})`);
+        await page.waitForTimeout(600);
+        await page.screenshot({ path: path.join(OUT, `data-portanchorage-card-${w}.png`) }).catch(() => {});
+      };
+      const before = await mapState();
+      if (before.src || before.line) fail(`anchorage outlines drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (!(await flip("portdwell", true))) fail("the portdwell toggle never landed");
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-118.22, 33.71], zoom: 10.2, pitch: 0, bearing: 0 }));
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.line && st.labels.length) break; }
+      paInfo.layer = st;
+      if (!st?.line || !st?.name) fail(`the anchorage outline layers are missing: ${JSON.stringify(st)}`);
+      if (!(st?.labels || []).some((l) => /Long Beach[\s\S]*3 at anchor/.test(l || ""))) fail(`the Long Beach label does not count ships at anchor: ${JSON.stringify(st?.labels)}`);
+      await page.screenshot({ path: path.join(OUT, "data-portanchorage-1440.png") }).catch(() => {});
+      await clickPort(1440);
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickPort(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("portdwell", false))) fail("the layer never switched off");
+      await page.waitForTimeout(800);
+      const after = await mapState();
+      if (after.src || after.line || after.name) fail(`switched off, anchorage outlines still on the map: ${JSON.stringify(after)}`);
+      paInfo.anchorageCalls = anchCalls;
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of paErrors) fail("pageerror: " + e);
+    console.log("\n[PORT ANCHORAGE] " + JSON.stringify(paInfo));
+    await ctx.close();
+    results.push({ page: "data-portanchorage", width: 1440, label: "port-anchorage", screenshot: path.join(OUT, "data-portanchorage-1440.png"),
+                   tti: null, perf: {}, failures: paFailures, warnings: [], info: { portAnchorage: paInfo } });
+  }
+
   // ── CABLE SHIPS battery (2026-12-09; client/src/lib/cableShips.ts over GET /api/data/cable_ships) ──
   // The raw cable-ships overlay through the real map. The shared registry fixture does not list the layer, so this
   // battery serves the fixture plus the REAL registry entry, and a route answering as the server does (two fixture

@@ -207,6 +207,15 @@ export interface VesselPoint {
   cog: number | null;
   shiptype?: number | null;  // AIS ship-type code when broadcast
   destination?: string | null;
+  /** AIS navigational status 0-14 (1 at anchor, 5 moored); 15 / absent = not
+   *  defined. Archived as `ns` from 2026-12-16 (port anchorage waits). */
+  nav_status?: number | null;
+}
+
+/** Only ITU-R M.1371 defined codes 0-14 are archived; 15 ("not defined")
+ *  and anything else is left off the line rather than stored as a value. */
+export function navStatusOrUndefined(v: number | null | undefined): number | undefined {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 14 ? v : undefined;
 }
 
 export function archiveBaseDir(): string {
@@ -504,6 +513,7 @@ export function archiveVessels(points: VesselPoint[], sites: SitePoint[],
       v: p.sog == null ? undefined : Math.round(p.sog * 10) / 10,
       h: p.cog == null ? undefined : Math.round(p.cog),
       st: p.shiptype ?? undefined, de: p.destination || undefined,
+      ns: navStatusOrUndefined(p.nav_status),
     }));
   }
   try { appendLines("vessels", lines, base, new Date(now)); } catch (e: any) {

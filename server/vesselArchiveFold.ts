@@ -74,7 +74,13 @@ export function readFoldMode(envVar: string, env: NodeJS.ProcessEnv = process.en
 
 /** One archived vessel point as the folds see it (same shape as
  *  shadowFleet.ts's Pt; `st` = AIS ship-type code when the line carries one). */
-export interface VesselPt { t: number; la: number; lo: number; v?: number; c?: string; st?: number }
+export interface VesselPt {
+  t: number; la: number; lo: number; v?: number; c?: string; st?: number;
+  /** AIS navigational status (0-14) and destination, when the line carries
+   *  them (ns archived from 2026-12-16; de since the archive began) — read by
+   *  portAnchorage.ts only; the other folds ignore them. */
+  ns?: number; de?: string;
+}
 
 // ── window listing ──────────────────────────────────────────────────────────
 
@@ -161,9 +167,9 @@ export function streamVesselFile(fp: string, cutoff: number, nowSec: number,
         // The archive line's declared shape (datacoreArchive.ts archiveVessels).
         // The comparisons below keep JS semantics on whatever the line holds —
         // identical to the original fold's untyped predicate.
-        const p = parsed as { t: number; la: number | null; lo: number | null; i: string; v?: number; c?: string; st?: number };
+        const p = parsed as { t: number; la: number | null; lo: number | null; i: string; v?: number; c?: string; st?: number; ns?: number; de?: string };
         if (p.t < cutoff || p.t > nowSec || p.la == null || p.lo == null || !p.i) return;
-        onPoint(p.i, { t: p.t, la: p.la, lo: p.lo, v: p.v, c: p.c, st: p.st });
+        onPoint(p.i, { t: p.t, la: p.la, lo: p.lo, v: p.v, c: p.c, st: p.st, ns: p.ns, de: p.de });
       });
       rl.on("close", done);
       const bail = () => { ok = false; done(); };

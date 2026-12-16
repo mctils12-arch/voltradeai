@@ -141,6 +141,19 @@
    "shrink": {"feature_count": 0.2, "items": 0.1}
   },
   {
+   "id": "port_anchorages",
+   "label": "Charted anchorage areas around the port-dwell ports (NOAA ENC ACHARE)",
+   "layer": "portdwell",
+   "storage": "repo",
+   "builder": "scripts/portdwell_anchorages_build.py",
+   "artifacts": ["datacore/sites/port_anchorages.json"],
+   "rebuild_every_h": 2160,
+   "max_age_h": 8760,
+   "budget_s": 300,
+   "rebuild_note": "Anchorage areas change by Coast Guard rulemaking (33 CFR 110) and reach ENC cells within weeks: quarterly is ample.",
+   "shrink": {"feature_count": 0.2, "areas": 0.2}
+  },
+  {
    "id": "pipelines",
    "label": "Oil and gas pipelines",
    "layer": "pipelines",
