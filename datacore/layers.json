@@ -2838,6 +2838,30 @@
    "description": "Active NWS warnings/watches with polygons, colored by severity, ~10-min refresh. Official alerts displayed as-is; zone-coded alerts without polygons are counted, not drawn (follow-up filed). Not for safety-of-life use."
   },
   {
+   "id": "storm_reports",
+   "name": "Severe storm reports: tornado, wind, hail (SPC)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "source": "NOAA/NWS Storm Prediction Center (public domain): today/yesterday filtered storm-report CSVs + Day 1 categorical convective outlook GeoJSON",
+   "description": "SPC's preliminary local storm reports for its current and previous report days (1200 to 1159 UTC), one symbol per kind (tornado funnel, damaging-wind gust, hail stones) coloured by magnitude tier: not measured / severe / SPC significant severe (EF2+ tornado, 75 mph+ wind, 2 in+ hail); the previous day drawn fainter. The card gives report type, magnitude (wind in knots with the reported mph; hail in the site's units), time, place, county/state, SPC's comments and the reporting NWS office. Underneath, SPC's Day 1 categorical convective outlook in SPC's own colours, always labelled a FORECAST. Reports are preliminary: unverified, may duplicate, revised later in Storm Data. NWS tornado / severe-thunderstorm WARNING polygons are on the 'Severe weather alerts' layer (outlined per class there). Polled once per server (today every 10 min, yesterday and the outlook hourly). RAW overlay; not for safety-of-life use.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {"camMaxKm": 40000},
+   "provenance": {
+    "license": "US Government work, public domain (NOAA/NWS Storm Prediction Center)",
+    "commercialOk": true,
+    "updateFreq": "reports every 5-15 min during events (polled 10 min); outlook 5 issuances a day (polled hourly)",
+    "coverage": "United States (SPC reports and outlooks)",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "spaceweather",
    "name": "Space weather (NOAA SWPC)",
    "kind": "raw",
