@@ -10,6 +10,7 @@ import { caltransAdapter } from "./caltrans";
 import { az511Adapter, ga511Adapter, id511Adapter, nv511Adapter, udot511Adapter } from "./ibi511States";
 import { iowaDotAdapter } from "./iowadot";
 import { ncdotAdapter } from "./ncdot";
+import { ohgoAdapter } from "./ohgo";
 import { wsdotAdapter } from "./wsdot";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
@@ -19,6 +20,7 @@ export const CAMERA_ADAPTERS: CameraAdapter[] = [
   id511Adapter,
   iowaDotAdapter,
   ncdotAdapter,
+  ohgoAdapter,
   nv511Adapter,
   udot511Adapter,
   wsdotAdapter,
