@@ -37,7 +37,7 @@ test("EPA AQI categories: TAD breakpoints and colours; missing is no category, n
 test("features: no current reading is a = -1 (grey, hollow), bad positions dropped, capped", () => {
   const fc = monitorFeatures({ monitors: [LINDON, SILENT, { ...LINDON, lat: 95 }] });
   assert.equal(fc.features.length, 2);
-  const props = fc.features.map((f: any) => f.properties);
+  const props = fc.features.map((f) => (f as { properties: unknown }).properties);
   assert.deepEqual(props, [{ i: 0, a: 31 }, { i: 1, a: -1 }]);
   const many = Array.from({ length: AIR_MONITORS_MAX_FEATURES + 50 }, () => LINDON);
   assert.equal(monitorFeatures({ monitors: many }).features.length, AIR_MONITORS_MAX_FEATURES);
@@ -57,9 +57,9 @@ test("colour expression: grey below 0, then each EPA colour at its category floo
 test("add then remove leaves no layer or source (Law IV teardown)", () => {
   const sources = new Map<string, any>(); const layers = new Map<string, any>();
   const map = {
-    getSource: (id: string) => sources.get(id), addSource: (id: string, s: any) => { sources.set(id, { ...s, setData(d: any) { this.data = d; } }); },
+    getSource: (id: string) => sources.get(id), addSource: (id: string, s: object) => { sources.set(id, { ...s, data: (s as { data?: unknown }).data, setData(d: unknown) { this.data = d; } }); },
     removeSource: (id: string) => { sources.delete(id); }, getLayer: (id: string) => layers.get(id),
-    addLayer: (d: any) => { layers.set(d.id, d); }, removeLayer: (id: string) => { layers.delete(id); },
+    addLayer: (d: unknown) => { layers.set((d as { id: string }).id, d); }, removeLayer: (id: string) => { layers.delete(id); },
   };
   addMonitorLayer(map, { monitors: [LINDON] });
   addMonitorLayer(map, { monitors: [LINDON, SILENT] }); // refresh updates data, no duplicate layer

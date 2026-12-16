@@ -41,6 +41,8 @@
  * state instead of a fetch path that cannot be verified (wishlist entry).
  */
 
+import type { Express } from "express";
+
 export const AIRNOW_FILE_BASE = "https://files.airnowtech.org/airnow";
 export const POLL_INTERVAL_MS = 60 * 60_000;
 export const TREND_HOURS = 24;
@@ -194,7 +196,7 @@ export function hourUrl(key: string): string {
 const keyMs = (key: string) => Date.UTC(+key.slice(0, 4), +key.slice(4, 6) - 1, +key.slice(6, 8), +key.slice(8, 10));
 
 // ── cache (one per server) ────────────────────────────────────────────────────
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
 const state = {
   meta: new Map<string, MonitorMeta>(),
@@ -253,9 +255,9 @@ export async function refreshAirNow(fetchImpl: FetchFn = fetch as any, nowMs = D
     state.fetchedAt = nowMs;
     state.lastError = null;
     state.consecutiveFailures = 0;
-  } catch (e: any) {
+  } catch (e) {
     state.consecutiveFailures++;
-    state.lastError = String(e?.message || e);
+    state.lastError = String((e as Error)?.message || e);
     // Law V: a failing provider is logged loudly, never silently served stale
     console.error(`[datacore] airnow monitors: poll failed (${state.consecutiveFailures} in a row): ${state.lastError}`);
   }
@@ -321,7 +323,7 @@ export function openAqState(env: NodeJS.ProcessEnv = process.env): { status: "aw
 }
 
 // ── routes (one import + one call in routes.ts) ───────────────────────────────
-export function registerAirNowRoutes(app: { get: (path: string, h: (req: any, res: any) => void) => void }): void {
+export function registerAirNowRoutes(app: Express): void {
   bootAirNowPoll();
   app.get("/api/data/air-monitors", (_req, res) => {
     const st = airNowStatus();
