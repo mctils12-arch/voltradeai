@@ -33,7 +33,7 @@ export interface LayerSourceDecl {
   note?: string;
 }
 
-export const LAYER_SOURCES: Readonly<Record<string, LayerSourceDecl>> =
+export const LAYER_SOURCE_DECLS: Readonly<Record<string, LayerSourceDecl>> =
   (contractJson as unknown as { layers: Record<string, LayerSourceDecl> }).layers;
 
 /** what the layer panel and the Data health list read */
@@ -67,7 +67,7 @@ function unjudgedNote(d: LayerSourceDecl): string {
 /** One layer's verdict from the table. A `row` whose row is missing from this
  *  answer is "unjudged" with that said — never "fresh". */
 export function layerContract(id: string, rowsById: ReadonlyMap<string, FreshRow>): LayerContract | null {
-  const d = LAYER_SOURCES[id];
+  const d = LAYER_SOURCE_DECLS[id];
   if (!d) return null;
   if (d.source !== "row" || !d.row) {
     return { source: d.source, row: null, status: "unjudged", alarm: false, age_h: null, newest: null, note: unjudgedNote(d) };

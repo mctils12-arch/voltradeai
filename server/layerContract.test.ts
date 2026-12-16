@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import datacoreLayers from "../datacore/layers.json";
-import { LAYER_SOURCES, attachLayerContracts, layerContract, layerHealthList } from "./layerContract";
+import { LAYER_SOURCE_DECLS, attachLayerContracts, layerContract, layerHealthList } from "./layerContract";
 import { STREAM_CADENCE, type FreshRow } from "./freshnessTable";
 import { DATASET_DECLS } from "./datasetFreshness";
 import { LAYER_TO_STREAM } from "./layerFreshness";
@@ -16,15 +16,15 @@ function row(id: string, status: FreshRow["status"], age_h: number | null, note:
 
 test("ratchet: one contract entry per registered layer, and none for a layer that does not exist", () => {
   const ids = new Set(LAYERS.map((l) => l.id));
-  const missing = [...ids].filter((id) => !LAYER_SOURCES[id]);
-  const extra = Object.keys(LAYER_SOURCES).filter((id) => !ids.has(id));
+  const missing = [...ids].filter((id) => !LAYER_SOURCE_DECLS[id]);
+  const extra = Object.keys(LAYER_SOURCE_DECLS).filter((id) => !ids.has(id));
   assert.deepEqual(missing, [], `add these layers to datacore/layer_sources.json: ${missing.join(", ")}`);
   assert.deepEqual(extra, [], `these contract entries name no layer: ${extra.join(", ")}`);
 });
 
 test("ratchet: every `row` is a row the freshness table can produce", () => {
   const datasets = new Set(DATASET_DECLS.map((d) => d.id));
-  for (const [id, d] of Object.entries(LAYER_SOURCES)) {
+  for (const [id, d] of Object.entries(LAYER_SOURCE_DECLS)) {
     assert.ok(CLASSES.has(d.source), `${id}: unknown source class ${d.source}`);
     if (d.source !== "row") { assert.equal(d.row, undefined, `${id}: only a "row" layer names a row`); continue; }
     assert.ok(d.row, `${id}: a "row" layer names its row`);
@@ -37,12 +37,12 @@ test("ratchet: every `row` is a row the freshness table can produce", () => {
 
 test("ratchet: the 16 hand-traced layers keep their traced stream", () => {
   for (const [layer, stream] of Object.entries(LAYER_TO_STREAM)) {
-    assert.equal(LAYER_SOURCES[layer]?.row, `archive:${stream}`, layer);
+    assert.equal(LAYER_SOURCE_DECLS[layer]?.row, `archive:${stream}`, layer);
   }
 });
 
 test("a browser-fetched layer names its provider; a server-live one names its route", () => {
-  for (const [id, d] of Object.entries(LAYER_SOURCES)) {
+  for (const [id, d] of Object.entries(LAYER_SOURCE_DECLS)) {
     if (d.source === "client") assert.ok(d.provider, `${id}: client layer without provider`);
     if (d.source === "server-live") assert.ok(d.route, `${id}: server-live layer without route`);
   }
