@@ -125785,6 +125785,15 @@ STARVED: yes.
 
 ---
 
+## 2026-12-15 [PRODUCT] /data selected aircraft keeps moving on every frame the map draws, even when the device is overloaded (v1.0.1709)
+
+TERRITORY: T-CLIENT (client/src/lib/air/planeMotion.ts, flightTrackLayer.ts, pages/datamap.tsx) + SHARED (package.json, research/*). Map Master Prompt Part 17 SPEED (Mike, 2026-12-15 screenshot: many layers on, "selected aircraft barely moving"); the companion of the terrain re-bake batching PR (#2080), one logical change each.
+FINDING (code read, this session): the selected plane's position is reckoned from time (planeMotion.ts), so a slow frame never puts it in the wrong place — but under the governor's overload flag with terrain on, selectedPlaneCadenceMs paces its refresh at 3 x 300 ms (~1.1 Hz) to stop it FORCING frames (each forced frame used to re-bake terrain 7-10x; 2026-07-31 probe). Between those ticks the plane was not advanced at all, even on the frames the map drew for other reasons — so on Mike's overloaded machine it moved about once a second while the map drew several frames between moves. That is the starvation.
+PRIOR: the plane advances on every drawn frame under overload; no new frames are requested, so frame cost is unchanged.
+CHANGE: planeMotion.selectedPlaneRidesFrames (overloaded and a per-frame step would be visible or a correction is still being blended in) → between paced ticks datamap advances the plane inside FlightTrackLayer.withoutRepaint, which sets the tail and marker without calling triggerRepaint; the paced tick (and its one forced frame per ~0.9 s) is unchanged. Not overloaded: unchanged (already per frame).
+TESTS: planeMotion.test.ts (the rule), flightTrackLayer.test.ts (no repaint inside withoutRepaint; the hold is released even when the update throws); visual harness plane-glide battery PASS (0 backward travel, 0 gap px).
+LIMITS: not measured on an overloaded real device (needs the governor's overload state on a real GPU); the cost is one small tail-buffer rebuild per drawn frame for one plane.
+ROLLBACK TRIGGER: the selected plane jitters or runs ahead of its tail on a slow machine → revert this PR.
 ## 2026-12-15 [PRODUCT] /data layers panel: an "On now" section lists every active layer first (v1.0.1708)
 
 TERRITORY: T-CLIENT (client/src/lib/layersOnNow.ts, pages/datamap.tsx, index.css, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "Layers that are on float to the top. Under the panel's count line ("5 on, N off"), an 'On now' section lists every active layer first, each with its toggle… Turning a layer on moves it up; turning it off returns it to its group. The group lists below stay as they are."

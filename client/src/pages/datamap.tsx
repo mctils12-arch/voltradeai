@@ -168,7 +168,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // extrapolation along the BROADCAST track/speed, capped then frozen — the
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
-import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
+import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
@@ -10627,6 +10627,11 @@ export default function DataMapPage() {
     // terrain-saturation gate it runs at ~1.1 Hz — one plane's small tail
     // buffer and one forced frame per second, never a per-frame repaint on a
     // drowning renderer.
+    // DECOUPLED (2026-12-15, Mike: the selected aircraft "barely moving" with
+    // many layers on): between those paced ticks the plane still advances on
+    // every frame the map draws for other reasons, without asking for frames
+    // of its own (planeMotion.selectedPlaneRidesFrames + the layer's
+    // withoutRepaint) — the pace limits forced frames, not the plane.
     let planeTickMs = 0;
     const offPlaneFrame = frameCore().register((_dtMs, nowMs) => {
       const lv = airFollowLiveRef.current;
@@ -10641,8 +10646,13 @@ export default function DataMapPage() {
       const terrain = !!(map as any).getTerrain?.();
       // a correction counts while it is still a visible part of a pixel
       const correcting = Math.hypot(lv.motion.offE, lv.motion.offN) > 0.25 * metersPerPixel(lv.motion.lat, z);
-      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded: isOverloaded(), correcting }, AIR_GLIDE_STEP_MS);
-      if (nowMs - planeTickMs < every) return;
+      const overloaded = isOverloaded();
+      const every = selectedPlaneCadenceMs({ stepVisible, terrain, overloaded, correcting }, AIR_GLIDE_STEP_MS);
+      if (nowMs - planeTickMs < every) {
+        const ft = flightTrackRef.current; // rides frames drawn anyway (see above)
+        if (ft && selectedPlaneRidesFrames({ stepVisible, correcting, overloaded })) ft.withoutRepaint(() => updateFlightTail(nowMs));
+        return;
+      }
       planeTickMs = nowMs;
       updateFlightTail(nowMs);
     }, PRIORITY.SIM, { label: "selected-plane" });
