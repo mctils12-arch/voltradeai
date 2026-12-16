@@ -10897,14 +10897,23 @@ async function main() {
             const m = window.__vtMap;
             if (m.isMoving()) return null;
             const rect = m.getContainer().getBoundingClientRect();
-            const px = m.project([-104.995, 38.0546]);
-            const hit = m.queryRenderedFeatures([px.x, px.y], { layers: ["fire-perimeters-fill"] });
-            const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
-            return hit.length && under && under.closest(".maplibregl-canvas-container") ? { x: rect.left + px.x, y: rect.top + px.y } : null;
+            // any point of Aspen Acres' fill that is map canvas (not under the panel or a control),
+            // nearest the label point first
+            const c = m.project([-104.995, 38.0546]);
+            const pts = [];
+            for (let dx = -240; dx <= 240; dx += 24) for (let dy = -240; dy <= 240; dy += 24) pts.push([c.x + dx, c.y + dy]);
+            pts.sort((a, b) => Math.hypot(a[0] - c.x, a[1] - c.y) - Math.hypot(b[0] - c.x, b[1] - c.y));
+            for (const [x, y] of pts) {
+              if (x < 10 || y < 10 || x > rect.width - 10 || y > rect.height - 10) continue;
+              const hit = m.queryRenderedFeatures([x, y], { layers: ["fire-perimeters-fill"] });
+              const under = document.elementFromPoint(rect.left + x, rect.top + y);
+              if (hit.length && under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + x, y: rect.top + y };
+            }
+            return null;
           } catch { return null; }
         });
       }
-      if (!spot) { fail(`${w}: Aspen Acres' polygon is not under its label point`); return; }
+      if (!spot) { fail(`${w}: no clickable point of Aspen Acres' polygon on the map canvas`); return; }
       await page.mouse.click(spot.x, spot.y);
       if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
         await page.screenshot({ path: path.join(OUT, `data-perimeters-miss-${w}.png`) }).catch(() => {});

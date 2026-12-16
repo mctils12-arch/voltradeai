@@ -17,7 +17,7 @@
 // type). Law IV: maxFeatures/vramBudget/dispose below; the server caps by
 // feature and vertex count and says so.
 
-import { fmtAcres, getUnits, type UnitSystem } from "./units";
+import { fmtAcres, getUnits, splitUnit, type UnitSystem } from "./units";
 
 export type PerimType = "WF" | "RX" | "other";
 export const PERIM_TYPE_ORDER: readonly PerimType[] = ["WF", "RX", "other"];
@@ -117,7 +117,7 @@ export function perimeterLayerDefs(): Record<string, unknown>[] {
       id: FIRE_PERIM_SYM_ID, type: "symbol", source: FIRE_PERIM_LABEL_SOURCE_ID,
       layout: {
         "icon-image": PERIM_ICON,
-        "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.3, 6, 0.46, 10, 0.55],
+        "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.4, 6, 0.55, 10, 0.62],
         "icon-allow-overlap": true, "icon-ignore-placement": true,
       },
       // the polygon itself is the readout up close: the symbol fades out by z11
@@ -185,7 +185,10 @@ export function perimeterDetail(i: number, d: PerimResponse | null | undefined, 
   const area = p.gis_acres ?? p.reported_acres;
   const age = agoWords(p.perimeter_at, now);
   const stats: { label: string; value: string }[] = [
-    { label: "Area", value: area != null ? fmtAcres(area, units) : NOT_PUBLISHED },
+    // stat chips carry the unit in the LABEL (satellite-UX convention, units.splitUnit): "AREA ACRES / 102,003"
+    area != null
+      ? (() => { const a = splitUnit(fmtAcres(area, units)); return { label: a.unit ? `Area ${a.unit}` : "Area", value: a.num }; })()
+      : { label: "Area", value: NOT_PUBLISHED },
     { label: "Contained", value: p.pct_contained != null ? `${Math.round(p.pct_contained)}%` : NOT_PUBLISHED },
   ];
   if (age) stats.push({ label: "Mapped", value: age });
