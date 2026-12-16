@@ -241,10 +241,13 @@ export class CameraService {
     return s.inflight;
   }
 
-  async catalog(): Promise<{ sources: Array<CameraSourceMeta & { count: number; fetched_at: string | null; error: string | null }>; cameras: CameraRecord[] }> {
-    await Promise.all(this.adapters.map((a) => this.ensure(a)));
+  /** The catalog for the asked sources (all when omitted). Only the asked
+   *  sources are fetched upstream — a sub-layer nobody has on costs nothing. */
+  async catalog(only?: readonly string[]): Promise<{ sources: Array<CameraSourceMeta & { count: number; fetched_at: string | null; error: string | null }>; cameras: CameraRecord[] }> {
+    const want = only && only.length ? this.adapters.filter((a) => only.includes(a.id)) : this.adapters;
+    await Promise.all(want.map((a) => this.ensure(a)));
     const cameras: CameraRecord[] = [];
-    const sources = this.adapters.map((a) => {
+    const sources = want.map((a) => {
       const s = this.st.get(a.id)!;
       for (const c of s.cams) { const { still_url: _omit, ...pub } = c; cameras.push(pub); }
       return {
@@ -325,9 +328,12 @@ export class CameraService {
 
 export function registerCameraRoutes(app: Express, svc: CameraService): void {
   // RAW overlay (no predictive claim): the camera catalog across sources.
-  app.get("/api/data/cameras", async (_req: Request, res: Response) => {
+  // ?sources=caltrans,other limits the payload (and the upstream calls) to
+  // the sub-layers the viewer has on.
+  app.get("/api/data/cameras", async (req: Request, res: Response) => {
     try {
-      const out = await svc.catalog();
+      const q = typeof req.query.sources === "string" ? req.query.sources.split(",").map((x) => x.trim()).filter(Boolean) : [];
+      const out = await svc.catalog(q);
       res.set("Cache-Control", "public, max-age=300");
       res.json({ kind: "raw", count: out.cameras.length, ...out });
     } catch (e) {
@@ -339,7 +345,7 @@ export function registerCameraRoutes(app: Express, svc: CameraService): void {
   app.get("/api/data/cameras/still/:id", async (req: Request, res: Response) => {
     const id = String(req.params.id || "");
     if (!svc.find(id)) {
-      await svc.catalog(); // first request after boot may arrive before the catalog
+      await svc.catalog([id.split(":")[0]]); // first request after boot may arrive before the catalog
       if (!svc.find(id)) return res.status(404).json({ error: "unknown camera" });
     }
     const out = await svc.still(id);

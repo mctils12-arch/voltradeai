@@ -126,6 +126,16 @@ test("service: ONE upstream catalog call per server across many concurrent reque
   assert.equal(out.sources[0].credit, "Test DOT");
 });
 
+test("service: a source nobody asked for is never fetched upstream", async () => {
+  const a = fakeAdapter([cam()]);
+  const b = fakeAdapter([cam({ id: "u:1", source: "u" })], { id: "u" });
+  const svc = new CameraService([a, b], { log: () => {} });
+  const out = await svc.catalog(["u"]);
+  assert.equal(a.calls, 0);
+  assert.equal(b.calls, 1);
+  assert.deepEqual(out.sources.map((s) => s.id), ["u"]);
+});
+
 test("service: upstream failure keeps last-known and logs loudly", async () => {
   let t = 0, fail = false;
   const logs: string[] = [];
