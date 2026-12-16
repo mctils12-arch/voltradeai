@@ -10817,6 +10817,184 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── 3D FAA AIRSPACE battery ([PIPELINE] 2026-12-16; the /data map's faa_airspace layer,
+  // client/public/airspace/class_bcd.json via lib/airspace3d.ts) ─────────────────────────────────────
+  // Mike's work order 2026-12-16 item 7: Class B/C/D as translucent volumes at their published floors and
+  // ceilings. Driven through the real map with the real committed file: nothing fetched or drawn while off;
+  // switched on, three fill-extrusion layers (one per class) between base and height, two footprint lines (the D
+  // one dashed), the rim ribbons, one source; over New York tilted the volumes render; a click on JFK opens the
+  // shared card with the class, floor and ceiling in feet, the FAA's own words and the cycle, inside the window at
+  // 1440, 768, 390 and S24 (412x915); the legend rows come from the icon registry. Switched off, everything goes.
+  // `--page airspace` runs this battery alone.
+  if (!only || only === "data" || only === "airspace") {
+    const asFailures = [];
+    const asInfo = {};
+    const fail = (m) => asFailures.push("faa airspace: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const asErrors = [];
+    page.on("pageerror", (e) => asErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "faa_airspace");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/airspace/class_bcd.json")) fileCalls.push(r.url()); });
+    const VOL = ["faa-airspace-vol-B", "faa-airspace-vol-C", "faa-airspace-vol-D"];
+    const mapState = () => page.evaluate((vol) => {
+      const m = window.__vtMap;
+      const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
+      let src = false; try { src = !!m.getSource("faa-airspace-bcd"); } catch {}
+      return {
+        source: src, vols: vol.filter(has), types: vol.filter(has).map((id) => m.getLayer(id).type),
+        foot: ["faa-airspace-foot", "faa-airspace-foot-d"].filter(has), rims: has("faa-airspace-rims"),
+        dash: has("faa-airspace-foot-d") ? m.getPaintProperty("faa-airspace-foot-d", "line-dasharray") ?? null : null,
+        solidDash: has("faa-airspace-foot") ? m.getPaintProperty("faa-airspace-foot", "line-dasharray") ?? null : null,
+        height: has("faa-airspace-vol-B") ? m.getPaintProperty("faa-airspace-vol-B", "fill-extrusion-height") : null,
+      };
+    }, VOL);
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"),
+        chips: Array.from(c.querySelectorAll(".vt-card-stat")).map((el) => ({ l: el.querySelector(".vt-card-stat-l")?.textContent || "", v: el.querySelector(".vt-card-stat-v")?.textContent || "" })),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        text: c.textContent || "", open: !!c.querySelector(".vt-card-detbody"),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const viewNyc = async () => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-73.86, 40.66], zoom: 8.8, pitch: 60, bearing: -25 }));
+      let n = 0;
+      for (let i = 0; i < 30; i++) {
+        await page.waitForTimeout(400);
+        n = await page.evaluate((vol) => { try { return window.__vtMap.queryRenderedFeatures({ layers: vol }).length; } catch { return 0; } }, VOL);
+        if (n > 20) break;
+      }
+      return n;
+    };
+    const clickJfk = async (w) => {
+      const pt = await page.evaluate(() => { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect(); const p = m.project([-73.7781, 40.6413]); return { x: r.left + p.x, y: r.top + p.y }; });
+      await page.mouse.click(pt.x, pt.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: clicking the JFK shelf opened no card`); return; }
+      let c = await readCard();
+      if (c && !c.open) {
+        const btn = page.locator('.vt-site-card[role="dialog"] .vt-card-details-toggle').first();
+        if (await btn.isVisible().catch(() => false)) { await btn.click({ timeout: 2000 }).catch(() => {}); await page.waitForTimeout(350); c = await readCard(); }
+      }
+      asInfo[`card${w}`] = c && { title: c.title, chips: c.chips, facts: Object.keys(c.facts) };
+      if (!c) { fail(`${w}: card vanished`); return; }
+      if (!/CLASS B/.test(c.title || "")) fail(`${w}: the card at JFK is "${c.title}" (the New York Class B)`);
+      const chips = Object.fromEntries(c.chips.map((x) => [x.l, x.v]));
+      if (chips.Class !== "B" || chips.Ceiling !== "7,000 ft MSL") fail(`${w}: chips ${JSON.stringify(c.chips)} (Class B, ceiling 7,000 ft MSL)`);
+      if (!/7000 FT MSL/.test(c.facts["Ceiling (FAA)"] || "")) fail(`${w}: no raw FAA ceiling: ${JSON.stringify(c.facts)}`);
+      if (!/AIRAC \d{4}/.test(c.facts.Cycle || "")) fail(`${w}: the card does not state the cycle`);
+      if (!/Not for navigation/i.test(c.text)) fail(`${w}: the card does not say not for navigation`);
+      if (/NaN|undefined|\bnull\b|Infinity/.test(c.text)) fail(`${w}: NaN / undefined / null on the card`);
+      if (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1) fail(`${w}: the card leaves the window (${JSON.stringify({ l: c.left, r: c.right, t: c.top, b: c.bottom, over: c.pageOver })})`);
+      await page.waitForTimeout(600);
+      await page.screenshot({ path: path.join(OUT, `data-airspace-card-${w}.png`) }).catch(() => {});
+    };
+    // before/after frame cost over the densest airspace (New York): the same scripted pan + zoom + tilt with the
+    // layer off and on, rAF gaps in the same browser (SwiftShader: compare the two runs, never with 16.7 ms)
+    const frameRun = async () => {
+      await viewNyc();
+      return page.evaluate(async () => {
+        const m = window.__vtMap;
+        const gaps = []; let last = performance.now(); let run = true;
+        const tick = (t) => { gaps.push(t - last); last = t; if (run) requestAnimationFrame(tick); };
+        requestAnimationFrame(tick);
+        const step = (o) => new Promise((res) => { m.once("moveend", res); m.easeTo({ ...o, duration: 1200 }); });
+        await step({ center: [-73.6, 40.75] });
+        await step({ zoom: 10.2 });
+        await step({ pitch: 70, bearing: 20 });
+        await step({ zoom: 8.6, pitch: 50, center: [-73.86, 40.66] });
+        run = false;
+        const g = gaps.slice(2).sort((a, b) => a - b);
+        const q = (p) => Math.round(g[Math.min(g.length - 1, Math.floor(p * g.length))] * 10) / 10;
+        return { frames: g.length, p50: q(0.5), p95: q(0.95), max: Math.round(g[g.length - 1] || 0) };
+      });
+    };
+    try {
+      const before = await mapState();
+      if (before.vols.length || before.source || before.rims) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      asInfo.framesOff = await frameRun().catch((e) => ({ error: String(e?.message || e) }));
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("faa_airspace", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.vols.length === 3 && st.source && st.rims) break; }
+      asInfo.state = st; asInfo.fileCalls = fileCalls.length;
+      if (st.vols.length !== 3 || st.types.some((t) => t !== "fill-extrusion")) fail(`volume layers ${JSON.stringify(st.vols)} types ${JSON.stringify(st.types)} (3 fill-extrusion)`);
+      if (st.foot.length !== 2 || !Array.isArray(st.dash) || st.solidDash) fail(`footprints ${JSON.stringify(st.foot)} dash ${JSON.stringify(st.dash)} solid ${JSON.stringify(st.solidDash)} (D dashed, B/C solid)`);
+      if (!st.rims) fail("no rim ribbon layer");
+      if (JSON.stringify(st.height) !== JSON.stringify(["get", "top_m"])) fail(`with terrain off the height reads ${JSON.stringify(st.height)} (MSL: top_m)`);
+      if (fileCalls.length !== 1) fail(`${fileCalls.length} file requests (one)`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => document.querySelector("[data-vt-legend-float]")?.textContent || "");
+      const legendIcons = await page.evaluate(() => document.querySelectorAll('[data-vt-legend-float] [data-vt-icon="vt-airspace"]').length);
+      asInfo.legendIcons = legendIcons;
+      if (!/Class B \(solid blue/.test(legend) || !/Class C \(solid magenta/.test(legend) || !/dashed/.test(legend)) fail("the legend lacks the class rows");
+      if (legendIcons < 3) fail(`${legendIcons} vt-airspace legend symbols (3)`);
+      const n = await viewNyc();
+      asInfo.renderedNyc = n;
+      if (n < 20) fail(`only ${n} volume features rendered over New York, tilted`);
+      await page.screenshot({ path: path.join(OUT, "data-airspace-1440.png") }).catch(() => {});
+      asInfo.framesOn = await frameRun().catch((e) => ({ error: String(e?.message || e) }));
+      await page.screenshot({ path: path.join(OUT, "data-airspace-tilt-1440.png") }).catch(() => {});
+      await viewNyc();
+      await clickJfk(1440);
+      for (const [w, h] of [[768, 1024], [390, 844], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1000);
+        await viewNyc();
+        await page.screenshot({ path: path.join(OUT, `data-airspace-${w === 412 ? "s24" : w}.png`) }).catch(() => {});
+        await clickJfk(w === 412 ? "s24" : w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("faa_airspace", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.vols.length || off.foot.length || off.source || off.rims) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of asErrors) fail("pageerror: " + e);
+    console.log("\n[FAA AIRSPACE] " + JSON.stringify(asInfo) + (asFailures.length ? "\n  ✗ " + asFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-airspace", width: 1440, label: "faa-airspace", screenshot: path.join(OUT, "data-airspace-1440.png"),
+                   tti: null, perf: {}, failures: asFailures, warnings: [], info: { faaAirspace: asInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real
