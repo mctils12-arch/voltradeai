@@ -326,6 +326,7 @@ import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
+import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
@@ -579,7 +580,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "windturbine" | "boundary" | "timezone" | "line";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "pipeline" | "windturbine" | "dam" | "boundary" | "timezone" | "line";
   title: string;
   subtitle: string;
   body: string;
@@ -1065,6 +1066,7 @@ const LAYER_GROUP: Record<string, string> = {
   submarine_cables: "facilities",
   pipelines: "facilities",
   wind_turbines: "facilities",
+  dams: "facilities",
   offshore_platforms: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
   powergrid_ct: "grid", powergrid_de: "grid", powergrid_dc: "grid", powergrid_fl: "grid", powergrid_ga: "grid", powergrid_hi: "grid",
@@ -1906,7 +1908,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.wind_turbines || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.pipelines || enabled.wind_turbines || enabled.dams || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -1974,6 +1976,17 @@ const LegendPanel = memo(function LegendPanel({
                       <LegendIcon key={c} icon={TURBINE_KIND_ICON.onshore} color={CAP_CLASS_COLOR[c]} label={`Rated ${CAP_CLASS_LABEL[c]}`} />
                     ))}
                     <span className="vt-legend-note">Wind turbines: U.S. Wind Turbine Database (USGS, LBNL, ACP; public domain). Symbol = kind, colour = rated capacity. Each point is the base of the tower (about 10 m tolerance); an outline turbine is one USWTDB has not confirmed in imagery. Thinned when zoomed out. {WIND_TURBINES_COVERAGE_NOTE}</span>
+                  </>
+                )}
+                {enabled.dams && (
+                  <>
+                    {DAM_KIND_ORDER.map((k) => (
+                      <LegendIcon key={k} icon={DAM_KIND_ICON[k]} color="#e2e8f0" label={DAM_KIND_LABEL[k]} />
+                    ))}
+                    {DAM_HAZARD_ORDER.map((h) => (
+                      <span key={h} className="vt-legend-item" data-vt-dam-hazard={h} data-vt-icon={DAM_KIND_ICON.embankment}><img src={iconDataURL(DAM_KIND_ICON.embankment, DAM_HAZARD_COLOR[h])} width={15} height={15} alt="" aria-hidden /> {DAM_HAZARD_LABEL[h]}</span>
+                    ))}
+                    <span className="vt-legend-note">US dams: U.S. Army Corps of Engineers, National Inventory of Dams. Symbol = dam type; colour = hazard potential. {DAM_HAZARD_NOTE} Faded = position published to 2 decimals or fewer (approximate). Biggest dams at every zoom, every dam from zoom 9.</span>
                   </>
                 )}
                 {enabled.plant_operations && (
@@ -9677,6 +9690,40 @@ export default function DataMapPage() {
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.wind_turbines, mapReady, setStatus]);
 
+  // ── US dams (RAW; USACE National Inventory of Dams public national file, compiled by
+  // scripts/dams_build.py into zoom-gated PMTiles: the biggest dams from z0, every dam
+  // from z9). One symbol layer: glyph = dam type, colour = hazard potential if it failed
+  // (never a condition rating). Layer def, legend tables and card in lib/dams.ts. Zero
+  // cost when off; removed (layer + source + listeners) on toggle-off. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.dams) {
+      removeDamLayer(map);
+      setStatus("dams", "off");
+      return;
+    }
+    setStatus("dams", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(tilePath(DAM_META), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const meta = await r.json();
+        if (signal.aborted) return;
+        addDamLayer(map, `${window.location.origin}${tilePath(DAM_TILES)}`);
+        detach.push(attachLayerInteractions(map, DAM_LAYER_ID, (e: { features?: Array<{ properties: DamProps }> }) => {
+          const f = e.features?.[0]; if (!f) return;
+          setDetail({ kind: "dam", ...damDetail(f.properties, meta?.source_date) });
+        }));
+        setStatus("dams", "active", meta?.summary?.count, withDatasetAge(damStatusNote(meta), "dams"));
+      },
+      (failures) => setStatus("dams", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.dams, mapReady, setStatus]);
+
   // ── weather radar (RAW; NOAA nowCOAST WMS — geospatial Tier-1(b), licensing
   // register 2026-07-04: public domain, no key, US-only. Honest gap stated in
   // the registry: no free lawful GLOBAL radar exists; global temp/wind fields
@@ -15342,6 +15389,7 @@ export default function DataMapPage() {
     id === "vessels" ? <Ship size={15} /> :
     id === "sites" ? <MapPin size={15} /> :
     id === "powerplants" ? <Zap size={15} /> :
+    id === "dams" ? <Waves size={15} /> :
     id === "plant_operations" ? <Gauge size={15} /> :
     id === "nrc_reactor_status" ? <Zap size={15} /> :
     id === "faa_airports" ? <TowerControl size={15} /> :
@@ -15405,7 +15453,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

@@ -255,6 +255,61 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "dams": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "dams",
+   "version": "20261216T060518Z-1c0fad86",
+   "status": "published",
+   "built_at": "2026-12-16T06:05:18Z",
+   "builder": {
+    "script": "scripts/dams_build.py",
+    "git_sha": "6fc2085301f6c70eadb24dd4c35564f7ba7ff0a7",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "USACE National Inventory of Dams, public national file (GeoPackage)",
+     "as_of": "2026-12-16",
+     "licence": "US government work; CC0 per data.gov's NID catalogue entry",
+     "id": "usace-nid",
+     "url": "https://nid.sec.usace.army.mil/api/nation/gpkg",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 92521
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US government work (CC0 per data.gov)",
+   "attribution": "U.S. Army Corps of Engineers, National Inventory of Dams (public national file)",
+   "feature_count": 92521,
+   "coverage": {
+    "by_hazard.H": 16956,
+    "by_hazard.L": 60195,
+    "by_hazard.S": 11324,
+    "by_hazard.U": 4046
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/dams.pmtiles",
+     "bytes": 14697126,
+     "sha256": "438b62e34863e638f5418380cfdf398b71f963603e7321e3059fb4fc454950cc"
+    },
+    {
+     "path": "client/public/tiles/dams.meta.json",
+     "bytes": 2234,
+     "sha256": "370ceb71220ddf82eea56eff8fe09dd71f6cf538b3c9101d0b2a1dd0d7fb8465"
+    }
+   ],
+   "bytes": 14699360,
+   "content_hash": "sha256:1c0fad86fd16040bd37fd8daf90f121f88a78dc5f2e24d66052f545aadfcea14",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "gem_chemicals": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "gem_chemicals",

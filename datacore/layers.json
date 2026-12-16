@@ -2345,6 +2345,28 @@
    }
   },
   {
+   "id": "dams",
+   "name": "US dams (National Inventory of Dams)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "U.S. Army Corps of Engineers, National Inventory of Dams: the public national file (GeoPackage, nid.sec.usace.army.mil/api/nation/gpkg; US government work, CC0 on data.gov), compiled by scripts/dams_build.py into zoom-gated PMTiles",
+   "description": "92,521 US dams from the USACE National Inventory of Dams public national file (every record with a usable position; 2 placeholder 0,0 points left out). Symbol = dam type as the NID codes it (embankment, concrete/masonry, arch, other or not stated); colour = hazard potential, which is the consequence IF the dam failed (High: loss of life probable; Significant: economic/lifeline losses; Low; Undetermined) and is NOT a condition rating or a likelihood of failure. The card adds height, storage, max discharge, year, purposes, owner TYPE (never owner names), federal regulation, last inspection and the NID's condition assessment where the public file prints one (\"Not Available\" or blank reads \"not published\"). Vector tiles: the biggest dams (100 ft+ or 100,000 acre-ft+) from zoom 0, large dams from z4, High/Significant hazard from z6, every dam from z9. Positions as published (NAD83); points the NID publishes to 2 decimals or fewer are drawn faded and labelled approximate; an imagery check of 26 dams put 20 on the dam structure (research/dams_alignment_2026-12-16.md). RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "vector",
+   "provenance": {
+    "license": "US government work; CC0 per data.gov's NID catalogue entry (the NID site states no licence of its own)",
+    "commercialOk": true,
+    "coverage": "United States and territories (50 states, Puerto Rico, Guam): dams meeting the NID's federal definition; not every dam in the country",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "wind_turbines",
    "name": "Wind turbines (US)",
    "kind": "raw",
