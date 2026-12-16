@@ -5811,5 +5811,6 @@ The weekly job (server/imageryWeekly.ts + imagery_weekly_job.py, branch claude/w
 - WHAT IT PRESERVES / DROPS: nothing dropped. It adds a gate; a red battery would then block the merge that reddens it instead of the next session finding it.
 - BUILD-FIRST: free (GitHub-hosted runner, Chromium is already a dev dependency).
 - NOT DONE BY THE SESSION: `.github/workflows/` is frozen. If approved, say so and a session writes the job as its own PR.
+
 ## 2026-12-16 — FAA WeatherCams access (Cameras group, item 22)
 weathercams.faa.gov's API answers 401 Unauthorized to keyless requests; the FAA WeatherCams page (faa.gov ... /alaskan/weather_cams) names no public data feed and routes API/licensing questions to WCAMExp@faa.gov. BUILD-FIRST: there is no free raw material we can lawfully read without authorization, and a key found in the site's own JavaScript is NOT a permitted path (hard limit: never bypass logins). ASK (human): email WCAMExp@faa.gov for API access + display terms; when granted, put the key in a Railway env var and add `server/cameraAdapters/faaWeathercams.ts` per the README (sensors: each site's METAR via its own station id). Cost: $0 expected.
