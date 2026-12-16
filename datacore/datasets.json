@@ -74,6 +74,19 @@
    }
   },
   {
+   "id": "faa_airspace_bcd",
+   "label": "FAA Class B, C and D airspace shelves with published floors and ceilings (3D volumes)",
+   "layer": "faa_airspace",
+   "storage": "repo",
+   "builder": "scripts/airspace_build.py",
+   "artifacts": ["client/public/airspace/class_bcd.json"],
+   "rebuild_every_h": 1344,
+   "max_age_h": 2688,
+   "budget_s": 600,
+   "rebuild_note": "Class airspace changes on the FAA's 56-day charting dates (next after 2026-10-29: 2026-12-24, 2027-02-18). Rebuild on or after each chart date; the card and status line state the cycle the bake holds and say so when a newer chart date has passed.",
+   "shrink": {"feature_count": 0.1, "class_b": 0.1, "class_c": 0.1, "class_d": 0.1}
+  },
+  {
    "id": "offshore_platforms",
    "label": "Offshore oil and gas platforms",
    "layer": "offshore_platforms",

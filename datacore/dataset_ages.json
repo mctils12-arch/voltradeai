@@ -43,6 +43,13 @@
    "source_date": "2026-08-11T13:20:00Z",
    "feature_count": 3143
   },
+  "faa_airspace_bcd": {
+   "dataset_id": "faa_airspace_bcd",
+   "version": "20261216T091202Z-deb0cd8a",
+   "built_at": "2026-12-16T09:12:02Z",
+   "source_date": "2026-10-29",
+   "feature_count": 1282
+  },
   "gem_chemicals": {
    "dataset_id": "gem_chemicals",
    "version": "20260707T030626Z-bb2d118e",

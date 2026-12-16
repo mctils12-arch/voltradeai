@@ -75,7 +75,11 @@ ADDS = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services"
 CLASS_URL = f"{ADDS}/Class_Airspace/FeatureServer/0"
 AIRPORT_URL = f"{ADDS}/US_Airport/FeatureServer/0"
 USER_AGENT = "voltradeai-datacore/1.0 (FAA airspace bake)"
-OUT_DEFAULT = os.path.join(os.path.dirname(__file__), "..", "client", "public", "airspace", "class_bcd.json")
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT_REL = "client/public/airspace/class_bcd.json"
+OUT_DEFAULT = os.path.join(HERE, "..", OUT_REL)
+DATASET_ID = "faa_airspace_bcd"
+BUILDER = "scripts/airspace_build.py"
 
 FT_TO_M = 0.3048
 CLASS_A_FLOOR_FT = 18000  # FL180, the floor of Class A (14 CFR 71.33)
@@ -284,7 +288,8 @@ def fetch_paged(url: str, where: str, fields: str, geometry: bool, page: int = 1
 
 def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=OUT_DEFAULT)
+    ap.add_argument("--out", default=None, help="write here instead of publishing through the dataset manifest")
+    ap.add_argument("--allow-shrink", metavar="REASON")
     a = ap.parse_args(argv)
 
     meta = _get(CLASS_URL, {"f": "json"})
@@ -336,12 +341,41 @@ def main(argv: Optional[List[str]] = None) -> int:
         },
         "features": feats,
     }
-    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
-    with open(a.out, "w") as fh:
+    out = a.out or (OUT_DEFAULT + ".candidate")
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    with open(out, "w") as fh:
         json.dump(doc, fh, separators=(",", ":"))
     print(json.dumps(doc["meta"], indent=1))
-    print(f"wrote {a.out} ({os.path.getsize(a.out) / 1e6:.2f} MB, {len(feats)} shelves)")
+    if a.out:
+        print(f"wrote {out} ({os.path.getsize(out) / 1e6:.2f} MB, {len(feats)} shelves)")
+        return 0
+    m = publish(out, doc, override_reason=a.allow_shrink)
+    if m["status"] == "rejected":
+        raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']})")
+    print(f"published {OUT_REL} version {m['version']} ({len(feats)} shelves)")
     return 0
+
+
+def manifest_inputs(doc: dict) -> dict:
+    m = doc["meta"]
+    return {"sources": [{"id": "faa_adds_class_airspace", "name": "FAA ADDS Class_Airspace (NASR class airspace shapes)",
+                         "as_of": m.get("data_last_edit"), "licence": "US government work (public domain in the US)",
+                         "commercial_use": True, "share_alike": False, "feature_count": len(doc["features"])},
+                        {"id": "faa_adds_us_airport", "name": "FAA ADDS US_Airport (field elevations)",
+                         "as_of": m.get("data_last_edit"), "licence": "US government work (public domain in the US)",
+                         "commercial_use": True, "share_alike": False, "feature_count": m.get("airports_with_elevation", 0)}],
+            "licence": "US government work (public domain in the US); not for navigation",
+            "attribution": "FAA Aeronautical Data Delivery Service (ADDS)",
+            "feature_count": len(doc["features"]),
+            "coverage": {"class_b": m["counts"]["B"], "class_c": m["counts"]["C"], "class_d": m["counts"]["D"]}}
+
+
+def publish(candidate: str, doc: dict, override_reason: Optional[str] = None) -> dict:
+    sys.path.insert(0, HERE)
+    import dataset_manifest as dm
+    built = doc["meta"].get("fetched_at") or dm.utc_now_iso()
+    return dm.publish_repo_build(DATASET_ID, [(OUT_REL, candidate)], built_at=built, builder_script=BUILDER,
+                                 override_reason=override_reason, **manifest_inputs(doc))
 
 
 if __name__ == "__main__":
