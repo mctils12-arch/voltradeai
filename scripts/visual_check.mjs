@@ -11926,6 +11926,114 @@ async function main() {
         await ctx.close();
       }
     }
+
+    // ── TRACK SANITY (2026-12-16, owner report "SHIP TRACKS ZIGZAG") ──────────────────────────────────────
+    // One MMSI (366999002) heard from two transmitters: the server (shared/trackSanity.ts) returns the main
+    // ship's channel transit as `points` and the other transmitter, 40 km away at a berth, as
+    // `other_transmitters`. The ship card's trail must be TWO lines (the other one orange, property
+    // other:true), never one line zigzagging between them, and the card must say "Two transmitters report
+    // this MMSI". Screens at 390 / 768 / 1440.
+    {
+      const SHIP2 = "366999002";
+      const NOW2 = Math.floor(Date.now() / 1000);
+      const mainPts = Array.from({ length: 24 }, (_, k) => ({ t: NOW2 - (23 - k) * 600, la: 29.62 + k * 0.006, lo: -95.0 + k * 0.012 }));
+      const otherPts = Array.from({ length: 12 }, (_, k) => ({ t: NOW2 - (23 - 2 * k) * 600 + 300, la: 29.98, lo: -94.70 }));
+      const head2 = mainPts[mainPts.length - 1];
+      const reg2 = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+      for (const l of reg2.layers) if (l.id === "vessels") l.status = "live";
+      for (const [w, h] of [[390, 844], [768, 1024], [1440, 900]]) {
+        const tag = `tracksanity-${w}`;
+        const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, hasTouch: w < 640 });
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on("pageerror", (e) => errs.push(e.message));
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+        await page.addInitScript(() => { try { sessionStorage.setItem("vt-layers-all-off", "1"); } catch {} });
+        await page.route("**/api/data/layers", (route) => json(route, reg2));
+        await page.route("**/api/data/vessels**", (route) => json(route, { enabled: true, vessels: [
+          { mmsi: Number(SHIP2), name: "CHANNEL TRADER", lat: head2.la, lon: head2.lo, cog: 45, sog: 9.5, shiptype: 70, destination: "HOUSTON" }] }));
+        await page.route("**/api/data/track/vessels/**", (route) => json(route, {
+          kind: "vessels", id: SHIP2, points: mainPts, count: mainPts.length,
+          other_transmitters: [{ points: otherPts, count: otherPts.length, from: otherPts[0].t, to: otherPts[otherPts.length - 1].t }],
+          sanity: { cap_kn: 35, dropped: { invalid: 0, duplicate: 0, jump: 0 }, mmsi_collision: true, interleaved: true,
+                    note: "Two transmitters report this MMSI: 12 positions from another transmitter are drawn separately, not joined to this ship's track." } }));
+        await page.route("**/api/data/aircraft**", (route) => json(route, { source: "track-sanity fixture", kind: "raw", time: NOW2, count: 0, aircraft: [] }));
+        try {
+          await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+          for (let i = 0; i < 80; i++) {
+            if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+            await page.waitForTimeout(250);
+          }
+          await page.waitForTimeout(1500);
+          if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          for (let round = 0; round < 6; round++) {
+            const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+            if (!(await btn.count())) break;
+            await btn.click().catch(() => {});
+            await page.waitForTimeout(100);
+          }
+          const sw = page.locator('[data-vt-layer="vessels"] [role="switch"]').first();
+          for (let a = 0; a < 3 && (await sw.getAttribute("aria-checked").catch(() => null)) !== "true"; a++) {
+            await page.evaluate(() => document.querySelector('[data-vt-layer="vessels"]')?.scrollIntoView({ block: "center" })).catch(() => {});
+            await sw.click({ timeout: 3000 }).catch(() => {});
+            await page.waitForTimeout(600);
+          }
+          if ((await sw.getAttribute("aria-checked").catch(() => null)) !== "true") throw new Error("the vessels layer would not switch on");
+          await page.click('[aria-label="Collapse layers panel"]', { timeout: 1500 }).catch(() => {});
+          await page.waitForTimeout(300);
+          await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 9, pitch: 0, bearing: 0 }), [-94.86, 29.8]);
+          let spot = null;
+          for (let i = 0; i < 40 && !spot; i++) {
+            await page.waitForTimeout(500);
+            spot = await page.evaluate((id) => {
+              try {
+                const m = window.__vtMap;
+                const f = m.querySourceFeatures("vessels").find((x) => String(x.properties.mmsi) === id);
+                if (!f || m.isMoving()) return null;
+                const px = m.project(f.geometry.coordinates);
+                const rect = m.getContainer().getBoundingClientRect();
+                return { x: rect.left + px.x, y: rect.top + px.y };
+              } catch { return null; }
+            }, SHIP2);
+          }
+          if (!spot) throw new Error("the fixture ship never rendered as a clickable symbol");
+          await page.mouse.click(spot.x, spot.y);
+          let tr = null;
+          for (let i = 0; i < 40; i++) {
+            tr = await page.evaluate(() => {
+              try {
+                const src = window.__vtMap.getSource("trail");
+                const data = src && src.serialize ? src.serialize().data : null;
+                const feats = data && Array.isArray(data.features) ? data.features : [];
+                const card = document.querySelector(".vt-site-card");
+                const r = card ? card.getBoundingClientRect() : null;
+                return { n: feats.length, other: feats.filter((f) => f.properties && f.properties.other === true).map((f) => f.geometry.coordinates.length),
+                         main: feats.filter((f) => f.properties && f.properties.other === false).map((f) => f.geometry.coordinates.map((c) => c[1])),
+                         text: (card?.textContent || ""), card: r ? { l: Math.round(r.left), r: Math.round(r.right), b: Math.round(r.bottom) } : null,
+                         vw: window.innerWidth, vh: window.innerHeight, pageOver: Math.max(0, document.documentElement.scrollWidth - window.innerWidth) };
+              } catch (e) { return { err: String(e) }; }
+            });
+            if (tr && tr.n >= 2 && /Two transmitters report this MMSI/.test(tr.text)) break;
+            await page.waitForTimeout(250);
+          }
+          rfInfo[`tracksanity_${tag}`] = tr ? { n: tr.n, other: tr.other, mainN: tr.main?.[0]?.length, card: tr.card } : null;
+          if (!tr || tr.n !== 2) fail(`@${tag}: the trail has ${tr?.n} lines (expected the ship's line and the other transmitter's, separately)`);
+          if (!tr?.other || tr.other.length !== 1 || tr.other[0] !== otherPts.length) fail(`@${tag}: the other transmitter's line is missing or wrong (${JSON.stringify(tr?.other)})`);
+          if (tr?.main?.[0]?.some((la) => la === 29.98)) fail(`@${tag}: the ship's own line visits the other transmitter (the zigzag)`);
+          if (!/Two transmitters report this MMSI/.test(tr?.text || "")) fail(`@${tag}: the card does not say two transmitters report this MMSI`);
+          if (!/orange line/.test(tr?.text || "")) fail(`@${tag}: the card does not say which line is the other transmitter`);
+          if (tr?.card && (tr.card.l < -1 || tr.card.r > tr.vw + 1)) fail(`@${tag}: the ship card leaves the window ${JSON.stringify(tr.card)}`);
+          if ((tr?.pageOver || 0) > 1) fail(`@${tag}: the page overflows sideways by ${tr.pageOver}px`);
+          await page.waitForTimeout(600);
+          await page.screenshot({ path: path.join(OUT, `data-tracksanity-${w}.png`) }).catch(() => {});
+        } catch (e) {
+          fail(`@${tag}: battery stopped: ` + String(e?.message || e).split("\n")[0]);
+        }
+        for (const e of errs) fail(`@${tag}: pageerror: ` + e);
+        await ctx.close();
+      }
+    }
     console.log("\n[REPLAY FLIGHT] " + JSON.stringify(rfInfo) + (rfFailures.length ? "\n  ✗ " + rfFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-replayflight", width: 1440, label: "replayflight", screenshot: path.join(OUT, "data-replayflight-1440.png"),
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { replayflight: rfInfo } });
