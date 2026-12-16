@@ -11074,6 +11074,168 @@ async function main() {
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
   }
 
+  // ── LIGHTNING battery ([PIPELINE] 2026-12-16; the /data map's lightning layer, /api/data/lightning via
+  // lib/lightning.ts) ───────────────────────────────────────────────────────────────────────────────────────
+  // Work order item 10: GOES GLM flashes, honest about latency and coverage. Mocked route serves one real GLM read
+  // (scripts/fixtures/glm_lightning_sample.json, server/glmLightning.ts output) with flash times rebased to the
+  // request. Nothing requested while off; on: one symbol layer + the dashed coverage outline, the legend draws the
+  // vt-lightning glyph per age band from the registry; the age fade rewrites icon-opacity over time without any map
+  // event (Law I); a flash card states nominal cloud height (not measured) and latency, inside the window at
+  // 1440/768/390; off: layers, sources and the fade go. `--page lightning` runs this battery alone.
+  if (!only || only === "data" || only === "lightning") {
+    const lgFailures = [];
+    const lgInfo = {};
+    const fail = (m) => lgFailures.push("lightning: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const lgErrors = [];
+    page.on("pageerror", (e) => lgErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "lightning");
+    const fx = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "glm_lightning_sample.json"), "utf8"));
+    const target = fx.flashes.find((f) => f[6] === 19 && Math.abs(f[1]) < 35 && f[0] < 50_000) || fx.flashes[0];
+    const apiCalls = [];
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.route("**/api/data/lightning*", (route) => {
+      apiCalls.push(route.request().url());
+      const now = Date.now();
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...fx, last_poll_at: now - 5000,
+        flashes: fx.flashes.map((f) => [now - f[0], ...f.slice(1)]),
+        sats: fx.sats.map((s) => ({ ...s, last_file_end: now - 28_000, last_file_created: now - 26_000, last_read_at: now - 5000 })) }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const has = (id) => { try { return !!m.getLayer(id); } catch { return false; } };
+      let src = 0;
+      for (const s of ["lightning", "lightning-fov"]) { try { if (m.getSource(s)) src++; } catch {} }
+      let opacity = null;
+      try { opacity = JSON.stringify(m.getPaintProperty("lightning-sym", "icon-opacity")); } catch {}
+      return { sym: has("lightning-sym"), fov: has("lightning-fov-line"), src, opacity };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickFlash = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 8, pitch: 0, bearing: 0 }), [target[2], target[1]]);
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            const fs = m.queryRenderedFeatures({ layers: ["lightning-sym"] });
+            for (const f of fs) {
+              const px = m.project(f.geometry.coordinates);
+              if (px.x < 60 || px.y < 60 || px.x > rect.width - 60 || px.y > rect.height - 60) continue;
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no flash symbol rendered around the target flash`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-lightning-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking a flash opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      lgInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      if (c?.title !== "Lightning flash") fail(`${w}: card title "${c?.title}"`);
+      for (const k of ["Time (first light)", "Seen by", "Nominal cloud height", "Area lit", "Latency"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/not measured/.test(c?.facts["Nominal cloud height"] || "")) fail(`${w}: cloud height not labelled as nominal/not measured`);
+      if (/NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-lightning-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.sym || before.fov || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (apiCalls.length) fail(`${apiCalls.length} requests before the layer is switched on`);
+      if (!(await flip("lightning", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.sym && st.fov && st.src === 2) break; }
+      lgInfo.layers = { sym: st.sym, fov: st.fov, src: st.src };
+      if (!st.sym || !st.fov || st.src !== 2) fail(`expected symbol + coverage line over 2 sources, got ${JSON.stringify(st)}`);
+      // Law I: the fade moves with time alone — no map event in between
+      const o1 = (await mapState()).opacity;
+      await page.waitForTimeout(1200);
+      const o2 = (await mapState()).opacity;
+      if (!o1 || o1 === o2) fail("the age fade did not advance on its own (frame loop)");
+      const legend = await page.evaluate(() => document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-lightning"]').length);
+      if (legend !== 3) fail(`the legend lists ${legend} of the 3 age bands`);
+      const statusTxt = await page.evaluate(() => document.querySelector('[data-vt-layer="lightning"]')?.textContent || "");
+      lgInfo.status = statusTxt.slice(0, 300);
+      if (!/flashes/.test(statusTxt)) fail(`panel row does not count flashes: "${statusTxt.slice(0, 120)}"`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-85, 5], zoom: 1.8, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-lightning-1440.png") }).catch(() => {});
+      await clickFlash(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickFlash(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("lightning", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.sym || off.fov || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of lgErrors) fail("pageerror: " + e);
+    console.log("\n[LIGHTNING] " + JSON.stringify(lgInfo) + (lgFailures.length ? "\n  ✗ " + lgFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-lightning", width: 1440, label: "lightning", screenshot: path.join(OUT, "data-lightning-1440.png"),
+                   tti: null, perf: {}, failures: lgFailures, warnings: [], info: { lightning: lgInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real
