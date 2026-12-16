@@ -125785,7 +125785,6 @@ STARVED: yes.
 
 ---
 
-<<<<<<< HEAD
 ## 2026-12-15 [PRODUCT] /data aircraft ETA in the viewer's local time, and one site-wide time setting (v1.0.1710)
 
 TERRITORY: T-CLIENT (client/src/lib/timeDisplay.ts, lib/air/flightEta.ts, components/PlannedRoute.tsx, FlightProfilePanel.tsx, lib/air/{planeFind,planHistory,airportTraffic,closeApproachView,flightRestrictions,planRouteController}.ts, pages/datamap.tsx, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 16 (Mike, 2026-12-15).
@@ -125799,7 +125798,6 @@ HARNESS: airporttraffic, flightrestrictions, replayflight, layerspanel, panelord
 NOT DONE (honest): no harness battery renders the ETA row itself (no plan fixture in the batteries) — covered by unit and wiring tests only. Time strings OUTSIDE aviation still read UTC: GOES fire-temperature scan time, NOTAM issue times, satellite epochs, meteor times, the straits-replay hour label — each a small follow-up through the same formatter.
 ROLLBACK TRIGGER: an ETA that jumps by minutes every second, or a time shown in the wrong zone → revert.
 STARVED: yes.
-=======
 ## 2026-12-15 [PRODUCT] /data selected aircraft keeps moving on every frame the map draws, even when the device is overloaded (v1.0.1709)
 
 TERRITORY: T-CLIENT (client/src/lib/air/planeMotion.ts, flightTrackLayer.ts, pages/datamap.tsx) + SHARED (package.json, research/*). Map Master Prompt Part 17 SPEED (Mike, 2026-12-15 screenshot: many layers on, "selected aircraft barely moving"); the companion of the terrain re-bake batching PR (#2080), one logical change each.
@@ -125833,4 +125831,3 @@ GUARD: --budget now also fails when the still-camera window re-bakes more than -
 NEXT BIGGEST COSTS (re-ranked): (1) weak tier main thread — long tasks during load (GeoJSON parse of the big payloads; the GeoJSON → PMTiles queue item); (2) moving: new-tile bakes at full draped-layer count per tile — a lower bake quality only while the camera moves, or fewer draped full-globe rasters (raster-stack LOD); (3) p95 spikes in the sequence (2.2-2.5 s) — profile which frames they are.
 ROLLBACK TRIGGER: layers that stay stale on 3D terrain for more than ~3 s with the camera still, a blank terrain tile, or a layer that stays visible on terrain after it is turned off → revert this PR (stock behaviour returns at once).
 STARVED: yes — the weak-tier main-thread work and the moving-camera bake cost are queued.
->>>>>>> origin/main
