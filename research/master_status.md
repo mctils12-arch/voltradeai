@@ -72,6 +72,16 @@ Last updated: 2026-10-29 ~06:00 UTC (master-plan session, overnight push). The d
 - **ML honesty:** with the leaks removed, AUC is about 0.50 for both the current model and the v3 candidate. The current "58% accuracy" comes from the leak.
 
 ## In flight
+- 2026-12-16 ~11:40 UTC (overnight completion sweep, Mike's 2026-12-15 directive). All of the 2026-12-15 sessions' branches were finished or merged tonight: cables #2092, underwater sensors #2093, legend #2095, layer freshness contract #2099, one freshness ruler #2100, wind turbines #2102, dams #2104, comm towers #2105. Every branch below is finished, tested on the combined stack, and STACKED IN THIS ORDER. Each one is rebased onto main and re-versioned (main+1) just before its PR. If a PR is not open when you read this, the 09:30 ET deploy window stopped the run. The 16:47 ET routine then ships them in order after the close, one PR each: `git rebase --onto origin/main <old parent> <branch>`, set the version to main+1 on the commit's own experiments header, and keep both sides of research/* conflicts:
+  1. `claude/layer-data-centers-v2`: OSM data centers + nearest mapped substation.
+  2. `claude/dedup-time-formatters-v2`: time copies folded into lib/timeDisplay.ts, plus a ratchet test.
+  3. `claude/dedup-unit-constants-v2`: unit constants from lib/units.ts, plus a ratchet test; also migrates dams.ts's FT_TO_M.
+  4. `claude/dedup-raf-loops-v2`: datamap's private rAF loops onto frameCore, 14 -> 8.
+  5. `claude/weekly-imagery-refresh-v2`: the weekly imagery job (retrain blocked, see wishlist 2026-12-16).
+  6. `claude/altitude-bands-schema-v2`: Part 19 slice 1, height bands on every layer.
+  7. `claude/gps-interference-cloud-v2`: Part 19.3, the GPS interference cloud. Check it on real traffic after deploy.
+  PR bodies were written for each and are reproduced in the PRs that were opened.
+- NOT DONE (blocked, in wishlist.md 2026-12-16): the Africa + Oceania power grid (no R2 write credentials in the session; the extracts are reachable), the RunPod retrain (no RUNPOD_API_KEY in the session, and the server-side watchdog needs Mike's decision), the splat city integration and Charlotte/NYC 3D from lidar (not started tonight), and space weather on an ionosphere shell (Part 19.4, next).
 Nothing queued from the master-plan session (as of 2026-10-29 ~06:10 UTC). Routines: new work starts from the "Waiting on me" and "Parked" lists below.
 
 ## Waiting on me (Mike)

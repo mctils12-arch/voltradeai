@@ -37351,7 +37351,7 @@ change, so it is created directly rather than proposed in wishlist.md.
 
 | Audit | Cadence | Last run | Next due |
 |---|---|---|---|
-| STALENESS AUDIT | 30d | 2026-11-18 | 2026-12-18 |
+| STALENESS AUDIT | 30d | 2026-12-16 | 2027-01-15 |
 | CONSTITUTIONAL AUDIT | 30d | 2026-12-09 | 2027-01-08 |
 | CALENDAR YEAR-ADD | annual (December) | 2026-11-12 (2027 dates, #1747) | 2027-12-01 |
 
@@ -126206,3 +126206,23 @@ CHANGE: layers.json vessels/fires -> "live" + requiresEnv; requiresEnv on the fo
 RATCHETS: no layer declares awaiting_key; every requiresEnv var is read as env.NAME by server code; every layer the map page can show "awaiting API key" for, or whose source text says it needs a key, declares requiresEnv; registry gate == module gate for vessels/fires/grid_demand/grid_generation over keyless and each-name environments; a key's value never appears in the output.
 ROLLBACK TRIGGER: a layer with its key set reading "awaiting API key", or a keyless layer reading live -> revert.
 STARVED: no.
+
+## 2026-12-16 [RESEARCH] — STALENESS AUDIT run (due 2026-12-18), focused on "rebuilds on top of rebuilds" (owner directive, Mike 2026-12-15: "If this is already there in some aspects, don't try to rebuild ... Also look for that in the website — if there's rebuilds on top of rebuilds.") — documents only (research/experiments.md register + this entry, research/wishlist.md)
+TERRITORY: SHARED research/* only. The consolidations this audit led to ship as their own PRs, one subsystem each.
+METHOD: a read-only sweep of client/src, server, shared, scripts and datacore for parallel or superseded implementations of the same thing. The same sweep was then checked against tonight's new work (the 2026-12-15 sessions' branches and this run's new layers). Every finding was backed by a grep; nothing was asserted from memory.
+FOUND AND CONSOLIDATED TONIGHT (each its own PR; see the per-PR entries):
+- (B1) Two freshness verdicts for the same streams on the same page, and a second per-layer chip from a second ruler. `server/layerFreshness.ts` judged 16 hand-traced layers by `streamsInventory.ts`'s keyword heuristic. Tonight's new layer freshness contract (`server/layerContract.ts`, from the 18:52 session) judges all 261 layers by the ONE table (`freshnessTable.ts`). Consolidated in branch claude/dedup-freshness-verdicts: layerFreshness.ts is deleted, its traced rows moved into the contract test, and streamsInventory judges every listed stream with the table's own rules ([RULE-REVIEW], before/after counts in its entry).
+- (A1) Time formatters that bypass the 2026-12-15 site-wide time setting: `ageWords` copied twice, a "YYYY-MM-DD HH:MM UTC" formatter copied 5 times, hand-built HH:MMZ strings. Folded into lib/timeDisplay.ts, with a ratchet test.
+- (A2) Unit constants copied: nm->km 1.852 in 6 files, a private ft constant, and a temperature conversion done through a separate `tempUnitF` state. Exported from lib/units.ts with every caller migrated, plus a ratchet test.
+- (A3/A4) Private requestAnimationFrame loops in datamap.tsx: the orbital smooth-follow re-armed a rAF every frame forever, and the FPS chip and frame recorder each ran their own loop. All three now run on render/frameCore.ts. rAF call sites in datamap.tsx went 14 -> 8, pinned by a test; the 8 left are listed with reasons.
+NOT A DUPLICATE (checked): dataset freshness (shared/datasetFreshness.ts is already the one rule); the attributions registry (credits.test pins every *_ATTRIBUTION constant); the layer-list copies (gridMaster is guarded by a test, and visual_check reads layers.json); scripts/session_health_check.py and pipelineHealthHistory (consumers, not a second verdict); no orphaned card or popup components (every components/*.tsx has a live importer; detailCard.test forbids maplibregl.Popup).
+FILED, TOO BIG FOR TONIGHT (research/wishlist.md 2026-12-16 "REBUILDS ON TOP OF REBUILDS" block, each with a plan):
+- (C1) MapNavCluster.tsx is a second camera and zoom engine: its own rAF rig and its own wheel rate (cameraRig RIG_WHEEL_ZOOM_PER_DY) bypass render/zoomInput.ts's ZOOM.WHEEL_RATE. Two wheel rates are live, depending on whether a flight card is open. Also spaceFrame.ts and celestialSky.ts each have their own wheel/pinch/rAF stack.
+- (C2) render/tileCore.ts (884 lines, the Law II streamer) has no production importer. The Moon surface runs its own LRU (moonTiles.ts, TILE_CACHE_MAX 512), and poleCapLayer.ts does its own fetch and decode.
+- (C3) Aircraft provider chains: server/providers/aircraft is the registry, but aircraftViewportRoute.ts and sweepFailover.ts hand-roll chains, and 9 files carry upstream URLs inline. Vessels have no registry (aisFeed.ts plus an inline aisstream socket in routes.ts).
+- (C4) Seafloor: three generations under one toggle (bathymetry.ts tint, oceanBasemap.ts, seafloorV2.ts). oceanBasemap requests the GEBCO WMS and a NOAA export at runtime (Law II.8), and GEBCO_ATTRIBUTION is defined twice with different editions (2024 vs 2026) — also the counter ratchet's one remaining conflicting_const.
+- (B2) Two parallel card shells in datamap.tsx (Space body card, Apollo site card) beside the one detail card. The Apollo card has no drag, lock or scale (Standing UI Law).
+- (B3) Visual updates on map events in datamap.tsx (Law I): orbital opacity on "move", marker LOD on "move"/"idle", vector rebuild on "zoomend", weather arrows rebuilt on "moveend".
+- 15 re-export shims in scripts/*.py left by the 2026-12-06 root move, and one unreferenced script (scripts/idle_ttl_measure.ts).
+REGISTER: STALENESS AUDIT last run 2026-12-16, next due 2027-01-15 (updated in place in the AUDITS & DEBT REGISTER).
+STARVED: yes — C1-C4, B2 and B3 are queued with plans.
