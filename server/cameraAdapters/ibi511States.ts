@@ -45,3 +45,16 @@ export const NV511: Ibi511Config = {
 };
 
 export const nv511Adapter = makeIbi511Adapter(NV511);
+
+export const ID511: Ibi511Config = {
+  id: "id511",
+  label: "Idaho 511 (ITD)",
+  credit: "Idaho Transportation Department \u2014 Idaho 511",
+  host: "511.idaho.gov",
+  stillHosts: ["511.idaho.gov"],
+  videoHostSuffixes: ["idaho.gov"],
+  envVars: ["ID511_API_KEY"],
+  terms_url: "https://511.idaho.gov/developers/doc",
+};
+
+export const id511Adapter = makeIbi511Adapter(ID511);

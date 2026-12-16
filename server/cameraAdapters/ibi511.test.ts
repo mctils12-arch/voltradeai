@@ -14,6 +14,7 @@ const CASES: Array<[Ibi511Config, string, string, number, number, string | null]
   [states.GA511, "ga511.fixture.json", "186", 33.698067, -84.44784, "Westbound"],
   [states.AZ511, "az511.fixture.json", "960", 35.172449, -114.566108, null],
   [states.NV511, "nv511.fixture.json", "2362", 36.26138, -115.14415, null],
+  [states.ID511, "id511.fixture.json", "2403", 43.60515, -116.28108, null],
 ];
 
 for (const [cfg, file, firstView, lat, lon, dir] of CASES) {
