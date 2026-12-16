@@ -280,8 +280,12 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                           return (
                             <tr key={l.id} data-vt-layer-health={l.id} data-vt-layer-status={l.status} title={l.note}>
                               <td data-l="Layer">
-                                {l.name}
-                                {(l.alarm || l.status === "unjudged") && <div className="vt-filings-sub" style={{ maxWidth: "60ch" }}>{l.note}</div>}
+                                {/* one flex item: on a phone the cell is a label/value flex row, and a
+                                    bare name beside its note was squeezed into a one-word column */}
+                                <div style={{ minWidth: 0, textAlign: "left" }}>
+                                  {l.name}
+                                  {(l.alarm || l.status === "unjudged") && <div className="vt-filings-sub" style={{ maxWidth: "60ch" }}>{l.note}</div>}
+                                </div>
                               </td>
                               <td data-l="Fed by">{l.row ?? SOURCE_LABEL[l.source] ?? l.source}</td>
                               <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtAgeH(l.age_h) || "—"}</td>
