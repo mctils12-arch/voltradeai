@@ -2380,6 +2380,19 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-freshness-recent { color: var(--accent); }
 .vt-layer-freshness-stale { color: #f5a524; }
 .vt-layer-freshness-no-data { color: var(--text-tertiary); }
+/* Per-layer freshness contract (server/layerContract.ts, 2026-12-15): a
+   layer whose source is late, stale or has no record says so on its own row
+   and its name dims, so nothing reads as live when it is not. */
+.vt-layer-contract {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10px; font-family: var(--font-mono); color: var(--text-tertiary);
+}
+.vt-layer-contract i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; background: currentColor; }
+.vt-layer-contract-ok { color: var(--accent-green); }
+.vt-layer-contract-warn { color: var(--accent-orange); }
+.vt-layer-contract-alarm { color: var(--accent-red); font-weight: 600; }
+.vt-layer-contract-quiet { color: var(--text-tertiary); }
+.vt-layer-row-stale .vt-layer-namebtn { opacity: 0.62; }
 
 /* Toggle switch (44px hit area on touch) */
 .vt-switch {
