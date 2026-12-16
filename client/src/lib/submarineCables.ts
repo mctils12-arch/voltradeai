@@ -321,7 +321,7 @@ export function landingDetail(lid: string, extra: CableExtraDoc | null | undefin
 }
 
 /** Said on every approximate cable (map legend and card). */
-export const CABLE_APPROX_LABEL = "Approximate path: straight lines between published landing points, not a surveyed route";
+export const CABLE_APPROX_LABEL = "Approximate path: great-circle legs between published landing points, not a surveyed route";
 export const CABLE_APPROX_NOTE =
   "Our map source does not chart this cable. The dashed line joins its published landing points in the order the source lists them, along straight great-circle legs. It is not the cable's real route.";
 export const CABLE_APPROX_DASH = [3, 2.2];
