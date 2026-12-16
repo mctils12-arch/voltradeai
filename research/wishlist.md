@@ -1,5 +1,16 @@
 # Data / Access Wishlist — human reviews weekly
 
+## ⚠ 2026-12-16 — your question "how fast should it react vs stay in": the answer, and three calls that are yours (NOT A SPEND REQUEST)
+
+WHAT WAS MEASURED (research/reaction_speed_study_2026-12-15.md, pre-registered before it ran): every 10%+ S&P fall since 1993, the live floor rule against four faster designs, before and after tax, 1993-2015 and 2016-2026 separately.
+HOW FAST IT REACTED THIS TIME: the floor cut from 1.5x-equivalent to 0.80x after the 11-05 drop (S&P −5.9% from its high), to 0.50x by 11-23. Historically it cuts a median 27 sessions into a fall, at about −8%. But most of the account's loss since 10-06 (about 15 of 19 points) came under the OLD book, before the new floor existed, while the S&P was down less than 5%. Since 11-05 the account fell about 0.7x as much as the S&P.
+WOULD FASTER HAVE BEEN BETTER: not on the evidence. All four faster designs cut drawdowns in 1993-2015 and none beat the live rule in 2016-2026 once false exits and tax are counted; "walk away after a big drawdown" was the worst of all. Nothing was changed.
+YOUR CALLS (each a risk limit or a risk-appetite trade, so not a session's to make):
+(a) "floor: trend halving" — halve the floor while the S&P is under its 200-day average. 2016-2026: worst drawdown −16.6% instead of −19.5%, about 0.4-1.3 points a year less after tax; 24 of its 27 cuts were bought back higher. Say it and a session shadow-logs it for 60 sessions first (no orders).
+(b) "floor: lower cap" — the 1.5x cap is what makes a sudden fall from a calm market hurt more than the S&P (2015, Jan 2018, this October in simulation). A 1.25x cap trades some growth for that. Exposure caps are yours (RULE REVIEW).
+(c) the −20% kill switch is a "walk away" rule: the study's version of it sold near lows and came back late. The 2026-11-19 BASE v3 coupling note (open_questions.md) already asks whether the kill should apply to the satellites only. Still open.
+SAY NOTHING and the floor stays as it is; every safety line is untouched.
+
 ## ⚠ 2026-11-27 — again 10 sessions in a row ended with work still queued (HEALTH OF THE LOOP rule 6; the 2026-11-22 entry below stands; your call; a possible spend)
 
 WHAT: the ten newest session entries each end "STARVED: yes" (2026-11-25 to 11-27). This is the second time in a week the count reached 10; the first flag is the 2026-11-22 entry below and has no answer yet.
