@@ -1536,7 +1536,8 @@ const FIXTURES = {
       { id: "weather_temp", name: "Temperature (global)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "OpenWeatherMap (© OpenWeatherMap)", description: "Global temp field, off by default." },
       { id: "weather_wind", name: "Wind (global)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "OpenWeatherMap (© OpenWeatherMap)", description: "Global wind field, off by default." },
       { id: "aircraft", name: "Live aircraft (ADS-B)", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "adsb.lol/airplanes.live", description: "Live aircraft." },
-      { id: "vessels", name: "Live vessels (AIS)", kind: "raw", status: "awaiting_key", group: "live", costTier: "moderate", source: "aisstream.io", description: "Needs AISSTREAM_KEY." },
+      // status + note as the server DERIVES them with no key set (server/layerRuntimeStatus.ts, 2026-12-16)
+      { id: "vessels", name: "Live vessels (AIS)", kind: "raw", status: "awaiting_key", status_note: "AISSTREAM_KEY not set", group: "live", costTier: "moderate", source: "aisstream.io", description: "Needs AISSTREAM_KEY." },
       { id: "trains", name: "Live trains (rail)", kind: "raw", status: "live", group: "live", costTier: "light", source: "Digitraffic FI + Entur NO", description: "FI+NO launch coverage." },
       { id: "sites", name: "Strategic sites", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "datacore/sites", description: "Reference sites." },
       { id: "powerplants", name: "US power plants", kind: "raw", status: "live", group: "facilities", costTier: "moderate", source: "WRI GPPD (CC BY 4.0)", description: "US plants by fuel.",
@@ -13923,6 +13924,15 @@ async function main() {
         vmInfo.firstVisit = sw0;
         for (const id of DEFAULTS) if (sw0[id] !== "true") vmFailures.push(`viewmemory: first visit — '${id}' is not on (aria-checked=${sw0[id]})`);
         if (sw0.vessels !== "false") vmFailures.push(`viewmemory: first visit — ships are awaiting a key in the fixture registry but the switch reads ${sw0.vessels}`);
+        // RUNTIME STATUS (2026-12-16, server/layerRuntimeStatus.ts): a keyless layer says so AND names the
+        // variable it awaits; a stale-sourced layer carries its freshness-contract chip (server/layerContract.ts)
+        const vRow = await page.$eval('[data-vt-layer="vessels"]', (el) => el.textContent || "").catch(() => "");
+        vmInfo.vesselRow = vRow;
+        if (!/awaiting API key/.test(vRow) || !/AISSTREAM_KEY not set/.test(vRow))
+          vmFailures.push(`viewmemory: the keyless ships row does not say it awaits AISSTREAM_KEY: "${vRow}"`);
+        const ppChip = await page.$eval('[data-testid="layer-contract-powerplants"]', (el) => el.textContent || "").catch(() => "");
+        vmInfo.powerplantsChip = ppChip;
+        if (!/stale · 93 d old/.test(ppChip)) vmFailures.push(`viewmemory: the stale power-plants row has no freshness chip: "${ppChip}"`);
         const vesselCalls = apiCalls.filter((p) => p.startsWith("/api/data/vessels"));
         vmInfo.firstVisitVesselCalls = vesselCalls.length;
         if (vesselCalls.length) vmFailures.push(`viewmemory: first visit — a held layer (ships, awaiting key) fetched ${vesselCalls.length}x`);
