@@ -89,6 +89,10 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // W3 TIME SCRUBBER (console charter): lazy chunk, same zero-cost-when-off
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
+// REGION PICKER (2026-12-15): loaded with its shapes only when opened
+const RegionPicker = lazy(() => import("@/components/RegionPicker"));
+/** below this width the layers panel steps aside while the region picker is open */
+const REGION_PICKER_PANEL_ASIDE_W = 900;
 // OPEN REPLAY: cards and the search sheet open the Time Machine on a range (lib/replay/openReplay)
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
@@ -207,10 +211,11 @@ import type { GpWorkerOutbound } from "@/lib/orbital/gpWorker";
 import { resolveOperator } from "@/lib/orbital/entityJoin";
 import type { SatWorkerOutbound } from "@/lib/orbital/satWorker";
 import { pickNearestSatellite, pickNearestSatelliteScreen, pickNearestSatelliteScreenMercator, pixelToleranceToMercUnits } from "@/lib/orbital/pick";
+import { GRID_MASTER_IDS, allGridsOn, setAllGrids } from "@/lib/gridMaster";
 import {
-  GRID_MASTER_IDS, allGridsOn, setAllGrids,
-  isUsStateGridId, gridGroupState, countGridGroupOn, toggleGridGroup,
-} from "@/lib/gridMaster";
+  regionFamilies, familyIndex, collapseFamilies, isFamilyEntry, familyMasterNext, familyStatusLine, onIds,
+  readPickerPrefs, writePickerPrefs, type RegionFamily, type FamilyEntry,
+} from "@/lib/regionPicker";
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
 import { epochAgeDays, propagate } from "@/lib/orbital/propagate";
 import { readTerrainExag, TERRAIN_EXAG_KEY, TERRAIN_EXAG_MIN, TERRAIN_EXAG_MAX, TERRAIN_EXAG_DEFAULT } from "@/lib/terrainExag";
@@ -3408,6 +3413,18 @@ export default function DataMapPage() {
   // disclosure cap (BUILD ORDER 4 #2 panel-scale item) — starts empty
   // (every group capped) until the user explicitly expands one past 12 rows.
   const [groupShowAll, setGroupShowAll] = useState<Record<string, boolean>>({});
+  // REGION PICKER (2026-12-15, Mike: "~160 separate toggles … that's a little
+  // ridiculous"): every family the registry splits by region (lib/regionPicker
+  // finds them from `group`, so a new continent's group joins by itself) is
+  // ONE panel row; "Choose regions" opens the floating picker. The picker is
+  // a view over `enabled` — the per-region layer ids stay the state.
+  const regionFams = useMemo(() => regionFamilies(layers), [layers]);
+  const regionFamOf = useMemo(() => familyIndex(regionFams), [regionFams]);
+  const [regionPickerFor, setRegionPickerFor] = useState<string | null>(null);
+  // a phone or tablet (<900px) has room for the picker OR the layers panel
+  // (with the nav cluster beside them): the panel steps aside while the
+  // picker is open and comes back when it closes
+  const panelBeforePickerRef = useRef(false);
   // W6 ANALYST pane — closed by default at every width (a chat panel is a
   // deliberate act, never a permanent overlay); no persistence: the pane's
   // session history lives inside the lazy chunk instead.
@@ -15953,77 +15970,95 @@ export default function DataMapPage() {
     );
   };
 
-  // ── ALL STATES (human request 2026-11-19: "I want the option to have all
-  // power grids for states, but the way you have all the drop-downs"): the
-  // first row INSIDE the "Power grid — US (by state)" drop-down, above the
-  // 51 state rows and outside GROUP_ROW_CAP, so one press replaces 51.
-  // lib/gridMaster.ts holds the rule: the three positions are derived from
-  // the per-state `enabled` values (never parallel state), "some" completes
-  // to all, and off touches the state layers only.
-  // A tri-state control is a CHECKBOX to assistive tech (role="switch" has
-  // no "mixed"); it keeps the panel's switch look, a mid-track dash for some.
-  // HONESTY: this is not the US master. The master is one overview tile
-  // set; this is 51 separate state tile sets, more detail and more load.
-  // The row says so in words and the description gives the cheap option.
-  const renderAllStatesRow = (members: LayerMeta[]) => {
-    const ids = members
-      .filter((l) => isUsStateGridId(l.id) && toggleable(l) && l.id in LAYER_GROUP)
-      .map((l) => l.id);
-    if (ids.length === 0) return null;
-    const st = gridGroupState(enabled, ids);
-    const n = countGridGroupOn(enabled, ids);
-    const descKey = "powergrid_states_all";
+  // ── REGION FAMILY ROW (2026-12-15, Mike: "you could just tap North
+  // Carolina, South Carolina — click, click, click — and click it off. And
+  // have off, on, all-on"). One row per region-split family instead of its
+  // ~160 per-region rows (they replaced the by-state/by-province/by-country
+  // drop-downs and the "All states" control of 2026-11-19, which the picker's
+  // United States node now does in one tap). The switch: ON = any region on;
+  // off remembers the selection and on restores it; with nothing remembered
+  // it opens the picker rather than switching ~160 tile sets on by surprise.
+  // `where`: "onnow" (listed under On now while any region is on) or "home"
+  // (the family's slot among the groups, where it waits while off).
+  const openRegionPicker = (fid: string) => {
+    if (window.innerWidth < REGION_PICKER_PANEL_ASIDE_W && panelOpen) { panelBeforePickerRef.current = true; setPanelOpen(false); }
+    setRegionPickerFor(fid);
+  };
+  const closeRegionPicker = () => {
+    setRegionPickerFor(null);
+    if (panelBeforePickerRef.current) { panelBeforePickerRef.current = false; setPanelOpen(true); }
+  };
+  const familyOn = (f: RegionFamily) => onIds(enabled, f).length > 0;
+  const renderFamilyRow = (f: RegionFamily, where: "onnow" | "home") => {
+    const n = onIds(enabled, f).length;
+    const on = n > 0;
+    const descKey = `family_${f.spec.id}`;
+    const status = familyStatusLine(n, f.regions.length);
+    const sw = (
+      <button
+        role="switch"
+        aria-checked={on}
+        aria-label={`Toggle ${f.spec.label.toLowerCase()} regions`}
+        className={`vt-switch${on ? " on" : ""}`}
+        onClick={() => {
+          const r = familyMasterNext(enabled, f, readPickerPrefs().last?.[f.spec.id]);
+          if (r.remember) writePickerPrefs({ last: { [f.spec.id]: r.remember } });
+          if (r.openPicker) openRegionPicker(f.spec.id);
+          else setEnabled(r.enabled);
+        }}
+      >
+        <i />
+      </button>
+    );
     return (
-      <div key="powergrid-states-all" data-vt-all-states={st}>
-        <div className="vt-layer-row" data-vt-control="powergrid_states_all">
-          <span className="vt-layer-ic">{layerIcon("powergrid")}</span>
+      <div key={`family-${f.spec.id}-${where}`}>
+        <div className="vt-layer-row" data-vt-layer={descKey} data-vt-family={f.spec.id} data-vt-family-where={where}>
+          <span className="vt-layer-ic">{layerIcon(f.spec.id)}</span>
           <span className="vt-layer-name">
             <button className="vt-layer-namebtn" aria-expanded={!!descOpen[descKey]}
-                    aria-label="About All states"
+                    aria-label={`About ${f.spec.label}`}
                     onClick={() => setDescOpen((s) => ({ ...s, [descKey]: !s[descKey] }))}>
-              All states <Info size={11} aria-hidden style={{ opacity: 0.55 }} />
+              {f.spec.label} <Info size={11} aria-hidden style={{ opacity: 0.55 }} />
             </button>
             <span className="vt-kind-badge raw">RAW</span>
-            <span className="vt-layer-status">
-              <i style={{ background: st === "all" ? "var(--accent-green)" : st === "some" ? "var(--accent)" : "var(--text-tertiary)" }} />
-              {st === "all" ? `all ${ids.length} on` : st === "some" ? `${n} of ${ids.length} on` : "off"}
+            <span className="vt-layer-status" data-vt-family-status>
+              <i style={{ background: on ? "var(--accent-green)" : "var(--text-tertiary)" }} />
+              {on ? status : `off · ${f.regions.length} regions`}
             </span>
-            {st === "all" && (
-              <span className="vt-layer-covnote">
-                {ids.length} state tile sets at state detail — the heavy option; the one-source US master is under Facilities
-              </span>
-            )}
           </span>
-          <button
-            role="checkbox"
-            aria-checked={st === "all" ? true : st === "some" ? "mixed" : false}
-            aria-label="Toggle all state power grids"
-            className={`vt-switch${st === "all" ? " on" : st === "some" ? " mixed" : ""}`}
-            onClick={() => setEnabled((s) => toggleGridGroup(s, ids))}
-          >
-            <i />
+          <button type="button" className="vt-rp-open" data-vt-family-open={f.spec.id}
+                  aria-haspopup="dialog" aria-expanded={regionPickerFor === f.spec.id}
+                  onClick={() => (regionPickerFor === f.spec.id ? closeRegionPicker() : openRegionPicker(f.spec.id))}>
+            Choose regions
           </button>
+          {sw}
         </div>
         {!!descOpen[descKey] && (
           <div className="vt-layer-desc" role="note">
-            Every US state grid in one switch: all 50 states + DC, each drawn
-            from its own state tile set ({ids.length} sources), with the
-            detail the single-state rows show. This is the heavy option:
-            with the whole country in view it is more than ten times the
-            drawing work of the master (measured 2026-11-19). For a light
-            national picture use "US Power Grid (all states)" under
-            Facilities: one overview tile set for the whole country, which
-            thins the densest lines that the state tiles keep. The two are
-            not the same picture.
-            With some states on, the switch shows a dash and a press turns
-            the rest on; the next press turns the states off. Off here leaves
-            the masters, HIFLD and other regions as they are.
-            <span className="vt-layer-desc-src">Source: OpenStreetMap power features — vector tiles by scripts/build_power_tiles.sh</span>
+            {f.regions.length} regions, each its own tile set at regional detail:
+            {" "}{f.groups.map((g) => PANEL_GROUPS.find((x) => x.id === g)?.label.replace(/^[^—]*—\s*/, "") ?? g).join(" · ")}.
+            Choose regions opens a map: tap a state, province, country or
+            continent to switch it. The switch turns your chosen regions off
+            and back on. Only the regions that are on load anything.
+            {f.spec.id === "powergrid" && " For one light picture of a whole continent use All power grids, or the masters under Facilities."}
+            <span className="vt-layer-desc-src">Source: {layers.find((l) => l.id === f.regions[0]?.id)?.source ?? "registry"}</span>
           </div>
         )}
       </div>
     );
   };
+  // the family's slot among the groups: the row while it is off; a short
+  // line (and the picker button) while it is listed under On now
+  const renderFamilyHome = (f: RegionFamily) => (
+    <div key={`family-home-${f.spec.id}`} className="vt-layer-group" data-vt-family-home={f.spec.id}>
+      {familyOn(f) ? (
+        <div className="vt-region-family-home" role="note">
+          <span>{f.spec.label} — {familyStatusLine(onIds(enabled, f).length, f.regions.length)}, listed under On now</span>
+          <button type="button" className="vt-rp-open" onClick={() => openRegionPicker(f.spec.id)}>Choose regions</button>
+        </div>
+      ) : renderFamilyRow(f, "home")}
+    </div>
+  );
 
   // `lead`: an optional control row pinned above the member rows (inside the
   // drop-down, shown only when it is open, never counted against
@@ -16031,12 +16066,15 @@ export default function DataMapPage() {
   // for every group.
   // the panel's single on/off rule, shared by the count line, On now and the groups
   const isLayerOn = (l: LayerMeta) => !!enabled[l.id] && toggleable(l);
+  // a region family counts as ONE entry: on when any of its regions is on
+  const isEntryOn = (e: LayerMeta | FamilyEntry) => (isFamilyEntry(e) ? familyOn(e.family) : isLayerOn(e));
   // ON NOW (Part 17, 2026-12-15): every active layer, in panel order, with its
-  // own toggle, right under the count line — nothing to scroll for
+  // own toggle, right under the count line — nothing to scroll for. A region
+  // family is one row here too ("Power grid — 7 of 163 regions on").
   const renderOnNow = () => {
-    const ordered = PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id));
-    const onNow = layersOnNow(ordered, isLayerOn);
-    const total = ordered.filter(toggleable).length;
+    const ordered = collapseFamilies(PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), regionFams);
+    const onNow = layersOnNow(ordered, isEntryOn);
+    const total = ordered.filter((e) => isFamilyEntry(e) || toggleable(e)).length;
     const showAll = onNow.length <= GROUP_ROW_CAP || !!groupShowAll._onnow;
     const shown = showAll ? onNow : onNow.slice(0, GROUP_ROW_CAP);
     return (
@@ -16050,7 +16088,7 @@ export default function DataMapPage() {
           {onNow.length === 0 && (
             <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
           )}
-          {shown.map((l) => renderLayerRow(l))}
+          {shown.map((l) => (isFamilyEntry(l) ? renderFamilyRow(l.family, "onnow") : renderLayerRow(l)))}
           {!showAll && (
             <button className="vt-layer-showmore"
                     onClick={() => setGroupShowAll((s) => ({ ...s, _onnow: true }))}>
@@ -16109,7 +16147,8 @@ export default function DataMapPage() {
       data-vt-map
       data-vt-panel-open={panelOpen ? "true" : "false"}
       data-vt-analyst-open={analystOpen ? "true" : "false"}
-      data-vt-timescrub-open={timescrubOpen ? "true" : "false"}>
+      data-vt-timescrub-open={timescrubOpen ? "true" : "false"}
+      data-vt-region-picker-open={regionPickerFor ? "true" : "false"}>
       {filingsOpen && (
         <FilingsView onBack={() => { window.location.hash = "#/data"; setFilingsOpen(false); }} />
       )}
@@ -16715,6 +16754,32 @@ export default function DataMapPage() {
         </div>
       )}
 
+      {/* REGION PICKER (2026-12-15): floating on a tablet/desktop, a bottom
+          sheet on a phone; the map stays visible behind it */}
+      {regionPickerFor && (() => {
+        const fam = regionFams.find((f) => f.spec.id === regionPickerFor);
+        if (!fam) return null;
+        return (
+          <Suspense fallback={null}>
+            <RegionPicker
+              family={fam}
+              enabled={enabled}
+              setEnabled={setEnabled}
+              onClose={closeRegionPicker}
+              panelOpen={panelOpen}
+              lightAlternative={fam.spec.id === "powergrid" ? "All power grids (one overview per continent)" : undefined}
+              getViewBounds={() => {
+                try {
+                  const b = mapRef.current?.getBounds?.();
+                  if (!b) return null;
+                  return { west: b.getWest(), south: b.getSouth(), east: b.getEast(), north: b.getNorth() };
+                } catch { return null; }
+              }}
+            />
+          </Suspense>
+        );
+      })()}
+
       {/* Layers control — top-right; collapsed by default on phone */}
       <div className="vt-map-controls">
         {!panelOpen ? (
@@ -16819,18 +16884,24 @@ export default function DataMapPage() {
               ))}
             </div>
             {PANEL_GROUPS.flatMap((g) => {
-              const members = layers.filter((l) => groupOf(l) === g.id);
-              // the by-state drop-down opens on its ALL STATES control
-              const grp = renderPanelGroup(g.id, g.label, members,
-                g.id === "grid" ? renderAllStatesRow(members) : undefined);
-              // ALL POWER GRIDS master pinned above the first per-region
-              // grid group — one switch for everything mapped so far. Only
-              // when a continental master is actually in the live registry:
-              // a registry without them (older deploy, synthetic harness
+              // a region family's members leave their groups: the family is
+              // ONE row, in the slot of its first group (REGION PICKER)
+              const members = layers.filter((l) => groupOf(l) === g.id && !regionFamOf.has(l.id));
+              const fam = regionFams.find((f) => f.groups.includes(g.id) &&
+                PANEL_GROUPS.find((x) => f.groups.includes(x.id))?.id === g.id);
+              const grp = renderPanelGroup(g.id, g.label, members);
+              const out = [] as React.ReactNode[];
+              // ALL POWER GRIDS master pinned above the power-grid family —
+              // one switch for everything mapped so far. Only when a
+              // continental master is actually in the live registry: a
+              // registry without them (older deploy, synthetic harness
               // battery) must not show a dead control.
-              const mastersLive = g.id === "grid" &&
+              const mastersLive = fam?.spec.id === "powergrid" &&
                 layers.some((l) => (GRID_MASTER_IDS as readonly string[]).includes(l.id) && l.status === "live");
-              return mastersLive ? [renderAllGridsRow(), grp] : [grp];
+              if (mastersLive) out.push(renderAllGridsRow());
+              if (fam) out.push(renderFamilyHome(fam));
+              if (grp) out.push(grp);
+              return out;
             })}
             {/* CELESTIAL section (celestial v2 B2/§7, 2026-07-18) — the
                 space view's scale controls, styled as a panel group. Not a
@@ -17187,9 +17258,15 @@ export default function DataMapPage() {
                 Renders once, appended after the named groups, defaulting
                 collapsed like any group not in OPEN_GROUPS_BY_DEFAULT. */}
             {(() => {
-              const known = new Set(PANEL_GROUPS.map((g) => g.id));
-              const orphans = layers.filter((l) => !known.has(groupOf(l)));
-              return orphans.length ? renderPanelGroup("_more", "More", orphans) : null;
+              const known = new Set<string>(PANEL_GROUPS.map((g) => g.id));
+              const orphans = layers.filter((l) => !known.has(groupOf(l)) && !regionFamOf.has(l.id));
+              // a region family none of whose groups has a PANEL_GROUPS
+              // label yet (a brand-new registry group) still gets its row
+              const homeless = regionFams.filter((f) => !f.groups.some((g) => known.has(g)));
+              return (<>
+                {homeless.map((f) => renderFamilyHome(f))}
+                {orphans.length ? renderPanelGroup("_more", "More", orphans) : null}
+              </>);
             })()}
             {/* DASHBOARDS & DATA (GridVision Workstream C item 2, 2026-12-06,
                 owner: "you scroll past all of them to reach the actual map

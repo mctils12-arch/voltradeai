@@ -3132,6 +3132,156 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-showmore:hover { color: var(--text-primary); }
 .vt-layer-desc-src { display: block; margin-top: 3px; font-family: var(--font-mono); font-size: 10.5px; }
 
+/* REGION FAMILY row + REGION PICKER (2026-12-15, Mike: one row per
+   region-split family, "Choose regions" opens a picker with a small map) */
+.vt-rp-open {
+  min-height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+  background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.35);
+  color: var(--accent-bright); font-size: 11.5px; font-family: var(--font-body); white-space: nowrap;
+}
+.vt-rp-open:hover { background: rgba(77, 159, 255, 0.2); color: var(--text-primary); }
+.vt-rp-open:active { transform: scale(0.97); }
+@media (max-width: 639px) { .vt-rp-open { min-height: 44px; padding: 0 12px; } }
+.vt-region-family-home { padding: 6px 14px 10px 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: 11.5px; color: var(--text-tertiary); }
+
+.vt-region-picker {
+  /* above the floating Legend (18) and the nav FAB (12), under the rail
+     menu (20) and help cards (60) */
+  position: absolute; z-index: 19;
+  display: flex; flex-direction: column; min-width: 0;
+  background: rgba(8, 16, 30, 0.96); color: var(--text-primary);
+  border: 1px solid rgba(77, 159, 255, 0.28); border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  font-family: var(--font-body); overflow: hidden; outline: none;
+}
+.vt-region-picker:not(.vt-rp-sheet):not([style]) { left: 16px; top: 64px; width: 560px; height: 520px; }
+.vt-rp-sheet {
+  left: 0; right: 0; bottom: 0; height: min(68%, 600px);
+  border-radius: 14px 14px 0 0; border-bottom: none;
+}
+.vt-rp-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 6px 6px 14px; cursor: grab; user-select: none; touch-action: none;
+  border-bottom: 1px solid rgba(77, 159, 255, 0.12);
+}
+.vt-rp-sheet .vt-rp-head { cursor: default; }
+.vt-rp-head:active { cursor: grabbing; }
+.vt-rp-title { font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-secondary); }
+.vt-rp-fam { margin-left: 6px; color: var(--accent-bright); }
+.vt-rp-tools { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 4px; }
+.vt-rp-search {
+  display: flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 36px;
+  border: 1px solid rgba(77, 159, 255, 0.22); border-radius: 8px; background: rgba(5, 10, 19, 0.6);
+  color: var(--text-tertiary);
+}
+.vt-rp-search:focus-within { border-color: var(--accent); }
+.vt-rp-search input {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: none;
+  color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.vt-rp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.vt-rp-btn {
+  min-height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+  background: rgba(15, 29, 51, 0.8); border: 1px solid rgba(102, 128, 160, 0.35);
+  color: var(--text-secondary); font-size: 12px; font-family: var(--font-body);
+}
+.vt-rp-btn:hover { border-color: var(--accent); color: var(--text-primary); }
+.vt-rp-btn:active { transform: scale(0.97); }
+.vt-rp-btn:disabled { opacity: 0.5; cursor: progress; }
+.vt-rp-btn-accent { border-color: rgba(77, 159, 255, 0.5); color: var(--accent-bright); }
+.vt-rp-crumbs {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 2px 10px 4px;
+  color: var(--text-tertiary); font-size: 12px;
+}
+.vt-rp-crumbs button {
+  min-height: 32px; padding: 0 6px; background: none; border: 0; border-radius: 6px; cursor: pointer;
+  color: var(--accent-bright); font: inherit;
+}
+.vt-rp-crumbs button:hover { background: rgba(77, 159, 255, 0.1); }
+.vt-rp-crumbs button.on { color: var(--text-primary); font-weight: 600; cursor: default; }
+.vt-rp-scope { margin-left: auto; font-family: var(--font-mono); font-size: 11px; }
+.vt-rp-body { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 12px 6px; }
+.vt-rp-map {
+  position: relative; flex: 1.35; min-width: 0; min-height: 0;
+  border-radius: 8px; background: rgba(5, 10, 19, 0.65); border: 1px solid rgba(77, 159, 255, 0.1);
+}
+.vt-rp-map svg { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
+.vt-rp-ctx { fill: rgba(102, 128, 160, 0.1); stroke: rgba(102, 128, 160, 0.25); stroke-width: 0.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.vt-rp-shape { cursor: pointer; }
+.vt-rp-shape path { fill: rgba(102, 128, 160, 0.3); stroke: rgba(179, 194, 216, 0.55); stroke-width: 0.7; vector-effect: non-scaling-stroke; transition: fill 0.12s; }
+.vt-rp-shape:hover path { fill: rgba(77, 159, 255, 0.35); }
+.vt-rp-shape.vt-rp-all path { fill: var(--accent); stroke: var(--accent-bright); }
+.vt-rp-shape.vt-rp-some path { fill: rgba(77, 159, 255, 0.5); stroke: var(--accent-bright); }
+.vt-rp-dot { fill: rgba(179, 194, 216, 0.75); stroke: rgba(5, 10, 19, 0.9); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vt-rp-shape.vt-rp-all .vt-rp-dot, .vt-rp-shape.vt-rp-some .vt-rp-dot { fill: var(--accent-bright); }
+.vt-rp-hit { fill: transparent; stroke: none; }
+.vt-rp-shape.vt-rp-all .vt-rp-hit { fill: rgba(77, 159, 255, 0.25); }
+.vt-rp-mapwait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); font-size: 12px; font-family: var(--font-mono); padding: 12px; text-align: center; }
+.vt-rp-inset { position: absolute; left: 8px; bottom: 6px; font-size: 10px; color: var(--text-tertiary); font-family: var(--font-mono); pointer-events: none; }
+.vt-rp-list {
+  flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto;
+  border-radius: 8px; border: 1px solid rgba(77, 159, 255, 0.1); background: rgba(5, 10, 19, 0.35);
+}
+.vt-rp-row { display: flex; align-items: stretch; border-bottom: 1px solid rgba(77, 159, 255, 0.06); }
+.vt-rp-check {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 4px 10px;
+  background: none; border: 0; cursor: pointer; text-align: left; color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.vt-rp-check:hover { background: rgba(77, 159, 255, 0.07); }
+.vt-rp-box {
+  position: relative; width: 16px; height: 16px; min-width: 16px; border-radius: 4px;
+  border: 1.5px solid rgba(179, 194, 216, 0.6); background: transparent;
+}
+.vt-rp-all .vt-rp-box { background: var(--accent); border-color: var(--accent); }
+.vt-rp-all .vt-rp-box i { position: absolute; left: 4px; top: 1px; width: 5px; height: 9px; border: solid #061018; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.vt-rp-some .vt-rp-box { border-color: var(--accent); }
+.vt-rp-some .vt-rp-box i { position: absolute; left: 3px; top: 5.5px; width: 7px; height: 2px; background: var(--accent-bright); }
+.vt-rp-label { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; text-overflow: ellipsis; }
+.vt-rp-sub { font-size: 10.5px; color: var(--text-tertiary); }
+.vt-rp-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); }
+.vt-rp-drill {
+  width: 40px; min-width: 40px; display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; border-left: 1px solid rgba(77, 159, 255, 0.08); cursor: pointer; color: var(--accent-bright);
+}
+.vt-rp-drill:hover { background: rgba(77, 159, 255, 0.1); }
+.vt-rp-empty { padding: 12px; color: var(--text-tertiary); font-size: 12px; }
+.vt-rp-foot {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 14px 8px; border-top: 1px solid rgba(77, 159, 255, 0.1);
+  font-size: 11.5px; color: var(--text-secondary); font-family: var(--font-mono);
+}
+.vt-rp-note { color: var(--accent-bright); }
+.vt-rp-heavy { color: var(--accent-red); }
+.vt-rp-resize {
+  position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 55%, rgba(124, 196, 255, 0.55) 56%, transparent 64%, rgba(124, 196, 255, 0.55) 72%, transparent 80%);
+}
+/* a narrow float (a tablet beside the layers panel): map over the list */
+.vt-rp-narrow .vt-rp-body { flex-direction: column; }
+.vt-rp-narrow .vt-rp-map { flex: 0 0 auto; height: clamp(120px, 34%, 220px); }
+/* phone sheet: map on top, the checklist under it; every target ≥44px */
+.vt-rp-sheet .vt-rp-body { flex-direction: column; }
+.vt-rp-sheet .vt-rp-map { flex: 0 0 auto; height: clamp(110px, 21dvh, 180px); }
+.vt-rp-sheet .vt-rp-head { padding: 0 4px 0 4px; }
+.vt-rp-sheet .vt-rp-head .vt-rp-crumbs { flex: 1; min-width: 0; padding: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.vt-rp-sheet .vt-rp-head .vt-rp-crumbs button { flex: 0 0 auto; }
+.vt-rp-sheet .vt-rp-search input { min-height: 44px; }
+.vt-rp-sheet .vt-rp-check { min-height: 44px; }
+.vt-rp-sheet .vt-rp-drill { width: 48px; min-width: 48px; }
+.vt-rp-sheet .vt-rp-btn, .vt-rp-sheet .vt-rp-crumbs button, .vt-rp-sheet .vt-rp-search { min-height: 44px; }
+.vt-rp-sheet .vt-rp-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.vt-rp-sheet .vt-rp-btn { flex: 0 0 auto; }
+@media (max-width: 639px) { .vt-rp-sheet .vt-icon-btn { width: 44px; height: 44px; } }
+/* a phone's picker sheet owns the bottom of the map while it is open: the
+   floating Legend, the nav button and the left rail's buttons step aside
+   instead of sitting under it; closing the picker brings them back */
+@media (max-width: 767px) {
+  .vt-map-page[data-vt-region-picker-open="true"] .vt-legend-float,
+  .vt-map-page[data-vt-region-picker-open="true"] .vt-nav-fab,
+  .vt-map-page[data-vt-region-picker-open="true"] [data-vt-rail-btn] { display: none !important; }
+}
+
 /* v2.3 fullscreen map mode: hide site nav for a full-viewport map */
 body.vt-map-fullscreen .desktop-nav,
 body.vt-map-fullscreen .mobile-top-bar,
