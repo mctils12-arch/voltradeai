@@ -214,7 +214,9 @@ export async function pollOnce(fetchImpl: FetchFn = fetch, decode: DecodeFn = py
         state.flashes = merged.rows;
         state.dropped_over_cap += merged.dropped;
       } catch (e) {
-        // LOUD (Law V): the layer says the decoder is down instead of showing an empty sky
+        // LOUD (Law V): the layer says the decoder is down instead of showing an empty sky.
+        // The files are marked read so a broken decoder does not re-download them every minute.
+        for (const j of jobs) { state.seen.add(j.k.key); j.sat.files_failed++; }
         state.decoder_error = errMsg(e);
         console.error(`[datacore] GLM lightning decode failed: ${state.decoder_error}`);
       }

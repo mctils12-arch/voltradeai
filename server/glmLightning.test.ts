@@ -111,6 +111,9 @@ test("decoder failure is reported loudly, never served as an empty sky without a
   assert.match(String(r.decoder_error), /h5py/);
   assert.equal(r.count, 0);
   assert.equal(r.warming_up, false);
+  const { fn: fn2, calls: calls2 } = fakeFetch({ "noaa-goes19": [KEY] });
+  await pollOnce(fn2, decode, now + 60_000);
+  assert.equal(calls2.filter((u) => !u.includes("list-type")).length, 0, "a broken decoder does not re-download the same files every minute");
   _resetGlmForTests();
 });
 
