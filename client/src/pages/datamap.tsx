@@ -323,6 +323,8 @@ import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { POWER_LINE_STYLE, HIFLD_LINE_STYLE, lineWidthExpression, lineOpacityExpression, lineLabelLayerDef } from "@/lib/lineHierarchy";
+import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRACE_PREFIX, type LineTracer } from "@/lib/lineTrace";
+import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
@@ -4548,6 +4550,62 @@ export default function DataMapPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapReady]);
+
+  // TAP-TO-TRACE (Mike 2026-12-16, item 5; lib/lineTrace.ts): a tap on any
+  // line lights the WHOLE line (every segment sharing its catalogued identity,
+  // across tiles and sources), lifts it above the other lines, dims every
+  // other line layer (set once; MapLibre's paint transition animates it) and
+  // adds what its true ends touch (substations, landing stations, other line
+  // ends) to the line's own card. A tap on a point feature, or the card
+  // closing, clears it. Runs after the line pick (both deferred 0 ms).
+  const tracerRef = useRef<LineTracer | null>(null);
+  const cableExtraRef = useRef<CableExtraDoc | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    const tracer = createLineTracer(map as any, (s) => {
+      if (!s) return;
+      const rows = traceFacts(s);
+      setDetailState((d) => (d ? { ...d, facts: [...(d.facts || []).filter((r) => !TRACE_ROW_RE.test(r.label)), ...rows] } : d));
+    });
+    tracerRef.current = tracer;
+    const unCables = registerTraceResolver("cable", cableTraceResolver(() => cableExtraRef.current));
+    let downX = 0, downY = 0;
+    const canvasEl = (() => { try { return map.getCanvas(); } catch { return null; } })();
+    const onDown = (ev: PointerEvent) => { downX = ev.clientX; downY = ev.clientY; };
+    canvasEl?.addEventListener("pointerdown", onDown, { capture: true });
+    const onClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      if (oe && Math.abs((oe.clientX ?? downX) - downX) + Math.abs((oe.clientY ?? downY) - downY) > 6) return;
+      window.setTimeout(() => {
+        try {
+          if (spaceActiveRef.current) return;
+          if (oe?.__vtAirClaim) { tracer.clear(); return; }
+          // a clickable point (its own card) under the tap wins over the line beneath it
+          const pts: Array<{ layer: { id: string; type: string } }> = map.queryRenderedFeatures([[point.x - 4, point.y - 4], [point.x + 4, point.y + 4]]);
+          if (pts.some((f) => (f.layer.type === "symbol" || f.layer.type === "circle") && !f.layer.id.startsWith(TRACE_PREFIX) && clickTargetFor(map, f.layer.id))) { tracer.clear(); return; }
+          const hit = pickLine(map as any, point, linePickRadii());
+          if (!hit) { tracer.clear(); return; }
+          tracer.trace(hit.layerId, hit.features as any);
+        } catch (err) {
+          console.warn("[VT] line trace skipped:", err);
+        }
+      }, 0);
+    };
+    map.on("click", onClick);
+    return () => {
+      map.off("click", onClick);
+      canvasEl?.removeEventListener("pointerdown", onDown, { capture: true } as any);
+      unCables();
+      tracer.dispose();
+      tracerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+  // the trace lives as long as its line's card: closing the card (tap-away, Esc, ×) clears it
+  useEffect(() => { if (!detail) tracerRef.current?.clear(); }, [detail]);
 
   // CONTINUOUS ZOOM SEAM: at the zoom floor further wheel-out is inert to
   // MapLibre — read the raw gesture and hand the SAME motion straight to the
@@ -9544,6 +9602,7 @@ export default function DataMapPage() {
         const dRaw = await r.json();
         const x: CableExtraDoc | null = rx && rx.ok ? await rx.json().catch(() => null) : null;
         if (signal.aborted) return;
+        cableExtraRef.current = x; // the tap-to-trace cable resolver reads the merge's join table
         // long straight gaps between charted vertices curve along the great circle, ONCE per load (lib/submarineCables.ts curveCableLines)
         const d = curveCableLines(withoutSuperseded(dRaw, x?.superseded?.osm)).doc;
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
