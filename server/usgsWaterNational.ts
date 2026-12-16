@@ -34,6 +34,7 @@ import path from "path";
 import zlib from "zlib";
 import { archiveBaseDir } from "./datacoreArchive";
 import { USGS_GAUGES } from "./usgsWater";
+import type { Express } from "express";
 
 const OGC = "https://api.waterdata.usgs.gov/ogcapi/v0/collections";
 const NWPS = "https://api.water.noaa.gov/nwps/v1";
@@ -57,7 +58,13 @@ export type NationalRow = [
 export interface LatestReading { v: number; t: number; prov: boolean; lon: number; lat: number }
 export interface SiteMeta { name: string | null; st: string | null }
 
-type FetchFn = (url: string, init?: any) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+type FetchFn = (url: string, init?: RequestInit) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
+
+/** The slice of an OGC API FeatureCollection this module reads (upstream JSON — every field optional). */
+interface OgcFeature { properties?: Record<string, unknown> | null; geometry?: { coordinates?: unknown } | null }
+interface OgcCollection { features?: OgcFeature[] }
+const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
+const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 const CORRIDOR = new Set(USGS_GAUGES.map((g) => g.site));
 
@@ -70,16 +77,16 @@ export function siteNo(id: unknown): string | null {
 /** latest-continuous FeatureCollection → newest reading per site. A site can
  *  carry several series for one parameter (primary + secondary sensors); the
  *  newest observation wins. USGS missing-value sentinels are skipped. Pure. */
-export function parseLatestContinuous(json: any): Map<string, LatestReading> {
+export function parseLatestContinuous(json: OgcCollection | null | undefined): Map<string, LatestReading> {
   const out = new Map<string, LatestReading>();
   for (const f of json?.features || []) {
-    const p = f?.properties || {};
+    const p: Record<string, unknown> = f?.properties || {};
     const site = siteNo(p.monitoring_location_id);
     const c = f?.geometry?.coordinates;
     if (!site || !Array.isArray(c)) continue;
     const lon = Number(c[0]), lat = Number(c[1]);
-    const v = parseFloat(p.value);
-    const t = Date.parse(p.time);
+    const v = parseFloat(String(p.value));
+    const t = Date.parse(String(p.time));
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || !Number.isFinite(v) || !Number.isFinite(t)) continue;
     if (v <= -999999) continue;
     const prev = out.get(site);
@@ -90,13 +97,13 @@ export function parseLatestContinuous(json: any): Map<string, LatestReading> {
 }
 
 /** combined-metadata FeatureCollection → name + site type per site. Pure. */
-export function parseSiteMeta(json: any): Map<string, SiteMeta> {
+export function parseSiteMeta(json: OgcCollection | null | undefined): Map<string, SiteMeta> {
   const out = new Map<string, SiteMeta>();
   for (const f of json?.features || []) {
-    const p = f?.properties || {};
+    const p: Record<string, unknown> = f?.properties || {};
     const site = siteNo(p.monitoring_location_id);
     if (!site || out.has(site)) continue;
-    out.set(site, { name: p.monitoring_location_name || null, st: p.site_type_code || null });
+    out.set(site, { name: str(p.monitoring_location_name), st: str(p.site_type_code) });
   }
   return out;
 }
@@ -132,8 +139,8 @@ export function mergeNational(
   return rows;
 }
 
-async function getJson(fetchImpl: FetchFn, url: string, timeoutMs: number): Promise<any> {
-  const r = await fetchImpl(url, { headers: UA, signal: AbortSignal.timeout(timeoutMs) as any });
+async function getJson<T>(fetchImpl: FetchFn, url: string, timeoutMs: number): Promise<T> {
+  const r = await fetchImpl(url, { headers: UA, signal: AbortSignal.timeout(timeoutMs) });
   if (!r.ok) throw new Error(`${new URL(url).host} -> ${r.status}`);
   return JSON.parse(await r.text());
 }
@@ -166,8 +173,8 @@ export function loadNationalSnapshot(baseDir?: string): typeof snap {
     if (Array.isArray(j?.rows) && typeof j.at === "number") {
       return { at: j.at, rows: j.rows, meta_at: j.meta_at ?? null, source: "disk" };
     }
-  } catch (e: any) {
-    if (e?.code !== "ENOENT") console.error("[datacore] usgswater national snapshot read:", e?.message || e);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") console.error("[datacore] usgswater national snapshot read:", errMsg(e));
   }
   return null;
 }
@@ -177,8 +184,8 @@ function saveSnapshot(s: NonNullable<typeof snap>, baseDir?: string): void {
     const fp = snapPath(baseDir);
     fs.mkdirSync(path.dirname(fp), { recursive: true });
     fs.writeFileSync(fp, zlib.gzipSync(JSON.stringify({ at: s.at, meta_at: s.meta_at, rows: s.rows })));
-  } catch (e: any) {
-    console.error("[datacore] usgswater national snapshot write:", e?.message || e);
+  } catch (e) {
+    console.error("[datacore] usgswater national snapshot write:", errMsg(e));
   }
 }
 
@@ -190,16 +197,16 @@ export async function refreshNational(fetchImpl: FetchFn = fetch as any, nowMs?:
   const now = nowMs ?? Date.now();
   if (!meta || now - meta.at > 24 * 3600_000) {
     try {
-      meta = { at: now, map: parseSiteMeta(await getJson(fetchImpl, metaUrl(), 120_000)) };
-    } catch (e: any) {
+      meta = { at: now, map: parseSiteMeta(await getJson<OgcCollection>(fetchImpl, metaUrl(), 120_000)) };
+    } catch (e) {
       // names are cosmetic next to the readings — serve without them, loudly
-      console.error("[datacore] usgswater national metadata FAILED (cards show site numbers only):", e?.message || e);
+      console.error("[datacore] usgswater national metadata FAILED (cards show site numbers only):", errMsg(e));
     }
   }
   try {
     const [fj, sj] = await Promise.all([
-      getJson(fetchImpl, latestUrl("00060"), 90_000),
-      getJson(fetchImpl, latestUrl("00065"), 90_000),
+      getJson<OgcCollection>(fetchImpl, latestUrl("00060"), 90_000),
+      getJson<OgcCollection>(fetchImpl, latestUrl("00065"), 90_000),
     ]);
     const rows = mergeNational(parseLatestContinuous(fj), parseLatestContinuous(sj), meta?.map || new Map(), now);
     if (rows.length) {
@@ -208,8 +215,8 @@ export async function refreshNational(fetchImpl: FetchFn = fetch as any, nowMs?:
     } else {
       console.error("[datacore] usgswater national: upstream returned 0 usable rows — keeping last snapshot");
     }
-  } catch (e: any) {
-    console.error("[datacore] usgswater national refresh FAILED — serving last snapshot:", e?.message || e);
+  } catch (e) {
+    console.error("[datacore] usgswater national refresh FAILED — serving last snapshot:", errMsg(e));
     if (!snap) snap = loadNationalSnapshot(baseDir);
   }
 }
@@ -236,13 +243,13 @@ export interface SeriesOut { flow: Array<[number, number]>; stage: Array<[number
 
 /** continuous items → hourly-thinned series per parameter (last value in each
  *  UTC hour), oldest first. Pure. */
-export function parseSeries(json: any): SeriesOut {
+export function parseSeries(json: OgcCollection | null | undefined): SeriesOut {
   const by: Record<string, Map<number, [number, number]>> = { "00060": new Map(), "00065": new Map() };
   for (const f of json?.features || []) {
-    const p = f?.properties || {};
-    const m = by[p.parameter_code];
+    const p: Record<string, unknown> = f?.properties || {};
+    const m = by[String(p.parameter_code)];
     if (!m) continue;
-    const t = Date.parse(p.time), v = parseFloat(p.value);
+    const t = Date.parse(String(p.time)), v = parseFloat(String(p.value));
     if (!Number.isFinite(t) || !Number.isFinite(v) || v <= -999999) continue;
     const hour = Math.floor(t / 3600_000);
     const prev = m.get(hour);
@@ -258,10 +265,17 @@ export interface FloodInfo {
   observed: { stage: number | null; unit: string | null; category: string | null; t: string | null } | null;
 }
 
-const num = (v: any): number | null => (typeof v === "number" && Number.isFinite(v) && v > -999 ? v : null);
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v > -999 ? v : null);
 
 /** NWPS gauge detail → flood categories, only when it names THIS USGS site. Pure. */
-export function parseNwpsGauge(d: any, site: string): FloodInfo | null {
+/** The slice of an NWPS /gauges/{lid} body this module reads. */
+interface NwpsStage { stage?: unknown }
+export interface NwpsGauge {
+  lid?: unknown; usgsId?: unknown; name?: unknown;
+  flood?: { stageUnits?: unknown; categories?: { action?: NwpsStage; minor?: NwpsStage; moderate?: NwpsStage; major?: NwpsStage } } | null;
+  status?: { observed?: { primary?: unknown; primaryUnit?: unknown; floodCategory?: unknown; validTime?: unknown } | null } | null;
+}
+export function parseNwpsGauge(d: NwpsGauge | null | undefined, site: string): FloodInfo | null {
   if (!d || String(d.usgsId || "") !== site) return null;
   const c = d.flood?.categories || {};
   const cats = {
@@ -270,11 +284,11 @@ export function parseNwpsGauge(d: any, site: string): FloodInfo | null {
   };
   const o = d.status?.observed;
   return {
-    lid: String(d.lid), name: d.name ?? null, stage_units: d.flood?.stageUnits ?? null,
+    lid: String(d.lid), name: str(d.name), stage_units: str(d.flood?.stageUnits),
     categories: cats,
     observed: o ? {
-      stage: num(o.primary), unit: o.primaryUnit || null,
-      category: o.floodCategory || null, t: o.validTime || null,
+      stage: num(o.primary), unit: str(o.primaryUnit),
+      category: str(o.floodCategory), t: str(o.validTime),
     } : null,
   };
 }
@@ -302,7 +316,7 @@ export function siteSeries(site: string, fetchImpl: FetchFn = fetch as any, nowM
     const url = `${OGC}/continuous/items?f=json&monitoring_location_id=USGS-${site}` +
       `&parameter_code=00060,00065&datetime=${start}/..&limit=10000&skipGeometry=true` +
       "&properties=parameter_code,time,value";
-    return parseSeries(await getJson(fetchImpl, url, 30_000));
+    return parseSeries(await getJson<OgcCollection>(fetchImpl, url, 30_000));
   });
 }
 
@@ -313,12 +327,12 @@ export function siteFlood(site: string, lat: number, lon: number, fetchImpl: Fet
   const now = nowMs ?? Date.now();
   return cached(floodCache, site, FLOOD_TTL, now, async () => {
     const d = 0.02;
-    const list = await getJson(fetchImpl,
+    const list = await getJson<{ gauges?: Array<{ lid?: unknown }> }>(fetchImpl,
       `${NWPS}/gauges?bbox.xmin=${lon - d}&bbox.ymin=${lat - d}&bbox.xmax=${lon + d}&bbox.ymax=${lat + d}&srid=EPSG_4326`,
       20_000);
-    const lids: string[] = (list?.gauges || []).map((g: any) => g?.lid).filter((x: any) => typeof x === "string").slice(0, 4);
+    const lids = (list?.gauges || []).map((g) => g?.lid).filter((x): x is string => typeof x === "string").slice(0, 4);
     for (const lid of lids) {
-      const info = parseNwpsGauge(await getJson(fetchImpl, `${NWPS}/gauges/${encodeURIComponent(lid)}`, 20_000), site);
+      const info = parseNwpsGauge(await getJson<NwpsGauge>(fetchImpl, `${NWPS}/gauges/${encodeURIComponent(lid)}`, 20_000), site);
       if (info) return info;
     }
     return null;
@@ -327,7 +341,7 @@ export function siteFlood(site: string, lat: number, lon: number, fetchImpl: Fet
 
 // ── routes (registered from routes.ts with one call) ────────────────────────
 
-export function registerRiverGaugesNational(app: { get: (p: string, h: (req: any, res: any) => void) => void }): void {
+export function registerRiverGaugesNational(app: Pick<Express, "get">): void {
   bootUsgsNationalPoll();
   app.get("/api/data/rivergauges/national", (_req, res) => {
     const s = latestNational();
@@ -352,8 +366,8 @@ export function registerRiverGaugesNational(app: { get: (p: string, h: (req: any
       siteSeries(site),
       row ? siteFlood(site, row[3], row[2]) : Promise.resolve(null),
     ]);
-    if (series.status === "rejected") console.error(`[datacore] usgs series ${site}:`, series.reason?.message || series.reason);
-    if (flood.status === "rejected") console.error(`[datacore] nwps flood ${site}:`, flood.reason?.message || flood.reason);
+    if (series.status === "rejected") console.error(`[datacore] usgs series ${site}:`, errMsg(series.reason));
+    if (flood.status === "rejected") console.error(`[datacore] nwps flood ${site}:`, errMsg(flood.reason));
     res.set("Cache-Control", "public, max-age=600");
     res.json({
       kind: "raw", site,
