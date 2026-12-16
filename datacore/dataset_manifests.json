@@ -370,6 +370,56 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "data_centers": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "data_centers",
+   "version": "20261216T073147Z-c827d528",
+   "status": "published",
+   "built_at": "2026-12-16T07:31:47Z",
+   "builder": {
+    "script": "scripts/data_centers_build.py",
+    "git_sha": "6fc2085301f6c70eadb24dd4c35564f7ba7ff0a7",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "OpenStreetMap (Overpass: telecom/building = data_center / data_centre; power=substation within 5 km, read by box around each 0.1-degree cell)",
+     "as_of": "2026-12-16T06:03:05Z",
+     "licence": "ODbL 1.0",
+     "id": "osm",
+     "commercial_use": true,
+     "share_alike": true,
+     "feature_count": 5041
+    }
+   ],
+   "source_date": "2026-12-16T06:03:05Z",
+   "licence": "ODbL 1.0",
+   "attribution": "© OpenStreetMap contributors, ODbL",
+   "feature_count": 5041,
+   "coverage": {
+    "outlines": 4230,
+    "points": 811,
+    "with_hv_substation": 4554,
+    "with_operator": 3066,
+    "with_substation": 4947
+   },
+   "artifacts": [
+    {
+     "path": "client/public/datacenters/data_centers.json",
+     "bytes": 1757158,
+     "sha256": "7aad8f5d9a6ecde4bd0a72c648e3818fcfd4bb0feb0857df0802043737bc9f39"
+    }
+   ],
+   "bytes": 1757158,
+   "content_hash": "sha256:c827d528f60ad391eda8124791e53007da067b988ea90ce22bdc4edcb371d0a4",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "gem_chemicals": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "gem_chemicals",
