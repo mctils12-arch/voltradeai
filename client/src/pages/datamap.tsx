@@ -97,6 +97,7 @@ const REGION_PICKER_PANEL_ASIDE_W = 900;
 import { subscribeOpenReplay, openReplay } from "@/lib/replay/openReplay";
 import { summarizeCardTrack, flightReplayAsk, type CardFlightSummary } from "@/lib/replay/flightReplay";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
+import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, TRAIL_LINE_COLOR } from "@/lib/vesselTrail";
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
@@ -5430,16 +5431,15 @@ export default function DataMapPage() {
    *  (straight segments join real recorded fixes — never smoothed into
    *  invented curves); no-altitude fixes stay honest gaps.
    *  Vessels/trains keep the flat dashed surface trail. */
-  const paintTrack = (kind: "aircraft" | "vessels" | "trains", raw: TrackPoint[]): number | undefined => {
+  const paintTrack = (kind: "aircraft" | "vessels" | "trains", raw: TrackPoint[], others: TrackPoint[][] = []): number | undefined => {
     const map = mapRef.current;
     if (!map) return undefined;
     try {
       const lastT = raw.length ? raw[raw.length - 1].t : undefined;
       if (kind !== "aircraft") {
         const pts = raw.map((p) => [p.lo, p.la]);
-        const feature = {
-          type: "Feature", geometry: { type: "LineString", coordinates: pts }, properties: {},
-        } as any;
+        // track sanity (2026-12-16): another transmitter on the same MMSI is its own line, never joined to this one
+        const feature = trailFeatures(pts, others) as any;
         const existing = map.getSource("trail") as any;
         if (existing && pts.length >= 2) {
           existing.setData(feature); // live append — no remove/re-add flicker
@@ -5449,7 +5449,7 @@ export default function DataMapPage() {
             map.addSource("trail", { type: "geojson", data: feature });
             map.addLayer({
               id: "trail-line", type: "line", source: "trail",
-              paint: { "line-color": "#7cc4ff", "line-width": 2, "line-opacity": 0.8, "line-dasharray": [1, 1.5] },
+              paint: { "line-color": TRAIL_LINE_COLOR as any, "line-width": 2, "line-opacity": 0.8, "line-dasharray": [1, 1.5] },
             });
           }
         }
@@ -6103,6 +6103,7 @@ export default function DataMapPage() {
       const r = await fetch(`/api/data/track/${kind}/${encodeURIComponent(id)}${qs}`);
       const d = await r.json();
       const raw = (d.points || []) as TrackPoint[];
+      const others = kind === "vessels" ? otherTransmitterSegments(d) as TrackPoint[][] : [];
       bmark("track-loaded", { kind, pts: raw.length });
       if (kind === "aircraft") {
         // the flight this read returned is what "Replay this flight" replays — no second read
@@ -6123,14 +6124,15 @@ export default function DataMapPage() {
         paintFollowedTrail(); // includes the dead-reckoned tail to the drawn plane
         lastT = merged.length ? merged[merged.length - 1].t : undefined;
       } else {
-        lastT = paintTrack(kind, merged);
+        lastT = paintTrack(kind, merged, others);
       }
       const liveN = merged.length - raw.length;
+      const sanityNote = kind === "vessels" ? trackSanityCardNote(d) : null;
       return {
-        note: d.note || (merged.length
+        note: (sanityNote ? sanityNote + " " : "") + (d.note || (merged.length
           ? `${raw.length} archived positions (our own feed history, sampled ~1-5 min at cruise)` +
             (liveN > 0 ? ` + ${liveN} live fixes this session` : "")
-          : ""),
+          : "")),
         lastT,
       };
     } catch { return { note: "trail unavailable" }; }
