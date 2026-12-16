@@ -10817,6 +10817,156 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── OCEAN SENSORS battery ([PRODUCT] 2026-12-15; the /data map's ocean_sensors layer,
+  // client/public/ocean/ocean_sensors.json via lib/oceanSensors.ts) ─────────────────────────────────────
+  // Owner 2026-12-15: "can we find these underwater sonar beacons ... look for it and then implement". Real map,
+  // real committed file: nothing fetched or drawn while off; switched on, ONE symbol layer whose icon expression
+  // draws a distinct registry glyph per kind, and the legend lists the seven kinds from the same registry; a DART
+  // station in the Pacific opens a card that says what it is, who runs it and where, with no filler, inside the
+  // window at 1440, 768 and 390. Switched off, layer and source go. `--page sensors` runs this battery alone.
+  if (!only || only === "data" || only === "sensors") {
+    const osFailures = [];
+    const osInfo = {};
+    const fail = (m) => osFailures.push("ocean sensors: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const osErrors = [];
+    page.on("pageerror", (e) => osErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "ocean_sensors");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const fileCalls = [];
+    page.on("request", (r) => { if (r.url().includes("/ocean/ocean_sensors.json")) fileCalls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false;
+      try { const l = m.getLayer("ocean-sensors"); if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("ocean-sensors", "icon-image")) }; } catch {}
+      try { src = !!m.getSource("ocean-sensors"); } catch {}
+      return { layer, src };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), cat: (c.querySelector(".vt-site-card-cat")?.textContent || "").trim(),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickSensor = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      // the legend is read above; collapsed here so on a phone it does not lie over the symbol being tapped
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-155, 30], zoom: 3.4, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["ocean-sensors"] })) {
+              if (f.properties.k !== "pressure") continue;
+              const px = m.project(f.geometry.coordinates);
+              if (px.x > 80 && px.y > 80 && px.x < rect.width - 80 && px.y < rect.height - 80) {
+                const hit = m.queryRenderedFeatures([[px.x - 2, px.y - 2], [px.x + 2, px.y + 2]], { layers: ["ocean-sensors"] });
+                const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+                if (hit.length && hit[0].properties.k === "pressure" && under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              }
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: no DART station symbol rendered in the Pacific view`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        osInfo[`miss${w}`] = await page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); return el ? `${el.tagName}.${el.className}` : null; }, [spot.x, spot.y]);
+        await page.screenshot({ path: path.join(OUT, `data-sensors-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking a DART station opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      osInfo[`card${w}`] = { title: c?.title, cat: c?.cat, facts: c && Object.keys(c.facts) };
+      for (const k of ["What it is", "Operator", "Identifier", "Position", "Source"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/bottom-pressure/.test(c?.cat || "")) fail(`${w}: the card's second line reads "${c?.cat}"`);
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-sensors-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileCalls.length) fail(`${fileCalls.length} file requests before the layer is switched on`);
+      if (!(await flip("ocean_sensors", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      osInfo.layer = st;
+      if (!st.layer || st.layer.type !== "symbol") fail(`expected one symbol layer, got ${JSON.stringify(st)}`);
+      for (const icon of ["vt-argo-float", "vt-glider", "vt-seafloor-pressure", "vt-hydrophone", "vt-observatory-node", "vt-mooring", "vt-sosus-station"]) {
+        if (!(st.layer?.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      }
+      const legend = await page.evaluate(() => ["vt-argo-float", "vt-glider", "vt-seafloor-pressure", "vt-hydrophone", "vt-observatory-node", "vt-mooring", "vt-sosus-station"]
+        .filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length);
+      if (legend !== 7) fail(`the legend lists ${legend} of the 7 sensor kinds`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-30, 20], zoom: 1.6, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-sensors-1440.png") }).catch(() => {});
+      await clickSensor(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickSensor(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("ocean_sensors", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of osErrors) fail("pageerror: " + e);
+    console.log("\n[OCEAN SENSORS] " + JSON.stringify(osInfo) + (osFailures.length ? "\n  ✗ " + osFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-sensors", width: 1440, label: "ocean-sensors", screenshot: path.join(OUT, "data-sensors-1440.png"),
+                   tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real

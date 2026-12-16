@@ -779,6 +779,107 @@
    },
    "built_at_from": "commit"
   },
+  "ocean_sensors": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "ocean_sensors",
+   "version": "20261216T003351Z-23fa14ba",
+   "status": "published",
+   "built_at": "2026-12-16T00:33:51Z",
+   "builder": {
+    "script": "scripts/ocean_sensors_build.py",
+    "git_sha": "31bbabf5b257e6fda11f4fa378b0bc34e73a2243",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "Argo Program (GDAC index, Ifremer)",
+     "as_of": "2026-12-16",
+     "licence": "CC BY 4.0 (SEANOE DOI 10.17882/42182)",
+     "id": "argo",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 4417
+    },
+    {
+     "name": "U.S. IOOS National Glider Data Assembly Center",
+     "as_of": "2026-12-16",
+     "licence": "Open data; per-dataset licence text (NCEI archive record CC BY 4.0)",
+     "id": "ioos-gliders",
+     "commercial_use": false,
+     "share_alike": false,
+     "feature_count": 14
+    },
+    {
+     "name": "NOAA National Data Buoy Center, DART stations",
+     "as_of": "2026-12-16",
+     "licence": "US government work, public domain",
+     "id": "ndbc-dart",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 76
+    },
+    {
+     "name": "CTBTO Preparatory Commission, IMS hydroacoustic network",
+     "as_of": "2026-12-16",
+     "licence": "Official public-information publication (IMS map, May 2026); no open licence stated",
+     "id": "ctbto-ims",
+     "commercial_use": false,
+     "share_alike": false,
+     "feature_count": 11
+    },
+    {
+     "name": "NSF Ocean Observatories Initiative",
+     "as_of": "2026-12-16",
+     "licence": "Free with acknowledgement (\"The only requirement for use of OOI data is to acknowledge OOI as its source\")",
+     "id": "ooi",
+     "commercial_use": false,
+     "share_alike": false,
+     "feature_count": 21
+    },
+    {
+     "name": "MBARI MARS cabled observatory",
+     "as_of": "2026-12-16",
+     "licence": "Position published on MBARI's MARS page (a fact)",
+     "id": "mbari",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 1
+    },
+    {
+     "name": "US Navy, Commander Undersea Surveillance: Naval Facility histories",
+     "as_of": "2026-12-16",
+     "licence": "US government work, public domain (history pages); positions from each facility's Wikipedia article (CC BY-SA facts)",
+     "id": "us-navy-cus",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 4
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "per source (see sources)",
+   "attribution": "These data were collected and made freely available by the International Argo Program and the national programs that contribute to it.; U.S. IOOS Glider DAC and each glider's operator; NOAA NDBC; CTBTO Preparatory Commission, IMS map (May 2026); NSF Ocean Observatories Initiative; MBARI; US Navy CUS history pages; locations via Wikipedia",
+   "feature_count": 4544,
+   "coverage": {
+    "fixed": 113,
+    "floats": 4417
+   },
+   "artifacts": [
+    {
+     "path": "client/public/ocean/ocean_sensors.json",
+     "bytes": 617011,
+     "sha256": "3cf3c02c4fa7abbaba5d9796888347dcaaf101e3539239c5b4db76b2d0a00b6e"
+    }
+   ],
+   "bytes": 617011,
+   "content_hash": "sha256:23fa14ba797681629a07ecb22728c2fd78328dff0ac61e1170fd692272055b76",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "offshore_platforms": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "offshore_platforms",
