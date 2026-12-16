@@ -11165,13 +11165,17 @@ async function main() {
             const m = window.__vtMap;
             if (m.isMoving()) return null;
             const rect = m.getContainer().getBoundingClientRect();
+            // the hail report NEAREST the centre (Alcoa, 25 km away, is in view at the wider widths)
+            const c = m.project([-83.49, 35.72]);
+            let best = null;
             for (const f of m.queryRenderedFeatures({ layers: ["storm-reports-sym"] })) {
               if (f.properties.k !== "hail") continue;
               const px = m.project(f.geometry.coordinates);
+              const d = Math.hypot(px.x - c.x, px.y - c.y);
               const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
-              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+              if (under && under.closest(".maplibregl-canvas-container") && (!best || d < best.d)) best = { x: rect.left + px.x, y: rect.top + px.y, d };
             }
-            return null;
+            return best && best.d < 12 ? { x: best.x, y: best.y } : null;
           } catch { return null; }
         });
       }

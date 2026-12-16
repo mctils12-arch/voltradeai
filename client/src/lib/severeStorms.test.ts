@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { payloadFromFixture } from "../../../server/spcReports.ts";
 import {
   tierOf, reportFeatures, outlookFeatures, stormLayerDefs, addStormLayers, removeStormLayers, reportCard, outlookCard,
-  stormStatusNote, magnitudeText, pickStormReportHit, alertLineColorExpression, alertLineWidthExpression, STORM_LAYER, STORM_LAYER_ORDER,
+  stormStatusNote, magnitudeText, pickStormReportHit, reportAge, alertLineColorExpression, alertLineWidthExpression, STORM_LAYER, STORM_LAYER_ORDER,
   STORM_REPORTS_MAX_FEATURES, STORM_REPORTS_VRAM_MB, REPORT_KIND_ORDER, REPORT_KIND_ICON, STORM_REPORTS_ATTRIBUTION,
 } from "./severeStorms.ts";
 import { verifyLayerContract } from "../render/layerContract.ts";
@@ -67,7 +67,10 @@ test("report card: type, magnitude in the site's units, time, county/state, SPC 
   assert.equal(c.title, "Hail report: Gatlinburg, TN");
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(f["Hail size"], "1.50 in hail");
-  assert.equal(f["Time"], "21:55Z (5 h 5 min ago)");
+  assert.equal(f["Time"], "May 6 21:55Z (5 h 5 min ago)");
+  const t = Date.parse("2024-05-06T21:55:00Z");
+  assert.equal(reportAge(t, Date.parse("2026-12-16T09:00:00Z")), "953 d ago");
+  assert.equal(reportAge(t, t + 47 * 3_600_000), "47 h ago");
   assert.equal(f["Where"], "Gatlinburg, Sevier County, TN");
   assert.match(f["SPC comments"], /Ping Pong Sized hail/);
   assert.equal(f["Reporting NWS office"], "MRX");

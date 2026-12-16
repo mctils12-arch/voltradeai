@@ -17,7 +17,7 @@
 // RAW overlays. Hermetic: `npx tsx --test client/src/lib/severeStorms.test.ts`.
 
 import { fmtInches, fmtKmh, getUnits, KM_PER_MI, type UnitSystem } from "./units.ts";
-import { fmtClock, fmtRelative, type ClockOpts } from "./timeDisplay.ts";
+import { fmtClock, fmtClockDay, fmtRelative, type ClockOpts } from "./timeDisplay.ts";
 
 export type ReportKind = "tornado" | "wind" | "hail";
 export type ReportTier = "unrated" | "severe" | "significant";
@@ -141,6 +141,11 @@ export function removeStormLayers(map: StormMap): boolean {
 
 // ── cards + status ────────────────────────────────────────────────────────────
 
+/** "25 min ago" / "2 h 5 min ago" under two days, then whole days ("953 d ago"). */
+export function reportAge(ms: number, now: number): string {
+  return now - ms >= 48 * 3_600_000 ? `${Math.round((now - ms) / 86_400_000)} d ago` : fmtRelative(ms, now);
+}
+
 const KT_PER_MPH = 0.868976;
 const SPC_REPORTS_PAGE = "https://www.spc.noaa.gov/climo/reports/";
 
@@ -163,7 +168,7 @@ export function reportCard(i: number, p: ReportsPayload | null | undefined, now:
   const r = p?.reports?.[i];
   if (!r) return null;
   const tMs = r.t ? Date.parse(r.t) : NaN;
-  const when = Number.isFinite(tMs) ? `${fmtClock(tMs, clock)} (${fmtRelative(tMs, now)})` : `${r.hhmm} UTC`;
+  const when = Number.isFinite(tMs) ? `${fmtClockDay(tMs, now, clock)} (${reportAge(tMs, now)})` : `${r.hhmm} UTC`;
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
   add("Report type", REPORT_KIND_LABEL[r.k]);
@@ -178,7 +183,7 @@ export function reportCard(i: number, p: ReportsPayload | null | undefined, now:
   const tier = tierOf(r.k, r.mag);
   return {
     title: `${REPORT_KIND_LABEL[r.k]}: ${r.loc}${r.st ? `, ${r.st}` : ""}`,
-    subtitle: `SPC preliminary report · ${Number.isFinite(tMs) ? fmtRelative(tMs, now) : `${r.hhmm} UTC`}`,
+    subtitle: `SPC preliminary report · ${Number.isFinite(tMs) ? reportAge(tMs, now) : `${r.hhmm} UTC`}`,
     body: "Preliminary local storm report as SPC publishes it: unverified, may duplicate other reports, and is revised later in NOAA's Storm Data. Not for safety-of-life use.",
     stats: [
       { label: "Type", value: r.k === "tornado" ? "Tornado" : r.k === "wind" ? "Wind" : "Hail" },
@@ -201,12 +206,12 @@ export function outlookCard(i: number, p: ReportsPayload | null | undefined, now
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
   add("Category", `${a.label2} (${a.label})`);
   add("Valid", [t(o.valid), t(o.expires)].every(Boolean) ? `${t(o.valid)} to ${t(o.expires)}` : null);
-  add("Issued", o.issued ? `${t(o.issued)} (${fmtRelative(Date.parse(o.issued), now)})` : null);
+  add("Issued", o.issued ? `${t(o.issued)} (${reportAge(Date.parse(o.issued), now)})` : null);
   add("Forecasters", o.forecaster);
   add("What it is", "SPC's Day 1 categorical convective outlook: a FORECAST of where severe thunderstorms are possible today, not an observation.");
   return {
     title: `Severe weather outlook: ${a.label2}`,
-    subtitle: `SPC Day 1 outlook · FORECAST${o.issued ? ` · issued ${fmtRelative(Date.parse(o.issued), now)}` : ""}`,
+    subtitle: `SPC Day 1 outlook · FORECAST${o.issued ? ` · issued ${reportAge(Date.parse(o.issued), now)}` : ""}`,
     body: "Displayed as SPC publishes it, in SPC's own category colours. Not for safety-of-life use.",
     stats: [{ label: "Risk", value: a.label }],
     facts,
