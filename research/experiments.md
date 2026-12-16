@@ -126146,6 +126146,8 @@ NOT APPLIED: aircraft tracks (they do not share this code: server/aircraftFlight
 LIMITS: two transmitters close enough that one ship could sail between consecutive fixes cannot be separated by position alone.
 TESTS: server/trackSanity.test.ts (9, three captured production tracks in server/__fixtures__/vessel_zigzag/), server/vesselTrackSanity.test.ts (6, incl. readWindow), client/src/lib/vesselTrail.test.ts (5); harness battery "TRACK SANITY" at 390/768/1440.
 ROLLBACK TRIGGER: a real single ship's track split into two lines or a real voyage's fixes dropped as jumps on a card -> revert.
+STARVED: no.
+
 ## 2026-12-16 [REPAIR] Layer freshness contract — finishing pass salvaged after #2099 (version: set at merge)
 TERRITORY: T-CLIENT (client/src/pages/qualityDashboard.tsx, scripts/visual_check.mjs); SHARED: this entry.
 CONTEXT: the freshness contract was finished twice in parallel: #2099 (from claude/layer-freshness-contract-v2) merged first; this session's claude/layer-freshness-contract-v3 carried a finishing pass on the same work. Supersession precedent: first-merged wins, the duplicate salvages its unique delta. Already on main via #2099, so dropped here: the contract itself, the UI_COVERAGE regeneration, the const rename (main calls it LAYER_SOURCE_CONTRACTS), the ocean_sensors contract entry.
