@@ -241,6 +241,22 @@
    }
   },
   {
+   "id": "gnss_cloud",
+   "name": "GPS interference (estimated from aircraft reports)",
+   "kind": "raw",
+   "status": "live",
+   "altitudeRef": "msl",
+   "band": {"id": "flight_levels", "floorM": 0, "ceilM": 13700, "basis": "measured", "note": "one slab per grid cell and band, low 0-3,048 m, mid 3,048-7,620 m, cruise 7,620-13,700 m, placed by the reporting aircraft's own barometric altitude"},
+   "group": "live",
+   "costTier": "moderate",
+   "source": "Our own aircraft position archive (ADS-B via adsb.lol and fallbacks; the aircraft layer's feed): each airborne aircraft's broadcast position-integrity reading (NIC), counted by server/replayGnss.ts",
+   "description": "Translucent slabs at real height: per grid cell and altitude band (below 10,000 ft, 10,000-25,000 ft, 25,000 ft and up), the share of airborne aircraft that broadcast zero GPS integrity containment (NIC 0) in the last 15 minutes out of all that broadcast an integrity reading. Green under 2%, yellow 2-10%, red over 10%; a slab with fewer than 3 aircraft is gray, 'not enough data', never clean. NIC 0 is what GPS jamming leaves in ADS-B, but equipment faults, spoofing and receiver gaps produce it too, and multilateration/TIS-B positions are excluded. A RAW data-quality overlay: no predictive claim, no trading use. The validated signal (ladder gate 2) is the Baltic candidate-vs-control band test, not this map.",
+   "renderKind": "volume",
+   "lod": {"camMaxKm": 30000, "fadeBandKm": 10000},
+   "time": {"mode": "live", "historyStart": "2026-08"},
+   "provenance": {"license": "adsb.lol ODbL 1.0 (the aircraft layer's licence); the counts are our own derivation", "commercialOk": true, "updateFreq": "each minute (15-minute window before now)", "resolution": "2° / 1° / 0.5° cells by zoom", "coverage": "where the community receiver network hears aircraft that broadcast an integrity reading", "confidence": "estimated"}
+  },
+  {
    "id": "sites",
    "name": "Strategic sites",
    "kind": "raw",

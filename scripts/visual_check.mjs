@@ -10990,6 +10990,163 @@ async function main() {
                    tti: null, perf: {}, failures: opFailures, warnings: [], info: { offshorePlatforms: opInfo } });
   }
 
+  // ── GPS INTERFERENCE CLOUD battery (Map Master Prompt Part 19.3, 2026-12-16; lib/gnssCloud/) ─────────────────
+  // The first renderKind "volume" layer. Driven through the real map with a SYNTHETIC harness answer for
+  // /api/data/gnss_cloud (a 4 x 3 block of 1° cells over the Baltic, three bands, every class including "not
+  // enough data"): nothing fetched or drawn while off; switched on, ONE custom layer whose slabs are built from the
+  // answer and drawn at their band's height; the legend lists the four classes; the layer's status row states the
+  // newest report's age (Law V); tapping a slab opens the shared detail card with counts, share, band, window,
+  // thresholds and caveats, inside the window at 1440 and 390; frame time with the layer on is compared against
+  // the same view with it off; switched off, the custom layer, the seam and the registry entry go (Law IV).
+  // `--page gnsscloud` runs this battery alone.
+  if (!only || only === "data" || only === "gnsscloud") {
+    const gcFailures = [];
+    const gcInfo = {};
+    const fail = (m) => gcFailures.push("gnss cloud: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const gcErrors = [];
+    page.on("pageerror", (e) => gcErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "gnss_cloud");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    const cloudCalls = [];
+    await page.route("**/api/data/gnss_cloud**", (route) => {
+      cloudCalls.push(route.request().url());
+      const at = Math.floor(Date.now() / 60000) * 60;
+      const cells = [];
+      // [south, west, band, fixes, fixes_nic0, aircraft, aircraft_nic0]: share 40% (red), 5% (yellow), 0 (green), 2 aircraft (thin)
+      const kinds = [[40, 16, 10, 4], [60, 3, 20, 1], [50, 0, 12, 0], [4, 4, 2, 2]];
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) for (let b = 0; b < 3; b++) {
+        const k = kinds[(i + j + b) % 4];
+        cells.push([54 + j, 18 + i, b, k[0], k[1], k[2], k[3]]);
+      }
+      route.fulfill({ contentType: "application/json", body: JSON.stringify({
+        kind: "raw", layer: "gnss_cloud", at, span_sec: 900, from: at - 900, bbox: [-180, -90, 180, 90], zoom: 5, cell_deg: 1,
+        cell_fields: ["south", "west", "band", "fixes", "fixes_nic0", "aircraft", "aircraft_nic0"], cells, cells_total: cells.length,
+        capped: false, fixes: 999, fixes_without_integrity: 0, fixes_without_altitude: 0, bands: ["low", "mid", "cruise"],
+        band_edges_m: [[0, 3048], [3048, 7620], [7620, 13700]], newest_fix: at - 40, age_sec: 40,
+        hours: [{ hour: at - (at % 3600), state: "local" }], status: "ok", note: "", basis: "harness fixture", generated_at: new Date().toISOString(),
+      }) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    const state = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const g = window.__vtGnssCloud || null;
+      let layer = null;
+      try { const l = m.getLayer("gnss-cloud-slabs"); if (l) layer = l.type; } catch {}
+      const pts = [];
+      if (g) for (let k = 0; k < g.getSlabs().length; k++) { const p = g.slabScreenPoint(k); if (p) pts.push({ k, band: g.getSlabs()[k].band, x: p.x, y: p.y }); }
+      return { layer, seam: !!g, slabs: g ? g.getSlabs().length : 0, onScreen: pts, renderErrors: g ? g.renderErrors : null,
+               bands: g ? [...new Set(g.getSlabs().map((s) => s.band))].sort() : [], classes: g ? [...new Set(g.getSlabs().map((s) => s.cls))].sort() : [],
+               alts: g ? [Math.min(...g.getSlabs().map((s) => s.floorM)), Math.max(...g.getSlabs().map((s) => s.ceilM))] : null };
+    });
+    const view = () => page.evaluate(() => window.__vtMap.jumpTo({ center: [20, 55.5], zoom: 5.2, pitch: 55, bearing: -20 }));
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return { title: c.getAttribute("aria-label"), text: c.textContent || "",
+               left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+               pageOver: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    const tapSlab = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await view();
+      let st = null;
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); st = await state(); if (st.onScreen.length) break; }
+      // the pick prefers the top band of a stack, so tap a cruise slab's top face
+      const cand = (st?.onScreen || []).filter((p) => p.band === 2);
+      if (!cand.length) { fail(`${w}: no cruise slab on screen to tap (${st?.onScreen?.length ?? 0} slabs projected)`); return; }
+      const rect = await page.evaluate(() => { const r = window.__vtMap.getContainer().getBoundingClientRect(); return { left: r.left, top: r.top }; });
+      cand.sort((a, b) => Math.abs(a.x - 400) - Math.abs(b.x - 400));
+      await page.mouse.click(rect.left + cand[0].x, rect.top + cand[0].y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: tapping a slab opened no card`); return; }
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const c = await readCard();
+      gcInfo[`card${w}`] = { title: c?.title };
+      for (const want of ["GPS interference (estimated from aircraft reports)", "NIC 0", "Aircraft", "Reports", "Age", "Window", "Not enough data below", "Yellow from", "Red from", "equipment faults", "no predictive claim"]) {
+        if (!(c?.text || "").includes(want)) fail(`${w}: the card does not say "${want}"`);
+      }
+      if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-gnsscloud-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await state();
+      if (before.layer || before.seam) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (cloudCalls.length) fail(`${cloudCalls.length} reads before the layer is switched on`);
+      await view();
+      await page.waitForTimeout(1500);
+      const off0 = await demandSample(page);
+      if (!(await flip("gnss_cloud", true))) fail("the layer toggle never landed");
+      await view();
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await state(); if (st.layer && st.slabs && st.onScreen.length) break; }
+      gcInfo.on = { layer: st?.layer, slabs: st?.slabs, onScreen: st?.onScreen?.length, bands: st?.bands, classes: st?.classes, alts: st?.alts, reads: cloudCalls.length };
+      if (st?.layer !== "custom") fail(`the map holds ${JSON.stringify(st?.layer)} (one custom layer)`);
+      if (st?.slabs !== 36) fail(`${st?.slabs} slabs built from a 36-slab answer`);
+      if (!st?.onScreen?.length) fail("no slab was drawn on screen (no frame projected it)");
+      if (JSON.stringify(st?.bands) !== "[0,1,2]") fail(`bands drawn ${JSON.stringify(st?.bands)}`);
+      if (JSON.stringify(st?.classes) !== JSON.stringify(["high", "low", "mid", "thin"])) fail(`classes ${JSON.stringify(st?.classes)} (thin must be drawn as its own class)`);
+      if (!(st?.alts && st.alts[0] === 0 && st.alts[1] > 13000 && st.alts[1] <= 13700)) fail(`slab heights ${JSON.stringify(st?.alts)} (ground to FL450)`);
+      if (st?.renderErrors) fail(`${st.renderErrors} render failures`);
+      // the status row says how old the newest report is (Law V)
+      const row = await page.evaluate(() => document.querySelector('[data-vt-layer="gnss_cloud"]')?.textContent || "");
+      gcInfo.row = row.slice(0, 200);
+      if (!/newest report \d+ s old/.test(row)) fail(`the layer row does not state the newest report's age: "${row.slice(0, 160)}"`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-gnss-cloud-legend]")).map((el) => el.getAttribute("data-vt-gnss-cloud-legend")));
+      gcInfo.legend = legend;
+      if (JSON.stringify(legend) !== JSON.stringify(["high", "mid", "low", "thin"])) fail(`legend classes ${JSON.stringify(legend)}`);
+      await page.screenshot({ path: path.join(OUT, "data-gnsscloud-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      // perf: the same view, layer on vs off (relative SwiftShader signal, not an on-device budget)
+      const on0 = await demandSample(page);
+      gcInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
+      if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with the cloud vs ${off0.p95Ms} ms without`);
+      await tapSlab(1440);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(1200);
+      await tapSlab(390);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("gnss_cloud", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await state();
+      gcInfo.off = off;
+      if (off.layer || off.seam) fail(`switched off, the map still holds ${JSON.stringify({ layer: off.layer, seam: off.seam })}`);
+      const callsAtOff = cloudCalls.length;
+      await page.waitForTimeout(2500);
+      if (cloudCalls.length !== callsAtOff) fail("reads continue after the layer is switched off");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of gcErrors) fail("pageerror: " + e);
+    console.log("\n[GNSS CLOUD] " + JSON.stringify(gcInfo) + (gcFailures.length ? "\n  ✗ " + gcFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-gnsscloud", width: 1440, label: "gnss-cloud", screenshot: path.join(OUT, "data-gnsscloud-1440.png"),
+                   tti: null, perf: {}, failures: gcFailures, warnings: [], info: { gnssCloud: gcInfo } });
+  }
+
   // ── PIPELINES battery ([PRODUCT] 2026-12-07; the /data map's pipelines layer, zoom-gated PMTiles
   // client/public/tiles/pipelines.pmtiles + pipelines.meta.json via lib/pipelines.ts) ──────────────────────
   // Owner 2026-12-07: "add ... pipe lines and the info on them". Driven through the real map with the real committed

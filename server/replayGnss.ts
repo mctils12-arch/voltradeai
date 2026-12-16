@@ -46,6 +46,7 @@ import type { Express } from "express";
 import { archiveBaseDir, originOfPosType, streamJsonlLines } from "./datacoreArchive";
 import { getColdHourSource, hourName, type ColdHourSource } from "./aircraftWindow";
 import { parseBbox, inBbox, type Bbox } from "./viewport";
+import { bandForRow } from "./gnssIntegrityQuery";
 
 // ── caps ─────────────────────────────────────────────────────────────────────
 /** how far back from T a fix still counts as "at T" */
@@ -132,6 +133,8 @@ export interface GnssHour {
   lo: Float32Array;
   /** 1 = NIC 0 */
   zero: Uint8Array;
+  /** altitude band (gnssIntegrityQuery.bandForRow): see GNSS_BAND_CODE */
+  band: Uint8Array;
   /** index into `ids` (distinct aircraft per cell) */
   ac: Uint32Array;
   /** the hour's airframe table (icao24 hex) */
@@ -146,7 +149,7 @@ export interface GnssHour {
 export type HourState = "local" | "r2" | "missing" | "expired" | "future";
 
 export interface MutableHour {
-  t: number[]; la: number[]; lo: number[]; zero: number[]; ac: number[];
+  t: number[]; la: number[]; lo: number[]; zero: number[]; ac: number[]; band: number[];
   nt: number[]; nla: number[]; nlo: number[]; ids: Map<string, number>;
 }
 
@@ -160,16 +163,24 @@ export function takeGnssRow(h: MutableHour, r: Record<string, unknown>): void {
   let id = h.ids.get(r.i);
   if (id === undefined) { id = h.ids.size; h.ids.set(r.i, id); }
   h.t.push(r.t); h.la.push(r.la); h.lo.push(r.lo); h.zero.push(r.ni === 0 ? 1 : 0); h.ac.push(id);
+  h.band.push(GNSS_BAND_CODE[bandForRow({ al: typeof r.al === "number" ? r.al : undefined })]);
 }
 
+/** The altitude bands the cloud splits by, as stored per fix. The edges are
+ *  gnssIntegrityQuery's (low < 3,048 m, mid < 7,620 m, cruise above): the
+ *  gate-2 root's own split, so the cloud and the validated test agree. A fix
+ *  with no altitude is "unknown" and never drawn in a band. */
+export const GNSS_BAND_CODE = { low: 0, mid: 1, cruise: 2, unknown: 3, ground: 3 } as const;
+export const GNSS_BAND_NAMES = ["low", "mid", "cruise"] as const;
+
 export function emptyMutableHour(): MutableHour {
-  return { t: [], la: [], lo: [], zero: [], ac: [], nt: [], nla: [], nlo: [], ids: new Map() };
+  return { t: [], la: [], lo: [], zero: [], ac: [], band: [], nt: [], nla: [], nlo: [], ids: new Map() };
 }
 
 export function freezeHour(h: MutableHour): GnssHour {
   return {
     n: h.t.length, t: Int32Array.from(h.t), la: Float32Array.from(h.la), lo: Float32Array.from(h.lo),
-    zero: Uint8Array.from(h.zero), ac: Uint32Array.from(h.ac), ids: Array.from(h.ids.keys()),
+    zero: Uint8Array.from(h.zero), ac: Uint32Array.from(h.ac), band: Uint8Array.from(h.band), ids: Array.from(h.ids.keys()),
     nt: Int32Array.from(h.nt), nla: Float32Array.from(h.nla), nlo: Float32Array.from(h.nlo),
   };
 }
@@ -284,6 +295,23 @@ export interface GnssDeps {
   signal?: AbortSignal;
 }
 
+/** The archive hours a span touches, each located and (when held) parsed. */
+async function readSpanHours(
+  q: GnssAtQuery, base: string, nowSec: number, cold: ColdHourSource | null, signal?: AbortSignal,
+): Promise<{ hours: Array<{ hour: number; state: HourState }>; reads: GnssHour[]; lastHour: number }> {
+  const from = q.atSec - q.spanSec;
+  const firstHour = Math.floor((from + 1) / 3600) * 3600;
+  const lastHour = Math.floor(q.atSec / 3600) * 3600;
+  const hours: Array<{ hour: number; state: HourState }> = [];
+  const reads: GnssHour[] = [];
+  for (let h = firstHour; h <= lastHour; h += 3600) {
+    const got = await loadGnssHour(h, { baseDir: base, nowSec, cold, signal });
+    hours.push({ hour: h, state: got.state });
+    if (got.hour) reads.push(got.hour);
+  }
+  return { hours, reads, lastHour };
+}
+
 export async function buildGnssAt(q: GnssAtQuery, deps: GnssDeps = {}): Promise<GnssAtAnswer> {
   const nowMs = deps.nowMs ?? Date.now();
   const nowSec = Math.floor(nowMs / 1000);
@@ -295,15 +323,7 @@ export async function buildGnssAt(q: GnssAtQuery, deps: GnssDeps = {}): Promise<
   if (hit && nowMs - hit.at < hit.ttl) return hit.body;
 
   const from = q.atSec - q.spanSec;
-  const firstHour = Math.floor((from + 1) / 3600) * 3600;
-  const lastHour = Math.floor(q.atSec / 3600) * 3600;
-  const hours: GnssAtAnswer["hours"] = [];
-  const reads: GnssHour[] = [];
-  for (let h = firstHour; h <= lastHour; h += 3600) {
-    const got = await loadGnssHour(h, { baseDir: base, nowSec, cold, signal: deps.signal });
-    hours.push({ hour: h, state: got.state });
-    if (got.hour) reads.push(got.hour);
-  }
+  const { hours, reads, lastHour } = await readSpanHours(q, base, nowSec, cold, deps.signal);
 
   const cd = q.cellDeg;
   const cells = new Map<string, { s: number; w: number; f: number; fz: number; ac: Set<string>; acz: Set<string> }>();
@@ -383,6 +403,128 @@ export async function gnssAtAnswer(
   return { status: 200, body: await buildGnssAt(parsed.query, deps) };
 }
 
+// ── the altitude-banded cloud (Map Master Prompt Part 19.3) ─────────────────
+// The same fixes, the same row rules, split by altitude band so the client
+// can stack each cell's share as a slab at the band's real height. One row per
+// (cell, band) that held at least one qualifying fix. Fixes without an
+// altitude are counted and reported, never placed in a band.
+
+/** [south, west, band (0 low, 1 mid, 2 cruise), fixes, fixes_nic0, aircraft, aircraft_nic0] */
+export type GnssBandCell = [number, number, number, number, number, number, number];
+export const GNSS_BAND_CELL_FIELDS = ["south", "west", "band", "fixes", "fixes_nic0", "aircraft", "aircraft_nic0"] as const;
+/** slabs per answer (Law IV): the busiest-by-NIC-0 are kept, the cut is reported */
+export const GNSS_CLOUD_MAX_SLABS = 3000;
+/** the band edges in metres, as drawn: low 0-3,048, mid 3,048-7,620,
+ *  cruise 7,620 to the top of the flight levels (FL450) */
+export const GNSS_BAND_EDGES_M: ReadonlyArray<readonly [number, number]> = [[0, 3048], [3048, 7620], [7620, 13700]];
+
+export interface GnssBandsAnswer extends Omit<GnssAtAnswer, "layer" | "cell_fields" | "cells"> {
+  layer: "gnss_cloud";
+  cell_fields: typeof GNSS_BAND_CELL_FIELDS;
+  cells: GnssBandCell[];
+  bands: typeof GNSS_BAND_NAMES;
+  band_edges_m: typeof GNSS_BAND_EDGES_M;
+  /** qualifying fixes with no altitude: counted in `fixes`, in no band */
+  fixes_without_altitude: number;
+}
+
+const bandAnswerCache = new Map<string, { at: number; ttl: number; body: GnssBandsAnswer }>();
+/** tests */
+export function _clearGnssBandCache(): void { bandAnswerCache.clear(); }
+
+export async function buildGnssBandsAt(q: GnssAtQuery, deps: GnssDeps = {}): Promise<GnssBandsAnswer> {
+  const nowMs = deps.nowMs ?? Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const base = deps.baseDir ?? archiveBaseDir();
+  const cold = deps.coldSource === undefined ? getColdHourSource() : deps.coldSource;
+  const bboxArr: [number, number, number, number] = [q.bbox.minLon, q.bbox.minLat, q.bbox.maxLon, q.bbox.maxLat];
+  const ckey = `${base}|${q.atSec}|${q.spanSec}|${q.cellDeg}|${bboxArr.join(",")}`;
+  const hit = bandAnswerCache.get(ckey);
+  if (hit && nowMs - hit.at < hit.ttl) return hit.body;
+
+  const from = q.atSec - q.spanSec;
+  const { hours, reads, lastHour } = await readSpanHours(q, base, nowSec, cold, deps.signal);
+  const cd = q.cellDeg;
+  const cells = new Map<string, { s: number; w: number; b: number; f: number; fz: number; ac: Set<string>; acz: Set<string> }>();
+  let fixes = 0;
+  let noAlt = 0;
+  let newest: number | null = null;
+  for (const h of reads) {
+    for (let k = 0; k < h.n; k++) {
+      const t = h.t[k];
+      if (t <= from || t > q.atSec) continue;
+      const la = h.la[k], lo = h.lo[k];
+      if (!inBbox(lo, la, q.bbox)) continue;
+      fixes++;
+      if (newest === null || t > newest) newest = t;
+      const b = h.band[k];
+      if (b > 2) { noAlt++; continue; }
+      const s = Math.floor(la / cd) * cd;
+      const w = Math.floor(lo / cd) * cd;
+      const key = `${s}|${w}|${b}`;
+      let c = cells.get(key);
+      if (!c) { c = { s, w, b, f: 0, fz: 0, ac: new Set(), acz: new Set() }; cells.set(key, c); }
+      const id = h.ids[h.ac[k]];
+      c.f++;
+      c.ac.add(id);
+      if (h.zero[k]) { c.fz++; c.acz.add(id); }
+    }
+  }
+  const all: GnssBandCell[] = Array.from(cells.values()).map((c) => [
+    +c.s.toFixed(4), +c.w.toFixed(4), c.b, c.f, c.fz, c.ac.size, c.acz.size,
+  ]);
+  all.sort((a, b) => b[6] - a[6] || b[5] - a[5] || a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  const capped = all.length > GNSS_CLOUD_MAX_SLABS;
+  const out = capped ? all.slice(0, GNSS_CLOUD_MAX_SLABS) : all;
+
+  const held = hours.filter((h) => h.state === "local" || h.state === "r2").length;
+  const past = hours.filter((h) => h.state !== "future").length;
+  let status: GnssBandsAnswer["status"];
+  const notes: string[] = [];
+  if (held === 0) {
+    status = hours.some((h) => h.state === "expired") ? "expired" : "missing";
+    notes.push(status === "expired"
+      ? "this time is older than the aircraft archive's replay retention, so there is nothing to show"
+      : "the aircraft archive recorded nothing for this time");
+  } else {
+    status = fixes > 0 ? "ok" : "none";
+    if (held < past) notes.push(`${past - held} of the ${past} archive hours this span touches hold nothing; counts cover the rest`);
+    if (fixes === 0) notes.push("no airborne aircraft broadcast an integrity reading in this view in the span before this time");
+  }
+  if (q.atSec - q.spanSec < GNSS_FIELDS_SINCE_SEC) notes.push("integrity fields are recorded on aircraft rows only since 2026-08-11");
+  if (noAlt > 0) notes.push(`${noAlt} fixes carried no altitude and are in no band`);
+  if (!cold) notes.push("the R2 cold tier is not wired on this server: hours held only there count as missing");
+  if (capped) notes.push(`showing the ${GNSS_CLOUD_MAX_SLABS} slabs with the most NIC 0 aircraft of ${all.length}`);
+
+  const body: GnssBandsAnswer = {
+    kind: "raw", layer: "gnss_cloud", at: q.atSec, span_sec: q.spanSec, from,
+    bbox: bboxArr, zoom: q.zoom, cell_deg: cd, cell_fields: GNSS_BAND_CELL_FIELDS,
+    cells: out, cells_total: all.length, capped, fixes, fixes_without_integrity: 0,
+    fixes_without_altitude: noAlt, bands: GNSS_BAND_NAMES, band_edges_m: GNSS_BAND_EDGES_M,
+    newest_fix: newest, age_sec: newest === null ? null : q.atSec - newest,
+    hours, status, note: notes.join("; "), basis: GNSS_BASIS,
+    generated_at: new Date(nowMs).toISOString(),
+  };
+  const touchesOpenHour = lastHour + 3600 > nowSec;
+  if (!deps.signal?.aborted) {
+    bandAnswerCache.set(ckey, { at: nowMs, ttl: touchesOpenHour ? GNSS_OPEN_HOUR_TTL_MS : GNSS_ANSWER_TTL_MS, body });
+    while (bandAnswerCache.size > GNSS_ANSWER_CACHE_MAX) bandAnswerCache.delete(bandAnswerCache.keys().next().value as string);
+  }
+  return body;
+}
+
+/** `at` defaults to now: the live cloud is "the span before now". */
+export async function gnssBandsAnswer(
+  rawQuery: Record<string, unknown>, deps: GnssDeps = {},
+): Promise<{ status: 200; body: GnssBandsAnswer } | { status: 400; body: { error: string } }> {
+  const nowMs = deps.nowMs ?? Date.now();
+  const q = { ...rawQuery };
+  if (q.at === undefined || q.at === "") q.at = String(Math.floor(nowMs / 1000));
+  const parsed = parseGnssAtQuery(q, nowMs);
+  if (!parsed.ok) return { status: 400, body: { error: parsed.error } };
+  return { status: 200, body: await buildGnssBandsAt(parsed.query, deps) };
+}
+
 /** Boot wiring (server/routes.ts calls this once). */
 export function registerReplayGnssRoute(app: Express, deps: GnssDeps = {}): void {
   app.get("/api/data/replay/gnss", async (req, res) => {
@@ -395,6 +537,19 @@ export function registerReplayGnssRoute(app: Express, deps: GnssDeps = {}): void
       res.status(out.status).json(out.body);
     } catch (e: unknown) {
       if (!res.headersSent) res.status(500).json({ error: e instanceof Error ? e.message : "gnss replay read failed" });
+    }
+  });
+  // the altitude-banded GPS interference cloud (Part 19.3): same rows, split by band
+  app.get("/api/data/gnss_cloud", async (req, res) => {
+    const ac = new AbortController();
+    res.on("close", () => { if (!res.writableEnded) ac.abort(); });
+    try {
+      const out = await gnssBandsAnswer(req.query as Record<string, unknown>, { ...deps, signal: ac.signal });
+      if (ac.signal.aborted) return;
+      res.set("Cache-Control", "no-store");
+      res.status(out.status).json(out.body);
+    } catch (e: unknown) {
+      if (!res.headersSent) res.status(500).json({ error: e instanceof Error ? e.message : "gnss cloud read failed" });
     }
   });
 }
