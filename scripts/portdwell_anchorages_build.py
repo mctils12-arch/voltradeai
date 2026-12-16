@@ -30,10 +30,10 @@ Selection (stated, not tuned):
    collapsed by rounded centroid.
 No geometry is invented or simplified beyond rounding to 5 decimals (~1 m).
 
-    python3 scripts/portdwell_anchorages_build.py                 # fetch + write + record manifest
+    python3 scripts/portdwell_anchorages_build.py [--cache DIR]   # fetch + publish through the shrink guard
     python3 scripts/portdwell_anchorages_build.py --manifest-only # record the committed file's manifest
 """
-import json, math, re, sys, urllib.parse, urllib.request
+import argparse, hashlib, json, math, os, re, sys, tempfile, urllib.parse, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -67,24 +67,34 @@ def rnd(c):
     return [rnd(x) for x in c]
 
 
-def fetch(svc, layer, bbox):
+def fetch(svc, layer, bbox, cache=None):
     q = urllib.parse.urlencode({
         "where": "1=1", "geometry": ",".join(str(x) for x in bbox),
         "geometryType": "esriGeometryEnvelope", "inSR": 4326, "spatialRel": "esriSpatialRelIntersects",
         "outFields": "OBJNAM,CATACH,INFORM,SORDAT,DSNM", "outSR": 4326, "f": "geojson",
     })
     url = f"https://encdirect.noaa.gov/arcgis/rest/services/encdirect/{svc}/MapServer/{layer}/query?{q}"
+    cf = os.path.join(cache, hashlib.sha1(url.encode()).hexdigest() + ".json") if cache else None
+    if cf and os.path.exists(cf):
+        with open(cf) as f:
+            return json.load(f).get("features", [])
     with urllib.request.urlopen(url, timeout=60) as r:
-        return json.load(r).get("features", [])
+        doc = json.load(r)
+    if cf:
+        with open(cf, "w") as f:
+            json.dump(doc, f)
+    return doc.get("features", [])
 
 
-def main():
+def main(cache=None):
+    if cache:
+        os.makedirs(cache, exist_ok=True)
     ports = [s for s in json.loads(SITES.read_text())["sites"] if s["category"] == "port"]
     kept = {}
     for p in ports:
         bbox = [p["lon"] - 0.45, p["lat"] - 0.40, p["lon"] + 0.45, p["lat"] + 0.40]
         for band, svc, layer in BANDS:
-            for f in fetch(svc, layer, bbox):
+            for f in fetch(svc, layer, bbox, cache):
                 pr = f.get("properties") or {}
                 g = f.get("geometry")
                 if not g or g["type"] not in ("Polygon", "MultiPolygon"):
@@ -125,11 +135,21 @@ def main():
         "max_km": MAX_KM,
         "areas": areas,
     }
-    OUT.write_text(json.dumps(out, separators=(",", ":")) + "\n")
+    fd, tmp = tempfile.mkstemp(suffix=".json", dir=str(OUT.parent))
+    with os.fdopen(fd, "w") as f:
+        f.write(json.dumps(out, separators=(",", ":")) + "\n")
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import dataset_manifest as dm
+    m = dm.publish_repo_build(DATASET_ID, [(OUT_REL, tmp)], built_at=out["built"],
+                              builder_script="scripts/portdwell_anchorages_build.py", reject_dir=cache or None,
+                              **manifest_inputs(out))
+    if os.path.exists(tmp):
+        os.remove(tmp)
+    print(json.dumps({"version": m["version"], "status": m["status"]}), file=sys.stderr)
     by = {}
     for a in areas:
         by[a["port_id"]] = by.get(a["port_id"], 0) + 1
-    print(f"wrote {OUT} areas={len(areas)} per_port={by} bytes={OUT.stat().st_size}", file=sys.stderr)
+    print(f"areas={len(areas)} per_port={by}", file=sys.stderr)
 
 
 def manifest_inputs(doc):
@@ -154,8 +174,12 @@ def write_committed_manifest():
 
 
 if __name__ == "__main__":
-    if "--manifest-only" in sys.argv:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cache", help="resumable cache dir for the ENC query responses (the scheduler passes one)")
+    ap.add_argument("--manifest-only", action="store_true", help="record the manifest of the committed file; fetch nothing")
+    args = ap.parse_args()
+    if args.manifest_only:
         m, changed = write_committed_manifest()
         print(json.dumps({"version": m["version"], "recorded": changed}))
     else:
-        main()
+        main(args.cache)

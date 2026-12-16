@@ -1045,6 +1045,53 @@
    },
    "built_at_from": "commit"
   },
+  "port_anchorages": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "port_anchorages",
+   "version": "20261216T073042Z-1cbbf4cf",
+   "status": "published",
+   "built_at": "2026-12-16T07:30:42Z",
+   "builder": {
+    "script": "scripts/portdwell_anchorages_build.py",
+    "git_sha": "70eee136f70710da4b02a7af203f7d3e99aaee5a",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "NOAA ENC Direct, Anchorage_Area (ACHARE), Harbor + Approach bands",
+     "as_of": "2026-12-16T07:30:42Z",
+     "licence": "US Government work (public domain)",
+     "id": "noaa-enc",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 89
+    }
+   ],
+   "source_date": "2026-12-16T07:30:42Z",
+   "licence": "Public domain (NOAA ENC; not for navigation)",
+   "attribution": "NOAA Office of Coast Survey, ENC Direct",
+   "feature_count": 89,
+   "coverage": {
+    "areas": 89,
+    "ports_documented": 8
+   },
+   "artifacts": [
+    {
+     "path": "datacore/sites/port_anchorages.json",
+     "bytes": 274033,
+     "sha256": "3b1bad077fca95416a2d1c21ee6b9bcc27a7cc3d0bd592ea7182ed8b4c96be82"
+    }
+   ],
+   "bytes": 274033,
+   "content_hash": "sha256:1cbbf4cf99ea5c79f78d9d463a936d4d4f3929d99ac16d8cde86409c7d0fee93",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "powergrid_asia": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "powergrid_asia",
