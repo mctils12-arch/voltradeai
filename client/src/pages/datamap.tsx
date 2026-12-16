@@ -556,6 +556,11 @@ interface LayerMeta {
   name: string;
   kind: "raw" | "signal";
   status: "live" | "awaiting_key" | "planned" | "down";
+  /** why the server derived this status (server/layerRuntimeStatus.ts): the
+   *  status is decided at request time from key presence + feed health, never
+   *  the registry's static string; the note names a missing key variable */
+  status_note?: string;
+  status_basis?: { declared: string; key?: { env: string[]; present: boolean }; health?: string };
   source: string;
   description: string;
   // registry-native panel placement + cost budget (GIP Part 4 UI SCALABILITY
@@ -15445,8 +15450,9 @@ export default function DataMapPage() {
     // health-aware registry override ([REPAIR 2026-07-05] audit #2): a feed
     // the server knows is down says so — never "off", never a dead toggle
     // pretending the layer is fine
-    if (l.status === "down") return { dot: "var(--accent-red)", text: "feed down", note: (l as any).status_note || "source outage — auto-recovers" };
-    if (l.status === "awaiting_key" || rt?.status === "awaiting_key") return { dot: "var(--accent-orange)", text: "awaiting API key" };
+    if (l.status === "down") return { dot: "var(--accent-red)", text: "feed down", note: l.status_note || "source outage — auto-recovers" };
+    // the note names the missing variable (runtime-derived, layerRuntimeStatus.ts)
+    if (l.status === "awaiting_key" || rt?.status === "awaiting_key") return { dot: "var(--accent-orange)", text: "awaiting API key", note: l.status === "awaiting_key" ? l.status_note : undefined };
     if (rt?.status === "error") return { dot: "var(--accent-red)", text: rt.note || "feed error — retrying" };
     // v2.4 eternal-spinner rule: loading always carries its note (the OWM
     // "activating" retry note was being dropped here — the production defect).
