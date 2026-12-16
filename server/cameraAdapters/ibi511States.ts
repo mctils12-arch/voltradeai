@@ -32,3 +32,16 @@ export const AZ511: Ibi511Config = {
 };
 
 export const az511Adapter = makeIbi511Adapter(AZ511);
+
+export const NV511: Ibi511Config = {
+  id: "nv511",
+  label: "Nevada 511 (NDOT)",
+  credit: "Nevada Department of Transportation \u2014 Nevada 511 (nvroads.com)",
+  host: "www.nvroads.com",
+  stillHosts: ["www.nvroads.com", "nvroads.com"],
+  videoHostSuffixes: ["nv.gov", "nvroads.com"],
+  envVars: ["NV511_API_KEY"],
+  terms_url: "https://www.nvroads.com/developers/doc",
+};
+
+export const nv511Adapter = makeIbi511Adapter(NV511);
