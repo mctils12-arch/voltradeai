@@ -325,6 +325,7 @@ import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
+import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
 type BakeKeeperSeam = { __vtBakeKeeper?: TerrainBakeKeeper; __vtBakeBatcher?: TerrainBakeBatcher };
@@ -2398,6 +2399,9 @@ const LegendPanel = memo(function LegendPanel({
     </div>
   );
 });
+
+/** the water-label check (places_water.json), fetched once per page load */
+let placesWaterData: PlacesWaterData | null = null;
 
 export default function DataMapPage() {
   const mapContainer = useRef<HTMLDivElement>(null);
@@ -9380,10 +9384,21 @@ export default function DataMapPage() {
       });
       // water (italic-ish blue), admin (countries/states), cities — three passes
       // so styling differs by kind; each gated by the zoom rank.
+      // water labels: centred on their point (not offset onto the shore), and
+      // filtered by the water check (lib/placesWater.ts — Part 17, 2026-12-15:
+      // valley "coves"/"holes" are not water; tiny water waits for z12)
       if (!map.getLayer("places-water")) {
         map.addLayer({ id: "places-water", ...labelBase,
-          filter: ["all", showByZoom, ["==", ["get", "kind"], "water"]],
+          layout: { ...labelBase.layout, "text-offset": [0, 0] },
+          filter: waterLabelFilter(showByZoom, placesWaterData),
           paint: paintFor("rgba(125,211,252,0.95)") } as any);
+      }
+      if (!placesWaterData) {
+        void fetch(tilePath(PLACES_WATER_FILE)).then((r) => (r.ok ? r.json() : null)).then((d: PlacesWaterData | null) => {
+          if (!d || !d.drop_names) return;
+          placesWaterData = d;
+          try { if (map.getLayer("places-water")) map.setFilter("places-water", waterLabelFilter(showByZoom, d) as any); } catch { /* map gone */ }
+        }).catch(() => { /* the rank gate alone, as before */ });
       }
       if (!map.getLayer("places-admin")) {
         map.addLayer({ id: "places-admin", ...labelBase,
@@ -9399,7 +9414,7 @@ export default function DataMapPage() {
       placesDetach.current?.();
       placesDetach.current = attachLayerInteractions(map, ["places-city", "places-admin", "places-water"], (e: any) => {
         const f = e.features?.[0]; if (!f) return; const p = f.properties;
-        const KIND: Record<string, string> = { country: "Country", state: "State / province", city: "City / town", island: "Island", water: "Sea / bay" };
+        const KIND: Record<string, string> = { country: "Country", state: "State / province", city: "City / town", island: "Island", water: "Sea / bay / water" };
         setDetail({
           kind: "place",
           title: p.name || "Place",
