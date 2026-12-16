@@ -81,7 +81,7 @@ def test_zoom_gates_cover_every_class():
 
 
 def test_tile_props_drop_empty_and_internal_fields():
-    p = rb._tile_props({"fs": 1, "id": "x", "cls": "interstate", "lanes": None, "ref": "I-95"}, 6)
+    p = rb._tile_props({"fs": 1, "id": "x", "cls": "interstate", "lanes": None, "ref": "I-95", "st": "RI", "rid": "R", "mp": "0-1", "yr": 2024}, 6)
     assert p == {"id": "x", "cls": "interstate", "ref": "I-95"}
 
 
