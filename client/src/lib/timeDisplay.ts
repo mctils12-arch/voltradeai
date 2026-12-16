@@ -26,7 +26,7 @@ export function readTimePref(): TimeMode {
   try {
     const v = globalThis.localStorage?.getItem(TIME_PREF_KEY);
     if (v === "local" || v === "zulu" || v === "dest") return v;
-  } catch { /* no storage (SSR/tests) */ }
+  } catch (e) { void e; /* no storage (SSR/tests) */ }
   return DEFAULT_MODE;
 }
 
@@ -40,8 +40,8 @@ export function getTimeMode(): TimeMode {
 export function setTimeMode(m: TimeMode): void {
   if (m === current) return;
   current = m;
-  try { globalThis.localStorage?.setItem(TIME_PREF_KEY, m); } catch { /* best-effort */ }
-  listeners.forEach((fn) => { try { fn(); } catch { /* listener owns its errors */ } });
+  try { globalThis.localStorage?.setItem(TIME_PREF_KEY, m); } catch (e) { void e; /* best-effort */ }
+  listeners.forEach((fn) => { try { fn(); } catch (e) { void e; /* listener owns its errors */ } });
 }
 
 /** Subscribe to setting changes (useSyncExternalStore-compatible). */
@@ -118,7 +118,7 @@ export function fmtClock(ms: number, o: ClockOpts = {}): string {
   const mode = o.mode ?? current;
   if (mode === "zulu") return fmtZuluClock(ms, o.seconds);
   if (mode === "dest" && o.destZone) {
-    try { return `${fmtZoned(ms, o.destZone, o.seconds)} at destination`; } catch { /* unknown zone: fall through */ }
+    try { return `${fmtZoned(ms, o.destZone, o.seconds)} at destination`; } catch (e) { void e; /* unknown zone: fall through */ }
   }
   try { return fmtZoned(ms, o.localZone, o.seconds); } catch { return fmtZuluClock(ms, o.seconds); }
 }

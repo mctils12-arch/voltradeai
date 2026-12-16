@@ -17,16 +17,14 @@
 
 import type { FlightPlan } from "./flightPlan";
 import { ESTIMATE_MIN_GS_KT } from "../../../../shared/aircraftEstimate.js";
+import { distMeters } from "./trackModel";
 
-const R_KM = 6371.0088;
 const KM_PER_NM = 1.852;
 const rad = (d: number) => (d * Math.PI) / 180;
 
-/** great-circle distance, km */
+/** great-circle distance, km (the track model's haversine — one Earth radius) */
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
-  const dLat = rad(lat2 - lat1), dLon = rad(lon2 - lon1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(dLon / 2) ** 2;
-  return 2 * R_KM * Math.asin(Math.min(1, Math.sqrt(a)));
+  return distMeters(lat1, lon1, lat2, lon2) / 1000;
 }
 
 /**
