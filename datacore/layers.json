@@ -241,6 +241,38 @@
    }
   },
   {
+   "id": "faa_airspace",
+   "name": "3D airspace: FAA Class B, C and D",
+   "kind": "raw",
+   "status": "live",
+   "group": "base",
+   "costTier": "moderate",
+   "source": "FAA Aeronautical Data Delivery Service (ADDS) Class_Airspace layer: the NASR class airspace shapes the FAA's sectional and terminal charts print, with field elevations from ADDS US_Airport (US government work), baked by scripts/airspace_build.py into client/public/airspace/class_bcd.json",
+   "description": "The US Class B, C and D airspace as the FAA publishes it, drawn as the 'upside-down wedding cake': every shelf is a translucent volume from its published floor to its published ceiling, with a rim at each and its outline on the ground (solid for B and C, dashed for D, as the charts draw them). Colour = class, FAA chart convention (B blue, C magenta, D blue). 1,282 shelves in the 2026-10-29 chart cycle (B 365, C 340, D 577). Limits are converted, never guessed: MSL values are used as published; SFC is the ground; a limit published above the surface is converted with the airport's field elevation; a flight level is drawn as its pressure altitude. With 3D terrain on, MapLibre sets each volume on the terrain, so heights switch to height above the airport's field elevation (exact at the airport, off by the local relief elsewhere; the card says which reference is in use). Left out and counted: the ~190 foreign shapes the same FAA layer carries (another country's class scheme) and the VFR-corridor exclusions (not part of the airspace). The card gives the class, name, sector, floor and ceiling in feet (aviation convention) with the FAA's own words for each, the field elevation, the hours (part-time towers say so) and the FAA cycle (56-day chart date and AIRAC number), and lists the other shelves at the clicked point. Volumes appear from zoom 6; tilt the map to see the stack. RAW overlay of declared airspace, no predictive claim; not for navigation or flight planning. Off by default.",
+   "altitudeRef": "msl",
+   "band": {
+    "id": "low_airspace",
+    "floorM": 0,
+    "ceilM": 3810,
+    "basis": "declared",
+    "note": "each shelf's floor and ceiling as the FAA publishes them (surface to 12,500 ft MSL in this cycle), drawn as volumes between them"
+   },
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "volume",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US government work: no copyright in the United States (17 USC 105); FAA: not for navigation",
+    "commercialOk": true,
+    "updateFreq": "FAA 56-day chart cycle; rebuilt with scripts/airspace_build.py on each chart date",
+    "coverage": "United States Class B, C and D (US LOCAL_TYPE rows of the FAA layer)",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "sites",
    "name": "Strategic sites",
    "kind": "raw",
