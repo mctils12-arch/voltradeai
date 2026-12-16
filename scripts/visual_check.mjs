@@ -11152,7 +11152,9 @@ async function main() {
       // zoom 8 on the target flash first; zoomed out to 5 if the panels cover every flash near it
       for (const z of [8, 5]) {
       if (spot) break;
-      await page.evaluate(([lon, lat, zz]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: zz, pitch: 0, bearing: 0 }), [target[2], target[1], z]);
+      // the target is put left of centre: at 768 the compass/pan controls sit over the map's centre
+      await page.evaluate(([lon, lat, zz, dx]) => { const m = window.__vtMap; m.jumpTo({ center: [lon, lat], zoom: zz, pitch: 0, bearing: 0 }); if (dx) m.panBy([dx, 0], { duration: 0 }); },
+        [target[2], target[1], z, w <= 768 ? Math.round(w * 0.2) : 0]);
       for (let i = 0; i < 20 && !spot; i++) {
         await page.waitForTimeout(400);
         spot = await page.evaluate(() => {
