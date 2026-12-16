@@ -11145,11 +11145,15 @@ async function main() {
     });
     const clickFlash = async (w) => {
       await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
-      await page.evaluate(([lon, lat]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: 8, pitch: 0, bearing: 0 }), [target[2], target[1]]);
       let spot = null;
-      for (let i = 0; i < 40 && !spot; i++) {
+      // zoom 8 on the target flash first; zoomed out to 5 if the panels cover every flash near it
+      for (const z of [8, 5]) {
+      if (spot) break;
+      await page.evaluate(([lon, lat, zz]) => window.__vtMap.jumpTo({ center: [lon, lat], zoom: zz, pitch: 0, bearing: 0 }), [target[2], target[1], z]);
+      for (let i = 0; i < 20 && !spot; i++) {
         await page.waitForTimeout(400);
         spot = await page.evaluate(() => {
           try {
@@ -11166,6 +11170,7 @@ async function main() {
             return null;
           } catch { return null; }
         });
+      }
       }
       if (!spot) { fail(`${w}: no flash symbol rendered around the target flash`); return; }
       await page.mouse.click(spot.x, spot.y);
