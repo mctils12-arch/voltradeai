@@ -2966,6 +2966,33 @@
    "field": false
   },
   {
+   "id": "roads",
+   "name": "Major roads (lanes, class)",
+   "kind": "raw",
+   "status": "live",
+   "group": "base",
+   "costTier": "moderate",
+   "source": "FHWA Highway Performance Monitoring System (HPMS) full spatial data, each state DOT's own arterial inventory (US federal work, public domain), per state via geo.dot.gov, compiled by scripts/roads_build.py into zoom-gated PMTiles",
+   "description": "443,184 major-road segments (~940,361 km) in the 50 US states, DC and Puerto Rico, HPMS data year 2024: Interstates, other freeways/expressways, principal and minor arterials. Line width = class x the state DOT's reported through-lane count (reported on 84% of segments; a segment with none is drawn at its class width and its card says 'not reported', never estimated). Card: class, signed route, name, lanes, one-way/two-way, posted speed limit (units setting), traffic (AADT range), access control, NHS. One-way roads carry a dashed stripe: HPMS does not publish which way traffic runs, so no direction arrow is drawn. Interstates from z4, arterials from z6, minor arterials from z9. Checked against Esri z18 imagery on 12 sampled sections (lane counts and position agree). Other countries queued (OSM via a reachable extract). RAW reference geography, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "lod": {
+    "camMaxKm": 6000,
+    "fadeBandKm": 1000
+   },
+   "renderKind": "vector",
+   "provenance": {
+    "license": "US federal government work, public domain (17 U.S.C. 105)",
+    "commercialOk": true,
+    "updateFreq": "yearly (HPMS data year)",
+    "coverage": "United States (50 states, DC, Puerto Rico): functional systems 1-4 mainline; ramps and collectors not drawn",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "tank_fill",
    "name": "Tank-fill % (Sentinel-2)",
    "kind": "signal",

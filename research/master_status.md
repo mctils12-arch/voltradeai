@@ -74,6 +74,12 @@ Last updated: 2026-10-29 ~06:00 UTC (master-plan session, overnight push). The d
 ## In flight
 Nothing queued from the master-plan session (as of 2026-10-29 ~06:10 UTC). Routines: new work starts from the "Waiting on me" and "Parked" lists below.
 
+### Road network (item 21) — queued remainder (2026-12-16)
+US shipped as layer `roads` (FHWA HPMS, scripts/roads_build.py). Queued, same client layer (lib/roads.ts) and the same tile schema (cls/ref/name/lanes/oneway/fac/spd):
+- Other countries: OpenStreetMap motorway/trunk/primary (+secondary at z9) through a reachable extract (Overpass and Geofabrik are blocked from the build shell); `lanes` "not tagged" where absent. One subagent per region: Canada, Mexico, Europe, Asia, rest.
+- Direction-of-travel arrows: only from a source that states the direction (OSM oneway=* digitised in the travel direction). HPMS does not publish it, so the US layer draws a one-way stripe without a direction.
+- Ramps and collectors at deep zoom (HPMS facility type 4, functional systems 5-6), if the owner wants them.
+
 ## Waiting on me (Mike)
 
 1. **Old routines + email.** I can't edit routines you created. Please disable voltrade-daily-am / -midday / -close, voltrade-edge / -edge-late (they open "[NO-ACTION]" PRs = the GitHub emails), optionally voltrade-product-am/-pm/-eve. Attach Gmail to the new routines (watchdog, preopen-health, improve-midday, improve-close, regime reads) if you want email instead of push notifications.
