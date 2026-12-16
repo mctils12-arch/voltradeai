@@ -112,14 +112,19 @@ export const AIRSPACE_RIM_LAYER = "faa-airspace-rims";
 /** below this zoom only the footprints draw (a 3D shelf is a few pixels wide) */
 export const AIRSPACE_VOLUME_MINZOOM = 6;
 export const AIRSPACE_FOOT_MINZOOM = 4;
-/** rims: Douglas-Peucker tolerance in degrees (~200 m) — sub-pixel below z11 */
-export const AIRSPACE_RIM_SIMPLIFY_DEG = 0.002;
+/** rims: Douglas-Peucker tolerance in degrees (~300 m, about a pixel at z9). The ribbons are projected for
+ *  every vertex every frame (no tiling), so their count is the cost: measured 2026-12-16 at 0.002 deg the rims
+ *  added ~33 ms p50 per frame on the harness's software GL (a GPU does this in well under a millisecond). */
+export const AIRSPACE_RIM_SIMPLIFY_DEG = 0.003;
 export const AIRSPACE_RIM_WIDTH_PX = 1.5;
 
 export const AIRSPACE_CLICK_LAYERS: string[] = [AIRSPACE_VOLUME_LAYER, AIRSPACE_FOOT_LAYER, AIRSPACE_FOOT_D_LAYER];
-/** GeoJSON source options: shapes are drawn at NM scale, so tiles stop at z11 (overzoomed past it) and the
- *  per-tile simplification is a little coarser than MapLibre's default 0.375 px */
-export const AIRSPACE_SOURCE_MAXZOOM = 11;
+/** GeoJSON source options: shapes are drawn at NM scale, so tiles stop at z9 (overzoomed past it: a z9 tile's
+ *  4096-unit grid is ~19 m, sub-pixel until z12) and the per-tile simplification is a little coarser than
+ *  MapLibre's default 0.375 px. Measured 2026-12-16 (harness, SwiftShader, tilted New York): with the source and
+ *  footprints alone the frame went 50 -> 100 ms p50 at maxzoom 11 — the zoom steps re-tile the 2 MB source on the
+ *  worker, which shares the CPU with the main thread there. */
+export const AIRSPACE_SOURCE_MAXZOOM = 9;
 export const AIRSPACE_SOURCE_TOLERANCE = 0.75;
 
 // ── Law IV ────────────────────────────────────────────────────────────────────
