@@ -7,12 +7,13 @@
 // behavior on desktop and phone." Target layout: the bottom-left status line
 // "fades with the controls"; the touch controls (MapNavCluster) stay.
 //
-// WHAT FADES (CHROME_FADE_SELECTOR): the left rail's buttons (fullscreen,
-// 2D/3D globe: [data-vt-rail-btn]; the analyst and Time Machine buttons left
-// the rail 2026-12-16 and open from the search sheet, their open-panel holds
-// below are unchanged) and its menu
-// slots (style presets: .vt-rail-menu), the floating Legend
-// (.vt-legend-float) and the status line (.vt-map-statusbar).
+// WHAT FADES (CHROME_FADE_SELECTOR): the left rail's one button (2D/3D
+// globe: [data-vt-rail-btn]; the analyst and Time Machine buttons left the
+// rail 2026-12-16 and open from the search sheet, their open-panel holds
+// below are unchanged; the fullscreen and style buttons left it the same day
+// for the Map settings popover behind the gear in the layers sheet, so the
+// rail has no menu slot any more), the floating Legend (.vt-legend-float)
+// and the status line (.vt-map-statusbar).
 // WHAT DOES NOT: the nav cluster (the owner keeps it at rest), the layers
 // button (top right, not in the owner's list: it is the one way into the
 // layers panel and sits on the opposite edge), cards, panels, the Time
@@ -31,7 +32,8 @@
 //     a plane or ship that was under the faded control (swallowTap);
 //   - never faded while a hold applies: the layers panel, the analyst or the
 //     Time Machine open, a detail card open (its minimized pill does not
-//     count), a rail menu open, another dialog open, keyboard focus (or a
+//     count), the Map settings popover open (it took the rail menu's place
+//     2026-12-16), another dialog open, keyboard focus (or a
 //     text field's focus) in a control, a press that began on a control (the
 //     Legend's drag), or a mouse resting over a control. A hold that appears
 //     while faded brings the controls back;
@@ -53,13 +55,13 @@ export const CHROME_FADE_MS = 250;
 export const CHROME_TICK_MS = 200;
 
 /** every element that fades, as one selector (index.css carries the same list) */
-export const CHROME_FADE_SELECTOR = "[data-vt-rail-btn], .vt-rail-menu, .vt-legend-float, .vt-map-statusbar";
+export const CHROME_FADE_SELECTOR = "[data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar";
 /** what counts as "a control" for the hover and focus holds */
 export const CHROME_CONTROL_SELECTOR =
   `${CHROME_FADE_SELECTOR}, button, a[href], input, select, textarea, [role="button"], [role="slider"], [role="switch"], [tabindex]:not(.maplibregl-canvas)`;
 
 export type ChromeHold =
-  | "layers-panel" | "analyst" | "time-machine" | "card" | "rail-menu" | "dialog"
+  | "layers-panel" | "analyst" | "time-machine" | "card" | "settings" | "dialog"
   | "focus" | "pressed" | "hover" | "legend-touch";
 
 export interface ChromeSnapshot {
@@ -67,7 +69,8 @@ export interface ChromeSnapshot {
   analystOpen: boolean;
   timeMachineOpen: boolean;
   cardOpen: boolean;
-  railMenuOpen: boolean;
+  /** the Map settings popover (the gear in the layers sheet) is open */
+  settingsOpen: boolean;
   dialogOpen: boolean;
   focusInControl: boolean;
   pressedOnControl: boolean;
@@ -82,7 +85,7 @@ export function holdsFrom(s: ChromeSnapshot): ChromeHold[] {
   if (s.analystOpen) out.push("analyst");
   if (s.timeMachineOpen) out.push("time-machine");
   if (s.cardOpen) out.push("card");
-  if (s.railMenuOpen) out.push("rail-menu");
+  if (s.settingsOpen) out.push("settings");
   if (s.dialogOpen) out.push("dialog");
   if (s.focusInControl) out.push("focus");
   if (s.pressedOnControl) out.push("pressed");

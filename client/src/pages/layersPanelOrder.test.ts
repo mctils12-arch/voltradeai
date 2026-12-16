@@ -93,12 +93,17 @@ test("the layer groups start with Live tracking, then Base", () => {
   assert.match(datamap, /const OPEN_GROUPS_BY_DEFAULT = new Set\(\["base", "live"\]\);/);
 });
 
-test("nothing but notes and the unit switch stands between the panel head and the layer groups", () => {
+test("nothing but notes stands between the panel head and the layer groups; the unit switch is behind the head's gear", () => {
   const top = datamap.slice(panelStart, groupsRender);
   assert.doesNotMatch(top, /vt-streams-launch"/, "no page launcher above the layer groups");
   assert.doesNotMatch(top, /window\.location\.hash = "#\/data\//, "no page route opens from above the layer groups");
-  // Units stays where it was for now (it moves to the settings popover later)
-  assert.match(top, /<div className="vt-units-toggle" role="group" aria-label="Unit system">/);
+  // 2026-12-16: Units moved to the settings popover, as this test said it would (was: the unit switch stays
+  // here). Stronger pair: no settings row is left above the groups, AND the switch is still in the page, in the
+  // rows the popover renders, behind a gear that IS in the panel's head.
+  assert.doesNotMatch(top, /vt-units-toggle|time-display-toggle|vt-credits-link/, "a settings row above the layer groups");
+  assert.match(top, /<MapSettingsButton open=\{settingsOpen\} onOpenChange=\{setSettingsOpen\} btnRef=\{settingsBtnRef\} \/>/, "the gear is in the panel's head");
+  const settings = datamap.slice(at("const renderMapSettings = () => {", 0), at("const renderOnNow = () => {", 0));
+  assert.match(settings, /<div className="vt-units-toggle" role="group" aria-label="Unit system">/);
 });
 
 test("every launcher the panel had still exists, exactly once, with its hook, route and opener", () => {

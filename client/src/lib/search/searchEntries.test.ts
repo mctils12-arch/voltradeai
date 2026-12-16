@@ -159,17 +159,19 @@ test("RATCHET: the analyst and Time Machine rail buttons do not come back", () =
   assert.doesNotMatch(page, /Open analyst|Open time machine/, "a standing open button's label");
   // …and no orphaned rules for them
   assert.doesNotMatch(css, /\.vt-map-analyst-btn|\.vt-map-timescrub-btn/);
-  // the rail that is left: fullscreen, globe, and the style menu in the freed third slot (no hole)
-  for (const k of ["fullscreen", "globe"]) assert.match(page, new RegExp(`data-vt-rail-btn="${k}"`));
-  assert.equal((page.match(/data-vt-rail-btn="/g) || []).length, 2, "two literal rail buttons; the style menu's comes from RailMenu");
-  const tops = [".vt-map-fs-btn", ".vt-map-globe-btn", ".vt-preset-switch"].map((sel) => {
-    const m = new RegExp(`(?:^|\\})\\s*${sel.replace(/\./g, "\\.")}\\s*\\{([^}]*)\\}`).exec(css);
-    assert.ok(m, `${sel} block`);
-    const t = /top:\s*(\d+)px/.exec(m[1]);
-    assert.ok(t, `${sel} top`);
-    return Number(t[1]);
-  });
-  assert.deepEqual(tops, [12, 62, 112], "three 44px buttons, 6px apart, no gap where the analyst button was");
+  // the rail that is left (2026-12-16, later the same day): the globe button alone, in the top slot. The
+  // fullscreen and style buttons left for the Map settings popover (lib/mapSettings.test.ts pins where they went);
+  // was: fullscreen, globe and the style menu at 12 / 62 / 112.
+  assert.match(page, /data-vt-rail-btn="globe"/);
+  assert.equal((page.match(/data-vt-rail-btn=/g) || []).length, 1, "one rail button, the globe/flat switch");
+  assert.doesNotMatch(page, /data-vt-rail-btn="(?:fullscreen|style)"/);
+  assert.doesNotMatch(page, /RailMenu/, "no rail menu is mounted (the component is gone with its last caller)");
+  const globe = /(?:^|\})\s*\.vt-map-globe-btn\s*\{([^}]*)\}/.exec(css);
+  assert.ok(globe, ".vt-map-globe-btn block");
+  assert.match(globe[1], /top:\s*12px/, "the one button sits in the top slot: no hole above it");
+  assert.match(globe[1], /width:\s*44px;\s*height:\s*44px/, "a 44px button");
+  // …and no orphaned rules for the two that left, or for the rail menu
+  assert.doesNotMatch(css, /\.vt-map-fs-btn|\.vt-preset-switch|\.vt-preset-chip|\.vt-preset-pop|\.vt-rail-menu|\.vt-rail-flyout/);
 });
 
 test("RATCHET: both panels are still mounted from their state, as lazy chunks, and still close", () => {

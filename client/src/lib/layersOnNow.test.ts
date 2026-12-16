@@ -34,12 +34,16 @@ test('count line', () => {
   assert.equal(panelCountLine(0, 0), '0 on, 0 off');
 });
 
-test('datamap: count line and On now sit above the units setting and the groups, and the groups drop on layers', () => {
+test('datamap: count line and On now sit directly above the groups, and the groups drop on layers', () => {
   const src = readFileSync(join(here, '..', 'pages', 'datamap.tsx'), 'utf8');
   const onNow = src.indexOf('{layers.length > 0 && renderOnNow()}');
-  const units = src.indexOf('<div className="vt-units-toggle"');
   const groups = src.indexOf('{PANEL_GROUPS.flatMap((g) => {', onNow);
-  assert.ok(onNow > 0 && units > onNow && groups > units, 'order: count line + On now, units, groups');
+  assert.ok(onNow > 0 && groups > onNow, 'order: count line + On now, groups');
+  // 2026-12-16: the units and time settings left this spot for the Map settings popover (was: On now, units,
+  // groups), so NOTHING stands between On now and the layer groups; the unit switch still exists, in the popover
+  assert.equal(src.slice(onNow + '{layers.length > 0 && renderOnNow()}'.length, groups).trim(), '', 'nothing between On now and the groups');
+  const settings = src.slice(src.indexOf('const renderMapSettings = '), src.indexOf('const renderOnNow = '));
+  assert.match(settings, /<div className="vt-units-toggle" role="group" aria-label="Unit system">/, 'the unit switch lives in Map settings');
   const grp = src.slice(src.indexOf('const renderPanelGroup = '), src.indexOf('const renderPanelGroup = ') + 2500);
   assert.match(grp, /const rows = groupRowsOff\(members, isLayerOn\);/);
   assert.match(grp, /\{onCount\}\/\{members\.length\} on/, 'the group count still counts the whole group');
