@@ -98,7 +98,7 @@ test("halo: only under the dark classes, wider than the core, drawn first", () =
   const h = pipelineHaloLayerDef();
   assert.equal(h.id, "pipelines-line-halo");
   assert.deepEqual(h.filter, ["all", ["match", ["get", "c"], ["crude", "oil"], true, false], [">=", ["to-number", ["get", "tr"], 0], 1]]);
-  assert.equal(h.minzoom, 5);
+  assert.equal(h.minzoom, 7);
   const w = JSON.stringify((h.paint as Record<string, unknown>)["line-width"]);
   assert.ok(w.includes("2.7"), "major width at z2 grows 1.3 → 2.7 (+1.4 px casing)");
 });

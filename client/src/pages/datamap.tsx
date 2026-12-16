@@ -9233,10 +9233,13 @@ export default function DataMapPage() {
           } as any);
         }
         add({ id: `${hSrc}-unknown`, type: "line", source: hSrc, "source-layer": "power",
-              minzoom: 4, filter: ["<", V, 0],
+              // LOD (line hierarchy 2026-12-16): the lowest tier (voltage untagged) joins from z7, as the OSM
+              // grid's untagged class does from z8 — still drawn, dashed, never filtered out; was minzoom 4
+              minzoom: 7, filter: ["<", V, 0],
               paint: { "line-color": "rgba(216,180,254,0.7)", "line-width": HW, "line-opacity": HO, "line-dasharray": [2, 2] } });
         add({ id: `${hSrc}-low`, type: "line", source: hSrc, "source-layer": "power",
-              minzoom: 6, filter: ["all", [">=", V, 0], ["<", V, 100000]],
+              // LOD: <100 kV joins from z7 (was 6), so the ≥100 kV network reads first when zoomed out
+              minzoom: 7, filter: ["all", [">=", V, 0], ["<", V, 100000]],
               paint: { "line-color": "rgba(148,163,184,0.7)", "line-width": HW, "line-opacity": HO } });
         add({ id: `${hSrc}-mv`, type: "line", source: hSrc, "source-layer": "power",
               minzoom: 4, filter: ["all", [">=", V, 100000], ["<", V, 230000]],
