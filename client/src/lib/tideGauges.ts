@@ -12,7 +12,7 @@
 //
 // Hermetic (no React, no maplibre): `npx tsx --test client/src/lib/tideGauges.test.ts`.
 
-import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
 import { fmtClockDay, fmtRelative } from "./timeDisplay.ts";
 
 export const TIDE_SOURCE_ID = "tide-gauges";
@@ -160,11 +160,14 @@ export function tideCard(d: TideDetail, now: number = Date.now(), units: UnitSys
   const resid = lastRes && l && lastRes[0] === l.t ? lastRes[1] : (d.latest?.t === l?.t ? d.latest?.resid ?? null : null);
   const pred = l && resid != null ? Math.round((l.v - resid) * 1000) / 1000 : null;
   const noPred = d.predictions === "none-great-lakes" ? "CO-OPS publishes no tide prediction for the Great Lakes" : d.predictions === "none-published" ? "No tide prediction published for this station" : null;
+  // the unit rides in the label so a chip's value never cuts at phone width (splitUnit, as the satellite chips do)
+  const u = splitUnit(fmtMeters(1, 2, units)).unit ?? "";
+  const num = (m: number | null) => (m == null ? "—" : splitUnit(fmtMeters(m, 2, units)).num);
   const stats: TideCard["stats"] = [
-    { label: "Observed", value: l ? fmtMeters(l.v, 2, units) : "—" },
-    { label: "Predicted", value: pred != null ? fmtMeters(pred, 2, units) : "—" },
-    { label: "Obs − pred", value: resid != null ? signed(resid, units) : "—" },
-    { label: "Read", value: l ? fmtRelative(l.t, now) : "—" },
+    { label: `Obs ${u}`, value: l ? num(l.v) : "—" },
+    { label: `Pred ${u}`, value: num(pred) },
+    { label: `Diff ${u}`, value: resid == null ? "—" : `${resid >= 0 ? "+" : "−"}${num(Math.abs(resid))}` },
+    { label: "Age", value: l ? fmtRelative(l.t, now).replace(" ago", "") : "—" },
   ];
   const facts: TideCard["facts"] = [
     { label: "Water level", value: l ? `${fmtMeters(l.v, 2, units)} above ${d.datum}, ${fmtClockDay(l.t, now)}` : "No reading in the last hour" },

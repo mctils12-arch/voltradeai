@@ -90,12 +90,12 @@ test("card: buoy-card structure; observed, predicted, observed-minus-predicted, 
   const c = tideCard(DETAIL, now, "metric");
   assert.equal(c.title, "The Battery");
   assert.match(c.subtitle, /read 6 min ago/);
-  assert.deepEqual(c.stats.map((s) => [s.label, s.value]), [["Observed", "0.98 m"], ["Predicted", "0.50 m"], ["Obs − pred", "+0.48 m"], ["Read", "6 min ago"]]);
+  assert.deepEqual(c.stats.map((s) => [s.label, s.value]), [["Obs m", "0.98"], ["Pred m", "0.50"], ["Diff m", "+0.48"], ["Age", "6 min"]]);
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.match(f.Datum, /MLLW \(mean lower low water/);
   assert.match(f["Observed minus predicted"], /above the predicted tide/);
   assert.match(f["Data status"], /Preliminary/);
-  assert.equal(tideCard(DETAIL, now, "imperial").stats[0].value, "3.21 ft");
+  assert.deepEqual(tideCard(DETAIL, now, "imperial").stats[0], { label: "Obs ft", value: "3.21" });
   const gl = tideCard({ ...DETAIL, datum: "IGLD", resid: [], pred: [], predictions: "none-great-lakes", latest: { ...DETAIL.latest!, resid: null, pred: null } }, now, "metric");
   assert.equal(gl.stats[2].value, "—");
   assert.match(gl.facts.find((x) => x.label === "Observed minus predicted")!.value, /no tide prediction for the Great Lakes/);

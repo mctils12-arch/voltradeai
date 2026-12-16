@@ -63,7 +63,7 @@ function TideRow({ d, id, failed }: { d: TideDetail | null; id: string; failed: 
     <div data-testid="tide-row" data-station={id} style={{ padding: "8px 14px 0", flex: "0 0 auto", display: "flex", flexDirection: "column", gap: 4 }}>
       <div style={{ ...mono, display: "flex", gap: 12, flexWrap: "wrap" }}>
         <span><span style={{ display: "inline-block", width: 14, height: 2, background: "#38bdf8", verticalAlign: "middle", marginRight: 5 }} />Observed</span>
-        <span><span style={{ display: "inline-block", width: 14, height: 0, borderTop: "2px dashed #e2e8f0", verticalAlign: "middle", marginRight: 5 }} />Predicted tide</span>
+        {d.pred.length > 0 && <span><span style={{ display: "inline-block", width: 14, height: 0, borderTop: "2px dashed #e2e8f0", verticalAlign: "middle", marginRight: 5 }} />Predicted tide</span>}
         <span>{`${fmtMeters(yr ? yr[1] : 0, 1, units)} top · above ${d.datum}`}</span>
       </div>
       {yr ? (
@@ -87,7 +87,7 @@ function TideRow({ d, id, failed }: { d: TideDetail | null; id: string; failed: 
         </>
       )}
       <div style={mono}>
-        {d.obs.length ? `${d.obs.length} six-minute readings since ${fmtClockDay(t0, now)}; prediction drawn to ${fmtClockDay(t1, now)}. ` : ""}
+        {d.obs.length ? `${d.obs.length} six-minute readings since ${fmtClockDay(t0, now)}${d.pred.length ? `; prediction drawn to ${fmtClockDay(t1, now)}` : ""}. ` : ""}
         {d.predictions === "none-great-lakes" ? "Great Lakes: CO-OPS publishes no tide prediction here, so there is no residual. " : d.predictions === "none-published" ? "No tide prediction is published for this station, so there is no residual. " : ""}
         {`Heights above ${DATUM_WORDS[d.datum] ?? d.datum}.`}
         {d.traceAt ? ` Trace read ${fmtRelative(d.traceAt, now)}.` : ""}{d.traceError ? ` The last read failed (${d.traceError}).` : ""}{failed ? ` The last refresh of this card failed (${failed}).` : ""}

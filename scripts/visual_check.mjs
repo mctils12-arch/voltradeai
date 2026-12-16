@@ -11178,11 +11178,16 @@ async function main() {
     });
     const clickGauge = async (want, center, zoom) => {
       await page.keyboard.press("Escape").catch(() => {});
+      // below desktop width the open card and the layers panel between them cover the map's middle: put both away first
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      if ((page.viewportSize()?.width || 1440) < 1000 && (await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
       await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
       await page.waitForTimeout(250);
       let spot = null;
-      for (let i = 0; i < 45 && !spot; i++) {
-        if (i % 15 === 0) await page.evaluate(([c, z, dx]) => window.__vtMap.jumpTo({ center: [c[0] + dx, c[1]], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, [0, 2.5 * 2 ** (7 - zoom), -2.5 * 2 ** (7 - zoom)][i / 15]]);
+      // five placements: centre, left, right, higher, lower (a quarter of the map apart at this zoom)
+      const offs = [[0, 0], [1, 0], [-1, 0], [0, -0.6], [0, 0.6]];
+      for (let i = 0; i < 50 && !spot; i++) {
+        if (i % 10 === 0) await page.evaluate(([c, z, o]) => window.__vtMap.jumpTo({ center: [c[0] + o[0] * 2.5 * 2 ** (7 - z), c[1] + o[1] * 2.5 * 2 ** (7 - z)], zoom: z, pitch: 0, bearing: 0 }), [center, zoom, offs[i / 10]]);
         await page.waitForTimeout(400);
         spot = await page.evaluate((w) => {
           try {
@@ -11201,10 +11206,25 @@ async function main() {
           } catch { return null; }
         }, want);
       }
-      if (!spot) return false;
+      if (!spot) {
+        // why: is the symbol drawn at all, and what is on top of it
+        tgInfo[`miss${page.viewportSize()?.width}`] = await page.evaluate(([lid, w]) => {
+          try {
+            const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
+            const f = m.queryRenderedFeatures({ layers: [lid] }).find((x) => (x.properties.id || x.properties.airport) === w);
+            if (!f) return { drawn: m.queryRenderedFeatures({ layers: [lid] }).length, target: false, map: [Math.round(rect.width), Math.round(rect.height)] };
+            const px = m.project(f.geometry.coordinates);
+            const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            return { px: [Math.round(px.x), Math.round(px.y)], map: [Math.round(rect.left), Math.round(rect.top), Math.round(rect.width), Math.round(rect.height)], over: el ? `${el.tagName}.${String(el.className).slice(0, 60)}` : null };
+          } catch (e) { return String(e); }
+        }, ["tide-gauges-sym", want]);
+        await page.screenshot({ path: path.join(OUT, `data-tides-miss-${page.viewportSize()?.width}.png`) }).catch(() => {});
+        return false;
+      }
       await page.mouse.click(spot.x, spot.y);
-      return !!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null));
+      return !!(await page.waitForFunction((n) => (document.querySelector('.vt-site-card[role="dialog"]')?.getAttribute("aria-label") || "").includes(n), names[want], { timeout: 10000 }).catch(() => null));
     };
+    const names = { "8518750": "The Battery", "9063020": "Buffalo" };
     const checkCard = async (w) => {
       if (!(await clickGauge("8518750", [-74.01, 40.70], 8))) { fail(`${w}: clicking The Battery opened no card`); return; }
       await page.waitForSelector("[data-testid=tide-row] [data-vt-tide-obs]", { timeout: 8000 }).catch(() => null);
@@ -11216,10 +11236,12 @@ async function main() {
       }
       tgInfo[`card${w}`] = c && { title: c.title, stats: c.stats, obs: c.obs, pred: c.pred, resid: c.resid };
       if (!/The Battery/.test(c?.title || "")) fail(`${w}: card title "${c?.title}"`);
-      for (const k of ["Observed", "Predicted", "Obs − pred"]) if (!(c?.stats || []).some((x) => x.startsWith(k))) fail(`${w}: no "${k}" chip`);
-      if (!(c?.stats || []).some((x) => /Obs − pred\+2\.36 ft/.test(x))) fail(`${w}: residual chip is not +2.36 ft (0.72 m): ${JSON.stringify(c?.stats)}`);
+      for (const k of ["Obs ft", "Pred ft", "Diff ft"]) if (!(c?.stats || []).some((x) => x.startsWith(k))) fail(`${w}: no "${k}" chip`);
+      if (!(c?.stats || []).some((x) => /^Diff ft\+2\.36$/.test(x))) fail(`${w}: residual chip is not +2.36 ft (0.72 m): ${JSON.stringify(c?.stats)}`);
       for (const k of ["Water level", "Predicted tide", "Observed minus predicted", "Datum", "Data status"]) if (!c?.facts[k]) fail(`${w}: no "${k}" row`);
       if (!/MLLW/.test(c?.facts.Datum || "")) fail(`${w}: datum not stated`);
+      const cut = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-site-card[role="dialog"] .vt-card-stat-v')).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.textContent));
+      if (cut.length) fail(`${w}: chip values cut: ${JSON.stringify(cut)}`);
       if (!c?.obs || !c?.pred || !c?.resid) fail(`${w}: trace incomplete (observed ${c?.obs}, predicted ${c?.pred}, residual ${c?.resid})`);
       if (/\bundefined\b|NaN|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
       if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
@@ -11258,10 +11280,17 @@ async function main() {
       if (!(await clickGauge("9063020", [-78.89, 42.88], 8))) fail("clicking Buffalo opened no card");
       else {
         await page.waitForSelector("[data-testid=tide-row]", { timeout: 8000 }).catch(() => null);
-        const c = await readCard();
+        let c = await readCard();
+        if (c && !c.open) {
+          await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(300);
+          c = await readCard();
+        }
+        await page.screenshot({ path: path.join(OUT, "data-tides-buffalo-1440.png") }).catch(() => {});
         tgInfo.buffalo = c?.facts?.["Observed minus predicted"];
         if (!/Great Lakes/.test(c?.facts?.["Observed minus predicted"] || "")) fail("Buffalo does not say the Great Lakes have no tide prediction");
         if (!/IGLD/.test(c?.facts?.Datum || "")) fail("Buffalo's datum is not IGLD");
+        if (/prediction drawn to|Predicted tide/.test(await page.evaluate(() => document.querySelector("[data-testid=tide-row]")?.textContent || ""))) fail("Buffalo's trace speaks of a prediction it does not have");
       }
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
