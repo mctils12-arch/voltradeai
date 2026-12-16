@@ -10,6 +10,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 | Source | License | Resell in paid API? | Conditions |
 |---|---|---|---|
 | SEC EDGAR (Form 4, 8-K) | US public domain | YES | none; courtesy attribution |
+| NOAA Office of Coast Survey ENC Direct — Anchorage_Area (ACHARE) polygons (port congestion / waiting-at-anchor, 2026-12-16; datacore/sites/port_anchorages.json) | US government work, public domain (NOAA ENC data is free to use; ENC Direct carries NOAA's "not for navigation" notice) | YES | courtesy credit on the Credits page; the port card names the source and repeats "not for navigation" |
 | NOAA/NWS (radar) | US public domain | YES (as display tiles we don't — see OWM row for why tiles differ) | none |
 | USGS (3DEP, Landsat) | US public domain | YES | none |
 | EIA (crude storage) | US public domain | YES | none |

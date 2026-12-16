@@ -319,6 +319,7 @@ import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { formatPortDetail } from "@/lib/portDetail";
+import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
@@ -14525,6 +14526,7 @@ export default function DataMapPage() {
       try {
         if (map?.getLayer("portdwell-labels")) map.removeLayer("portdwell-labels");
         if (map?.getSource("portdwell")) map.removeSource("portdwell");
+        disposeAnchorageLayers(map); // PORT CONGESTION upgrade (2026-12-16): anchorage outlines
       } catch {}
       setStatus("portdwell", "off"); setDwellStats(null);
       return;
@@ -14536,10 +14538,17 @@ export default function DataMapPage() {
     let detachClicks: (() => void) | null = null;
     const load = async () => {
       try {
-        const r = await fetch("/api/data/portdwell");
+        // anchorage waits ride beside the dwell payload; their failure never
+        // blocks the dwell markers (Law V) — the card simply omits the section
+        const [r, anchPayload] = await Promise.all([
+          fetch("/api/data/portdwell"),
+          fetch("/api/data/portdwell/anchorage").then((x) => x.json() as Promise<AnchoragePayload>)
+            .catch((e) => { console.warn("[portdwell] anchorage waits unavailable:", e); return null; }),
+        ]);
         const d = await r.json();
         if (stop) return;
         setDwellStats(d);
+        const anchBy = anchorageByPort(anchPayload);
         const fc = {
           type: "FeatureCollection",
           features: (d.ports || []).map((p: any) => ({
@@ -14548,7 +14557,8 @@ export default function DataMapPage() {
             properties: {
               label: `${String(p.name).replace(/^Port of /, "")}\n` +
                      `${p.in_port_now} in port · ` +
-                     (p.dwell_median_h != null ? `med ${p.dwell_median_h}h` : `${p.visits_completed} calls`),
+                     (p.dwell_median_h != null ? `med ${p.dwell_median_h}h` : `${p.visits_completed} calls`) +
+                     anchorageLabelSuffix(anchBy.get(p.id)),
               // full per-port stats ride in the feature so the click card
               // (attached ONCE below) always shows the latest setData payload
               name: p.name,
@@ -14562,6 +14572,10 @@ export default function DataMapPage() {
               anomaly_examples: JSON.stringify(p.anomaly_examples || []),
               window_hours: d.window_hours,
               caveat: d.caveat, // server's own honesty text — pass through verbatim
+              anchorage: anchBy.get(p.id) ? JSON.stringify(anchBy.get(p.id)) : undefined,
+              anchorage_rule: anchPayload?.rule,
+              anchorage_caveat: anchPayload?.caveat,
+              anchorage_at: anchPayload?.generated_at,
             },
           })),
         };
@@ -14593,9 +14607,27 @@ export default function DataMapPage() {
             setDetail({ kind: "port", ...formatPortDetail(p) });
           });
         }
+        // NOAA-charted anchorage areas (static, fetched once per mount; drawn
+        // under the labels). Outline + name only — the counts live on the card.
+        if (!map.getSource(ANCHORAGE_SOURCE_ID)) {
+          try {
+            const areas = await (await fetch("/api/data/portdwell/anchorage/areas")).json();
+            if (!stop && !map.getSource(ANCHORAGE_SOURCE_ID)) {
+              map.addSource(ANCHORAGE_SOURCE_ID, { type: "geojson", data: areas });
+              const before = map.getLayer("portdwell-labels") ? "portdwell-labels" : undefined;
+              map.addLayer({ id: ANCHORAGE_LAYER_IDS[0], type: "line", source: ANCHORAGE_SOURCE_ID, minzoom: 8,
+                paint: { "line-color": "#4ade80", "line-opacity": 0.55, "line-width": 1, "line-dasharray": [2, 2] } }, before);
+              map.addLayer({ id: ANCHORAGE_LAYER_IDS[1], type: "symbol", source: ANCHORAGE_SOURCE_ID, minzoom: 10,
+                layout: { "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"], "text-size": 9, "symbol-placement": "point" },
+                paint: { "text-color": "#86efac", "text-halo-color": "rgba(5,10,19,0.95)", "text-halo-width": 1.2 } }, before);
+            }
+          } catch (e) { console.warn("[portdwell] anchorage areas unavailable:", e); }
+        }
         setStatus("portdwell", "active", d.visits_completed,
           `${Math.round(d.window_hours / 24)}d: ${d.visits_completed} completed calls · ${d.in_port_now} in port now · ` +
-          `${d.anomaly_count} anomaly flag${d.anomaly_count === 1 ? "" : "s"} (${d.vessels_seen} vessels archived)`);
+          `${d.anomaly_count} anomaly flag${d.anomaly_count === 1 ? "" : "s"} (${d.vessels_seen} vessels archived)` +
+          (anchPayload?.ports ? ` · ${(anchPayload.ports || []).reduce((s, x) => s + x.waiting_now, 0)} waiting at anchor` +
+            (anchPayload.generated_at ? ` (as of ${anchPayload.generated_at.slice(11, 16)}Z)` : "") : ""));
       } catch {
         if (!stop) setStatus("portdwell", "error");
       }
