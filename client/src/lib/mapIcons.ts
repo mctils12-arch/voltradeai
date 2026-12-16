@@ -522,6 +522,37 @@ const shapes: Record<string, () => ImageData> = {
     ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
     ctx.stroke();
   }),
+  // ── tropical cyclones (2026-12-16, lib/hurricanes.ts): the weather-map convention, one glyph per class ──
+  // hurricane: solid eye with two spiral arms (counter-clockwise, as drawn on NHC maps)
+  "vt-tc-hurricane": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.arc(m, m, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m - 1, m - 6); ctx.quadraticCurveTo(m + 2, m - 15, m + 13, m - 13); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + 1, m + 6); ctx.quadraticCurveTo(m - 2, m + 15, m - 13, m + 13); ctx.stroke();
+  }),
+  // tropical / subtropical storm: the same arms around an OPEN eye
+  "vt-tc-storm": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 3.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.arc(m, m, 6, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(m - 1, m - 7); ctx.quadraticCurveTo(m + 2, m - 15, m + 13, m - 13); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(m + 1, m + 7); ctx.quadraticCurveTo(m - 2, m + 15, m - 13, m + 13); ctx.stroke();
+  }),
+  // depression: a ring with a centre dot, no arms
+  "vt-tc-depression": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(m, m, 10, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(m, m, 3.2, 0, Math.PI * 2); ctx.fill();
+  }),
+  // post-tropical / potential cyclone / low / disturbance: an open diamond
+  "vt-tc-other": () => draw(S, (ctx, s) => {
+    const m = s / 2, r = 11;
+    ctx.lineWidth = 3.6; ctx.lineJoin = "round";
+    ctx.beginPath(); ctx.moveTo(m, m - r); ctx.lineTo(m + r, m); ctx.lineTo(m, m + r); ctx.lineTo(m - r, m); ctx.closePath(); ctx.stroke();
+  }),
   // meteor blast (CNEOS fireball): 4-point starburst — the terminal flash,
   // deliberately distinct from vt-quake's 8-ray epicenter. Upright, never
   // rotated; blast energy drives icon-color, flash energy icon-size; the

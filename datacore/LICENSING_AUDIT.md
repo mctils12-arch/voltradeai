@@ -11,6 +11,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 |---|---|---|---|
 | SEC EDGAR (Form 4, 8-K) | US public domain | YES | none; courtesy attribution |
 | NOAA/NWS (radar) | US public domain | YES (as display tiles we don't — see OWM row for why tiles differ) | none |
+| NOAA National Hurricane Center / CPHC (hurricanes layer: CurrentStorms.json + the NWS tropical ArcGIS service; archived GIS advisory as test fixture) | US Government work, public domain (nhc.noaa.gov/disclaimer.shtml, read 2026-12-16) | YES | courtesy credit; safety-of-life disclaimer on every card. JTWC (DoD) not used |
 | USGS (3DEP, Landsat) | US public domain | YES | none |
 | EIA (crude storage) | US public domain | YES | none |
 | USDA (CDL) | US public domain | YES | none |

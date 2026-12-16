@@ -10817,6 +10817,196 @@ async function main() {
                    tti: null, perf: {}, failures: scFailures, warnings: [], info: { submarineCables: scInfo } });
   }
 
+  // ── HURRICANES battery ([PIPELINE] 2026-12-16; the /data map's hurricanes layer, GET /api/data/hurricanes
+  // via server/nhcStorms.ts + lib/hurricanes.ts) ──────────────────────────────────────────────────────────
+  // Owner work order item 8: "HURRICANES / TROPICAL STORMS — NHC live tracks, forecast cones and wind fields".
+  // It is December: two states, both real. (1) The live answer NOW — no active storms — must SAY so with the
+  // check time, and draw nothing. (2) A REAL archived advisory (Hurricane Milton, AL142024 advisory 18,
+  // server/__fixtures__/nhc_al142024_adv018.json, parsed by the server's own parser) must draw the cone,
+  // dashed forecast track, past track, a glyph per storm class and the quadrant wind radii; the current
+  // position opens a card with name, class, wind (kt), pressure (hPa), movement and advisory age, inside the
+  // window at 1440, 768 and 390. Switched off, every layer and the source go. `--page hurricanes` alone.
+  if (!only || only === "data" || only === "hurricanes") {
+    const huFailures = [];
+    const huInfo = {};
+    const fail = (m) => huFailures.push("hurricanes: " + m);
+    const { payloadFromFixture } = await import("../server/nhcStorms.ts");
+    const fx = JSON.parse(readFileSync(path.join(ROOT, "server", "__fixtures__", "nhc_al142024_adv018.json"), "utf8"));
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const huErrors = [];
+    page.on("pageerror", (e) => huErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "hurricanes");
+    if (!realEntry) fail("no hurricanes entry in datacore/layers.json");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    let mode = "empty";
+    const calls = [];
+    await page.route("**/api/data/hurricanes", (route) => {
+      calls.push(mode);
+      const now = new Date().toISOString();
+      const body = mode === "empty"
+        ? { kind: "raw", source: "NHC", checked_at: now, ok: true, storms: [], features: { type: "FeatureCollection", features: [] } }
+        : payloadFromFixture(fx, now);
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
+    });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const IDS = ["hurricanes-cone", "hurricanes-cone-line", "hurricanes-wind", "hurricanes-wind-line", "hurricanes-past", "hurricanes-track", "hurricanes-points"];
+    const mapState = () => page.evaluate((ids) => {
+      const m = window.__vtMap;
+      const layers = ids.filter((id) => { try { return !!m.getLayer(id); } catch { return false; } });
+      let src = false, n = 0, icon = null, dash = null;
+      try { const s = m.getSource("hurricanes"); src = !!s; n = s?._data?.features?.length ?? s?.serialize?.().data?.features?.length ?? 0; } catch {}
+      try { icon = JSON.stringify(m.getLayoutProperty("hurricanes-points", "icon-image")); } catch {}
+      try { dash = JSON.stringify(m.getPaintProperty("hurricanes-track", "line-dasharray")); } catch {}
+      return { layers, src, n, icon, dash };
+    }, IDS);
+    const rowText = () => page.evaluate(() => (document.querySelector('[data-vt-layer="hurricanes"]')?.textContent || "").replace(/\s+/g, " "));
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), kind: c.getAttribute("data-vt-detail-card"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        open: !!c.querySelector(".vt-card-detbody"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickEye = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      // the eye at the centre of the map, so neither the layers panel nor the legend lies over it
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-84.3, 25.8], zoom: 5.2, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["hurricanes-points"] })) {
+              if (f.properties.when !== "current") continue;
+              const px = m.project(f.geometry.coordinates);
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) {
+        await page.screenshot({ path: path.join(OUT, `data-hurricanes-nospot-${w}.png`) }).catch(() => {});
+        fail(`${w}: the current position of Milton did not render / is covered`); return;
+      }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) {
+        await page.screenshot({ path: path.join(OUT, `data-hurricanes-miss-${w}.png`) }).catch(() => {});
+        fail(`${w}: clicking the storm opened no card`); return;
+      }
+      let c = await readCard();
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(250);
+        c = await readCard();
+      }
+      huInfo[`card${w}`] = { title: c?.title, kind: c?.kind, facts: c && c.facts };
+      if (c?.title !== "Major hurricane Milton (Category 4)") fail(`${w}: card title "${c?.title}"`);
+      if (c?.kind !== "hurricane") fail(`${w}: card kind ${c?.kind}`);
+      for (const k of ["Classification", "Max sustained wind", "Central pressure", "Movement", "Advisory", "34-kt winds extend", "64-kt winds extend"]) if (!c?.facts[k]) fail(`${w}: the card has no "${k}" row`);
+      if (!/^125 kt/.test(c?.facts["Max sustained wind"] || "")) fail(`${w}: max wind reads "${c?.facts["Max sustained wind"]}"`);
+      if (!/^931 hPa/.test(c?.facts["Central pressure"] || "")) fail(`${w}: pressure reads "${c?.facts["Central pressure"]}"`);
+      if (!/ago\)/.test(c?.facts["Advisory"] || "")) fail(`${w}: the advisory has no age: "${c?.facts["Advisory"]}"`);
+      if (/\bundefined\b|NaN|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: path.join(OUT, `data-hurricanes-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layers.length || before.src) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before the layer is switched on`);
+      // (1) the off-season truth
+      if (!(await flip("hurricanes", true))) fail("the layer toggle never landed");
+      let txt = "";
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(300); txt = await rowText(); if (/No active tropical cyclones/.test(txt)) break; }
+      huInfo.emptyRow = txt.slice(0, 200);
+      if (!/No active tropical cyclones \(NHC, checked \d{2}:\d{2}Z\)/.test(txt)) fail(`empty state not stated with its check time: "${txt.slice(0, 160)}"`);
+      const empty = await mapState();
+      if (empty.n) fail(`empty payload drew ${empty.n} features`);
+      await page.screenshot({ path: path.join(OUT, "data-hurricanes-empty-1440.png") }).catch(() => {});
+      if (!(await flip("hurricanes", false))) fail("the layer would not switch off (empty)");
+      await page.waitForTimeout(600);
+      // (2) the real archived advisory
+      mode = "fixture";
+      if (!(await flip("hurricanes", true))) fail("the layer toggle never landed (fixture)");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layers.length === IDS.length && st.n) break; }
+      huInfo.layer = st;
+      if (st.layers.length !== IDS.length) fail(`expected ${IDS.length} style layers, got ${JSON.stringify(st.layers)}`);
+      for (const icon of ["vt-tc-hurricane", "vt-tc-storm", "vt-tc-depression", "vt-tc-other"]) if (!(st.icon || "").includes(icon)) fail(`the icon expression does not draw ${icon}`);
+      if (!st.dash || st.dash === "null") fail("the forecast track is not dashed");
+      const legend = await page.evaluate(() => ["vt-tc-hurricane", "vt-tc-storm", "vt-tc-depression", "vt-tc-other"].filter((i) => document.querySelector(`.vt-legend-item[data-vt-icon="${i}"]`)).length);
+      if (legend !== 4) fail(`the legend lists ${legend} of the 4 storm classes`);
+      huInfo.row = (await rowText()).slice(0, 200);
+      if (!/FIXTURE \(archived advisory\): Major hurricane Milton \(Cat 4\)/.test(huInfo.row)) fail(`status row reads "${huInfo.row}"`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80, 27.5], zoom: 4.3, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      const drawn = await page.evaluate(() => {
+        const m = window.__vtMap; const out = {};
+        for (const id of ["hurricanes-cone", "hurricanes-wind", "hurricanes-track", "hurricanes-past", "hurricanes-points"]) { try { out[id] = m.queryRenderedFeatures({ layers: [id] }).length; } catch { out[id] = -1; } }
+        return out;
+      });
+      huInfo.drawn = drawn;
+      for (const [id, n] of Object.entries(drawn)) if (!(n > 0)) fail(`${id} rendered nothing over Florida`);
+      await page.screenshot({ path: path.join(OUT, "data-hurricanes-1440.png") }).catch(() => {});
+      await clickEye(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickEye(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("hurricanes", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layers.length || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of huErrors) fail("pageerror: " + e);
+    console.log("\n[HURRICANES] " + JSON.stringify(huInfo) + (huFailures.length ? "\n  ✗ " + huFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-hurricanes", width: 1440, label: "hurricanes", screenshot: path.join(OUT, "data-hurricanes-1440.png"),
+                   tti: null, perf: {}, failures: huFailures, warnings: [], info: { hurricanes: huInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real

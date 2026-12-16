@@ -220,7 +220,7 @@ test("the DETAILS expander exists only on the side card; the phone page always r
 // component and no MapLibre popup on the map page. (The Space View body and landing-site cards are the
 // separate space frame, listed in the PR as the follow-up.)
 const INVENTORY = [
-  "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert",
+  "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert", "hurricane",
   "satellite", "coverage", "quake", "volcano", "buoy", "place", "superfund", "nuketest", "waterviolator", "pfas",
   "radiation", "nukeaccident", "nukefacility", "port", "celestial", "military_installation", "methaneplume",
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",
