@@ -5,6 +5,7 @@
 // text are passed through verbatim, never rewritten here. Hermetic (no
 // DOM / map), unit-tested with `npx tsx --test`.
 import { tokenColor } from "./designTokens";
+import { fmtDateTime } from "./timeDisplay";
 
 export interface WaitingVesselRow {
   mmsi: string; name: string | null; wait_h: number; since: string;
@@ -110,7 +111,7 @@ export function anchorageCardPart(a: AnchoragePortRow, rule?: string, caveat?: s
   lines.push(trend
     ? `  At anchor, daily mean, ${(a.series || []).length} d: ${trend}\n  (${sampled} d recorded; · = no record that day)`
     : "  Daily series: recording started — no full day yet");
-  if (generatedAt) lines.push(`  As of ${generatedAt.slice(0, 16).replace("T", " ")}Z`);
+  if (generatedAt) lines.push(`  As of ${fmtDateTime(Date.parse(generatedAt))}`); // the Local / Zulu setting applies (lib/timeDisplay.ts)
   if (rule) lines.push(`\nRule: ${rule}`);
   if (caveat) lines.push(caveat);
   return { stats, lines };

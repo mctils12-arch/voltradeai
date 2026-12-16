@@ -344,7 +344,7 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
-import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel } from "@/lib/timeDisplay";
+import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
@@ -15018,7 +15018,7 @@ export default function DataMapPage() {
           `${Math.round(d.window_hours / 24)}d: ${d.visits_completed} completed calls · ${d.in_port_now} in port now · ` +
           `${d.anomaly_count} anomaly flag${d.anomaly_count === 1 ? "" : "s"} (${d.vessels_seen} vessels archived)` +
           (anchPayload?.ports ? ` · ${(anchPayload.ports || []).reduce((s, x) => s + x.waiting_now, 0)} waiting at anchor` +
-            (anchPayload.generated_at ? ` (as of ${anchPayload.generated_at.slice(11, 16)}Z)` : "") : ""));
+            (anchPayload.generated_at ? ` (as of ${fmtClock(Date.parse(anchPayload.generated_at))})` : "") : ""));
       } catch {
         if (!stop) setStatus("portdwell", "error");
       }
