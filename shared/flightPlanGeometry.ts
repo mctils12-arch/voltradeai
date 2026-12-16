@@ -14,6 +14,11 @@
 // with altEstimated=true; a re-planned path is a prediction and its inserted
 // points carry altM=null (estimated later) until a real altitude exists.
 
+// The spherical primitives live in ONE place (shared/geodesic.ts, 2026-12-16);
+// re-exported here so every existing import keeps working unchanged.
+import { normLon, interpolateGC } from "./geodesic";
+export { normLon, interpolateGC, unwrapLons } from "./geodesic";
+
 export const EARTH_RADIUS_NM = 3440.065;
 export const FT_PER_M = 3.28084;
 const D2R = Math.PI / 180;
@@ -58,7 +63,6 @@ const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[
 const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
 const scale = (a: V3, s: number): V3 => [a[0] * s, a[1] * s, a[2] * s];
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const add = (a: V3, b: V3): V3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 function unit(a: V3): V3 | null {
   const l = len(a);
   return l < 1e-15 ? null : scale(a, 1 / l);
@@ -68,12 +72,6 @@ function unit(a: V3): V3 | null {
 const angle = (a: V3, b: V3) => Math.atan2(len(cross(a, b)), dot(a, b));
 
 // ── scalar helpers ──────────────────────────────────────────────────────────
-/** normalize a longitude to [-180, 180) */
-export function normLon(lon: number): number {
-  if (!Number.isFinite(lon)) return lon;
-  if (lon >= -180 && lon < 180) return lon; // exact passthrough: no float drift on in-range input
-  return (((lon + 180) % 360) + 360) % 360 - 180;
-}
 
 /** absolute difference between two bearings, in [0, 180] */
 export function angleDiffDeg(a: number, b: number): number {
@@ -104,20 +102,6 @@ export function destinationPoint(a: LatLon, brgDeg: number, distNm: number): Lat
   return { lat: la2 * R2D, lon: normLon(lo2 * R2D) };
 }
 
-/** point at fraction f (0..1) along the great circle a -> b */
-export function interpolateGC(a: LatLon, b: LatLon, f: number): LatLon {
-  const va = toV(a), vb = toV(b);
-  const d = angle(va, vb);
-  if (d < 1e-12) return { lat: a.lat, lon: normLon(a.lon) };
-  const s = Math.sin(d);
-  if (s < 1e-12) {
-    // antipodal: the great circle is undefined — linear fallback keeps the
-    // function total (no flight plan is antipodal in one segment)
-    return { lat: a.lat + (b.lat - a.lat) * f, lon: normLon(a.lon + (b.lon - a.lon) * f) };
-  }
-  const k1 = Math.sin((1 - f) * d) / s, k2 = Math.sin(f * d) / s;
-  return toLL(add(scale(va, k1), scale(vb, k2)));
-}
 
 /** Great-circle polyline a -> b, both endpoints included, spaced <= stepNm.
  *  A zero-length pair returns the single point [a]. */
@@ -167,22 +151,6 @@ export function densifyPlan(points: PlanPoint[], stepNm = 50): PlanPoint[] {
   return out;
 }
 
-/** Make longitudes continuous (neighbor deltas < 180°) for rendering a line
- *  across the antimeridian. Returns copies; lats untouched. */
-export function unwrapLons<T extends LatLon>(points: T[]): T[] {
-  const out: T[] = [];
-  let prev: number | null = null;
-  for (const p of points) {
-    let lon = p.lon;
-    if (prev != null) {
-      while (lon - prev > 180) lon -= 360;
-      while (lon - prev < -180) lon += 360;
-    }
-    out.push({ ...p, lon });
-    prev = lon;
-  }
-  return out;
-}
 
 // ── cross-track ─────────────────────────────────────────────────────────────
 export interface CrossTrackResult {
