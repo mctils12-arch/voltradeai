@@ -2983,6 +2983,30 @@
    "description": "Latest wave height, period, and pressure readings from ~889 NDBC/C-MAN stations worldwide. Raw observations as published; missing sensors reported as no-data, never zero."
   },
   {
+   "id": "cameras_caltrans",
+   "name": "Caltrans traffic cameras (California)",
+   "kind": "raw",
+   "status": "live",
+   "group": "cameras",
+   "costTier": "light",
+   "source": "Caltrans CWWP2 CCTV feeds, all 12 districts (published by California DOT for commercial ISPs, media and the public; keyless)",
+   "description": "About 3,600 California state-highway cameras as Caltrans publishes them. Far out the map shows counts per area, mid zoom one camera icon each, close zoom the route and direction-of-travel label. Caltrans publishes the road's direction of travel, NOT where a camera points, so every Caltrans camera is drawn un-rotated with no arrow or cone. Placed where Caltrans puts it (flagged unsnapped until the road layer's snap step lands). Tap a camera for a floating viewer: latest still loaded only on open, its age from Caltrans' own image timestamp, refreshed at Caltrans' 5-minute period and stopped when closed or off-screen; Caltrans' HLS live video where the browser plays it natively. Out-of-service cameras are grey. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "State-published traveler information (Caltrans CWWP2), commercial_ok true in datacore/attributions.json; Conditions of Use page to re-read at monetization",
+    "coverage": "California state highways, Caltrans districts 1-12",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "ocean_sensors",
    "name": "Underwater sensors (floats, sea-floor stations, hydrophones)",
    "kind": "raw",
