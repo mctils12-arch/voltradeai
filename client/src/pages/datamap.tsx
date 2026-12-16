@@ -173,6 +173,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 // satellite SMOOTH SKY honesty model applied to the 15s aircraft poll.
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
+import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
@@ -5765,7 +5766,10 @@ export default function DataMapPage() {
   const updateFlightTail = (frameNowMs?: number) => {
     const map = mapRef.current;
     const layer = flightTrackRef.current;
-    const st = trackSamplesRef.current;
+    // only the SELECTED plane's own recorded track (2026-12-08): until a newly
+    // clicked plane's track read lands, the held one is the previous plane's
+    // and its last fix must not anchor this plane's tail (lib/air/selectedTrack)
+    const st = ownTrack(trackSamplesRef.current, airCrumbsRef.current.id);
     if (!map || !layer) return;
     try {
       const fid = airCrumbsRef.current.id;
@@ -5847,8 +5851,12 @@ export default function DataMapPage() {
     const map = mapRef.current;
     const layer = flightTrackRef.current;
     const tag = flightTagRef.current;
-    const st = trackSamplesRef.current;
     const det = detailRef.current;
+    // the card reads only its OWN plane's recorded track (2026-12-08, "an
+    // older version of the card when first clicked on"): the previous plane's
+    // track is still held until this plane's read lands, and its vertical
+    // rate / last altitude / speed painted under the new title
+    const st = ownTrack(trackSamplesRef.current, det?.trailId);
     if (!map || !layer) return;
     const hasTrack = !!st && st.samples.length > 0;
     const lvSel = airFollowLiveRef.current;
@@ -6316,6 +6324,11 @@ export default function DataMapPage() {
     if (detailTrailKind === "aircraft" && detailTrailId) {
       if (airCrumbsRef.current.id !== detailTrailId) {
         airCrumbsRef.current = { id: detailTrailId, crumbs: [] };
+        // the previous plane's position sentence and 2x2 readouts are not
+        // this plane's; the next tick writes this plane's own (2026-12-08).
+        // The cells are reset in place, never remounted (lib/air/selectedTrack)
+        syncPlaneNote(null);
+        resetFlightReadouts(flightGridRef.current);
         // CURTAIN SEED (repair 2026-08-05, diagnosis wf_c7f2a61b-16c —
         // "the curtain is not up to the plane"): the live tail used to wait
         // for the NEXT poll's onData to learn the plane's fix, leaving the
@@ -10650,6 +10663,12 @@ export default function DataMapPage() {
           zoom: (() => { try { return Number(mapRef.current?.getZoom().toFixed(1)); } catch { return null; } })(),
           terrain: (() => { try { return !!(mapRef.current as any)?.getTerrain?.(); } catch { return null; } })(),
         });
+        // A DIFFERENT PLANE than the open card (2026-12-08, owner: "it seemed
+        // to display an older version of the card when first clicked on"):
+        // drop the previous plane's track, profile, marker and tag NOW. They
+        // were kept until this plane's own track read landed, and the card,
+        // tail and profile drew them under the new plane's title meanwhile.
+        if (isPlaneSwitch(detailRef.current, p?.icao24)) clearTrail();
         const cls = AIRCRAFT_CLASS_LABEL[(p.cls || "unknown") as keyof typeof AIRCRAFT_CLASS_LABEL] || "Aircraft";
         const dossierKey = `aircraft:${p.icao24}:${Date.now()}`;
         // CLICK-TO-FRAME + AUTO-FOLLOW (human 2026-07-20 round 2: "when you
@@ -16645,7 +16664,8 @@ export default function DataMapPage() {
           // any pitch/exaggeration (live report 2026-07-21 — the ground-
           // shadow center pushed the rendered plane to the screen edge).
           if (!flightFollowRef.current) return null;
-          const st = trackSamplesRef.current;
+          // never the previous plane's track (lib/air/selectedTrack, 2026-12-08)
+          const st = ownTrack(trackSamplesRef.current, detailRef.current?.trailId);
           if (!st || st.samples.length === 0) return null;
           const clock = flightClockRef.current;
           const m0 = mapRef.current;
