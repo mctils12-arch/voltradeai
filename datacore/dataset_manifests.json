@@ -6804,6 +6804,63 @@
    },
    "built_at_from": "commit"
   },
+  "roads_us": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "roads_us",
+   "version": "20261216T081624Z-09ca1fb5",
+   "status": "published",
+   "built_at": "2026-12-16T08:16:24Z",
+   "builder": {
+    "script": "scripts/roads_build.py",
+    "git_sha": "6adc209c178840576b662bae4a354d3b161fd49f",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "FHWA Highway Performance Monitoring System, full spatial data (data year 2024, per state, geo.dot.gov)",
+     "as_of": "2026-12-16",
+     "licence": "US government work (public domain)",
+     "id": "hpms",
+     "url": "https://geo.dot.gov/server/rest/services/Hosted",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 443184
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "US government work (public domain)",
+   "attribution": "FHWA Highway Performance Monitoring System (state DOT submissions)",
+   "feature_count": 443184,
+   "coverage": {
+    "by_class.freeway": 15278,
+    "by_class.interstate": 17568,
+    "by_class.minor": 251700,
+    "by_class.principal": 158638,
+    "km": 940361,
+    "states": 52
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/roads_us.meta.json",
+     "bytes": 1822,
+     "sha256": "561e65b95189f82453a26b42ceb64bb95c2f6d3dc9ccf2e732e92a669d20f72a"
+    },
+    {
+     "path": "client/public/tiles/roads_us.pmtiles",
+     "bytes": 81785816,
+     "sha256": "ce31c586a6a420213f6fe0bd27ab6348ad0d1e92fdd13dbad62f6c021fd17acd"
+    }
+   ],
+   "bytes": 81787638,
+   "content_hash": "sha256:09ca1fb56d1c8837b50eeb631769c42c0f8ef10df23ae864f033ed0f2aa64ce3",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "seafloor_gebco_mariana": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "seafloor_gebco_mariana",

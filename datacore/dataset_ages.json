@@ -230,6 +230,13 @@
    "source_date": "2026-07-12",
    "feature_count": 76
   },
+  "roads_us": {
+   "dataset_id": "roads_us",
+   "version": "20261216T081624Z-09ca1fb5",
+   "built_at": "2026-12-16T08:16:24Z",
+   "source_date": "2026-12-16",
+   "feature_count": 443184
+  },
   "seafloor_gebco_mariana": {
    "dataset_id": "seafloor_gebco_mariana",
    "version": "20260716T035027Z-812fe0e8",

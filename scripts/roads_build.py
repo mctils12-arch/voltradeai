@@ -396,8 +396,11 @@ def manifest_inputs(meta):
     coverage = {"km": meta.get("km") or 0, "states": len(meta.get("states") or [])}
     for k, v in (meta.get("by_class") or {}).items():
         coverage[f"by_class.{k}"] = v
-    sources = [{"id": "hpms", "name": "FHWA Highway Performance Monitoring System, full spatial data (per state, geo.dot.gov)",
-                "url": "https://geo.dot.gov/server/rest/services/Hosted", "as_of": str(max(years.values())) if years else None,
+    yrs = sorted(set(years.values()))
+    yr_words = (f"data year {yrs[0]}" if len(yrs) == 1 else f"data years {yrs[0]}-{yrs[-1]}") if yrs else "data year n/a"
+    # as_of = the day the build read the service (the age the map shows); the HPMS data year is in the name
+    sources = [{"id": "hpms", "name": f"FHWA Highway Performance Monitoring System, full spatial data ({yr_words}, per state, geo.dot.gov)",
+                "url": "https://geo.dot.gov/server/rest/services/Hosted", "as_of": (meta.get("built_at") or "")[:10] or None,
                 "licence": "US government work (public domain)", "commercial_use": True, "share_alike": False,
                 "feature_count": meta.get("segments") or 0}]
     return {"sources": sources, "licence": "US government work (public domain)",
