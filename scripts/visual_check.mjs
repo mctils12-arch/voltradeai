@@ -11074,6 +11074,131 @@ async function main() {
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
   }
 
+  // ── SEA SURFACE TEMPERATURE battery ([PRODUCT] 2026-12-16; the /data map's sst layer — NASA GIBS GHRSST MUR L4
+  // through gibs.ts + lib/seaSurfaceTemp.ts) ─────────────────────────────────────────────────────────────────────
+  // Nothing drawn while off; switched on, ONE raster layer on the GIBS MUR tile template at the layer's verified
+  // matrix set (Level7), inserted BELOW the first symbol/line layer (a translucent field under the points), at the
+  // field-default opacity; the legend shows GIBS's colour bar with five ticks in the viewer's unit system and the date;
+  // the panel carries the day scrubber; switching the site units flips the ticks °F <-> °C. Switched off, layer and
+  // source go. Legend fits at 1440, 768 and 390. `--page sst` runs it alone.
+  if (!only || only === "data" || only === "sst") {
+    const sstFailures = [];
+    const sstInfo = {};
+    const fail = (m) => sstFailures.push("sea surface temperature: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const sstErrors = [];
+    page.on("pageerror", (e) => sstErrors.push(e.message));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "sst");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = null;
+      try {
+        const ls = m.getStyle().layers || [];
+        const i = ls.findIndex((l) => l.id === "gibs-sst");
+        if (i >= 0) {
+          const firstMarker = ls.findIndex((l) => ["symbol", "circle", "line"].includes(l.type) && l.id !== "gibs-sst");
+          layer = { type: ls[i].type, index: i, firstMarker, opacity: m.getPaintProperty("gibs-sst", "raster-opacity") };
+        }
+      } catch {}
+      try { const s = m.getSource("gibs-sst"); if (s) src = { tiles: s.tiles || s._options?.tiles || null, maxzoom: s.maxzoom }; } catch {}
+      return { layer, src };
+    });
+    const legend = () => page.evaluate(() => {
+      const el = document.querySelector(".vt-legend-sst");
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const bar = el.querySelector(".vt-legend-sst-bar");
+      const ticks = Array.from(el.querySelectorAll(".vt-legend-sst-ticks span"));
+      const tr = ticks.map((t) => t.getBoundingClientRect());
+      return {
+        ticks: ticks.map((t) => t.textContent), bg: bar ? getComputedStyle(bar).backgroundImage.slice(0, 60) : null,
+        w: Math.round(r.width), tickOut: tr.some((b) => b.left < r.left - 1 || b.right > r.right + 1),
+        note: Array.from(document.querySelectorAll(".vt-legend-note")).map((n) => n.textContent).find((t) => /GHRSST/.test(t)) || null,
+      };
+    });
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before switched on: ${JSON.stringify(before)}`);
+      if (!(await flip("sst", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); st = await mapState(); if (st.layer && st.src) break; }
+      sstInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "raster") fail(`expected one raster layer, got ${JSON.stringify(st)}`);
+      const url = JSON.stringify(st?.src?.tiles || "");
+      if (!/GHRSST_L4_MUR_Sea_Surface_Temperature\/default\/\d{4}-\d{2}-\d{2}\/GoogleMapsCompatible_Level7\/\{z\}\/\{y\}\/\{x\}\.png/.test(url)) fail(`tile template is ${url}`);
+      if (st?.src?.maxzoom !== 7) fail(`source maxzoom ${st?.src?.maxzoom}, expected the native 7`);
+      if (st?.layer && st.layer.firstMarker >= 0 && st.layer.index > st.layer.firstMarker) fail("raster drawn ABOVE point/line layers");
+      if (st?.layer && !(st.layer.opacity > 0 && st.layer.opacity < 1)) fail(`opacity ${st?.layer?.opacity} is not translucent`);
+      const scrub = await page.locator('[aria-label="Sea surface temperature date"]').count();
+      if (!scrub) fail("no day scrubber in the panel");
+      let lg = await legend();
+      sstInfo.legend1440 = lg;
+      if (!lg) fail("no colour bar in the legend");
+      else {
+        if (lg.ticks.length !== 5) fail(`${lg.ticks.length} ticks`);
+        if (!/gradient/.test(lg.bg || "")) fail("bar has no gradient");
+        if (!lg.note || !/\d{4}-\d{2}-\d{2}/.test(lg.note)) fail("legend does not state the date");
+        if (lg.tickOut) fail("1440: a tick label spills out of the bar");
+        // the site units setting flips the ticks (one setting everywhere, lib/units.ts)
+        const toMetric = !/°C/.test(lg.ticks.join(" "));
+        await page.locator('[aria-label="Unit system"] button', { hasText: toMetric ? "°C" : "°F" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(400);
+        const flipped = await legend();
+        sstInfo.ticksAfterUnits = flipped?.ticks;
+        if (!flipped || !(toMetric ? /°C/ : /°F/).test(flipped.ticks.join(" "))) fail(`units switch did not flip the ticks: ${JSON.stringify(flipped?.ticks)}`);
+        await page.locator('[aria-label="Unit system"] button', { hasText: toMetric ? "°F" : "°C" }).first().click({ timeout: 2000 }).catch(() => {});
+      }
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-60, 25], zoom: 2.2, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(1500);
+      await page.screenshot({ path: path.join(OUT, "data-sst-1440.png") }).catch(() => {});
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        const l2 = await legend();
+        sstInfo[`legend${w}`] = l2 && { ticks: l2.ticks, w: l2.w, tickOut: l2.tickOut };
+        if (l2 && l2.tickOut) fail(`${w}: a tick label spills out of the bar`);
+        await page.screenshot({ path: path.join(OUT, `data-sst-${w}.png`) }).catch(() => {});
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("sst", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of sstErrors) fail("pageerror: " + e);
+    console.log("\n[SEA SURFACE TEMP] " + JSON.stringify(sstInfo) + (sstFailures.length ? "\n  ✗ " + sstFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-sst", width: 1440, label: "sea-surface-temp", screenshot: path.join(OUT, "data-sst-1440.png"),
+                   tti: null, perf: {}, failures: sstFailures, warnings: [], info: { sst: sstInfo } });
+  }
+
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,
   // client/public/platforms/offshore_platforms.json via lib/offshorePlatforms.ts) ─────────────────────────
   // Owner 2026-12-07: "add oil rigs and pipe lines and the info on them". Driven through the real map with the real

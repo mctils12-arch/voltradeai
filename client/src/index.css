@@ -2510,6 +2510,14 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-legend-item img { display: inline-block; }
 .vt-legend-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .vt-legend-note { font-size: 9.5px; color: var(--text-tertiary); display: inline-flex; align-items: center; }
+/* sea surface temperature colour bar (2026-12-16; lib/seaSurfaceTemp.ts —
+   GIBS's own colour map, ticks in the viewer's unit system) */
+.vt-legend-sst { display: block; width: 100%; padding: 2px 0 14px; position: relative; }
+.vt-legend-sst-bar { display: block; height: 8px; border-radius: 2px; width: 100%; }
+.vt-legend-sst-ticks { position: absolute; left: 0; right: 0; top: 12px; height: 12px; }
+.vt-legend-sst-ticks span:first-child { transform: none; }
+.vt-legend-sst-ticks span:last-child { transform: translateX(-100%); }
+.vt-legend-sst-ticks span { position: absolute; transform: translateX(-50%); font-size: 9.5px; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* O6 follow tools — minimizable cluster shown while a satellite is focused.
    Round 7: whole cluster drags; default spot bottom-CENTER so it never shares

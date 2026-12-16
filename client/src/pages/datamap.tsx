@@ -308,6 +308,8 @@ import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outco
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
 // (night lights) is the first consumer; G2b-h reuse this same helper.
 import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibsLatestScanTime, GIBS_NIGHTLIGHTS, GIBS_VEGETATION } from "@/lib/gibs";
+import { gibsLatestDate as sstGibsLatestDate, gibsServedDate as sstGibsServedDate } from "@/lib/gibs";
+import { GIBS_SST, SST_MAX_ZOOM, SST_LATENCY_DAYS, SST_SOURCE, SST_LAYER, sstGradientCss, sstTicks, sstStatus, bindDisposeMap as sstBindDispose, dispose as sstDispose } from "@/lib/seaSurfaceTemp";
 import { useGibsDateClamp } from "@/lib/gibsLatest";
 import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, drawnEsriZoom, ESRI_IMAGERY_TILES, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
 import { attachImageryZoomLimit, imageryZoomStop } from "@/render/imageryZoomLimit";
@@ -1039,6 +1041,7 @@ const LAYER_GROUP: Record<string, string> = {
   aerosol: "environmental",
   vegetation: "environmental",
   soilmoisture: "environmental",
+  sst: "environmental",
   no2: "environmental",
   so2: "environmental",
   firetemp: "environmental",
@@ -1663,6 +1666,7 @@ interface LegendPanelProps {
   aerosolDate: string;
   vegetationDate: string;
   soilmoistureDate: string;
+  sstDate: string;
   no2Date: string;
   so2Date: string;
   floodsDate: string;
@@ -1697,7 +1701,7 @@ interface LegendPanelProps {
 const LegendPanel = memo(function LegendPanel({
   aeroLegendTitle, aeroLegendEdition,
   legendOpen, setLegendOpen, enabled, airFilter, setAirFilter,
-  nightlightsDate, aerosolDate, vegetationDate, soilmoistureDate, no2Date,
+  nightlightsDate, aerosolDate, vegetationDate, soilmoistureDate, sstDate, no2Date,
   so2Date,
   floodsDate,
   firetempScanTime, tempUnitF, windArrows, orbitalGpRef, gpVersion,
@@ -2161,6 +2165,18 @@ const LegendPanel = memo(function LegendPanel({
                   <>
                     <span className="vt-legend-chip"><i style={{ background: "#2b6cb0" }} /> Soil Moisture (SMAP)</span>
                     <span className="vt-legend-note">(~6-day lag, NASA GIBS/SMAP — {soilmoistureDate})</span>
+                  </>
+                )}
+                {enabled.sst && (
+                  <>
+                    <span className="vt-legend-chip" data-vt-sst-legend>Sea surface temperature</span>
+                    <span className="vt-legend-sst" aria-label="Sea surface temperature colour scale, NASA GIBS colour map">
+                      <i className="vt-legend-sst-bar" style={{ background: sstGradientCss() }} />
+                      <span className="vt-legend-sst-ticks">
+                        {sstTicks().map((t) => <span key={t.pct} style={{ left: `${t.pct}%` }}>{t.label}</span>)}
+                      </span>
+                    </span>
+                    <span className="vt-legend-note">(GHRSST MUR L4 daily, ~{SST_LATENCY_DAYS}-day lag, NASA GIBS — {sstDate}; colour scale only)</span>
                   </>
                 )}
                 {enabled.no2 && (
@@ -3790,6 +3806,10 @@ export default function DataMapPage() {
   // back a conservative 7 days (SOIL_LATENCY_DAYS) rather than "yesterday" —
   // otherwise the scrubber would default to a guaranteed-blank tile.
   const [soilmoistureDate, setSoilmoistureDate] = useState<string>(() => gibsDefaultDate(Date.now(), SOIL_LATENCY_DAYS));
+  // sea surface temperature (GIBS GHRSST MUR L4): requested day + the newest
+  // day GIBS says it has (null until read — never guessed)
+  const [sstDate, setSstDate] = useState<string>(() => gibsDefaultDate(Date.now(), SST_LATENCY_DAYS));
+  const [sstLatest, setSstLatest] = useState<string | null>(null);
   // worldview_globe.md G2g: tropospheric NO2 column (TROPOMI). Daily, ~1-day
   // lag like the other daily layers — the charter's "genuinely differentiated"
   // layer (industrial/traffic combustion throughput nowcast).
@@ -3865,6 +3885,7 @@ export default function DataMapPage() {
     aerosol: "gibs-aerosol",
     vegetation: "gibs-vegetation",
     soilmoisture: "gibs-soilmoisture",
+    sst: SST_LAYER,
     no2: "gibs-no2",
     so2: "gibs-so2",
     floods: "gibs-floods",
@@ -7412,6 +7433,58 @@ export default function DataMapPage() {
       setStatus("soilmoisture", "error");
     }
   }, [enabled.soilmoisture, soilmoistureDate, mapReady, setStatus]);
+
+  // ── sea surface temperature (RAW raster field; NASA GIBS GHRSST MUR L4 via
+  // the shared gibs.ts factory + MapLibre's raster tile path, like the fields
+  // above — lib/seaSurfaceTemp.ts). PNG at GoogleMapsCompatible_Level7, ~2-day
+  // lag: on enable, GIBS's own newest date (layer-time-actual) clamps the
+  // request so the default never asks for an unpublished, blank day. Inserted
+  // under the first point/line layer (translucent field under the symbols).
+  // Colour scale only — GIBS has no value endpoint for this layer. ──
+  useEffect(() => {
+    if (!enabled.sst) return;
+    let stop = false;
+    sstGibsLatestDate(GIBS_SST).then((latest) => {
+      if (stop || !latest) return;
+      setSstLatest(latest);
+      setSstDate((d) => sstGibsServedDate(d, latest).date);
+    });
+    return () => { stop = true; };
+  }, [enabled.sst]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    sstBindDispose(map as any);
+    if (!enabled.sst) {
+      sstDispose();
+      setStatus("sst", "off");
+      return;
+    }
+    try {
+      sstDispose();
+      map.addSource(SST_SOURCE, {
+        type: "raster", tiles: [gibsTileUrl(GIBS_SST, sstDate)], tileSize: 256, maxzoom: SST_MAX_ZOOM,
+        attribution: "Sea surface temperature · GHRSST L4 MUR (JPL) · NASA GIBS/ESDIS (public domain)",
+      } as any);
+      const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
+      map.addLayer({
+        id: SST_LAYER, type: "raster", source: SST_SOURCE,
+        paint: { "raster-opacity": opacityOf("sst") / 100, "raster-fade-duration": 250 },
+      } as any, firstMarker?.id);
+      setStatus("sst", "active", undefined, sstStatus(sstDate, sstDate === sstLatestRef.current));
+    } catch (e) {
+      console.warn("[sst] layer add failed:", e);
+      setStatus("sst", "error");
+    }
+  }, [enabled.sst, sstDate, mapReady, setStatus]);
+  // the newest-day note follows GIBS's answer without re-adding the source
+  const sstLatestRef = useRef<string | null>(null);
+  useEffect(() => {
+    sstLatestRef.current = sstLatest;
+    if (enabled.sst && sstLatest && mapRef.current?.getLayer(SST_LAYER)) {
+      setStatus("sst", "active", undefined, sstStatus(sstDate, sstDate === sstLatest));
+    }
+  }, [sstLatest, sstDate, enabled.sst, setStatus]);
 
   // ── tropospheric NO2 (RAW; worldview_globe.md Phase G2g — NASA GIBS TROPOMI
   // via the shared gibs.ts factory. Daily, PNG at GoogleMapsCompatible_Level6;
@@ -15263,6 +15336,7 @@ export default function DataMapPage() {
     id === "aerosol" ? <CloudFog size={15} /> :
     id === "vegetation" ? <Leaf size={15} /> :
     id === "soilmoisture" ? <Droplets size={15} /> :
+    id === "sst" ? <ThermometerSun size={15} /> :
     id === "no2" ? <Factory size={15} /> :
     id === "so2" ? <FlaskConical size={15} /> :
     id === "floods" ? <Droplet size={15} /> :
@@ -15642,6 +15716,24 @@ export default function DataMapPage() {
                   aria-label="Next day"
                   disabled={gibsIsLatestAvailable(soilmoistureDate, Date.now(), SOIL_LATENCY_DAYS)}
                   onClick={() => setSoilmoistureDate((d) => gibsStepDate(d, 1))}
+                >
+                  <ChevronRight size={13} />
+                </button>
+              </div>
+            )}
+            {l.id === "sst" && (
+              <div className="vt-gibs-scrubber" role="group" aria-label="Sea surface temperature date">
+                <button
+                  aria-label="Previous day"
+                  onClick={() => setSstDate((d) => gibsStepDate(d, -1))}
+                >
+                  <ChevronLeft size={13} />
+                </button>
+                <span className="vt-gibs-scrubber-date">{sstDate} UTC</span>
+                <button
+                  aria-label="Next day"
+                  disabled={sstLatest ? sstDate >= sstLatest : gibsIsLatestAvailable(sstDate, Date.now(), SST_LATENCY_DAYS)}
+                  onClick={() => setSstDate((d) => gibsStepDate(d, 1))}
                 >
                   <ChevronRight size={13} />
                 </button>
@@ -17642,7 +17734,7 @@ export default function DataMapPage() {
             legendOpen={legendOpen} setLegendOpen={setLegendOpenPersist}
             enabled={enabled} airFilter={airFilter} setAirFilter={setAirFilter}
             nightlightsDate={nightlightsDate} aerosolDate={aerosolDate}
-            vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate}
+            vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate} sstDate={sstDate}
             no2Date={no2Date} so2Date={so2Date} floodsDate={floodsDate} firetempScanTime={firetempScanTime}
             tempUnitF={tempUnitF} windArrows={windArrows}
             orbitalGpRef={orbitalGpRef} gpVersion={gpVersion}
