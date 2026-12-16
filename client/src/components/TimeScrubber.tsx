@@ -7,6 +7,7 @@ import type maplibregl from "maplibre-gl";
 // LIVE. (lib/timeAxis; datamap subscribes.)
 import { setTimeAxis } from "@/lib/timeAxis";
 import { subscribeUnits } from "@/lib/units";
+import { fmtDateTime, subscribeTimeMode } from "@/lib/timeDisplay";
 import {
   FleetReplayController, type ReplayState,
 } from "@/lib/air/fleetReplayController";
@@ -115,10 +116,10 @@ interface SnapshotEnvelope {
   note: string; error?: string;
 }
 
-function fmtUtc(iso: string): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+/** a date + clock in the site-wide Local / Zulu setting (lib/timeDisplay.ts) */
+function fmtAt(iso: string): string {
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? fmtDateTime(ms) : iso;
 }
 
 /** Law V: how old the drawn window read is */
@@ -427,6 +428,8 @@ export default function TimeScrubber({ map, onClose }: {
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
+  // the Local / Zulu setting re-renders the clocks, the gap titles and the close-approach times
+  useEffect(() => subscribeTimeMode(() => setUnitsTick((v) => v + 1)), []);
   // Law V age readout refresh
   useEffect(() => {
     if (!isWindowMode) return;
@@ -571,7 +574,7 @@ export default function TimeScrubber({ map, onClose }: {
       )}
 
       <div className="vt-timescrub-date">
-        {atLive ? "Now" : isWindowMode ? fmtUtc(cursorIso) : fmtUtc(atIso)}
+        {atLive ? "Now" : isWindowMode ? fmtAt(cursorIso) : fmtAt(atIso)}
       </div>
 
       <div className="vt-timescrub-controls">
@@ -615,7 +618,7 @@ export default function TimeScrubber({ map, onClose }: {
                 {coverageSegments(l, manifest.window.from, manifest.window.to).map((g) => (
                   <span key={`${g.state}-${g.from}`} className={`vt-timescrub-cov-seg vt-cov-${g.state}`}
                         style={{ left: `${g.left}%`, width: `${g.width}%` }}
-                        title={`${g.state === "held" ? "recorded" : g.state === "expired" ? "past the replay retention" : "nothing recorded"}: ${fmtUtc(new Date(g.from * 1000).toISOString())} to ${fmtUtc(new Date(g.to * 1000).toISOString())}`} />
+                        title={`${g.state === "held" ? "recorded" : g.state === "expired" ? "past the replay retention" : "nothing recorded"}: ${fmtDateTime(g.from * 1000)} to ${fmtDateTime(g.to * 1000)}`} />
                 ))}
               </div>
             </div>

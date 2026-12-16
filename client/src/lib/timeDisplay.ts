@@ -123,11 +123,46 @@ export function fmtClock(ms: number, o: ClockOpts = {}): string {
   try { return fmtZoned(ms, o.localZone, o.seconds); } catch { return fmtZuluClock(ms, o.seconds); }
 }
 
+/** The calendar date "2026-12-06" at an instant in a zone (undefined = the device's own). */
+function ymdIn(ms: number, zone: string | undefined): string {
+  if (zone === "UTC") return new Date(ms).toISOString().slice(0, 10);
+  const parts = new Intl.DateTimeFormat("en-US", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone }).formatToParts(new Date(ms));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** A date and a clock time in the chosen mode, the date being the calendar
+ *  day in the displayed zone: "2026-12-06 4:40 PM EST" | "2026-12-06 16:40Z"
+ *  | "2026-12-07 8:40 AM GMT+9 at destination". The one date+time display
+ *  for the map (replay stamps, the Time Machine, status lines). */
+export function fmtDateTime(ms: number, o: ClockOpts = {}): string {
+  if (!Number.isFinite(ms)) return "—";
+  let day: string;
+  try { day = ymdIn(ms, zoneFor(o)); } catch { try { day = ymdIn(ms, o.localZone); } catch { day = new Date(ms).toISOString().slice(0, 10); } }
+  return `${day} ${fmtClock(ms, o)}`;
+}
+
+/** "2026-12-06 20:12 UTC": the FIXED-UTC record stamp, NOT the time setting.
+ *  Only for text whose exact wording a test pins (the data-quality table, the
+ *  Time Machine axis helper, the cable-ship card); new map text uses
+ *  fmtDateTime / fmtClock so the Local / Zulu setting applies. */
+export function fmtUtcStamp(ms: number): string {
+  if (!Number.isFinite(ms)) return "—";
+  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
 /** "38 min" / "2 h 5 min" / "now" for a span in ms (rounded to the minute). */
 export function fmtSpan(ms: number): string {
   const mins = Math.round(Math.abs(ms) / 60_000);
   if (mins === 0) return "now";
   return mins >= 60 ? `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ""}` : `${mins} min`;
+}
+
+/** "45 s" / "3 min": how old a read is, to the second under 90 s (the
+ *  cards' "Fetched … ago" / "Read … ago" source lines; one copy, was two). */
+export function fmtAge(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`;
 }
 
 /** "in 38 min" / "25 min ago" / "now" */

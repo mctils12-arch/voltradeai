@@ -14,8 +14,9 @@
 // Lifecycle (Law IV / definition of done): one abortable request per
 // selection and one refresh a minute while the airport stays selected;
 // deselecting aborts the request and clears the timer. No map layer, no
-// per-frame work. Times are Zulu, as the FAA publishes them.
-import { useEffect, useState } from "react";
+// per-frame work. Times follow the site-wide Local / Zulu setting (lib/timeDisplay.ts).
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { fmtAge, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import {
   AIRPORT_CODE_RE, AIRPORT_TRAFFIC_REFRESH_MS, PROGRAM_WORDS, configLine, fetchAirportTraffic, periodWords, restartWords, restrictionLine, trafficHeadline,
   type AirportTrafficView,
@@ -23,7 +24,6 @@ import {
 
 import { useCardFull } from "@/lib/detailCard";
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
-const ageWords = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 90 ? `${s} s` : `${Math.round(s / 60)} min`; };
 
 export function useAirportTraffic(opts: { code: string | null | undefined }): { row: JSX.Element | null } {
   const code = opts.code && AIRPORT_CODE_RE.test(opts.code.toUpperCase()) ? opts.code.toUpperCase() : null;
@@ -56,6 +56,8 @@ export function useAirportTraffic(opts: { code: string | null | undefined }): { 
 }
 
 function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: AirportTrafficView | null; fetchedAt: number; failed: string | null }) {
+  // program and restriction times (airportTraffic.zuluAt) follow the site-wide Local / Zulu setting
+  const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
   // NO DROPDOWNS ON A PHONE (owner 2026-12-15): the full-screen card shows the list open, growing with the page
   // (one scroller); the side card keeps the compact expander
   const full = useCardFull();
@@ -129,7 +131,7 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
             FAA traffic-management feed (SWIM TFMS), as received: {v.searched} programs and restrictions searched for {code}.
             {v.restrictions.length ? " A restriction is listed until its published end; one cancelled early can still be listed." : ""}
             {" "}{restartWords(v, v.atMs ?? now)}
-            {" "}Times are Zulu. Not for operational use. Read {ageWords(now - fetchedAt)} ago{failed ? `; the last refresh failed (${failed})` : ""}.
+            {" "}{timeMode === "zulu" ? "Times are Zulu. " : ""}Not for operational use. Read {fmtAge(now - fetchedAt)} ago{failed ? `; the last refresh failed (${failed})` : ""}.
           </div>
         </div>
       ) : null}
