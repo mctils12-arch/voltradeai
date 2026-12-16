@@ -28,6 +28,7 @@ Export a pure parser (`parseX(json) => IngestedCamera[]`) and a
 | `minStillIntervalMs` | floor between two fetches of one camera's still |
 | `stillRatePerSec`, `stillBurst` | per-source still budget — set from the source's published rate limit, else be gentle (≤ 4/s) |
 | `fetchCatalog(fetch)` | fetch + parse; throw on total failure (the service keeps last-known and logs loudly) |
+| `roadSnap` | `false` for cameras that watch no road (volcano, buoy, park webcams): never snapped, published position kept |
 
 Per camera (`IngestedCamera`, schema in `server/cameras.ts`):
 - `src_lat/src_lon` exactly as published (set `lat/lon` to the same; the
