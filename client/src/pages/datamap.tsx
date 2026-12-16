@@ -319,7 +319,7 @@ import type { MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { pickLine, clickTargetCandidates, describeLine, tzSidesAt, PICK_RADII_FINE, PICK_RADII_COARSE } from "@/lib/linePick";
 import { formatPortDetail } from "@/lib/portDetail";
-import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, type AnchoragePayload } from "@/lib/portAnchorageView";
+import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
@@ -14616,10 +14616,10 @@ export default function DataMapPage() {
               map.addSource(ANCHORAGE_SOURCE_ID, { type: "geojson", data: areas });
               const before = map.getLayer("portdwell-labels") ? "portdwell-labels" : undefined;
               map.addLayer({ id: ANCHORAGE_LAYER_IDS[0], type: "line", source: ANCHORAGE_SOURCE_ID, minzoom: 8,
-                paint: { "line-color": "#4ade80", "line-opacity": 0.55, "line-width": 1, "line-dasharray": [2, 2] } }, before);
+                paint: { "line-color": ANCHORAGE_LINE_COLOR, "line-opacity": 0.55, "line-width": 1, "line-dasharray": [2, 2] } }, before);
               map.addLayer({ id: ANCHORAGE_LAYER_IDS[1], type: "symbol", source: ANCHORAGE_SOURCE_ID, minzoom: 10,
                 layout: { "text-field": ["get", "name"], "text-font": ["Open Sans Semibold"], "text-size": 9, "symbol-placement": "point" },
-                paint: { "text-color": "#86efac", "text-halo-color": "rgba(5,10,19,0.95)", "text-halo-width": 1.2 } }, before);
+                paint: { "text-color": ANCHORAGE_LINE_COLOR, "text-halo-color": "rgba(5,10,19,0.95)", "text-halo-width": 1.2 } }, before);
             }
           } catch (e) { console.warn("[portdwell] anchorage areas unavailable:", e); }
         }
