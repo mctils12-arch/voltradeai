@@ -1,7 +1,7 @@
 // client/src/lib/vesselTrail.ts — the ship card's trail draws each transmitter as its own line (2026-12-16).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, TRAIL_OTHER_COLOR, TRAIL_LINE_COLOR } from "./vesselTrail.ts";
+import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiCollisionFlag, TRAIL_OTHER_COLOR, TRAIL_LINE_COLOR } from "./vesselTrail.ts";
 
 test("trailFeatures: the main track and each other transmitter are separate LineStrings, never one joined line", () => {
   const main = [[25.19, 60.21], [25.2, 60.21], [25.21, 60.2]];
@@ -41,4 +41,10 @@ test("trackSanityCardNote: the server's note, plus which line is the other trans
 
 test("TRAIL_LINE_COLOR colours the other transmitter orange", () => {
   assert.equal(TRAIL_LINE_COLOR[2], TRAIL_OTHER_COLOR);
+});
+
+test("mmsiCollisionFlag: the compact card's flag only when the server found another transmitter", () => {
+  assert.match(mmsiCollisionFlag({ sanity: { mmsi_collision: true } }) || "", /Two transmitters report this MMSI/);
+  assert.equal(mmsiCollisionFlag({ sanity: { mmsi_collision: false } }), null);
+  assert.equal(mmsiCollisionFlag(null), null);
 });
