@@ -25,6 +25,9 @@ page requests it, not that the page shows every field.
 Map layers: 261 in `datacore/layers.json` (258 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
+Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
+The panel shows the family as one row, and its regions are chosen on a map in the region picker
+(`client/src/components/RegionPicker.tsx`, rules in `client/src/lib/regionPicker.ts`).
 
 ## Missing: user-relevant, no UI yet (3)
 

@@ -8669,32 +8669,33 @@ async function main() {
                    tti: null, perf: {}, failures: scaleFailures, warnings: [], info: { scaleResults } });
   }
 
-  // ── BY-STATE GRID DROP-DOWN + "ALL STATES" CONTROL (2026-11-19, human:
-  // "I want the option to have all power grids for states, but the way you
-  // have all the drop-downs"). The shared fixture carries ONE generic
-  // `powergrid` layer (see the R15 note on it), so the 51 per-state rows —
-  // and the control that switches them together — were never rendered by
-  // this harness. This battery serves the REAL registry's grid layers
-  // through a per-context route override (shared FIXTURES untouched, as the
-  // layer-scale battery above does) and checks, at all three widths, what
-  // the human checks: the states sit in ONE drop-down built like its
-  // siblings, collapsed by default; the All-states control is its first
-  // row; its three positions are derived from the per-state switches; and
-  // it is reachable by keyboard and by touch. Tile requests are answered
-  // 404 on purpose: this battery is about the panel, and lib/gridMaster.ts
-  // owns the state rule (unit-tested).
-  if (!only || only === "data" || only === "gridstates") {
+  // ── REGION PICKER battery (2026-12-15, Mike: the power grid "comes as ~160
+  // separate toggles … I want a way that's easier for the user to select
+  // certain things"). Replaces the by-state drop-down + "All states" battery
+  // of 2026-11-19: those drop-downs are gone, the picker's United States node
+  // does the same job. The shared fixture carries ONE generic `powergrid`
+  // layer (see the R15 note on it), so this battery serves the REAL
+  // registry's grid layers through a per-context route override (shared
+  // FIXTURES untouched) and checks what the human checks, at 390 / 412 (S24)
+  // / 768 / 1440: the panel shows ONE row for the family and no per-region
+  // rows; "Choose regions" opens a picker that stays inside the map with the
+  // map visible; a tap on the mini-map turns the right layer id on; a
+  // continent tap switches the whole continent; search finds "North Car…";
+  // "Regions in my current view" picks exactly the regions the map shows;
+  // the cost honesty (heavy) holds; a reload keeps the selection; Escape
+  // closes. Tile requests are answered 404 on purpose: this battery is about
+  // the control; lib/regionPicker.ts owns the state rule (unit-tested).
+  if (!only || only === "data" || only === "regionpicker") {
     const registryLayers = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers;
     const gridFixture = [
       ...FIXTURES["/api/data/layers"].layers.filter((l) => l.id === "imagery"),
-      // the US master + HIFLD (Facilities), the 51 states, and Canada's
-      // provinces as the sibling drop-down the by-state one must match
-      ...registryLayers.filter((l) => /^powergrid/.test(l.id) && ["facilities", "grid", "grid_ca"].includes(l.group)),
+      ...registryLayers.filter((l) => /^powergrid/.test(l.id)),
     ];
-    const stateIds = gridFixture.filter((l) => l.group === "grid").map((l) => l.id);
-    for (const vp of WIDTHS) {
+    const regionIdsAll = gridFixture.filter((l) => /^grid(_[a-z]{2,3})?$/.test(l.group || "") && l.status === "live").map((l) => l.id);
+    const euIds = gridFixture.filter((l) => l.group === "grid_eu" && l.status === "live").map((l) => l.id);
+    for (const vp of [...WIDTHS.slice(0, 1), { w: 412, h: 915, label: "s24", touch: true }, ...WIDTHS.slice(1)]) {
       const fails = [];
-      const shot = (tag) => path.join(OUT, `data-gridstates-${vp.w}-${tag}.png`);
+      const shot = (tag) => path.join(OUT, `data-regionpicker-${vp.w}-${tag}.png`);
       const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: 1, hasTouch: vp.touch });
       const page = await ctx.newPage();
       await page.route("**/*", (route) => {
@@ -8704,114 +8705,206 @@ async function main() {
       });
       await page.route("**/api/data/layers", (route) => route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({ layers: gridFixture, server_version: "gridstates-harness" }),
+        body: JSON.stringify({ layers: gridFixture, server_version: "regionpicker-harness" }),
       }));
       await page.route("**/tiles-r2/**", (route) => route.fulfill({ status: 404, body: "" }));
-      try {
+      const press = (loc) => (vp.touch ? loc.tap({ timeout: 4000 }) : loc.click({ timeout: 4000 }));
+      const boot = async () => {
         await page.goto(`http://127.0.0.1:${port}${PAGES.data.route}`, { waitUntil: "load", timeout: 30000 });
         for (let i = 0; i < 60; i++) {
           if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
           await page.waitForTimeout(100);
         }
         await page.waitForTimeout(800);
-        if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
-        await page.waitForTimeout(250);
-        // headless renders on software GL, so the page raises its device
-        // notice; close it the way a user would, or it sits on the phone shots
         await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 800 }).catch(() => {});
-        const read = () => page.evaluate(() => {
-          const groups = [...document.querySelectorAll(".vt-layer-panel .vt-layer-group")];
-          const headOf = (g) => g.querySelector(":scope > .vt-layer-group-head");
-          const byText = (re) => groups.find((g) => re.test(headOf(g)?.textContent || ""));
-          const g = byText(/by state/i), sib = byText(/by province/i);
-          if (!g) return null;
-          const shape = (x) => x && headOf(x) ? [...headOf(x).children].map((c) => c.tagName + "." + String(c.className).replace(/ closed$/, "")).join(",") : null;
-          const ctlRow = g.querySelector('[data-vt-control="powergrid_states_all"]');
-          const sw = ctlRow?.querySelector('[role="checkbox"]');
-          const r = sw?.getBoundingClientRect();
-          const rowR = ctlRow?.getBoundingClientRect();
-          const panel = document.querySelector(".vt-layer-panel");
-          const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+        if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
+        await page.waitForSelector('.vt-layer-panel [data-vt-family="powergrid"]', { timeout: 8000 }).catch(() => {});
+        await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 500 }).catch(() => {});
+      };
+      // the picker's box, the map page's box, the panel's box, and what the picker says
+      const readPicker = () => page.evaluate(() => {
+        const p = document.querySelector("[data-testid=region-picker]");
+        const mp = document.querySelector(".vt-map-page")?.getBoundingClientRect();
+        if (!p || !mp) return null;
+        const r = p.getBoundingClientRect();
+        const panel = document.querySelector(".vt-layer-panel")?.getBoundingClientRect() || null;
+        const overlap = panel ? Math.max(0, Math.min(r.right, panel.right) - Math.max(r.left, panel.left)) * Math.max(0, Math.min(r.bottom, panel.bottom) - Math.max(r.top, panel.top)) : 0;
+        // the map's other floating controls (nav cluster, Legend, rail, search)
+        const others = [...document.querySelectorAll(".vt-nav-cluster > *, .vt-legend-float, [data-vt-rail-btn], .vt-map-search, .vt-nav-fab")]
+          .filter((o) => !p.contains(o) && getComputedStyle(o).display !== "none" && getComputedStyle(o).visibility !== "hidden")
+          .map((o) => ({ c: String(o.className).split(" ")[0], q: o.getBoundingClientRect() }))
+          .filter(({ q }) => q.width > 0 && q.height > 0 && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1)
+          .map(({ c }) => c);
+        const small = [...p.querySelectorAll("button, input")].filter((b) => { const q = b.getBoundingClientRect(); return q.width > 0 && (q.height < 44 || q.width < 44); })
+          .map((b) => (b.getAttribute("aria-label") || b.textContent || b.tagName).trim().slice(0, 30));
+        return {
+          box: { l: Math.round(r.left), t: Math.round(r.top), r: Math.round(r.right), b: Math.round(r.bottom) },
+          page: { l: Math.round(mp.left), t: Math.round(mp.top), r: Math.round(mp.right), b: Math.round(mp.bottom) },
+          inside: r.left >= mp.left - 1 && r.top >= mp.top - 1 && r.right <= mp.right + 1 && r.bottom <= mp.bottom + 1,
+          mapVisible: (mp.width * mp.height - r.width * r.height) / (mp.width * mp.height),
+          overlap: Math.round(overlap),
+          covers: others,
+          shapes: p.querySelectorAll("[data-vt-rp-shape]").length,
+          level: p.getAttribute("data-vt-rp-level"),
+          status: (p.querySelector("[data-testid=region-picker-status]")?.textContent || "").trim(),
+          small,
+          hscroll: document.documentElement.scrollWidth > innerWidth + 1,
+        };
+      });
+      const rowChecked = (id) => page.evaluate((id) => document.querySelector(`[data-vt-rp-row="${id}"] [role=checkbox]`)?.getAttribute("aria-checked") ?? null, id);
+      const famStatus = () => page.evaluate(() => (document.querySelector('[data-vt-family="powergrid"] [data-vt-family-status]')?.textContent || "").trim());
+      try {
+        await boot();
+        // (1) ONE row for the family; no per-region rows anywhere in the panel
+        //     (every group opened and every "show all" pressed first)
+        for (let i = 0; i < 40; i++) {
+          const btn = page.locator('.vt-layer-panel .vt-layer-group-head[aria-expanded="false"]').first();
+          if (!(await btn.count())) break;
+          await btn.click({ timeout: 2000 }).catch(() => {});
+        }
+        for (let i = 0; i < 40; i++) {
+          const more = page.locator(".vt-layer-panel .vt-layer-showmore").first();
+          if (!(await more.count())) break;
+          await more.click({ timeout: 2000 }).catch(() => {});
+        }
+        const panel = await page.evaluate((ids) => {
+          const p = document.querySelector(".vt-layer-panel");
+          const set = new Set(ids);
           return {
-            head: headOf(g).textContent.replace(/\s+/g, " ").trim(), expanded: headOf(g).getAttribute("aria-expanded"),
-            headTag: headOf(g).tagName, shape: shape(g), sibShape: shape(sib), sibExpanded: sib ? headOf(sib).getAttribute("aria-expanded") : null,
-            ctl: !!ctlRow, ctlFirst: !!ctlRow && g.children[1]?.contains(ctlRow), tag: sw?.tagName, checked: sw?.getAttribute("aria-checked"),
-            // the control's derived position as the page states it (none | some | all)
-            hook: g.querySelector("[data-vt-all-states]")?.getAttribute("data-vt-all-states") ?? null,
-            label: sw?.getAttribute("aria-label"), status: ctlRow?.querySelector(".vt-layer-status")?.textContent.trim(),
-            note: ctlRow?.querySelector(".vt-layer-covnote")?.textContent || "",
-            rowIds: [...g.querySelectorAll("[data-vt-layer]")].map((x) => x.getAttribute("data-vt-layer")),
-            rowsOn: g.querySelectorAll('[data-vt-layer] [role="switch"][aria-checked="true"]').length,
-            more: !!g.querySelector(".vt-layer-showmore"),
-            inView: !!r && r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1,
-            hitOk: !!hit && (hit === sw || sw.contains(hit)), rowH: rowR ? Math.round(rowR.height) : 0,
-            panelBottomOk: panel.getBoundingClientRect().bottom <= innerHeight + 2,
-            hscroll: document.documentElement.scrollWidth > innerWidth + 1,
-            load: document.querySelector(".vt-cost-note")?.textContent.trim() || "",
-            // (`powergrid_us` is the US master's SOURCE id — same shape as a state id, not a state)
-            stateSources: Object.keys(window.__vtMap?.getStyle?.().sources || {}).filter((x) => /^powergrid_[a-z]{2}$/.test(x) && x !== "powergrid_us").length,
-            usMasterSource: !!window.__vtMap?.getSource?.("powergrid_us"),
-            masterRowInGroup: !!g.querySelector('[data-vt-layer="powergrid"], [data-vt-layer="powergrid_hifld"]'),
+            familyRows: p.querySelectorAll('[data-vt-family="powergrid"]').length,
+            regionRows: [...p.querySelectorAll("[data-vt-layer]")].filter((x) => set.has(x.getAttribute("data-vt-layer"))).length,
+            byRegionHeads: [...p.querySelectorAll(".vt-layer-group-head")].filter((h) => /\((by state|by province|by country)\)/i.test(h.textContent || "")).length,
+            allGrids: !!p.querySelector('[data-vt-layer="powergrid_all"]'),
+            masterRow: !!p.querySelector('[data-vt-layer="powergrid"]'),
           };
-        });
-        const head = page.locator(".vt-layer-group-head", { hasText: /by state/i }).first();
-        const grp = page.locator(".vt-layer-group", { has: page.locator(".vt-layer-group-head", { hasText: /by state/i }) }).first();
-        const ctl = page.locator('[data-vt-control="powergrid_states_all"] [role="checkbox"]');
-        const top = async () => { await head.evaluate((el) => el.scrollIntoView({ block: "start" })); await page.waitForTimeout(150); };
-        let s = await read();
-        if (!s) throw new Error("no 'by state' group in the panel");
-        // (1) ONE drop-down, built like its siblings, collapsed by default
-        if (s.expanded !== "false") fails.push(`gridstates: by-state group not collapsed by default (aria-expanded=${s.expanded})`);
-        if (!new RegExp(`\\b0/${stateIds.length} on\\b`, "i").test(s.head)) fails.push(`gridstates: header count reads "${s.head}", expected 0/${stateIds.length} on`);
-        if (s.headTag !== "BUTTON" || s.shape !== s.sibShape) fails.push(`gridstates: by-state header (${s.headTag} ${s.shape}) is not built like the by-province one (${s.sibShape})`);
-        if (s.ctl) fails.push("gridstates: All-states control rendered while the drop-down is closed");
-        await top(); await page.screenshot({ path: shot("collapsed") });
-        // (2) keyboard: the header is a button — Enter opens it
-        await head.focus(); await page.keyboard.press("Enter"); await page.waitForTimeout(250);
-        s = await read();
-        if (s.expanded !== "true") fails.push("gridstates: Enter on the focused header did not open the drop-down");
-        if (!s.ctl || !s.ctlFirst) fails.push("gridstates: All-states control is not the first row of the open drop-down");
-        if (s.tag !== "BUTTON" || s.hook !== "none" || s.checked !== "false" || s.status !== "off") fails.push(`gridstates: none position wrong (tag=${s.tag} state=${s.hook} aria-checked=${s.checked} status="${s.status}")`);
-        if (!s.label) fails.push("gridstates: All-states control has no accessible name");
-        if (!s.more || s.rowIds.length > 12) fails.push(`gridstates: GROUP_ROW_CAP not holding with the control present (${s.rowIds.length} rows, show-more=${s.more})`);
-        if (s.masterRowInGroup) fails.push("gridstates: a master/HIFLD row sits inside the by-state list");
-        await top(); s = await read();
-        if (!s.inView || !s.hitOk) fails.push(`gridstates: All-states control not reachable (inView=${s.inView} hit=${s.hitOk}) — SELF-SEE`);
-        if (vp.w <= 639 && s.rowH < 44) fails.push(`gridstates: All-states row ${s.rowH}px < 44px touch floor`);
-        if (!s.panelBottomOk || s.hscroll) fails.push(`gridstates: panel overflows (bottomOk=${s.panelBottomOk} hscroll=${s.hscroll})`);
-        await page.screenshot({ path: shot("expanded") });
-        // (3) ONE state picked by its own row -> the control reads "some"
-        await page.locator(`[data-vt-layer="${stateIds[0]}"] [role="switch"]`).click({ timeout: 4000 });
-        await page.waitForTimeout(250);
-        s = await read();
-        if (s.hook !== "some" || s.checked !== "mixed" || s.status !== `1 of ${stateIds.length} on` || !new RegExp(`\\b1/${stateIds.length} on\\b`, "i").test(s.head))
-          fails.push(`gridstates: some position wrong (state=${s.hook} aria-checked=${s.checked} status="${s.status}" head="${s.head}")`);
-        // (4) keyboard on the control: Space completes to ALL
-        await ctl.focus(); await page.keyboard.press("Space"); await page.waitForTimeout(600);
-        await grp.locator(".vt-layer-showmore").first().click().catch(() => {});
-        await page.waitForTimeout(250);
-        s = await read();
-        if (s.hook !== "all" || s.checked !== "true" || s.status !== `all ${stateIds.length} on` || !new RegExp(`\\b${stateIds.length}/${stateIds.length} on\\b`, "i").test(s.head))
-          fails.push(`gridstates: all position wrong (state=${s.hook} aria-checked=${s.checked} status="${s.status}" head="${s.head}")`);
-        if (s.rowIds.length !== stateIds.length || s.rowsOn !== stateIds.length) fails.push(`gridstates: ${s.rowsOn}/${s.rowIds.length} state rows on after All states (want ${stateIds.length})`);
-        if (s.rowIds.some((id) => !/^powergrid_[a-z]{2}$/.test(id))) fails.push("gridstates: a non-state row is listed in the by-state drop-down");
-        if (s.stateSources !== stateIds.length) fails.push(`gridstates: ${s.stateSources} state tile sources on the map after All states (want ${stateIds.length})`);
-        if (s.usMasterSource) fails.push("gridstates: All states switched the US master on — it must turn the real state layers on, not swap in the overview");
-        // COST HONESTY: all-on must say it is the heavy option, in the row and in the panel's load badge
-        if (!/heavy/i.test(s.note)) fails.push(`gridstates: all-on row carries no cost note ("${s.note}")`);
-        if (!/heavy/i.test(s.load)) fails.push(`gridstates: panel load badge reads "${s.load}" with ${stateIds.length} state layers on`);
-        await top(); await page.screenshot({ path: shot("all") });
-        // (5) press again -> NONE; nothing left on the map
-        await ctl.evaluate((el) => el.scrollIntoView({ block: "center" }));
-        await ctl.click({ timeout: 4000 }); await page.waitForTimeout(600);
-        s = await read();
-        if (s.hook !== "none" || s.checked !== "false" || s.status !== "off" || s.rowsOn !== 0 || s.stateSources !== 0)
-          fails.push(`gridstates: off left state on (state=${s.hook} aria-checked=${s.checked} status="${s.status}" rowsOn=${s.rowsOn} sources=${s.stateSources})`);
+        }, regionIdsAll);
+        if (panel.familyRows !== 1) fails.push(`regionpicker: ${panel.familyRows} power-grid family rows in the panel (want exactly 1)`);
+        if (panel.regionRows !== 0) fails.push(`regionpicker: ${panel.regionRows} per-region rows still listed in the panel (want 0 of ${regionIdsAll.length})`);
+        if (panel.byRegionHeads !== 0) fails.push(`regionpicker: ${panel.byRegionHeads} by-state/province/country drop-downs still in the panel`);
+        if (!panel.allGrids || !panel.masterRow) fails.push("regionpicker: the All power grids switch or the US master row left the panel");
+        const st0 = await famStatus();
+        if (!new RegExp(`off · ${regionIdsAll.length} regions`).test(st0)) fails.push(`regionpicker: family row reads "${st0}" (want off · ${regionIdsAll.length} regions)`);
+        // the family's switch with nothing chosen yet opens the picker, never ~160 layers
+        const famRow = page.locator('.vt-layer-panel [data-vt-family="powergrid"]').first();
+        await famRow.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        // (2) Choose regions opens the picker
+        const openBtn = famRow.locator("[data-vt-family-open]");
+        const ob = await openBtn.boundingBox();
+        if (vp.w <= 639 && ob && ob.height < 44) fails.push(`regionpicker: Choose regions is ${Math.round(ob.height)}px tall (< 44px touch floor)`);
+        await press(openBtn);
+        await page.waitForSelector("[data-testid=region-picker] [data-vt-rp-shape]", { timeout: 8000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        let pk = await readPicker();
+        if (!pk) throw new Error("picker did not open");
+        if (!pk.inside) fails.push(`regionpicker: picker leaves the map ${JSON.stringify(pk.box)} in ${JSON.stringify(pk.page)}`);
+        if (pk.mapVisible < 0.3) fails.push(`regionpicker: picker covers ${Math.round((1 - pk.mapVisible) * 100)}% of the map (the map must stay visible behind it)`);
+        if (pk.overlap > 0) fails.push(`regionpicker: picker overlaps the layers panel by ${pk.overlap}px² (Standing UI Law)`);
+        if (pk.covers.length) fails.push(`regionpicker: on opening, the picker covers ${pk.covers.join(", ")} (Standing UI Law)`);
+        if (pk.shapes < 4) fails.push(`regionpicker: mini-map drew ${pk.shapes} shapes at the top level`);
+        if (pk.hscroll) fails.push("regionpicker: the page scrolls sideways with the picker open");
+        if (vp.w <= 639 && pk.small.length) fails.push(`regionpicker: targets under 44px on a phone: ${pk.small.slice(0, 6).join(", ")}`);
+        await page.screenshot({ path: shot("world") });
+        // (3) continent toggle: Europe on, then off
+        await press(page.locator('[data-vt-rp-row="continent:eu"] [role=checkbox]'));
+        await page.waitForTimeout(300);
+        pk = await readPicker();
+        if (await rowChecked("continent:eu") !== "true" || !pk.status.startsWith(`${euIds.length} of ${regionIdsAll.length} regions on`))
+          fails.push(`regionpicker: Europe tap → row ${await rowChecked("continent:eu")}, status "${pk.status}" (want all ${euIds.length} on)`);
+        if (euIds.length > 20 && !/heavy/i.test(pk.status)) fails.push(`regionpicker: ${euIds.length} regions on and the picker does not say it is heavy ("${pk.status}")`);
+        await press(page.locator('[data-vt-rp-row="continent:eu"] [role=checkbox]'));
+        await page.waitForTimeout(300);
+        pk = await readPicker();
+        if (!/^off/.test(pk.status)) fails.push(`regionpicker: second Europe tap left "${pk.status}"`);
+        // (4) drill North America → United States; tap NC and SC on the MINI-MAP
+        await press(page.locator('[data-vt-rp-row="continent:na"] .vt-rp-drill'));
+        await press(page.locator('[data-vt-rp-row="country:us"] .vt-rp-drill'));
+        await page.waitForTimeout(300);
+        pk = await readPicker();
+        if (pk.level !== "country") fails.push(`regionpicker: drilling to the United States shows level "${pk.level}"`);
+        for (const id of ["powergrid_nc", "powergrid_sc"]) {
+          const shape = page.locator(`[data-vt-rp-shape="${id}"] path`).first();
+          const bb = await shape.boundingBox();
+          if (!bb) { fails.push(`regionpicker: no mini-map shape for ${id}`); continue; }
+          // tap the shape where it is (centre of its box is inside both Carolinas' simple outlines)
+          if (vp.touch) await page.touchscreen.tap(bb.x + bb.width * 0.5, bb.y + bb.height * 0.5);
+          else await page.mouse.click(bb.x + bb.width * 0.5, bb.y + bb.height * 0.5);
+          await page.waitForTimeout(200);
+          if (await rowChecked(id) !== "true") fails.push(`regionpicker: tapping ${id} on the mini-map did not turn ${id} on (aria-checked=${await rowChecked(id)})`);
+        }
+        pk = await readPicker();
+        if (!pk.status.startsWith(`2 of ${regionIdsAll.length} regions on`)) fails.push(`regionpicker: after NC + SC the picker reads "${pk.status}"`);
+        await page.screenshot({ path: shot("us") });
+        // (5) search
+        await page.fill("[data-testid=region-picker-search]", "North Car");
+        await page.waitForTimeout(200);
+        const firstHit = await page.evaluate(() => document.querySelector("[data-testid=region-picker] .vt-rp-list [data-vt-rp-row]")?.getAttribute("data-vt-rp-row"));
+        if (firstHit !== "powergrid_nc") fails.push(`regionpicker: search "North Car" lists ${firstHit} first`);
+        await page.fill("[data-testid=region-picker-search]", "");
+        // (6) the map really carries the chosen layers: each turned on is an enabled
+        //     layer the map mounts a source for (tiles 404 here; the source exists)
+        const srcs = await page.evaluate(() => Object.keys(window.__vtMap?.getStyle?.().sources || {}).filter((s) => /powergrid/.test(s)));
+        if (!srcs.length) fails.push("regionpicker: NC + SC on, but no power-grid source is on the map");
+        // (7) regions in my current view: the Carolinas window
+        await page.evaluate(() => window.__vtMap?.jumpTo({ center: [-80.5, 34.8], zoom: 6.3 }));
+        await page.waitForTimeout(400);
+        await press(page.locator('[data-vt-rp-action="in-view"]'));
+        await page.waitForTimeout(300);
+        const view = await page.evaluate(() => { const b = window.__vtMap.getBounds(); return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((x) => Math.round(x * 10) / 10); });
+        const inView = { nc: await rowChecked("powergrid_nc"), sc: await rowChecked("powergrid_sc"), tx: await rowChecked("powergrid_tx"), ca: await rowChecked("powergrid_ca") };
+        if (inView.nc !== "true" || inView.sc !== "true" || inView.tx !== "false" || inView.ca !== "false")
+          fails.push(`regionpicker: "Regions in my current view" over ${JSON.stringify(view)} gave ${JSON.stringify(inView)}`);
+        // how many the view picked (the Carolinas' neighbours count too at wide widths)
+        const nView = Number(/^(\d+) of/.exec((await readPicker()).status)?.[1] ?? NaN);
+        if (!(nView >= 2 && nView <= 12)) fails.push(`regionpicker: the Carolinas view picked ${nView} regions`);
+        const nOn = new RegExp(`^${nView} of \\d+ regions on$`);
+        // (8) on-screen under drag and resize (tablet/desktop float)
+        if (vp.w >= 768) {
+          const head = page.locator("[data-testid=region-picker] .vt-rp-head");
+          const hb = await head.boundingBox();
+          await page.mouse.move(hb.x + 40, hb.y + hb.height / 2);
+          await page.mouse.down(); await page.mouse.move(vp.w + 400, vp.h + 400, { steps: 6 }); await page.mouse.up();
+          pk = await readPicker();
+          if (!pk.inside) fails.push(`regionpicker: dragged past the corner it left the map ${JSON.stringify(pk.box)}`);
+          const grip = page.locator("[data-testid=region-picker] .vt-rp-resize");
+          const gb = await grip.boundingBox();
+          await page.mouse.move(gb.x + 9, gb.y + 9);
+          await page.mouse.down(); await page.mouse.move(gb.x + 2000, gb.y + 2000, { steps: 6 }); await page.mouse.up();
+          pk = await readPicker();
+          if (!pk.inside) fails.push(`regionpicker: resized huge it left the map ${JSON.stringify(pk.box)}`);
+          await head.dblclick({ position: { x: 30, y: 10 } });
+          await page.waitForTimeout(200);
+        }
+        // (9) Escape closes; the family row says what is on
+        await page.locator("[data-testid=region-picker]").focus();
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(300);
+        if (await page.locator("[data-testid=region-picker]").count()) fails.push("regionpicker: Escape did not close the picker");
+        if (!(await page.locator(".vt-layer-panel").count())) fails.push("regionpicker: the layers panel did not come back after the picker closed");
+        const st1 = await famStatus();
+        if (!nOn.test(st1)) fails.push(`regionpicker: family row reads "${st1}" with ${nView} regions on`);
+        const onNowFam = await page.evaluate(() => !!document.querySelector('[data-testid=layers-on-now] [data-vt-family="powergrid"]'));
+        if (!onNowFam) fails.push("regionpicker: the power-grid family is not listed under On now while regions are on");
+        await page.screenshot({ path: shot("panel") });
+        // (10) persistence: a reload keeps the selection (the map view memory
+        //      stores the per-region ids, exactly as before the picker)
+        await page.waitForTimeout(900);
+        await boot();
+        const st2 = await famStatus();
+        if (!nOn.test(st2)) fails.push(`regionpicker: after a reload the family row reads "${st2}" (selection not kept)`);
+        // (11) the switch: off remembers, on restores
+        const sw = page.locator('[data-testid=layers-on-now] [data-vt-family="powergrid"] [role=switch]');
+        await sw.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await press(sw); await page.waitForTimeout(300);
+        if (!/^off/.test(await famStatus())) fails.push(`regionpicker: family switch off left "${await famStatus()}"`);
+        const sw2 = page.locator('.vt-layer-panel [data-vt-family="powergrid"] [role=switch]').first();
+        await sw2.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await press(sw2); await page.waitForTimeout(300);
+        if (!nOn.test(await famStatus())) fails.push(`regionpicker: family switch on did not restore the ${nView} regions ("${await famStatus()}")`);
       } catch (e) {
-        fails.push(`gridstates: battery could not run — ${String(e?.message || e).slice(0, 160)}`);
+        fails.push(`regionpicker: battery could not run — ${String(e?.message || e).slice(0, 200)}`);
       }
-      results.push({ page: "data-gridstates", width: vp.w, label: vp.label, screenshot: shot("all"),
-                     tti: null, perf: {}, failures: fails, warnings: [], info: { states: stateIds.length } });
+      results.push({ page: "data-regionpicker", width: vp.w, label: vp.label, screenshot: shot("us"),
+                     tti: null, perf: {}, failures: fails, warnings: [], info: { regions: regionIdsAll.length } });
       await ctx.close();
     }
   }
