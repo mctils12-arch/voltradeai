@@ -17549,6 +17549,250 @@ async function main() {
                    tti: null, perf: {}, failures: pbFailures, warnings: [], info: { pollBackoff: pbInfo } });
   }
 
+  // ── SIGN-IN FROM THE DATA TAB KEEPS THE MAP (owner report 2026-12-06,
+  // open_questions.md item c2). On main the sign-in view was returned in
+  // place of the shell: the map was unmounted, the open card and Follow were
+  // gone on the way back, and signing in landed on the bot page. Now the view
+  // is drawn over the map (lib/signInReturn.ts, components/SignInOverMap.tsx).
+  // Read on the running page: the SAME map object, the same card, the same
+  // Follow state and the same camera after opening the view, after BACK and
+  // after signing in; keys pressed while the view is open never reach the
+  // map's shortcuts; signing in from the Data tab stays on the Data tab; and
+  // every other tab behaves as before (the view replaces the shell, a plain
+  // sign-in lands on the bot page).
+  // `--page signinreturn` runs this battery alone.
+  if (!only || only === "data" || only === "signinreturn") {
+    PAGE_FIXTURES = {};
+    const siFailures = [];
+    const siInfo = {};
+    const shot = path.join(OUT, "data-signinreturn-1440.png");
+    const PLANE = { hex: "abc001", lon: -97.0, lat: 36.0 };
+    const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
+    const SIGNED_IN = { authenticated: true, isOwner: false, user: { email: "reader@example.com", tier: "free", role: "user" } };
+    /** one page of the app at `hash`, signed out until its own sign-in succeeds */
+    const openApp = async (ctx, hash, errors) => {
+      const page = await ctx.newPage();
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+        return route.abort();
+      });
+      let signedIn = false;
+      await page.route("**/api/auth/me", (route) => json(route, signedIn ? SIGNED_IN : { authenticated: false }));
+      await page.route("**/api/auth/login", (route) => { signedIn = true; return json(route, { ok: true }); });
+      const FIELDS = ["hex", "lon", "lat", "altFt", "gsKt", "trk", "callsign", "type", "seenAt", "cat", "gnd", "reg", "src"];
+      const feedRow = () => ({ icao24: PLANE.hex, callsign: "GLD1", registration: "N" + PLANE.hex, lon: PLANE.lon, lat: PLANE.lat, altitude_m: 10973,
+        on_ground: false, velocity_ms: 0, heading: 60, type: "GLF6", category: "A2", seen_pos: 4, provider: "adsblol" });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const t = Date.now();
+        if (u.pathname.startsWith("/api/data/aircraft/live/")) {
+          return json(route, { at: t, fields: FIELDS, rows: [[PLANE.hex, PLANE.lon, PLANE.lat, 36000, 0, 60, "GLD1", "GLF6", t - 3000, "A2", 0, "N" + PLANE.hex, "adsblol"]], source: "upstream" });
+        }
+        if (u.pathname.startsWith("/api/data/aircraft/trips/")) return json(route, { hex: PLANE.hex, trips: [], trip_count: 0, coverage: { raw_days: 30, note: "fixture" } });
+        if (u.pathname !== "/api/data/aircraft") return route.continue();
+        return json(route, { source: "sign-in fixture", kind: "raw", time: Math.floor(t / 8000) * 8, count: 1, aircraft: [feedRow()] });
+      });
+      await page.route("**/api/data/track/aircraft/**", (route) => {
+        const t = Math.floor(Date.now() / 1000);
+        const points = Array.from({ length: 12 }, (_, k) => ({ t: t - (12 - k) * 60, la: PLANE.lat - (12 - k) * 0.05, lo: PLANE.lon - (12 - k) * 0.08, al: 10973 }));
+        return json(route, { kind: "aircraft", id: PLANE.hex, points, count: points.length });
+      });
+      await page.goto(`http://127.0.0.1:${port}/app${hash}`, { waitUntil: "load", timeout: 30000 });
+      return page;
+    };
+    const mapUp = async (page) => {
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) return true;
+        await page.waitForTimeout(250);
+      }
+      return false;
+    };
+    /** what must not change across the sign-in view */
+    const read = (page) => page.evaluate(() => {
+      const m = window.__vtMap;
+      const c = m ? m.getCenter() : null;
+      const follow = document.querySelector("[data-vt-flight-follow]");
+      const over = document.querySelector("[data-vt-signin-over]");
+      const main = document.querySelector("main.page-container");
+      const ae = document.activeElement;
+      return {
+        sameMap: !!m && m.__vtSignInMark === 1,
+        canvasOnPage: !!m && m.getCanvas().isConnected,
+        camera: c ? { lng: c.lng, lat: c.lat, zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() } : null,
+        card: !!document.querySelector('.vt-site-card[role="dialog"]'),
+        cardText: (document.querySelector('.vt-site-card[role="dialog"]')?.textContent || "").slice(0, 40),
+        follow: follow ? follow.getAttribute("aria-pressed") : "absent",
+        viewOpen: !!over,
+        viewRect: over ? (({ x, y, width, height }) => ({ x, y, width, height }))(over.getBoundingClientRect()) : null,
+        loginForm: !!document.querySelector('[data-vt-signin-over] input[type="email"]'),
+        shell: !!main,
+        shellInert: main ? main.inert === true : null,
+        searchOpen: !!document.querySelector(".vt-map-search-sheet, [data-vt-map-search-sheet]"),
+        focusInView: !!over && !!ae && over.contains(ae),
+        focusLabel: ae ? (ae.getAttribute("aria-label") || ae.tagName) : null,
+        hash: location.hash,
+        signOutShown: !!document.querySelector('.desktop-nav button[aria-label="Sign out"], .mobile-top-bar button[aria-label="Sign out"]'),
+      };
+    });
+    const camMoved = (a, b) => !a || !b ? Infinity
+      : Math.max(Math.abs(a.lng - b.lng), Math.abs(a.lat - b.lat), Math.abs(a.zoom - b.zoom), Math.abs(a.pitch - b.pitch) / 10, Math.abs(a.bearing - b.bearing) / 10);
+    const siErrors = [];
+
+    // 1 ── desktop, a plane card open: open the view, press keys, BACK, then sign in
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    try {
+      await ctx.addInitScript(([lon, lat]) => {
+        try {
+          localStorage.setItem("vt-map-globe", "0");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft"], camera: { lng: lon, lat, zoom: 7, bearing: 0, pitch: 0 } }));
+        } catch {}
+      }, [PLANE.lon, PLANE.lat]);
+      const page = await openApp(ctx, "#/data", siErrors);
+      if (!(await mapUp(page))) throw new Error("the map never came up");
+      const drawn = () => page.evaluate((h) => {
+        try { return window.__vtMap.querySourceFeatures("aircraft").some((f) => f.properties.icao24 === h); } catch { return false; }
+      }, PLANE.hex);
+      for (let i = 0; i < 60 && !(await drawn()); i++) await page.waitForTimeout(500);
+      if (!(await drawn())) throw new Error("the fixture plane never drew");
+      const spot = await page.evaluate((h) => {
+        const m = window.__vtMap;
+        const f = m.querySourceFeatures("aircraft").find((x) => x.properties.icao24 === h);
+        if (!f) return null;
+        const px = m.project(f.geometry.coordinates);
+        const r = m.getContainer().getBoundingClientRect();
+        return { x: r.left + px.x, y: r.top + px.y };
+      }, PLANE.hex);
+      if (!spot) throw new Error("the fixture plane is not on the map before selection");
+      await page.mouse.click(spot.x, spot.y);
+      const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
+      if (!card) throw new Error("selecting the fixture plane opened no card");
+      await page.waitForFunction(() => window.__vtMap && !window.__vtMap.isMoving(), null, { timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      await page.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
+      const before = await read(page);
+      siInfo.before = { card: before.card, follow: before.follow, camera: before.camera };
+
+      // open the view from the header
+      await page.click('.desktop-nav button[aria-label="Sign in"]');
+      await page.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const open = await read(page);
+      siInfo.open = { viewOpen: open.viewOpen, viewRect: open.viewRect, sameMap: open.sameMap, card: open.card, follow: open.follow, shellInert: open.shellInert, focusInView: open.focusInView };
+      if (!open.viewOpen || !open.loginForm) siFailures.push(`signinreturn: pressing Sign in on the Data tab did not open the sign-in view over the map (view ${open.viewOpen}, form ${open.loginForm})`);
+      if (!open.shell || !open.sameMap || !open.canvasOnPage) siFailures.push(`signinreturn: the map did not survive opening the sign-in view (shell ${open.shell}, same map ${open.sameMap}, canvas on the page ${open.canvasOnPage})`);
+      if (open.viewRect && (open.viewRect.x !== 0 || open.viewRect.y !== 0 || open.viewRect.width !== 1440 || open.viewRect.height !== 900)) siFailures.push(`signinreturn: the sign-in view does not cover the window: ${JSON.stringify(open.viewRect)}`);
+      if (open.shellInert !== true) siFailures.push("signinreturn: the page behind the sign-in view is not inert (its controls can still be reached)");
+      if (!open.focusInView) siFailures.push(`signinreturn: focus did not move into the sign-in view (it is on "${open.focusLabel}")`);
+      await page.screenshot({ path: shot });
+
+      // keys with focus inside the view, then with focus on the page body
+      await page.fill('[data-vt-signin-over] input[type="email"]', "wasd/");
+      siInfo.typed = await page.inputValue('[data-vt-signin-over] input[type="email"]');
+      if (siInfo.typed !== "wasd/") siFailures.push(`signinreturn: typing in the sign-in form gave "${siInfo.typed}" (the key shield must not eat typing)`);
+      for (const k of ["Escape", "ArrowLeft", "ArrowUp"]) await page.keyboard.press(k);
+      await page.evaluate(() => { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); });
+      for (const k of ["Escape", "ArrowLeft", "ArrowUp", "a", "w", "/", "Space", "+"]) await page.keyboard.press(k);
+      await page.waitForTimeout(1200);
+      const keyed = await read(page);
+      siInfo.afterKeys = { card: keyed.card, cameraMoved: camMoved(before.camera, keyed.camera), searchOpen: keyed.searchOpen, viewOpen: keyed.viewOpen };
+      if (!keyed.card) siFailures.push("signinreturn: a key pressed while the sign-in view was open closed the card behind it (Escape reached the map)");
+      if (camMoved(before.camera, keyed.camera) > 1e-6) siFailures.push(`signinreturn: keys pressed while the sign-in view was open moved the camera behind it (${JSON.stringify(before.camera)} -> ${JSON.stringify(keyed.camera)})`);
+      if (keyed.searchOpen) siFailures.push('signinreturn: "/" pressed while the sign-in view was open opened the map search behind it');
+      if (!keyed.viewOpen) siFailures.push("signinreturn: a key closed the sign-in view (only BACK and a sign-in do)");
+
+      // BACK
+      await page.click("[data-vt-signin-over] button:has-text('BACK')");
+      await page.waitForTimeout(600);
+      const back = await read(page);
+      siInfo.back = { viewOpen: back.viewOpen, sameMap: back.sameMap, card: back.card, follow: back.follow, cameraMoved: camMoved(before.camera, back.camera), shellInert: back.shellInert, focus: back.focusLabel, hash: back.hash };
+      if (back.viewOpen) siFailures.push("signinreturn: BACK did not close the sign-in view");
+      if (!back.sameMap || !back.canvasOnPage) siFailures.push("signinreturn: back from the sign-in view the map is a new object (the page was rebuilt)");
+      if (!back.card || back.cardText !== before.cardText) siFailures.push(`signinreturn: back from the sign-in view the card is not the one left open ("${before.cardText}" -> "${back.cardText}")`);
+      if (back.follow !== before.follow) siFailures.push(`signinreturn: back from the sign-in view Follow changed (${before.follow} -> ${back.follow})`);
+      if (camMoved(before.camera, back.camera) > 1e-6) siFailures.push(`signinreturn: back from the sign-in view the camera moved (${JSON.stringify(before.camera)} -> ${JSON.stringify(back.camera)})`);
+      if (back.shellInert !== false) siFailures.push("signinreturn: back from the sign-in view the page is still inert");
+      if (back.focusLabel !== "Sign in") siFailures.push(`signinreturn: back from the sign-in view focus is on "${back.focusLabel}", not on the Sign in button that opened it`);
+      if (back.hash !== "#/data") siFailures.push(`signinreturn: back from the sign-in view the address is ${back.hash}`);
+
+      // sign in
+      await page.click('.desktop-nav button[aria-label="Sign in"]');
+      await page.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
+      await page.fill('[data-vt-signin-over] input[type="email"]', "reader@example.com");
+      await page.fill('[data-vt-signin-over] input[type="password"]', "fixture-only");
+      await page.click("[data-vt-signin-over] button[type='submit']");
+      await page.waitForSelector("[data-vt-signin-over]", { state: "detached", timeout: 8000 }).catch(() => {});
+      await page.waitForTimeout(1200);
+      const inn = await read(page);
+      siInfo.signedIn = { viewOpen: inn.viewOpen, hash: inn.hash, sameMap: inn.sameMap, card: inn.card, follow: inn.follow, cameraMoved: camMoved(before.camera, inn.camera), signOutShown: inn.signOutShown };
+      if (inn.viewOpen) siFailures.push("signinreturn: a successful sign-in did not close the sign-in view");
+      if (inn.hash !== "#/data") siFailures.push(`signinreturn: signing in from the Data tab landed on ${inn.hash}, not on the Data tab`);
+      if (!inn.sameMap || !inn.canvasOnPage) siFailures.push("signinreturn: after signing in the map is a new object (the page was rebuilt)");
+      if (!inn.card || inn.cardText !== before.cardText) siFailures.push(`signinreturn: after signing in the card is not the one left open ("${before.cardText}" -> "${inn.cardText}")`);
+      if (inn.follow !== before.follow) siFailures.push(`signinreturn: after signing in Follow changed (${before.follow} -> ${inn.follow})`);
+      if (camMoved(before.camera, inn.camera) > 1e-6) siFailures.push(`signinreturn: after signing in the camera moved (${JSON.stringify(before.camera)} -> ${JSON.stringify(inn.camera)})`);
+      if (!inn.signOutShown) siFailures.push("signinreturn: after signing in the header still offers Sign in");
+      await page.close();
+
+      // 2 ── every other tab behaves as before: the view replaces the shell, a plain sign-in lands on the bot page
+      const other = await openApp(ctx, "#/scanner", siErrors);
+      await other.waitForSelector('.desktop-nav button[aria-label="Sign in"]', { timeout: 15000 });
+      await other.click('.desktop-nav button[aria-label="Sign in"]');
+      await other.waitForSelector('input[type="email"]', { timeout: 5000 }).catch(() => {});
+      const o1 = await read(other);
+      siInfo.otherTab = { shell: o1.shell, viewOpen: o1.viewOpen };
+      if (o1.shell || o1.viewOpen) siFailures.push(`signinreturn: on the Scanner tab the sign-in view no longer replaces the page (shell ${o1.shell}, over-the-map view ${o1.viewOpen}); only the Data tab keeps its page`);
+      await other.fill('input[type="email"]', "reader@example.com");
+      await other.fill('input[type="password"]', "fixture-only");
+      await other.click("button[type='submit']");
+      await other.waitForSelector("main.page-container", { timeout: 8000 }).catch(() => {});
+      await other.waitForTimeout(600);
+      siInfo.otherTabAfter = await other.evaluate(() => location.hash);
+      if (siInfo.otherTabAfter !== "#/bot") siFailures.push(`signinreturn: a plain sign-in from the Scanner tab landed on ${siInfo.otherTabAfter} (it lands on the bot page, as before)`);
+      await other.close();
+    } catch (e) {
+      siFailures.push("signinreturn: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    await ctx.close();
+
+    // 3 ── a phone: the view covers the window, the bottom bar is inert, BACK returns to the same map
+    const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+    try {
+      await pctx.addInitScript(() => { try { localStorage.setItem("vt-map-globe", "0"); } catch {} });
+      const phone = await openApp(pctx, "#/data", siErrors);
+      if (!(await mapUp(phone))) throw new Error("the map never came up at 390");
+      await phone.waitForTimeout(1500);
+      await phone.evaluate(() => { window.__vtMap.__vtSignInMark = 1; });
+      const p0 = await read(phone);
+      await phone.tap('.mobile-top-bar button[aria-label="Sign in"]');
+      await phone.waitForSelector("[data-vt-signin-over]", { timeout: 5000 }).catch(() => {});
+      await phone.waitForTimeout(400);
+      const p1 = await read(phone);
+      const barInert = await phone.evaluate(() => { const b = document.querySelector("nav.mobile-bottom-bar"); return b ? b.inert === true : null; });
+      await phone.screenshot({ path: path.join(OUT, "data-signinreturn-390.png") });
+      siInfo.phone = { viewOpen: p1.viewOpen, viewRect: p1.viewRect, sameMap: p1.sameMap, barInert };
+      if (!p1.viewOpen || !p1.loginForm) siFailures.push("signinreturn @390: pressing Sign in on the Data tab did not open the sign-in view over the map");
+      if (p1.viewRect && (p1.viewRect.x !== 0 || p1.viewRect.y !== 0 || p1.viewRect.width !== 390 || p1.viewRect.height !== 844)) siFailures.push(`signinreturn @390: the sign-in view does not cover the screen: ${JSON.stringify(p1.viewRect)}`);
+      if (!p1.sameMap) siFailures.push("signinreturn @390: the map did not survive opening the sign-in view");
+      if (barInert !== true) siFailures.push("signinreturn @390: the bottom tab bar behind the sign-in view is not inert");
+      await phone.tap("[data-vt-signin-over] button:has-text('BACK')");
+      await phone.waitForTimeout(600);
+      const p2 = await read(phone);
+      siInfo.phoneBack = { viewOpen: p2.viewOpen, sameMap: p2.sameMap, cameraMoved: camMoved(p0.camera, p2.camera) };
+      if (p2.viewOpen || !p2.sameMap) siFailures.push(`signinreturn @390: BACK did not return to the same map (view ${p2.viewOpen}, same map ${p2.sameMap})`);
+      if (camMoved(p0.camera, p2.camera) > 1e-6) siFailures.push("signinreturn @390: back from the sign-in view the camera moved");
+      await phone.close();
+    } catch (e) {
+      siFailures.push("signinreturn @390: battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    await pctx.close();
+    for (const e of siErrors) siFailures.push(`signinreturn: pageerror: ${e}`);
+    console.log("\n[SIGN-IN RETURN] " + JSON.stringify(siInfo));
+    results.push({ page: "data-signinreturn", width: 1440, label: "sign-in-return", screenshot: shot,
+                   tti: null, perf: {}, failures: siFailures, warnings: [], info: { signInReturn: siInfo } });
+  }
+
   // ── THE "CLIPPED CONTROL" CHECK, CHECKED ([RULE-REVIEW] 2026-12-07). Check 4
   // of CHECKS_SNIPPET warns about a control cut by the window's edge only when
   // no scrolling can bring the cut part back. This battery runs that same
