@@ -2607,6 +2607,30 @@
    "description": "Active-fire detections, ~3h latency, from one VIIRS satellite at a time: NOAA-20, or NOAA-21 or Suomi NPP when it has none (the layer's status line and each detection's card name the satellite). Not for safety-of-life use. Goes live automatically when NASA_FIRMS_MAP_KEY is set (free registration — see wishlist). Detections archive from the day the key activates; the archive holds none for 2026-11-03 to 2026-11-20."
   },
   {
+   "id": "fire_perimeters",
+   "name": "Wildfire perimeters (NIFC)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "countUnit": "perimeters",
+   "source": "NIFC WFIGS Interagency Fire Perimeters, current (National Interagency Fire Center / Wildland Fire Interagency Geospatial Services; US interagency government data, keyless), read by server/firePerimeters.ts",
+   "description": "Best-available mapped perimeters of current US wildland fires (wildfire and prescribed fire) as published by NIFC WFIGS: translucent fill + outline (dashed = prescribed fire), drawn below the Active fires (FIRMS) hotspot symbols, with a perimeter symbol per incident type so small fires stay findable zoomed out. 'Current' is NIFC's definition: not yet declared contained, controlled or out, and a fire falls off after 3-14 days without an update depending on size, so winter shows few. Each card gives incident name, mapped and reported area (acres or hectares per the units setting), percent contained when published, discovery date, perimeter mapping date and age, protecting agency, and how many detections of the latest FIRMS poll fall inside the polygon. A perimeter is the mapped edge on its mapping date, not a live fire front. Checked 2026-12-16: 6 of the largest perimeters (Aspen Acres CO, Bench OR, HAT OR, Hagen OR, McConnell NV, Frijoles NM) overlaid on post-fire Sentinel-2 (HLS) imagery follow the burn scars, including unburned islands. Upstream refreshes every 5 min; the server reads it at most every 10 min for all visitors. RAW, no predictive claim; not for safety-of-life use. Off by default.",
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "vector",
+   "provenance": {
+    "license": "US interagency government data (NIFC WFIGS); item terms are a no-warranty disclaimer with no use restriction",
+    "commercialOk": true,
+    "updateFreq": "upstream every 5 min; our shared cache every 10 min",
+    "resolution": "perimeter vertices generalised to ~10 m (maxAllowableOffset 0.0001 deg)",
+    "coverage": "United States (WFIGS interagency); only incidents with a public, approved perimeter",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "nightlights",
    "name": "Night lights radiance (GIBS)",
    "kind": "raw",

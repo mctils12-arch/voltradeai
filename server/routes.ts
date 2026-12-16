@@ -150,6 +150,7 @@ import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts"
 import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
 import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
+import { registerFirePerimeterRoutes } from "./firePerimeters";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
@@ -1776,6 +1777,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
     res.json(buildFiresResponse(hit.detections, req.query.bbox, hit.at));
   });
+  // NIFC WFIGS current fire perimeters (keyless), paired with FIRMS above
+  registerFirePerimeterRoutes(app);
 
   // USGS real-time earthquakes (RAW, M2.5+, global, rolling 24h) — free-data
   // pipeline build (EDGE DOCTRINE #1: build data, don't buy it). US
