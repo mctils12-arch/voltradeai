@@ -17281,6 +17281,264 @@ async function main() {
                    tti: null, perf: {}, failures: msFailures, warnings: [], info: msInfo });
   }
 
+  // ── A LONG WATCH ([RULE-REVIEW] 2026-12-16, measurement only; GridVision
+  // Workstream C, "The aircraft card: Watch vs Follow"). Owner report: on a
+  // plane's card Watch and Follow "tangle with each other, the card's scroll
+  // gets jumbled, and it gets worse the longer a plane has been watched".
+  // This battery is the ruler for that report, built before any repair: one
+  // fixture plane flying straight on a feed at the real cadence, its card
+  // open, watched and followed, for a simulated 35 minutes of the page's own
+  // clock. It reads, at 0, 5, 10, 20 and 35 minutes:
+  //   - the card's element count and the page's;
+  //   - the JS heap after a forced collection (DevTools protocol);
+  //   - the trail's point count (window.__vtTrailLen) and what the track
+  //     route served;
+  //   - how many DOM changes a minute the card makes;
+  //   - the card's scroll position, set once and never touched again.
+  // And at the start and the end: turning Watch on or off never changes
+  // Follow, turning Follow on or off never changes Watch, and neither
+  // rebuilds the card or moves its scroll.
+  // Run at a desktop and at a phone (412x915, the owner's S24 viewport, where
+  // the card is a full-screen page), with nine archived flights in the card's
+  // flight log so the log's rows are part of what is measured.
+  // `--page longwatch` runs this battery alone (about six minutes).
+  if (!only || only === "longwatch") for (const [lwW, lwH] of [[1440, 900], [412, 915]]) {
+    PAGE_FIXTURES = {};
+    const lwFailures = [];
+    const lwWarnings = [];
+    const lwInfo = { samples: [] };
+    const lwPhone = lwW < 768;
+    const shot = path.join(OUT, `data-longwatch-${lwW}.png`);
+    const HEX = "abc001";
+    const START = { lon: -97.0, lat: 36.0 };
+    const SPEED_MS = 230, HEADING = 60;
+    const json = (route, body, extra = {}) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body), ...extra });
+    const ctx = await browser.newContext({ viewport: { width: lwW, height: lwH }, deviceScaleFactor: lwPhone ? 2 : 1, hasTouch: lwPhone });
+    try {
+      await ctx.addInitScript(([lon, lat]) => {
+        try {
+          localStorage.setItem("vt-map-globe", "0");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft"], camera: { lng: lon, lat, zoom: 7, bearing: 0, pitch: 0 } }));
+        } catch {}
+      }, [START.lon, START.lat]);
+      const page = await ctx.newPage();
+      const lwErrors = [];
+      page.on("pageerror", (e) => lwErrors.push(e.message));
+      await page.route("**/*", (route) => {
+        const u = route.request().url();
+        if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+        return route.abort();
+      });
+      await page.clock.install({ time: new Date() });
+      let vnow = Date.now();
+      let paused = false;
+      const now = () => (paused ? vnow : Date.now());
+      const t00 = Date.now();
+      // the plane's true position at page time t: a straight line at a constant ground speed
+      const posAt = (t) => {
+        const d = Math.max(0, (t - t00) / 1000) * SPEED_MS;
+        const lat = START.lat + (d * Math.cos(HEADING * Math.PI / 180)) / 111_320;
+        const lon = START.lon + (d * Math.sin(HEADING * Math.PI / 180)) / (111_320 * Math.cos(START.lat * Math.PI / 180));
+        return { lon, lat };
+      };
+      const FIELDS = ["hex", "lon", "lat", "altFt", "gsKt", "trk", "callsign", "type", "seenAt", "cat", "gnd", "reg", "src"];
+      const feedRow = (t) => { const p = posAt(t); return { icao24: HEX, callsign: "GLD1", registration: "N" + HEX, lon: p.lon, lat: p.lat, altitude_m: 10973,
+        on_ground: false, velocity_ms: SPEED_MS, heading: HEADING, type: "GLF6", category: "A2", seen_pos: 1, provider: "adsblol" }; };
+      const calls = { feed: 0, live: 0, track: 0, trips: 0 };
+      let servedTrackPoints = 0;
+      // nine archived flights and one ground log, as the card's flight log gets them
+      const T0S = Math.floor(t00 / 1000);
+      const AP = [["KPHX", "KLAS"], ["KLAS", "KSAN"], ["KSAN", "KPHX"], ["KPHX", "KDEN"], ["KDEN", "KABQ"], ["KABQ", "KPHX"], ["KPHX", "KSLC"], ["KSLC", "KBOI"], ["KBOI", "KPHX"]];
+      const trips = AP.map(([a, c], i) => {
+        const st = T0S - (i + 1) * 86400;
+        return { start_t: st, end_t: st + 5400 + i * 60, duration_s: 5400 + i * 60, is_flight: true, quality: "complete", fixes: 200,
+          callsigns: ["GLD1"], from_airport: { id: a }, to_airport: { id: c }, verified: i % 2 === 0, max_alt_m: 9000, bbox: [-118, 32, -104, 44] };
+      });
+      trips.push({ start_t: T0S - 30 * 3600, end_t: T0S - 30 * 3600 + 600, duration_s: 600, is_flight: false, quality: "taxi_only", fixes: 12, callsigns: [], bbox: [-97.1, 35.9, -96.9, 36.1] });
+      await page.route("**/api/data/aircraft**", (route) => {
+        const u = new URL(route.request().url());
+        const t = now();
+        if (u.pathname.startsWith("/api/data/aircraft/live/")) {
+          calls.live++;
+          const p = posAt(t);
+          return json(route, { at: t, fields: FIELDS, rows: [[HEX, p.lon, p.lat, 36000, Math.round(SPEED_MS / 0.514444), HEADING, "GLD1", "GLF6", t - 1000, "A2", 0, "N" + HEX, "adsblol"]], source: "upstream" });
+        }
+        if (u.pathname.startsWith("/api/data/aircraft/trips/")) { calls.trips++; return json(route, { hex: HEX, trips, trip_count: trips.length, coverage: { raw_days: 30, note: "fixture" } }); }
+        if (u.pathname !== "/api/data/aircraft") return route.continue();
+        calls.feed++;
+        return json(route, { source: "long-watch fixture", kind: "raw", time: Math.floor(t / 1000), count: 1, aircraft: [feedRow(t)] });
+      });
+      await page.route("**/api/data/track/aircraft/**", (route) => {
+        calls.track++;
+        // the archive: one fix every 20 s since twelve minutes before the page opened (a tracked tail's cadence)
+        const t = now();
+        const points = [];
+        for (let ts = t00 - 12 * 60_000; ts <= t; ts += 20_000) { const p = posAt(Math.max(ts, t00)); points.push({ t: Math.floor(ts / 1000), la: p.lat, lo: p.lon, al: 10973 }); }
+        servedTrackPoints = points.length;
+        return json(route, { kind: "aircraft", id: HEX, points, count: points.length, points_total: points.length, thinned: false, step_s: null, max_points: 600,
+          flight: { start_t: points[0].t, end_t: points[points.length - 1].t, fixes: points.length, in_progress: true } });
+      });
+      await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+      for (let i = 0; i < 80; i++) {
+        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break;
+        await page.waitForTimeout(250);
+      }
+      const drawn = () => page.evaluate((h) => {
+        try { return window.__vtMap.querySourceFeatures("aircraft").some((f) => f.properties.icao24 === h); } catch { return false; }
+      }, HEX);
+      for (let i = 0; i < 60 && !(await drawn()); i++) await page.waitForTimeout(500);
+      if (!(await drawn())) throw new Error("the fixture plane never drew");
+      const spot = await page.evaluate((h) => {
+        const m = window.__vtMap;
+        const f = m.querySourceFeatures("aircraft").find((x) => x.properties.icao24 === h);
+        if (!f) return null;
+        const px = m.project(f.geometry.coordinates);
+        const r = m.getContainer().getBoundingClientRect();
+        return { x: r.left + px.x, y: r.top + px.y };
+      }, HEX);
+      if (!spot) throw new Error("the fixture plane is not on the map before selection");
+      if (lwPhone) await page.touchscreen.tap(spot.x, spot.y); else await page.mouse.click(spot.x, spot.y);
+      const card = await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null);
+      if (!card) throw new Error("selecting the fixture plane opened no card");
+      await page.waitForTimeout(2500); // the click's ease, on the real clock
+      // from here the page's time moves only when this battery moves it
+      vnow = (await page.evaluate(() => Date.now())) + 1000;
+      await page.clock.pauseAt(vnow);
+      paused = true;
+      const step = async (ms, real = 25) => { vnow += ms; await page.clock.fastForward(ms); await page.waitForTimeout(real); };
+      const run = async (totalMs, stepMs = 1000, real = 25) => { for (let t = 0; t < totalMs; t += stepMs) await step(stepMs, real); };
+      await run(6_000);
+
+      // the card's own state, read from the page
+      await page.evaluate(() => {
+        const c = document.querySelector('.vt-site-card[role="dialog"]');
+        c.__vtLongWatchMark = 1;
+        window.__vtLwMut = 0;
+        window.__vtLwObs = new MutationObserver((recs) => { window.__vtLwMut += recs.length; });
+        window.__vtLwObs.observe(c, { childList: true, subtree: true, attributes: true, characterData: true });
+      });
+      const state = () => page.evaluate(() => {
+        const c = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!c) return { card: false };
+        const follow = c.querySelector("[data-vt-flight-follow]");
+        const watch = c.querySelector('[data-testid="plane-watch-trips"] .vt-card-trips-actions > button.vt-satfinder-chip');
+        // the card's scroll region: its tallest element that really scrolls
+        let sc = null;
+        for (const el of [c, ...c.querySelectorAll("*")]) {
+          const oy = getComputedStyle(el).overflowY;
+          if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 4 && (!sc || el.clientHeight > sc.clientHeight)) sc = el;
+        }
+        let scrollers = 0;
+        for (const el of c.querySelectorAll("*")) {
+          const oy = getComputedStyle(el).overflowY;
+          if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 4) scrollers++;
+        }
+        const m = window.__vtMap;
+        return {
+          card: true, sameCard: c.__vtLongWatchMark === 1,
+          follow: follow ? follow.getAttribute("aria-pressed") : "absent",
+          watch: watch ? (/^★/.test(watch.textContent || "") ? "on" : "off") : "absent",
+          scrollTop: sc ? sc.scrollTop : null, scrollMax: sc ? sc.scrollHeight - sc.clientHeight : null, scrollers,
+          cardNodes: c.querySelectorAll("*").length, pageNodes: document.querySelectorAll("*").length,
+          trailLen: typeof window.__vtTrailLen === "number" ? window.__vtTrailLen : null,
+          mutations: window.__vtLwMut,
+          zoom: m.getZoom(), pitch: m.getPitch(),
+        };
+      });
+      const press = async (which) => {
+        const sel = which === "follow" ? '.vt-site-card[role="dialog"] [data-vt-flight-follow]'
+          : '.vt-site-card[role="dialog"] [data-testid="plane-watch-trips"] .vt-card-trips-actions > button.vt-satfinder-chip';
+        await page.locator(sel).first().evaluate((el) => el.click(), null, { timeout: 2000 });
+        await run(2_000, 500);
+      };
+      const cdp = await ctx.newCDPSession(page);
+      const heapMB = async () => {
+        await cdp.send("HeapProfiler.collectGarbage");
+        const h = await cdp.send("Runtime.getHeapUsage");
+        return Math.round(h.usedSize / 104857.6) / 10;
+      };
+      /** the four presses, each judged against the state just before it */
+      const independence = async (label) => {
+        const out = [];
+        for (const which of ["watch", "follow", "follow", "watch"]) {
+          const a = await state();
+          await press(which);
+          const b = await state();
+          const other = which === "watch" ? "follow" : "watch";
+          out.push({ pressed: which, [which]: `${a[which]}->${b[which]}`, [other]: `${a[other]}->${b[other]}`, sameCard: b.sameCard, scroll: `${a.scrollTop}->${b.scrollTop}` });
+          if (a[which] === "absent") { lwFailures.push(`longwatch @${lwW} ${label}: the card has no ${which === "watch" ? "Watch" : "Follow"} control`); continue; }
+          if (a[which] === b[which]) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} did not change it (${a[which]})`);
+          if (a[other] !== b[other]) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} changed ${other === "watch" ? "Watch" : "Follow"} (${a[other]} -> ${b[other]})`);
+          if (!b.card || !b.sameCard) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} rebuilt or closed the card`);
+          if (a.scrollTop != null && b.scrollTop != null && Math.abs(a.scrollTop - b.scrollTop) > 1) lwFailures.push(`longwatch @${lwW} ${label}: pressing ${which === "watch" ? "Watch" : "Follow"} moved the card's scroll (${a.scrollTop} -> ${b.scrollTop})`);
+        }
+        return out;
+      };
+
+      // scroll the card once; nothing below touches it again
+      await page.evaluate(() => {
+        const c = document.querySelector('.vt-site-card[role="dialog"]');
+        for (const el of [c, ...c.querySelectorAll("*")]) {
+          const oy = getComputedStyle(el).overflowY;
+          if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight + 4) { el.scrollTop = Math.min(120, el.scrollHeight - el.clientHeight); }
+        }
+      });
+      await run(2_000, 500);
+      const s0 = await state();
+      lwInfo.start = { follow: s0.follow, watch: s0.watch, scrollTop: s0.scrollTop, scrollMax: s0.scrollMax, scrollers: s0.scrollers, zoom: s0.zoom, pitch: s0.pitch };
+      if (s0.scrollers > 1) lwWarnings.push(`longwatch @${lwW}: the card has ${s0.scrollers} scrolling areas at once (the brief asks for one scroll region, no nested scroll areas)`);
+      lwInfo.independenceAtStart = await independence("at the start");
+      // leave it watched and followed for the long run
+      let s = await state();
+      if (s.watch === "off") await press("watch");
+      s = await state();
+      if (s.follow === "false") await press("follow");
+      const begun = await state();
+      lwInfo.longRunBegins = { follow: begun.follow, watch: begun.watch, scrollTop: begun.scrollTop };
+
+      const sample = async (minute) => {
+        const st = await state();
+        const heap = await heapMB();
+        const row = { minute, cardNodes: st.cardNodes, pageNodes: st.pageNodes, heapMB: heap, trailLen: st.trailLen, servedTrackPoints,
+          mutations: st.mutations, scrollTop: st.scrollTop, follow: st.follow, watch: st.watch, sameCard: st.sameCard, calls: { ...calls } };
+        lwInfo.samples.push(row);
+        return row;
+      };
+      let prevMinute = 0;
+      await sample(0);
+      for (const minute of [5, 10, 20, 35]) {
+        await run((minute - prevMinute) * 60_000);
+        prevMinute = minute;
+        await sample(minute);
+      }
+      await page.screenshot({ path: shot });
+      const at = (m) => lwInfo.samples.find((x) => x.minute === m);
+      const a5 = at(5), a35 = at(35);
+      // mutations a minute, in the first and the last stretch
+      lwInfo.mutationsPerMinute = { "0-5": Math.round((a5.mutations - at(0).mutations) / 5), "20-35": Math.round((a35.mutations - at(20).mutations) / 15) };
+      lwInfo.growth5to35 = { cardNodes: a35.cardNodes - a5.cardNodes, pageNodes: a35.pageNodes - a5.pageNodes, heapMB: Math.round((a35.heapMB - a5.heapMB) * 10) / 10, trailLen: (a35.trailLen ?? 0) - (a5.trailLen ?? 0) };
+      for (const r of lwInfo.samples) {
+        if (!r.sameCard) lwFailures.push(`longwatch @${lwW}: at ${r.minute} min the card is not the one that was opened (it was rebuilt)`);
+        if (r.follow !== begun.follow) lwFailures.push(`longwatch @${lwW}: at ${r.minute} min Follow is ${r.follow} (left ${begun.follow}; nothing pressed it)`);
+        if (r.watch !== begun.watch) lwFailures.push(`longwatch @${lwW}: at ${r.minute} min Watch is ${r.watch} (left ${begun.watch}; nothing pressed it)`);
+        if (begun.scrollTop != null && r.scrollTop != null && Math.abs(r.scrollTop - begun.scrollTop) > 1) lwFailures.push(`longwatch @${lwW}: at ${r.minute} min the card's scroll is at ${r.scrollTop} (left at ${begun.scrollTop}; nothing scrolled it)`);
+      }
+      // bounded, not growing with the minutes watched (Law IV). Bounds stated before the first run:
+      // the card may gain a quarter of its elements, the heap 40 MB, between minute 5 and minute 35.
+      if (a35.cardNodes > a5.cardNodes * 1.25 + 20) lwFailures.push(`longwatch @${lwW}: the card grew from ${a5.cardNodes} to ${a35.cardNodes} elements between minute 5 and minute 35 (bounded at +25%)`);
+      if (a35.heapMB - a5.heapMB > 40) lwFailures.push(`longwatch @${lwW}: the heap grew ${lwInfo.growth5to35.heapMB} MB between minute 5 and minute 35 after a forced collection (bounded at 40 MB)`);
+      if (lwInfo.mutationsPerMinute["20-35"] > lwInfo.mutationsPerMinute["0-5"] * 2 + 60) lwFailures.push(`longwatch @${lwW}: the card changes ${lwInfo.mutationsPerMinute["20-35"]} times a minute after 20 minutes, ${lwInfo.mutationsPerMinute["0-5"]} in the first five (it must not grow with the minutes watched)`);
+      lwInfo.independenceAtEnd = await independence("after 35 minutes");
+      for (const e of lwErrors) lwFailures.push(`longwatch @${lwW}: pageerror: ${e}`);
+    } catch (e) {
+      lwFailures.push(`longwatch @${lwW}: battery crashed: ` + String(e?.message || e).split("\n")[0]);
+    }
+    await ctx.close();
+    console.log(`\n[LONG WATCH @ ${lwW}] ` + JSON.stringify(lwInfo));
+    results.push({ page: "data-longwatch", width: lwW, label: "long-watch", screenshot: shot,
+                   tti: null, perf: {}, failures: lwFailures, warnings: lwWarnings, info: { longWatch: lwInfo } });
+  }
+
   // ── LIVE POLL BACKS OFF ([REPAIR] 2026-12-06; production 2026-12-04: one
   // session asked GET /api/data/aircraft every ~2 s for hours while it
   // answered 502, about 8,800 requests). The poll (datamap.tsx wireLivePoints)
