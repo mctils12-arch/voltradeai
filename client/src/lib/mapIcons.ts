@@ -300,6 +300,19 @@ const shapes: Record<string, () => ImageData> = {
     ctx.beginPath(); ctx.moveTo(m - 2, m - 9); ctx.lineTo(m - 2, m + 9); ctx.stroke(); // where the source stops
     for (const x of [m + 6, m + 12, s - 3.5]) { ctx.beginPath(); ctx.arc(x, m, 2.4, 0, Math.PI * 2); ctx.fill(); }
   }),
+  // cable landing station (submarine cables, 2026-12-15): a station house on the
+  // shore line with the cable dropping from it into a wave — a place where cables
+  // come ashore, never a cable end or a fault
+  "vt-cable-landing": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, 4); ctx.lineTo(m + 9, 11); ctx.lineTo(m + 9, m + 2); ctx.lineTo(m - 9, m + 2); ctx.lineTo(m - 9, 11); ctx.closePath(); ctx.fill(); // house
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m, m + 2); ctx.lineTo(m, s - 9); ctx.stroke();                    // cable going down
+    ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(4, s - 6);
+    for (let x = 4; x <= s - 4; x += 1) ctx.lineTo(x, s - 6 + Math.sin((x - 4) / 3.2) * 2.2);   // the sea surface
+    ctx.stroke();
+  }),
   // a REPORTED cable fault (2026-12-08, lib/cableFaults.ts): an outline ring (hollow:
   // the marker is the place the source names, not the fault position) around a
   // broken line with a spark gap. Outline only, so it never reads as a measured point.

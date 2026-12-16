@@ -10,6 +10,9 @@ import {
   CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_MAX_FEATURES, CABLE_LAYER_IDS, CABLE_SOURCE_ID,
   cableColorExpression, cableLayerDefs, cableDetail, addCableLayers, removeCableLayers, fmtVoltageTag,
   parseOsmLengthKm, cableStatusNote, type CableDoc, CABLE_END_LAYER_ID, CABLE_END_SOURCE_ID, CABLE_END_ICON,
+  CABLE_EXTRA_LAYER_IDS, CABLE_EXTRA_SOURCE_ID, CABLE_EXTRA_MAX_FEATURES, CABLE_LANDING_MAX, CABLE_LANDING_LAYER_ID, CABLE_LANDING_SOURCE_ID,
+  CABLE_LANDING_ICON, CABLE_SCHEMATIC_DASH, CABLE_SCHEMATIC_NOTE, cableExtraLayerDefs, cableLandingLayerDef, addCableExtraLayers,
+  withoutSuperseded, tgFor, landingDetail, cableExtraStatusNote, type CableExtraDoc, CABLE_EXTRA_ATTRIBUTION,
   CABLE_END_LABEL, CABLE_TRAFFIC_NOTE, NOT_IN_SOURCES, CHIP_MAX_CHARS, chipLength, CABLE_WHY_IT_STOPS, cableApproxLayerDef, addCableApproxLayer, CABLE_APPROX_SOURCE_ID, CABLE_APPROX_LAYER_ID, CABLE_APPROX_DASH, CABLE_APPROX_NOTE, CABLE_STATUS_DASH, CAPACITY_WITHHELD, LINK_COUNTRIES_MAX, cableEndLayerDef, cableEndPoints, fmtDesignCapacity, wikipediaUrl,
 } from "./submarineCables.ts";
 import { iconNames } from "./mapIcons.ts";
@@ -430,4 +433,100 @@ test("card: a section that stops at sea says why in plain words and names the ch
   assert.equal(landed["Drawn from"], undefined);
   // the committed file carries the chart source only on ways that stop at sea
   for (const ft of doc.features) if (ft.properties.src != null) assert.ok(ft.properties.oe > 0, `way ${ft.properties.id} has src without an open end`);
+});
+
+// ── second and third sources (2026-12-15): EMODnet routes + TeleGeography 2022 ──
+const EXTRA_FILE = path.resolve(here, "../../public/cables/submarine_cables_extra.json");
+const extra: CableExtraDoc = JSON.parse(readFileSync(EXTRA_FILE, "utf8"));
+const MERGE_PY = readFileSync(path.resolve(here, "../../../scripts/submarine_cables_merge.py"), "utf8");
+
+test("extra sources: caps equal the merge script's, and the committed file is within them", () => {
+  assert.match(MERGE_PY, new RegExp(`^MAX_FEATURES = ${CABLE_EXTRA_MAX_FEATURES}\\b`, "m"));
+  assert.match(MERGE_PY, new RegExp(`^MAX_LANDING = ${CABLE_LANDING_MAX}\\b`, "m"));
+  assert.ok((extra.features || []).length <= CABLE_EXTRA_MAX_FEATURES && (extra.landing || []).length <= CABLE_LANDING_MAX);
+});
+
+test("extra sources: a superseded OSM way is never drawn, and its open-water end goes with it", () => {
+  const d = { features: [{ properties: { id: 1 } }, { properties: { id: 2 } }], open_ends: [[0, 0, 1, 90], [1, 1, 2, 90]] };
+  const out = withoutSuperseded(d, [1])!;
+  assert.deepEqual(out.features!.map((f) => f.properties.id), [2]);
+  assert.deepEqual(out.open_ends, [[1, 1, 2, 90]]);
+  assert.equal(withoutSuperseded(d, []), d, "nothing to drop: the same object");
+  const sup = new Set(extra.superseded?.osm || []);
+  const drawn = withoutSuperseded(doc, extra.superseded?.osm)!;
+  assert.ok(sup.size > 0 && drawn.features.every((f: { properties: { id: number } }) => !sup.has(f.properties.id)));
+});
+
+test("extra sources: line layers and the landing symbol are style-spec valid, the schematic is its own faded dash-dot", () => {
+  const defs = cableExtraLayerDefs();
+  const style = { version: 8, sources: { [CABLE_EXTRA_SOURCE_ID]: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+    [CABLE_LANDING_SOURCE_ID]: { type: "geojson", data: { type: "FeatureCollection", features: [] } } },
+    layers: [...Object.values(defs), cableLandingLayerDef()] };
+  assert.deepEqual(validateStyleMin(style as never), []);
+  assert.deepEqual((defs.schematic.paint as Record<string, unknown>)["line-dasharray"], CABLE_SCHEMATIC_DASH);
+  assert.notDeepEqual(CABLE_SCHEMATIC_DASH, CABLE_APPROX_DASH);
+  assert.ok(iconNames().includes(CABLE_LANDING_ICON), "landing symbol comes from the icon registry");
+});
+
+test("extra sources: added and torn down with the layer (Law IV teardown)", () => {
+  const layers = new Map<string, unknown>(), sources = new Map<string, unknown>();
+  const map = { getSource: (i: string) => sources.get(i), addSource: (i: string, s: unknown) => { sources.set(i, s); },
+    removeSource: (i: string) => { sources.delete(i); }, getLayer: (i: string) => layers.get(i),
+    addLayer: (d: { id: string }) => { layers.set(d.id, d); }, removeLayer: (i: string) => { layers.delete(i); } };
+  addCableLayers(map, doc);
+  addCableExtraLayers(map, extra);
+  for (const id of [...Object.values(CABLE_EXTRA_LAYER_IDS), CABLE_LANDING_LAYER_ID]) assert.ok(layers.has(id), id);
+  assert.equal((sources.get(CABLE_EXTRA_SOURCE_ID) as { attribution: string }).attribution, CABLE_EXTRA_ATTRIBUTION);
+  assert.ok(removeCableLayers(map));
+  assert.equal(layers.size, 0); assert.equal(sources.size, 0);
+});
+
+test("extra sources: every TeleGeography line and landing card says schematic / non-commercial", () => {
+  const tgf = (extra.features || []).filter((f) => f.properties.source === "telegeography");
+  assert.ok(tgf.length > 0 && tgf.every((f) => f.properties.nc === 1 && f.properties.confidence === "schematic"));
+  const card = cableDetail(tgf[0].properties as never, { extra });
+  assert.ok(card.facts.some((f) => f.label === "Route" && f.value === CABLE_SCHEMATIC_NOTE));
+  assert.match(card.sourceTag, /TELEGEOGRAPHY 2022 · SCHEMATIC · NC/);
+  assert.match(card.body, /non-commercial/);
+  const lid = extra.landing![0][2];
+  const lc = landingDetail(lid, extra)!;
+  assert.match(lc.sourceTag, /NC/);
+  assert.match(lc.body, /CC BY-NC-SA 3\.0/);
+});
+
+test("extra sources: TeleGeography facts fill what the line's own sources lack, each labelled as TeleGeography's", () => {
+  const x: CableExtraDoc = { telegeography: { c1: { n: "Cable One", ow: "Alpha, Beta", rfs: "2019 May", y: 2019, km: 1200, lp: ["a"] } },
+    joins: { osm: { "5": ["c1", "geometry+name"] } }, landing: [[1, 2, "a", "Porto, Portugal", ["c1"], 0]] };
+  const p = { t: "fibre", id: 5, km: 40 };
+  assert.deepEqual(tgFor(p, x), { id: "c1", rec: x.telegeography!.c1, basis: "geometry+name" });
+  const card = cableDetail(p, { extra: x });
+  const get = (l: string) => card.facts.find((f) => f.label === l)?.value || "";
+  assert.match(get("Owners"), /Alpha, Beta \(TeleGeography 2022, non-commercial licence\)/);
+  assert.match(get("Landing points"), /Porto, Portugal \(TeleGeography/);
+  assert.match(get("Ready for service"), /2019 May \(TeleGeography/);
+  assert.match(get("TeleGeography record"), /route overlap plus the same cable name/);
+  assert.match(card.sourceTag, /TELEGEOGRAPHY 2022 \(NC\)/);
+  // an unjoined line gets nothing from TeleGeography
+  assert.equal(tgFor({ t: "fibre", id: 6 }, x), null);
+});
+
+test("extra sources: an EMODnet line names its originator and the OSM ways it replaces", () => {
+  const p = { t: "power", id: "e:pcablesnve:1", source: "emodnet", confidence: "source", lyr: "pcablesnve", org: "Norway, NVE",
+    n: "HUSNES-STORD", owner: "HAUGALAND KRAFT NETT AS", year: 1982, kv: 300, km: 12.4, osm: "[11,12]" };
+  const card = cableDetail(p, {});
+  const get = (l: string) => card.facts.find((f) => f.label === l)?.value || "";
+  assert.match(get("Data originator"), /Norway, NVE/);
+  assert.match(get("Replaces"), /2 OpenStreetMap ways .*11, 12/);
+  assert.match(get("Owners"), /HAUGALAND KRAFT NETT AS \(EMODnet\)/);
+  assert.match(get("Ready for service"), /1982 \(EMODnet\)/);
+  assert.match(get("Voltage"), /300 kV \(EMODnet\)/);
+  assert.equal(card.sourceTag, "EMODNET");
+});
+
+test("extra sources: status note carries each source's age and the dedupe count, in the user's units", () => {
+  const n = cableExtraStatusNote(extra, "metric");
+  assert.match(n, /EMODnet charted routes .* read \d{4}-\d{2}-\d{2}/);
+  assert.match(n, /TeleGeography's 2022 open release \(non-commercial licence\)/);
+  assert.match(cableExtraStatusNote(extra, "imperial"), / mi/);
+  assert.equal(cableExtraStatusNote(null), "");
 });

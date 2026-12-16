@@ -42,6 +42,19 @@
    }
   },
   {
+   "id": "submarine_cables_extra",
+   "label": "Submarine cables from EMODnet actual routes and TeleGeography's 2022 open release (schematic), deduped against OpenStreetMap",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_merge.py",
+   "artifacts": ["client/public/cables/submarine_cables_extra.json"],
+   "rebuild_every_h": 8760,
+   "max_age_h": 17520,
+   "budget_s": 600,
+   "rebuild_note": "EMODnet updates its cable layers about once a year; the TeleGeography input is a frozen 2022 release. Rebuild yearly, and after every submarine_cables or submarine_cables_approx rebuild (the dedupe reads both).",
+   "shrink": {"feature_count": 0.2, "km_after": 0.25, "landing_stations": 0.1}
+  },
+  {
    "id": "cable_faults",
    "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
    "layer": "submarine_cables",
