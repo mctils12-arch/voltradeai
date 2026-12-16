@@ -9944,7 +9944,7 @@ export default function DataMapPage() {
           const f = e.features?.[0]; if (!f) return;
           setDetail({ kind: "line", ...roadDetail(f.properties, getUnits(), meta?.data_year_by_state) });
         }));
-        setStatus("roads", "active", meta?.segments, withDatasetAge(roadStatusNote(meta), "roads"));
+        setStatus("roads", "active", meta?.segments, withDatasetAge(roadStatusNote(meta), "roads_us"));
       },
       (failures) => setStatus("roads", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
