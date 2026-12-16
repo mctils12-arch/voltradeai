@@ -301,6 +301,10 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
+import { Cctv } from "lucide-react";
+import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
+import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
+import { CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_ARROW_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
 // when a live poll may ask again after a failure, a Retry-After or a partial answer
 import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
@@ -2036,6 +2040,17 @@ const LegendPanel = memo(function LegendPanel({
                   </>
                 )}
               </div>
+            </div>
+          )}
+          {Object.keys(enabled).some((k) => enabled[k] && k.startsWith(CAMERA_LAYER_PREFIX)) && (
+            <div className="vt-legend-sec" data-vt-legend-cameras>
+              <div className="vt-legend-sec-head">Cameras</div>
+              <div className="vt-legend-items">
+                <LegendIcon icon={CAMERA_ICON} color={CAMERA_COLOR} label="Camera (rotated to its published heading)" />
+                <LegendIcon icon={CAMERA_ICON} color={CAMERA_OUT_COLOR} label="Out of service (per source)" />
+                <LegendIcon icon={CAMERA_ARROW_ICON} color={CAMERA_COLOR} label="Facing arrow + faint cone, close zoom — only when the source publishes a heading; cone width is drawn, not published" />
+              </div>
+              <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. No heading published = un-rotated icon, no arrow. Tap a camera for its latest still.</div>
             </div>
           )}
           {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.methane_plumes || enabled.coal_mine_features) && (
@@ -14488,6 +14503,14 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.buoys, mapReady, setStatus]);
 
+  // ── Cameras (item 22): one group, sub-layers cameras_<source>; owner-published
+  // public cameras only. Layer lifecycle + zoom tiers: lib/camerasLayer.ts ──
+  const cameraSources = useCamerasLayer(
+    mapRef.current, mapReady,
+    Object.keys(enabled).filter((k) => enabled[k] && k.startsWith(CAMERA_LAYER_PREFIX)).map((k) => k.slice(CAMERA_LAYER_PREFIX.length)),
+    setStatus,
+  );
+
   // ── dark-ship RAW statistics (non-geospatial; derived from our own AIS
   // archive — counts only, per-vessel claims stay ladder-gated) ──
   const [shadowStats, setShadowStats] = useState<any>(null);
@@ -15205,6 +15228,7 @@ export default function DataMapPage() {
     id === "earthquakes" ? <Activity size={15} /> :
     id === "volcanoes" ? <Mountain size={15} /> :
     id === "buoys" ? <Waves size={15} /> :
+    id.startsWith(CAMERA_LAYER_PREFIX) ? <Cctv size={15} /> :
     id === "attention" ? <Eye size={15} /> :
     id === "cot" ? <Scale size={15} /> :
     id === "insider" || id === "earnings" ? <FileText size={15} /> :
@@ -15240,7 +15264,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
@@ -16180,6 +16204,7 @@ export default function DataMapPage() {
       data-vt-analyst-open={analystOpen ? "true" : "false"}
       data-vt-timescrub-open={timescrubOpen ? "true" : "false"}
       data-vt-region-picker-open={regionPickerFor ? "true" : "false"}>
+      <CameraViewers sources={cameraSources} />
       {filingsOpen && (
         <FilingsView onBack={() => { window.location.hash = "#/data"; setFilingsOpen(false); }} />
       )}
