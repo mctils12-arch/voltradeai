@@ -73,16 +73,27 @@ for (const w of WIDTHS) {
       const W = c.clientWidth, H = c.clientHeight;
       const ids = (m.getStyle().layers || []).filter((l) => /^powergrid_.*-hv$/.test(l.id)).map((l) => l.id);
       const fs = m.queryRenderedFeatures([[W * 0.2, H * 0.25], [W * 0.8, H * 0.75]], { layers: ids });
-      let best = null, bestLen = 0;
+      // a vertex of a (preferably named) HV line, inside the centre box, with no symbol within 10 px (a substation would win the tap)
+      const cand = [];
       for (const f of fs) {
-        const g = f.geometry; const cs = g.type === "LineString" ? g.coordinates : g.type === "MultiLineString" ? g.coordinates[0] : null;
+        const g = f.geometry; const cs = g.type === "LineString" ? g.coordinates : g.type === "MultiLineString" ? g.coordinates.flat() : null;
         if (!cs || cs.length < 2) continue;
-        const named = f.properties?.name ? 2 : 1;
-        if (cs.length * named > bestLen) { bestLen = cs.length * named; best = cs; }
+        for (let i = 1; i < cs.length; i++) {
+          const a = cs[i - 1], b = cs[i];
+          const q = m.project([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+          if (q.x < W * 0.2 || q.x > W * 0.8 || q.y < H * 0.25 || q.y > H * 0.75) continue;
+          cand.push({ q, score: (f.properties?.name ? 2 : 1) * cs.length });
+        }
       }
-      if (!best) return null;
-      const mid = best[Math.floor(best.length / 2)];
-      const p = m.project(mid);
+      cand.sort((a, b) => b.score - a.score);
+      let p = null;
+      for (const c of cand.slice(0, 400)) {
+        const near = m.queryRenderedFeatures([[c.q.x - 10, c.q.y - 10], [c.q.x + 10, c.q.y + 10]]);
+        if (near.some((f) => f.layer.type === "symbol" || f.layer.type === "circle")) continue;
+        const top = m.queryRenderedFeatures([[c.q.x - 2, c.q.y - 2], [c.q.x + 2, c.q.y + 2]]).find((f) => f.layer.type === "line");
+        if (top && /^powergrid_.*-hv$/.test(top.layer.id)) { p = c.q; break; }
+      }
+      if (!p) return null;
       return { x: p.x, y: p.y, n: fs.length };
     });
     if (!pt) { console.log("[shots] no HV line on screen to trace"); }
