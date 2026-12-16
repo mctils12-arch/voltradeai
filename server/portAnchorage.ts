@@ -566,7 +566,9 @@ export const ANCHORAGE_CAVEAT =
   "RAW counts from our own terrestrial-AIS archive, no predictive claim. Waits are lower bounds (a coverage gap > " +
   `${ANCHOR_RULE.maxGapHours} h ends a wait). A ship is counted at the port whose anchorage it sits in; which ` +
   "terminal it is bound for is not inferred — its own AIS destination is shown, or \"destination not reported\". " +
-  "San Pedro Bay anchorages are charted closer to Long Beach and count there, not under Los Angeles.";
+  "San Pedro Bay anchorages are charted closer to Long Beach and count there, not under Los Angeles. A charted " +
+  "anchorage inside a port's 5 km dwell fence (e.g. Long Beach B, D, E) means a ship anchored there is ALSO in that " +
+  "port's \"in port now\": the dwell rule does not separate anchor from berth.";
 
 export function loadAnchorageAreas(raw: unknown = anchorageFile): AnchorageAreaDef[] {
   const areas = (raw as { areas?: unknown })?.areas;
