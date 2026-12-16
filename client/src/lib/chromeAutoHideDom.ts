@@ -8,7 +8,8 @@
 // tree). Showing is synchronous inside the event handler, so:
 //   - a Tab keydown removes `inert` before the browser moves focus, and the
 //     keyboard user lands on a control that is already back;
-//   - a mouse moving onto a faded rail button brings it back before the press.
+//   - a mouse moving onto a faded control (the Legend) brings it back before
+//     the press.
 // A press that lands on a faded control while hidden is swallowed (capture
 // phase, every event of that gesture), so the map never sees it.
 // Never a map event (Law I). Returns the teardown.

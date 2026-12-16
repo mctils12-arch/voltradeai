@@ -151,8 +151,12 @@ const rows = slice("const renderMapSettings = () => {", "const renderOnNow = () 
 const panelTop = slice('<div className="vt-layer-panel om-sb" role="region" aria-label="Map layers">', "{PANEL_GROUPS.flatMap((g) => {");
 
 test("RATCHET: the fullscreen and style buttons do not return to the rail", () => {
-  assert.equal((page.match(/data-vt-rail-btn=/g) || []).length, 1, "the rail holds one button");
-  assert.match(page, /className="vt-map-globe-btn" data-vt-globe data-vt-rail-btn="globe"/, "…the 2D/3D switch");
+  // 2026-12-16, later the same day: the rail itself is gone. Was: exactly one rail button, the 2D/3D switch. Now
+  // the stronger pair: no rail button of any kind, and the 2D/3D switch is the navigation cluster's
+  // (lib/viewSwitch.test.ts pins every form it takes there).
+  assert.equal((page.match(/data-vt-rail-btn/g) || []).length, 0, "no rail button of any kind");
+  assert.match(page, /<MapNavCluster\s[^>]*?viewSwitch=\{\{ globeOn, support: globeSupport, onToggle: toggleGlobe \}\}/, "…the 2D/3D switch is in the navigation cluster");
+  assert.match(read("../components/MapNavCluster.tsx"), /<button type="button" data-vt-globe=\{form\}/);
   assert.doesNotMatch(page, /data-vt-rail-btn="(?:fullscreen|style)"/);
   for (const dead of ["vt-map-fs-btn", "vt-preset-switch", "vt-preset-chip", "vt-preset-pop", "RailMenu", "presetOpen", "vt-rail-menu"]) {
     assert.ok(!page.includes(dead), `datamap.tsx still carries ${dead}`);
@@ -165,10 +169,12 @@ test("RATCHET: the fullscreen and style buttons do not return to the rail", () =
   for (const gone of ["../components/RailMenu.tsx", "./railFlyout.ts"]) {
     assert.ok(!fs.existsSync(path.join(here, gone)), `${gone} has no caller left and is deleted`);
   }
-  // the globe button took the top slot: no hole where the fullscreen button was
-  const globe = /(?:^|\})\s*\.vt-map-globe-btn\s*\{([^}]*)\}/.exec(css);
-  assert.ok(globe);
-  assert.match(globe[1], /top:\s*12px;\s*left:\s*12px/);
+  // no hole where the fullscreen button was. Was: the globe button took the top slot (top 12, left 12). The globe
+  // button's rule left with the rail, so the slot's holder is asserted instead: the search field, at the same inset.
+  assert.doesNotMatch(css, /\.vt-map-globe-btn/, "the rail button's rule is gone with the button");
+  const search = /(?:^|\})\s*\.vt-map-search\s*\{([^}]*)\}/.exec(css);
+  assert.ok(search);
+  assert.match(search[1], /top:\s*12px;\s*left:\s*12px/);
 });
 
 test("RATCHET: no settings row returns to the top of the layers panel; the gear is in its head", () => {
@@ -229,5 +235,9 @@ test("RATCHET: the gear is a real button with a name and a popup state; the popo
 test("RATCHET: below 768 px every control in the popover is a 44 px target, and the phone search field clears the sheet's header buttons", () => {
   const phone = /@media \(max-width: 767px\) \{\s*\.vt-map-settings-pop \.vt-preset-pill \{ min-height: 44px; min-width: 44px; \}\s*\.vt-map-settings-pop \.vt-credits-link \{ min-height: 44px; min-width: 44px; justify-content: center; \}\s*\.vt-map-settings-pop \.vt-field-slider input\[type="range"\] \{ min-height: 44px; \}\s*\}/;
   assert.match(css, phone);
-  assert.match(css, /@media \(max-width: 639px\) \{\s*\.vt-map-page\[data-vt-panel-open="true"\]:not\(\[data-vt-search-open="true"\]\) \.vt-map-search \{ width: min\(360px, calc\(100% - 220px\)\); \}\s*\}/);
+  // the field starts at 12 px since the rail left (it was 68 px, and 100% - 220px): its right edge is where it was,
+  // 152 px short of the page's (12 + 100% - 164 = 68 + 100% - 220), so the header's three buttons stay uncovered
+  assert.match(css, /@media \(max-width: 639px\) \{\s*\.vt-map-page\[data-vt-panel-open="true"\]:not\(\[data-vt-search-open="true"\]\) \.vt-map-search \{ width: min\(360px, calc\(100% - 164px\)\); \}\s*\}/);
+  assert.match(css, /(?:^|\})\s*\.vt-map-search \{\s*position: absolute; top: 12px; left: 12px;/);
+  assert.equal(12 - 164, 68 - 220);
 });

@@ -159,17 +159,24 @@ test("RATCHET: the analyst and Time Machine rail buttons do not come back", () =
   assert.doesNotMatch(page, /Open analyst|Open time machine/, "a standing open button's label");
   // …and no orphaned rules for them
   assert.doesNotMatch(css, /\.vt-map-analyst-btn|\.vt-map-timescrub-btn/);
-  // the rail that is left (2026-12-16, later the same day): the globe button alone, in the top slot. The
-  // fullscreen and style buttons left for the Map settings popover (lib/mapSettings.test.ts pins where they went);
-  // was: fullscreen, globe and the style menu at 12 / 62 / 112.
-  assert.match(page, /data-vt-rail-btn="globe"/);
-  assert.equal((page.match(/data-vt-rail-btn=/g) || []).length, 1, "one rail button, the globe/flat switch");
+  // the rail is gone (2026-12-16, the third change of the day). Was: the globe button alone on it, 44 px, in the
+  // top slot (and before that fullscreen, globe and the style menu at 12 / 62 / 112). The fullscreen and style
+  // buttons left for the Map settings popover (lib/mapSettings.test.ts pins where they went); the globe/flat
+  // switch is the navigation cluster's 2D / 3D switch (lib/viewSwitch.test.ts pins every form of it). The
+  // stronger pair for "one rail button, 44 px, no hole above it": no rail button of any kind, the switch is in the
+  // cluster and still a 44 px button where a finger presses it, and the search field holds the corner (top 12).
+  assert.equal((page.match(/data-vt-rail-btn/g) || []).length, 0, "no rail button of any kind");
+  assert.match(page, /<MapNavCluster\s[^>]*?viewSwitch=\{\{ globeOn, support: globeSupport, onToggle: toggleGlobe \}\}/, "the globe/flat switch is the cluster's");
   assert.doesNotMatch(page, /data-vt-rail-btn="(?:fullscreen|style)"/);
   assert.doesNotMatch(page, /RailMenu/, "no rail menu is mounted (the component is gone with its last caller)");
-  const globe = /(?:^|\})\s*\.vt-map-globe-btn\s*\{([^}]*)\}/.exec(css);
-  assert.ok(globe, ".vt-map-globe-btn block");
-  assert.match(globe[1], /top:\s*12px/, "the one button sits in the top slot: no hole above it");
-  assert.match(globe[1], /width:\s*44px;\s*height:\s*44px/, "a 44px button");
+  assert.doesNotMatch(css, /\.vt-map-globe-btn/, "the rail button's rule is gone with the button");
+  const corner = /(?:^|\})\s*\.vt-map-search\s*\{([^}]*)\}/.exec(css);
+  assert.ok(corner, ".vt-map-search block");
+  assert.match(corner[1], /top:\s*12px;\s*left:\s*12px/, "the search field sits in the corner the rail left: no hole beside it");
+  const fab = /(?:^|\})\s*\.vt-nav-fab\s*\{([^}]*)\}/.exec(css);
+  assert.ok(fab, ".vt-nav-fab block (the switch's round form is one)");
+  assert.match(fab[1], /width:\s*44px;\s*height:\s*44px/, "a 44px button");
+  assert.match(read("../../components/MapNavCluster.tsx"), /form === "fab" \? "vt-nav-fab vt-nav-viewfab"/);
   // …and no orphaned rules for the two that left, or for the rail menu
   assert.doesNotMatch(css, /\.vt-map-fs-btn|\.vt-preset-switch|\.vt-preset-chip|\.vt-preset-pop|\.vt-rail-menu|\.vt-rail-flyout/);
 });
