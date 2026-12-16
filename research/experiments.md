@@ -126195,6 +126195,7 @@ RESULT:
 - TESTS: test_dams_build.py 62 pass; dams.test.ts 11 pass; layersRegistry 25, credits 7, detailCard 24, mapIcons 13, datasetAge 4, tilePath 4 pass; tsc ratchet OK (5 <= 6). Harness `--page dams` PASS at 1440/768/390/S24 (symbol + legend from the registry, card opens inside the window, nothing fetched while off, teardown on toggle-off).
 LICENCE: US government work; data.gov catalogues the NID as CC0; the NID site states no licence of its own. commercial_ok true (attributions.json usace-nid).
 ROLLBACK TRIGGER: a rebuild the shrink guard refuses, a card showing hazard as a condition, or the NID changing its public-file terms: switch the layer off in layers.json and revert.
+STARVED: no.
 
 ## 2026-12-16 [REPAIR] A /data layer's status is derived at runtime (key present + feed health), never the registry's static string (version: set at merge)
 TERRITORY: server/layerRuntimeStatus.ts (+ test), client/src/pages/datamap.tsx status line; SHARED last (datacore/layers.json, server/routes.ts, UI_COVERAGE.md, research/*). Stacked on the layer freshness contract (claude/layer-freshness-contract-v3) and reuses its verdict; no second freshness system.
