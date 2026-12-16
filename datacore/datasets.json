@@ -146,6 +146,27 @@
    }
   },
   {
+   "id": "dams",
+   "label": "US dams (USACE National Inventory of Dams)",
+   "layer": "dams",
+   "storage": "repo",
+   "builder": "scripts/dams_build.py",
+   "artifacts": [
+    "client/public/tiles/dams.meta.json",
+    "client/public/tiles/dams.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 1800,
+   "rebuild_note": "The NID is regenerated as agencies submit updates (records carry their own 'data last updated' date, often years old): monthly keeps the national file current without churning a 90k-record tileset.",
+   "shrink": {
+    "feature_count": 0.05,
+    "by_hazard.H": 0.05,
+    "by_hazard.S": 0.05,
+    "by_hazard.L": 0.05
+   }
+  },
+  {
    "id": "wind_turbines",
    "label": "US wind turbines (U.S. Wind Turbine Database, USGS / LBNL / ACP)",
    "layer": "wind_turbines",

@@ -1297,6 +1297,11 @@
    "source": "row",
    "row": "dataset:wind_turbines",
    "note": "client reads /tiles/wind_turbines.pmtiles + wind_turbines.meta.json (scripts/wind_turbines_build.py; USWTDB V9.1, 2026-09-28)"
+  },
+  "dams": {
+   "source": "row",
+   "row": "dataset:dams",
+   "note": "client reads /tiles/dams.pmtiles + dams.meta.json (scripts/dams_build.py; USACE NID national GeoPackage)"
   }
  }
 }
