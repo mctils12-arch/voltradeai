@@ -2828,6 +2828,32 @@
    "description": "Live stage/discharge at 14 Mississippi/Ohio barge-corridor gauges. Raw readings as published (provisional values revise); the low-water freight-stress signal is gate-2-locked."
   },
   {
+   "id": "snow_depth",
+   "name": "Snow depth (NRCS SNOTEL)",
+   "kind": "raw",
+   "status": "live",
+   "group": "environmental",
+   "costTier": "light",
+   "source": "USDA NRCS SNOTEL via the Air and Water Database REST API (public domain; provisional data)",
+   "description": "Current snow depth, snow water equivalent and air temperature at the 919 active SNOTEL stations (13 western states and Alaska), coloured by depth. Stations with no depth reading in the last 24 hours are drawn hollow and say so, never zero; a reported 0 is bare ground. The card shows when each value was measured and its age, the station's elevation and operator, and a 30-day daily trend. Server polls once an hour. RAW overlay, NRCS provisional values as published, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US Government work (USDA NRCS), public domain",
+    "commercialOk": true,
+    "updateFreq": "hourly (stations report hourly to every few hours)",
+    "coverage": "SNOTEL network: AK, AZ, CA, CO, ID, MT, NM, NV, OR, SD, UT, WA, WY; not the NRCS snow-course or SCAN networks, not Canada",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "alerts",
    "name": "Severe weather alerts (NWS)",
    "kind": "raw",

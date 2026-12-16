@@ -213,6 +213,7 @@ import { bootEuMacroPoll, latestEuMacro } from "./euMacro";
 import { bootQuakesPoll, latestQuakes } from "./usgsQuakes";
 import { bootVolcanoesPoll, latestVolcanoAlerts } from "./usgsVolcanoes";
 import { bootBuoysPoll, latestBuoys } from "./ndbcBuoys";
+import { registerSnotelRoutes } from "./snotelStations";
 import { bootMidasPoll, latestMidas } from "./secMidas";
 import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
@@ -1830,6 +1831,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // government public domain, keyless, single global file — boots eagerly,
   // no key gate needed (see server/ndbcBuoys.ts). Map layer shipped
   // 2026-07-11 — see datamap.tsx's "buoys" layer effect + datacore/layers.json.
+  // NRCS SNOTEL snow-depth map layer (snow_depth; RAW, provisional; hourly poll, server/snotelStations.ts)
+  registerSnotelRoutes(app);
   bootBuoysPoll();
   app.get("/api/data/buoys", (_req, res) => {
     const hit = latestBuoys();
