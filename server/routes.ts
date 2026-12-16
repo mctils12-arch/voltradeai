@@ -200,6 +200,7 @@ import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEve
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
+import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
 import {
   buildStreamHealthSummary as buildQualityStreamHealth,
   buildArchiveSummary as buildQualityArchive,
@@ -491,39 +492,33 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // never calls external data sources directly. Layers registry is static
   // metadata from datacore/layers.json; overlay routes land one per slice.
   app.get("/api/data/layers", (_req, res) => {
-    const layers = ((datacoreLayers as any).layers || []).map((l: any) =>
-      // vessels/fires go live automatically the moment their key exists
-      l.id === "vessels"
-        // [repair 2026-08-06] same defect class as the trains override
-        // below: key-presence alone claimed "live" through socket outages.
-        ? (() => {
-            // [repair 2026-08-11] healthy branch previously returned the
-            // STATIC entry — whose registry value is "awaiting_key" — so a
-            // healthy keyed feed showed "needs API key". Decision extracted
-            // to vesselLayerStatus (pure, tested).
-            const enabled = vesselStreamEnabled();
-            const vh = enabled
-              ? vesselFeedHealth(vesselSocket?.readyState ?? null, vesselLastMsgAt, Date.now(), undefined, vesselSocketUp)
-              : null;
-            const never = enabled && vesselNeverFramed(vesselFrames, vesselFirstConnectAt, Date.now());
-            return { ...l, ...vesselLayerStatus(enabled, vh, never) };
-          })()
-      : l.id === "fires"
-        ? { ...l, status: firmsEnabled() ? "live" : "awaiting_key" }
+    // Status is DERIVED at runtime (server/layerRuntimeStatus.ts, 2026-12-16):
+    // the registry declares the steady state and the key a layer needs
+    // (`requiresEnv`); a missing key reads awaiting_key with the variable
+    // named, and the feed-specific health checks below may say "down". The
+    // static string alone never reaches the panel (vessels/fires sat on a
+    // stale "awaiting_key" for months with their keys set).
+    const layers = applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env, {
+      // [repair 2026-08-06 / 08-11] vessels: key presence alone claimed
+      // "live" through socket outages; vesselLayerStatus (pure, tested)
+      // decides live/down from the socket's health.
+      vessels: () => {
+        const vh = vesselFeedHealth(vesselSocket?.readyState ?? null, vesselLastMsgAt, Date.now(), undefined, vesselSocketUp);
+        const never = vesselNeverFramed(vesselFrames, vesselFirstConnectAt, Date.now());
+        return vesselLayerStatus(vesselStreamEnabled(), vh, never);
+      },
       // [REPAIR 2026-07-05, audit defect #2] trains health override: the
       // registry statically claimed "live" through the entire trains
       // outage — a dead feed advertising live is the exact "empty feed
       // that claims live status" failure mode. The eager archive tick
       // refreshes trainsCache every 10 min, so a cache >45 min old (or
       // both sources erroring) means the feed is genuinely down.
-      : l.id === "trains"
-        ? (() => {
-            const fresh = trainsCache && Date.now() - trainsCache.at < 45 * 60_000;
-            const anyOk = (trainsCache?.data?.sources || []).some((s: any) => s.status === "ok");
-            return fresh && anyOk ? l : { ...l, status: "down", status_note: "feed outage — sources unreachable; auto-recovers" };
-          })()
-        : l
-    );
+      trains: () => {
+        const fresh = trainsCache && Date.now() - trainsCache.at < 45 * 60_000;
+        const anyOk = (trainsCache?.data?.sources || []).some((s: any) => s.status === "ok");
+        return fresh && anyOk ? null : { status: "down", status_note: "feed outage — sources unreachable; auto-recovers" };
+      },
+    });
     // Per-layer freshness CONTRACT (2026-12-15, server/layerContract.ts):
     // every layer gets a verdict from the ONE freshness table via
     // datacore/layer_sources.json, so a stale source is flagged on the layer
@@ -1398,7 +1393,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (10-min cached). Never hardcoded — grows as the system grows.
   app.get("/api/data/platform/stats", async (_req, res) => {
     try {
-      const s = await platformStats((datacoreLayers as any).layers || []);
+      // runtime status (key gate), not the static registry string
+      const s = await platformStats(applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env));
       // 2026-11-05: an answer without a count (the first count still running)
       // is never cached — the hero retries within seconds.
       res.set("Cache-Control", s.observations === null ? "no-store" : "public, max-age=300");

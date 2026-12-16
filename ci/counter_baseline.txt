@@ -22,7 +22,7 @@ tests_gating_merge       1123      non-decreasing
 silent_py_handlers       243      non-increasing
 bare_except              3        non-increasing
 empty_ts_catch           475      non-increasing
-ts_any                   1178     non-increasing
+ts_any                   1177     non-increasing
 layers_full_schema       1        non-decreasing
 layers_with_lod          2        non-decreasing
 law_iv_scanned_files     11        non-decreasing
