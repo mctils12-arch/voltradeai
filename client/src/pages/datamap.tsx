@@ -863,19 +863,23 @@ try {
  *  loss are hundreds of ms or worse, it is a stall/TDR; if they are ~16ms right
  *  up to the loss, the cause is elsewhere and this rules TDR out. Either way the
  *  next occurrence answers the question instead of raising it. */
+// Runs on frameCore (Rendering & Motion Law: one rAF loop per view) — the
+// callback reads the frame's own timestamp, NOT the loop's dt, which is clamped
+// to FRAME.MAX_DT_MS: a 2 s TDR stall must be recorded as 2000 ms, never 100.
+// Unlike mapPerfHud's FrameGapMeter it keeps the long gaps on purpose.
 const frameLog: number[] = [];
-let frameLast = 0, frameRaf = 0;
+let frameLast = 0;
+let offFrameRecorder: (() => void) | null = null;
 function startFrameRecorder(): void {
-  if (frameRaf) return;
-  const tick = (t: number) => {
+  if (offFrameRecorder) return;
+  offFrameRecorder = frameCore().register((_dt, t) => {
     if (frameLast) { frameLog.push(Math.round(t - frameLast)); if (frameLog.length > 240) frameLog.shift(); }
     frameLast = t;
-    frameRaf = requestAnimationFrame(tick);
-  };
-  frameRaf = requestAnimationFrame(tick);
+  }, PRIORITY.RENDER, { label: "gl-loss-frame-recorder" });
 }
 function stopFrameRecorder(): void {
-  if (frameRaf) { cancelAnimationFrame(frameRaf); frameRaf = 0; }
+  offFrameRecorder?.();
+  offFrameRecorder = null;
   frameLast = 0;
 }
 function frameStats(): Record<string, unknown> {
@@ -1449,18 +1453,18 @@ const VESSEL_COLOR: Record<string, string> = {
 // Debug fps readout (sprint W2 2026-07-17): rAF cadence over 1s windows —
 // measures the page's real achievable frame rate including main-thread jank.
 // Rendered ONLY behind the debug flag (?fps=1 or localStorage vt-fps=1), so
-// the rAF loop never runs for normal users (zero-cost-when-off).
+// the counter never runs for normal users (zero-cost-when-off). It counts
+// frameCore's frames (the one rAF loop per view, Rendering & Motion Law) by
+// their own timestamps, so the window is real time, not clamped dt.
 function FpsChip() {
   const [fps, setFps] = useState(0);
   useEffect(() => {
-    let frames = 0, last = performance.now(), raf = 0;
-    const loop = (t: number) => {
+    let frames = 0, last = -1;
+    return frameCore().register((_dt, t) => {
+      if (last < 0) { last = t; return; }
       frames++;
       if (t - last >= 1000) { setFps(Math.round((frames * 1000) / (t - last))); frames = 0; last = t; }
-      raf = requestAnimationFrame(loop);
-    };
-    raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    }, PRIORITY.RENDER, { label: "fps-chip" });
   }, []);
   return <div className="vt-fps-chip" aria-label="Frames per second (debug)">{fps} fps</div>;
 }
@@ -4895,6 +4899,12 @@ export default function DataMapPage() {
     }
     let gov = govInit(startRatio, performance.now());
     // rAF deltas ARE the felt jank (maplibre renders inside rAF)
+    // KEEPS ITS OWN rAF (2026-12-16 one-loop pass, datamap.rafLoops.test.ts):
+    // this sampler drives load shedding (pixel ratio, overload halving), so it
+    // moves to frameCore only once that is proven behaviour-identical. It is
+    // not yet: frameCore has stop()/dispose()/__setFrameCore paths this
+    // setInterval cannot see — the governor would keep judging a frozen
+    // window — and no harness battery replays governor decisions to compare.
     const samples: number[] = [];
     let last = 0;
     let raf = requestAnimationFrame(function tick(t) {
@@ -7939,9 +7949,13 @@ export default function DataMapPage() {
     // was skipped whenever the map moved → hop-pause-hop. MAP-NATIVE CRAFT
     // ORBIT (round 10) is unchanged: center IS the craft at its real
     // altitude, so rotate/tilt/zoom still orbit the moving craft natively.
-    let smoothRaf: number | null = null;
+    // ONE LOOP (Rendering & Motion Law, 2026-12-16): this used to be a private
+    // rAF that re-armed itself every frame for as long as the effect lived —
+    // including the whole time nothing was followed. It is now a frameCore
+    // callback at SIM (it moves the camera; streaming reads the moved target
+    // later in the same frame, like the selected-plane follow), and with no
+    // followed craft it returns on its first line: no frame of its own.
     const smoothFollowFrame = () => {
-      smoothRaf = requestAnimationFrame(smoothFollowFrame);
       const f = satFollowRef.current;
       if (!f || document.hidden) return;
       const g = orbitalGpRef.current?.[f.index];
@@ -7996,7 +8010,8 @@ export default function DataMapPage() {
         }
       } catch {}
     };
-    smoothRaf = requestAnimationFrame(smoothFollowFrame);
+    let offSmoothFollow: (() => void) | null = frameCore().register(smoothFollowFrame, PRIORITY.SIM, { label: "sat-smooth-follow" });
+    const stopSmoothFollow = () => { offSmoothFollow?.(); offSmoothFollow = null; };
     const stopFollow = () => {
       if (!satFollowRef.current) return;
       // ticks stop with the follow — restore the ground-clamped camera NOW
@@ -8070,7 +8085,7 @@ export default function DataMapPage() {
       // + listener set per disabled-path run, and sats-off is the DEFAULT
       // (every /data mount leaked one). Clean them in THIS run — a returned
       // cleanup would only fire on the next dep change, too late.
-      if (smoothRaf != null) { cancelAnimationFrame(smoothRaf); smoothRaf = null; }
+      stopSmoothFollow();
       try { map.off("dragstart", releaseCamera); } catch {}
       d3Detach();
       return;
@@ -8393,7 +8408,7 @@ export default function DataMapPage() {
     // B3: rate changes re-assert the worker drive mode live
     const offSimClock = subscribeSimClock(applySatDrive);
 
-    return () => { if (smoothRaf != null) cancelAnimationFrame(smoothRaf); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); map.off("dragstart", releaseCamera); d3Detach(); stopLoad(); teardown(); };
+    return () => { stopSmoothFollow(); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); map.off("dragstart", releaseCamera); d3Detach(); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
