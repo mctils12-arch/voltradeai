@@ -1080,6 +1080,7 @@ const LAYER_GROUP: Record<string, string> = {
   wind_turbines: "facilities",
   dams: "facilities",
   comm_towers: "facilities",
+  roads: "base",
   offshore_platforms: "facilities",
   data_centers: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
