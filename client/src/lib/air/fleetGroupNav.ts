@@ -35,6 +35,53 @@ export async function fetchFleetGroup(
   }
 }
 
+// ONE REQUEST, ONE CAMERA MOVE (2026-12-11). Two airline controls can be
+// mounted at once (the Legend's, hidden but mounted, and the search sheet's),
+// and both see the same pick. They share one in-flight request per prefix:
+// the request is aborted only when every control waiting on it has aborted.
+// The answer object they both receive is flown to once: the first control to
+// claim it moves the camera, the other only shows the count.
+
+interface Inflight { p: Promise<FleetGroupAnswer | null>; ac: AbortController; users: number }
+const inflight = new Map<string, Inflight>();
+
+/** fetchFleetGroup, shared by every caller asking for the same prefix while
+ *  a request for it is in flight. Each caller's signal releases only its
+ *  own share. */
+export function fetchFleetGroupShared(
+  prefix: string, opts: { fetchImpl?: typeof fetch; signal?: AbortSignal } = {},
+): Promise<FleetGroupAnswer | null> {
+  let e = inflight.get(prefix);
+  if (!e) {
+    const ac = new AbortController();
+    const entry: Inflight = { ac, users: 0, p: Promise.resolve(null) };
+    entry.p = fetchFleetGroup(prefix, { fetchImpl: opts.fetchImpl, signal: ac.signal }).finally(() => {
+      if (inflight.get(prefix) === entry) inflight.delete(prefix);
+    });
+    inflight.set(prefix, entry);
+    e = entry;
+  }
+  const mine = e;
+  mine.users++;
+  opts.signal?.addEventListener("abort", () => {
+    mine.users--;
+    if (mine.users <= 0) {
+      mine.ac.abort();
+      if (inflight.get(prefix) === mine) inflight.delete(prefix);
+    }
+  }, { once: true });
+  return mine.p;
+}
+
+const flownAnswers = new WeakSet<object>();
+/** True for the first caller to claim this answer: that caller moves the
+ *  camera; every later caller with the same answer object does not. */
+export function claimFleetFly(answer: object): boolean {
+  if (flownAnswers.has(answer)) return false;
+  flownAnswers.add(answer);
+  return true;
+}
+
 export interface FleetNav {
   prefix: string;
   clusters: FleetCluster[];

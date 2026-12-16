@@ -78,7 +78,8 @@ REVIEWED_SAFE: Dict[str, str] = {
     "/api/data/dtcc-swaps": "serves the DTCC poller's cache; `budget` is a report field",
     "/api/data/trains": "per-request fetch from free, keyless rail feeds (Digitraffic, Entur), single-flight and cached",
     "/api/data/dossier": "with no lat/lon it calls nothing upstream (the FEMA and CDC lookups need a point)",
-    "/api/data/aircraft/group": "reads only the worldwide snapshot already held (no upstream, no demand mark); with no prefix it answers 400",
+    "/api/data/vessels/find": "reads only the vessel positions already held (no upstream, no AIS socket redial); with no q it answers 400",
+    "/api/data/aircraft/group":"reads only the worldwide snapshot already held (no upstream, no demand mark); with no prefix it answers 400",
 }
 
 
