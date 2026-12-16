@@ -75,6 +75,37 @@ export function unitSymbol(units?: string | null): string {
   }
 }
 
+// ── US EPA AQI categories (AirNow monitors layer, 2026-12-16) ─────────────────
+// The Technical Assistance Document for the Reporting of Daily Air Quality
+// (EPA-454/B-18-007, Sept 2018, Table 3, unchanged by the 2024 PM2.5 revision)
+// fixes the six categories, their index ranges and RGB colours; the AirNow
+// Data Exchange Guidelines require displays to use them. EPA AQI only: HIGHER
+// is DIRTIER (the opposite of Google's Universal AQI above, which this never
+// colours).
+export interface EpaAqiCategory { name: string; min: number; max: number; color: string }
+export const EPA_AQI_CATEGORIES: readonly EpaAqiCategory[] = [
+  { name: "Good", min: 0, max: 50, color: "#00e400" },                           // RGB 0,228,0
+  { name: "Moderate", min: 51, max: 100, color: "#ffff00" },                     // 255,255,0
+  { name: "Unhealthy for Sensitive Groups", min: 101, max: 150, color: "#ff7e00" }, // 255,126,0
+  { name: "Unhealthy", min: 151, max: 200, color: "#ff0000" },                   // 255,0,0
+  { name: "Very Unhealthy", min: 201, max: 300, color: "#8f3f97" },              // 143,63,151
+  { name: "Hazardous", min: 301, max: 500, color: "#7e0023" },                   // 126,0,35
+];
+
+/** Category for an EPA AQI value; null for a missing or negative value (never "Good"). */
+export function epaAqiCategory(aqi: number | null | undefined): EpaAqiCategory | null {
+  if (aqi == null || !Number.isFinite(aqi) || aqi < 0) return null;
+  const v = Math.round(aqi);
+  return EPA_AQI_CATEGORIES.find((c) => v <= c.max) || EPA_AQI_CATEGORIES[EPA_AQI_CATEGORIES.length - 1];
+}
+
+/** AirNow file units ("UG/M3", "PPB", "PPM") → conventional symbols; unknown stays as given. */
+export function airNowUnitSymbol(u?: string | null): string {
+  if (!u) return "";
+  const k = u.trim().toUpperCase();
+  return k === "UG/M3" ? "µg/m³" : k === "PPB" ? "ppb" : k === "PPM" ? "ppm" : u;
+}
+
 /** Law V (RENDERING & MOTION LAW): a layer that cannot say how old it is may
  *  not claim to be live. `dateTime` is the API's own hour-rounded observation
  *  time, so the freshest possible reading is already up to an hour old.

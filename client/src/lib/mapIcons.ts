@@ -684,6 +684,28 @@ const shapes: Record<string, () => ImageData> = {
     ctx.quadraticCurveTo(m + 7, s - 3, s - 6, s - 9);
     ctx.stroke();
   }),
+  // ── air-quality monitors (2026-12-16, lib/airMonitors.ts) ──
+  // an air-monitoring shelter: a filled station box with a sampling inlet mast
+  // and its rain cap on the roof (the PM inlet every AirNow site photo shows);
+  // tinted by EPA AQI category
+  "vt-aq-monitor": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.fillRect(7, m + 1, s - 14, s - m - 5);                                       // shelter
+    ctx.lineWidth = 3; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m, m + 1); ctx.lineTo(m, 9); ctx.stroke();           // inlet mast
+    ctx.beginPath(); ctx.ellipse(m, 7, 7, 3, 0, 0, Math.PI * 2); ctx.fill();         // inlet rain cap
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(m + 7, m + 1); ctx.lineTo(m + 7, m - 5); ctx.stroke(); // second inlet
+  }),
+  // the same station drawn hollow: it measures, but has no current reading
+  "vt-aq-monitor-none": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.lineWidth = 2.6;
+    ctx.strokeRect(8, m + 2, s - 16, s - m - 7);
+    ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(m, m + 2); ctx.lineTo(m, 10); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(m, 7.5, 6.5, 2.6, 0, 0, Math.PI * 2); ctx.stroke();
+  }),
   // volcano: mountain triangle with a crater notch at the peak + a filled
   // vent dot and two rising ash puffs — deliberately distinct from
   // vt-mineinfra's flat-roof shed and vt-nukefacility's building+trefoil
