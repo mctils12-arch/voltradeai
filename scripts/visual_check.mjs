@@ -1759,6 +1759,35 @@ const FIXTURES = {
       { id: "K05W:2026-07-27 02:11:00.000", productId: "K05W", issued: "2026-07-27 02:11:00.000", code: "WARK05", serial: 2101, title: "WARNING: Geomagnetic K-index of 5 expected", message: "fixture", rt: "2026-07-29" },
     ],
   },
+  // ── RIVER GAUGES NATIONAL fixtures (2026-12-16; server/usgsWaterNational.ts) — real rows from the live
+  // OGC API, times made relative to the request so the card's AGE chip is exercised. Listed BEFORE
+  // "/api/data/rivergauges" so the prefix match below picks these, not the corridor fixture. ──
+  "/api/data/rivergauges/national": () => {
+    const t = Math.round(Date.now() / 1000) - 1800;
+    return {
+      kind: "raw", source: "USGS Water Data OGC API (fixture)", time: Date.now() - 600_000, served_from: "live", stale_days: 7,
+      count: 6,
+      rows: [
+        ["07010000", "Mississippi River at St. Louis, MO", -90.17978, 38.629, 171000, t, 7.17, t, 1, 1, "ST"],
+        ["07032000", "MISSISSIPPI RIVER AT MEMPHIS, TN", -90.0775, 35.12278, 239000, t, null, null, 1, 1, "ST"],
+        ["06934500", "Missouri River at Hermann, MO", -91.43853, 38.70981, 45600, t, 4.21, t, 1, 1, "ST"],
+        ["01646500", "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA", -77.1276, 38.9497, 8120, t, 3.9, t, 0, 0, "ST"],
+        ["04163400", "PLUM BROOK AT UTICA, MI", -83.0713, 42.6014, null, null, 2.34, t, 1, 0, "ST"],
+        ["06714000", "SOUTH PLATTE RIVER AT DENVER, CO", -105.0, 39.7597, 62, t, 3.1, t, 1, 0, "ST"],
+      ],
+    };
+  },
+  "/api/data/rivergauges/site": () => {
+    const now = Math.round(Date.now() / 1000);
+    const flow = [], stage = [];
+    for (let h = 72; h >= 0; h--) { flow.push([now - h * 3600, 160000 + (72 - h) * 150]); stage.push([now - h * 3600, 6.1 + (72 - h) * 0.015]); }
+    return {
+      kind: "raw", site: "07010000", series: { flow, stage }, series_error: null, flood_error: null,
+      flood: { lid: "EADM7", name: "Mississippi River at St. Louis", stage_units: "ft",
+        categories: { action: 28, minor: 30, moderate: 35, major: 40 },
+        observed: { stage: 7.17, unit: "ft", category: "no_flooding", t: new Date().toISOString() } },
+    };
+  },
   "/api/data/rivergauges": {
     kind: "raw", source: "USGS Water Services (fixture)", time: 1, count: 2,
     gauges: [
@@ -10965,6 +10994,163 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-sensors", width: 1440, label: "ocean-sensors", screenshot: path.join(OUT, "data-sensors-1440.png"),
                    tti: null, perf: {}, failures: osFailures, warnings: [], info: { oceanSensors: osInfo } });
+  }
+
+  // ── RIVER GAUGES NATIONAL battery ([PRODUCT] 2026-12-16; the rivergauges layer extended from 14 barge-corridor
+  // gauges to every USGS real-time gage, lib/riverGauges.ts + server/usgsWaterNational.ts) ───────────────────────
+  // Nothing fetched or drawn while off; switched on, ONE symbol layer (gauge glyph, discharge-class colour step,
+  // symbol-sort-key LOD) fed by the national route; the legend lists the five flow classes + gage-height-only from
+  // the same icon registry; the "barge corridor only" filter narrows the drawn set to corridor gauges and back; St.
+  // Louis opens a card with FLOW / GAGE HEIGHT / AGE chips, the 72 h trend and the NWS flood stage, no filler,
+  // inside the window at 1440, 768 and 390. Switched off, layer and source go. `--page rivergauges` runs it alone.
+  if (!only || only === "data" || only === "rivergauges") {
+    const rgFailures = [];
+    const rgInfo = {};
+    const fail = (m) => rgFailures.push("river gauges: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const rgErrors = [];
+    page.on("pageerror", (e) => rgErrors.push(e.message));
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const calls = [];
+    page.on("request", (r) => { if (r.url().includes("/api/data/rivergauges")) calls.push(r.url()); });
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      let layer = null, src = false, drawn = 0;
+      try {
+        const l = m.getLayer("rivergauges-sym");
+        if (l) layer = { type: l.type, icon: JSON.stringify(m.getLayoutProperty("rivergauges-sym", "icon-image")),
+          color: JSON.stringify(m.getPaintProperty("rivergauges-sym", "icon-color")), filter: JSON.stringify(m.getFilter("rivergauges-sym") ?? null) };
+      } catch {}
+      try { src = !!m.getSource("rivergauges"); } catch {}
+      try { drawn = m.querySourceFeatures("rivergauges").length; } catch {}
+      return { layer, src, drawn };
+    });
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "",
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const clickGauge = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(250);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-90.18, 38.63], zoom: 9.5, pitch: 0, bearing: 0 }));
+      let spot = null;
+      for (let i = 0; i < 40 && !spot; i++) {
+        await page.waitForTimeout(400);
+        spot = await page.evaluate(() => {
+          try {
+            const m = window.__vtMap;
+            if (m.isMoving()) return null;
+            const rect = m.getContainer().getBoundingClientRect();
+            for (const f of m.queryRenderedFeatures({ layers: ["rivergauges-sym"] })) {
+              if (f.properties.site !== "07010000") continue;
+              const px = m.project(f.geometry.coordinates);
+              const under = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+              if (under && under.closest(".maplibregl-canvas-container")) return { x: rect.left + px.x, y: rect.top + px.y };
+            }
+            return null;
+          } catch { return null; }
+        });
+      }
+      if (!spot) { fail(`${w}: St. Louis gauge not rendered / not tappable`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: no card`); return; }
+      let c = null;
+      for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); c = await readCard(); if (/NWS flood stage/.test(c?.text || "")) break; }
+      if (!/NWS flood stage|DETAILS/.test(c?.text || "")) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      rgInfo[`card${w}`] = (c?.text || "").slice(0, 260);
+      for (const re of [/171,000 ft³\/s/, /7\.17 ft/, /30 min ago/, /rising/, /NWS flood stage \(EADM7\)/, /barge corridor/]) {
+        if (!re.test(c?.text || "")) fail(`${w}: card lacks ${re}`);
+      }
+      if (/\bunknown\b|NaN|undefined|\bnull\b/i.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(OUT, `data-rivergauges-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await mapState();
+      if (before.layer || before.src) fail(`drawn before switched on: ${JSON.stringify(before)}`);
+      if (calls.length) fail(`${calls.length} requests before switched on`);
+      if (!(await flip("rivergauges", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      rgInfo.layer = st;
+      if (!st?.layer || st.layer.type !== "symbol" || !st.layer.icon.includes("vt-gauge")) fail(`expected one vt-gauge symbol layer, got ${JSON.stringify(st)}`);
+      if (!(st?.layer?.color || "").includes("step")) fail("icon colour is not the discharge-class step");
+      if (!calls.some((u) => u.includes("/rivergauges/national"))) fail("did not read the national route");
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll('.vt-legend-item[data-vt-icon="vt-gauge"]')).map((e) => e.textContent));
+      rgInfo.legend = legend;
+      if (legend.length !== 6) fail(`legend lists ${legend.length} of 6 gauge classes`);
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-92, 38], zoom: 4.2, pitch: 0, bearing: 0 }));
+      await page.waitForTimeout(2500);
+      await page.screenshot({ path: path.join(OUT, "data-rivergauges-1440.png") }).catch(() => {});
+      // corridor filter
+      const box = page.locator("[data-vt-rg-corridor]");
+      if (!(await box.count())) fail("no barge-corridor filter in the panel");
+      else {
+        await box.check({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(600);
+        const f = await mapState();
+        rgInfo.corridorFilter = f.layer?.filter;
+        if (!/corridor/.test(f.layer?.filter || "")) fail(`corridor filter not applied: ${f.layer?.filter}`);
+        await page.screenshot({ path: path.join(OUT, "data-rivergauges-corridor-1440.png") }).catch(() => {});
+        await box.uncheck({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(600);
+        const g = await mapState();
+        if (g.layer?.filter && g.layer.filter !== "null") fail(`corridor filter stuck on: ${g.layer.filter}`);
+      }
+      await clickGauge(1440);
+      for (const [w, h] of [[768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickGauge(w);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("rivergauges", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of rgErrors) fail("pageerror: " + e);
+    console.log("\n[RIVER GAUGES] " + JSON.stringify(rgInfo) + (rgFailures.length ? "\n  ✗ " + rgFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-rivergauges", width: 1440, label: "river-gauges", screenshot: path.join(OUT, "data-rivergauges-1440.png"),
+                   tti: null, perf: {}, failures: rgFailures, warnings: [], info: { riverGauges: rgInfo } });
   }
 
   // ── OFFSHORE PLATFORMS battery ([PRODUCT] 2026-12-07; the /data map's offshore_platforms layer,

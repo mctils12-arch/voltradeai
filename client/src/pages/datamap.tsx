@@ -328,6 +328,7 @@ import { cableExtraStatusNote, addCableLayers, addCableApproxLayer, addCableExtr
 import { withDatasetAge } from "@/lib/datasetAge";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
+import { decodeNational as rgDecode, corridorFilter as rgCorridorFilter, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
@@ -2071,7 +2072,12 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-note">symbol = mine feature category, colour = catalogued coal grade — Global Energy Monitor, no output/production claim</span>
                   </>
                 )}
-                {enabled.rivergauges && <LegendIcon icon="vt-gauge" color="#4d9fff" label="River Gauge (USGS)" />}
+                {enabled.rivergauges && (
+                  <>
+                    {rgFlowLegend().map((r) => <LegendIcon key={r.label} icon="vt-gauge" color={r.color} label={r.label} />)}
+                    <span className="vt-legend-note">symbol = USGS streamgage, colour = latest discharge (river size); low zoom shows the largest rivers first</span>
+                  </>
+                )}
                 {enabled.earthquakes && (
                   <>
                     <LegendIcon icon="vt-quake" color="#8bc34a" label="Quake M2.5-4" />
@@ -2838,6 +2844,12 @@ export default function DataMapPage() {
   // by USGS site, populated when the rivergauges layer loads so the gauge-click
   // detail can surface the exposed plants without a network round-trip on click.
   const riverPlantsRef = useRef<Record<string, any>>({});
+  // River gauges: barge-corridor filter over the national USGS set (the
+  // layer's original 14-gauge view, kept as a filter; persisted per viewer).
+  const [rgCorridorOnly, setRgCorridorOnly] = useState<boolean>(() => {
+    try { return localStorage.getItem("vt-rg-corridor") === "1"; } catch { return false; }
+  });
+  const rgCorridorRef = useRef(rgCorridorOnly);
   const [layers, setLayers] = useState<LayerMeta[]>([]);
   // A1 view memory: read once per mount (an in-app return to the map gets the
   // latest saved view, not the one from the page's first load).
@@ -13827,32 +13839,34 @@ export default function DataMapPage() {
     return () => { stop = true; iv(); detach(); };
   }, [enabled.fires, mapReady, layers, setStatus]);
 
-  // ── USGS river gauges (RAW; stream #6 surface — 14 barge-corridor
-  // gauges, raw stage/discharge as published; the low-water SIGNAL stays
-  // gate-2-locked). Off by default (reference layer; initial-load budget). ──
+  // ── USGS river gauges (RAW) — every USGS real-time streamgage nationwide
+  // (server/usgsWaterNational.ts; EXTENDS the original 14-gauge barge-corridor
+  // layer, which stays as the corridor filter below). Symbol = gauge, colour =
+  // latest discharge class; at low zoom MapLibre's collision pass keeps the
+  // corridor + largest rivers (symbol-sort-key), zoom in for every gage.
+  // Readings as published; the low-water SIGNAL stays gate-2-locked. Off by
+  // default (reference layer; initial-load budget). ──
   useEffect(() => {
     const map = mapRef.current;
     if (!enabled.rivergauges) {
-      try {
-        if (map?.getLayer("rivergauges-sym")) map.removeLayer("rivergauges-sym");
-        if (map?.getSource("rivergauges")) map.removeSource("rivergauges");
-      } catch {}
+      rgDispose();
       setStatus("rivergauges", "off");
       return;
     }
     if (!map || !mapReady) return;
+    rgBindDispose(map as any);
     setStatus("rivergauges", "loading");
     let stop = false;
     let detach = () => {};
     const load = async () => {
       try {
-        const r = await fetch("/api/data/rivergauges");
+        const r = await fetch("/api/data/rivergauges/national");
         const d = await r.json();
         if (stop) return;
-        if (d.warming_up) { setStatus("rivergauges", "loading", 0, "warming up — first poll can take a minute"); return; }
-        // Pillar-6 cross-tie: fetch the generating capacity near each gauge once
-        // per load and index it by site, so the gauge-click detail can name the
-        // exposed plants (RAW proximity join — see /api/data/plants-near-rivergauges).
+        if (d.warming_up) { setStatus("rivergauges", "loading", 0, "warming up — first USGS poll can take a minute"); return; }
+        // Pillar-6 cross-tie: generating capacity near each barge-corridor
+        // gauge, indexed by site for the card (RAW proximity join — see
+        // /api/data/plants-near-rivergauges).
         fetch("/api/data/plants-near-rivergauges")
           .then((pr) => pr.json())
           .then((pd) => {
@@ -13861,45 +13875,45 @@ export default function DataMapPage() {
             for (const g of pd.gauges) bySite[g.site] = g;
             riverPlantsRef.current = bySite;
           })
-          .catch(() => {});
-        const fc = {
-          type: "FeatureCollection",
-          features: (d.gauges || []).filter((g: any) => g.lat != null && g.lon != null).map((g: any) => ({
-            type: "Feature",
-            geometry: { type: "Point", coordinates: [g.lon, g.lat] },
-            properties: {
-              site: g.site, name: g.name, param: g.param, v: g.v, q: g.q, d: g.d,
-            },
-          })),
-        };
-        const src: any = map.getSource("rivergauges");
+          .catch((e) => console.warn("[rivergauges] plants cross-tie unavailable:", e));
+        const { fc, total, dropped } = rgDecode(d.rows || []);
+        const src: any = map.getSource(RG_SOURCE);
         if (src) {
           src.setData(fc as any);
         } else {
-          map.addSource("rivergauges", { type: "geojson", data: fc as any });
+          map.addSource(RG_SOURCE, { type: "geojson", data: fc as any });
           map.addLayer({
-            id: "rivergauges-sym", type: "symbol", source: "rivergauges",
+            id: RG_LAYER, type: "symbol", source: RG_SOURCE,
             layout: {
               "icon-image": "vt-gauge",
-              "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.5, 8, 0.8],
-              "icon-allow-overlap": true,
+              "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.45, 8, 0.8],
+              // LOD by collision: overlapping gauges yield to the more
+              // important one (corridor, then larger discharge) at low zoom
+              "icon-allow-overlap": ["step", ["zoom"], false, 9, true],
               "icon-ignore-placement": true,
-            },
+              "symbol-sort-key": ["get", "sk"],
+            } as any,
             paint: {
-              "icon-color": "#4d9fff",
+              "icon-color": rgColorExpr() as any,
               "icon-halo-color": "rgba(5,10,19,0.95)",
               "icon-halo-width": 1.3,
             },
           });
-          detach = attachLayerInteractions(map, "rivergauges-sym", (e: any) => {
+          const f0 = rgCorridorFilter(rgCorridorRef.current);
+          if (f0) map.setFilter(RG_LAYER, f0 as any);
+          detach = attachLayerInteractions(map, RG_LAYER, (e: any) => {
             const f = e.features?.[0];
             if (!f) return;
             const p = f.properties;
-            const unit = p.param === "00060" ? "ft³/s (discharge)" : "ft (gage height)";
-            // Pillar-6 cross-tie surface: generating capacity within 50 km of this
-            // gauge (RAW proximity join). No predictive claim — this is the exposed
-            // capacity a low-water reading would name, not a forecast that it will.
-            const xt = riverPlantsRef.current[p.site];
+            const props = {
+              site: String(p.site), name: p.name && p.name !== "null" ? String(p.name) : null,
+              flow: p.flow != null ? Number(p.flow) : undefined, flowT: p.flowT != null ? Number(p.flowT) : undefined,
+              stage: p.stage != null ? Number(p.stage) : undefined, stageT: p.stageT != null ? Number(p.stageT) : undefined,
+              prov: Number(p.prov), corridor: Number(p.corridor), st: p.st && p.st !== "null" ? String(p.st) : null, sk: 0,
+            };
+            // Pillar-6 cross-tie surface (corridor gauges): generating capacity
+            // within 50 km (RAW proximity join, no predictive claim).
+            const xt = riverPlantsRef.current[props.site];
             let exposure = "";
             if (xt && xt.plant_count > 0) {
               const fuels = Object.entries(xt.capacity_by_fuel || {})
@@ -13917,25 +13931,44 @@ export default function DataMapPage() {
                 `\nRAW proximity join (plants near this reach), NOT confirmed water-intake ` +
                 `dependence — low-water → operator-risk is validation-gated.`;
             }
-            const dossierKey = `gauge:${p.site}:${Date.now()}`;
+            const head = `${rgSiteType(props.st)}${props.corridor ? " · barge corridor" : ""}\n` +
+              `${props.prov ? "PROVISIONAL — subject to revision" : "Approved reading"}`;
+            const foot = `\n\nData courtesy U.S. Geological Survey (provisional data revise); flood ` +
+              `categories from NOAA/NWS. Raw readings only — low-water interpretation is validation-gated.`;
+            const dossierKey = `gauge:${props.site}:${Date.now()}`;
             setDetail({
               kind: "gauge",
-              title: `≈ ${p.name || p.site}`,
-              subtitle: `USGS ${p.site}`,
-              body: `${p.v} ${unit}\nObserved ${p.d}\n` +
-                    `${p.q === "P" ? "PROVISIONAL — subject to revision" : p.q === "A" ? "Approved reading" : ""}\n\n` +
-                    `Data courtesy U.S. Geological Survey. Raw readings only — ` +
-                    `low-water interpretation is validation-gated.` + exposure,
-              links: [{ label: "USGS monitoring page", href: `https://waterdata.usgs.gov/monitoring-location/${p.site}/` }],
+              title: `≈ ${props.name || props.site}`,
+              subtitle: `USGS ${props.site}`,
+              stats: rgStats(props, Date.now()),
+              sourceTag: "USGS",
+              body: `${head}\n\nLoading 72 h trend + NWS flood stage…${foot}${exposure}`,
+              links: [{ label: "USGS monitoring page", href: `https://waterdata.usgs.gov/monitoring-location/USGS-${props.site}/` }],
               dossierKey,
             });
-            // Gauges aren't Everything Graph nodes — lat/lon-only dossier
-            // (the plants-near-rivergauges exposure above already covers the
-            // power-plant cross-tie; nearest_sites here is a broader net).
+            fetch(`/api/data/rivergauges/site/${encodeURIComponent(props.site)}`)
+              .then((sr) => sr.json())
+              .then((sd) => {
+                const ser = sd?.series;
+                const trend = ser
+                  ? `${rgTrendLines("Flow", rgTrend(ser.flow), (v) => rgFmtFlow(v))}\n${rgTrendLines("Gage height", rgTrend(ser.stage), (v) => rgFmtStage(v))}`
+                  : sd?.series_error || "72 h series unavailable";
+                const flood = sd?.flood_error || rgFloodLines(sd?.flood);
+                setDetail((prev) => (prev && prev.dossierKey === dossierKey
+                  ? { ...prev, body: `${head}\n\n${trend}\n\n${flood}${foot}${exposure}`,
+                      ...(sd?.flood?.lid ? { links: [...(prev.links || []), { label: `NWS ${sd.flood.lid} hydrograph`, href: `https://water.noaa.gov/gauges/${sd.flood.lid}` }] } : {}) }
+                  : prev));
+              })
+              .catch(() => setDetail((prev) => (prev && prev.dossierKey === dossierKey
+                ? { ...prev, body: `${head}\n\n72 h trend + flood stage unavailable right now.${foot}${exposure}` } : prev)));
+            // Gauges aren't Everything Graph nodes — lat/lon-only dossier.
             fetchDossier(dossierKey, null, e.lngLat?.lat, e.lngLat?.lng);
           });
         }
-        setStatus("rivergauges", "active", fc.features.length, "USGS NWIS · provisional readings revise");
+        const age = d.time ? ` · polled ${Math.max(0, Math.round((Date.now() - d.time) / 60_000))} min ago` : "";
+        setStatus("rivergauges", "active", fc.features.length,
+          `USGS · ${fc.features.length.toLocaleString()} live gages${dropped ? ` (capped: ${dropped} of ${total} not drawn)` : ""}` +
+          `${d.served_from === "disk" ? " · last saved snapshot" : ""}${age} · provisional readings revise`);
       } catch {
         if (!stop) setStatus("rivergauges", "error");
       }
@@ -13945,6 +13978,16 @@ export default function DataMapPage() {
     const iv = pollWhenVisible(load, 60 * 60_000);
     return () => { stop = true; iv(); detach(); };
   }, [enabled.rivergauges, mapReady, setStatus]);
+
+  // Barge-corridor filter (a state change, not a map event — Law I safe).
+  useEffect(() => {
+    rgCorridorRef.current = rgCorridorOnly;
+    try { localStorage.setItem("vt-rg-corridor", rgCorridorOnly ? "1" : "0"); } catch (e) { void e; /* private mode: preference just isn't remembered */ }
+    const map = mapRef.current;
+    try {
+      if (map?.getLayer(RG_LAYER)) map.setFilter(RG_LAYER, rgCorridorFilter(rgCorridorOnly) as any);
+    } catch (e) { console.warn("[rivergauges] corridor filter:", e); }
+  }, [rgCorridorOnly, mapReady]);
 
   // ── NWS severe-weather alerts (RAW overlay — official warnings as-is,
   // colored by CAP severity; zone-only alerts are counted, not drawn). ──
@@ -15698,6 +15741,15 @@ export default function DataMapPage() {
                 const z = (shadowStats.zones || []).find((x: any) => x.id === zid);
                 return `${z?.name || zid}: ${n} loitering`;
               }).join(" · ")}
+          </div>
+        )}
+        {l.id === "rivergauges" && on && (
+          <div className="vt-field-controls" role="group" aria-label="River gauge filter">
+            <label className="vt-field-check" title="The layer's original view: the 14 Mississippi/Ohio/Missouri/Illinois barge-corridor gauges">
+              <input type="checkbox" checked={rgCorridorOnly} data-vt-rg-corridor
+                     onChange={() => setRgCorridorOnly(!rgCorridorOnly)} />
+              <span>barge corridor only (14 gauges)</span>
+            </label>
           </div>
         )}
         {l.id === "portdwell" && on && dwellStats && (dwellStats.ports || []).length > 0 && (
