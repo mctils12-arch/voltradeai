@@ -48,7 +48,8 @@ const NEVER_PICK = new Set(["trail-line"]);
 /** the rendered line layers on the map right now */
 export function lineLayerIds(map: LinePickMap): string[] {
   const layers = map.getStyle()?.layers || [];
-  return layers.filter((l) => l.type === "line" && !NEVER_PICK.has(l.id)).map((l) => l.id);
+  // the tap-to-trace highlight (lib/lineTrace.ts, "vt-trace-*") is a selection, not a line: a tap on it picks the line beneath
+  return layers.filter((l) => l.type === "line" && !NEVER_PICK.has(l.id) && !l.id.startsWith("vt-trace")).map((l) => l.id);
 }
 
 /**
