@@ -2345,6 +2345,28 @@
    }
   },
   {
+   "id": "wind_turbines",
+   "name": "Wind turbines (US)",
+   "kind": "raw",
+   "status": "live",
+   "group": "facilities",
+   "costTier": "light",
+   "source": "U.S. Wind Turbine Database V9.1 (2026-09-28; USGS, Lawrence Berkeley National Laboratory, American Clean Power Association; public domain), read from the USGS API https://energy.usgs.gov/api/uswtdb/v1/turbines and compiled by scripts/wind_turbines_build.py into PMTiles",
+   "description": "77,839 individual US wind turbines (45 states, Puerto Rico and Guam, plus federal offshore waters), each at the base of its tower as USWTDB hand-placed it on aerial imagery (stated tolerance about 10 m; 24 of 24 turbines visible in our satellite basemap sat within ~15 m of their point, research/wind_turbines_alignment_2026-12-16.md). Symbol = kind: onshore turbine (77,012), offshore turbine (112), and a hollow turbine for the 715 whose location USWTDB has NOT confirmed in imagery (pad only, never built, removed, or needs newer imagery: the card says so). Colour = rated capacity class. Card: make and model, capacity, hub height, rotor diameter and tip height (unit setting), year online, project, county, USWTDB location and attribute confidence, image date, EIA plant and FAA obstacle identifiers. Vector tiles thinned below zoom 10, every turbine from it. Turbines outside the US are not shown. The wind PLANTS on the power plants layers are the same projects at plant level (EIA plant id on the card); no join is drawn. RAW overlay, no predictive claim, no ladder gating.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US public domain (USGS data release; metadata use constraint: None)",
+    "commercialOk": true,
+    "coverage": "United States: every state with utility-scale turbines, Puerto Rico and Guam, plus federal offshore waters off Massachusetts/Rhode Island, New York and Virginia; no non-US turbines",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "offshore_platforms",
    "name": "Offshore oil & gas platforms",
    "kind": "raw",
