@@ -114,3 +114,8 @@ test("long ages read in days; a tap names the most specific feature", () => {
   assert.equal(pickStormHit([hit("cone"), hit("past")])?.properties.part, "past");
   assert.equal(pickStormHit([]), null);
 });
+
+test("a past position's time carries its date", () => {
+  const c = stormCard("al142024", P, { part: "point", when: "past", t: "2024-10-07T12:00:00.000Z", kt: 140, mb: 905 }, NOW, "imperial", { mode: "zulu" })!;
+  assert.equal(Object.fromEntries(c.facts.map((x) => [x.label, x.value]))["This past position"], "Oct 7 12:00Z: 140 kt, 905 hPa");
+});

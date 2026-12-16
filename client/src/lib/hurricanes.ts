@@ -12,7 +12,7 @@
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/hurricanes.test.ts`.
 
 import { fmtKm, fmtKmh, getUnits, type UnitSystem } from "./units.ts";
-import { fmtClock, fmtRelative, type ClockOpts } from "./timeDisplay.ts";
+import { fmtClock, fmtClockDay, fmtRelative, type ClockOpts } from "./timeDisplay.ts";
 import { registerLineStyle, lineWidthExpression, type LineStyleSpec } from "./lineHierarchy.ts";
 
 export type StormGlyph = "hurricane" | "storm" | "depression" | "other";
@@ -244,7 +244,7 @@ export function stormCard(stormId: string, p: StormsPayload | null | undefined, 
     if (when === "forecast") add("This forecast point", `${clicked.valid || clicked.label || `+${clicked.tau} h`}: ${pk != null ? `${pk} kt` : "wind not published"}`);
     if (when === "past") {
       const t = clicked.t ? Date.parse(String(clicked.t)) : NaN;
-      add("This past position", `${Number.isFinite(t) ? fmtClock(t, clock) : "time not published"}: ${pk != null ? `${pk} kt` : "wind not published"}${clicked.mb != null && clicked.mb !== "" ? `, ${clicked.mb} hPa` : ""}`);
+      add("This past position", `${Number.isFinite(t) ? fmtClockDay(t, now, clock) : "time not published"}: ${pk != null ? `${pk} kt` : "wind not published"}${clicked.mb != null && clicked.mb !== "" ? `, ${clicked.mb} hPa` : ""}`);
     }
   }
   if (clicked?.part === "cone") add("The cone", "Where the CENTER will probably track (about two-thirds of historical official forecast errors fall inside it). Hazards such as storm surge, wind and rain extend well outside it.");
