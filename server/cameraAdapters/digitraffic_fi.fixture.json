@@ -1,0 +1,217 @@
+{
+ "list": {
+  "type": "FeatureCollection",
+  "dataUpdatedTime": "2026-12-16T06:32:48Z",
+  "features": [
+   {
+    "type": "Feature",
+    "id": "C01503",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      23.99616,
+      60.05374,
+      0.0
+     ]
+    },
+    "properties": {
+     "id": "C01503",
+     "name": "kt51_Inkoo",
+     "collectionStatus": "GATHERING",
+     "dataUpdatedTime": "2026-12-16T03:25:37Z",
+     "presets": [
+      {
+       "id": "C0150301",
+       "inCollection": true
+      },
+      {
+       "id": "C0150302",
+       "inCollection": true
+      },
+      {
+       "id": "C0150309",
+       "inCollection": true
+      }
+     ],
+     "state": null
+    }
+   },
+   {
+    "type": "Feature",
+    "id": "C01698",
+    "geometry": {
+     "type": "Point",
+     "coordinates": [
+      24.823864,
+      60.179239,
+      0.0
+     ]
+    },
+    "properties": {
+     "id": "C01698",
+     "name": "st101_Espoo_Tekniikantie",
+     "collectionStatus": "GATHERING",
+     "dataUpdatedTime": "2026-12-16T03:25:05Z",
+     "presets": [
+      {
+       "id": "C0169800",
+       "inCollection": true
+      }
+     ],
+     "state": null
+    }
+   }
+  ]
+ },
+ "detail_C01503": {
+  "type": "Feature",
+  "id": "C01503",
+  "geometry": {
+   "type": "Point",
+   "coordinates": [
+    23.99616,
+    60.05374,
+    0.0
+   ]
+  },
+  "properties": {
+   "id": "C01503",
+   "name": "kt51_Inkoo",
+   "cameraType": "BOSCH",
+   "nearestWeatherStationId": 1013,
+   "annualMaintenanceTime": null,
+   "collectionInterval": 600,
+   "collectionStatus": "GATHERING",
+   "country": null,
+   "dataUpdatedTime": "2026-12-16T03:25:37Z",
+   "liviId": "Livi1089648",
+   "municipality": "Inkoo",
+   "municipalityCode": 149,
+   "names": {
+    "fi": "Tie 51 Inkoo",
+    "sv": "Väg 51 Ingå",
+    "en": "Road 51 Inkoo"
+   },
+   "presets": [
+    {
+     "id": "C0150301",
+     "presentationName": "Inkooseen",
+     "inCollection": true,
+     "resolution": "1280x720",
+     "directionCode": "1",
+     "imageUrl": "https://weathercam.digitraffic.fi/C0150301.jpg",
+     "direction": "INCREASING_DIRECTION"
+    },
+    {
+     "id": "C0150302",
+     "presentationName": "Hankoon",
+     "inCollection": true,
+     "resolution": "1280x720",
+     "directionCode": "2",
+     "imageUrl": "https://weathercam.digitraffic.fi/C0150302.jpg",
+     "direction": "DECREASING_DIRECTION"
+    },
+    {
+     "id": "C0150309",
+     "presentationName": "Tienpinta",
+     "inCollection": true,
+     "resolution": "1280x720",
+     "directionCode": "9",
+     "imageUrl": "https://weathercam.digitraffic.fi/C0150309.jpg",
+     "direction": "SPECIAL_DIRECTION"
+    }
+   ],
+   "province": "Uusimaa",
+   "provinceCode": 1,
+   "purpose": "keli",
+   "repairMaintenanceTime": null,
+   "roadAddress": {
+    "roadNumber": 51,
+    "roadSection": 14,
+    "distanceFromRoadSectionStart": 422,
+    "carriageway": "ONE_CARRIAGEWAY",
+    "side": "UNKNOWN",
+    "contractArea": "Raasepori",
+    "contractAreaCode": 279
+   },
+   "startTime": "2001-08-01T00:00:00Z",
+   "state": null
+  }
+ },
+ "weather": {
+  "dataUpdatedTime": "2026-12-16T08:52:19Z",
+  "stations": [
+   {
+    "id": 1013,
+    "dataUpdatedTime": "2026-12-16T08:52:19Z",
+    "sensorValues": [
+     {
+      "id": 1,
+      "stationId": 1013,
+      "name": "ILMA",
+      "shortName": "Ilma ",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "unit": "°C",
+      "value": 1.1
+     },
+     {
+      "id": 3,
+      "stationId": 1013,
+      "name": "TIE_1",
+      "shortName": "Tie1",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "unit": "°C",
+      "value": 0.3
+     },
+     {
+      "id": 16,
+      "stationId": 1013,
+      "name": "KESKITUULI",
+      "shortName": "KTuuli",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "unit": "m/s",
+      "value": 1.0
+     },
+     {
+      "id": 18,
+      "stationId": 1013,
+      "name": "TUULENSUUNTA",
+      "shortName": "TSuunt",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "unit": "°",
+      "value": 179.0
+     },
+     {
+      "id": 21,
+      "stationId": 1013,
+      "name": "ILMAN_KOSTEUS",
+      "shortName": "Koste",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "unit": "%",
+      "value": 100.0
+     },
+     {
+      "id": 26,
+      "stationId": 1013,
+      "name": "NÄKYVYYS_KM",
+      "shortName": "Näk_km",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "unit": "km",
+      "value": 18.59
+     },
+     {
+      "id": 27,
+      "stationId": 1013,
+      "name": "KELI_1",
+      "shortName": "Keli1",
+      "measuredTime": "2026-12-16T08:51:38Z",
+      "sensorValueDescriptionEn": "Wet and salty",
+      "sensorValueDescriptionFi": "Märkä ja suolattu",
+      "unit": "***",
+      "value": 4.0
+     }
+    ]
+   }
+  ]
+ }
+}
