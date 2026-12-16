@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 295 | 5 | 2 | 28 | 11 |
+| HTTP routes | 297 | 5 | 2 | 28 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -132,7 +132,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (339)
+## Surfaced (341)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -262,7 +262,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/filings13f` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/filings13f/history` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/facility-events` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/rivergauges` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/rivergauges` | `server/routes.ts` | The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot. |
 | route | `GET /api/data/alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/meteors` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/spaceweather` | `server/routes.ts` | a page calls it |
@@ -429,6 +429,8 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/swim/notam/tfrs` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /api/data/swim/notam/tfrs/history` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /terms` | `server/terms.ts` | a page calls it |
+| route | `GET /api/data/rivergauges/national` | `server/usgsWaterNational.ts` | a page calls it |
+| route | `GET /api/data/rivergauges/site/:site` | `server/usgsWaterNational.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals` | `server/xbrlFrames.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals/company` | `server/xbrlFrames.ts` | a page calls it |
 | probe | `audit` | `server/bot.ts /api/diag/audit` | AI Engine activity log (/api/bot/audit) |

@@ -195,6 +195,7 @@ import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
 import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, readGithubActivityAggregateHistory } from "./githubOrgActivity";
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
+import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
@@ -2010,6 +2011,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (registry + icons + legend) ships as its own [PRODUCT] PR per the
   // legend same-PR rule. Boots eagerly.
   bootUsgsPoll();
+  // Nationwide extension (every USGS real-time gage; the corridor above is its filter).
+  registerRiverGaugesNational(app);
   app.get("/api/data/rivergauges", (_req, res) => {
     const hit = latestGauges();
     if (!hit) {

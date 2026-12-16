@@ -1,6 +1,10 @@
 {
  "_about": "Hand classification for scripts/ui_coverage.py: backend items the client does not reference directly. [status, note]. status: surfaced | partial | missing | plumbing | legacy. Regenerate UI_COVERAGE.md with: python3 scripts/ui_coverage.py --write",
  "routes": {
+  "GET /api/data/rivergauges": [
+   "surfaced",
+   "The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot."
+  ],
   "GET /api/_admin/security-stats": [
    "plumbing",
    "operator token only; not a user feature"

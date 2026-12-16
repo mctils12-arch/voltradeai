@@ -2819,13 +2819,25 @@
   },
   {
    "id": "rivergauges",
-   "name": "River gauges (barge corridor)",
+   "name": "River gauges (USGS)",
    "kind": "raw",
    "status": "live",
    "group": "environmental",
-   "costTier": "light",
-   "source": "USGS NWIS (public domain)",
-   "description": "Live stage/discharge at 14 Mississippi/Ohio barge-corridor gauges. Raw readings as published (provisional values revise); the low-water freight-stress signal is gate-2-locked."
+   "costTier": "moderate",
+   "source": "USGS Water Data OGC API — latest discharge + gage height, every real-time streamgage (public domain); flood categories from NOAA/NWS National Water Prediction Service where NWS links the site",
+   "description": "Every USGS real-time streamgage in the US (~10,600 reporting on 2026-12-16 — streams, lakes, estuaries, canals): latest discharge and gage height as published, hourly. Symbol = gauge; colour = discharge class (river size), grey = gage height only. At low zoom the largest rivers and the 14 Mississippi/Ohio barge-corridor gauges draw first; zoom in for every gage. The original barge-corridor view is a filter ('barge corridor only'). Card: flow, gage height, age, 72 h trend, and the NWS flood stage only where NWS links its forecast point to this USGS site. Provisional readings revise; readings older than 7 days are not shown as live. The low-water freight-stress signal stays gate-2-locked.",
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "provenance": {
+    "license": "US public domain (USGS; NOAA/NWS)",
+    "commercialOk": true,
+    "updateFreq": "hourly poll (gages report every 15–60 min)",
+    "coverage": "United States + territories",
+    "confidence": "verified"
+   }
   },
   {
    "id": "alerts",
