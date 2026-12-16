@@ -15489,13 +15489,13 @@ async function main() {
       cameras: [mk("d4-a", "TV102 -- I-580 : West of SR-24", 37.82539, -122.27291, 135, true), mk("d4-b", "TV103 -- I-580 : Harrison St", 37.8178, -122.2600, null, true), mk("d4-c", "TV104 -- I-580 : Lakeshore", 37.8135, -122.2480, null, false)] };
     await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
       body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
-    await page.route("**/api/data/cameras", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(camFixture) }));
+    await page.route(/\/api\/data\/cameras(\?|$)/, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(camFixture) }));
     const stillCalls = [];
     const STILL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAIAAAD+Tyo8AAACMklEQVR42u3TsQmAQBAAwa/EAgQzEUEjA8HEUCt4S7AE6xa8JjwYmAoWtjTdCiRVJAADAwYGDAwGBgwMGBgwMBgYMDBgYDAwYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDgG7idDiApA4OBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAQAw/bBSRlYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgZi4OW8gaQMDAYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwEAMvNcHSMrAYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDMTA/TgDSRkYDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAYWAUwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgwMBgZ+4AWA4Zug9lHIDwAAAABJRU5ErkJggg==", "base64");
     await page.route("**/api/data/cameras/still/**", (route) => { stillCalls.push(route.request().url()); route.fulfill({ status: 200, contentType: "image/png", body: STILL,
       headers: { "X-Image-Upstream-Modified": new Date(Date.now() - 180_000).toISOString(), "X-Image-Fetched-At": new Date().toISOString(), "X-Image-Stale": "0", "Access-Control-Expose-Headers": "X-Image-Fetched-At, X-Image-Upstream-Modified, X-Image-Stale" } }); });
     const catalogCalls = [];
-    page.on("request", (r) => { if (/\/api\/data\/cameras$/.test(r.url())) catalogCalls.push(r.url()); });
+    page.on("request", (r) => { if (/\/api\/data\/cameras(\?|$)/.test(r.url())) catalogCalls.push(r.url()); });
     await page.reload({ waitUntil: "load" });
     for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break; await page.waitForTimeout(250); }
     await page.waitForTimeout(2000);

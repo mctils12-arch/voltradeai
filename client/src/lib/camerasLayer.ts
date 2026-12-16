@@ -14,7 +14,9 @@ import { pollWhenVisible } from "./tabResume";
 
 /** Law IV caps: points are tiny (one symbol each) and stills are never on
  *  the map — only in an open viewer (≤ MAX_VIEWERS). */
-export const camerasLayerBudget = { maxFeatures: 60_000, vramBudget: 8 * 1024 * 1024 } as const;
+export const maxFeatures = 60_000;
+/** bytes: one SDF atlas entry pair + clustered point buckets; stills never upload to the map */
+export const vramBudget = 8 * 1024 * 1024;
 
 type SetStatus = (id: string, status: "off" | "loading" | "active" | "error", count?: number, note?: string) => void;
 
@@ -29,6 +31,7 @@ interface CamMap {
   getCanvas(): HTMLCanvasElement;
   on(type: string, layer: string, fn: (e: unknown) => void): void;
   off(type: string, layer: string, fn: (e: unknown) => void): void;
+  easeTo?(o: { center: [number, number]; zoom: number }): void;
 }
 
 const IDS = cameraLayerIds();
@@ -44,6 +47,17 @@ export function disposeCameraLayers(map: CamMap | null | undefined): void {
   }
 }
 
+let mountedMap: CamMap | null = null;
+
+/** Law IV teardown handle: sources, layers and every open viewer go. */
+export const camerasLayer = {
+  dispose(): void {
+    disposeCameraLayers(mountedMap);
+    mountedMap = null;
+    closeAllCameraViewers();
+  },
+};
+
 /** Mount the camera layers while any cameras_<source> sub-layer is on.
  *  Returns the sources' metadata (credit lines) for the viewer host. */
 export function useCamerasLayer(
@@ -57,22 +71,23 @@ export function useCamerasLayer(
   useEffect(() => {
     const want = new Set(key ? key.split(",") : []);
     if (!want.size) {
-      disposeCameraLayers(map);
-      closeAllCameraViewers();
+      mountedMap = map ?? mountedMap;
+      camerasLayer.dispose();
       return;
     }
     if (!map || !mapReady) return;
+    mountedMap = map;
     for (const s of want) setStatus(cameraLayerId(s), "loading");
     let stop = false;
     let detach = () => {};
     let attached = false;
     const load = async () => {
       try {
-        const r = await fetch("/api/data/cameras");
+        const r = await fetch(`/api/data/cameras?sources=${encodeURIComponent([...want].join(","))}`);
         const d = await r.json() as { cameras?: Camera[]; sources?: CameraSource[] };
         if (stop) return;
         const cams = (d.cameras || []).filter((c) => want.has(c.source) && Number.isFinite(c.lat) && Number.isFinite(c.lon))
-          .slice(0, camerasLayerBudget.maxFeatures);
+          .slice(0, maxFeatures);
         rememberCameras(cams);
         setSources(d.sources || []);
         const fc = cameraFeatures(cams);
@@ -94,6 +109,16 @@ export function useCamerasLayer(
             const id = e.features?.[0]?.properties?.id;
             if (id) openCameraViewer(id);
           });
+          // a tapped cluster count zooms to where it splits (user action, not a map event)
+          const offCluster = attachLayerInteractions(map as never, IDS.clusters, (e: { features?: Array<{ properties?: { cluster_id?: number }; geometry?: { coordinates?: [number, number] } }> }) => {
+            const f = e.features?.[0];
+            const cid = f?.properties?.cluster_id;
+            const src = map.getSource(IDS.src) as { getClusterExpansionZoom?(id: number): Promise<number> } | undefined;
+            if (cid == null || !src?.getClusterExpansionZoom || !f?.geometry?.coordinates) return;
+            void src.getClusterExpansionZoom(cid).then((z) => map.easeTo?.({ center: f.geometry!.coordinates!, zoom: z + 0.5 })).catch(() => undefined);
+          });
+          const offIcons = detach;
+          detach = () => { offIcons(); offCluster(); };
         }
         for (const s of want) {
           const meta = (d.sources || []).find((x) => x.id === s);
