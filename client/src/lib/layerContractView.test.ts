@@ -12,15 +12,21 @@ test("ages read at a glance", () => {
   assert.equal(fmtAgeH(null), "");
 });
 
-test("a stale layer says stale with its age, loudly, even beside the stream chip", () => {
-  assert.deepEqual(contractChip(c("stale", 2231.3, true), true), { text: "stale · 93 d old", tone: "alarm", title: "why" });
+test("a stale layer says stale with its age, loudly", () => {
+  assert.deepEqual(contractChip(c("stale", 2231.3, true)), { text: "stale · 93 d old", tone: "alarm", title: "why" });
   assert.equal(contractChip(c("dead", null, true))?.text, "no data");
   assert.equal(contractChip(c("late", 7, true))?.tone, "warn");
 });
 
-test("fresh shows its age unless the stream chip already does", () => {
+// 2026-12-16: the second (streams-inventory) chip is gone, so the contract chip
+// is the row's only freshness reading; the intent of the old "unless the stream
+// chip already does" case (never two age chips on one row) now holds by
+// construction, and a calm verdict must therefore always show its age.
+test("fresh, event and session show their own age: the contract chip is the row's only freshness chip", () => {
   assert.equal(contractChip(c("fresh", 0.5))?.text, "30 m old");
-  assert.equal(contractChip(c("fresh", 0.5), true), null);
+  assert.equal(contractChip(c("fresh", 0.5))?.tone, "ok");
+  assert.equal(contractChip(c("event", 30))?.text, "last event 30.0 h ago");
+  assert.equal(contractChip(c("session", 240))?.text, "built 10 d ago");
 });
 
 test("an unjudged or not-yet-loaded layer shows no verdict — never 'fresh'", () => {

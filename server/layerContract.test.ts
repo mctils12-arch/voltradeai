@@ -5,7 +5,42 @@ import datacoreLayers from "../datacore/layers.json";
 import { LAYER_SOURCE_CONTRACTS, attachLayerContracts, layerContract, layerHealthList } from "./layerContract";
 import { STREAM_CADENCE, type FreshRow } from "./freshnessTable";
 import { DATASET_DECLS } from "./datasetFreshness";
-import { LAYER_TO_STREAM } from "./layerFreshness";
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+// FIXTURE (folded in 2026-12-16 from the deleted server/layerFreshness.ts, the
+// first per-layer freshness join): 16 layers each TRACED by hand
+// layer id -> client fetch -> server route -> the exact archive*() call ->
+// the manifest whose `written_by` names that call (per-row trace in
+// research/experiments.md). The contract must keep naming these streams.
+// Deliberately partial when it was written: static curated registries
+// (superfund, pfas, nuclear incidents), the GEM coal/methane pair (one "gem"
+// manifest, ambiguous between the two layers) and derived joins over another
+// stream (portdwell/shadowstats over vessels) had no single-stream reading.
+const LAYER_TO_STREAM: Readonly<Record<string, string>> = Object.freeze({
+  aircraft: "aircraft",
+  vessels: "vessels",
+  trains: "trains",
+  insider: "filings",
+  earnings: "earnings8k",
+  shortvol: "finrashortvol",
+  attention: "wikiattention",
+  // deliberately NOT the "cot" manifest (that one is cftc_cot.py, the
+  // Python bot-side pipeline, unreachable from this Express route) — the
+  // /api/data/cot route reads server/cftcCot.ts, which writes "cftccot".
+  cot: "cftccot",
+  fires: "fires",
+  earthquakes: "earthquakes",
+  buoys: "buoys",
+  rivergauges: "usgswater",
+  alerts: "nwsalerts",
+  plant_operations: "epacamd",
+  faa_airports: "faastatus",
+  border_waits: "cbpborderwait",
+});
 
 const LAYERS = (datacoreLayers as unknown as { layers: { id: string; name: string }[] }).layers;
 const CLASSES = new Set(["row", "client", "server-live", "static", "base", "planned"]);
@@ -39,6 +74,39 @@ test("ratchet: the 16 hand-traced layers keep their traced stream", () => {
   for (const [layer, stream] of Object.entries(LAYER_TO_STREAM)) {
     assert.equal(LAYER_SOURCE_CONTRACTS[layer]?.row, `archive:${stream}`, layer);
   }
+});
+
+test("the traced fixture is 16 real layers, each naming a real datacore/manifests/*.json stream (no typos, no stale keys)", () => {
+  assert.equal(Object.keys(LAYER_TO_STREAM).length, 16);
+  const manifestDir = path.join(here, "..", "datacore", "manifests");
+  const real = new Set(fs.readdirSync(manifestDir).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")));
+  const ids = new Set(LAYERS.map((l) => l.id));
+  for (const [layerId, streamName] of Object.entries(LAYER_TO_STREAM)) {
+    assert.ok(real.has(streamName), `${layerId} -> "${streamName}" has no matching manifest file`);
+    assert.ok(ids.has(layerId), `traced key "${layerId}" is not a real layer id`);
+  }
+});
+
+test("cot is judged by the server-side cftccot stream, not the Python-side cot manifest", () => {
+  assert.equal(LAYER_SOURCE_CONTRACTS.cot?.row, "archive:cftccot");
+  const c = layerContract("cot", new Map([["archive:cftccot", row("archive:cftccot", "fresh", 122.9)], ["archive:cot", row("archive:cot", "stale", 9000)]]));
+  assert.equal(c?.status, "fresh");
+  assert.equal(c?.age_h, 122.9);
+});
+
+test("a traced layer carries its stream's verdict and age; a layer outside the contract gets no fabricated field", () => {
+  const out = attachLayerContracts([{ id: "insider", name: "Insider" }, { id: "no_such_layer", name: "X" }], [row("archive:filings", "fresh", 0.4)]);
+  assert.equal(out[0].contract?.row, "archive:filings");
+  assert.equal(out[0].contract?.status, "fresh");
+  assert.equal(out[0].contract?.age_h, 0.4);
+  assert.equal("contract" in out[1], false, "a layer the contract does not name gets no contract");
+});
+
+test("attach returns a new object for a joined layer and leaves the input object untouched", () => {
+  const layers = [{ id: "cot", name: "COT" }];
+  const out = attachLayerContracts(layers, [row("archive:cftccot", "fresh", 122.9)]);
+  assert.equal("contract" in layers[0], false, "original object untouched");
+  assert.notEqual(out[0], layers[0]);
 });
 
 test("a browser-fetched layer names its provider; a server-live one names its route", () => {

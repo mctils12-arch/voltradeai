@@ -2,17 +2,9 @@
 // (GET /api/data/freshness, server/freshnessTable.ts; the same table
 // /api/health carries). Pure: types, labels and formatting only.
 
-export type FreshStatus = "fresh" | "late" | "stale" | "dead" | "idle" | "event" | "session" | "off";
-export interface FreshRow {
-  id: string;
-  group: "archive" | "faa" | "job" | "dataset" | "serving";
-  label: string;
-  newest: string | null;
-  cadence_h: number | null;
-  age_h: number | null;
-  status: FreshStatus;
-  note: string | null;
-}
+// The row types are the server's own (shared/freshnessTypes.ts), not a copy.
+import type { FreshStatus, FreshRow } from "../../../shared/freshnessTypes";
+export type { FreshStatus, FreshRow };
 export interface FreshnessTable {
   evaluated_at: string;
   status: "ok" | "degraded" | "unknown";

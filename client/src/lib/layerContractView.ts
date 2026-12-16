@@ -30,9 +30,9 @@ export function fmtAgeH(h: number | null): string {
 export interface ContractChip { text: string; tone: "alarm" | "warn" | "ok" | "quiet"; title: string }
 
 /** The chip for a layer row, or null when there is nothing honest to show.
- *  `hasStreamChip`: the row already shows the older streams-inventory age chip,
- *  so a fresh verdict adds nothing; an alarm is still shown. */
-export function contractChip(c: LayerContractLite | null | undefined, hasStreamChip = false): ContractChip | null {
+ *  It is the row's ONE freshness chip (2026-12-16: the older streams-inventory
+ *  age chip, a second ruler, was removed), so a calm verdict shows its age too. */
+export function contractChip(c: LayerContractLite | null | undefined): ContractChip | null {
   if (!c || c.status === "unjudged") return null;
   const age = fmtAgeH(c.age_h);
   const title = c.note;
@@ -40,10 +40,10 @@ export function contractChip(c: LayerContractLite | null | undefined, hasStreamC
     case "dead": return { text: "no data", tone: "alarm", title };
     case "stale": return { text: age ? `stale · ${age} old` : "stale", tone: "alarm", title };
     case "late": return { text: age ? `late · ${age} old` : "late", tone: "warn", title };
-    case "fresh": return hasStreamChip ? null : { text: age ? `${age} old` : "fresh", tone: "ok", title };
+    case "fresh": return { text: age ? `${age} old` : "fresh", tone: "ok", title };
     case "off": return { text: "out of season", tone: "quiet", title };
-    case "event": return hasStreamChip ? null : { text: age ? `last event ${age} ago` : "on events", tone: "quiet", title };
-    case "session": return hasStreamChip ? null : { text: age ? `built ${age} ago` : "session-built", tone: "quiet", title };
+    case "event": return { text: age ? `last event ${age} ago` : "on events", tone: "quiet", title };
+    case "session": return { text: age ? `built ${age} ago` : "session-built", tone: "quiet", title };
     case "idle": return null;
     default: return null;
   }

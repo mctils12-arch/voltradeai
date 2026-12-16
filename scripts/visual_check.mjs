@@ -1724,13 +1724,14 @@ const FIXTURES = {
       { id: "shadowstats", name: "Dark-ship statistics", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Derived from our own AIS archive (terrestrial coverage)", description: "Event COUNTS from our own vessel archive: AIS gap events, identity-change candidates, loitering in known STS/transshipment zones." },
       { id: "superfund", name: "Superfund sites (EPA NPL)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "U.S. EPA Superfund National Priorities List (NPL), SEMS — public domain", description: "EPA National Priorities List Superfund sites (~1,840): the nation's most contaminated cleanup sites, colored by NPL status." },
       { id: "waterviolators", name: "Water violators (EPA CWA)", kind: "raw", status: "live", group: "hazards", costTier: "moderate", source: "U.S. EPA ECHO — Clean Water Act compliance records (public domain)", description: "Active facilities with more than 8 of the last 12 quarters in Clean Water Act noncompliance (~25k)." },
-      // freshness (Phase 5, three of the five fixture health states so the
-      // visual harness actually exercises the chip's color/label variants):
-      { id: "insider", name: "Insider transactions (Form 4)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC EDGAR", description: "Recent Form 4 filings as filed.", freshness: { stream: "filings", health: "live", age_hours: 0.4, health_note: "newest file 0.4h old" } },
+      // freshness contract (server/layerContract.ts; 2026-12-16 the row's ONE
+      // freshness chip — the older streams-inventory chip was removed): fresh,
+      // stale and a calm weekly reading, so the harness exercises its tones
+      { id: "insider", name: "Insider transactions (Form 4)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC EDGAR", description: "Recent Form 4 filings as filed.", contract: { source: "row", row: "archive:filings", status: "fresh", alarm: false, age_h: 0.4, newest: null, note: "filings: newest record 0.4 h old" } },
       { id: "earnings", name: "Earnings language (8-K)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC EDGAR", description: "As-filed 8-K Item 2.02 results/guidance releases." },
-      { id: "shortvol", name: "Short-sale volume (FINRA)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "FINRA Reg SHO", description: "Daily consolidated short-marked execution volume per symbol — a flow proxy, not short interest.", freshness: { stream: "finrashortvol", health: "stale", age_hours: 411.2, health_note: "newest file 411.2h old — exceeds cadence-derived threshold" } },
+      { id: "shortvol", name: "Short-sale volume (FINRA)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "FINRA Reg SHO", description: "Daily consolidated short-marked execution volume per symbol — a flow proxy, not short interest.", contract: { source: "row", row: "archive:finrashortvol", status: "stale", alarm: true, age_h: 411.2, newest: null, note: "finrashortvol: newest record 411.2 h old" } },
       { id: "attention", name: "Attention proxy (Wikipedia pageviews)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Wikimedia pageviews API", description: "Daily article pageviews for a curated ticker seed — an attention proxy, not a signal." },
-      { id: "cot", name: "Commitments of Traders (CFTC, disaggregated)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "CFTC Public Reporting Socrata API", description: "Weekly futures-only positioning by trader category — a positioning proxy, not a signal.", freshness: { stream: "cftccot", health: "recent", age_hours: 122.9, health_note: "newest file 122.9h old (within cadence)" } },
+      { id: "cot", name: "Commitments of Traders (CFTC, disaggregated)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "CFTC Public Reporting Socrata API", description: "Weekly futures-only positioning by trader category — a positioning proxy, not a signal.", contract: { source: "row", row: "archive:cftccot", status: "fresh", alarm: false, age_h: 122.9, newest: null, note: "cftccot: newest record 122.9 h old" } },
       { id: "tff", name: "Traders in Financial Futures (CFTC, futures-only)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "CFTC Public Reporting Socrata API, futures-only", description: "Weekly financial-futures positioning by trader category — a positioning proxy, not a signal." },
       { id: "treasury_auctions", name: "US Treasury auctions", kind: "raw", status: "live", group: "filings", costTier: "light", source: "TreasuryDirect TA_WS, securities/auctioned", description: "Primary-market bid-to-cover + bidder-class shares — a stress proxy, not a signal." },
       { id: "treasury_dts", name: "Treasury Daily Statement", kind: "raw", status: "live", group: "filings", costTier: "light", source: "U.S. Treasury Fiscal Data API, deposits_withdrawals_operating_cash", description: "Daily operating-cash deposit/withdrawal line items — a cash-flow proxy, not a signal." },
@@ -2804,7 +2805,7 @@ const FIXTURES = {
         hypothesis: "customer-vs-market-maker put/call by ticker (gate-locked)", storage: "one gzipped JSONL per report date", written_by: "server/occVolume.ts",
         files: 3, bytes: 3145728, newest_file: "2026-07-02.jsonl.gz", age_hours: 6.2, records_newest_file: 153181,
         latest_peek: '{"date":"2026-07-02","underlying":"SPY","symbol":"SPY","actype":"M","porc":"P","exchange":"CBOE","qty":120}', peek_note: null,
-        health: "live", health_note: "newest file 6.2h old",
+        health: "live", status: "fresh", health_note: "fresh: newest file 6.2h old; cadence 72h (fresh <= 144h, late <= 360h); once per NYSE trading day",
       },
       {
         stream: "cropconditions", source: "USDA NASS QuickStats weekly crop condition ratings (fixture)", attribution: "USDA National Agricultural Statistics Service",
@@ -2812,7 +2813,7 @@ const FIXTURES = {
         hypothesis: "condition-change vs grain price moves (gate 1 pending)", storage: "one JSONL per observation week", written_by: "server/cropConditions.ts",
         files: 1, bytes: 4096, newest_file: "2026-07-05.jsonl", age_hours: 96.0, records_newest_file: 10,
         latest_peek: '{"week":"2026-07-05","commodity":"CORN","item":"GOOD","value":41}', peek_note: null,
-        health: "recent", health_note: "newest file 96.0h old (within cadence ~240h)",
+        health: "recent", status: "off", health_note: "off: newest file 96.0h old; USDA crop progress runs April-November",
       },
       {
         stream: "railep724", source: "STB EP724 weekly rail performance (fixture)", attribution: "Surface Transportation Board",
@@ -2820,7 +2821,7 @@ const FIXTURES = {
         hypothesis: "carload trends lead reported volumes", storage: "weekly JSONL artifacts", written_by: "scripts/stb_rail.py (session-run)",
         files: 2, bytes: 51200, newest_file: "2026-06-20.jsonl", age_hours: 384.0, records_newest_file: 88,
         latest_peek: null, peek_note: "peek skipped: newest file 9.1MB > 8MB cap",
-        health: "stale", health_note: "newest file 384.0h old — exceeds cadence-derived threshold ~240h",
+        health: "stale", status: "late", health_note: "late: newest file 384.0h old; cadence 168h (fresh <= 336h, late <= 840h)",
       },
       {
         stream: "griddemand", source: "EIA-930 hourly demand by balancing authority (fixture)", attribution: "U.S. Energy Information Administration",
@@ -2828,7 +2829,7 @@ const FIXTURES = {
         hypothesis: "regional demand anomalies vs utility/industrial names", storage: "one JSONL per observation day", written_by: "server/gridDemand.ts",
         files: 0, bytes: 0, newest_file: null, age_hours: null, records_newest_file: null,
         latest_peek: null, peek_note: "no files",
-        health: "no-data", health_note: "no archive files yet — key-gated, warming up, or first write pending",
+        health: "no-data", status: "dead", health_note: "dead: no archive files yet — key-gated, warming up, or first write pending; cadence 6h (fresh <= 12h, late <= 30h)",
       },
     ],
   },
@@ -12509,6 +12510,38 @@ async function main() {
           if (ov) fail(`@${tag}: ${ov} nav cluster control(s) overlap the opened layers panel`);
         }
         if (w === 1440) await page.screenshot({ path: path.join(OUT, `data-layerspanel-open-${tag}.png`) }).catch(() => {});
+        // ONE FRESHNESS CHIP PER ROW ([RULE-REVIEW] 2026-12-16): the layer row's freshness is the contract chip
+        // alone (server/layerContract.ts); the older streams-inventory chip (layerFreshness.ts, a second ruler)
+        // is gone. The fixture's insider (fresh), shortvol (stale) and cot (fresh, weekly) rows each show exactly
+        // one, saying the verdict in the contract's words; the stale one dims its row.
+        {
+          const found = await page.evaluate(async () => {
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            for (const head of Array.from(document.querySelectorAll(".vt-layer-panel .vt-layer-group-head"))) {
+              if (document.querySelector('[data-vt-layer="shortvol"]')) break;
+              if (head.getAttribute("aria-expanded") === "false") { head.click(); await sleep(150); }
+              const more = Array.from(head.parentElement?.querySelectorAll("button") || []).find((b) => /more — show all/.test(b.textContent || ""));
+              if (more) { more.click(); await sleep(150); }
+            }
+            const row = (id) => {
+              const r = document.querySelector(`[data-vt-layer="${id}"]`);
+              if (!r) return null;
+              return { old: r.querySelectorAll(".vt-layer-freshness").length, chips: Array.from(r.querySelectorAll(".vt-layer-contract")).map((c) => (c.textContent || "").trim()), stale: r.classList.contains("vt-layer-row-stale") };
+            };
+            return { insider: row("insider"), shortvol: row("shortvol"), cot: row("cot") };
+          });
+          lpInfo[`contractChips_${tag}`] = found;
+          const want = { insider: ["24 m old", false], shortvol: ["stale · 17 d old", true], cot: ["5 d old", false] };
+          for (const [id, [text, stale]] of Object.entries(want)) {
+            const r = found[id];
+            if (!r) { fail(`@${tag}: the ${id} row is not in the panel`); continue; }
+            if (r.old) fail(`@${tag}: ${id} still shows the removed streams-inventory chip`);
+            if (r.chips.length !== 1 || r.chips[0] !== text) fail(`@${tag}: ${id} shows ${JSON.stringify(r.chips)}, expected one chip "${text}"`);
+            if (r.stale !== stale) fail(`@${tag}: ${id} row ${stale ? "is not" : "is"} dimmed`);
+          }
+          await page.locator('[data-vt-layer="shortvol"]').scrollIntoViewIfNeeded().catch(() => {});
+          await page.screenshot({ path: path.join(OUT, `data-layerspanel-chips-${tag}.png`) }).catch(() => {});
+        }
         await page.reload({ waitUntil: "load" });
         await ready();
         const s2 = await state();

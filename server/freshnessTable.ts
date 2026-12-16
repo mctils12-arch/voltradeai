@@ -42,6 +42,7 @@ import { aeroChartHealth } from "./aeroCharts";
 import { getStreamsInventoryCached } from "./streamsInventory";
 import { liveDatasetRows } from "./datasetFreshness";
 import { servingRows, servingStats } from "./servingStats";
+import type { FreshStatus, FreshRow } from "../shared/freshnessTypes";
 
 const H = 1;
 const DAY = 24 * H;
@@ -161,19 +162,9 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   xbrlframes: { mode: "polled", cadenceH: 1 * DAY, note: "a run line every night" },
 };
 
-export type FreshStatus = "fresh" | "late" | "stale" | "dead" | "idle" | "event" | "session" | "off";
+// the row shape is shared with the client (shared/freshnessTypes.ts)
+export type { FreshStatus, FreshRow };
 export const ALARM_STATUSES: readonly FreshStatus[] = ["late", "stale", "dead"];
-
-export interface FreshRow {
-  id: string;
-  group: "archive" | "faa" | "job" | "dataset" | "serving";
-  label: string;
-  newest: string | null;
-  cadence_h: number | null;
-  age_h: number | null;
-  status: FreshStatus;
-  note: string | null;
-}
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
 

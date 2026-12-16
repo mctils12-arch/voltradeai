@@ -6,7 +6,8 @@
 // kind, (3) imagery-verification coverage for sites/ports/plants — the
 // PREMIUM EXPERIENCE STANDARD's "every number visibly carries freshness,
 // provenance, and confidence" clause applied at the platform level rather
-// than the per-layer level (that's streams.tsx / layerFreshness.ts).
+// than the per-stream level (streams.tsx) or the per-layer one (the layer
+// panel's contract chip, server/layerContract.ts).
 // Mobile-first (390px primary). DESIGN.md-governed: reuses the
 // .vt-filings-* shell + theme tokens only.
 import { fmtAgeH, layerHealthSummary, shownLayerRows, SOURCE_LABEL, type LayerHealthEntry } from "@/lib/layerContractView";
@@ -43,8 +44,10 @@ const HEALTH_COLOR: Record<"live" | "recent" | "stale" | "no_data", string> = {
   stale: "var(--accent-orange)",
   no_data: "var(--text-tertiary)",
 };
+// the Feed health buckets hold the freshness table's verdicts (2026-12-16,
+// server/streamsInventory.ts judgeStreamHealth), so they are named in its words
 const HEALTH_LABEL: Record<"live" | "recent" | "stale" | "no_data", string> = {
-  live: "live", recent: "recent", stale: "stale", no_data: "no data",
+  live: "fresh", recent: "not judged", stale: "late or stale", no_data: "no data",
 };
 
 function pct(verified: number, total: number): number {
@@ -192,7 +195,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                 ))}
               </div>
               <div className="vt-filings-sub vt-streams-foot">
-                Health is derived from newest-file age vs. each stream's cadence — see the full{" "}
+                Each stream is judged by the same freshness table shown below — see the full{" "}
                 <a href="#/data/streams" onClick={(e) => { e.preventDefault(); window.location.hash = "#/data/streams"; }}>
                   streams inventory
                 </a> for a per-stream breakdown.
