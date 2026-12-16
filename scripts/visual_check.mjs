@@ -10716,6 +10716,41 @@ async function main() {
       if (st.extra.layers.length !== 4 || !st.extra.source) fail(`extra cable layers ${JSON.stringify(st.extra.layers)} / source ${st.extra.source} (4 layers, 1 source)`);
       if (!st.extra.landing || st.extra.landing.type !== "symbol" || st.extra.landing.icon !== "vt-cable-landing") fail(`the landing-station layer is ${JSON.stringify(st.extra.landing)} (a symbol drawing vt-cable-landing)`);
       if (st.approx?.dash && JSON.stringify(st.approx.dash) === JSON.stringify(st.extra.schematicDash)) fail("the schematic and approximate lines share one dash");
+      // CURVED LONG LINES (2026-12-16, shared/geodesic.ts via curveCableLines): what the map holds is the
+      // great-circle-densified geometry — no piece of any loaded cable line is longer than 100 km (the files
+      // themselves have straight gaps up to 4,664 km), and no part jumps across the antimeridian.
+      {
+        const gc = await page.evaluate(async () => {
+          const m = window.__vtMap;
+          const hav = (a, b) => { const r = Math.PI / 180, s = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(s))); };
+          const out = {};
+          for (const id of ["submarine-cables", "submarine-cables-extra", "submarine-cables-approx"]) {
+            let d = null; try { d = await m.getSource(id)?.getData?.(); } catch { d = null; }
+            if (!d?.features) { out[id] = null; continue; }
+            let maxKm = 0, jumps = 0, verts = 0;
+            for (const f of d.features) {
+              const g = f.geometry; const ls = g?.type === "LineString" ? [g.coordinates] : g?.type === "MultiLineString" ? g.coordinates : [];
+              for (const l of ls) { verts += l.length; for (let i = 1; i < l.length; i++) { maxKm = Math.max(maxKm, hav(l[i - 1], l[i])); if (Math.abs(l[i][0] - l[i - 1][0]) >= 180) jumps++; } }
+            }
+            out[id] = { maxKm: Math.round(maxKm * 10) / 10, jumps, verts };
+          }
+          return out;
+        });
+        scInfo.greatCircle = gc;
+        for (const [id, r] of Object.entries(gc)) {
+          if (!r) continue;
+          if (r.maxKm > 100.5) fail(`${id}: a ${r.maxKm} km straight piece reached the map (great-circle densification missing)`);
+          if (r.jumps) fail(`${id}: ${r.jumps} antimeridian jumps inside a part`);
+        }
+        if (!gc["submarine-cables-extra"]) fail("could not read the extra cable source's data for the great-circle check");
+        // a look at the North Pacific, where the long schematic spans now bow along the great circle
+        const cam0 = await page.evaluate(() => { const m = window.__vtMap; const c = m.getCenter(); return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }; });
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-165, 38], zoom: 2.2, pitch: 0, bearing: 0 }));
+        await page.waitForTimeout(2500);
+        await page.screenshot({ path: path.join(OUT, "data-cables-gc-pacific-1440.png") }).catch(() => {});
+        await page.evaluate((c) => window.__vtMap.jumpTo(c), cam0);
+        await page.waitForTimeout(800);
+      }
       {
         const lt = await page.evaluate(() => (document.querySelector("[data-vt-cable-schematic]")?.textContent || "") + "|" + (document.body.textContent || "").includes("Cable landing station (TeleGeography 2022)"));
         if (!/schematic/.test(lt) || !/\|true$/.test(lt)) fail(`the legend lacks the schematic or landing-station rows: ${lt.slice(0, 120)}`);

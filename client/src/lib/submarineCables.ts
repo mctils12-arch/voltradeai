@@ -26,6 +26,7 @@
 
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
+import { densifyFeatureCollection, type DensifyStats } from "../../../shared/geodesic.ts";
 
 export type CableType = "fibre" | "telephone" | "telecom" | "power" | "other" | "untagged";
 export type CableStatus = "disused" | "planned";
@@ -320,7 +321,7 @@ export function landingDetail(lid: string, extra: CableExtraDoc | null | undefin
 }
 
 /** Said on every approximate cable (map legend and card). */
-export const CABLE_APPROX_LABEL = "Approximate path: straight lines between published landing points, not a surveyed route";
+export const CABLE_APPROX_LABEL = "Approximate path: great-circle legs between published landing points, not a surveyed route";
 export const CABLE_APPROX_NOTE =
   "Our map source does not chart this cable. The dashed line joins its published landing points in the order the source lists them, along straight great-circle legs. It is not the cable's real route.";
 export const CABLE_APPROX_DASH = [3, 2.2];
@@ -799,4 +800,36 @@ export function cableExtraStatusNote(x: CableExtraDoc | null | undefined, units:
   return ` EMODnet charted routes (European waters, read ${asOf || "at build"}): ${fmtLongLength(emodKm, units)}, replacing ${n(dup.osm_ways_replaced_by_emodnet).toLocaleString("en-US")} OSM ways of the same routes.`
     + ` TeleGeography's 2022 open release (non-commercial licence): schematic routes ${fmtLongLength(tgKm, units)} drawn only where no charted line exists`
     + `${lp ? `, ${lp.toLocaleString("en-US")} landing stations` : ""}, and owners / ready-for-service / landing points on matched cables.`;
+}
+
+// ── curved long lines (2026-12-16, owner: "like an airplane, you don't fly
+// straight — curve the cable") ─────────────────────────────────────────────
+// A cable's charted vertices can sit hundreds to thousands of km apart in open
+// water (OSM ways, TeleGeography's hand-drawn 2022 lines, the approximate
+// file). MapLibre draws the gap as a straight mercator (rhumb) line, which
+// on the globe and on the flat map sags away from the shortest path on the
+// sphere. Each loaded file is densified ONCE (shared/geodesic.ts): every
+// source vertex is kept exactly and only gaps longer than CABLE_GC_MAX_SEG_KM
+// get great-circle vertices. Nothing about the route is invented — the
+// inserted points lie on the shortest path between two existing vertices,
+// and schematic / approximate lines keep their own labelling.
+
+/** gaps longer than this get great-circle vertices (rhumb vs great-circle
+ *  offset of a 100 km piece is < 0.5 km even at 60° latitude). */
+export const CABLE_GC_MAX_SEG_KM = 100;
+/** Law IV: at most this many vertices are added per loaded cable file
+ *  (measured 2026-12-16: OSM +1,104, TeleGeography/EMODnet +14,092,
+ *  approximate +1,118 — well under). */
+export const CABLE_GC_MAX_ADDED = 60_000;
+export const CABLE_GC_NOTE =
+  " Long gaps between charted points are drawn along the great circle (the shortest path on the globe) instead of a straight map line; no route detail is added.";
+
+/** One loaded cable file with its long straight gaps curved along great
+ *  circles. Returns the original object when there is nothing to densify. */
+export function curveCableLines<T extends { features?: Array<{ geometry?: unknown }> }>(
+  doc: T | null | undefined,
+): { doc: T | null | undefined; stats: DensifyStats | null } {
+  if (!doc || !Array.isArray(doc.features)) return { doc, stats: null };
+  const out = densifyFeatureCollection(doc, { maxSegKm: CABLE_GC_MAX_SEG_KM, maxAddedVertices: CABLE_GC_MAX_ADDED });
+  return { doc: out.doc, stats: out.stats };
 }
