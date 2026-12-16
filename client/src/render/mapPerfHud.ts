@@ -375,9 +375,10 @@ export function attachMapPerfHud(map: PerfMapLike, opts: { loop?: FrameLoop; ena
   if (countsRenders) map.on!("render", onRender);
   const hud = mountPerfHud(loop, {
     enabled: true,
-    // top-left, right of the map's control rail and under the page header:
-    // the default bottom-right corner is the map's navigation cluster
-    // 72 px clears the rail; on a 390-px phone 52vw left a row 10 px too wide
+    // top-left, under the search field: the default bottom-right corner is
+    // the map's navigation cluster. 72 px in is where it stood beside the
+    // control rail (gone 2026-12-16; the HUD keeps its place); on a 390-px
+    // phone 52vw left a row 10 px too wide
     placement: { top: "calc(64px + env(safe-area-inset-top, 0px))", left: "72px", "max-width": "min(calc(100vw - 88px), 260px)" },
     shownLabels: MAP_HUD_SHOWN,
     extraRows: () => {

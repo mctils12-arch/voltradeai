@@ -7,14 +7,15 @@
 // behavior on desktop and phone." Target layout: the bottom-left status line
 // "fades with the controls"; the touch controls (MapNavCluster) stay.
 //
-// WHAT FADES (CHROME_FADE_SELECTOR): the left rail's one button (2D/3D
-// globe: [data-vt-rail-btn]; the analyst and Time Machine buttons left the
-// rail 2026-12-16 and open from the search sheet, their open-panel holds
-// below are unchanged; the fullscreen and style buttons left it the same day
-// for the Map settings popover behind the gear in the layers sheet, so the
-// rail has no menu slot any more), the floating Legend (.vt-legend-float)
-// and the status line (.vt-map-statusbar).
-// WHAT DOES NOT: the nav cluster (the owner keeps it at rest), the layers
+// WHAT FADES (CHROME_FADE_SELECTOR): the floating Legend (.vt-legend-float)
+// and the status line (.vt-map-statusbar). The left rail the owner's words
+// name is gone (2026-12-16): the analyst and Time Machine buttons open from
+// the search sheet (their open-panel holds below are unchanged), the
+// fullscreen and style buttons are in the Map settings popover behind the
+// gear in the layers sheet, and the 2D/3D switch is in the nav cluster, so
+// no rail button is left to fade.
+// WHAT DOES NOT: the nav cluster (the owner keeps it at rest; the 2D/3D
+// switch stopped fading when it moved into it), the search field, the layers
 // button (top right, not in the owner's list: it is the one way into the
 // layers panel and sits on the opposite edge), cards, panels, the Time
 // Machine, banners.
@@ -55,7 +56,7 @@ export const CHROME_FADE_MS = 250;
 export const CHROME_TICK_MS = 200;
 
 /** every element that fades, as one selector (index.css carries the same list) */
-export const CHROME_FADE_SELECTOR = "[data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar";
+export const CHROME_FADE_SELECTOR = ".vt-legend-float, .vt-map-statusbar";
 /** what counts as "a control" for the hover and focus holds */
 export const CHROME_CONTROL_SELECTOR =
   `${CHROME_FADE_SELECTOR}, button, a[href], input, select, textarea, [role="button"], [role="slider"], [role="switch"], [tabindex]:not(.maplibregl-canvas)`;

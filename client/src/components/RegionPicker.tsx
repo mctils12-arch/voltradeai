@@ -50,7 +50,8 @@ export interface RegionPickerProps {
 }
 
 const PANEL_ID = "region-picker";
-/** the map's left rail is 12px + 44px wide; the search box under the top edge ends ~112px down */
+/** 72px in (the inset the map's left rail needed: 12px + 44px + a gap; the rail left the page 2026-12-16 and the
+ *  picker keeps its default spot); the search box under the top edge ends ~112px down */
 const DEFAULT_LEFT = 72;
 const DEFAULT_TOP = 124;
 
@@ -258,8 +259,8 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
           const sx = saved.cw ? box.width / saved.cw : 1, sy = saved.ch ? box.height / saved.ch : 1;
           left = saved.left * sx; top = saved.top * sy;
         } else {
-          // default: beside the left rail, under the map search box — clear
-          // of the rail, the search, the nav cluster and the layers panel
+          // default: under the map search box — clear of the search, the
+          // nav cluster and the layers panel
           left = DEFAULT_LEFT; top = DEFAULT_TOP;
           if (!cur && !prefs.size) {
             w = Math.min(w, box.width - left - 8);

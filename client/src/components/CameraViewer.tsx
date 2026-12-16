@@ -20,7 +20,7 @@ import { fmtCelsius, fmtMetersPerSec, fmtKm, subscribeUnits } from "@/lib/units"
 
 // the layers panel and the map controls are never covered (Standing UI Law); other
 // floating panels are the panel arbiter's job once PR #2000 lands
-const AVOID_SELECTOR = ".vt-layer-panel, .vt-nav-cluster, [data-vt-nav-fab]";
+const AVOID_SELECTOR = ".vt-layer-panel, .vt-nav-cluster, .vt-nav-fab";
 const ROUTE_LIST_CAP = 12;
 let zTop = 0;
 

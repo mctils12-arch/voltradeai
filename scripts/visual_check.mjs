@@ -1442,25 +1442,245 @@ const only = process.argv.includes("--page")
   ? process.argv[process.argv.indexOf("--page") + 1]
   : null;
 
-// AUTO-HIDING MAP CONTROLS (2026-12-10, lib/chromeAutoHide.ts): the rail, the Legend and the status line fade
-// after 3 s with nothing happening, and a faded control cannot be pressed (inert; a tap where it sits only
-// brings the controls back). A battery that goes on to press a rail control after a quiet stretch does what
-// a person does first: moves the pointer up to the rail, which brings the controls back. Two moves, so a
-// pointer already resting there still makes a move; it waits for the page to say they are back. Not a
-// sleep that keeps them visible: the clock starts again from this move, as it would for a person.
+// AUTO-HIDING MAP CONTROLS (2026-12-10, lib/chromeAutoHide.ts): the Legend and the status line fade after 3 s
+// with nothing happening, and a faded control cannot be pressed (inert; a tap where it sits only brings the
+// controls back). A battery that goes on to read or press one after a quiet stretch does what a person does
+// first: moves the pointer up to it, which brings the controls back. Two moves, so a pointer already resting
+// there still makes a move; it waits for the page to say they are back. Not a sleep that keeps them visible:
+// the clock starts again from this move, as it would for a person.
+// (2026-12-16: the pointer went to the left rail's button until the rail left the page, and came to rest 20 px to
+// its right, which was on the search field. It goes beside a control that still fades, the Legend, or the status
+// line where no Legend is drawn: 20 px off its edge, inside the 64 px that brings the controls back, and on the
+// map, not on another control. Once they are back it comes to rest where it always did, on the search field's
+// left end, when the field is on screen.)
+const CHROME_FADES = ".vt-legend-float, .vt-map-statusbar";
 async function wakeChrome(page) {
-  const p = await page.evaluate(() => {
-    const r = document.querySelector("[data-vt-rail-btn]")?.getBoundingClientRect();
-    return r && r.width ? { x: Math.round(r.right + 20), y: Math.round(r.top + r.height / 2) } : null;
-  }).catch(() => null);
+  const p = await page.evaluate((sel) => {
+    for (const el of document.querySelectorAll(sel)) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || getComputedStyle(el).display === "none") continue;
+      // beside it, or above it where it runs to the page's edge
+      const beside = r.right + 20 < innerWidth - 4;
+      return { x: Math.round(beside ? r.right + 20 : r.left + r.width / 2), y: Math.round(beside ? r.top + r.height / 2 : r.top - 20) };
+    }
+    return null;
+  }, CHROME_FADES).catch(() => null);
   if (!p) return;
   await page.mouse.move(p.x, p.y + 1);
   await page.mouse.move(p.x, p.y);
-  await page.waitForFunction(() => {
+  await page.waitForFunction((sel) => {
     if (document.querySelector("[data-vt-map]")?.getAttribute("data-vt-chrome") === "hidden") return false;
-    const b = document.querySelector("[data-vt-rail-btn]");
-    return !b || Number(getComputedStyle(b).opacity) >= 0.99; // the 250 ms fade-in has finished
-  }, null, { timeout: 2000 }).catch(() => {});
+    return [...document.querySelectorAll(sel)].every((b) => Number(getComputedStyle(b).opacity) >= 0.99); // the 250 ms fade-in has finished
+  }, CHROME_FADES, { timeout: 2000 }).catch(() => {});
+  const rest = await page.evaluate(() => {
+    const f = document.querySelector(".vt-map-search-field");
+    const r = f?.getBoundingClientRect();
+    return r && r.width > 1 && getComputedStyle(f).display !== "none" ? { x: Math.round(r.left + 8), y: Math.round(r.top + r.height / 2) } : null;
+  }).catch(() => null);
+  if (rest) await page.mouse.move(rest.x, rest.y);
+}
+
+// ── THE 2D / 3D VIEW SWITCH, AND THE RAIL THAT IS GONE (2026-12-16) ─────────
+// Owner's layout: "The screen at rest has four things only" (the search field top left, the navigation cluster, the
+// layers button, the status line) and "Navigation cluster ...: the existing pan/tilt/zoom/compass controls, unchanged
+// in behavior, plus the 2D/3D switch folded into it." The left rail's last button, the globe/flat toggle, is the
+// cluster's 2D / 3D switch: a pill above RESET VIEW where the cluster is drawn, and a round button under the
+// north-lock button where the cluster folds to that button (below 640 px; at mid widths with the analyst or the
+// search sheet open, or the Time Machine beside an open layers sheet). Exactly one form is on screen at a time.
+// A battery that pressed the rail's button presses VIEW_SWITCH_ON, and one that asserted the rail held exactly that
+// button runs viewSwitchChecks: the stronger pair (no rail button of any kind; the switch in the cluster, on screen,
+// on top, a 44 px target on a phone, its state readable, and switching the projection both ways).
+// RAIL_ANY: what must never be on the page again.
+const RAIL_ANY = '[data-vt-rail-btn], .vt-map-globe-btn, .vt-map-rail, .vt-map-fs-btn, .vt-rail-menu, [data-vt-rail-menu], [data-vt-rail-flyout]';
+const VIEW_SWITCH = "[data-vt-globe]";
+const VIEW_SWITCH_ON = "[data-vt-globe]:visible";
+const VIEW_UNAVAILABLE_TITLE = "3D globe unavailable on this device (the map runtime lacks globe projection support) — flat map shown";
+/** every form of the switch in the page, the one on screen, the cluster's state, and the projection read from the map */
+const readViewSwitch = (page) => page.evaluate(({ sel, rail }) => {
+  const pg = document.querySelector(".vt-map-page")?.getBoundingClientRect() ?? null;
+  const shown = (el) => { if (!el) return false; const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 1 && r.height > 1; };
+  const r1 = (n) => Math.round(n * 10) / 10;
+  const forms = [...document.querySelectorAll(sel)].map((el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    const on = shown(el);
+    const hit = on ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+    const opts = [...el.querySelectorAll(".vt-nav-view-opt")].map((o) => {
+      const q = o.getBoundingClientRect(); const oc = getComputedStyle(o);
+      return { text: (o.textContent || "").trim(), on: o.hasAttribute("data-on"), color: oc.color, bg: oc.backgroundColor, font: parseFloat(oc.fontSize),
+        inside: q.width > 1 && q.height > 1 && q.left >= r.left - 0.5 && q.right <= r.right + 0.5 && q.top >= r.top - 0.5 && q.bottom <= r.bottom + 0.5 };
+    });
+    return { form: el.getAttribute("data-vt-globe"), shown: on, l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom), w: r1(r.width), h: r1(r.height),
+      hit: !!hit && (hit === el || el.contains(hit)), under: hit && !(hit === el || el.contains(hit)) ? `<${hit.tagName.toLowerCase()} class='${String(hit.className).slice(0, 30)}'>` : null,
+      inCluster: !!el.closest(".vt-nav-cluster"), isFab: el.classList.contains("vt-nav-fab"), tag: el.tagName,
+      pressed: el.getAttribute("aria-pressed"), disabled: !!el.disabled, label: el.getAttribute("aria-label"), title: el.getAttribute("title"), opts,
+      opacity: Number(cs.opacity), inert: !!el.closest("[inert]"),
+      inPage: !!pg && r.left >= pg.left - 0.5 && r.right <= pg.right + 0.5 && r.top >= pg.top - 0.5 && r.bottom <= pg.bottom + 0.5 && r.bottom <= innerHeight + 0.5 };
+  });
+  const cluster = document.querySelector(".vt-nav-cluster");
+  const fab = document.querySelector("[data-vt-nav-fab]");
+  const fr = shown(fab) ? fab.getBoundingClientRect() : null;
+  let proj = null; try { proj = (window.__vtMap.getProjection?.() || {}).type || "mercator"; } catch { proj = "probe-error"; }
+  let pref = null; try { pref = localStorage.getItem("vt-map-globe"); } catch {}
+  const root = document.querySelector(".vt-map-page");
+  return { forms, rail: document.querySelectorAll(rail).length, clusterShown: shown(cluster), fab: fr ? { l: r1(fr.left), t: r1(fr.top), r: r1(fr.right), b: r1(fr.bottom) } : null,
+    proj, pref, vw: innerWidth, vh: innerHeight, coarse: matchMedia("(pointer: coarse)").matches, pageTop: pg ? r1(pg.top) : 0,
+    pageLeft: pg ? r1(pg.left) : 0, yearBar: shown(document.querySelector(".vt-nuke-timebar")),
+    analyst: root?.getAttribute("data-vt-analyst-open") === "true", tm: root?.getAttribute("data-vt-timescrub-open") === "true",
+    panel: root?.getAttribute("data-vt-panel-open") === "true", search: root?.getAttribute("data-vt-search-open") === "true" };
+}, { sel: VIEW_SWITCH, rail: RAIL_ANY });
+/** THE STRONGER PAIR for "the rail holds exactly the 2D/3D button": no rail button of any kind is on the page, and
+ *  the switch is in the navigation cluster (in it where the cluster is drawn; in the north-lock button's column, right
+ *  under that button, where the cluster folds to it), on screen in exactly one form, on top at its centre, inside the
+ *  page, a 44 px target below 768 px and on a touch screen, not faded; both views are written on it and the one the
+ *  map is drawn in is lit (read from the map); its accessible name, title and pressed state say the same; and, with
+ *  `toggle`, one press switches the projection and a second switches it back (projection read from the map, the
+ *  saved preference, the pressed state and the lit label all follow). `press` is how this viewport's user presses.
+ *  Returns { fails, state, form }; leaves the projection as it found it. */
+async function viewSwitchChecks(page, { press = (loc) => loc.click({ timeout: 4000 }), toggle = true } = {}) {
+  const failures = [];
+  const s = await readViewSwitch(page);
+  if (s.rail) failures.push(`${s.rail} rail button(s) on the page (the left rail is gone: no button of any kind may stand there)`);
+  const on = s.forms.filter((f) => f.shown);
+  if (on.length !== 1) { failures.push(`${on.length} forms of the 2D / 3D switch are on screen (${s.forms.map((f) => `${f.form}:${f.shown ? "shown" : "hidden"}`).join(", ") || "none in the page"}): there must be exactly one`); return { fails: failures, state: s, form: null }; }
+  const f = on[0];
+  if (f.tag !== "BUTTON") failures.push(`the switch is a <${f.tag.toLowerCase()}>, not a button`);
+  if (s.clusterShown) {
+    if (!f.inCluster || (f.form !== "cluster" && f.form !== "chip")) failures.push(`the navigation cluster is drawn and the switch on screen (form "${f.form}") is not inside it`);
+  } else if (!s.fab) failures.push("neither the navigation cluster nor its north-lock button is on screen (the switch has no cluster to be part of)");
+  else if (f.form !== "fab" || !f.isFab) failures.push(`the cluster is folded to its north-lock button and the switch on screen is form "${f.form}", not that button's round sibling`);
+  // a phone's bottom sheets fill the corner the switch rests in (the analyst's send button is there; with the Time
+  // Machine up the north-lock button itself moves under the layers button): the switch takes the top-left column the
+  // search field has left, the corner itself (12,12) for the analyst, under the HISTORICAL badge's row (12,68) for the
+  // Time Machine
+  else if (s.vw < 640 && (s.analyst || s.tm)) {
+    const wantTop = s.tm ? 68 : 12;
+    if (Math.abs(f.l - s.pageLeft - 12) > 0.5 || Math.abs(f.t - s.pageTop - wantTop) > 0.5) failures.push(`${s.tm ? "the Time Machine's" : "the analyst's"} sheet is up on a phone and the round switch sits at ${f.l - s.pageLeft},${f.t - s.pageTop} in the page, not in the top-left column at 12,${wantTop}`);
+  }
+  // a phone's layers sheet (lead's review 2026-12-16): under the north-lock button the switch stood on the sheet's
+  // right column, where every row's on/off switch is. With the sheet open (and the search's own sheet shut) it takes
+  // the top-left column, on the strip of map the sheet leaves, under the search field
+  else if (s.vw < 640 && s.panel && !s.search) {
+    if (Math.abs(f.l - s.pageLeft - 12) > 0.5 || Math.abs(f.t - s.pageTop - 68) > 0.5) failures.push(`the layers sheet is open on a phone and the round switch sits at ${f.l - s.pageLeft},${f.t - s.pageTop} in the page, not in the top-left column at 12,68 (under the north-lock button it covers the sheet's switches)`);
+  }
+  // the year bar (nuclear tests, earthquake history) runs across a phone's page where the switch rests: it stands above the north-lock button
+  else if (s.vw < 640 && s.yearBar) { if (Math.abs(f.r - s.fab.r) > 0.5 || s.fab.t - f.b < 0 || s.fab.t - f.b > 12) failures.push(`the year bar is up and the round switch (${f.l},${f.t} ${f.w}x${f.h}) is not right above the north-lock button (${JSON.stringify(s.fab)})`); }
+  else if (Math.abs(f.r - s.fab.r) > 0.5 || f.t - s.fab.b < 0 || f.t - s.fab.b > 12) failures.push(`the round switch (${f.l},${f.t} ${f.w}x${f.h}) is not in the north-lock button's column right under it (that button: ${JSON.stringify(s.fab)})`);
+  const need44 = s.vw < 768 || s.coarse;
+  if (need44 && (f.w < 43.5 || f.h < 43.5)) failures.push(`the switch is ${f.w}x${f.h} at ${s.vw} px wide (a 44 px touch target is the floor)`);
+  if (!need44 && (f.w < 37.5 || f.h < 37.5)) failures.push(`the switch is ${f.w}x${f.h} (the cluster's own buttons are 38 px)`);
+  if (!f.hit) failures.push(`the switch is covered (${f.under} is on top at its centre)`);
+  if (!f.inPage) failures.push(`the switch leaves the map page (${f.l},${f.t} to ${f.r},${f.b})`);
+  if (f.opacity < 0.99 || f.inert) failures.push(`the switch is faded or inert (opacity ${f.opacity}${f.inert ? ", inert" : ""}): the navigation cluster never fades`);
+  const lit = (ff) => ff.opts.filter((o) => o.on).map((o) => o.text).join("+") || "none";
+  const wantLit = (proj) => (proj === "globe" ? "3D" : "2D");
+  if (f.opts.map((o) => o.text).join(" / ") !== "2D / 3D") failures.push(`the switch reads "${f.opts.map((o) => o.text).join(" / ")}", not "2D / 3D"`);
+  if (lit(f) !== wantLit(s.proj)) failures.push(`the lit view is ${lit(f)} with the map drawn in ${s.proj} (must be ${wantLit(s.proj)})`);
+  for (const o of f.opts) {
+    if (o.font < 11) failures.push(`"${o.text}" is written at ${o.font} px (11 px is the floor)`);
+    if (!o.inside) failures.push(`"${o.text}" is cut by the switch's edge or has no size`);
+  }
+  if (f.opts.length === 2 && f.opts[0].color === f.opts[1].color && f.opts[0].bg === f.opts[1].bg) failures.push("the lit view and the other one are drawn the same (the state cannot be read)");
+  if (f.pressed !== String(s.proj === "globe")) failures.push(`aria-pressed="${f.pressed}" with the map drawn in ${s.proj}`);
+  if (f.label !== (s.proj === "globe" ? "Switch to flat map projection" : "Switch to 3D globe projection")) failures.push(`the switch is named "${f.label}" with the map drawn in ${s.proj}`);
+  if (f.title !== (s.proj === "globe" ? "Switch to flat map" : "Switch to 3D globe")) failures.push(`the switch's title is "${f.title}" with the map drawn in ${s.proj}`);
+  if (f.disabled) failures.push("the switch is disabled on a runtime that draws the globe");
+  if (toggle && !f.disabled) {
+    for (const step of ["first press", "second press"]) {
+      const a = await readViewSwitch(page);
+      const want = a.proj === "globe" ? "mercator" : "globe";
+      let pressed = true;
+      await press(page.locator(VIEW_SWITCH_ON)).catch((e) => { pressed = false; failures.push(`${step}: the switch could not be pressed (${String(e?.message || e).split("\n")[0]})`); });
+      if (!pressed) break;
+      await page.waitForFunction((w) => { try { return ((window.__vtMap.getProjection?.() || {}).type || "mercator") === w; } catch { return false; } }, want, { timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const b = await readViewSwitch(page);
+      const fb = b.forms.find((x) => x.shown);
+      if (b.proj !== want) failures.push(`${step}: the map is drawn in ${b.proj} (it was ${a.proj}; one press must give ${want})`);
+      if (b.pref !== (want === "globe" ? "1" : "0")) failures.push(`${step}: the choice was not saved (vt-map-globe="${b.pref}")`);
+      if (!fb) { failures.push(`${step}: the switch left the screen`); break; }
+      if (fb.pressed !== String(want === "globe")) failures.push(`${step}: aria-pressed="${fb.pressed}" with the map drawn in ${b.proj}`);
+      if (lit(fb) !== wantLit(want)) failures.push(`${step}: the lit view is ${lit(fb)} with the map drawn in ${b.proj}`);
+    }
+  }
+  return { fails: failures, state: s, form: f };
+}
+/** NO GLOBE ON THIS DEVICE, forced through the page's own path: the map's projection call is made to throw (what a
+ *  runtime without globe support does), and the switch is pressed toward the globe. It must end disabled, 2D lit, not
+ *  pressed, with the reason in its title to the letter, the map still drawn flat, and a further press changing
+ *  nothing. The caller reloads the page afterwards (the state lasts until then; the saved choice is put back). */
+async function viewSwitchUnavailable(page, { press = (loc) => loc.click({ timeout: 4000 }) } = {}) {
+  const failures = [];
+  const s0 = await readViewSwitch(page);
+  if (s0.proj === "globe") { // go flat first, through the switch
+    await press(page.locator(VIEW_SWITCH_ON)).catch(() => {});
+    await page.waitForFunction(() => { try { return ((window.__vtMap.getProjection?.() || {}).type || "mercator") === "mercator"; } catch { return false; } }, null, { timeout: 3000 }).catch(() => {});
+  }
+  await page.evaluate(() => { window.__vtMap.setProjection = () => { throw new Error("harness: no globe projection on this runtime"); }; });
+  await press(page.locator(VIEW_SWITCH_ON)).catch((e) => failures.push(`the switch could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+  await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((el) => el.disabled), VIEW_SWITCH, { timeout: 3000 }).catch(() => {});
+  await page.waitForTimeout(200);
+  const s = await readViewSwitch(page);
+  const on = s.forms.filter((f) => f.shown);
+  if (on.length !== 1) failures.push(`${on.length} forms of the switch on screen once the globe is unavailable (it is disabled, never hidden)`);
+  const f = on[0];
+  if (f) {
+    if (!f.disabled) failures.push("the switch is not disabled although the projection call throws");
+    if (f.title !== VIEW_UNAVAILABLE_TITLE) failures.push(`the disabled switch's title is "${f.title}" (it must say why, to the letter)`);
+    if (f.pressed !== "false") failures.push(`the disabled switch says aria-pressed="${f.pressed}"`);
+    if (f.opts.filter((o) => o.on).map((o) => o.text).join("+") !== "2D") failures.push(`the disabled switch lights ${f.opts.filter((o) => o.on).map((o) => o.text).join("+") || "nothing"}, not 2D (the map is drawn flat)`);
+    if (!f.hit) failures.push(`the disabled switch is covered (${f.under})`);
+    await page.locator(VIEW_SWITCH_ON).click({ timeout: 1500, force: true }).catch(() => {});
+    await page.waitForTimeout(200);
+  }
+  const s2 = await readViewSwitch(page);
+  if (s2.proj !== "mercator") failures.push(`the map is drawn in ${s2.proj} with the globe unavailable (it must stay flat)`);
+  await page.evaluate(() => { try { localStorage.setItem("vt-map-globe", "1"); } catch {} }); // the saved choice as a first visit has it
+  return failures;
+}
+/** THE SEARCH FIELD HOLDS THE TOP-LEFT CORNER the rail left (12 px in from the page's top-left, at every width), is
+ *  inside the page, ends short of the layers button, is on top at its own centre, and its box meets no other control
+ *  of the map (the switch in either form, the north-lock button, the cluster's cards, the layers button, the layers
+ *  sheet's header buttons, the Legend, the status line, the HISTORICAL badge, the analyst, the Time Machine, a card).
+ *  Where the design has it step aside (the analyst open, at every width; the Time Machine open below 1280 px) it must
+ *  be off screen, not half there. `when` names the state for the message. */
+async function searchCornerChecks(page, when) {
+  const r = await page.evaluate(() => {
+    const pg = document.querySelector(".vt-map-page");
+    const field = document.querySelector(".vt-map-search-field");
+    const shown = (el) => { if (!el) return false; const cs = getComputedStyle(el); const q = el.getBoundingClientRect(); return cs.display !== "none" && cs.visibility !== "hidden" && q.width > 1 && q.height > 1; };
+    const analyst = pg?.getAttribute("data-vt-analyst-open") === "true", tm = pg?.getAttribute("data-vt-timescrub-open") === "true";
+    const aside = analyst || (tm && innerWidth < 1280);
+    if (!shown(field)) return { shown: false, aside, vw: innerWidth };
+    const p = pg.getBoundingClientRect(), b = field.getBoundingClientRect();
+    const over = [];
+    for (const sel of ["[data-vt-globe]", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-fab", ".vt-layer-panel-head button", ".vt-legend-float", ".vt-map-statusbar", ".vt-time-axis-badge", ".vt-analyst-panel", ".vt-timescrub-panel", ".vt-site-card", ".vt-aero-card", ".vt-device-notice"]) {
+      for (const e of document.querySelectorAll(sel)) {
+        if (!shown(e) || field.contains(e) || e.contains(field)) continue;
+        const q = e.getBoundingClientRect();
+        if (q.left < b.right - 0.5 && b.left < q.right - 0.5 && q.top < b.bottom - 0.5 && b.top < q.bottom - 0.5) over.push(sel);
+      }
+    }
+    const input = field.querySelector("input");
+    const ib = input.getBoundingClientRect();
+    const hit = document.elementFromPoint(ib.left + ib.width / 2, ib.top + ib.height / 2);
+    const lb = [...document.querySelectorAll(".vt-map-fab")].filter(shown).map((e) => e.getBoundingClientRect())[0];
+    return { shown: true, aside, vw: innerWidth, left: Math.round((b.left - p.left) * 10) / 10, top: Math.round((b.top - p.top) * 10) / 10, w: Math.round(b.width), h: Math.round(b.height),
+      inPage: b.right <= p.right + 0.5 && b.bottom <= p.bottom + 0.5, over: [...new Set(over)], hit: !!hit && field.contains(hit),
+      under: hit && !field.contains(hit) ? `<${hit.tagName.toLowerCase()} class='${String(hit.className).slice(0, 30)}'>` : null,
+      gapToLayersBtn: lb ? Math.round(lb.left - b.right) : null };
+  });
+  const failures = [];
+  if (r.aside) { if (r.shown) failures.push(`${when}: the search field is on screen (it steps aside for this panel at ${r.vw} px)`); return { fails: failures, state: r }; }
+  if (!r.shown) { failures.push(`${when}: the search field is not on screen`); return { fails: failures, state: r }; }
+  if (Math.abs(r.left - 12) > 0.5 || Math.abs(r.top - 12) > 0.5) failures.push(`${when}: the search field sits at ${r.left},${r.top} in the page, not in the top-left corner (12,12) the rail left`);
+  if (!r.inPage) failures.push(`${when}: the search field leaves the map page`);
+  if (r.h < 43.5) failures.push(`${when}: the search field is ${r.h} px tall (44 px)`);
+  if (r.w < 150) failures.push(`${when}: the search field is ${r.w} px wide (too narrow to type in)`);
+  if (r.over.length) failures.push(`${when}: the search field's box meets ${r.over.join(", ")}`);
+  if (!r.hit) failures.push(`${when}: the search field is covered (${r.under} is on top at its centre)`);
+  if (r.gapToLayersBtn != null && r.gapToLayersBtn < 8) failures.push(`${when}: the search field ends ${r.gapToLayersBtn} px from the layers button (8 px is the least)`);
+  return { fails: failures, state: r };
 }
 
 // ── THE WAY INTO THE ANALYST AND THE TIME MACHINE (2026-12-16) ──────────────
@@ -7320,11 +7540,16 @@ async function main() {
       // square or a flat rectangle in the "globe" shot is a review fail).
       try {
         if (!cfg.map) throw { skip: true };
-        const globeBtn = page.locator("[data-vt-globe]");
+        // 2026-12-16: the toggle is the navigation cluster's 2D / 3D switch (it was the left rail's button). The
+        // battery presses the form of it that is on screen (the pill in the cluster, the round button under the
+        // north-lock button on a phone); every assertion below is the one it always made.
+        const globeBtn = page.locator(VIEW_SWITCH_ON);
         if (!(await globeBtn.count())) {
           checks.failures.push("globe: [data-vt-globe] projection toggle missing");
           throw { skip: true };
         }
+        // …and where it is now: no rail button of any kind, the switch in the cluster, on top, 44 px on a phone, its state readable
+        for (const f of (await viewSwitchChecks(page, { toggle: false })).fails) checks.failures.push("globe: " + f);
         const projOf = () => page.evaluate(() => {
           try { return (window.__vtMap.getProjection?.() || {}).type || "mercator"; } catch { return "probe-error"; }
         });
@@ -7423,8 +7648,8 @@ async function main() {
             // (phone is a bottom sheet — transient, closable, same accepted
             // behavior as the detail-card sheet over the zoom cluster)
             if (innerWidth >= 640) {
-              if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("analyst: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
-              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]"]) { // 2026-12-16: the analyst and Time Machine buttons left the rail (their absence is asserted where this battery opens the pane); the search field, their way in, steps aside for the pane by design
+              if (document.querySelector('[data-vt-rail-btn], .vt-map-globe-btn, .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("analyst: a rail button is on the page (the rail is gone: fullscreen and style live behind the gear in the layers sheet, the 2D / 3D switch in the navigation cluster)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', (((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector('[data-vt-globe="cluster"]')) ? '[data-vt-globe="cluster"]' : '[data-vt-globe="fab"]')]) { // 2026-12-16: the analyst and Time Machine buttons left the rail (their absence is asserted where this battery opens the pane); the search field, their way in, steps aside for the pane by design
                 const el = document.querySelector(sel);
                 if (!el) { fails.push(`analyst: map control ${sel} missing with pane open`); continue; }
                 const b = el.getBoundingClientRect();
@@ -7626,8 +7851,8 @@ async function main() {
               }
             }
             if (innerWidth >= 640) {
-              if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("timescrub: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
-              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]", ...(innerWidth >= 1280 ? ['[data-testid="map-search-input"]'] : [])]) { // 2026-12-16: the analyst and Time Machine buttons left the rail; the search field is their way in (below 1280 px it steps aside for the panel by design)
+              if (document.querySelector('[data-vt-rail-btn], .vt-map-globe-btn, .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("timescrub: a rail button is on the page (the rail is gone: fullscreen and style live behind the gear in the layers sheet, the 2D / 3D switch in the navigation cluster)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+              for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', (((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector('[data-vt-globe="cluster"]')) ? '[data-vt-globe="cluster"]' : '[data-vt-globe="fab"]'), ...(innerWidth >= 1280 ? ['[data-testid="map-search-input"]'] : [])]) { // 2026-12-16: the analyst and Time Machine buttons left the rail; the search field is their way in (below 1280 px it steps aside for the panel by design)
                 const el = document.querySelector(sel);
                 if (!el) { fails.push(`timescrub: map control ${sel} missing with panel open`); continue; }
                 const b = el.getBoundingClientRect();
@@ -7647,6 +7872,9 @@ async function main() {
               const shown = (el) => el && getComputedStyle(el).display !== "none" && getComputedStyle(el).visibility !== "hidden";
               const others = [["legend", document.querySelector("[data-vt-legend-float]")],
                 ["north-lock button", document.querySelector("[data-vt-nav-fab]")],
+                // the 2D / 3D switch, in whichever form is on screen (2026-12-16: it stands under the north-lock button
+                // where the cluster folds to it, and in the cluster otherwise)
+                ...[...document.querySelectorAll("[data-vt-globe]")].map((e) => ["2D / 3D switch", e]),
                 // the bottom-left status bar carries the imagery DATE (Law V) —
                 // it must stay readable exactly while a past date is replayed
                 ["status bar (scale, zoom, imagery date)", document.querySelector('[data-testid="imagery-date"]')],
@@ -7850,8 +8078,8 @@ async function main() {
           // [data-vt-globe] added W1. 2026-12-16: the analyst and Time
           // Machine buttons left the rail; the search field, the way into
           // both, is the registered map control in their place.
-          if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("self-see: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
-          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]", '[data-testid="map-search-input"]']) {
+          if (document.querySelector('[data-vt-rail-btn], .vt-map-globe-btn, .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("self-see: a rail button is on the page (the rail is gone: fullscreen and style live behind the gear in the layers sheet, the 2D / 3D switch in the navigation cluster)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', (((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector('[data-vt-globe="cluster"]')) ? '[data-vt-globe="cluster"]' : '[data-vt-globe="fab"]'), '[data-testid="map-search-input"]']) {
             const el = document.querySelector(sel);
             if (!el) { fails.push(`self-see: map control ${sel} missing`); continue; }
             const r = el.getBoundingClientRect();
@@ -8070,7 +8298,7 @@ async function main() {
               const r = f.getBoundingClientRect(); const body = f.querySelector(".vt-legend-body");
               const host = document.querySelector(".vt-map-page").getBoundingClientRect();
               const over = [];
-              for (const sel of ["[data-vt-rail-btn]", ".vt-map-globe-btn", ".vt-map-search-field", ".vt-nav-fab", ".vt-map-fab", ".vt-map-statusbar"]) { // 2026-12-16: .vt-map-fs-btn and .vt-rail-menu are gone from the page (their controls are behind the gear in the layers sheet); every rail button, whatever it is, stands in their place
+              for (const sel of ["[data-vt-globe]", ".vt-map-search-field", ".vt-nav-fab", ".vt-map-fab", ".vt-map-statusbar"]) { // 2026-12-16: the rail is gone from the page ([data-vt-rail-btn] and .vt-map-globe-btn have no subject; viewSwitchChecks asserts none returns); its last button is the 2D / 3D switch, which stands in their place here in whichever form is on screen
                 for (const e of document.querySelectorAll(sel)) { const q = e.getBoundingClientRect(); if (q.width > 0 && q.height > 0 && !(q.right <= r.left || q.left >= r.right || q.bottom <= r.top || q.top >= r.bottom)) over.push(sel); }
               }
               let minFont = 99, smallText = "";
@@ -8484,8 +8712,8 @@ async function main() {
           // v2.4 occlusion rule re-checked WITH fields on: enabling a layer
           // grows the attribution strip — it may not spread under controls
           // (the 390px defect this caught: 2-line attribution over zoom-out).
-          if (document.querySelector('[data-vt-rail-btn="fullscreen"], [data-vt-rail-btn="style"], .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("fields-on: a fullscreen or style button is on the rail (both live behind the gear in the layers sheet)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
-          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', "[data-vt-globe]", '[data-testid="map-search-input"]']) { // 2026-12-16: the search field stands where the analyst and Time Machine buttons stood (it is the way into both)
+          if (document.querySelector('[data-vt-rail-btn], .vt-map-globe-btn, .vt-map-fs-btn, .vt-preset-chip, [data-vt-rail-menu]')) fails.push("fields-on: a rail button is on the page (the rail is gone: fullscreen and style live behind the gear in the layers sheet, the 2D / 3D switch in the navigation cluster)"); // 2026-12-16 (settings popover): the fullscreen button left the rail for the popover behind the gear in the layers sheet; the registered map control in its place is the WAY IN (the gear when the sheet is open, else the layers button). Stronger pair: the old button must be absent, and the way in present and not occluded (the mapsettings battery proves it works)
+          for (const sel of [...(((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector("[data-vt-nav-zoomin]")) ? ["[data-vt-nav-zoomin]", "[data-vt-nav-zoomout]", "[data-vt-nav-compass]"] : ["[data-vt-nav-fab]"]), '[data-vt-map-settings], .vt-map-fab', (((e) => e && e.getBoundingClientRect().width > 0)(document.querySelector('[data-vt-globe="cluster"]')) ? '[data-vt-globe="cluster"]' : '[data-vt-globe="fab"]'), '[data-testid="map-search-input"]']) { // 2026-12-16: the search field stands where the analyst and Time Machine buttons stood (it is the way into both)
             const el = document.querySelector(sel);
             if (!el) { fails.push(`fields-on: map control ${sel} missing`); continue; }
             const r = el.getBoundingClientRect();
@@ -8888,8 +9116,8 @@ async function main() {
         const r = p.getBoundingClientRect();
         const panel = document.querySelector(".vt-layer-panel")?.getBoundingClientRect() || null;
         const overlap = panel ? Math.max(0, Math.min(r.right, panel.right) - Math.max(r.left, panel.left)) * Math.max(0, Math.min(r.bottom, panel.bottom) - Math.max(r.top, panel.top)) : 0;
-        // the map's other floating controls (nav cluster, Legend, rail, search)
-        const others = [...document.querySelectorAll(".vt-nav-cluster > *, .vt-legend-float, [data-vt-rail-btn], .vt-map-search, .vt-nav-fab")]
+        // the map's other floating controls (nav cluster, Legend, the 2D / 3D switch, search; the switch was the rail's button until 2026-12-16)
+        const others = [...document.querySelectorAll(".vt-nav-cluster > *, .vt-legend-float, [data-vt-globe], .vt-map-search, .vt-nav-fab")]
           .filter((o) => !p.contains(o) && getComputedStyle(o).display !== "none" && getComputedStyle(o).visibility !== "hidden")
           .map((o) => ({ c: String(o.className).split(" ")[0], q: o.getBoundingClientRect() }))
           .filter(({ q }) => q.width > 0 && q.height > 0 && Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1)
@@ -13621,14 +13849,15 @@ async function main() {
 
   // ── AUTO-HIDING MAP CONTROLS (GridVision Workstream C item 1, 2026-12-10; lib/chromeAutoHide.ts) ──
   // At 390 / 768 / 1440 / S24 (412x915), with every layer off and the layers panel closed:
-  //   - at rest, after the idle time (3 s), the rail's button (2D/3D; the fullscreen and style buttons left
-  //     the rail 2026-12-16 for the settings popover), the Legend and the status line are at opacity 0, not
-  //     hit-testable (elementFromPoint at their centre is not them) and inert; the nav cluster and the layers
-  //     button are still there;
+  //   - at rest, after the idle time (3 s), the Legend and the status line are at opacity 0, not hit-testable
+  //     (elementFromPoint at their centre is not them) and inert; the nav cluster and the layers button are
+  //     still there. (2026-12-16: the rail's buttons led that list until the rail left the page. Its last
+  //     button, the 2D / 3D switch, is in the nav cluster, which the owner keeps at rest: while the others are
+  //     faded it is at full opacity, not inert, on top, and ONE tap switches the projection, no waking tap first);
   //   - a mouse in the middle of the map leaves them faded; a mouse near a faded control (desktop) and a
   //     touch (phone) each bring them back within the fade time; a Tab brings them back;
-  //   - a tap on empty map while faded brings them back and opens no card; a tap where a faded rail
-  //     button sits only brings them back (the button is not pressed, the map gets nothing);
+  //   - a tap on empty map while faded brings them back and opens no card; a tap where a faded control
+  //     sits (the Legend's toggle) only brings them back (the toggle is not pressed, the map gets nothing);
   //   - they never fade while: the layers panel, the Map settings popover or the Time Machine is open, the Legend is
   //     being dragged (desktop), a Legend airline chip has keyboard focus, a card is open (each asserted
   //     by the hold the page reports AND the controls staying at opacity 1 past the idle time).
@@ -13638,7 +13867,7 @@ async function main() {
     const cfInfo = {};
     const fail = (m) => cfFailures.push("chrome fade: " + m);
     const IDLE = 3000, FADE = 250;
-    const FADES = "[data-vt-rail-btn], .vt-legend-float, .vt-map-statusbar";
+    const FADES = CHROME_FADES; // 2026-12-16: the Legend and the status line (the rail's buttons were first in this list; the rail is gone)
     for (const [w, h] of [[390, 844], [768, 1024], [1440, 900], [412, 915]]) {
       const tag = w === 412 ? "s24" : String(w);
       const phone = w < 640;
@@ -13655,7 +13884,7 @@ async function main() {
           const r = el.getBoundingClientRect();
           const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
           const hit = r.width > 0 && cx >= 0 && cy >= 0 && cx < innerWidth && cy < innerHeight ? document.elementFromPoint(cx, cy) : null;
-          return { cls: (el.getAttribute("data-vt-rail-btn") || el.className.toString().split(" ")[0]), op: Number(getComputedStyle(el).opacity),
+          return { cls: el.className.toString().split(" ")[0], op: Number(getComputedStyle(el).opacity),
             hit: !!hit && el.contains(hit), inert: el.hasAttribute("inert"), w: Math.round(r.width) };
         }).filter((x) => x.w > 0);
         const nav = document.querySelector("[data-vt-nav], [data-vt-nav-fab]");
@@ -13679,9 +13908,14 @@ async function main() {
         const c = await chrome();
         cfInfo[`faded_${tag}_${when}`] = c;
         if (c.attr !== "hidden") return fail(`@${tag} ${when}: not faded (data-vt-chrome=${c.attr}, holds ${JSON.stringify(c.holds)})`);
-        // 2026-12-16: exactly the three that fade now, by name (was: at least five, when the rail also held the
-        // fullscreen button and the style menu's slot; both moved behind the gear in the layers sheet)
-        if (c.rows.map((r) => r.cls).sort().join(",") !== "globe,vt-legend-float,vt-map-statusbar") fail(`@${tag} ${when}: the fading controls are ${c.rows.map((r) => r.cls).join(",") || "none"} (exactly the rail's 2D/3D button, the Legend and the status line)`);
+        // 2026-12-16: exactly the two that fade now, by name (was three, with the rail's 2D/3D button, and before
+        // that at least five, when the rail also held the fullscreen button and the style menu's slot). The rail
+        // left the page: no rail button may be on it, and the switch, now the nav cluster's, must NOT fade.
+        if (c.rows.map((r) => r.cls).sort().join(",") !== "vt-legend-float,vt-map-statusbar") fail(`@${tag} ${when}: the fading controls are ${c.rows.map((r) => r.cls).join(",") || "none"} (exactly the Legend and the status line)`);
+        if (await page.locator(RAIL_ANY).count()) cfFailures.push(`chrome fade: @${tag} ${when}: a rail button is on the page (the rail is gone)`);
+        const vsOn = (await readViewSwitch(page)).forms.filter((f) => f.shown);
+        if (vsOn.length !== 1) cfFailures.push(`chrome fade: @${tag} ${when}: ${vsOn.length} forms of the 2D / 3D switch on screen while the controls are faded (exactly one, always)`);
+        else if (vsOn[0].opacity < 0.99 || vsOn[0].inert || !vsOn[0].hit) cfFailures.push(`chrome fade: @${tag} ${when}: the 2D / 3D switch faded with the controls (opacity ${vsOn[0].opacity}${vsOn[0].inert ? ", inert" : ""}${vsOn[0].hit ? "" : ", not on top"}): the nav cluster stays`);
         for (const r of c.rows) {
           if (r.op > 0.01) fail(`@${tag} ${when}: ${r.cls} at opacity ${r.op}`);
           if (r.hit) fail(`@${tag} ${when}: ${r.cls} is still hit-testable`);
@@ -13733,9 +13967,11 @@ async function main() {
           if ((await chrome()).attr !== "hidden") fail(`@${tag}: a mouse in the middle of the map brought the controls back`);
         }
         // 2 ── a mouse near a faded control (any width has a mouse)
-        const railBox = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="globe"]').getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; }); // the rail's one button (was the fullscreen button, 2026-12-16)
+        // (2026-12-16: the control is the Legend; it was the rail's button until the rail left the page. Same
+        // approach, 40 px off its right edge, and the same assertion.)
+        const railBox = await page.evaluate(() => { const r = document.querySelector(".vt-legend-float").getBoundingClientRect(); return { x: r.right, y: r.top + r.height / 2 }; });
         await page.mouse.move(Math.round(railBox.x + 40), Math.round(railBox.y));
-        await assertShown("mouse near the rail", FADE);
+        await assertShown("mouse near the Legend", FADE);
         await page.screenshot({ path: path.join(OUT, `data-chromefade-shown-${tag}.png`) }).catch(() => {});
         // 3 ── a touch
         if (await fadeNow("before touch")) {
@@ -13750,19 +13986,43 @@ async function main() {
           await assertShown("click on empty map", FADE);
           if ((await chrome()).card) fail(`@${tag}: a click on empty map opened a card`);
         }
-        // 5 ── a press where a faded rail button sits: back, and the button was NOT pressed
-        // (2026-12-16: the rail's button is the 2D/3D switch; it was the fullscreen button. Same assertion: its
-        // pressed state must not change, and the projection it switches must not either.)
+        // 5 ── a press where a faded control sits: back, and the control was NOT pressed
+        // (2026-12-16: the control is the Legend's toggle, a button that still fades; it was the rail's 2D/3D
+        // button, and the fullscreen button before that. Same assertion: its pressed state (the Legend open or
+        // closed, and what the toggle says) must not change, and the map gets nothing: the projection is the
+        // same and no card opened.)
         if (await fadeNow("before press on a faded button")) {
-          const readBtn = () => page.evaluate(() => ({ pressed: document.querySelector('[data-vt-rail-btn="globe"]').getAttribute("aria-pressed"), proj: (() => { try { return window.__vtMap.getProjection()?.type ?? null; } catch { return null; } })() }));
+          const readBtn = () => page.evaluate(() => ({ expanded: document.querySelector(".vt-legend-float .vt-legend-head").getAttribute("aria-expanded"), open: !!document.querySelector(".vt-legend-float .vt-legend-body"), proj: (() => { try { return window.__vtMap.getProjection()?.type ?? null; } catch { return null; } })() }));
           const g0 = await readBtn();
-          const b = await page.evaluate(() => { const r = document.querySelector('[data-vt-rail-btn="globe"]').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+          const b = await page.evaluate(() => { const r = document.querySelector(".vt-legend-float .vt-legend-head").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
           // straight down at the button with no approach (a tap)
           await page.touchscreen.tap(Math.round(b.x), Math.round(b.y)).catch(() => {});
           await assertShown("tap on a faded button", FADE);
           const g1 = await readBtn();
-          if (g1.pressed !== g0.pressed || g1.proj !== g0.proj) fail(`@${tag}: the tap on the faded 2D/3D button pressed it (${JSON.stringify(g0)} -> ${JSON.stringify(g1)})`);
+          if (g1.expanded !== g0.expanded || g1.open !== g0.open || g1.proj !== g0.proj) fail(`@${tag}: the tap on the faded Legend toggle pressed it (${JSON.stringify(g0)} -> ${JSON.stringify(g1)})`);
           if ((await chrome()).card) fail(`@${tag}: the tap on a faded button opened a card`);
+        }
+        // 5b ── the 2D / 3D switch is the nav cluster's and does not fade: with the others faded, ONE tap on it
+        // switches the projection (no tap is spent on waking it), and a second tap switches back
+        if (await fadeNow("before a tap on the 2D / 3D switch")) {
+          const tapSwitch = async (step) => {
+            const a = await readViewSwitch(page);
+            const f = a.forms.find((x) => x.shown);
+            if (!f) { cfFailures.push(`chrome fade: @${tag}: no 2D / 3D switch on screen (${step})`); return; }
+            const want = a.proj === "globe" ? "mercator" : "globe";
+            await page.touchscreen.tap(Math.round(f.l + f.w / 2), Math.round(f.t + f.h / 2)).catch(() => {});
+            await page.waitForFunction((w) => { try { return ((window.__vtMap.getProjection?.() || {}).type || "mercator") === w; } catch { return false; } }, want, { timeout: 3000 }).catch(() => {});
+            await page.waitForTimeout(300);
+            const b = await readViewSwitch(page);
+            const fb = b.forms.find((x) => x.shown);
+            if (b.proj !== want) cfFailures.push(`chrome fade: @${tag}: ${step} on the 2D / 3D switch left the map in ${b.proj} (it was ${a.proj}; one tap must give ${want})`);
+            if (!fb || fb.pressed !== String(want === "globe")) cfFailures.push(`chrome fade: @${tag}: ${step}: the switch says aria-pressed="${fb ? fb.pressed : "gone"}" with the map drawn in ${b.proj}`);
+          };
+          const faded0 = (await chrome()).attr;
+          if (faded0 !== "hidden") cfFailures.push(`chrome fade: @${tag}: the controls were not faded when the switch was tapped (${faded0})`);
+          await tapSwitch("one tap while the controls were faded");
+          await tapSwitch("a second tap");
+          if ((await chrome()).card) cfFailures.push(`chrome fade: @${tag}: a tap on the 2D / 3D switch opened a card`);
         }
         // 6 ── Tab while faded: back before focus moves
         if (await fadeNow("before Tab")) {
@@ -14478,8 +14738,8 @@ async function main() {
           const hud = document.querySelector("[data-vt-perf-hud]");
           if (!hud) return { mounted: false };
           const r = hud.getBoundingClientRect();
-          // controls the HUD may not cover: the rail, the nav cluster, the layers button/panel, the status bar
-          const ctrls = [...document.querySelectorAll("[data-vt-rail-btn], .vt-map-nav, .vt-layers-toggle, .vt-map-status, button[aria-label]")]
+          // controls the HUD may not cover: the 2D / 3D switch (the rail's button until 2026-12-16), the nav cluster, the layers button/panel, the status bar
+          const ctrls = [...document.querySelectorAll("[data-vt-globe], .vt-map-nav, .vt-layers-toggle, .vt-map-status, button[aria-label]")]
             .filter((e) => !hud.contains(e))
             .map((e) => ({ e, b: e.getBoundingClientRect() }))
             .filter(({ b }) => b.width > 0 && b.height > 0);
@@ -15935,8 +16195,13 @@ async function main() {
   // every option reachable (44 px on a phone), closes on a second press, Escape and a press outside, and the same
   // with the analyst pane or the Time Machine open". The popover is held to the same, plus what is new.
   // At 390, the S24 viewport (412x915, DPR 2), 768 and 1440:
-  //   rail      the left rail holds exactly the 2D/3D button, 44x44, in the top slot (its top edge is the search
-  //             field's); no fullscreen or style button, no rail menu, no settings row in the sheet's own rows
+  //   rail      (2026-12-16, later the same day: the rail left the page) no rail button of any kind; the 2D / 3D
+  //             switch is in the navigation cluster (the pill above RESET VIEW; on a phone the round button under
+  //             the north-lock button), on top, a 44 px target on a phone, both views written on it and the drawn one
+  //             lit, and it switches the projection both ways, at rest and with the layers sheet open; the search
+  //             field holds the top-left slot (12,12) and its box meets no control; no fullscreen or style button,
+  //             no rail menu, no settings row in the sheet's own rows; with the projection call made to throw, the
+  //             switch is disabled with its reason in the title, 2D lit, and the map stays flat
   //   gear      in the sheet's header row, a named button that says it opens a popup, on top at its centre, a 44 px
   //             target on a phone; on a phone the header's three buttons (about, gear, close) are all on top (the
   //             search field over that row stops short of them)
@@ -16084,25 +16349,72 @@ async function main() {
         await page.waitForSelector(".vt-device-notice", { timeout: 4000 }).catch(() => {});
         await dismissNotice();
 
-        // 1 ── the rail: the 2D/3D button alone, in the top slot
-        const rail = await page.evaluate((gone) => {
-          const rows = [...document.querySelectorAll("[data-vt-rail-btn]")].map((el) => {
-            const r = el.getBoundingClientRect();
-            return { k: el.getAttribute("data-vt-rail-btn"), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
-          });
-          const pg = document.querySelector(".vt-map-page").getBoundingClientRect();
-          const sf = document.querySelector(".vt-map-search-field")?.getBoundingClientRect();
-          return { rows, gone: document.querySelectorAll(gone).length, pageTop: pg.top, pageLeft: pg.left, searchTop: sf ? Math.round(sf.top * 10) / 10 : null,
-            sheet: !!document.querySelector(".vt-layer-panel"), fab: !!document.querySelector(".vt-map-fab") };
-        }, SETTINGS_GONE);
-        stInfo[`rail_${tag}`] = rail.rows.map((r) => `${r.k}@${r.left},${r.top - rail.pageTop} ${r.w}x${r.h}`).join(" ");
+        // 1 ── no rail: the 2D / 3D switch is in the navigation cluster, and the search field holds the top-left slot
+        // (2026-12-16, later the same day. Was: "the rail holds the 2D/3D button alone; it is 44x44; it sits in the
+        // top slot (12,12), no hole above it; it shares the search field's top edge". The rail left the page, so each
+        // is replaced by the stronger statement about what stands there now:
+        //   - "holds the 2D/3D button alone"  -> NO rail button of any kind is on the page, AND the switch is in the
+        //     navigation cluster, on screen in one form, on top, its state readable, switching the projection both
+        //     ways (viewSwitchChecks);
+        //   - "44x44"                         -> the switch is a 44 px target below 768 px and on a touch screen
+        //     (38 px, the cluster's own button, with a mouse) (viewSwitchChecks);
+        //   - "in the top slot (12,12), no hole" and "shares the search field's top edge" -> the search field itself
+        //     sits at (12,12) in the page, inside it, on top, its box meeting no control (searchCornerChecks).)
+        const rail = await page.evaluate((gone) => ({ gone: document.querySelectorAll(gone).length,
+          sheet: !!document.querySelector(".vt-layer-panel"), fab: !!document.querySelector(".vt-map-fab") }), SETTINGS_GONE);
         if (rail.gone) failures.push(pre + `${rail.gone} control(s) that moved behind the gear are still on the page at rest`);
-        if (rail.rows.map((r) => r.k).join(",") !== "globe") failures.push(pre + `the rail holds ${rail.rows.map((r) => r.k).join(", ") || "nothing"}, not the 2D/3D button alone`);
-        else {
-          const r = rail.rows[0];
-          if (Math.abs(r.w - 44) > 0.5 || Math.abs(r.h - 44) > 0.5) failures.push(pre + `the rail's button is ${r.w}x${r.h}, not 44x44`);
-          if (Math.abs(r.top - rail.pageTop - 12) > 0.5 || Math.abs(r.left - rail.pageLeft - 12) > 0.5) failures.push(pre + `the rail's button sits at ${r.left - rail.pageLeft},${r.top - rail.pageTop} in the page, not in the top slot (12,12): a hole was left above it`);
-          if (rail.searchTop != null && Math.abs(r.top - rail.searchTop) > 0.5) failures.push(pre + `the rail's button (top ${r.top}) and the search field (top ${rail.searchTop}) do not share a top edge`);
+        const vsw = await viewSwitchChecks(page, { press });
+        for (const f of vsw.fails) failures.push(pre + f);
+        stInfo[`switch_${tag}`] = vsw.form ? `${vsw.form.form}@${vsw.form.l},${vsw.form.t} ${vsw.form.w}x${vsw.form.h}` : "none on screen";
+        const corner = await searchCornerChecks(page, "at rest");
+        for (const f of corner.fails) failures.push(pre + f);
+        stInfo[`search_${tag}`] = corner.state.shown ? `${corner.state.left},${corner.state.top} ${corner.state.w}x${corner.state.h}` : "not on screen";
+        // the cluster minimized to its chip (its grip's own button; the grip is drawn from 768 px): the switch goes
+        // with it into the chip, still on top, readable and working, and comes back with the cluster
+        if (vp.w >= 768) {
+          await page.locator('.vt-nav-grip [aria-label="Minimize map controls"]').click({ timeout: 3000 }).catch((e) => failures.push(pre + `the cluster's minimize button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+          await page.waitForSelector("[data-vt-nav-min]", { timeout: 3000 }).catch(() => {});
+          if (!(await page.locator("[data-vt-nav-min]").count())) failures.push(pre + "the navigation cluster did not minimize to its chip (the switch went unchecked in it)");
+          else {
+            const chip = await viewSwitchChecks(page, { press });
+            for (const f of chip.fails) failures.push(pre + "cluster minimized: " + f);
+            if (chip.form && chip.form.form !== "chip") failures.push(pre + `cluster minimized: the switch on screen is form "${chip.form.form}", not the one in the chip`);
+            stInfo[`chip_${tag}`] = chip.form ? `${chip.form.form}@${chip.form.l},${chip.form.t} ${chip.form.w}x${chip.form.h}` : "none on screen";
+            await page.screenshot({ path: path.join(OUT, `data-mapsettings-chip-${tag}.png`) }).catch(() => {});
+            await page.locator("[data-vt-nav-restore]").click({ timeout: 3000 }).catch(() => {});
+            await page.waitForFunction(() => !document.querySelector("[data-vt-nav-min]"), null, { timeout: 3000 }).catch(() => {});
+            if (await page.locator("[data-vt-nav-min]").count()) failures.push(pre + "the minimized cluster did not come back from its chip");
+            for (const f of (await viewSwitchChecks(page, { toggle: false })).fails) failures.push(pre + "cluster restored: " + f);
+          }
+          // the cluster is drawn WHOLE at short heights too. The pill made it 48 px taller (54 px on a touch screen);
+          // index.css starts the compact variant sooner and adds a tighter one, so no control of the cluster is cut at
+          // any height at which the cluster was whole before the pill joined it (measured in the built page before:
+          // whole from 531 px of viewport height with a mouse; on a touch screen from 573 px, and cut by up to 4 px
+          // between 641 and 649 px). Looked at after each resize has settled.
+          const coarsePtr = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+          for (const hh of (coarsePtr ? [700, 660, 645, 630, 600, 575] : [660, 645, 610, 575, 560, 535])) {
+            await page.setViewportSize({ width: vp.w, height: hh });
+            await page.waitForTimeout(300);
+            const cut = await page.evaluate((sel) => {
+              const c = document.querySelector(".vt-nav-cluster");
+              if (!c || getComputedStyle(c).display === "none") return null;
+              const cb = c.getBoundingClientRect();
+              const kids = [...c.children].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0);
+              const top = Math.min(...kids.map((r) => r.top)), bottom = Math.max(...kids.map((r) => r.bottom));
+              const sw = c.querySelector(sel);
+              const sr = sw?.getBoundingClientRect();
+              const hit = sr && sr.height > 0 ? document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2) : null;
+              return { px: Math.round(Math.max(0, cb.top - top, bottom - cb.bottom) * 10) / 10, content: Math.round(bottom - top), box: Math.round(cb.height), switchOnTop: !!hit && (hit === sw || sw.contains(hit)) };
+            }, VIEW_SWITCH);
+            if (!cut) failures.push(pre + `the navigation cluster is not drawn at ${vp.w}x${hh}`);
+            else {
+              stInfo[`cluster_${tag}_h${hh}`] = `${cut.content} in ${cut.box}`;
+              if (cut.px > 0.6) failures.push(pre + `the navigation cluster is cut by ${cut.px} px at ${vp.w}x${hh} (${cut.content} px of controls in a ${cut.box} px box): it was drawn whole at this height before the 2D / 3D switch joined it`);
+              if (!cut.switchOnTop) failures.push(pre + `the 2D / 3D switch is not on top at its centre in the cluster at ${vp.w}x${hh}`);
+            }
+          }
+          await page.setViewportSize({ width: vp.w, height: vp.h });
+          await page.waitForTimeout(500);
         }
         if (rail.sheet || !rail.fab) failures.push(pre + "the layers sheet is open on a first visit, or there is no layers button");
         await wakeChrome(page);
@@ -16150,6 +16462,11 @@ async function main() {
         if (await popOpen()) failures.push(pre + "a second press on the gear did not close the popover");
         else if (!(await focusOn()).gear) failures.push(pre + "closed by the gear, focus is not on the gear");
         await page.screenshot({ path: path.join(OUT, `data-mapsettings-head-${tag}.png`), animations: "disabled" }).catch(() => {});
+        // the layers sheet open, the popover closed: the switch and the search corner again. Looked at AFTER the page
+        // has settled (the cluster slides inboard for 0.2 s when the sheet opens), not at the instant of opening.
+        await page.waitForTimeout(450);
+        for (const f of (await viewSwitchChecks(page, { press })).fails) failures.push(pre + "layers sheet open: " + f);
+        for (const f of (await searchCornerChecks(page, "layers sheet open")).fails) failures.push(pre + f);
         await press(gearLoc); await page.waitForTimeout(250);
         if (!(await popOpen())) failures.push(pre + "the popover did not reopen on the next press");
         else if (!(await focusOn()).inPop) failures.push(pre + "reopened, focus did not move inside the popover");
@@ -16355,6 +16672,13 @@ async function main() {
           if (await page.locator(sc.panel).count()) failures.push(pre + `+${sc.tag}: the panel would not close afterwards (close control and Escape)`);
         }
         if (await popOpen()) { failures.push(pre + "the popover was left open at the end of its checks"); await page.keyboard.press("Escape"); }
+
+        // 7 ── no globe on this device (forced, last: the state lasts until the page is closed): the switch is
+        // disabled with its reason, never hidden, and the map stays flat
+        if (await page.locator(".vt-layer-panel").count()) { await page.click('[aria-label="Collapse layers panel"]', { timeout: 2000 }).catch(() => {}); await page.waitForTimeout(450); }
+        await dismissNotice();
+        for (const f of await viewSwitchUnavailable(page, { press })) failures.push(pre + "globe unavailable: " + f);
+        await page.screenshot({ path: path.join(OUT, `data-mapsettings-noglobe-${tag}.png`) }).catch(() => {});
       } catch (e) {
         failures.push(pre + "battery stopped: " + String(e?.message || e).split("\n")[0]);
       }
@@ -16384,9 +16708,13 @@ async function main() {
   //   view      "Replay this view" with nothing typed (and for "time machine") opens the Time Machine on the view, the
   //             slider spanning the last 6 hours
   //   rail      (2026-12-16; owner: the analyst and the Time Machine "leave the main view") at 1440, 768, 390 and the
-  //             S24 viewport (412x915): the rail holds exactly the 2D/3D button, in the top slot with no hole (the
-  //             fullscreen and style buttons moved behind the gear in the layers sheet later the same day: both
-  //             are checked there, present, reachable and working), and neither removed button; the sheet AT REST (field pressed, nothing typed) shows "Replay this view"
+  //             S24 viewport (412x915): no rail button of any kind (the rail left the page the same day: the
+  //             fullscreen and style buttons moved behind the gear in the layers sheet, both checked there, present,
+  //             reachable and working; the 2D / 3D switch is in the navigation cluster, checked here: in the cluster
+  //             or under the north-lock button, on top, 44 px on a phone, readable, switching both ways); the search
+  //             field holds the top-left slot (12,12), covering nothing and covered by nothing at rest, with the
+  //             layers sheet open, and with the Time Machine open at 1440 (it steps aside for the analyst, and for
+  //             the Time Machine below 1280 px); the sheet AT REST (field pressed, nothing typed) shows "Replay this view"
   //             and "Ask the analyst", each 44 px tall below 768 px; each opens its panel and closes the sheet; the
   //             analyst's code is not requested before its entry is pressed, and no question is ever sent; a panel
   //             closed while focus is inside it (its X; Escape from its close button) parks focus on the search
@@ -16509,7 +16837,7 @@ async function main() {
           if (!root) return { missing: true };
           const boxes = [root.querySelector(".vt-map-search-field"), root.querySelector(".vt-map-search-sheet")].filter(Boolean).map((e) => e.getBoundingClientRect());
           const over = [];
-          for (const sel of ["[data-vt-rail-btn]", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", ".vt-time-axis-badge", "[data-vt-timescrub-panel]", "nav"]) { // 2026-12-16: .vt-map-fs-btn and .vt-rail-menu no longer exist (settings popover); [data-vt-rail-btn] is the whole rail
+          for (const sel of ["[data-vt-globe]", ".vt-map-fab", ".vt-nav-fab", ".vt-nav-cluster > *", ".vt-map-statusbar", ".vt-legend-float", ".vt-layer-panel", ".vt-time-axis-badge", "[data-vt-timescrub-panel]", "nav"]) { // 2026-12-16: the rail no longer exists; its last button is the 2D / 3D switch ([data-vt-globe], in the cluster or under the north-lock button), which stands in the list in its place
             for (const e of document.querySelectorAll(sel)) {
               if (root.contains(e) || e.contains(root)) continue;
               const cs = getComputedStyle(e); const q = e.getBoundingClientRect();
@@ -16776,30 +17104,40 @@ async function main() {
           await page.waitForTimeout(250);
         }
         await page.waitForTimeout(1500);
-        // 1 ── the rail: one button (2D/3D) in the top slot, no hole, neither removed button
+        // 1 ── no rail: neither removed button, the 2D / 3D switch in the navigation cluster, the search field in the corner
         // (2026-12-16, settings popover: was "exactly fullscreen, globe, style, 50 px apart". The fullscreen and
         // style buttons moved behind the gear in the layers sheet; movedRailControls below is the stronger pair:
-        // both absent from the rail, and each present, on top, a 44 px target below 768 px, and working.)
-        const rail = await page.evaluate((gone) => {
-          const rows = [...document.querySelectorAll("[data-vt-rail-btn]")].map((el) => {
-            const r = el.getBoundingClientRect();
-            return { k: el.getAttribute("data-vt-rail-btn"), left: Math.round(r.left * 10) / 10, top: Math.round(r.top * 10) / 10, w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10 };
-          }).sort((a, b) => a.top - b.top);
-          const pg = document.querySelector(".vt-map-page").getBoundingClientRect();
-          const sf = document.querySelector(".vt-map-search-field")?.getBoundingClientRect();
-          return { rows, pageTop: pg.top, pageLeft: pg.left, searchTop: sf ? Math.round(sf.top * 10) / 10 : null,
-            gone: document.querySelectorAll(gone).length, labels: [...document.querySelectorAll(".vt-map-page button[aria-label]")].map((b) => b.getAttribute("aria-label")).filter((l) => /analyst|time machine/i.test(l || "")) };
-        }, RAIL_GONE);
-        msInfo[`rail_${tag}`] = rail.rows.map((r) => `${r.k}@${r.top}`).join(" ");
+        // both absent from the rail, and each present, on top, a 44 px target below 768 px, and working.
+        // Later the same day the rail itself left the page. Was: "the rail holds the 2D/3D button alone; each rail
+        // button is 44x44; the one button is in the top slot (12,12), no hole; it shares the search field's top
+        // edge". Replaced by the stronger statements about what stands there now: no rail button of any kind, and
+        // the switch in the navigation cluster, on top, a 44 px target on a phone, its state readable, switching the
+        // projection both ways (viewSwitchChecks); the top slot (12,12) is the search field's own, inside the page,
+        // on top, its box meeting no control (searchCornerChecks).)
+        const rail = await page.evaluate((gone) => ({ gone: document.querySelectorAll(gone).length,
+          labels: [...document.querySelectorAll(".vt-map-page button[aria-label]")].map((b) => b.getAttribute("aria-label")).filter((l) => /analyst|time machine/i.test(l || "")) }), RAIL_GONE);
         if (rail.gone) fail(`${rail.gone} analyst / Time Machine rail button(s) on the page`);
         if (rail.labels.length) fail(`a standing button labelled ${JSON.stringify(rail.labels)} is on the map page`);
-        if (rail.rows.map((r) => r.k).join(",") !== "globe") fail(`the rail holds ${rail.rows.map((r) => r.k).join(", ") || "nothing"} (top to bottom), not the 2D/3D button alone`);
+        const touchPress = (loc) => (vp.w < 640 ? loc.tap({ timeout: 4000 }) : loc.click({ timeout: 4000 }));
+        const vsw = await viewSwitchChecks(page, { press: touchPress });
+        for (const f of vsw.fails) fail(f);
+        msInfo[`switch_${tag}`] = vsw.form ? `${vsw.form.form}@${vsw.form.l},${vsw.form.t} ${vsw.form.w}x${vsw.form.h}` : "none on screen";
+        const corner = await searchCornerChecks(page, "at rest");
+        for (const f of corner.fails) fail(f);
+        msInfo[`corner_${tag}`] = corner.state.shown ? `${corner.state.left},${corner.state.top} ${corner.state.w}x${corner.state.h}, ${corner.state.gapToLayersBtn} px to the layers button` : "not on screen";
+        // the layers sheet open, looked at after the page has settled (the cluster slides inboard for 0.2 s): the
+        // field still holds the corner, covers none of the sheet's header buttons, and the switch is still on top
+        await touchPress(page.locator(".vt-map-fab").first()).catch((e) => msFailures.push(`map search @${tag} (rail): the layers button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+        await page.waitForSelector(".vt-layer-panel", { timeout: 4000 }).catch(() => {});
+        await page.waitForTimeout(500);
+        if (!(await page.locator(".vt-layer-panel").count())) msFailures.push(`map search @${tag} (rail): the layers sheet did not open (the corner went unchecked with it open)`);
         else {
-          for (const r of rail.rows) if (Math.abs(r.w - 44) > 0.5 || Math.abs(r.h - 44) > 0.5) fail(`rail button ${r.k} is ${r.w}x${r.h}, not 44x44`);
-          const r = rail.rows[0];
-          // no hole: the one button is in the top slot (12 px in from the page's top-left, the search field's top edge)
-          if (Math.abs(r.top - rail.pageTop - 12) > 0.5 || Math.abs(r.left - rail.pageLeft - 12) > 0.5) fail(`the rail has a hole: its button sits at ${r.left - rail.pageLeft},${r.top - rail.pageTop} in the page, not in the top slot (12,12)`);
-          if (rail.searchTop != null && Math.abs(r.top - rail.searchTop) > 0.5) fail(`the rail's button (top ${r.top}) and the search field (top ${rail.searchTop}) do not share a top edge`);
+          for (const f of (await searchCornerChecks(page, "layers sheet open")).fails) fail(f);
+          for (const f of (await viewSwitchChecks(page, { toggle: false })).fails) fail(`layers sheet open: ${f}`);
+          await page.screenshot({ path: path.join(OUT, `data-mapsearch-corner-sheet-${tag}.png`) }).catch(() => {});
+          await touchPress(page.locator('[aria-label="Collapse layers panel"]')).catch(() => {});
+          await page.waitForTimeout(500);
+          if (await page.locator(".vt-layer-panel").count()) msFailures.push(`map search @${tag} (rail): the layers sheet did not close from its own button`);
         }
         for (const f of await movedRailControls(page)) fail(`moved off the rail: ${f}`);
         await wakeChrome(page);
@@ -16882,6 +17220,9 @@ async function main() {
             await page.waitForTimeout(450);
             await page.screenshot({ path: path.join(OUT, `data-mapsearch-analyst-open-${tag}.png`), animations: "disabled" }).catch(() => {});
             if (await page.locator(RAIL_GONE).count()) fail("analyst: a removed rail button appeared with the pane open");
+            // the analyst open: the search field has stepped aside (never half there), and the switch is still the cluster's, on top
+            for (const f of (await searchCornerChecks(page, "analyst open")).fails) fail(f);
+            for (const f of (await viewSwitchChecks(page, { toggle: false })).fails) fail(`analyst open: ${f}`);
             const st = await page.evaluate(() => ({ open: document.querySelector(".vt-map-page")?.getAttribute("data-vt-analyst-open"), holds: window.__vtChrome ? window.__vtChrome.state().holds : null }));
             if (st.open !== "true") fail(`analyst: the page reports data-vt-analyst-open=${st.open} with the pane open`);
           }
@@ -16899,6 +17240,9 @@ async function main() {
             await page.waitForTimeout(450);
             await page.screenshot({ path: path.join(OUT, `data-mapsearch-tm-open-${tag}.png`), animations: "disabled" }).catch(() => {});
             if (await page.locator(RAIL_GONE).count()) fail("time machine: a removed rail button appeared with the panel open");
+            // the Time Machine open: at 1280 px and up the field keeps the corner beside it, covering nothing; below, it has stepped aside
+            for (const f of (await searchCornerChecks(page, "Time Machine open")).fails) fail(f);
+            for (const f of (await viewSwitchChecks(page, { toggle: false })).fails) fail(`Time Machine open: ${f}`);
             const st = await page.evaluate(() => ({ open: document.querySelector(".vt-map-page")?.getAttribute("data-vt-timescrub-open"), text: document.querySelector("[data-vt-timescrub-replaying]")?.textContent || "" }));
             if (st.open !== "true") fail(`time machine: the page reports data-vt-timescrub-open=${st.open} with the panel open`);
             if (!/Replaying planes and ships/.test(st.text)) fail(`time machine: the panel's line reads "${st.text.slice(0, 80)}"`);
