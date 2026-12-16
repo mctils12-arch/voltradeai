@@ -328,7 +328,7 @@ import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, 
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
 import { cableExtraStatusNote, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
-import { addStormLayers, removeStormLayers, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
+import { addStormLayers, removeStormLayers, pickStormReportHit, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit } from "@/lib/units";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
@@ -14092,14 +14092,12 @@ export default function DataMapPage() {
         latest = d;
         const dropped = addStormLayers(map as any, d);
         if (!detach.length) {
-          detach.push(attachLayerInteractions(map, STORM_LAYER.reports, (e: any) => {
-            const f = e.features?.[0];
-            const c = f && reportCard(Number(f.properties?.i), latest);
-            if (c) setDetail({ kind: "stormreport", ...c });
-          }));
-          detach.push(attachLayerInteractions(map, STORM_LAYER.outlook, (e: any) => {
-            const f = e.features?.[0];
-            const c = f && outlookCard(Number(f.properties?.i), latest);
+          // a tap on a report also lands on the outlook under it: both handlers name the same feature
+          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook], (e: any) => {
+            const hits: any[] = e.point ? map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }) : (e.features || []);
+            const f = pickStormReportHit(hits);
+            if (!f) return;
+            const c = f.layer?.id === STORM_LAYER.reports ? reportCard(Number(f.properties?.i), latest) : outlookCard(Number(f.properties?.i), latest);
             if (c) setDetail({ kind: "stormreport", ...c });
           }));
         }

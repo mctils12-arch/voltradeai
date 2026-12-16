@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { payloadFromFixture } from "../../../server/spcReports.ts";
 import {
   tierOf, reportFeatures, outlookFeatures, stormLayerDefs, addStormLayers, removeStormLayers, reportCard, outlookCard,
-  stormStatusNote, magnitudeText, alertLineColorExpression, alertLineWidthExpression, STORM_LAYER, STORM_LAYER_ORDER,
+  stormStatusNote, magnitudeText, pickStormReportHit, alertLineColorExpression, alertLineWidthExpression, STORM_LAYER, STORM_LAYER_ORDER,
   STORM_REPORTS_MAX_FEATURES, STORM_REPORTS_VRAM_MB, REPORT_KIND_ORDER, REPORT_KIND_ICON, STORM_REPORTS_ATTRIBUTION,
 } from "./severeStorms.ts";
 import { verifyLayerContract } from "../render/layerContract.ts";
@@ -109,4 +109,13 @@ test("alerts extension: tornado / severe-thunderstorm warnings get NWS's own out
   const w = alertLineWidthExpression(1.2);
   assert.equal(w[w.length - 1], 1.2);
   assert.ok((w[3] as number) > 1.2);
+});
+
+test("a tap on a report over the outlook names the report; else the highest-risk area", () => {
+  const rep = { layer: { id: STORM_LAYER.reports }, properties: { i: 3 } };
+  const mrgl = { layer: { id: STORM_LAYER.outlook }, properties: { dn: 3 } };
+  const slgt = { layer: { id: STORM_LAYER.outlook }, properties: { dn: 4 } };
+  assert.equal(pickStormReportHit([mrgl, slgt, rep]), rep);
+  assert.equal(pickStormReportHit([mrgl, slgt]), slgt);
+  assert.equal(pickStormReportHit([]), null);
 });

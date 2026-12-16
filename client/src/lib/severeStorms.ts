@@ -216,6 +216,17 @@ export function outlookCard(i: number, p: ReportsPayload | null | undefined, now
   };
 }
 
+/** One tap can hit a report AND the outlook polygons under it: the card names the report when there is
+ *  one, else the highest-risk outlook area — whichever layer's handler runs last. */
+export function pickStormReportHit<T extends { layer?: { id?: string }; properties?: Record<string, unknown> | null }>(hits: readonly T[] | null | undefined): T | null {
+  let best: T | null = null;
+  for (const h of hits || []) {
+    if (h?.layer?.id === STORM_LAYER.reports) return h;
+    if (h?.layer?.id === STORM_LAYER.outlook && (best == null || Number(h.properties?.dn) > Number(best.properties?.dn))) best = h;
+  }
+  return best;
+}
+
 export function stormStatusNote(p: ReportsPayload | null | undefined, now: number = Date.now(), clock: ClockOpts = {}): string {
   const c = p?.counts || { tornado: 0, wind: 0, hail: 0 };
   const n = c.tornado + c.wind + c.hail;
