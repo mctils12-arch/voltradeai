@@ -14121,6 +14121,107 @@ async function main() {
                    tti: null, perf: {}, failures: camFailures, warnings: [], info: { cameras: camInfo } });
   }
 
+  // ── CAMERAS gov/intl battery (2026-12-16, branch claude/cameras-gov-intl; server/cameraAdapters/usgs_ashcam.ts,
+  // ndbc_buoycam.ts). Fixture catalog: one USGS volcano webcam WITH a published bearing (277) and one NOAA buoy
+  // camera with the buoy's own readings. Asserts: both sub-layers draw through the shared camera layers; the volcano
+  // camera is rotated to its bearing with an arrow, the buoy camera is not; tapping the buoy opens a viewer that
+  // shows its readings through units.ts (imperial default: wave height in ft, air temperature in °F — never a
+  // hardcoded metric string) and the NDBC credit, fully on-screen at 1440/768/390. `--page cameras_gi` alone.
+  if (!only || only === "data" || only === "cameras" || only === "cameras_gi") {
+    const giFailures = [];
+    const giInfo = {};
+    const fail = (m) => giFailures.push("cameras_gi: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const giErrors = [];
+    page.on("pageerror", (e) => giErrors.push(e.message));
+    const reg = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.filter((l) => l.id === "cameras_usgs_ashcam" || l.id === "cameras_ndbc_buoycam");
+    const now = new Date().toISOString();
+    const base = { snapped: false, snap_m: null, snap_ref: null, road: null, stream_url: null, in_service: true, still_update_s: null, record_at: now };
+    const sens = (kind, label, value, unit) => ({ kind, label, value, unit, observed_at: now, link: "source_station_id", station_id: "41004" });
+    const giFixture = { kind: "raw", count: 2,
+      sources: [
+        { id: "usgs_ashcam", label: "USGS volcano webcams (Ashcam)", credit: "USGS Volcano Hazards Program — Ashcam", commercial_ok: true, terms_url: "https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits", count: 1, fetched_at: now, error: null },
+        { id: "ndbc_buoycam", label: "NOAA NDBC BuoyCAMs", credit: "NOAA National Data Buoy Center — BuoyCAM", commercial_ok: true, terms_url: "https://www.ndbc.noaa.gov/disclaimer.shtml", count: 1, fetched_at: now, error: null },
+      ],
+      cameras: [
+        { ...base, id: "usgs_ashcam:kingSalmon-W", source: "usgs_ashcam", source_id: "kingSalmon-W", name: "King Salmon - W · FAA camera", src_lat: 58.6766, src_lon: -156.6557, lat: 58.6766, lon: -156.6557, heading_deg: 277, heading_field: "bearingDeg", sensors: [] },
+        { ...base, id: "ndbc_buoycam:41004", source: "ndbc_buoycam", source_id: "41004", name: "Buoy 41004 — EDISTO - 41 NM Southeast of Charleston, SC", src_lat: 32.502, src_lon: -79.099, lat: 32.502, lon: -79.099, heading_deg: null, heading_field: null,
+          sensors: [sens("air_temp", "Air temperature", 9.5, "C"), sens("other", "Wave height", 2.0, "m"), sens("wind_speed", "Wind speed", 13.0, "m/s"), sens("other", "Pressure", 1016.4, "hPa")] },
+      ] };
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, ...reg] }) }));
+    await page.route(/\/api\/data\/cameras(\?|$)/, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(giFixture) }));
+    const PNG1 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+    await page.route("**/api/data/cameras/still/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG1,
+      headers: { "X-Image-Upstream-Modified": new Date(Date.now() - 600_000).toISOString(), "X-Image-Fetched-At": now, "X-Image-Stale": "0", "Access-Control-Expose-Headers": "X-Image-Fetched-At, X-Image-Upstream-Modified, X-Image-Stale" } }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break; await page.waitForTimeout(250); }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 8; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    const rendered = (layer) => page.evaluate((l) => { try { return window.__vtMap.queryRenderedFeatures({ layers: [l] }).map((f) => f.properties); } catch { return []; } }, layer);
+    const settle = async (center, zoom) => {
+      await page.evaluate(([c, z]) => window.__vtMap.jumpTo({ center: c, zoom: z, pitch: 0, bearing: 0 }), [center, zoom]);
+      for (let i = 0; i < 20; i++) { await page.waitForTimeout(250); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.areTilesLoaded())) break; }
+      await page.waitForTimeout(600);
+    };
+    const viewer = () => page.evaluate(() => {
+      const v = document.querySelector("[data-vt-camera-viewer]");
+      if (!v) return null;
+      const r = v.getBoundingClientRect();
+      const pg = document.querySelector("[data-vt-map]")?.getBoundingClientRect() || { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      return { left: Math.round(r.left - pg.left), top: Math.round(r.top - pg.top), right: Math.round(pg.right - r.right), bottom: Math.round(pg.bottom - r.bottom), text: v.textContent || "", pageOver: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    const onScreen = (b) => b && b.left >= 0 && b.top >= 0 && b.right >= 0 && b.bottom >= 0 && b.pageOver <= 1;
+    try {
+      if (!(await flip("cameras_usgs_ashcam", true))) fail("the Ashcam toggle never landed");
+      if (!(await flip("cameras_ndbc_buoycam", true))) fail("the BuoyCAM toggle never landed");
+      await page.waitForTimeout(1500);
+      await settle([-156.6557, 58.6766], 15);
+      const v = (await rendered("cameras-icons")).find((p) => p.id === "usgs_ashcam:kingSalmon-W");
+      giInfo.volcano = v && [v.rot, v.dir];
+      if (!v || v.rot !== 277 || v.dir !== 1) fail("the Ashcam camera with bearing 277 is not rotated 277 with an arrow: " + JSON.stringify(v));
+      await page.screenshot({ path: path.join(OUT, "data-cameras-gi-volcano-1440.png") }).catch(() => {});
+      await settle([-79.099, 32.502], 15);
+      const b = (await rendered("cameras-icons")).find((p) => p.id === "ndbc_buoycam:41004");
+      giInfo.buoy = b && [b.rot, b.dir];
+      if (!b || b.rot !== 0 || b.dir !== 0) fail("the buoy camera (no published heading) is rotated or has an arrow: " + JSON.stringify(b));
+      const spot = await page.evaluate(() => { const m = window.__vtMap; const r = m.getContainer().getBoundingClientRect(); const px = m.project([-79.099, 32.502]); return { x: r.left + px.x, y: r.top + px.y }; });
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector("[data-vt-camera-viewer]", { timeout: 8000 }).catch(() => null))) fail("tapping the buoy camera opened no viewer");
+      let vb = await viewer();
+      const t = vb?.text || "";
+      giInfo.viewerText = t.slice(0, 400);
+      if (!/Wave height\s*6\.6 ft/.test(t)) fail("wave height not shown through units.ts (expected 6.6 ft in imperial): " + t.slice(0, 300));
+      if (!/Air temperature\s*49\.1\s*°F/.test(t)) fail("air temperature not shown through units.ts (expected 49.1 °F)");
+      if (/\b2(\.0)? m\b/.test(t)) fail("a hardcoded metric wave height leaked into the viewer");
+      if (!/NOAA National Data Buoy Center/.test(t)) fail("no NDBC credit in the viewer");
+      if (!/not published by the source/.test(t)) fail("the viewer does not say the buoy camera direction is not published");
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(900);
+        vb = await viewer();
+        if (!onScreen(vb)) fail("buoy viewer off-screen at " + w);
+        await page.screenshot({ path: path.join(OUT, "data-cameras-gi-buoy-" + w + ".png") }).catch(() => {});
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of giErrors) fail("pageerror: " + e);
+    console.log("\n[CAMERAS_GI] " + JSON.stringify(giInfo) + (giFailures.length ? "\n  ✗ " + giFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-cameras-gi", width: 1440, label: "cameras_gi", screenshot: path.join(OUT, "data-cameras-gi-buoy-1440.png"),
+                   tti: null, perf: {}, failures: giFailures, warnings: [], info: { cameras_gi: giInfo } });
+  }
+
   // ── LAYERS PANEL ORDER (GridVision Workstream C item 2, 2026-12-06; owner:
   // "the panel top is a stack of page launchers … and you scroll past all of
   // them to reach the actual map layers. Flip it"). The layer groups come
