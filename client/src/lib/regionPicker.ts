@@ -456,9 +456,14 @@ export function clampPicker(r: Rect, cw: number, ch: number, margin = 8): Rect {
 export function readPickerPrefs(): PickerPrefs {
   try { return parsePickerPrefs(window.localStorage.getItem(REGION_PICKER_KEY)); } catch { return {}; }
 }
-export function writePickerPrefs(patch: PickerPrefs): void {
+/** Returns false when the browser would not store it (the selection itself
+ *  still lives in the panel's layer state for the session). */
+export function writePickerPrefs(patch: PickerPrefs): boolean {
   try {
     const cur = readPickerPrefs();
     window.localStorage.setItem(REGION_PICKER_KEY, JSON.stringify({ ...cur, ...patch, last: { ...(cur.last ?? {}), ...(patch.last ?? {}) } }));
-  } catch { /* storage unavailable: session only */ }
+    return true;
+  } catch {
+    return false;
+  }
 }
