@@ -76,3 +76,13 @@ def test_committed_snapshot_shape():
     assert set(d["counts"]) == set(O.KINDS)
     assert d["dart_in_buoys_feed"] == []
     assert all(r["src"] in d["sources"] for r in d["rows"])
+
+
+def test_unreadable_rows_are_counted_not_silently_dropped():
+    O.SKIPPED.clear()
+    out = O.dart_stations('<stations><station id="1" type="dart" lat="x" lon="2"/>'
+                          '<station id="2" type="dart" lat="10" lon="20" owner="NDBC"/></stations>')
+    assert [r["id"] for r in out] == ["2"]
+    assert O.SKIPPED["dart_unparsable_position"] == 1
+    pos = O.latest_obs_positions("#STN LAT LON\n41001 34.7 -72.2\nbroken-line\n")
+    assert "41001" in pos and O.SKIPPED["position_table_bad_line"] == 1

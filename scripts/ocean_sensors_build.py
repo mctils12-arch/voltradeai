@@ -56,7 +56,12 @@ import sys
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+
+# rows a parser could not read, by reason: reported in the build summary so a
+# source whose format drifts shows up as a jump here, never as a silent drop
+SKIPPED = Counter()
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -194,6 +199,7 @@ def argo_last_positions(index_text, now, days=ARGO_DAYS):
         try:
             lat, lon = float(la), float(lo)
         except ValueError:
+            SKIPPED["argo_unparsable_position"] += 1
             continue
         if not (-90 <= lat <= 90 and -180 <= lon <= 180):
             continue
@@ -213,6 +219,7 @@ def dart_stations(xml_text):
         try:
             lat, lon = float(a["lat"]), float(a["lon"])
         except (KeyError, ValueError):
+            SKIPPED["dart_unparsable_position"] += 1
             continue
         out.append({"k": "pressure", "id": a.get("id"), "n": (a.get("name") or "").strip() or None, "lat": lat, "lon": lon,
                     "org": a.get("owner"), "feed": 1 if a.get("dart") == "y" else 0, "src": "ndbc-dart"})
@@ -233,6 +240,7 @@ def latest_obs_positions(text):
         try:
             out[p[0]] = (float(p[1]), float(p[2]))
         except (IndexError, ValueError):
+            SKIPPED["position_table_bad_line"] += 1
             continue
     return out
 
@@ -268,6 +276,7 @@ def ooi_sites(csv_text, now):
         try:
             lat, lon = float(r.get("minLatitude") or "nan"), float(r.get("minLongitude") or "nan")
         except ValueError:
+            SKIPPED["ooi_unparsable_position"] += 1
             continue
         if lat != lat or lon != lon:
             continue
@@ -413,7 +422,7 @@ def main(argv=None):
                               reject_dir=args.cache or None, override_reason=args.allow_shrink, **manifest_inputs(doc))
     if m["status"] == "rejected":
         raise SystemExit(f"shrink guard REFUSED this build ({m['guard']['reason']})")
-    print(json.dumps({"written": OUT, "bytes": os.path.getsize(OUT), "counts": doc["counts"], "dart_in_buoys_feed": doc["dart_in_buoys_feed"]}))
+    print(json.dumps({"written": OUT, "bytes": os.path.getsize(OUT), "counts": doc["counts"], "dart_in_buoys_feed": doc["dart_in_buoys_feed"], "skipped": dict(SKIPPED)}))
 
 
 if __name__ == "__main__":
