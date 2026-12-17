@@ -26,6 +26,7 @@
  * Weather sensor sites carry no camera id -> no sensors.
  */
 
+import { cameraKeyEnv } from "../cameraKeys";
 import type { CameraAdapter, IngestedCamera } from "../cameras";
 import { hostOf, str, strOrNull } from "./arcgis";
 
@@ -121,4 +122,4 @@ export function makeOhgoAdapter(env: NodeJS.ProcessEnv = process.env): CameraAda
   };
 }
 
-export const ohgoAdapter = makeOhgoAdapter();
+export const ohgoAdapter = makeOhgoAdapter(cameraKeyEnv);

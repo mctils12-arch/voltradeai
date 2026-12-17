@@ -5,6 +5,7 @@
  * key signup — has been read. 511WI is deliberately ABSENT: its published
  * agreement requires WisDOT's written consent for any third-party public use.
  */
+import { cameraKeyEnv } from "../cameraKeys";
 import { makeIbi511Adapter, type Ibi511Config } from "./ibi511";
 
 export const GA511: Ibi511Config = {
@@ -18,7 +19,7 @@ export const GA511: Ibi511Config = {
   terms_url: "https://511ga.org/developers/doc",
 };
 
-export const ga511Adapter = makeIbi511Adapter(GA511);
+export const ga511Adapter = makeIbi511Adapter(GA511, cameraKeyEnv);
 
 export const AZ511: Ibi511Config = {
   id: "az511",
@@ -31,7 +32,7 @@ export const AZ511: Ibi511Config = {
   terms_url: "https://az511.com/developers/doc",
 };
 
-export const az511Adapter = makeIbi511Adapter(AZ511);
+export const az511Adapter = makeIbi511Adapter(AZ511, cameraKeyEnv);
 
 export const NV511: Ibi511Config = {
   id: "nv511",
@@ -44,7 +45,7 @@ export const NV511: Ibi511Config = {
   terms_url: "https://www.nvroads.com/developers/doc",
 };
 
-export const nv511Adapter = makeIbi511Adapter(NV511);
+export const nv511Adapter = makeIbi511Adapter(NV511, cameraKeyEnv);
 
 export const ID511: Ibi511Config = {
   id: "id511",
@@ -57,7 +58,7 @@ export const ID511: Ibi511Config = {
   terms_url: "https://511.idaho.gov/developers/doc",
 };
 
-export const id511Adapter = makeIbi511Adapter(ID511);
+export const id511Adapter = makeIbi511Adapter(ID511, cameraKeyEnv);
 
 export const UDOT511: Ibi511Config = {
   id: "udot511",
@@ -70,4 +71,4 @@ export const UDOT511: Ibi511Config = {
   terms_url: "https://www.udottraffic.utah.gov/developers/doc",
 };
 
-export const udot511Adapter = makeIbi511Adapter(UDOT511);
+export const udot511Adapter = makeIbi511Adapter(UDOT511, cameraKeyEnv);
