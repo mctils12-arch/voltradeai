@@ -554,7 +554,7 @@ function ensureSatcat(): Promise<void> {
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
 import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
 import { useCardFull, bodyShown, flightsOf, visibleTrips, fmtTripDuration, tripRoute, showAllLabel } from "@/lib/detailCard";
-import { isDeliberatePan, edgeArrow, greatCircleKm, avoidRects, type Rect as ArrowRect } from "@/lib/selectionCamera";
+import { isDeliberatePan, edgeArrow, greatCircleKm, avoidRects, nearestFreeSpot, type Rect as ArrowRect } from "@/lib/selectionCamera";
 
 /**
  * /data — the data-intelligence map (v2).
@@ -5446,8 +5446,11 @@ export default function DataMapPage() {
           obstacles.push({ left: q.left - cr.left, top: q.top - cr.top, right: q.right - cr.left, bottom: q.bottom - cr.top });
         }
       }
-      const spot = avoidRects({ x: arrow.x, y: arrow.y }, el.offsetWidth, el.offsetHeight, obstacles,
-        { left: 8, top: 8, right: cont.clientWidth - 8, bottom: cont.clientHeight - 8 });
+      // its own edge first; a full edge sends it to the nearest open spot on the map (it is the only way back to
+      // an off-screen selection, so it hides only when the whole map area is covered)
+      const arrowBounds = { left: 8, top: 8, right: cont.clientWidth - 8, bottom: cont.clientHeight - 8 };
+      const spot = avoidRects({ x: arrow.x, y: arrow.y }, el.offsetWidth, el.offsetHeight, obstacles, arrowBounds)
+        ?? nearestFreeSpot({ x: arrow.x, y: arrow.y }, el.offsetWidth, el.offsetHeight, obstacles, arrowBounds);
       if (!spot) { el.style.display = "none"; return; }
       el.style.transform = `translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px) translate(-50%, -50%)`;
     }, PRIORITY.RENDER, { label: "selection-arrow" });
