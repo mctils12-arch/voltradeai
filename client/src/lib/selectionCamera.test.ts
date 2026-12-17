@@ -85,3 +85,40 @@ test("the arrow slides along its edge off the map's chrome, or hides when there 
   // the whole left edge covered: no spot
   assert.equal(avoidRects({ x: 164, y: 400 }, 160, 44, [{ left: 0, top: 0, right: 400, bottom: 900 }], bounds), null);
 });
+
+// dc-1 (2026-12-17): the arrow is the only way back to a selection that is off screen, so a full edge must not
+// hide it. Measured at 768x968 on main v1.0.1753 with a plane's card open and the camera over China: the card
+// (68-420 x 64-759), the Legend the panel arbiter had moved beside it (432-704 x 36-196) and the nav cluster
+// (608-752 x 16-952) filled the top edge; avoidRects answered null and the arrow was not drawn.
+test("an arrow whose edge is full moves to the nearest free spot on the map instead of hiding", async () => {
+  const { avoidRects, nearestFreeSpot } = await import("./selectionCamera");
+  const bounds = { left: 8, top: 8, right: 760, bottom: 960 };
+  const obstacles = [
+    { left: 68, top: 64, right: 420, bottom: 759 },    // the card
+    { left: 432, top: 36, right: 704, bottom: 196 },   // the Legend, moved by the arbiter
+    { left: 608, top: 16, right: 752, bottom: 952 },   // the nav cluster
+    { left: 0, top: 771, right: 768, bottom: 968 },    // the altitude/time dock
+    { left: 12, top: 12, right: 372, bottom: 56 },     // the search field
+    { left: 712, top: 12, right: 756, bottom: 56 },    // the layers button
+  ];
+  const want = { x: 500, y: 76 }; // on the top edge, pointing over the pole
+  assert.equal(avoidRects(want, 160, 44, obstacles, bounds), null, "the measured case: no spot on the edge");
+  const s = nearestFreeSpot(want, 160, 44, obstacles, bounds)!;
+  assert.ok(s, "a spot is found");
+  const box = { left: s.x - 80, top: s.y - 22, right: s.x + 80, bottom: s.y + 22 };
+  for (const o of obstacles) assert.ok(!(box.left < o.right && box.right > o.left && box.top < o.bottom && box.bottom > o.top), `covers ${JSON.stringify(o)}`);
+  assert.ok(box.left >= bounds.left && box.right <= bounds.right && box.top >= bounds.top && box.bottom <= bounds.bottom, "inside the map");
+  // the open strip between the card and the nav cluster, under the Legend
+  assert.ok(s.x - 80 >= 420 && s.x + 80 <= 608 && s.y - 22 >= 196, JSON.stringify(s));
+  // nothing in the way: the wanted spot itself
+  assert.deepEqual(nearestFreeSpot({ x: 300, y: 300 }, 160, 44, [], bounds), { x: 300, y: 300 });
+  // the whole map covered: still null (the caller hides the arrow only then)
+  assert.equal(nearestFreeSpot(want, 160, 44, [{ left: 0, top: 0, right: 768, bottom: 968 }], bounds), null);
+  // a map too small for the arrow: null, never a spot outside it
+  assert.equal(nearestFreeSpot(want, 160, 44, [], { left: 0, top: 0, right: 100, bottom: 30 }), null);
+});
+
+test("datamap: the arrow hides only when the edge AND the rest of the map are full", () => {
+  const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(src, /const spot = avoidRects\(\{ x: arrow\.x, y: arrow\.y \}, el\.offsetWidth, el\.offsetHeight, obstacles, arrowBounds\)\s*\?\? nearestFreeSpot\(\{ x: arrow\.x, y: arrow\.y \}, el\.offsetWidth, el\.offsetHeight, obstacles, arrowBounds\);/);
+});

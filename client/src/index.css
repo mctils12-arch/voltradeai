@@ -6341,6 +6341,13 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
     border: none; border-radius: 0; box-shadow: none; z-index: 45;
     background: #0b1322;
   }
+  /* THE DOCK UNDER THE PAGE (2026-12-17, dc-1). The altitude/time dock is
+     drawn beneath this page (z-index 10 against 45) and "Show on map" folds
+     the page to show it. While the page is up the dock is not on screen, so
+     it is not laid out as if it were: hidden, it is no obstacle for the panel
+     arbiter (which had cut 55px off the page's foot to clear it) and no
+     "panel under a card" for the page's own checks. It returns with the map. */
+  .vt-map-page:has(.vt-site-card.vt-card-full:not(.vt-site-card-min)) .vt-flight-profile { visibility: hidden; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-scroll {
     overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
     padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));

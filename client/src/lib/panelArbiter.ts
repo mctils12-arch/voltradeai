@@ -119,7 +119,13 @@ export const SHRINK_MIN_PX = 160;
 export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: '.vt-map-page[data-vt-search-open="true"] .vt-map-search' },
   { selector: "[data-vt-flight-profile]" },
-  { selector: ".vt-site-card:not(.vt-site-card-min)", shrink: true, phone: true },
+  // A phone's card is a FULL-SCREEN PAGE (owner 2026-12-15; .vt-card-full): it fills the map area and the profile
+  // dock lies under it by design ("Show on map" folds the page to show the map and the dock). It is never made
+  // shorter: before 2026-12-17 the next entry matched it too and cut 55 px off its foot to clear the dock beneath
+  // it (dc-1: the detail-card battery, "the card does not fill the map area"). It still counts as a sheet, so the
+  // buttons under it are not drawn.
+  { selector: ".vt-site-card.vt-card-full:not(.vt-site-card-min)" },
+  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, phone: true },
   { selector: ".vt-map-fab", hide: true, phone: true },
   { selector: "[data-vt-nav-fab]", hide: true, phone: true },
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true },

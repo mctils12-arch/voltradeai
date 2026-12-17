@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { boxesIntersect, boxInside, placeClear, shrinkToClear, PANEL_GAP, SHRINK_MIN_PX, DATA_PANELS } from "./panelArbiter.ts";
 import { isPanelDragging, panelDragProps } from "./panelLayout.ts";
 
@@ -62,11 +63,18 @@ test("shrinkToClear: a panel ends above what is below it; never under the minimu
 
 test("the ranking: the profile dock and the open card first; buttons under a sheet step aside; the Legend last", () => {
   const sel = DATA_PANELS.map((p) => p.selector);
-  assert.deepEqual(sel, ['.vt-map-page[data-vt-search-open="true"] .vt-map-search', "[data-vt-flight-profile]", ".vt-site-card:not(.vt-site-card-min)", ".vt-map-fab", "[data-vt-nav-fab]",
+  // 2026-12-17 (dc-1): the open card is two entries now. A phone's full-screen page (.vt-card-full) is a sheet
+  // that is never touched; every other open card is the one that gets shorter. Was one entry,
+  // ".vt-site-card:not(.vt-site-card-min)", which also cut the full page short above the dock lying under it.
+  assert.deepEqual(sel, ['.vt-map-page[data-vt-search-open="true"] .vt-map-search', "[data-vt-flight-profile]",
+    ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", "[data-vt-nav-fab]",
     '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-map-statusbar", ".vt-layer-panel",
     "[data-vt-timescrub-panel]", ".vt-site-card-min", "[data-vt-nav]", "[data-vt-legend-float]"]);
   const at = (q: string) => DATA_PANELS.find((p) => p.selector === q)!;
-  assert.equal(at(".vt-site-card:not(.vt-site-card-min)").move, undefined, "the card the user reads is never moved");
+  assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").move, undefined, "the card the user reads is never moved");
+  assert.equal(at(".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)").shrink, true, "it gets shorter and scrolls inside");
+  const page = at(".vt-site-card.vt-card-full:not(.vt-site-card-min)");
+  assert.deepEqual([page.shrink, page.move, page.hide], [undefined, undefined, undefined], "a phone's full-screen page is never shortened, moved or hidden");
   assert.equal(at(".vt-site-card-min").move, true, "its folded pill is");
   assert.equal(at("[data-vt-legend-float]").hide, true);
   assert.equal(at("[data-vt-nav]").phone, undefined, "the map controls are not moved on phones");
@@ -88,4 +96,20 @@ test("isPanelDragging: true from a grip press until release (the arbiter waits f
   } finally {
     if (!had) delete g.window;
   }
+});
+
+// dc-1 (2026-12-17): the panel arbiter, merged as v1.0.1752, cut a phone's full-screen card short above the
+// altitude/time dock that lies UNDER that page (the detail-card battery: "the card does not fill the map area
+// (card b 725, map b 780)"). Two things keep that from returning: the page is its own never-touched entry in the
+// ranking (asserted with the ranking above), and the dock is not laid out while the page covers it.
+test("a phone's full-screen card is not shortened for the dock beneath it, and the dock is hidden while the page is up", () => {
+  const css = readFileSync(new URL("../index.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ");
+  assert.ok(css.includes('.vt-map-page:has(.vt-site-card.vt-card-full:not(.vt-site-card-min)) .vt-flight-profile { visibility: hidden; }'));
+  // the page really is drawn over the dock: its z-index is the higher one
+  const zPage = Number(/\.vt-map-page \.vt-site-card\.vt-card-full \{[^}]*z-index: (\d+);/.exec(css)![1]);
+  const zDock = Number(/\.vt-flight-profile \{[^}]*z-index: (\d+);/.exec(css)![1]);
+  assert.ok(zPage > zDock, `page ${zPage} over dock ${zDock}`);
+  // the arbiter does not see a hidden panel (so nothing is cut for it)
+  const src = readFileSync(new URL("./panelArbiter.ts", import.meta.url), "utf8");
+  assert.match(src, /if \(cs\.display === "none" \|\| cs\.visibility === "hidden"\) return null;/);
 });

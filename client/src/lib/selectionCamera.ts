@@ -119,3 +119,37 @@ export function avoidRects(
   }
   return null;
 }
+
+/**
+ * When the arrow's own edge has no free spot (avoidRects returned null), the NEAREST spot anywhere inside `bounds`
+ * that covers no obstacle: the arrow leaves its edge and floats over open map. It still points at the selection
+ * and still carries its name and distance; what it must never do is vanish, because it is the only way back to a
+ * selection that is off screen (dc-1, 2026-12-17: at 768 px the card, the Legend and the nav cluster between them
+ * filled the top edge and the arrow was hidden). Candidates are the wanted centre and the positions just clear of
+ * each obstacle's four sides, in every combination; the nearest free one wins. Null only when the map area is
+ * full.
+ */
+export function nearestFreeSpot(
+  c: { x: number; y: number }, w: number, h: number,
+  obstacles: Rect[], bounds: Rect,
+): { x: number; y: number } | null {
+  const minX = bounds.left + w / 2, maxX = bounds.right - w / 2;
+  const minY = bounds.top + h / 2, maxY = bounds.bottom - h / 2;
+  if (maxX < minX || maxY < minY) return null;
+  const clampX = (x: number) => Math.min(Math.max(x, minX), maxX);
+  const clampY = (y: number) => Math.min(Math.max(y, minY), maxY);
+  const xs = new Set<number>([clampX(c.x)]), ys = new Set<number>([clampY(c.y)]);
+  for (const o of obstacles) {
+    xs.add(clampX(o.left - w / 2 - 8)); xs.add(clampX(o.right + w / 2 + 8));
+    ys.add(clampY(o.top - h / 2 - 8)); ys.add(clampY(o.bottom + h / 2 + 8));
+  }
+  let best: { x: number; y: number } | null = null, bestD = Infinity;
+  for (const x of xs) for (const y of ys) {
+    const d = (x - c.x) ** 2 + (y - c.y) ** 2;
+    if (d >= bestD) continue;
+    const b: Rect = { left: x - w / 2, top: y - h / 2, right: x + w / 2, bottom: y + h / 2 };
+    if (obstacles.some((o) => hit(b, o))) continue;
+    best = { x, y }; bestD = d;
+  }
+  return best;
+}
