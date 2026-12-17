@@ -28,6 +28,7 @@ Export a pure parser (`parseX(json) => IngestedCamera[]`) and a
 | `minStillIntervalMs` | floor between two fetches of one camera's still |
 | `stillRatePerSec`, `stillBurst` | per-source still budget — set from the source's published rate limit, else be gentle (≤ 4/s) |
 | `fetchCatalog(fetch)` | fetch + parse; throw on total failure (the service keeps last-known and logs loudly) |
+| `roadSnap` | `false` for cameras that watch no road (volcano, buoy, park webcams): never snapped, published position kept |
 
 Per camera (`IngestedCamera`, schema in `server/cameras.ts`):
 - `src_lat/src_lon` exactly as published (set `lat/lon` to the same; the
@@ -69,3 +70,19 @@ real feed: ids stable, coordinates verbatim, heading null unless the source
 publishes one, still host restricted, out-of-service flagged. Verify a sample
 of cameras against high-zoom satellite imagery (is the point on the road the
 name says?) and record what you checked.
+
+## 5. Shared helpers (added with the US DOT batch, 2026-12-16)
+- `arcgis.ts` — paged keyless read of an owner's public ArcGIS feature layer
+  (`arcgisQueryAll`), `hostOf` for still-host allow-lists, `pointOf`. Used by
+  `wsdot.ts`, `iowadot.ts`, `ncdot.ts`. Before using a layer, confirm the
+  OWNER published it (item owner/credit = the DOT, not a county or a fan
+  copy) and read the item's `licenseInfo`.
+- `ibi511.ts` + `ibi511States.ts` — the 511-platform API several state 511
+  sites share (`/api/v2/get/cameras?key=`). Adding a state on that platform
+  is one config entry + a fixture of the site's documented sample + one
+  `CASES` row in `ibi511.test.ts`. Every such state is key-gated and
+  `commercial_ok: false` until its signup agreement is read; a state whose
+  published agreement forbids third-party public use (511WI, 511PA) gets no
+  entry at all.
+- Key-gated adapters return `[]` with one AWAITING KEY log line when their
+  env var is unset; the layer's registry entry declares `requiresEnv`.

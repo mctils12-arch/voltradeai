@@ -7,9 +7,31 @@
 import type { Express } from "express";
 import { CameraService, registerCameraRoutes, type CameraAdapter } from "../cameras";
 import { caltransAdapter } from "./caltrans";
+import { az511Adapter, ga511Adapter, id511Adapter, nv511Adapter, udot511Adapter } from "./ibi511States";
+import { iowaDotAdapter } from "./iowadot";
+import { ncdotAdapter } from "./ncdot";
+import { ohgoAdapter } from "./ohgo";
+import { wsdotAdapter } from "./wsdot";
+import { digitrafficFiAdapter } from "./digitraffic_fi";
+import { drivebcAdapter } from "./drivebc";
+import { ndbcBuoycamAdapter } from "./ndbc_buoycam";
+import { usgsAshcamAdapter } from "./usgs_ashcam";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
+  az511Adapter,
   caltransAdapter,
+  ga511Adapter,
+  id511Adapter,
+  iowaDotAdapter,
+  ncdotAdapter,
+  ohgoAdapter,
+  nv511Adapter,
+  udot511Adapter,
+  wsdotAdapter,
+  digitrafficFiAdapter,
+  drivebcAdapter,
+  ndbcBuoycamAdapter,
+  usgsAshcamAdapter,
 ];
 
 /** routes.ts calls this once: GET /api/data/cameras + /api/data/cameras/still/:id.

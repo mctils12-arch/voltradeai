@@ -1091,6 +1091,12 @@ const LAYER_GROUP: Record<string, string> = {
   buoys: "environmental",
   ocean_sensors: "environmental",
   cameras_caltrans: "cameras", // one row per camera source (server/cameraAdapters/README.md)
+  cameras_wsdot: "cameras", cameras_iowadot: "cameras", cameras_ncdot: "cameras", cameras_ohgo: "cameras",
+  cameras_ga511: "cameras", cameras_az511: "cameras", cameras_nv511: "cameras", cameras_id511: "cameras", cameras_udot511: "cameras",
+  cameras_digitraffic_fi: "cameras",
+  cameras_drivebc: "cameras",
+  cameras_ndbc_buoycam: "cameras",
+  cameras_usgs_ashcam: "cameras",
   biomass: "environmental",
   insider: "filings", earnings: "filings", shortvol: "filings", attention: "filings", cot: "filings", shadowstats: "filings", portdwell: "filings",
   ats_summary: "filings", midas: "filings", secftd: "filings", tff: "filings", treasury_auctions: "filings", treasury_dts: "filings", fda_events: "filings", clinical_trials: "filings", vehicle_complaints: "filings", bank_failures: "filings", fleet_utilization: "filings", occ_volume: "filings", contracts: "filings",

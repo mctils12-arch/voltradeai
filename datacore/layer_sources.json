@@ -1327,6 +1327,71 @@
    "source": "row",
    "row": "archive:aircraft",
    "note": "/api/data/gnss_cloud counts NIC-0 position reports per cell and altitude band from the aircraft archive (server/replayGnss.ts)"
+  },
+  "cameras_wsdot": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_iowadot": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_ncdot": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_ohgo": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_ga511": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_az511": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_nv511": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_id511": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_udot511": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_usgs_ashcam": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_ndbc_buoycam": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_digitraffic_fi": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_drivebc": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   }
  }
 }
