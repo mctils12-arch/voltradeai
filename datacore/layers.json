@@ -3281,6 +3281,249 @@
    }
   },
   {
+   "id": "cameras_wsdot",
+   "name": "WSDOT traffic cameras (Washington)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "WSDOT Travel Information Cameras ArcGIS layer (WSDOT's own public feature layer; keyless, 'low volume' use)",
+   "description": "About 1,600 Washington state-route cameras as WSDOT publishes them; only cameras whose stills WSDOT hosts itself (cameras of other owners that WSDOT merely links are left out). WSDOT's direction code is undocumented and contradicts camera titles that name a view, so no camera is rotated and no direction is claimed; the title (e.g. 'looking East') is shown verbatim. Stills refresh about every 5 minutes (WSDOT). Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "WSDOT ArcGIS item terms ('low volume' use, no warranty), commercial_ok true in datacore/attributions.json",
+    "coverage": "Washington state routes",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_iowadot",
+   "name": "Iowa DOT traffic cameras",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "Iowa DOT Traffic Cameras ArcGIS layer (CC BY 4.0; keyless)",
+   "description": "About 1,240 Iowa DOT camera views — interstate/metro CCTV, road-weather-station (RWIS) cameras and rest areas; each lens of a multi-view site is its own camera at the site's position. Iowa DOT publishes no direction field, so no camera is rotated. HLS live video (about 680 cameras) where Iowa DOT publishes it and the browser plays it natively. Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "CC BY 4.0 (Iowa DOT), commercial_ok true in datacore/attributions.json",
+    "coverage": "Iowa state highways, interstates, RWIS sites, rest areas",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_ncdot",
+   "name": "NCDOT traffic cameras (North Carolina)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "NCDOT_Cameras ArcGIS layer (NCDOT TIMS, the system behind DriveNC; keyless)",
+   "description": "About 1,300 North Carolina cameras named by NCDOT's device code (e.g. CCTV10-I485-30.1O_I85). In or out of service from NCDOT's own camera and image statuses (out-of-service cameras grey, about a third at a time). No direction field, so no camera is rotated; the item's county field failed spot checks and is not shown. Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "NCDOT item terms: liability disclaimer, no use restriction stated; commercial_ok true in datacore/attributions.json",
+    "coverage": "North Carolina interstates and state routes",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_ohgo",
+   "name": "OHGO traffic cameras (Ohio)",
+   "kind": "raw",
+   "status": "awaiting_key",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "OHGO Public API (Ohio DOT; free API key)",
+   "description": "Ohio DOT cameras from the OHGO public API, one camera per view. OHGO documents each view's direction as where the camera faces, so fixed views with a plain compass direction are drawn rotated; PTZ views (no fixed position) are not. AWAITING KEY: built from OHGO's published schema and serves nothing until OHGO_API_KEY is set; the first keyed pull must confirm the direction values match the images. Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "OHGO terms of use: free service, anti-abuse only; commercial_ok true in datacore/attributions.json",
+    "coverage": "Ohio interstates and state routes",
+    "confidence": "derived"
+   },
+   "requiresEnv": [
+    "OHGO_API_KEY"
+   ]
+  },
+  {
+   "id": "cameras_ga511",
+   "name": "511GA traffic cameras (Georgia)",
+   "kind": "raw",
+   "status": "awaiting_key",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "511GA developer API (Georgia DOT; developer key)",
+   "description": "State 511 cameras, one camera per published view. The API's Direction field uses carriageway words (Northbound, Both Directions) — shown as the road's direction of travel, never as a camera bearing, so no camera is rotated. AWAITING KEY: the adapter is built and tested on the 511 site's documented sample but serves nothing until GA511_API_KEY is set; commercial use stays off until the access agreement shown at key signup has been read (Wisconsin's agreement on the same platform requires the DOT's written consent). Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Developer API; access agreement accepted at key signup not yet read (commercial_ok false in datacore/attributions.json)",
+    "coverage": "Georgia state routes and interstates",
+    "confidence": "derived"
+   },
+   "requiresEnv": [
+    "GA511_API_KEY"
+   ]
+  },
+  {
+   "id": "cameras_az511",
+   "name": "AZ511 traffic cameras (Arizona)",
+   "kind": "raw",
+   "status": "awaiting_key",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "AZ511 developer API (Arizona DOT; developer key)",
+   "description": "State 511 cameras, one camera per published view. The API's Direction field uses carriageway words (Northbound, Both Directions) — shown as the road's direction of travel, never as a camera bearing, so no camera is rotated. AWAITING KEY: the adapter is built and tested on the 511 site's documented sample but serves nothing until AZ511_API_KEY is set; commercial use stays off until the access agreement shown at key signup has been read (Wisconsin's agreement on the same platform requires the DOT's written consent). Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Developer API; access agreement accepted at key signup not yet read (commercial_ok false in datacore/attributions.json)",
+    "coverage": "Arizona state highways",
+    "confidence": "derived"
+   },
+   "requiresEnv": [
+    "AZ511_API_KEY"
+   ]
+  },
+  {
+   "id": "cameras_nv511",
+   "name": "Nevada 511 traffic cameras",
+   "kind": "raw",
+   "status": "awaiting_key",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "Nevada 511 (nvroads.com) developer API (Nevada DOT; developer key)",
+   "description": "State 511 cameras, one camera per published view. The API's Direction field uses carriageway words (Northbound, Both Directions) — shown as the road's direction of travel, never as a camera bearing, so no camera is rotated. AWAITING KEY: the adapter is built and tested on the 511 site's documented sample but serves nothing until NV511_API_KEY is set; commercial use stays off until the access agreement shown at key signup has been read (Wisconsin's agreement on the same platform requires the DOT's written consent). Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Developer API; access agreement accepted at key signup not yet read (commercial_ok false in datacore/attributions.json)",
+    "coverage": "Nevada highways and Las Vegas arterials",
+    "confidence": "derived"
+   },
+   "requiresEnv": [
+    "NV511_API_KEY"
+   ]
+  },
+  {
+   "id": "cameras_id511",
+   "name": "Idaho 511 traffic cameras",
+   "kind": "raw",
+   "status": "awaiting_key",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "Idaho 511 developer API (Idaho Transportation Department; developer key)",
+   "description": "State 511 cameras, one camera per published view. The API's Direction field uses carriageway words (Northbound, Both Directions) — shown as the road's direction of travel, never as a camera bearing, so no camera is rotated. AWAITING KEY: the adapter is built and tested on the 511 site's documented sample but serves nothing until ID511_API_KEY is set; commercial use stays off until the access agreement shown at key signup has been read (Wisconsin's agreement on the same platform requires the DOT's written consent). Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Developer API; access agreement accepted at key signup not yet read (commercial_ok false in datacore/attributions.json)",
+    "coverage": "Idaho state highways",
+    "confidence": "derived"
+   },
+   "requiresEnv": [
+    "ID511_API_KEY"
+   ]
+  },
+  {
+   "id": "cameras_udot511",
+   "name": "UDOT Traffic cameras (Utah)",
+   "kind": "raw",
+   "status": "awaiting_key",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "UDOT Traffic developer API (Utah DOT; developer key)",
+   "description": "State 511 cameras, one camera per published view. The API's Direction field uses carriageway words (Northbound, Both Directions) — shown as the road's direction of travel, never as a camera bearing, so no camera is rotated. AWAITING KEY: the adapter is built and tested on the 511 site's documented sample but serves nothing until UDOT_TRAFFIC_API_KEY is set; commercial use stays off until the access agreement shown at key signup has been read (Wisconsin's agreement on the same platform requires the DOT's written consent). Tap a camera for a floating viewer: latest still loaded only on open, its age from the source's own image timestamp where sent, stopped when closed or off-screen. Placed where the source puts it (flagged unsnapped until the road layer's snap step lands). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Developer API; access agreement accepted at key signup not yet read (commercial_ok false in datacore/attributions.json)",
+    "coverage": "Utah state routes and arterials",
+    "confidence": "derived"
+   },
+   "requiresEnv": [
+    "UDOT_TRAFFIC_API_KEY"
+   ]
+  },
+  {
    "id": "ocean_sensors",
    "name": "Underwater sensors (floats, sea-floor stations, hydrophones)",
    "kind": "raw",

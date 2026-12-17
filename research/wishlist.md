@@ -5816,3 +5816,11 @@ The weekly job (server/imageryWeekly.ts + imagery_weekly_job.py, branch claude/w
 
 ## 2026-12-16 — FAA WeatherCams access (Cameras group, item 22)
 weathercams.faa.gov's API answers 401 Unauthorized to keyless requests; the FAA WeatherCams page (faa.gov ... /alaskan/weather_cams) names no public data feed and routes API/licensing questions to WCAMExp@faa.gov. BUILD-FIRST: there is no free raw material we can lawfully read without authorization, and a key found in the site's own JavaScript is NOT a permitted path (hard limit: never bypass logins). ASK (human): email WCAMExp@faa.gov for API access + display terms; when granted, put the key in a Railway env var and add `server/cameraAdapters/faaWeathercams.ts` per the README (sensors: each site's METAR via its own station id). Cost: $0 expected.
+
+
+## 2026-12-16 — Camera API keys + agreements (Cameras group, US state DOTs) — human action, $0
+Adapters are built and tested; each serves nothing until its key is set in Railway. When requesting each key, READ the access agreement shown at signup and record it in datacore/attributions.json (commercial_ok) — Wisconsin's agreement on the same 511 platform requires the DOT's written consent for third-party public use, so do not assume:
+- OHGO_API_KEY — publicapi.ohgo.com (free registration; terms already read: anti-abuse only, commercial_ok true). After the first pull, confirm CameraView.direction values match the images (they rotate icons).
+- GA511_API_KEY (511ga.org), AZ511_API_KEY (az511.com), NV511_API_KEY (nvroads.com), ID511_API_KEY (511.idaho.gov), UDOT_TRAFFIC_API_KEY (udottraffic.utah.gov) — /developers/doc on each site; 10 calls/min throttle (we use 1/h).
+- Not adaptable without the DOT's permission: 511WI (written consent required), 511PA (no republication). Ask only if those states matter.
+- Queued for access/docs: TripCheck (OR, subscription key + portal terms), FL511 (docs 404), 511NY/511MN (new platform, no published API found), VDOT SmarterRoads (account + agreement), CDOT COTAK (account).

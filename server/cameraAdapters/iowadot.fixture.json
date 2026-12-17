@@ -1,0 +1,226 @@
+{
+ "objectIdFieldName": "FID",
+ "geometryType": "esriGeometryPoint",
+ "spatialReference": {
+  "wkid": 4326
+ },
+ "features": [
+  {
+   "attributes": {
+    "device_id": 59675430,
+    "Desc_": "QC - I-74 @ MM 5.4 (EB Mississippi River)",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64258,
+    "UTCoffset": -600,
+    "linear_reference": 5.42674449276819,
+    "Route": "I-74",
+    "ImageName": "QC - I-74 @ MM 5.4 (EB Mississippi River)",
+    "ImageURL": "https://atmsqf.iowadot.gov/SNAPSHOTS/PUBLIC/Metro/qctv34hd.jpeg",
+    "VideoURL": "https://video.iowadot.gov/hls/quadcities/qctv34lb/playlist.m3u8",
+    "ORG": "IADOT",
+    "latitude": 41.517005,
+    "longitude": -90.51145,
+    "Type": "Iowa DOT",
+    "FID": 1005666,
+    "REGION": "Quad Cities",
+    "RECORDED": "Y",
+    "COMMON_ID": "QCTV34",
+    "FUNCTION": "General"
+   },
+   "geometry": {
+    "x": -90.51145000000001,
+    "y": 41.51700499999999
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59675221,
+    "Desc_": "CR - IA 100 @ MM 12.5 (Tama St)",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64258,
+    "UTCoffset": -600,
+    "linear_reference": 12.545846294669026,
+    "Route": "IA 100",
+    "ImageName": "CR - IA 100 @ MM 12.5 (Tama St)",
+    "ImageURL": "https://atmsqf.iowadot.gov/SNAPSHOTS/PUBLIC/Metro/crtv43hd.jpeg",
+    "VideoURL": "https://video.iowadot.gov/hls/cedarrapids/crtv43lb/playlist.m3u8",
+    "ORG": "IADOT",
+    "latitude": 42.019499,
+    "longitude": -91.617667,
+    "Type": "Iowa DOT",
+    "FID": 1005667,
+    "REGION": "Cedar Rapids",
+    "RECORDED": "Y",
+    "COMMON_ID": "CRTV43",
+    "FUNCTION": "General"
+   },
+   "geometry": {
+    "x": -91.61766700000001,
+    "y": 42.01949899999998
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59675339,
+    "Desc_": "D2 - I-35 @ MM 196.3 near Clear Lake (D2TV01)",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64258,
+    "UTCoffset": -600,
+    "linear_reference": 196.18875269500757,
+    "Route": "I-35",
+    "ImageName": "D2 - I-35 @ MM 196.3 near Clear Lake (D2TV01)",
+    "ImageURL": "https://atmsqf.iowadot.gov/snapshots/Public/Rural/D2TV01.jpg",
+    "VideoURL": null,
+    "ORG": "IADOT",
+    "latitude": 43.177078,
+    "longitude": -93.356641,
+    "Type": "Iowa DOT",
+    "FID": 1005669,
+    "REGION": "District 2",
+    "RECORDED": "E",
+    "COMMON_ID": "D2TV01",
+    "FUNCTION": "General"
+   },
+   "geometry": {
+    "x": -93.356641,
+    "y": 43.17707800000001
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59674932,
+    "Desc_": "RWIS - IA 149 MM 0 @ Ottumwa",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64259,
+    "UTCoffset": -600,
+    "linear_reference": 0.15966157337301007,
+    "Route": "IA 149",
+    "ImageName": "R36: Des Moines River Bridge",
+    "ImageURL": "https://atmsqf.iowadot.gov/snapshots/Public/RWIS/RWIS_36-00.jpg",
+    "VideoURL": null,
+    "ORG": "IADOT",
+    "latitude": 41.016833,
+    "longitude": -92.4212,
+    "Type": "RWIS",
+    "FID": 1005673,
+    "REGION": "RWIS Cameras",
+    "RECORDED": "E",
+    "COMMON_ID": "RWIS_36",
+    "FUNCTION": "RWIS"
+   },
+   "geometry": {
+    "x": -92.42119999999998,
+    "y": 41.016833000000005
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59674932,
+    "Desc_": "RWIS - IA 149 MM 0 @ Ottumwa",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64259,
+    "UTCoffset": -600,
+    "linear_reference": 0.15966157337301007,
+    "Route": "IA 149",
+    "ImageName": "R36: US 34 East",
+    "ImageURL": "https://atmsqf.iowadot.gov/snapshots/public/RWIS/RWIS_36-01.jpg",
+    "VideoURL": null,
+    "ORG": "IADOT",
+    "latitude": 41.016833,
+    "longitude": -92.4212,
+    "Type": "RWIS",
+    "FID": 1005674,
+    "REGION": "RWIS Cameras",
+    "RECORDED": "E",
+    "COMMON_ID": "RWIS_36",
+    "FUNCTION": "RWIS"
+   },
+   "geometry": {
+    "x": -92.42119999999998,
+    "y": 41.016833000000005
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59675478,
+    "Desc_": "Parking Only: I-35 SB MM 31 near Osceola",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64301,
+    "UTCoffset": -600,
+    "linear_reference": 30.728372488494237,
+    "Route": "I-35",
+    "ImageName": "Parking Only: I-35 SB MM 31 near Osceola - Entrance",
+    "ImageURL": "https://atmsqf.iowadot.gov/snapshots/Public/RestAreas/RA35SB31-Entrance.jpg",
+    "VideoURL": null,
+    "ORG": "IADOT",
+    "latitude": 40.991624,
+    "longitude": -93.799504,
+    "Type": "Rest Area/Parking",
+    "FID": 1005718,
+    "REGION": "RA35SB31 Parking Only: I-35 SB MM 31 near Osceola",
+    "RECORDED": "E",
+    "COMMON_ID": "RA35SB31",
+    "FUNCTION": "Rest Area"
+   },
+   "geometry": {
+    "x": -93.799504,
+    "y": 40.991624
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59675478,
+    "Desc_": "Parking Only: I-35 SB MM 31 near Osceola",
+    "UpdateDate": 20261215,
+    "UpdateTime": 64301,
+    "UTCoffset": -600,
+    "linear_reference": 30.728372488494237,
+    "Route": "I-35",
+    "ImageName": "Parking Only: I-35 SB MM 31 near Osceola - Exit",
+    "ImageURL": "https://atmsqf.iowadot.gov/snapshots/Public/RestAreas/RA35SB31-Exit.jpg",
+    "VideoURL": null,
+    "ORG": "IADOT",
+    "latitude": 40.991624,
+    "longitude": -93.799504,
+    "Type": "Rest Area/Parking",
+    "FID": 1005719,
+    "REGION": "RA35SB31 Parking Only: I-35 SB MM 31 near Osceola",
+    "RECORDED": "E",
+    "COMMON_ID": "RA35SB31",
+    "FUNCTION": "Rest Area"
+   },
+   "geometry": {
+    "x": -93.799504,
+    "y": 40.991624
+   }
+  },
+  {
+   "attributes": {
+    "device_id": 59675587,
+    "Desc_": "WWD - US 30 @ US 218 (65)",
+    "UpdateDate": 20261215,
+    "UpdateTime": 63802,
+    "UTCoffset": -600,
+    "linear_reference": 230.9968723498193,
+    "Route": "US 30",
+    "ImageName": "WWD - US 30 @ US 218 (65)",
+    "ImageURL": "https://atmsqf.iowadot.gov/snapshots/Public/WWD/WWD65.jpg",
+    "VideoURL": null,
+    "ORG": "IADOT",
+    "latitude": 41.963867,
+    "longitude": -92.027807,
+    "Type": "Iowa DOT",
+    "FID": 1005776,
+    "REGION": "WWD",
+    "RECORDED": "E",
+    "COMMON_ID": "WWD65",
+    "FUNCTION": "WWD"
+   },
+   "geometry": {
+    "x": -92.027807,
+    "y": 41.963866999999986
+   }
+  }
+ ],
+ "_fixture_note": "slice of the live Iowa DOT Traffic_Cameras_View FeatureServer/0 query, fetched 2026-12-16"
+}
