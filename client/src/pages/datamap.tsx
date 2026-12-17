@@ -351,6 +351,7 @@ import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, a
 import { withDatasetAge } from "@/lib/datasetAge";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
+import { watchPanels } from "@/lib/panelArbiter";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
@@ -3064,6 +3065,17 @@ export default function DataMapPage() {
   // auto-hiding map controls (lib/chromeAutoHide.ts): the page root carries data-vt-chrome
   const chromeRef = useChromeAutoHide();
   const legendFloatRef = useRef<HTMLDivElement | null>(null);
+  // PANELS APART (2026-12-08, Standing UI Law): the floating panels never
+  // cover each other or leave the window — the arbiter shortens, moves or
+  // steps aside the lower-ranked one while a collision lasts, and gives it
+  // back its own spot after (lib/panelArbiter.ts). DOM-driven, no map events.
+  // one ref callback on the page root serves both the auto-hide and the arbiter
+  const panelsOff = useRef<(() => void) | null>(null);
+  const mapPageRef = useCallback((el: HTMLDivElement | null) => {
+    chromeRef(el);
+    panelsOff.current?.();
+    panelsOff.current = el ? watchPanels(el) : null;
+  }, [chromeRef]);
   const legendDrag = useMemo(
     () => panelDragProps("legend-float", () => legendFloatRef.current, () => false,
       { defaultOrigin: "bottom left" }),
@@ -16953,7 +16965,7 @@ export default function DataMapPage() {
 
   return (
     <div
-      ref={chromeRef}
+      ref={mapPageRef}
       className={`vt-map-page${detail?.kind === "aircraft" && flightProfile && !spaceActive ? " vt-profile-open" : ""}`}
       data-vt-map
       data-vt-panel-open={panelOpen ? "true" : "false"}
