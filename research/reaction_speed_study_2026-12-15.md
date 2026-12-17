@@ -101,3 +101,44 @@ Bootstrap, after-tax growth vs V1, 2016-2026 (21-day blocks, 2,000 draws): F1 �
 ## Limits
 
 Daily close-to-close simulation, no intraday stops; SPY only (the floor), not the satellites; financing T-bill + 1%, 2 bp costs; taxes federal top rate + NIIT, no state, dividends untaxed for all designs (paper receives none); tax lots are taxed only at band trades, not on the simulation's daily-constant exposure drift. The 2026 account legs use logged diag readings, not a fresh read (no DIAG_TOKEN this session); sleeve-level attribution (loss_attribution, signal_attribution, decision journal probes) was NOT read and is owed. Five designs tried: any edge quoted is discounted for N = 4 alternatives.
+
+## Addendum 2026-12-17: one forward-looking design, F5 implied-volatility cut (pre-registered ~03:10Z, BEFORE the script ran)
+
+**Why this one.** Section 5 named the live rule's weak spot: a sudden fall from calm, entered at the 1.5x cap, because a 20-day window needs a week of large moves to register them (2015, 2018 Jan, 2026: V1 lost more than SPY). Every F1-F4 design still reads only past returns. The VIX is the market's own forward 30-day volatility and jumps on day 1 of a shock, so it is the theory-motivated candidate for exactly that failure (Moreira-Muir vol management; Carr-Wu variance risk premium). One design only, fixed here; it makes 5 alternatives tried in total, so the bootstrap bar becomes Bonferroni 5 (one-sided 1.0%).
+
+**F5:** E* = min(rule(sigma_20), rule(0.8 x VIX_close / 100)), the same rule, target 16%, cap 1.5, band 0.10, costs and financing as V1. It only ever CUTS relative to V1 (min); it adds back when both allow. The 0.8 is the textbook long-run ratio of S&P realized to implied volatility (VIX averages ~19.5, realized ~15.5), not fitted here. Decision at close t uses VIX at close t (published at the close; no lookahead), held over t -> t+1.
+
+**Data (the only sources this routine could reach, 2026-12-17):** FRED SP500 (S&P 500 price index, no dividends, 2016-12-19 -> 2026-12-16; FRED serves only 10 years), FRED VIXCLS, FRED DTB3 (3-month T-bill). The study's Yahoo inputs were refused (HTTP 429) and the repo's Alpaca price panel needs keys this session does not hold. So this addendum has an OUT-OF-SAMPLE LEG ONLY (2017-2026); the ship rule's 1993-2015 direction checks CANNOT be run and F5 CANNOT pass the ship rule from this run, whatever it shows. V1 is re-simulated on the same FRED price series so the comparison is like for like (price return understates both designs' growth by the dividend yield equally; the after-tax model taxes no dividends for anyone, as before).
+
+**Judged on (2017-01-01 -> 2026-12-16):** max drawdown, Ulcer, Sharpe, after-tax log growth (FIFO, same tax model), whipsaw (cuts below 0.75x and false exits), every 10%+ fall in the window (V1/F5 loss, sessions to first < 0.75x), the 2026 path, and the 21-day block bootstrap of after-tax growth F5 - V1.
+
+**PRIOR (stated before the run):**
+1. In this fall F5 goes below 0.75x weeks before V1: VIX was above 20 from about late October, so 0.8 x VIX >= 16% and F5 sat near or below 1.0x before the 11-05 day. 80%.
+2. F5 lowers 2017-2026 max drawdown by 1-4 pp (the 2020 and 2026 falls) and lowers the 2018 Jan / 2026 "sudden fall from calm" losses. 65%.
+3. F5 costs after-tax growth: VIX sits above realized most of the time (the variance risk premium), so F5 holds less than V1 in ordinary markets; -0.3 to -1.2 pp/yr vs V1. 75%. 
+4. Out-of-sample ship conditions (3 pp drawdown AND after-tax within 0.25 pp AND Sharpe within 0.02): 75% that F5 fails at least one, most likely after-tax growth. Even if it meets all three, it is NOT shippable from this run (no in-sample leg).
+
+### Addendum results (run 2026-12-17 ~03:20Z; S&P 500 price index 2017-01-03 -> 2026-12-16, FRED; `research/reaction_speed_vix_2026-12-17.json`)
+
+| 2017-2026, price return | CAGR | Sharpe | max DD | Ulcer | after-tax (FIFO) | mean exposure | trades/yr | cuts / false exits |
+|---|---|---|---|---|---|---|---|---|
+| S&P 500 held | 12.12 | 0.579 | −33.9 | 7.70 | 11.44 | 1.00 | 0 | — |
+| V1 live | 12.67 | 0.663 | −20.2 | 7.56 | 7.36 | 1.17 | 24 | 13 / 11 |
+| F5 VIX cut | 10.49 | 0.590 | −20.7 | 7.39 | 5.89 | 1.06 | 38 | 24 / 19 |
+
+Bootstrap, after-tax growth F5 − V1: **−1.47 pp/yr** (95% −3.33 to −0.23; one-sided p 0.067, above the Bonferroni-5 bar of 0.01, so "not significantly worse" by the study's own test, but every point estimate is worse).
+
+| fall (S&P price) | S&P | V1 | F5 | first < 0.75x: V1 / F5 |
+|---|---|---|---|---|
+| 2018 Jan-Feb | −10.2 | −12.9 | −11.6 | never / session 6 |
+| 2018 Q4 | −19.8 | −19.1 | −17.5 | 29 / 25 |
+| 2020 | −33.9 | −19.1 | −18.8 | 6 / 6 |
+| 2022 | −25.4 | −20.2 | −20.7 | 28 / 13 |
+| 2025 | −18.9 | −17.0 | −15.8 | 31 / 31 |
+| **2026 (10-06 → 12-15)** | **−11.8** | **−11.1** | **−11.7** | 29 / 22 |
+
+**This fall, day by day:** F5 was already off the cap at the top (1.28x vs 1.50x, VIX 15 x 0.8 = 12% vol), dropped to 1.0x on 10-16 when the VIX hit 20, and held 1.0-1.2x through October while V1 sat at 1.5x. It still lost as much: the S&P bounced (10-20/21, 10-27/28, 11-04) and F5 added back into each bounce, then took the 11-05 −4.4% day at 1.2x against V1's 1.24x. Both ended at about 0.5x.
+
+**Verdict against the prior:** (1) HELD — F5 cut about two weeks earlier in this fall; (2) FAILED — it did not lower the 2017-2026 max drawdown (−20.7 vs −20.2) and lost as much in this fall; (3) HELD in direction, worse than the range (−1.47 pp/yr vs the −0.3 to −1.2 predicted); (4) HELD — fails three of the out-of-sample ship conditions, and had no in-sample leg anyway. **F5 dies; no change.** Five designs have now been tried against the live rule; none beats it.
+
+**What this adds to the answer.** The VIX is the fastest honest alarm there is, and in this fall it rang two weeks before the 20-day window did. Acting on it bought nothing, because a fall that moves in steps with rebounds between them (like this one) makes an early cutter buy back into each bounce: F5 traded 38 times a year and made 19 false exits in ten years. Reacting faster only pays in a fall that keeps going without bounces, and nothing seen on day 3 says which kind it is.
