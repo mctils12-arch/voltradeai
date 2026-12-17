@@ -35,6 +35,11 @@ test("features carry rotation + direction flag; cones only for cameras with a he
   assert.equal(cones.features.length, 1);
 });
 
+test("cameras the source marks out of service are not drawn (no dead / construction frames on the map)", () => {
+  const fc = cameraFeatures([cam({ id: "a" }), cam({ id: "b", in_service: false })]);
+  assert.deepEqual(fc.features.map((f) => f.properties.id), ["a"]);
+});
+
 test("view cone points along the heading", () => {
   const ring = viewCone(37, -122, 90);
   const mid = ring[Math.floor(ring.length / 2)];

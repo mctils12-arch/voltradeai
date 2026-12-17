@@ -11,6 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import "./cameraViewer.css";
+import type Hls from "hls.js";
 import {
   type Box, type Camera, MAX_VIEWERS, StillRefresher, cameraById, allCameras, camerasAlongRoute, closeCameraViewer,
   defaultViewerSize, fitViewer, fmtAge, loadViewerBox, openCameraViewer, openCameraViewers, pinchResize, roadLabel,
@@ -88,7 +89,8 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
   const [z, setZ] = useState(() => ++zTop);
   const [img, setImg] = useState<{ url: string; ageMs: number | null; basis: string | null; stale: boolean; at: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [live, setLive] = useState(false);
+  // live video first wherever the source publishes a stream (falls back to the still on error)
+  const [live, setLive] = useState(() => !!cam.stream_url);
   const [now, setNow] = useState(() => Date.now());
   const urlRef = useRef<string | null>(null);
 
@@ -212,10 +214,8 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
   };
 
   const along = useMemo(() => camerasAlongRoute(allCameras(), cam.road?.ref), [cam.road?.ref]);
-  const canHls = useMemo(() => {
-    if (!cam.stream_url || typeof document === "undefined") return false;
-    return document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
-  }, [cam.stream_url]);
+  // HLS plays natively only in Safari; everywhere else (Chrome on Android, desktop) hls.js plays it
+  const canHls = useMemo(() => !!cam.stream_url && typeof document !== "undefined" && (nativeHls() || mseHls()), [cam.stream_url]);
 
   const ageMs = img?.ageMs == null ? null : img.ageMs + (now - img.at);
   const style: React.CSSProperties = expanded ? { zIndex: 120 } : { left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 32 + Math.min(z, 60) };
@@ -240,7 +240,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
       <div className="vt-cam-body" onPointerDown={onBodyDown} onPointerMove={onBodyMove} onPointerUp={onBodyUp} onPointerCancel={onBodyUp}>
         <div className="vt-cam-img">
           {live && canHls ? (
-            <video src={cam.stream_url!} autoPlay muted playsInline controls />
+            <LiveVideo src={cam.stream_url!} onFail={() => { setLive(false); setErr("Live video unavailable, showing the latest still"); }} />
           ) : img ? (
             <img src={img.url} alt={`Latest still from ${cam.name}`} draggable={false} />
           ) : (
@@ -304,3 +304,43 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
 }
 
 export { MAX_VIEWERS };
+
+const nativeHls = () => document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "";
+const mseHls = () => typeof window !== "undefined" && typeof (window as any).MediaSource !== "undefined";
+
+/** One HLS player: native where the browser has it, hls.js (loaded on first use) elsewhere.
+ *  Torn down on close / toggle so no stream keeps downloading. */
+function LiveVideo({ src, onFail }: { src: string; onFail: () => void }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  const failRef = useRef(onFail);
+  failRef.current = onFail;
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    let hls: Hls | null = null;
+    let dead = false;
+    const fail = () => { if (!dead) failRef.current(); };
+    if (nativeHls()) {
+      v.src = src;
+      v.addEventListener("error", fail);
+    } else {
+      void import("hls.js").then(({ default: H }) => {
+        if (dead) return;
+        if (!H.isSupported()) { fail(); return; }
+        hls = new H({ lowLatencyMode: true, maxBufferLength: 10, backBufferLength: 0 });
+        hls.on(H.Events.ERROR, (_e, d) => { if (d.fatal) fail(); });
+        hls.loadSource(src);
+        hls.attachMedia(v);
+      }).catch(fail);
+    }
+    void v.play?.().catch(() => { /* autoplay muted; ignore a blocked play */ });
+    return () => {
+      dead = true;
+      v.removeEventListener("error", fail);
+      hls?.destroy();
+      v.removeAttribute("src");
+      v.load();
+    };
+  }, [src]);
+  return <video ref={ref} autoPlay muted playsInline controls />;
+}

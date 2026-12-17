@@ -126703,3 +126703,9 @@ VERIFIED: 19 new adapter tests (fixtures of the real feeds) + roadSnap test; exi
 NOT DONE / QUEUED: see research/wishlist.md 2026-12-16 "Cameras gov/intl — queued sources".
 ROLLBACK TRIGGER: an image from a non-owner camera, upstream rate complaints (Digitraffic 60/min), or a heading shown where the source publishes none -> disable that cameras_<source> layer and revert its adapter commit.
 STARVED: yes — queued sources need keys or terms answers.
+
+## 2026-12-17 [PRODUCT] Cameras: every built source on the map + real live video (v1.0.1756)
+Territory: T-CLIENT + server/cameraAdapters. Human report: "cameras not live, some off or under construction, only California".
+Root causes found: (1) only Caltrans was on main — claude/cameras-us-dot and claude/cameras-gov-intl were finished and pushed 2026-12-16 but never opened as PRs (FINISH WHAT WAS STARTED); (2) the viewer offered live video only where the browser plays HLS natively (Safari), so on Chrome/Android (the human's S24) no camera ever had a "Live video" control; (3) cameras the source marks out of service were drawn grey and opened on a dead frame.
+Change: both branches merged onto main (height bands + layer_sources rows added for the 13 new camera layers, per the #2118/#2099 ratchets); viewer plays the source's HLS through hls.js where there is no native HLS, opens on live video when the source publishes a stream and falls back to the still on any stream error; out-of-service cameras left off the map. Caltrans D4 probe: 195 of 779 cameras list a stream, 12 of the first 40 stream URLs answered 200 (CORS *), so the fallback matters.
+Still awaiting free API keys (no cameras until set in Railway): OHGO_API_KEY, GA511_API_KEY, AZ511_API_KEY, NV511_API_KEY, ID511_API_KEY, UDOT_TRAFFIC_API_KEY. STARVED: no.

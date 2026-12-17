@@ -91,7 +91,9 @@ export function cameraIconFor(c: Pick<Camera, "heading_deg">): CameraIcon {
 export function cameraFeatures(cams: readonly Camera[]) {
   return {
     type: "FeatureCollection" as const,
-    features: cams.map((c) => {
+    // a camera its owner marks out of service shows a dead/"under construction" frame;
+    // it is left off the map rather than drawn as a camera you can't watch
+    features: cams.filter((c) => c.in_service).map((c) => {
       const ic = cameraIconFor(c);
       return {
         type: "Feature" as const,
