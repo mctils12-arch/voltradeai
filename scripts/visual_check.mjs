@@ -1776,6 +1776,134 @@ async function openTimeMachineFromSearch(page, { ordinary = false } = {}) {
   return { ok: true, fails, framed };
 }
 
+// ── ON A PHONE NO MAP CONTROL COVERS ANOTHER ([REPAIR] 2026-12-17) ──────────
+// Owner's standing rule: "Cards are compact and expandable, stay draggable, never cover other UI and never go
+// off-screen." The PREMIUM EXPERIENCE STANDARD: "mobile-flawless at 390px, always". The `phoneoverlap` battery
+// opens four states a phone reaches in two or three taps. Three were seen covered in screenshots on 2026-12-16
+// (the Time Machine: the HISTORICAL badge over the layers button; the analyst: the north-lock button and the Legend
+// pill on the sheet; the layers sheet: the north-lock button on a row's on/off switch); the fourth, the year bar of
+// the nuclear-test and earthquake-history layers, was first driven in a browser by this battery (it ran under the
+// Legend pill and the north-lock button). All four failed on main, at both sizes. The battery reads the page with
+// these two lists.
+// PO_CONTROLS: every control the check knows, by name. One that is on screen must be inside the map page, on top at
+// its own centre, and its box must meet no other listed control's box (a control inside another, the badge's button
+// in the badge, is not a meeting). `many` lists every match; `within` counts a match only while it lies whole inside
+// that scroller's visible box (a row scrolled out of a sheet is not on screen).
+const PO_CONTROLS = [
+  { name: "the layers button", sel: ".vt-map-fab", floats: true },
+  { name: "the north-lock button", sel: "[data-vt-nav-fab]", floats: true },
+  { name: "the 2D / 3D switch", sel: "[data-vt-globe]", floats: true },
+  { name: "the search field", sel: ".vt-map-search-field", floats: true },
+  { name: "the Legend pill", sel: ".vt-legend-float", floats: true },
+  { name: "the HISTORICAL badge", sel: '[data-testid="time-axis-badge"]', floats: true },
+  { name: 'the badge\'s "Back to live"', sel: '[data-testid="time-axis-badge"] .vt-time-axis-badge-live' },
+  { name: "the Time Machine's close button", sel: ".vt-timescrub-header button", within: ".vt-timescrub-panel" },
+  { name: "the Time Machine's layer select", sel: "[data-vt-timescrub-layer]", within: ".vt-timescrub-panel" },
+  { name: "the Time Machine's play button", sel: "[data-vt-timescrub-play]", within: ".vt-timescrub-panel" },
+  { name: "the Time Machine's slider", sel: "[data-vt-timescrub-slider]", within: ".vt-timescrub-panel" },
+  { name: "the analyst's close button", sel: ".vt-analyst-head button" },
+  { name: "the analyst's input", sel: "[data-vt-analyst-input]" },
+  { name: "the analyst's send button", sel: ".vt-analyst-send" },
+  { name: "the layers sheet's header button", sel: ".vt-layer-panel-head button", many: true },
+  { name: "a layers sheet row's switch", sel: '.vt-layer-panel [role="switch"]', many: true, within: ".vt-layer-panel" },
+  { name: "the year bar's play button", sel: ".vt-nuke-timebar .vt-preset-pill" },
+  { name: "the year bar's handle", sel: '.vt-nuke-timebar input[type="range"]' },
+  { name: "the status line", sel: ".vt-map-statusbar", passive: true },
+];
+// PO_SURFACES: the sheet or bar each state opens. No floating control (`floats` above) may lie on one. One pair is
+// the design and is not counted: the search field lies over the layers sheet's header row, short of its three
+// buttons (index.css, "phone: the search field lies over the open sheet's header row"); the field against those
+// buttons is checked like every other pair of controls. The status line is `passive`: it is written, not pressed, and
+// a bottom sheet covers it by design (the analyst's, the layers sheet); it is only held against the year bar.
+const PO_SURFACES = [
+  { name: "the Time Machine sheet", sel: ".vt-timescrub-panel" },
+  { name: "the analyst sheet", sel: ".vt-analyst-panel" },
+  { name: "the layers sheet", sel: ".vt-layer-panel" },
+  { name: "the year bar", sel: ".vt-nuke-timebar", holdsPassive: true },
+];
+const PO_DESIGNED = new Set(["the search field|the layers sheet"]);
+/** Read every listed control and surface that is on screen. Returns { controls, surfaces, inside, chrome, page }. */
+const readPhoneOverlap = (page) => page.evaluate(({ controls, surfaces }) => {
+  const root = document.querySelector(".vt-map-page");
+  const pg = root?.getBoundingClientRect() ?? null;
+  const r1 = (n) => Math.round(n * 10) / 10;
+  const shown = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el); const r = el.getBoundingClientRect();
+    return cs.display !== "none" && cs.visibility !== "hidden" && r.width > 1 && r.height > 1;
+  };
+  const box = (el) => { const r = el.getBoundingClientRect(); return { l: r1(r.left), t: r1(r.top), r: r1(r.right), b: r1(r.bottom), w: r1(r.width), h: r1(r.height) }; };
+  const els = [];
+  const out = [];
+  for (const c of controls) {
+    const scroller = c.within ? document.querySelector(c.within) : null;
+    const sb = scroller ? scroller.getBoundingClientRect() : null;
+    let n = 0;
+    for (const el of document.querySelectorAll(c.sel)) {
+      if (!shown(el)) continue;
+      const r = el.getBoundingClientRect();
+      // a control of a scrolling sheet counts while it lies whole inside the sheet's visible box and the window
+      if (sb && !(r.left >= sb.left - 0.5 && r.right <= sb.right + 0.5 && r.top >= sb.top - 0.5 && r.bottom <= Math.min(sb.bottom, innerHeight) + 0.5)) continue;
+      n++;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const on = !!hit && (hit === el || el.contains(hit));
+      els.push(el);
+      out.push({ name: c.many ? `${c.name} ${n} (${(el.getAttribute("aria-label") || el.closest("[data-vt-layer]")?.getAttribute("data-vt-layer") || "").slice(0, 40)})` : c.name,
+        kind: c.name, floats: !!c.floats, passive: !!c.passive, disabled: !!el.disabled, ...box(el), hit: on,
+        under: on || !hit ? null : `<${hit.tagName.toLowerCase()} class='${String(hit.className?.baseVal ?? hit.className).slice(0, 40)}'>`,
+        opacity: Number(getComputedStyle(el).opacity),
+        inPage: !!pg && r.left >= pg.left - 0.5 && r.right <= pg.right + 0.5 && r.top >= pg.top - 0.5 && r.bottom <= pg.bottom + 0.5 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5 });
+      if (!c.many) break;
+    }
+  }
+  // pairs where one control is inside the other (never a meeting of two controls)
+  const inside = [];
+  for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) if (els[i].contains(els[j]) || els[j].contains(els[i])) inside.push(`${i}:${j}`);
+  const surf = [];
+  for (const s of surfaces) {
+    const el = document.querySelector(s.sel);
+    if (!shown(el)) continue;
+    surf.push({ name: s.name, holdsPassive: !!s.holdsPassive, ...box(el), holds: els.map((e, i) => (el.contains(e) ? i : -1)).filter((i) => i >= 0) });
+  }
+  const badgeText = document.querySelector('[data-testid="time-axis-badge"] span');
+  const bt = badgeText && shown(badgeText) ? { text: (badgeText.textContent || "").trim(), font: parseFloat(getComputedStyle(badgeText).fontSize),
+    cut: badgeText.scrollWidth > badgeText.clientWidth + 1 || badgeText.scrollHeight > badgeText.clientHeight + 1 } : null;
+  return { controls: out, surfaces: surf, inside, chrome: root?.getAttribute("data-vt-chrome") ?? null, badgeText: bt,
+    page: pg ? { l: r1(pg.left), t: r1(pg.top), r: r1(pg.right), b: r1(pg.bottom) } : null, vw: innerWidth, vh: innerHeight };
+}, { controls: PO_CONTROLS, surfaces: PO_SURFACES });
+/** The failures of one reading: `need` names the controls and surfaces the state must show (a state that did not
+ *  open must not pass for want of anything to compare). Boxes are in window pixels; a meeting is more than 0.5 px
+ *  of shared area on both axes. */
+function phoneOverlapFailures(s, need) {
+  const failures = [];
+  const meet = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+  const at = (c) => `${c.l},${c.t} to ${c.r},${c.b}`;
+  for (const n of need) {
+    if (!s.controls.some((c) => c.kind === n) && !s.surfaces.some((x) => x.name === n)) failures.push(`${n} is not on screen`);
+  }
+  if (s.chrome === "hidden") failures.push("the map's controls were faded when the page was read (the Legend could not be judged)");
+  for (const c of s.controls) {
+    if (c.passive) continue;
+    if (!c.inPage) failures.push(`${c.name} leaves the map page (${at(c)}; the page is ${s.page ? `${s.page.l},${s.page.t} to ${s.page.r},${s.page.b}` : "missing"})`);
+    if (!c.hit) failures.push(`${c.name} is covered: ${c.under || "nothing"} is on top at its centre (${at(c)})`);
+    if (c.opacity < 0.99 && !c.disabled) failures.push(`${c.name} is drawn at opacity ${c.opacity} (faded, and it is not a disabled control)`);
+  }
+  for (let i = 0; i < s.controls.length; i++) for (let j = i + 1; j < s.controls.length; j++) {
+    const a = s.controls[i], b = s.controls[j];
+    if (a.passive || b.passive || s.inside.includes(`${i}:${j}`)) continue;
+    if (meet(a, b)) failures.push(`${a.name} (${at(a)}) and ${b.name} (${at(b)}) cover each other`);
+  }
+  for (const sf of s.surfaces) {
+    s.controls.forEach((c, i) => {
+      if (sf.holds.includes(i) || !meet(c, sf)) return;
+      if (c.passive ? !sf.holdsPassive : !c.floats) return;
+      if (PO_DESIGNED.has(`${c.name}|${sf.name}`)) return;
+      failures.push(`${c.name} (${at(c)}) lies on ${sf.name} (${at(sf)})`);
+    });
+  }
+  return failures;
+}
+
 // ── THE WAY INTO THE MAP SETTINGS (2026-12-16) ──────────────────────────────
 // Owner's layout: "Style presets, fullscreen, units, exaggeration: one settings popover behind a gear in the layers
 // sheet." The fullscreen button and the base-map-style menu left the left rail (it holds the 2D/3D button alone);
@@ -17750,6 +17878,159 @@ async function main() {
     console.log(`[mapsearch] ${JSON.stringify(msInfo)}`);
     results.push({ page: "data-mapsearch", width: 1440, label: "map-search", screenshot: path.join(OUT, "data-mapsearch-airline-1440.png"),
                    tti: null, perf: {}, failures: msFailures, warnings: [], info: msInfo });
+  }
+
+  // ── ON A PHONE NO MAP CONTROL COVERS ANOTHER ([REPAIR] 2026-12-17; the lists and the rule are PO_CONTROLS,
+  // PO_SURFACES and phoneOverlapFailures, above). Four states, each opened the way a person opens it, on a fresh
+  // page, at 390x844 and at 412x915 (the owner's phone):
+  //   1 the Time Machine (search sheet, "Replay this view"): the HISTORICAL badge is up;
+  //   2 the analyst (search sheet, "Ask the analyst");
+  //   3 the layers sheet (the layers button);
+  //   4 the year bar (the layers button, the Nuclear tests row's switch, the sheet closed again).
+  // In each, every listed control that is on screen is inside the page, on top at its centre, and meets no other;
+  // no floating control lies on the sheet or bar the state opened; the controls the state must show are there.
+  // State 1 also holds the badge to what a person needs of it: "Back to live" is a 44 px target and the replayed
+  // date and time are written whole. In states 1, 2 and 4 the Legend pill is then opened where it stands and the
+  // same rule is read again with the open Legend in the pill's place. `--page phoneoverlap` runs this battery alone.
+  if (!only || only === "data" || only === "phoneoverlap") {
+    const poFailures = [];
+    const poInfo = {};
+    const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+    for (const l of reg.layers) if (l.id === "vessels") l.status = "live"; // the Time Machine's entry replays planes and ships
+    PAGE_FIXTURES = { "/api/data/layers": reg };
+    const PO_REST = ["the layers button", "the north-lock button", "the 2D / 3D switch"];
+    const PO_STATES = [
+      { id: "time-machine", words: "Time Machine open",
+        need: [...PO_REST, "the Legend pill", "the HISTORICAL badge", 'the badge\'s "Back to live"', "the Time Machine sheet", "the Time Machine's close button", "the Time Machine's layer select"],
+        open: async (page, fail) => {
+          const t = await openTimeMachineFromSearch(page);
+          for (const f of t.fails) fail(f);
+          if (!(await page.waitForSelector("[data-vt-timescrub-replaying]", { timeout: 12000 }).catch(() => null))) fail("the panel did not open on a replay from the sheet's entry");
+          if (!(await page.waitForSelector('[data-testid="time-axis-badge"]', { timeout: 6000 }).catch(() => null))) fail("the HISTORICAL badge did not come up with the replay");
+        } },
+      { id: "analyst", words: "analyst open",
+        need: [...PO_REST, "the Legend pill", "the analyst sheet", "the analyst's close button", "the analyst's input", "the analyst's send button"],
+        open: async (page, fail) => {
+          const a = await openAnalystFromSearch(page);
+          for (const f of a.fails) fail(f);
+          if (!(await page.waitForSelector("[data-vt-analyst-input]", { timeout: 8000 }).catch(() => null))) fail("the pane did not open from the sheet's entry");
+        } },
+      { id: "layers-sheet", words: "layers sheet open",
+        need: ["the north-lock button", "the 2D / 3D switch", "the search field", "the layers sheet", "the layers sheet's header button", "a layers sheet row's switch"],
+        open: async (page, fail) => {
+          await page.locator(".vt-map-fab").first().tap({ timeout: 4000 }).catch((e) => fail(`the layers button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+          if (!(await page.waitForSelector(".vt-layer-panel", { timeout: 4000 }).catch(() => null))) fail("the layers sheet did not open");
+        } },
+      { id: "year-bar", words: "year bar up",
+        need: [...PO_REST, "the search field", "the Legend pill", "the year bar", "the year bar's play button", "the year bar's handle", "the status line"],
+        open: async (page, fail) => {
+          await page.locator(".vt-map-fab").first().tap({ timeout: 4000 }).catch((e) => fail(`the layers button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+          if (!(await page.waitForSelector(".vt-layer-panel", { timeout: 4000 }).catch(() => null))) { fail("the layers sheet did not open"); return; }
+          // the Nuclear tests row is in a folded group on a phone: unfold groups, as a person does, until it is there
+          const row = page.locator('[data-vt-layer="nucleartests"]').first();
+          for (let i = 0; i < 16 && !(await row.count()); i++) {
+            const head = page.locator('.vt-layer-panel .vt-layer-group-head[aria-expanded="false"]').first();
+            if (!(await head.count())) break;
+            await head.evaluate((el) => el.scrollIntoView({ block: "center" }), null, { timeout: 2000 }).catch(() => {});
+            await head.tap({ timeout: 2000 }).catch(() => {});
+            await page.waitForTimeout(120);
+          }
+          if (!(await row.count())) { fail("the Nuclear tests row is not in the layers sheet (its group could not be unfolded)"); return; }
+          const sw = row.locator('[role="switch"]').first();
+          await row.evaluate((el) => el.scrollIntoView({ block: "center" }), null, { timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(150);
+          await sw.tap({ timeout: 4000 }).catch((e) => fail(`the Nuclear tests switch could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+          if (!(await page.waitForSelector(".vt-nuke-timebar", { timeout: 4000 }).catch(() => null))) fail("the year bar did not come up with the Nuclear tests layer on");
+          await page.locator('[aria-label="Collapse layers panel"]').tap({ timeout: 4000 }).catch((e) => fail(`the layers sheet's close button could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+          await page.waitForSelector(".vt-layer-panel", { state: "detached", timeout: 4000 }).catch(() => fail("the layers sheet did not close from its own button"));
+        } },
+    ];
+    // VT_PO_EXTRA="360x780,600x900" adds viewports to a run by hand (to look at another phone); CI runs the two.
+    const poExtra = (process.env.VT_PO_EXTRA || "").split(",").map((x) => x.trim().match(/^(\d+)x(\d+)$/)).filter(Boolean).map((m) => ({ w: Number(m[1]), h: Number(m[2]) }));
+    for (const vp of [{ w: 390, h: 844 }, { w: 412, h: 915, s24: true }, ...poExtra]) {
+      const tag = vp.s24 ? "s24" : String(vp.w);
+      for (const st of PO_STATES) {
+        const fail = (m) => poFailures.push(`phone overlap @${tag} (${st.words}): ${m}`);
+        const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.s24 ? 2 : 1, isMobile: true, hasTouch: true });
+        const page = await ctx.newPage();
+        const errs = [];
+        page.on("pageerror", (e) => errs.push(e.message));
+        try {
+          await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.continue() : route.abort()));
+          await page.addInitScript(() => {
+            try {
+              sessionStorage.setItem("vt-gov-off", "1");
+              localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["aircraft"], camera: { lng: -40, lat: 30, zoom: 2.2, bearing: 0, pitch: 0 } }));
+            } catch (e) { window.__vtPoStorageError = String(e?.message || e); }
+          });
+          await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 30000 });
+          for (let i = 0; i < 80; i++) {
+            if (await page.evaluate(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton") && !!document.querySelector("[data-vt-map-search]"))) break;
+            await page.waitForTimeout(250);
+          }
+          await page.waitForTimeout(1500);
+          const stored = await page.evaluate(() => window.__vtPoStorageError || null);
+          if (stored) fail(`the saved view could not be written before the page loaded (${stored}): the state below is not the one named`);
+          await st.open(page, fail);
+          await page.waitForTimeout(600); // the sheet's 0.18 s entrance has finished
+          // the Legend fades with nothing happening: read the page with the controls back, as a person about to press one has them
+          let read = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            await wakeChrome(page);
+            read = await readPhoneOverlap(page);
+            if (read.chrome !== "hidden") break;
+            await page.waitForTimeout(200);
+          }
+          await page.screenshot({ path: path.join(OUT, `data-phoneoverlap-${st.id}-${tag}.png`), animations: "disabled" }).catch(() => {});
+          for (const f of phoneOverlapFailures(read, st.need)) fail(f);
+          if (st.id === "time-machine") {
+            const live = read.controls.find((c) => c.kind === 'the badge\'s "Back to live"');
+            if (live && (live.w < 43.5 || live.h < 43.5)) fail(`"Back to live" is ${live.w}x${live.h} px (a 44 px touch target is the floor)`);
+            const bt = read.badgeText;
+            if (!bt) fail("the HISTORICAL badge shows no text");
+            else {
+              if (!/^HISTORICAL — \d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/.test(bt.text)) fail(`the badge reads "${bt.text}"`);
+              if (bt.cut) fail(`the badge's text is cut ("${bt.text}" does not fit its box): the replayed date and time must be readable whole`);
+              if (bt.font < 10.5) fail(`the badge's text is written at ${bt.font} px`);
+            }
+          }
+          // "stays in reach" means it still works where it was put: the Legend pill opens from where it stands, and
+          // open (a card between the two button columns) it covers no control and lies on no sheet or bar; then it
+          // closes again. (With the layers sheet open the Legend steps aside by design: nothing to open.)
+          if (st.id !== "layers-sheet") {
+            const head = page.locator(".vt-legend-float .vt-legend-head").first();
+            let pressed = true;
+            await head.tap({ timeout: 3000 }).catch((e) => { pressed = false; fail(`the Legend pill could not be pressed (${String(e?.message || e).split("\n")[0]})`); });
+            if (pressed) {
+              if (!(await page.waitForSelector(".vt-legend-float .vt-legend-body", { timeout: 3000 }).catch(() => null))) fail("the Legend did not open from its pill");
+              else {
+                await page.waitForTimeout(250);
+                const open = await readPhoneOverlap(page);
+                await page.screenshot({ path: path.join(OUT, `data-phoneoverlap-${st.id}-legend-${tag}.png`), animations: "disabled" }).catch(() => {});
+                for (const f of phoneOverlapFailures(open, ["the Legend pill"])) fail(`with the Legend open: ${f.replaceAll("the Legend pill", "the open Legend")}`);
+                const card = open.controls.find((c) => c.kind === "the Legend pill");
+                if (card && card.h < 100) fail(`with the Legend open: the open Legend is ${card.w}x${card.h} px (too short to read anything in)`);
+                poInfo[`${st.id}_legend_${tag}`] = card ? `${card.l},${card.t} ${card.w}x${card.h}` : "not on screen";
+                await head.tap({ timeout: 3000 }).catch((e) => fail(`the open Legend's head could not be pressed (${String(e?.message || e).split("\n")[0]})`));
+                await page.waitForSelector(".vt-legend-float .vt-legend-body", { state: "detached", timeout: 3000 }).catch(() => fail("the Legend did not close from its head"));
+              }
+            }
+          }
+          // the 2D / 3D switch stands where this state puts it (viewSwitchChecks knows each state's spot); with the
+          // year bar up it has never been pressed in a browser: one press there switches the projection, a second switches it back
+          for (const f of (await viewSwitchChecks(page, { press: (loc) => loc.tap({ timeout: 4000 }), toggle: st.id === "year-bar" })).fails) fail(f);
+          poInfo[`${st.id}_${tag}`] = [...read.controls.map((c) => `${c.name} ${c.l},${c.t} ${c.w}x${c.h}`), ...read.surfaces.map((s) => `[${s.name} ${s.l},${s.t} ${s.w}x${s.h}]`)].join("; ");
+          if (errs.length) fail("page errors: " + errs.slice(0, 3).join(" | "));
+        } catch (e) {
+          fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
+        }
+        await ctx.close();
+      }
+    }
+    PAGE_FIXTURES = {};
+    console.log(`[phoneoverlap] ${JSON.stringify(poInfo)}`);
+    results.push({ page: "data-phoneoverlap", width: 390, label: "phone-overlap", screenshot: path.join(OUT, "data-phoneoverlap-time-machine-390.png"),
+                   tti: null, perf: {}, failures: poFailures, warnings: [], info: poInfo });
   }
 
   // ── A LONG WATCH ([RULE-REVIEW] 2026-12-16, measurement only; GridVision
