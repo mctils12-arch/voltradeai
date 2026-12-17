@@ -173,6 +173,7 @@ import { bootLazyPricesBackfill } from "./lazyPricesBackfill";
 import { bootEarningsQoq } from "./earningsQoq";
 import { bootFilings13fClusters } from "./filings13fClusters";
 import { bootSnapshotRefresh } from "./snapshotRefresh";
+import { bootImageryWeekly } from "./imageryWeekly";
 import { bootNasrRefresh } from "./nasrRefresh";
 import { bootDtccTrsPanel } from "./dtccTrsPanel";
 import { bootDtccTrsGate2 } from "./dtccTrsGate2";
@@ -1716,6 +1717,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // serve the newer of that copy and the bundled one. VOLTRADE_SNAPSHOT_REFRESH=0
   // stops the job and the readers' use of the volume copies.
   bootSnapshotRefresh();
+  // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
+  // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
+  // VOLTRADE_IMAGERY_WEEKLY=0 disables.
+  bootImageryWeekly();
   // FAA NASR cycle refresh (2026-12-06, server/nasrRefresh.ts): nightly build of the
   // cycle in effect and the next; the readers switch at the 0901Z rollover.
   // VOLTRADE_NASR_REFRESH=0 stops the job and the readers' use of the volume.

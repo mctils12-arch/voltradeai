@@ -549,6 +549,22 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     },
     disabledReason: "VOLTRADE_EVENT_STUDY off",
   },
+  {
+    // imageryWeekly.ts bootImageryWeekly (Map Master Prompt Part 18, 2026-12-16):
+    // 30-min tick, acts Saturday 16:00-22:00 ET once per ISO week (read from
+    // last_run.json, written at a run's end, so a cut run retries) — Sentinel-2
+    // capture dates per watched site, the GIBS polar bake date, and the
+    // tower-detector retrain asked of the cost-cap gate (skipped without a key).
+    id: "imagery_weekly", label: "Imagery refresh + GRID VISION retrain attempt (weekly, Sat 16:00-22:00 ET)",
+    source: "server/imageryWeekly.ts", kind: "interval", window: { kind: "always" },
+    cadenceMs: 7 * 24 * HOUR, graceMs: 2 * 24 * HOUR, maxRunMs: 1 * HOUR,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_IMAGERY_WEEKLY;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_IMAGERY_WEEKLY off",
+  },
 ];
 
 // ── calendar ────────────────────────────────────────────────────────────────

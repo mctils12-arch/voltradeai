@@ -28,6 +28,7 @@ import { inWalkforwardWindow } from "../server/walkforward";
 import { inEdgeP2Window } from "../server/edgeP2";
 import { inLazyPricesWindow } from "../server/lazyPrices";
 import { inEventStudyWindow } from "../server/eventStudy";
+import { inImageryWeeklyWindow } from "../server/imageryWeekly";
 import { inGithubGate2Window } from "../server/githubGate2";
 import { inCompletenessWindow as inForm4Window } from "../server/edgarForm4Completeness";
 import { in13FCompletenessWindow } from "../server/edgar13fCompleteness";
@@ -51,6 +52,7 @@ const SCAN_LIMIT_MS = 8 * 24 * 60 * MIN;
  *  chance (experiments.md 2026-12-10 jw-1 table). */
 export const WEEKLY_RECOVERS: Readonly<Record<string, string>> = {
   github_gate2_weekly: "Mon/Tue 19:00-20:00 ET catch-up for an errored Sunday run (gateCatchup.ts)",
+  imagery_weekly: "imageryWeekly.ts: the week is read from last_run.json, written at a run's end, so a cut run retries on the next 30-min tick inside Sat 16:00-22:00 ET (a cut in the window's last half hour still waits a week)",
 };
 export const LOSES_A_WEEK: Readonly<Record<string, string>> = {
   walkforward_weekly: "walkforward.ts: in-memory lastAttemptWeek, Sat/Sun 06:00-16:00 ET",
@@ -95,6 +97,7 @@ const MODULE_WINDOWS: Readonly<Record<string, { open: (ms: number) => boolean; w
   edge_p2_weekly: { open: inEdgeP2Window, where: "edgeP2.inEdgeP2Window" },
   lazy_prices_weekly: { open: inLazyPricesWindow, where: "lazyPrices.inLazyPricesWindow" },
   event_study_weekly: { open: inEventStudyWindow, where: "eventStudy.inEventStudyWindow" },
+  imagery_weekly: { open: inImageryWeeklyWindow, where: "imageryWeekly.inImageryWeeklyWindow" },
   github_gate2_weekly: { open: inGithubGate2Window, where: "githubGate2.inGithubGate2Window" },
   form4_completeness_nightly: { open: inForm4Window, where: "edgarForm4Completeness.inCompletenessWindow" },
   filings13f_completeness_nightly: { open: in13FCompletenessWindow, where: "edgar13fCompleteness.in13FCompletenessWindow" },
