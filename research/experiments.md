@@ -126546,3 +126546,74 @@ RESULT: live smoke from this session (keyless, no spend): 87 captures over 16 si
 BLOCKED (stated, not faked): automatic weekly RETRAINING. A launch needs (a) the gate and ledger in the runtime (both git/session-side), (b) a watchdog that outlives the launch (Option B, server-side, research/runpod_ledger.md) and (c) a result path that is not a git branch read by `git ls-remote` from a checkout. Until the owner picks Option B (or keeps Option A), the weekly job records the gate's answer and a session launches by hand. Pixel-level Cushing tank-fill on Railway would need rasterio in requirements.txt plus a volume home for that archive — not done.
 ROLLBACK TRIGGER: the job's row errored two weeks running for a reason in this code, or any sign it touched RunPod -> VOLTRADE_IMAGERY_WEEKLY=0, then revert.
 STARVED: yes — Option B watchdog (owner decision), rasterio-in-image decision for the tank-fill pixels.
+
+## (carried from PR #2000's branch, written 2026-12-08; it never reached main; the arbiter ships tonight as v1.0.1752, see the 2026-12-17 entry below)
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + test, client/src/lib/panelLayout.ts, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1647 (set at the lead's call).
+ASK (the lead): floating panels on /data must not cover each other or leave the window (Standing UI Law, Rendering & Motion Law checklist). Evidence in tonight's 1440 harness screenshots: the Legend over the open Time Machine and the altitude profile; the collapsed Legend chip over an open card; at 768 with the layers panel open, the compass and pan pad over an open card. Reproduce first, then fix with the existing layout machinery; keep a user's own dragged position unless it collides or is off-page; no fixed pixel hacks per width.
+PRIOR: a handful of pairs at 1440/768. Expected: the phone sheets would be clean.
+REPRODUCED (new PANELS APART battery, main's client at d8cf797): 84 failures at 1440 / 768 / 390 / S24, plus the default page at 1440 and 768. Combinations: the page as it opens (Legend open, with and without the layers panel); card + Legend open / collapsed; card + layers panel (768+); folded card + Time Machine + Legend; Time Machine + Legend.
+- the altitude profile (a bottom dock) under the card (352x130 at 1440), the Time Machine (300x145), the nav cluster (140x35) and the Legend;
+- the Legend over the card (222x411 open at 1440);
+- at 768 with the layers panel, the nav cluster over the card (140x363), and on the default page the Legend 12 px into the pan pad;
+- the profile over the scale/date status bar;
+- on phones: the card sheet's last 51 px under the profile bar; the sheet over the layers button and the left rail; the folded card's pill over the layers and compass buttons; the Legend chip over the pill.
+Prior wrong about phones.
+FIX: lib/panelArbiter.ts.
+- Ranked panels:
+  1. an open rail menu;
+  2. the profile dock;
+  3. the open card (only shortened);
+  4. the layers / compass buttons, rail and status bar (stepped aside under a sheet);
+  5. the layers panel;
+  6. the Time Machine (shortened or moved);
+  7. the folded pill (moved);
+  8. the nav cluster;
+  9. the Legend (moved, shortened, stepped aside).
+  4 px between panels.
+- Each lower panel that meets a higher one, or leaves the window, is first shortened in place (shrinkToClear). Otherwise it is moved to the nearest clear spot (placeClear), else moved shorter, else stepped aside (data-vt-crowded, hidden).
+- Every pass starts from home: only the properties the arbiter wrote, and nothing else changed since, go back. A displacement is never saved, so the user's own spot stands whenever it is clear (the battery asserts it at 1440 and 768).
+- DOM-driven, once a frame at most, only when a panel's drawn box changed. Never during a hand drag (panelLayout.isPanelDragging); a hand on a moved panel takes it from where it is. No map events.
+- The existing per-width !important docking rules stay as the panels' home spots; the arbiter overrides them only while a collision lasts.
+RESULT: PANELS APART: 0 failures on the branch, 84 on main.
+Full `--page data` on the final branch: 0 hard failures. The full runs caught four problems the battery then learned (each its own commit):
+- a moved panel held at its collapsed height drew its content past the window;
+- the Legend landed on the status bar;
+- the Legend sat under an open style menu;
+- the map controls stepped aside behind the layers panel.
+LEFT OUT: transient toasts (the software-renderer notice) are not arbitrated; they still lie over panels for their few seconds.
+TESTS: panelArbiter.test.ts (7): intersection / inside; the measured 1440 Legend case placed right of the card above the profile; clear-spot, no-room, off-page; shrinkToClear cases; the ranking; isPanelDragging from press to release.
+STARVED: no.
+
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + watch test, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt) — #2000 follow-up
+VERSION: v1.0.1647 (same PR as the arbiter).
+ASK (the lead's review of #2000): the arbiter may do NO layout read on a frame where no panel appeared, went, moved or changed size. It observed the whole map page, and the page mutates every frame while the camera moves.
+PRIOR: tens of reads per second during a pan.
+MEASURED (new harness step, 1440, Legend and card open, 3 s camera pan, getBoundingClientRect calls on arbitrated panels):
+- 112 reads on the branch before the change (about 37 per second);
+- 0 after.
+FIX: observers on the panels themselves:
+- one subtree childList observer that acts only when an added or removed node is or contains a panel;
+- a ResizeObserver on each panel and its parts;
+- attribute observers (class/style/open) on the panel elements and on the page root;
+- transitionend / animationend on the panels;
+- pointerup and window resize.
+Once-per-frame coalescing and disconnect-while-writing are kept. No polling was needed.
+TESTS: panelArbiter.watch.test.ts, a counting fake DOM:
+- 120 frames of churn elsewhere give 0 passes and 0 layout reads;
+- each panel change gives exactly one pass.
+STARVED: no.
+
+## 2026-12-17 (~00:40Z, nightly [PRODUCT] run) [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + 2 tests, client/src/lib/panelLayout.ts, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — FINISH WHAT WAS STARTED: PR #2000 (the panel arbiter) rebased onto main v1.0.1751 and shipped; PR #2014 (Legend avoids the layers panel) closed as superseded
+VERSION: v1.0.1752.
+SESSION START: open PRs 4 (under 10): #1973 and #2049 manual-review (Mike's, reported not touched); #2000 and #2014 non-manual, 8 days old, both T-CLIENT, both rewriting overlay placement in datamap.tsx (queued for one reconciliation pass by the 12-15 and 12-16 nightly runs). No other claude/ PR open on these files. This run takes that pass before any new product work, per FINISH WHAT WAS STARTED.
+RECONCILIATION DECISION: #2000 is the general rule (ranked panels; lower one shortened, moved or stepped aside while a collision lasts; DOM observers, no map events). #2014 is one special case of it (Legend vs layers panel; nav cluster vs an expanded Legend): both pairs are in the arbiter's ranking (layers panel above nav cluster above Legend). So #2000 ships, #2014 closes with a pointer here; nothing of #2014 is lost that the PANELS APART battery does not check ("layers panel + legend open" at 1440 and 768; nav vs Legend in every step).
+WHAT MAIN CHANGED UNDER #2000 SINCE 12-08, AND THE ADAPTATION:
+- the left rail is gone (search field + "Replay this view" entry replaced it): the arbiter's rail entries (`.vt-rail-menu-open .vt-rail-flyout`, `[data-vt-rail-btn]` group) are replaced by the search field: an OPEN search sheet ranks first (what the user just pressed, like the old open rail menu); the CLOSED field is a fixed obstacle that steps aside under a card sheet, as the rail buttons did. Two selectors split on the page root's `data-vt-search-open`, so one element never matches both ranks.
+- the page root now carries the auto-hide ref (useChromeAutoHide, a ref callback): one ref callback on the root serves both auto-hide and watchPanels, with teardown on unmount.
+- harness drivers: the fold control is `[data-vt-show-on-map]` (an icon on a side card, "Show on map" on a phone's full-screen card); the Time Machine opens through openTimeMachineFromSearch; the battery's "rail" box is now the search field's.
+PRIOR: the rebased arbiter holds 0 overlaps on the battery; the only failures would be stale drivers.
+RESULT: first run after the rebase: 20 failures, all drivers (no Time Machine control, no fold on phones), 0 overlaps. After the driver update: PANELS APART 0 hard failures at 1440 / 768 / 390 / S24 + the default page at 1440 and 768; panel box reads during a 3 s pan with Legend and card open: 0; the user's own Legend spot kept at 1440 and 768. Screenshots reviewed: at 1440 the Legend sits right of the open card above the profile dock; at 768 with folded card + Time Machine the Legend moves right of the Time Machine and is shortened above the nav cluster. (Search absent at <=768 while the Time Machine is open is the page's own rule, index.css `[data-vt-timescrub-open] .vt-map-search { display:none }`, not the arbiter.)
+TESTS: panelArbiter.test.ts + panelArbiter.watch.test.ts 9 pass (ranking assertion updated for the search selectors; no assertion weakened); panelLayout tests pass; counter pins +2 tests, +34 assertions (main's own unpinned gains left for their owners); tsc 5 <= 5.
+NOT DONE: camera viewers (CameraViewer.tsx) and the analyst pane are not yet in DATA_PANELS (the camera entry of 12-16 asked for this once #2000 landed): next client pass.
+STARVED: no (next: the [PRODUCT] action this run, Map Master Prompt unbuilt part).
