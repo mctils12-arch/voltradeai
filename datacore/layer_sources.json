@@ -1372,6 +1372,26 @@
    "source": "server-live",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_usgs_ashcam": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_ndbc_buoycam": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_digitraffic_fi": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_drivebc": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   }
  }
 }

@@ -3281,6 +3281,106 @@
    }
   },
   {
+   "id": "cameras_usgs_ashcam",
+   "name": "USGS volcano webcams (AVO, HVO, CVO, YVO)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "USGS Volcano Hazards Program Ashcam API (volcview.wr.usgs.gov; public domain; keyless)",
+   "description": "About 230 U.S. volcano-observatory webcams (Alaska, Hawaii, Cascades, Yellowstone) plus the FAA aviation weather cameras USGS re-serves for ash watch, as the USGS Ashcam API publishes them. Where USGS publishes a camera bearing the icon is rotated to it and shows a view cone; a bearing of 0 is a placeholder in this feed and is treated as not published. Cameras Ashcam lists for resorts or private operators are left out (their images are not public domain). Placed exactly where USGS puts them, never snapped to a road. Tap for a floating viewer with the latest frame, loaded only on open, its age from USGS's own image timestamp. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US public domain (USGS; FAA imagery is also a federal work), commercial_ok true in datacore/attributions.json",
+    "coverage": "AVO, HVO, CVO and YVO webcams + FAA Alaska aviation cameras in Ashcam",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_ndbc_buoycam",
+   "name": "NOAA buoy cameras (NDBC BuoyCAM)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "NOAA National Data Buoy Center BuoyCAM (ndbc.noaa.gov/buoycams.php; public domain; keyless)",
+   "description": "About 80 cameras on NOAA weather buoys at sea, as NDBC publishes them. Each photo is a strip of views around the buoy, so no facing direction is drawn. The viewer shows the same buoy's latest readings (air and water temperature, wave height, wind, pressure) joined by NDBC's own station id — the same station the Buoys layer shows. Buoys whose camera has not reported in 16 hours are listed grey (NDBC's own rule). RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US public domain (NOAA NDBC), commercial_ok true in datacore/attributions.json",
+    "coverage": "NDBC buoys carrying a BuoyCAM (Atlantic, Gulf, Pacific, Great Lakes)",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_digitraffic_fi",
+   "name": "Finland road weather cameras (Digitraffic)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "moderate",
+   "source": "Fintraffic Digitraffic weathercam API (CC BY 4.0; keyless)",
+   "description": "About 2,280 camera views at 810 Finnish road weather camera stations, as Fintraffic publishes them; each published view of a station (toward a town, the road surface) is its own camera at the station's position. Digitraffic's view direction is road-relative (toward increasing or decreasing road address), not a compass bearing, so no arrow is drawn. The viewer shows the readings of the road weather station Digitraffic itself links to the camera (air and road-surface temperature, wind, visibility, humidity, road state); station names and that link fill in over the first ~20 minutes after a restart, under Digitraffic's rate limit. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "CC BY 4.0 (Fintraffic / digitraffic.fi), commercial_ok true in datacore/attributions.json",
+    "coverage": "Finland, Fintraffic road network",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_drivebc",
+   "name": "British Columbia highway cameras (DriveBC)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "BC HighwayCams, BC Data Catalogue webcams.csv (Open Government Licence – British Columbia; keyless)",
+   "description": "About 1,045 British Columbia highway cameras as the province publishes them in the BC Data Catalogue. Each camera's published orientation (the direction it looks, which its caption also states) rotates the icon and draws a view cone; where the caption contradicts the orientation by more than 45° no direction is drawn. Placed where DriveBC puts it (flagged unsnapped until the road snap step lands). Tap for a floating viewer with the latest still, loaded only on open. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Open Government Licence – British Columbia, commercial_ok true in datacore/attributions.json",
+    "coverage": "British Columbia provincial highways",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "cameras_wsdot",
    "name": "WSDOT traffic cameras (Washington)",
    "kind": "raw",

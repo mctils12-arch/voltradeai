@@ -12,6 +12,10 @@ import { iowaDotAdapter } from "./iowadot";
 import { ncdotAdapter } from "./ncdot";
 import { ohgoAdapter } from "./ohgo";
 import { wsdotAdapter } from "./wsdot";
+import { digitrafficFiAdapter } from "./digitraffic_fi";
+import { drivebcAdapter } from "./drivebc";
+import { ndbcBuoycamAdapter } from "./ndbc_buoycam";
+import { usgsAshcamAdapter } from "./usgs_ashcam";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
   az511Adapter,
@@ -24,6 +28,10 @@ export const CAMERA_ADAPTERS: CameraAdapter[] = [
   nv511Adapter,
   udot511Adapter,
   wsdotAdapter,
+  digitrafficFiAdapter,
+  drivebcAdapter,
+  ndbcBuoycamAdapter,
+  usgsAshcamAdapter,
 ];
 
 /** routes.ts calls this once: GET /api/data/cameras + /api/data/cameras/still/:id.

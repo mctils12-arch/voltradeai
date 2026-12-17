@@ -107,6 +107,10 @@ export interface CameraAdapter extends CameraSourceMeta {
   stillBurst: number;
   /** fetch + parse the source's own published catalog */
   fetchCatalog(fetchImpl: typeof fetch): Promise<IngestedCamera[]>;
+  /** false = the source's cameras do not watch a road (volcano webcams,
+   *  buoy cameras): never snap them to a road segment, keep the published
+   *  position. Omitted = true (road cameras snap when a snapper exists). */
+  roadSnap?: boolean;
 }
 
 // ── placement (pluggable road snap) ─────────────────────────────────────
@@ -224,7 +228,7 @@ export class CameraService {
       try {
         this.upstreamCalls++;
         const raw = await a.fetchCatalog(this.fetchImpl);
-        const cams = raw.map((c) => placeCamera(c, roadSnapper));
+        const cams = raw.map((c) => placeCamera(c, a.roadSnap === false ? null : roadSnapper));
         s.cams = cams;
         s.byId = new Map(cams.map((c) => [c.id, c]));
         s.fetched_at = this.now();
