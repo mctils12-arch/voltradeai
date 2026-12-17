@@ -17147,7 +17147,7 @@ export default function DataMapPage() {
       {historicalAtMs !== null && (
         <div className="vt-time-axis-badge" data-testid="time-axis-badge" role="status">
           <Clock size={13} />
-          <span>HISTORICAL — {formatAxisInstant(historicalAtMs)}</span>
+          <span>HISTORICAL — <span className="vt-time-axis-at">{formatAxisInstant(historicalAtMs)}</span></span>
           <button
             className="vt-time-axis-badge-live"
             onClick={() => {

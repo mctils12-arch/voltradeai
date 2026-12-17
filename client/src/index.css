@@ -2300,7 +2300,11 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    Left unfixed deliberately per READ-BEFORE-WRITE: a fix with no failing
    test to justify it is a guess, not a repair. The combo check stays as
    a permanent ratchet in case content growth or a layout change ever
-   makes this reproduce. */
+   makes this reproduce.
+   2026-12-17: on a phone the two round buttons now leave the sheet for the
+   strip of map beside it (the end of this file), so at rest nothing covers
+   a row. The room is kept: with the search's own sheet open over that
+   strip the pair still rests here, on the layers sheet's last rows. */
 @media (max-width: 639px) {
   .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
 }
@@ -3495,8 +3499,19 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   font-family: var(--font-mono, monospace); font-size: 0.9rem; font-weight: 600;
   color: #fde047; min-width: 3.2em; text-align: center;
 }
-@media (max-width: 480px) {
-  .vt-nuke-timebar { bottom: 74px; }  /* clear the phone bottom nav (presets moved top-left) */
+/* phone (2026-12-17, Standing UI Law; first run in a browser that day): the
+   bar stood 74px up "to clear the phone bottom nav", but the map page already
+   ends above that nav, so at 390 it ran under the Legend pill (which covered
+   its play button and the left of its handle) and under the north-lock
+   button. It sits right above the status line now (bottom 12px, 26px tall),
+   and the Legend pill stands above it at the north-lock button's height; the
+   north-lock button (bottom 96px) and the 2D / 3D switch (above that button
+   while the bar is up) keep their places. The same below 640px, where the
+   bar otherwise lay on the status line. An open Time Machine or analyst
+   sheet places the Legend itself (their rules come later and win). */
+@media (max-width: 639px) {
+  .vt-nuke-timebar { bottom: 44px; }
+  .vt-map-page:has(.vt-nuke-timebar) .vt-legend-float { bottom: 96px; }
 }
 
 /* Compass + zoom nav (worldview-globe G0b) — themed into the dark control
@@ -3890,7 +3905,10 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    - phone: the Legend pill docks at the top between the button columns
      (left 64 px, like the tablet dock; its open body capped to the space
      above the sheet), and the north-lock button moves up under the layers
-     button, so neither sits on the sheet. */
+     button, so neither sits on the sheet. (2026-12-17: under the HISTORICAL
+     badge the pill docks at 68 px, in the row of the two round buttons; it
+     was 56 px. A phone's badge is 44 px tall now, 12-56 px, see "ON A PHONE
+     NO MAP CONTROL COVERS ANOTHER" at the end of this file.) */
 .vt-timescrub-panel > * { flex-shrink: 0; }
 @media (min-width: 640px) {
   .vt-timescrub-panel { max-height: calc(100% - 214px); }
@@ -3899,8 +3917,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-timescrub-panel { bottom: 46px; }
   .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }
   .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 82px); }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px; }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 126px); }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 68px; }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 138px); }
   .vt-map-page[data-vt-timescrub-open="true"] .vt-nav-fab { top: 68px; bottom: auto; }
 }
 .vt-timescrub-ca {
@@ -4830,17 +4848,18 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
      top-left column, under the HISTORICAL badge's row, opposite the
      north-lock button (the search field is away there too);
    - the year bar of the nuclear-test and earthquake-history layers on a
-     phone (bottom 74px, the page's width): the switch stands above the
-     north-lock button instead of under it;
+     phone (bottom 44px since 2026-12-17, it was 74px; the page's width):
+     the switch stands above the north-lock button instead of under it;
    - a phone's layers sheet (lead's review, 2026-12-16): under the
      north-lock button the switch stood on the sheet's right column, where
      every row's on/off switch is, so two rows' switches could be covered at
      once. With the sheet open it takes the top-left column (12,68), on the
      strip of map the sheet leaves, under the search field. Not while the
      search's own sheet is open: that sheet covers the column. (The
-     north-lock button still floats over the sheet, as it did before this
-     change; that is the other session's open change to settle.) The
-     analyst's and the Time Machine's rules follow this one and win. */
+     north-lock button joined it there on 2026-12-17, right under it at
+     12,120: see "ON A PHONE NO MAP CONTROL COVERS ANOTHER" at the end of
+     this file.) The analyst's and the Time Machine's rules follow this one
+     and win. */
 @media (max-width: 639px) {
   .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-viewfab { top: 68px; right: auto; bottom: auto; left: 12px; }
   .vt-map-page[data-vt-analyst-open="true"] .vt-nav-viewfab { top: 12px; right: auto; bottom: auto; left: 12px; }
@@ -6809,3 +6828,70 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
    touch close the frame looks as it does at rest */
 .vt-map-search-field:focus { outline: none; }
 .vt-map-search-field:focus:not(:focus-visible) { border-color: rgba(77, 159, 255, 0.25); }
+
+/* ── ON A PHONE NO MAP CONTROL COVERS ANOTHER (2026-12-17; Standing UI Law:
+   "Cards are compact and expandable, stay draggable, never cover other UI and
+   never go off-screen"). Three states, each measured covered at 390x844 and
+   412x915 in the harness's `phoneoverlap` battery before these rules. All of
+   it is below 640px (the phone layout: the cluster folded to its two round
+   buttons, the panels as bottom sheets); nothing here applies at 640px or
+   wider. The fourth state, the year bar, is settled at .vt-nuke-timebar.
+
+   1 THE TIME MACHINE. The HISTORICAL badge was centred on the page's top
+     edge and as wide as its text: 313px at 390, so its "Back to live" lay on
+     the layers button, the button was 25px tall, and the replayed hour was
+     cut off. While the Time Machine is open the badge takes the box the
+     search field has left (the field is away below 1280px): 12px in, 44px
+     tall, ending 68px short of the page's right edge, 12px clear of the
+     layers button. Its text wraps onto two lines ("HISTORICAL —", then the
+     instant, whole) instead of being cut, and "Back to live" is the bar's
+     right end, 44px tall. The simulation-clock chip, when both are up,
+     stands under the row of round buttons.
+   2 THE ANALYST. The north-lock button stood on the sheet's answers and the
+     Legend pill on its input. Both stay in reach, as they do for the Time
+     Machine: the pill docks at the top between the two button columns (its
+     open body ends above the sheet) and the north-lock button moves up
+     under the layers button. Not put away: the analyst's answers name
+     things on the map, and the Legend and the compass are how a person
+     reads them there.
+   3 THE LAYERS SHEET. The north-lock button stood on the sheet's right
+     column, on a row's on/off switch. It takes the strip of map the sheet
+     leaves, under the 2D / 3D switch (12,68): 12,120. The sheet is 320px
+     wide and leaves that strip from 388px up; on a narrower phone it gives
+     up the difference, so the strip is 68px at every width (at 360 the two
+     buttons stood 16px into the sheet). In space the same button is the
+     FLY HOME pill, too wide for that strip: there it is a round button
+     with its two words on two lines. Not while the search's own sheet is
+     open (that sheet covers the strip): the pair then rests on the layers
+     sheet's own 152px of scroll room, as before. This rule outranks the
+     Time Machine's and the analyst's, so with one of them open beside the
+     layers sheet the button still leaves the sheet's switches. */
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) {
+    left: 12px; right: 68px; transform: none; max-width: none;
+    height: 44px; padding: 0 0 0 8px; gap: 6px; font-size: 11px; line-height: 1.25;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) svg { flex: none; }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) > span {
+    flex: 1 1 auto; min-width: 0; max-width: none; white-space: normal;
+  }
+  /* the replayed instant moves to the second line as one piece (it is never broken inside the date) */
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) .vt-time-axis-at {
+    display: inline-block; overflow: visible; max-width: none;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) .vt-time-axis-badge-live {
+    align-self: stretch; min-width: 44px; margin: -1px -1px -1px 0; padding: 0 10px;
+    border-radius: 0 7px 7px 0; font-size: 11px;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-sim-clock-chip-stacked { top: 120px; }
+
+  .vt-map-page[data-vt-analyst-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }
+  .vt-map-page[data-vt-analyst-open="true"] .vt-legend-float:has(.vt-legend-body) { max-height: calc(100% - min(72%, 480px) - 46px); }
+  .vt-map-page[data-vt-analyst-open="true"] [data-vt-nav-fab] { top: 68px; bottom: auto; }
+
+  .vt-layer-panel { width: min(320px, calc(100vw - 68px)); }
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) [data-vt-nav-fab] { top: 120px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-flyhome {
+    width: 44px; padding: 0; border-radius: 50%; white-space: normal; text-align: center; line-height: 1.15; letter-spacing: 0.5px;
+  }
+}
