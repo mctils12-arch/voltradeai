@@ -10,6 +10,8 @@ import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import type { LayerBand } from "@shared/heightBands";
 import { GnssCloudLayer, type GnssCloudState } from "@/lib/gnssCloud/gnssCloudLayer";
 import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/gnssCloud/gnssCloudModel";
+import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
+import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
   registerIcons, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
@@ -2265,7 +2267,7 @@ const LegendPanel = memo(function LegendPanel({
                       .map(([t, c]) => (
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
-                    <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation</span>
+                    <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
                   </>
                 )}
                 {enabled.surfacewater && (
@@ -14597,25 +14599,32 @@ export default function DataMapPage() {
 
   // ── NOAA SWPC space weather (RAW overlay): aurora viewing-probability
   // FORECAST (OVATION Prime model — always labeled forecast, never passed
-  // off as an observation) drawn as aggregated grid cells; observed Kp,
-  // R/S/G scales, and solar-wind summary carry the status note + click
-  // card. The grid/utility trading hypothesis stays validation-gated —
-  // this layer displays official NOAA readings as-is. ──
+  // off as an observation) drawn ON THE IONOSPHERE SHELL (Map Master Prompt
+  // Part 19.4): translucent slabs 100-300 km up, a MODELLED height
+  // (lib/auroraShell/). Observed Kp, R/S/G scales and solar wind carry the
+  // status note + tap card. The layer draws in the one frame loop (Law I),
+  // declares caps + tears down on toggle-off (Law IV), and the row says when
+  // the camera is below the shell's envelope instead of dropping it silently.
+  // The grid/utility trading hypothesis stays validation-gated. ──
   useEffect(() => {
     const map = mapRef.current;
-    if (!enabled.spaceweather) {
-      try {
-        if (map?.getLayer("spaceweather-fill")) map.removeLayer("spaceweather-fill");
-        if (map?.getSource("spaceweather")) map.removeSource("spaceweather");
-      } catch {}
-      setStatus("spaceweather", "off");
-      return;
-    }
+    if (!enabled.spaceweather) { setStatus("spaceweather", "off"); return; }
     if (!map || !mapReady) return;
     setStatus("spaceweather", "loading");
     let stop = false;
-    let detach = () => {};
-    let latest: any = null; // newest payload for the click card (source added once)
+    let latest: any = null; // newest payload for the tap card
+    let cond = "NOAA SWPC";
+    let count = 0;
+    let hidden = false;
+    const report = () => {
+      if (stop || latest == null) return;
+      const lod = hidden ? shellStatusNote(0) : null;
+      setStatus("spaceweather", "active", count, [cond, "shell 100–300 km (modelled)", lod].filter(Boolean).join(" · "));
+    };
+    const layer = new AuroraShellLayer({ map, onHiddenChange: (h) => { hidden = h; report(); } });
+    try { map.addLayer(layer); } catch (err) { console.warn("[VT] aurora shell layer not added:", err); }
+    const seam = window as unknown as { __vtAuroraShell?: AuroraShellLayer | null };
+    seam.__vtAuroraShell = layer; // harness seam (prod-inert, like __vtGnssCloud)
     const kpNote = (d: any) => (d.kp_recent?.length ? `Kp ${d.kp_recent[d.kp_recent.length - 1].kp}` : null);
     const load = async () => {
       try {
@@ -14624,84 +14633,53 @@ export default function DataMapPage() {
         if (stop) return;
         if (d.warming_up) { setStatus("spaceweather", "loading", 0, "warming up — first poll can take a minute"); return; }
         latest = d;
-        const agg = d.aurora?.aggDeg || 2;
-        const cells: Array<[number, number, number]> = d.aurora?.cells || [];
-        const fc = {
-          type: "FeatureCollection",
-          features: cells.map(([lonW, latS, p]) => ({
-            type: "Feature",
-            geometry: {
-              type: "Polygon",
-              coordinates: [[[lonW, latS], [lonW + agg, latS], [lonW + agg, latS + agg], [lonW, latS + agg], [lonW, latS]]],
-            },
-            properties: { p },
-          })),
-        };
-        const src: any = map.getSource("spaceweather");
-        if (src) {
-          src.setData(fc as any);
-        } else {
-          map.addSource("spaceweather", { type: "geojson", data: fc as any });
-          map.addLayer({
-            id: "spaceweather-fill", type: "fill", source: "spaceweather",
-            paint: {
-              "fill-color": ["interpolate", ["linear"], ["get", "p"], 2, "#1f8f4f", 15, "#37d67a", 35, "#ffd23f", 60, "#ff8c42", 90, "#ff3b3b"] as any,
-              "fill-opacity": ["interpolate", ["linear"], ["get", "p"], 2, 0.1, 15, 0.25, 35, 0.4, 90, 0.55] as any,
-            },
-          });
-          detach = attachLayerInteractions(map, "spaceweather-fill", (e: any) => {
-            const f = e.features?.[0];
-            if (!f || !latest) return;
-            const p = Number(f.properties?.p) || 0;
-            const cur = latest.scales?.current;
-            const kpLast = latest.kp_recent?.length ? latest.kp_recent[latest.kp_recent.length - 1] : null;
-            const w = latest.wind || {};
-            const dossierKey = `spaceweather:${Date.now()}`;
-            setDetail({
-              kind: "spaceweather",
-              title: "Aurora forecast — space weather",
-              subtitle: `NOAA SWPC · ${p}% viewing probability at this cell`,
-              stats: [
-                ...(kpLast ? [{ label: "Kp", value: String(kpLast.kp) }] : []),
-                ...(cur?.g != null ? [{ label: "G", value: String(cur.g) }] : []),
-                ...(w.speedKms != null ? [{ label: "SW KM/S", value: String(w.speedKms) }] : []),
-                ...(w.bzNt != null ? [{ label: "Bz", value: `${w.bzNt} nT` }] : []),
-                ...(latest.xray_flare?.label ? [{ label: "X-ray flare", value: latest.xray_flare.label }] : []),
-              ],
-              facts: [
-                ...(cur ? [{ label: "Scales now (observed)", value: `R${cur.r ?? "?"} S${cur.s ?? "?"} G${cur.g ?? "?"}` }] : []),
-                ...(latest.aurora?.forecast ? [{ label: "Aurora forecast valid", value: latest.aurora.forecast }] : []),
-                ...(kpLast ? [{ label: "Kp bin (UTC)", value: kpLast.t }] : []),
-                ...(latest.xray_latest?.time_tag ? [{ label: "X-ray flux (0.1-0.8nm, observed)", value: `${latest.xray_latest.flux} W/m² (${latest.xray_flare?.label ?? "?"}) @ ${latest.xray_latest.time_tag}` }] : []),
-              ],
-              body:
-                `Aurora oval is the OVATION Prime MODEL FORECAST (probability of visible aurora), not an observation. ` +
-                `Kp, R/S/G scales, solar wind, and GOES X-ray flare class are observed NOAA readings displayed as published ` +
-                `(flare class via NOAA's own published A/B/C/M/X formula, not a fit). ` +
-                `Preliminary values revise — see swpc.noaa.gov for authoritative guidance.`,
-              sourceTag: "NOAA SWPC",
-              sourceUrl: "https://www.swpc.noaa.gov/",
-              dossierKey,
-            } as any);
-            // Not an Everything Graph node — lat/lon dossier on the click point.
-            fetchDossier(dossierKey, null, e.lngLat?.lat, e.lngLat?.lng);
-          });
-        }
-        const condLine = [
+        layer.setPayload(d); // stored; the frame loop rebuilds the shell
+        const counts = auroraCellsOf(d);
+        count = counts.cells.length;
+        cond = ["NOAA SWPC",
           kpNote(d),
           d.scales?.current?.g != null ? `G${d.scales.current.g}` : null,
           d.wind?.speedKms != null ? `wind ${d.wind.speedKms} km/s` : null,
           d.xray_flare?.label ? `flare ${d.xray_flare.label}` : null,
+          counts.capped ? `${counts.cells.length} of ${counts.total} cells (faintest dropped)` : null,
         ].filter(Boolean).join(" · ");
-        setStatus("spaceweather", "active", cells.length, condLine ? `NOAA SWPC · ${condLine}` : "NOAA SWPC");
+        report();
       } catch {
         if (!stop) setStatus("spaceweather", "error");
       }
     };
+    // A tap is picked against the shell the last frame drew, AFTER every
+    // feature handler has had its say (the GPS cloud's rule): the oval spans
+    // a whole region and must never swallow a plane's or a marker's click.
+    const onClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      const seq = detailSeqRef.current;
+      const lngLat = e.lngLat;
+      window.setTimeout(() => {
+        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
+        const cell = layer.pickAt(point.x, point.y);
+        if (!cell || !latest) return;
+        if (oe) oe.__vtFeatClaim = true;
+        const dossierKey = `spaceweather:${Date.now()}`;
+        setDetail({ kind: "spaceweather", ...auroraCard(cell, latest), dossierKey } as any);
+        // Not an Everything Graph node — lat/lon dossier on the tap point.
+        fetchDossier(dossierKey, null, lngLat?.lat, lngLat?.lng);
+      }, 0);
+    };
+    map.on("click", onClick);
     load();
     // 5-min refresh, hidden-tab gated (server polls upstream every 10)
     const iv = pollWhenVisible(load, 5 * 60_000);
-    return () => { stop = true; iv(); detach(); };
+    return () => {
+      stop = true;
+      iv();
+      try { map.off("click", onClick); } catch (err) { console.warn("[VT] aurora shell click handler already gone:", err); }
+      layer.dispose();
+      if (seam.__vtAuroraShell === layer) seam.__vtAuroraShell = null;
+    };
   }, [enabled.spaceweather, mapReady, setStatus]);
 
   // ── USGS earthquakes (RAW; M2.5+, global, rolling 24h — sized/colored by
@@ -15899,7 +15877,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

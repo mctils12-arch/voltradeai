@@ -96,7 +96,6 @@ export const NON_CHOROPLETH_FILLS: Record<string, string> = {
   "coalmine-fill": "mine boundary polygons — the polygon IS the feature",
   "mil-inst-fill": "installation footprints — the polygon IS the feature",
   "alerts-fill": "NWS warning polygons — the polygon IS the warning area",
-  "spaceweather-fill": "aurora-probability model grid cells — not an admin region",
 };
 
 /** Clamp a slider/session percent to the choropleth scale. A stale stored

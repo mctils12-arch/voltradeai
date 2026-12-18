@@ -12203,6 +12203,158 @@ async function main() {
                    tti: null, perf: {}, failures: gcFailures, warnings: [], info: { gnssCloud: gcInfo } });
   }
 
+  // ── AURORA ON THE IONOSPHERE SHELL battery (Map Master Prompt Part 19.4, 2026-12-17; lib/auroraShell/) ──────────
+  // The spaceweather layer's OVATION aurora forecast, moved off the surface onto a translucent shell 100-300 km up
+  // (a MODELLED height). Driven through the real map with the harness's spaceweather fixture (6 cells): nothing drawn
+  // while off; switched on, ONE custom layer whose cells sit between the modelled floor and ceiling and project on
+  // screen from space; the row says "shell 100–300 km (modelled)" and the legend says the height is modelled; tapping a
+  // cell opens the card with the height labelled modelled, inside the window at 1440 and 390; brought down to street
+  // altitude the shell fades out and the row SAYS it is hidden (never a silent drop); switched off, the custom layer,
+  // the seam and the registry entry go (Law IV). `--page aurorashell` runs this battery alone.
+  if (!only || only === "data" || only === "aurorashell") {
+    const asFailures = [];
+    const asInfo = {};
+    const fail = (m) => asFailures.push("aurora shell: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const asErrors = [];
+    page.on("pageerror", (e) => asErrors.push(e.message));
+    page.on("crash", () => asErrors.push("the page crashed"));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "spaceweather");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "spaceweather"), realEntry] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 16; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    // the environmental group lists its first rows only: "show more" until the space weather row is in the page
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const state = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const a = window.__vtAuroraShell || null;
+      let layer = null;
+      try { const l = m.getLayer("aurora-shell"); if (l) layer = l.type; } catch {}
+      const pts = [];
+      if (a) for (let k = 0; k < a.getCells().length; k++) { const p = a.cellScreenPoint(k); if (p) pts.push({ k, p: a.getCells()[k].p, x: p.x, y: p.y }); }
+      return { layer, seam: !!a, cells: a ? a.getCells().length : 0, onScreen: pts, alpha: a ? a.getAlpha() : null,
+               camKm: a ? a.getCameraKm() : null, renderErrors: a ? a.renderErrors : null };
+    });
+    const view = () => page.evaluate(() => window.__vtMap.jumpTo({ center: [-155, 62], zoom: 2.3, pitch: 35, bearing: 0 }));
+    const row = () => page.evaluate(() => document.querySelector('[data-vt-layer="spaceweather"]')?.textContent || "");
+    const tapCell = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await view();
+      let st = null;
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); st = await state(); if (st.onScreen.length && st.alpha > 0.5) break; }
+      const cand = (st?.onScreen || []).sort((a, b) => b.p - a.p);
+      if (!cand.length) { fail(`${w}: no cell on screen to tap`); return; }
+      const rect = await page.evaluate(() => { const r = window.__vtMap.getContainer().getBoundingClientRect(); return { left: r.left, top: r.top }; });
+      await page.mouse.click(rect.left + cand[0].x, rect.top + cand[0].y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: tapping a cell opened no card`); return; }
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const c = await page.evaluate(() => {
+        const el = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { title: el.getAttribute("aria-label"), text: el.textContent || "", left: Math.round(r.left), right: Math.round(r.right - window.innerWidth),
+                 top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight), pageOver: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      asInfo[`card${w}`] = { title: c?.title };
+      for (const want of ["Aurora forecast", "viewing probability", "Height (modelled)", "100–300 km", "MODEL FORECAST", "Kp"]) {
+        if (!(c?.text || "").includes(want)) fail(`${w}: the card does not say "${want}"`);
+      }
+      if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-aurorashell-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await state();
+      if (before.layer || before.seam) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      await view();
+      await page.waitForTimeout(1500);
+      const off0 = await demandSample(page);
+      if (!(await flip("spaceweather", true))) {
+        const why = await page.evaluate(() => {
+          const r = document.querySelector('[data-vt-layer="spaceweather"]');
+          return { row: !!r, text: (r?.textContent || "").slice(0, 120), sw: r?.querySelector('[role="switch"]')?.getAttribute("aria-checked") ?? null,
+                   panel: !!document.querySelector(".vt-layer-panel") };
+        }).catch(() => null);
+        fail(`the layer toggle never landed: ${JSON.stringify(why)}`);
+      }
+      await view();
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await state(); if (st.layer && st.cells && st.onScreen.length && st.alpha > 0.5) break; }
+      asInfo.on = { layer: st?.layer, cells: st?.cells, onScreen: st?.onScreen?.length, alpha: st?.alpha, camKm: st?.camKm };
+      if (st?.layer !== "custom") fail(`the map holds ${JSON.stringify(st?.layer)} (one custom layer)`);
+      if (st?.cells !== 6) fail(`${st?.cells} cells built from the 6-cell fixture`);
+      if (!st?.onScreen?.length) fail("no cell was drawn on screen from space");
+      if (!(st?.alpha > 0.5)) fail(`the shell is faded (${st?.alpha}) at ${st?.camKm} km camera altitude, inside its envelope`);
+      if (st?.renderErrors) fail(`${st.renderErrors} render failures`);
+      const surfaceFill = await page.evaluate(() => !!window.__vtMap.getLayer("spaceweather-fill"));
+      if (surfaceFill) fail("the old surface fill is still drawn under the shell");
+      const r1 = await row();
+      asInfo.row = r1.slice(0, 200);
+      if (!r1.includes("shell 100–300 km (modelled)")) fail(`the row does not state the modelled height: "${r1.slice(0, 160)}"`);
+      if (/\d spaceweather/.test(r1)) fail(`the row counts "spaceweather" instead of cells: "${r1.slice(0, 160)}"`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legendText = await page.evaluate(() => document.querySelector(".vt-legend")?.textContent || "");
+      if (!legendText.includes("modelled height")) fail("the legend does not say the shell's height is modelled");
+      await page.screenshot({ path: path.join(OUT, "data-aurorashell-1440.png") }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      const on0 = await demandSample(page);
+      asInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
+      if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with the shell vs ${off0.p95Ms} ms without`);
+      await tapCell(1440);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(1200);
+      await tapCell(390);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      // down at street altitude the shell is below its envelope: faded out, and the row says so
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-150, 64.8], zoom: 10, pitch: 0, bearing: 0 }));
+      let low = null;
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); low = await state(); if (low.alpha != null && low.alpha < 0.01) break; }
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const r2 = await row();
+      asInfo.low = { alpha: low?.alpha, camKm: low?.camKm, row: r2.slice(0, 200) };
+      if (!(low?.alpha < 0.01)) fail(`at ${low?.camKm} km the shell is still drawn (alpha ${low?.alpha})`);
+      if (!/hidden below 800 km/.test(r2)) fail(`below the envelope the row does not say the shell is hidden: "${r2.slice(0, 160)}"`);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("spaceweather", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await state();
+      asInfo.off = { layer: off.layer, seam: off.seam };
+      if (off.layer || off.seam) fail(`switched off, the map still holds ${JSON.stringify({ layer: off.layer, seam: off.seam })}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of asErrors) fail("pageerror: " + e);
+    console.log("\n[AURORA SHELL] " + JSON.stringify(asInfo) + (asFailures.length ? "\n  ✗ " + asFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-aurorashell", width: 1440, label: "aurora-shell", screenshot: path.join(OUT, "data-aurorashell-1440.png"),
+                   tti: null, perf: {}, failures: asFailures, warnings: [], info: { auroraShell: asInfo } });
+  }
+
   // ── COMMUNICATION TOWERS battery ([PIPELINE] 2026-12-16; the /data map's comm_towers layer,
   // client/public/tiles/comm_towers.pmtiles + .meta.json via lib/commTowers.ts) ────────────────────────────
   // FCC Antenna Structure Registration, real committed archive: nothing fetched or drawn while off; switched on,

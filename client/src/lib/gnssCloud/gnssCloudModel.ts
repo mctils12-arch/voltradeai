@@ -192,7 +192,7 @@ export function buildSlabGeometry(slabs: readonly Slab[]): SlabGeometry {
 
 type Project = (lon: number, lat: number, altM: number) => { x: number; y: number } | null;
 
-function inQuad(px: number, py: number, q: Array<{ x: number; y: number }>): boolean {
+export function inQuad(px: number, py: number, q: Array<{ x: number; y: number }>): boolean {
   // convex quad (a projected cell face): same-side test on all four edges
   let sign = 0;
   for (let k = 0; k < 4; k++) {
