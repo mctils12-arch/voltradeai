@@ -3204,11 +3204,13 @@
    "name": "Space weather (NOAA SWPC)",
    "kind": "raw",
    "status": "live",
-   "band": {"id": "ionosphere", "floorM": 100000, "ceilM": 300000, "basis": "modelled", "note": "auroral emission sits roughly 100 to 300 km up; NOAA publishes a 2D oval forecast, not a measured 3D field; drawn on the surface until the ionosphere shell ships"},
+   "band": {"id": "ionosphere", "floorM": 100000, "ceilM": 300000, "basis": "modelled", "note": "auroral emission sits roughly 100 to 300 km up; NOAA publishes a 2D oval forecast, not a measured 3D field; the oval is drawn as a translucent shell between these heights (lib/auroraShell/, Part 19.4)"},
    "group": "environmental",
    "costTier": "moderate",
    "source": "NOAA Space Weather Prediction Center (public domain)",
-   "description": "Aurora oval (OVATION Prime MODEL FORECAST, labeled as forecast) + observed planetary Kp, R/S/G storm scales, solar-wind summary, and GOES X-ray flare class (NOAA's own A/B/C/M/X formula), ~10-min refresh. Observed vs forecast carried per row, never blended; the grid/utility hypothesis is validation-gated."
+   "description": "Aurora oval (OVATION Prime MODEL FORECAST, labeled as forecast) drawn as a translucent shell 100-300 km up, where auroral emission sits (a modelled height; NOAA publishes a 2D map), read from space and fading out as the camera comes down from 2,000 to 800 km, + observed planetary Kp, R/S/G storm scales, solar-wind summary, and GOES X-ray flare class (NOAA's own A/B/C/M/X formula), ~10-min refresh. Observed vs forecast carried per row, never blended; the grid/utility hypothesis is validation-gated.",
+   "renderKind": "volume",
+   "lod": {"camMinKm": 800, "fadeBandKm": 1200}
   },
   {
    "id": "meteors",
