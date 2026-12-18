@@ -199,8 +199,18 @@ export interface AuroraCard {
   sourceUrl: string;
 }
 
+/** The parts of /api/data/spaceweather the card reads (server/spaceWeather.ts); every field may be absent. */
+export interface SpaceWeatherPayload {
+  scales?: { current?: { r?: string | number | null; s?: string | number | null; g?: string | number | null } | null } | null;
+  kp_recent?: Array<{ t?: string; kp?: number }> | null;
+  wind?: { speedKms?: number | null; bzNt?: number | null } | null;
+  xray_flare?: { label?: string | null } | null;
+  xray_latest?: { time_tag?: string; flux?: number | string } | null;
+  aurora?: { forecast?: string | null } | null;
+}
+
 /** The shared detail card for one cell, from the latest payload. */
-export function auroraCard(cell: AuroraCell, d: any): AuroraCard {
+export function auroraCard(cell: AuroraCell, d: SpaceWeatherPayload | null | undefined): AuroraCard {
   const cur = d?.scales?.current;
   const kpLast = Array.isArray(d?.kp_recent) && d.kp_recent.length ? d.kp_recent[d.kp_recent.length - 1] : null;
   const w = d?.wind || {};

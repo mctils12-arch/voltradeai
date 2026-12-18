@@ -27,7 +27,7 @@ test("contract: Law IV caps and teardown declared; the worst case fits the budge
 });
 
 test("cells: read from the served tuples; junk rows are skipped, never guessed", () => {
-  const r = auroraCellsOf(payload([[-160, 62, 12], [-158, 62, 25], [Number.NaN, 1, 1] as any, [1, 2] as any]));
+  const r = auroraCellsOf(payload([[-160, 62, 12], [-158, 62, 25], [Number.NaN, 1, 1], [1, 2] as unknown as [number, number, number]]));
   assert.equal(r.cells.length, 2);
   assert.deepEqual(r.cells[0], { west: -160, south: 62, deg: 2, p: 12 });
   assert.equal(r.capped, false);
