@@ -5,7 +5,7 @@
 // scripts/fleet_coverage_check.py (its source) is pinned on a fixed fixture.
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { fleetCoverage, findBreaks, mondayOf, COVERAGE, type FleetCoverage, type CoverageUnavailable } from "./fleetCoverage";
+import { fleetCoverage, findBreaks, mondayOf, COVERAGE, type FleetCoverage, type CoverageUnavailable, type WeeklyOwner } from "./fleetCoverage";
 import { installFleetSeries, peekFleetSeries, servedOwners, _resetFleetCache, type OwnerSeries } from "./fleetUtilization";
 
 const AS_OF = Date.parse("2027-01-01T00:00:00Z");
@@ -114,17 +114,22 @@ test("too few weeks or too small a panel: no index, said why", () => {
   const short = fleetCoverage(owners(12, weeksFrom("2026-08-10", 7), () => 1), AS_OF);
   assert.ok(!isOk(short) && /complete weeks/.test(short.unavailable));
   const ws = weeksFrom("2026-08-10", 12);
-  const gappy = owners(12, ws, () => 1).map((o, k) => (k < 4 ? o : { ...o, weekly: { ...o.weekly, [ws[3]]: undefined as any } }));
+  const gappy = owners(12, ws, () => 1).map((o, k) => {
+    if (k < 4) return o;
+    const weekly = { ...o.weekly };
+    delete weekly[ws[3]];
+    return { ...o, weekly };
+  });
   const small = fleetCoverage(gappy, AS_OF);
   assert.ok(!isOk(small) && /control panel has 4 owners/.test(small.unavailable));
 });
 
 test("an owner with a missing week or a zero mean is outside the panel", () => {
   const ws = weeksFrom("2026-08-10", 12);
-  const os: any[] = owners(12, ws, () => 1);
-  os.push({ owner: "ZERO", weekly: Object.fromEntries(ws.map((w) => [w, { f: 0, h: 0 }])) });
+  const os: WeeklyOwner[] = owners(12, ws, () => 1);
+  os.push({ weekly: Object.fromEntries(ws.map((w) => [w, { f: 0, h: 0 }])) });
   const gap = owners(1, ws, () => 1)[0];
-  delete (gap.weekly as any)[ws[4]];
+  delete gap.weekly[ws[4]];
   os.push(gap);
   const c = fleetCoverage(os, AS_OF);
   assert.ok(isOk(c));
