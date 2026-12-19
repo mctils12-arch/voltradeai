@@ -128,21 +128,23 @@ def pull_night(client, panel=PANEL, spacing_s: float = SPACING_S, sleep=time.sle
 
 def access_record(daily_dir: str, panel_size: int = len(PANEL)) -> dict:
     """Nights on file and nights that met the bar, from the files themselves."""
-    nights = met = 0
-    try:
-        names = sorted(n for n in os.listdir(daily_dir) if n.endswith(".json"))
-    except FileNotFoundError:
-        names = []
+    nights = met = unreadable = 0
+    names = sorted(n for n in os.listdir(daily_dir) if n.endswith(".json")) if os.path.isdir(daily_dir) else []
     for n in names:
         try:
             with open(os.path.join(daily_dir, n)) as f:
                 d = json.load(f)
-        except (OSError, ValueError):
+        except (OSError, ValueError) as e:
+            # Counted and named, not dropped: a corrupt night is not a night on record.
+            unreadable += 1
+            print(f"[gtrends_archive] unreadable {n}: {type(e).__name__}", file=sys.stderr)
+            d = None
+        if d is None:
             continue
         nights += 1
         if len(d.get("terms", {})) >= ACCESS_BAR * panel_size:
             met += 1
-    return {"nights": nights, "nights_met_bar": met}
+    return {"nights": nights, "nights_met_bar": met, "unreadable_files": unreadable}
 
 
 def _peak_rss_mb() -> float:

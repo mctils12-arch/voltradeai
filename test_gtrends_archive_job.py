@@ -93,8 +93,8 @@ def test_access_record_counts_nights_from_the_files(tmp_path):
     (d / "2026-12-18.json").write_text(json.dumps({"terms": {f"t{i}": {} for i in range(20)}}))
     (d / "2026-12-19.json").write_text(json.dumps({"terms": {f"t{i}": {} for i in range(6)}}))
     (d / "broken.json").write_text("{not json")
-    assert job.access_record(str(d)) == {"nights": 2, "nights_met_bar": 1}
-    assert job.access_record(str(tmp_path / "missing")) == {"nights": 0, "nights_met_bar": 0}
+    assert job.access_record(str(d)) == {"nights": 2, "nights_met_bar": 1, "unreadable_files": 1}
+    assert job.access_record(str(tmp_path / "missing")) == {"nights": 0, "nights_met_bar": 0, "unreadable_files": 0}
 
 
 def test_main_prints_one_json_line_and_exit_code(tmp_path, monkeypatch, capsys):
