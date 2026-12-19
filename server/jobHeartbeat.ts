@@ -437,6 +437,22 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_SNAPSHOT_REFRESH off",
   },
   {
+    // gtrendsArchive.ts bootGtrendsArchive (2026-12-19): 20-min tick, one run
+    // per ET day started inside 21:00-23:00 (gtrends_archive_job.py: 20 Google
+    // Trends pulls 5 s apart, stops at the first 429, ~2 min). "error" when
+    // fewer than 16/20 terms came back: that night failed the gate-1 access
+    // bar. A day whose run finished before a restart is not run again.
+    id: "gtrends_archive_nightly", label: "Google Trends archive, 20 consumer brands (nightly, 21:00-23:00 ET)",
+    source: "server/gtrendsArchive.ts", kind: "daily", tz: "America/New_York", dueMin: 21 * 60,
+    graceMs: 150 * MIN, maxRunMs: 15 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_GTRENDS_ARCHIVE;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_GTRENDS_ARCHIVE off",
+  },
+  {
     // nasrRefresh.ts bootNasrRefresh (2026-12-06): 20-min tick, one run per ET
     // day inside 00:00-01:00 ET; builds the FAA NASR cycle in effect and the
     // next one (nasr_refresh_job.py). The detail names each cycle's state.

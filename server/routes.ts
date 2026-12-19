@@ -173,6 +173,7 @@ import { bootLazyPricesBackfill } from "./lazyPricesBackfill";
 import { bootEarningsQoq } from "./earningsQoq";
 import { bootFilings13fClusters } from "./filings13fClusters";
 import { bootSnapshotRefresh } from "./snapshotRefresh";
+import { bootGtrendsArchive } from "./gtrendsArchive";
 import { bootImageryWeekly } from "./imageryWeekly";
 import { bootNasrRefresh } from "./nasrRefresh";
 import { bootDtccTrsPanel } from "./dtccTrsPanel";
@@ -1717,6 +1718,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // serve the newer of that copy and the bundled one. VOLTRADE_SNAPSHOT_REFRESH=0
   // stops the job and the readers' use of the volume copies.
   bootSnapshotRefresh();
+  // Nightly Google Trends archive (server/gtrendsArchive.ts, 2026-12-19): one
+  // round of 20 brand terms per ET day inside 21:00-23:00, stops at the first
+  // 429; each night is also the gate-1 access record. VOLTRADE_GTRENDS_ARCHIVE=0
+  // disables.
+  bootGtrendsArchive();
   // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
   // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
   // VOLTRADE_IMAGERY_WEEKLY=0 disables.

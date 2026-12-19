@@ -66,6 +66,7 @@ ALIASES = {
     "cftc_cot": ["cftc_cot_positioning", "cftc_tff_positioning"],
     "fda_calendar": ["fda_calendar"],
     "wikimedia_pageviews": ["wikimedia_pageviews_attention"],
+    "google_trends_pytrends": ["google_trends_pytrends"],
     "faa_airport_status": ["faa_airport_status"],
     "cbp_border_wait": ["cbp_border_wait_times"],
     "noaa_swpc_space_weather": ["space_weather_swpc"],
