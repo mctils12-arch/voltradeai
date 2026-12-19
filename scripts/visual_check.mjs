@@ -3082,6 +3082,9 @@ const FIXTURES = {
       { owner: "FIXTURE TRUST CO TRUSTEE", group: "FIXTURE TRUST CO TRUSTEE", resolution: { callsign: 0, registrant: 2 }, trustee_airframes: 2, registrant_type: "corporation", n_airframes: 2,
         weekly: { "2026-08-11": { f: 2, h: 4.5 } } },
     ],
+    // (fl1, 2026-12-18) the archive's coverage break, as server/fleetCoverage.ts serves it
+    coverage: { start: "2026-08-10", weeks: ["2026-08-04", "2026-08-11"], panel_n: 41, index: { "2026-08-04": 0.6, "2026-08-11": 1.7 },
+      breaks: [{ first_week_after: "2026-08-11", ratio: 2.8 }], comparable_from: "2026-08-11", in_progress_week: "2026-08-18" },
   },
   // EIA-930 hourly electric grid demand (2026-08-19, RAW display,
   // gridDemand.tsx). Fixture covers 3 respondents so the harness exercises
@@ -5672,6 +5675,26 @@ async function main() {
         if (!ok) fail("the table never appeared after the fixture answered 200");
         else {
           if (await page.locator("[data-fleet-warming]").count()) fail("the building line stays after the table arrived");
+          // (fl1) the archive's coverage break is said above the table, inside the window, and the
+          // "since" column holds only the weeks after it (FIXTURE AVIATION: 11.8 of 26.0 h)
+          const cov = await page.evaluate(() => {
+            const el = document.querySelector("[data-fleet-coverage]");
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            const since = [...document.querySelectorAll("[data-fleet-since]")].map((c) => (c.textContent || "").trim());
+            const head = [...document.querySelectorAll(".vt-filings-table th")].map((c) => (c.textContent || "").trim());
+            return { kind: el.getAttribute("data-fleet-coverage"), text: (el.textContent || "").replace(/\s+/g, " ").trim(), left: r.left, right: r.right, vw: window.innerWidth,
+                     over: document.documentElement.scrollWidth - window.innerWidth, since, head };
+          });
+          if (!cov) fail("no coverage note above the table (fl1)");
+          else {
+            if (cov.kind !== "break") fail(`coverage note kind ${cov.kind}, expected break`);
+            if (!/week of 2026-08-11 \(2\.8×\)/.test(cov.text) || !/do not compare/.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
+            if (cov.left < 0 || cov.right > cov.vw + 0.5) fail(`coverage note runs outside the window (${Math.round(cov.left)}..${Math.round(cov.right)} of ${cov.vw})`);
+            if (cov.over > 1) fail(`the page scrolls sideways by ${cov.over}px with the coverage column`);
+            if (!cov.head.includes("Hours since 2026-08-11")) fail(`no "Hours since 2026-08-11" column (${cov.head.join(" | ")})`);
+            if (JSON.stringify(cov.since) !== JSON.stringify(["11.8", "4.5"])) fail(`since column reads ${JSON.stringify(cov.since)}, expected ["11.8","4.5"]`);
+          }
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-table.png`) });
         }
         FLEET_WARM.on = true;

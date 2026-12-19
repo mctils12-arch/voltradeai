@@ -154,7 +154,7 @@ import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
-import { peekFleetSeries, preserveWeeklyBeforeRollup } from "./fleetUtilization";
+import { peekFleetSeries, preserveWeeklyBeforeRollup, servedOwners } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
 import { siteTimelineCached, type SiteRef } from "./siteTimeline";
 import { queryWindowCached, querySnapshot } from "./queryEngine";
@@ -2162,10 +2162,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // built in the background (aircraftArchiveWarm.ts); never scans here
       const held = peekFleetSeries();
       if (!held) { sendWarming(res); return; }
-      const { series, as_of } = held;
+      const { series, as_of, coverage } = held;
       res.set("Cache-Control", "public, max-age=1800");
       const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
-      const kept = series.filter((s) => s.n_airframes >= 2).slice(0, top);
+      const kept = servedOwners(series).slice(0, top);
       res.json({
         kind: "derived",
         source: "voltradeai aircraft position archive x FAA entity spine",
@@ -2173,7 +2173,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         as_of,
         owners_total: series.length,
         count: kept.length,
-        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded from this payload (top= caps at 200)",
+        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded from this payload (top= caps at 200); `coverage` is the archive-wide coverage index per week and its breaks — weeks either side of a break do not compare",
+        // (fl1, 2026-12-18) the archive's own coverage, beside the raw hours
+        coverage,
         owners: kept,
       });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
@@ -5471,13 +5473,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/data/fleet-utilization", status: 503, tier: auth.tier });
         return;
       }
-      const { series, as_of } = held;
+      const { series, as_of, coverage } = held;
       const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
-      const kept = series.filter((s) => s.n_airframes >= 2).slice(0, top);
+      const kept = servedOwners(series).slice(0, top);
       res.json(v1Envelope("data/fleet-utilization", {
         owners_total: series.length,
         count: kept.length,
-        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded (top= caps at 200)",
+        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded (top= caps at 200); `coverage` is the archive-wide coverage index per week and its breaks — weeks either side of a break do not compare",
+        coverage,
         owners: kept,
       }, as_of ? Date.parse(as_of) : undefined));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/fleet-utilization", status: 200, tier: auth.tier });
