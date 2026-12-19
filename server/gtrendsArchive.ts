@@ -8,7 +8,9 @@
  * 20-pull rounds from a session machine on 2026-12-19 both returned 20/20.
  * Whether ONE round a night from production keeps meeting the probe's 80%
  * bar is the open gate-1 question; each night of this job answers it, and the
- * nights that meet it are the archive (<DATA_DIR>/gtrends/daily/<date>.json).
+ * nights that meet it are the archive (<DATA_DIR>/datacore_archive/gtrends/
+ * <UTC date>.jsonl, the archive's day-file layout, so the freshness table and
+ * stream inventory read its age like every other stream).
  *
  * WHEN: once per ET day, start inside 21:00-23:00 ET (after the bot's
  * after-hours cadence ends at 20:00 ET; away from the 01:00-06:00 ET nightly
@@ -31,6 +33,8 @@ import { version as pkgVersion } from "../package.json";
 export const GTRENDS_ARCHIVE_JOB = "gtrends_archive_nightly";
 export const GTRENDS_ARCHIVE_ENV = "VOLTRADE_GTRENDS_ARCHIVE";
 export const GTRENDS_ARCHIVE_SUBDIR = "gtrends";
+/** Beside the day files; the "_" keeps it out of the newest-file read. */
+export const GTRENDS_ARCHIVE_LAST_RUN = "_last_run.json";
 export const GTRENDS_ARCHIVE_TIMEOUT_MS = 10 * 60_000;
 export const GTRENDS_ARCHIVE_TICK_MS = 20 * 60_000;
 export const GTRENDS_ARCHIVE_WINDOW_START_MIN = 21 * 60;
@@ -47,7 +51,7 @@ export function gtrendsArchiveEnabled(env: Record<string, string | undefined> = 
 }
 
 export function gtrendsArchiveRoot(env: Record<string, string | undefined> = process.env): string {
-  return path.join(env.DATA_DIR || (fs.existsSync("/data") ? "/data/voltrade" : "/tmp"), GTRENDS_ARCHIVE_SUBDIR);
+  return path.join(env.DATA_DIR || (fs.existsSync("/data") ? "/data/voltrade" : "/tmp"), "datacore_archive", GTRENDS_ARCHIVE_SUBDIR);
 }
 
 export function gtrendsArchiveCmd(codeVersion: string = pkgVersion): string {
@@ -65,7 +69,7 @@ export type GtrendsArchiveDecision =
   | { action: "idle"; reason: string }
   | { action: "skip" | "run"; reason: string; day: string };
 
-/** Pure: what this tick should do. `lastFinishedAt` is last_run.json's
+/** Pure: what this tick should do. `lastFinishedAt` is _last_run.json's
  *  finished_at (any status: one attempt a night, also after an error — a
  *  second try into a rate limit is what the job exists to avoid). */
 export function decideGtrendsArchive(nowMs: number, s: {
@@ -88,10 +92,10 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 
 export function gtrendsArchiveLastFinishedAt(root: string): string | null {
   try {
-    const v = JSON.parse(fs.readFileSync(path.join(root, "last_run.json"), "utf8"));
+    const v = JSON.parse(fs.readFileSync(path.join(root, GTRENDS_ARCHIVE_LAST_RUN), "utf8"));
     return v && typeof v === "object" ? str((v as Record<string, unknown>).finished_at) : null;
   } catch (e) {
-    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") console.error("[gtrends_archive] unreadable last_run.json", e instanceof Error ? e.message : e);
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") console.error(`[gtrends_archive] unreadable ${GTRENDS_ARCHIVE_LAST_RUN}`, e instanceof Error ? e.message : e);
     return null;
   }
 }

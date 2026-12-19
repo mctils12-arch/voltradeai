@@ -22,8 +22,11 @@ WHAT IT DOES, once per night:
   - waits SPACING_S between requests and STOPS AT THE FIRST 429: the job never
     retries into a rate limit (that is what killed round 3 in July). Terms
     after the stop are recorded as "not tried";
-  - writes <DATA_DIR>/gtrends/daily/<UTC date>.json (every term's points, every
-    failure's reason) and <DATA_DIR>/gtrends/last_run.json. A night whose file
+  - writes <DATA_DIR>/datacore_archive/gtrends/<UTC date>.jsonl (one line: every
+    term's points, every failure's reason; the archive's day-file layout, so
+    the freshness table and stream inventory judge it like every other stream)
+    and _last_run.json beside it ("_" keeps it out of the newest-file read).
+    A night whose file
     already exists is not pulled again (a restart costs no requests);
   - reports the access record so far: nights on file and nights that met the
     80% bar.
@@ -59,7 +62,8 @@ import resource
 import sys
 import time
 
-OUT_SUBDIR = "gtrends"
+OUT_SUBDIR = os.path.join("datacore_archive", "gtrends")
+LAST_RUN = "_last_run.json"
 TIMEFRAME = "today 3-m"
 GEO = "US"
 SPACING_S = 5.0
@@ -127,9 +131,10 @@ def pull_night(client, panel=PANEL, spacing_s: float = SPACING_S, sleep=time.sle
 
 
 def access_record(daily_dir: str, panel_size: int = len(PANEL)) -> dict:
+    """daily_dir holds one <date>.jsonl per night (one JSON line each)."""
     """Nights on file and nights that met the bar, from the files themselves."""
     nights = met = unreadable = 0
-    names = sorted(n for n in os.listdir(daily_dir) if n.endswith(".json")) if os.path.isdir(daily_dir) else []
+    names = sorted(n for n in os.listdir(daily_dir) if n.endswith(".jsonl") and not n.startswith("_")) if os.path.isdir(daily_dir) else []
     for n in names:
         try:
             with open(os.path.join(daily_dir, n)) as f:
@@ -156,9 +161,9 @@ def run(out_root: str, code_version: str, client_factory=None,
     t0 = time.time()
     now = now or dt.datetime.now(dt.timezone.utc)
     day = now.strftime("%Y-%m-%d")
-    daily_dir = os.path.join(out_root, "daily")
+    daily_dir = out_root
     os.makedirs(daily_dir, exist_ok=True)
-    fp = os.path.join(daily_dir, f"{day}.json")
+    fp = os.path.join(daily_dir, f"{day}.jsonl")
     if os.path.exists(fp):
         rec = access_record(daily_dir)
         return {"status": "skipped", "reason": f"{day} already on file", "day": day, **rec,
@@ -175,7 +180,7 @@ def run(out_root: str, code_version: str, client_factory=None,
     }
     tmp = fp + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(doc, f, separators=(",", ":"))
+        f.write(json.dumps(doc, separators=(",", ":")) + "\n")
     os.replace(tmp, fp)
     rec = access_record(daily_dir)
     summary = {
@@ -187,7 +192,7 @@ def run(out_root: str, code_version: str, client_factory=None,
     if not met:
         summary["reason"] = f"{ok}/{len(PANEL)} terms (bar {int(ACCESS_BAR * 100)}%)" + (
             f", stopped at the first 429 on '{night['stopped_at_429']}'" if night["stopped_at_429"] else "")
-    with open(os.path.join(out_root, "last_run.json"), "w") as f:
+    with open(os.path.join(out_root, LAST_RUN), "w") as f:
         json.dump({"finished_at": dt.datetime.now(dt.timezone.utc).isoformat(), **summary}, f)
     return summary
 

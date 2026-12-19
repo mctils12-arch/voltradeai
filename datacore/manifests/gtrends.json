@@ -1,6 +1,6 @@
 {
  "stream": "gtrends",
- "storage": "one JSON file per night under <DATA_DIR>/gtrends/daily/<UTC date>.json (every term's 90-day daily series as served, every failure's reason) + last_run.json; ~40 KB a night",
+ "storage": "one day file per night, <DATA_DIR>/datacore_archive/gtrends/<UTC date>.jsonl, holding one JSON line (every term's 90-day daily series as served, every failure's reason) + _last_run.json beside it; ~40 KB a night",
  "written_by": "gtrends_archive_job.py (repo root), run by server/gtrendsArchive.ts once per ET night inside 21:00-23:00 ET",
  "source": "Google Trends interest-over-time, US, timeframe 'today 3-m', one term per request (no shared normalisation), via the unofficial endpoint the abandoned pytrends library calls; 20 requests 5 s apart, stops at the first HTTP 429",
  "license": "No public redistribution licence (Google Terms of Service). INTERNAL RESEARCH ONLY: not served on /api/data or /api/v1; any sold surface needs its own terms check first (MONETIZATION TRIPWIRE)",

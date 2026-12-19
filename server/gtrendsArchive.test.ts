@@ -101,13 +101,13 @@ test("run: the exact command, the env caps, the budget; a below-bar exit 1 keeps
   assert.equal(gtrendsArchiveCmd("bad version; rm -rf /"), "python3 gtrends_archive_job.py --run --nice 19 --code-version unknown");
 });
 
-test("root + last_run.json: DATA_DIR/gtrends; missing file is null, not a throw", () => {
+test("root + _last_run.json: DATA_DIR/datacore_archive/gtrends; missing file is null, not a throw", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "gtrends-"));
   const root = gtrendsArchiveRoot({ DATA_DIR: dir });
-  assert.equal(root, path.join(dir, "gtrends"));
+  assert.equal(root, path.join(dir, "datacore_archive", "gtrends"));
   assert.equal(gtrendsArchiveLastFinishedAt(root), null);
   fs.mkdirSync(root, { recursive: true });
-  fs.writeFileSync(path.join(root, "last_run.json"), JSON.stringify({ finished_at: "2026-12-19T02:44:48Z", status: "ok" }));
+  fs.writeFileSync(path.join(root, "_last_run.json"), JSON.stringify({ finished_at: "2026-12-19T02:44:48Z", status: "ok" }));
   assert.equal(gtrendsArchiveLastFinishedAt(root), "2026-12-19T02:44:48Z");
 });
 
