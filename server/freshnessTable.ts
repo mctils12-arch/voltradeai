@@ -129,6 +129,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   griddemand: { mode: "polled", cadenceH: 6 * H, note: "EIA-930 posts in batches: gaps of 7-9 h seen 2026-12-06" },
   gridgeneration: { mode: "polled", cadenceH: 6 * H, note: "EIA-930 posts in batches: gaps of 7-9 h seen 2026-12-06" },
   gridvision: { mode: "session", note: "session-run rebuild" },
+  gtrends: { mode: "polled", cadenceH: 1 * DAY, note: "one Google Trends round a night, 21:00-23:00 ET; a night below 16/20 terms still writes its file" },
   jodi: { mode: "polled", cadenceH: MONTH },
   nhtsacomplaints: { mode: "polled", cadenceH: BUSINESS_DAY },
   nrcreactorstatus: { mode: "polled", cadenceH: 1 * DAY },

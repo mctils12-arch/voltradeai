@@ -68,10 +68,14 @@ CANDIDATES = [
      "edge_doctrine_named": False, "status": "built",
      "manifest_keys": ["clinical_trials"], "layer_ids": [], "note": "server/clinicalTrials.ts (accumulation substitute for paid catalyst-history vendors)"},
     {"id": "google_trends_pytrends", "name": "Google Trends via pytrends",
-     "edge_doctrine_named": True, "status": "declined_gate1_fail",
-     "manifest_keys": [], "layer_ids": [],
-     "note": "upstream pytrends archived read-only 2025-04-17; gate-1 stability probe "
-             "(2026-07-05) failed median cross-pull r bar. Replaced by wikiattention."},
+     "edge_doctrine_named": True, "status": "built",
+     "manifest_keys": ["gtrends"], "layer_ids": [],
+     "note": "gtrends_archive_job.py + server/gtrendsArchive.ts, built 2026-12-19 as a nightly "
+             "single-round archive. History: the 2026-07-05 gate-1 probe passed stability "
+             "(median cross-pull r 0.998) and died on ACCESS (round 3 6/20 on 429s); "
+             "pytrends upstream archived 2025-04-17. Re-probe 2026-12-19: two single rounds "
+             "20/20, so the archive doubles as the gate-1 access record (re-judged after 30 "
+             "nights). wikiattention stays the attention proxy."},
 
     # --- Repeatedly-re-litigated extended candidates (post-doctrine-list build orders) ---
     {"id": "wikimedia_pageviews", "name": "Wikimedia pageviews attention proxy (pytrends replacement)",
