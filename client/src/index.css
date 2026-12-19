@@ -2991,6 +2991,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-filings-title { font-size: 15px; font-weight: 600; }
 .vt-filings-sub { font-size: 11.5px; color: var(--text-tertiary); font-family: var(--font-mono); }
 .vt-filings-sub a { color: var(--accent); text-decoration: none; }
+.vt-fleet-cov { line-height: 1.45; padding: 6px 0 6px 10px; border-left: 2px solid rgba(77, 159, 255, 0.2); }
+.vt-fleet-cov-warn { color: var(--text-secondary); border-left-color: var(--accent-orange); }
 .vt-filings-filters {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 10px 16px;

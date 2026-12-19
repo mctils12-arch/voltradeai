@@ -10,6 +10,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
 import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
+import { breakLine, hoursSince, type FleetCoveragePayload } from "@/lib/fleetCoverage";
 
 interface OwnerRow {
   owner: string;
@@ -29,6 +30,8 @@ interface FleetResponse {
   count?: number;
   note?: string;
   owners?: OwnerRow[];
+  /** archive-wide coverage index and its breaks (server/fleetCoverage.ts, fl1) */
+  coverage?: FleetCoveragePayload;
   error?: string;
   /** 503 while the server's first archive pass after a restart runs */
   warming_up?: boolean;
@@ -96,6 +99,10 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
   const ranked = [...owners]
     .map((o) => ({ o, t: totals(o) }))
     .sort((a, b) => b.t.hours - a.t.hours);
+  // weeks either side of an archive coverage break do not compare (fl1):
+  // said above the table; the "since" column holds only comparable weeks
+  const since = data?.coverage?.comparable_from ?? null;
+  const cov = data ? breakLine(data.coverage) : null;
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Corporate/LLC aircraft fleet utilization">
@@ -125,6 +132,11 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
           <div className="vt-filings-sub">
             {data.owners_total != null ? `${num(data.owners_total)} registered owners with 2+ tracked airframes · showing top ${num(data.count ?? ranked.length)} by airborne hours` : ""}
           </div>
+          {cov && (
+            <div className={`vt-filings-sub vt-fleet-cov${cov.kind === "none" ? "" : " vt-fleet-cov-warn"}`} role="note" data-fleet-coverage={cov.kind}>
+              {cov.text}
+            </div>
+          )}
           {data.note && <div className="vt-filings-sub">{data.note}</div>}
           <div className="vt-filings-sub">
             GATE 1 (spine-join accuracy) PASSED — 20/20 exact N-number matches vs. independent registrations. GATE 2
@@ -138,6 +150,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
                   <tr>
                     <th>Registrant / operator</th><th>Basis</th><th className="num">Airframes</th>
                     <th className="num">Weeks tracked</th><th className="num">Flights</th><th className="num">Airborne hours (lower bound)</th>
+                    {since && <th className="num">Hours since {since}</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -153,6 +166,7 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
                       <td data-l="Weeks tracked" className="num">{num(t.weeks)}</td>
                       <td data-l="Flights" className="num">{num(t.flights)}</td>
                       <td data-l="Airborne hours (lower bound)" className="num">{num(t.hours)}</td>
+                      {since && <td data-l={`Hours since ${since}`} className="num" data-fleet-since>{num(hoursSince(o.weekly, since) ?? 0)}</td>}
                     </tr>
                   ))}
                 </tbody>

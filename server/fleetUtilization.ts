@@ -28,6 +28,7 @@ import { archiveBaseDir, RAW_RETENTION_DAYS } from "./datacoreArchive";
 import { loadEntitySpine, type SpineRecord } from "./aircraftEntities";
 import { resolveOperator, isTrusteeRegistrant, operatorGroup } from "./operatorResolution";
 import { passAircraftArchive, passAircraftFiles, type ArchiveRecord } from "./aircraftArchivePass";
+import { fleetCoverage, type FleetCoverage, type CoverageUnavailable } from "./fleetCoverage";
 
 export const SESSION_GAP_MIN = 45;
 const CORPORATE_TYPES = new Set(["corporation", "llc"]);
@@ -279,18 +280,25 @@ export async function preserveWeeklyBeforeRollup(base = archiveBaseDir(), nowMs 
 // Built and installed only by aircraftArchiveWarm.ts's background pass (every
 // 6 h). 2026-12-09: fleetSeriesCached (scan-on-first-request, 6 h TTL) was
 // removed with its last callers; the routes read peekFleetSeries().
-let cache: { at: number; series: OwnerSeries[] } | null = null;
+let cache: { at: number; series: OwnerSeries[]; coverage: FleetCoverage | CoverageUnavailable } | null = null;
+
+/** The owners the routes serve (single-airframe registrants excluded). */
+export const servedOwners = (series: OwnerSeries[]): OwnerSeries[] => series.filter((s) => s.n_airframes >= 2);
 
 /** The held series without ever starting a scan: null until a pass has
  *  installed one (2026-12-09: the fleet routes answer 503 warming instead of
- *  waiting 26 s for the archive). */
-export function peekFleetSeries(): { series: OwnerSeries[]; as_of: string } | null {
-  return cache ? { series: cache.series, as_of: new Date(cache.at).toISOString() } : null;
+ *  waiting 26 s for the archive). `coverage` is the archive-wide coverage
+ *  index and its breaks (fleetCoverage.ts, 2026-12-18 (fl1)), computed once
+ *  per install over every served owner, not only a page's top N. */
+export function peekFleetSeries(): { series: OwnerSeries[]; as_of: string; coverage: FleetCoverage | CoverageUnavailable } | null {
+  return cache ? { series: cache.series, as_of: new Date(cache.at).toISOString(), coverage: cache.coverage } : null;
 }
 
 /** Install a series built by the shared pass (aircraftArchiveWarm.ts). */
 export function installFleetSeries(at: number, series: OwnerSeries[]): void {
-  cache = { at, series };
+  let coverage: FleetCoverage | CoverageUnavailable;
+  try { coverage = fleetCoverage(servedOwners(series), at); } catch (e: unknown) { coverage = { unavailable: `coverage index failed: ${(e as Error)?.message}` }; }
+  cache = { at, series, coverage };
 }
 
 export function _resetFleetCache() { cache = null; }
