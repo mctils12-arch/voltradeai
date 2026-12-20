@@ -12378,6 +12378,132 @@ async function main() {
                    tti: null, perf: {}, failures: asFailures, warnings: [], info: { auroraShell: asInfo } });
   }
 
+  // ── LEGEND BY HEIGHT battery (Map Master Prompt Part 19.2 / 19.5 step 2, 2026-12-19; lib/heightLegend.ts) ─────────
+  // The legend's "By height, top to bottom" section: every fixture registry row gets the REAL registry's band block
+  // (datacore/layers.json), the space weather layer is switched on, and the legend must then group the ON layers by
+  // band in HEIGHT_BANDS order — the Ionosphere row naming the layer with its basis word ("modelled") and the registry
+  // note, the surface collapsed to a count, every range through the unit formatters (no "no data", no NaN), the whole
+  // legend inside the window at 1440, 768 and 390. Switched off again, no ionosphere row remains.
+  // `--page heightlegend` runs this battery alone.
+  if (!only || only === "data" || only === "heightlegend") {
+    const hlFailures = [];
+    const hlInfo = {};
+    const fail = (m) => hlFailures.push("legend by height: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const hlErrors = [];
+    page.on("pageerror", (e) => hlErrors.push(e.message));
+    const real = new Map(JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.map((l) => [l.id, l]));
+    const withBands = FIXTURES["/api/data/layers"].layers.map((l) => (real.get(l.id)?.band ? { ...l, band: real.get(l.id).band } : l));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: withBands }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 16; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const ORDER = ["sky", "orbit", "ionosphere", "upper_atmosphere", "flight_levels", "low_airspace", "surface", "underground", "unplaced"];
+    const read = () => page.evaluate(() => {
+      const sec = document.querySelector('[data-testid="legend-height"]');
+      const leg = document.querySelector(".vt-legend");
+      const r = leg?.getBoundingClientRect();
+      return {
+        present: !!sec,
+        text: sec?.textContent || "",
+        bands: sec ? Array.from(sec.querySelectorAll("[data-vt-band]")).map((b) => ({
+          band: b.getAttribute("data-vt-band"), head: b.querySelector(".vt-legend-band-head")?.textContent || "",
+          layers: Array.from(b.querySelectorAll("[data-vt-band-layer]")).map((x) => ({ id: x.getAttribute("data-vt-band-layer"), text: x.textContent || "" })),
+        })) : [],
+        box: r ? { left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight) } : null,
+        pageOver: document.documentElement.scrollWidth - window.innerWidth, w: window.innerWidth,
+      };
+    });
+    const openLegend = async () => {
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+    };
+    const check = (st, w) => {
+      if (!st.present) { fail(`${w}: no "By height" section with the space weather layer on`); return; }
+      const idx = st.bands.map((b) => ORDER.indexOf(b.band));
+      if (idx.some((v, i) => i > 0 && v < idx[i - 1])) fail(`${w}: bands out of order ${JSON.stringify(st.bands.map((b) => b.band))}`);
+      const ion = st.bands.find((b) => b.band === "ionosphere");
+      const sw = ion?.layers.find((l) => l.id === "spaceweather");
+      if (!sw) fail(`${w}: the Ionosphere row does not list the space weather layer`);
+      else {
+        if (!/modelled/.test(sw.text)) fail(`${w}: the space weather entry does not carry its basis "modelled"`);
+        if (!/100 to 300 km/.test(sw.text)) fail(`${w}: the registry note is not shown`);
+      }
+      const surf = st.bands.find((b) => b.band === "surface");
+      if (surf && surf.layers.length) fail(`${w}: the surface row lists names instead of a count`);
+      if (/NaN|undefined|no data/.test(st.text)) fail(`${w}: filler in the section: "${st.text.slice(0, 160)}"`);
+      if (!st.box || (st.box.left === 0 && st.box.top === 0 && st.box.right === -st.w)) fail(`${w}: the legend is not on screen`);
+      if (st.box && (st.box.left < -1 || st.box.right > 1 || st.box.top < -1 || st.pageOver > 1)) fail(`${w}: the legend leaves the window ${JSON.stringify(st.box)}`);
+    };
+    try {
+      await openLegend();
+      const before = await read();
+      hlInfo.before = { present: before.present, bands: before.bands.map((b) => b.band) };
+      if (before.bands.some((b) => b.band === "ionosphere")) fail("an ionosphere row before space weather is switched on");
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      if (!(await flip("spaceweather", true))) fail("the space weather toggle never landed");
+      await page.waitForTimeout(800);
+      // the layers sheet covers the legend on a phone: close it, as a viewer would, before reading the legend
+      const collapsePanel = async () => {
+        if (await page.locator(".vt-layer-panel").count()) await page.click('[aria-label="Collapse layers panel"]', { timeout: 1500 }).catch(() => {});
+        await page.waitForTimeout(300);
+      };
+      await collapsePanel();
+      await openLegend();
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(700);
+        await collapsePanel();
+        await openLegend();
+        await page.evaluate(() => document.querySelector('[data-testid="legend-height"]')?.scrollIntoView({ block: "nearest" }));
+        await page.waitForTimeout(200);
+        const st = await read();
+        hlInfo[`on${w}`] = { bands: st.bands.map((b) => `${b.band}:${b.layers.map((l) => l.id).join("+") || b.head.replace(/\s+/g, " ").slice(0, 60)}`), box: st.box };
+        check(st, w);
+        // the Legend fades with the map chrome at rest (lib/chromeAutoHide.ts): wake it as a viewer's touch would
+        await page.mouse.move(w / 2, h / 3); await page.mouse.move(w / 2 + 6, h / 3 + 6);
+        await page.waitForTimeout(400);
+        await page.screenshot({ path: path.join(OUT, `data-heightlegend-${w}.png`) }).catch(() => {});
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(500);
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("spaceweather", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(600);
+      await openLegend();
+      const after = await read();
+      hlInfo.after = { present: after.present, bands: after.bands.map((b) => b.band) };
+      if (after.bands.some((b) => b.band === "ionosphere")) fail("switched off, the ionosphere row remains");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of hlErrors) fail("pageerror: " + e);
+    console.log("\n[LEGEND BY HEIGHT] " + JSON.stringify(hlInfo) + (hlFailures.length ? "\n  ✗ " + hlFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-heightlegend", width: 1440, label: "legend-by-height", screenshot: path.join(OUT, "data-heightlegend-1440.png"),
+                   tti: null, perf: {}, failures: hlFailures, warnings: [], info: { heightLegend: hlInfo } });
+  }
+
   // ── COMMUNICATION TOWERS battery ([PIPELINE] 2026-12-16; the /data map's comm_towers layer,
   // client/public/tiles/comm_towers.pmtiles + .meta.json via lib/commTowers.ts) ────────────────────────────
   // FCC Antenna Structure Registration, real committed archive: nothing fetched or drawn while off; switched on,
