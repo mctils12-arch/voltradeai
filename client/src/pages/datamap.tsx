@@ -8,6 +8,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
 import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import type { LayerBand } from "@shared/heightBands";
+import { bandLegendRows } from "@/lib/heightLegend";
 import { GnssCloudLayer, type GnssCloudState } from "@/lib/gnssCloud/gnssCloudLayer";
 import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/gnssCloud/gnssCloudModel";
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
@@ -1742,6 +1743,10 @@ interface LegendPanelProps {
   /** the parent's layer state setter (stable): the "Covering the map"
    *  section's Off buttons (Part 17, 2026-12-15) */
   setEnabled: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+  /** the served registry rows (state array, stable between registry
+   *  fetches): the "By height" section groups the ON layers by their
+   *  declared height band (Map Master Prompt Part 19.2 / 19.5 step 2) */
+  layers: LayerMeta[];
 }
 
 const LegendPanel = memo(function LegendPanel({
@@ -1754,8 +1759,11 @@ const LegendPanel = memo(function LegendPanel({
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
-  wlTick, onFindPlane, onOpenWatched, onFleetFly, setEnabled,
+  wlTick, onFindPlane, onOpenWatched, onFleetFly, setEnabled, layers,
 }: LegendPanelProps) {
+  // Part 19: the ON layers grouped by height band, top to bottom; [] (no
+  // section) while everything drawn sits on the surface
+  const heightRows = useMemo(() => bandLegendRows(layers, enabled, unitSystem), [layers, enabled, unitSystem]);
   // whole-map environmental overlays that are on (lib/fullCoverageLayers.ts):
   // named on the legend head even while it is collapsed, and listed first
   const fullOn = activeFullCoverage(enabled);
@@ -1820,6 +1828,27 @@ const LegendPanel = memo(function LegendPanel({
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+          {heightRows.length > 0 && (
+            <div className="vt-legend-sec" data-testid="legend-height">
+              <div className="vt-legend-sec-head">By height, top to bottom</div>
+              {heightRows.map((r) => (
+                <div key={`${r.band}:${r.label}`} className="vt-legend-band" data-vt-band={r.band}>
+                  <div className="vt-legend-band-head">
+                    <b>{r.label}</b> <span className="vt-legend-band-range">{r.range}</span>
+                    {r.layers.length === 0 && (
+                      <span className="vt-legend-band-count"> · {r.count} layer{r.count === 1 ? "" : "s"} on</span>
+                    )}
+                  </div>
+                  {r.layers.map((l) => (
+                    <div key={l.id} className="vt-legend-band-layer" data-vt-band-layer={l.id}>
+                      <span>{l.name}</span> <span className="vt-legend-chip vt-legend-basis">{l.basis}</span>
+                      {l.note && <span className="vt-legend-note">{l.note}</span>}
+                    </div>
+                  ))}
+                </div>
+              ))}
             </div>
           )}
           {aeroLegendTitle && (
@@ -18253,7 +18282,7 @@ export default function DataMapPage() {
             applySatGroup={applySatGroup} setSatGroupOrbits={setSatGroupOrbits}
             onFindSat={findSat} seafloorConfShares={seafloorConfShares}
             wlTick={wlTick} onFindPlane={findPlaneCb} onOpenWatched={openWatchedCb}
-            onFleetFly={fleetFlyCb}
+            onFleetFly={fleetFlyCb} layers={layers}
           />
         </div>
       )}
