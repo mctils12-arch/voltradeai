@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers, verifyLayerContract, fitsBudget } from "../../render/layerContract.ts";
 import * as layerModule from "./gnssCloudLayer.ts";
-import { GnssCloudLayer, gnssCloudUrl, GC_VERT_SRC, type GnssCloudState } from "./gnssCloudLayer.ts";
+import { GnssCloudLayer, gnssCloudUrl, type GnssCloudState } from "./gnssCloudLayer.ts";
+import { VOLUME_VERT_SRC as GC_VERT_SRC } from "../volume/volumeRenderer.ts";
 import {
   asGnssCloudAnswer, buildSlabGeometry, cloudStatusLine, pickSlab, slabCard, slabsOf, subdivisionsFor, worstCaseBytes,
   GNSS_CLOUD_LAYER_ID, GNSS_CLOUD_LOD, GNSS_MIN_AIRCRAFT, SLAB_STRIDE, maxFeatures, vramBudget, type GnssCloudAnswer,
