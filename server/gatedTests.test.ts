@@ -25,13 +25,20 @@ const SCRIPT = path.join(repoRoot, "scripts", "gated_tests.sh");
 const QUARANTINE = path.join(repoRoot, "ci", "quarantine.txt");
 const MAX_FILE = path.join(repoRoot, "ci", "quarantine_max.txt");
 
+/** The gate dates "today" with the machine's local calendar (python
+ *  date.today()); iso() below dates with UTC. Pin the child to UTC so the two
+ *  calendars agree — on a machine west of UTC they otherwise disagree every
+ *  evening (2026-12-20: TZ=America/New_York after 19:00 ET made "review by
+ *  yesterday" read as "today" to the gate, which then ran every suite). */
+const GATE_ENV: Record<string, string> = { TZ: "UTC" };
+
 /** Run the gate with a synthetic quarantine/pin, returning exit code + output. */
 function runGate(env: Record<string, string>): { code: number; out: string } {
   try {
     const out = execFileSync("bash", [SCRIPT], {
       cwd: repoRoot,
       encoding: "utf8",
-      env: { ...process.env, ...env },
+      env: { ...process.env, ...GATE_ENV, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 120_000,
     });
@@ -58,6 +65,16 @@ const iso = (offsetDays: number): string => {
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
 };
+
+test("the test's calendar and the gate's calendar agree on today, whatever the machine's zone", () => {
+  // the gate's own date call, run in the environment runGate gives the gate,
+  // from the westernmost zone (local date lags UTC for 12 hours of every day)
+  const gateToday = execFileSync("python3", ["-c", "import datetime; print(datetime.date.today())"], {
+    encoding: "utf8",
+    env: { ...process.env, TZ: "Etc/GMT+12", ...GATE_ENV },
+  }).trim();
+  assert.equal(gateToday, iso(0));
+});
 
 test("the committed quarantine is within its pin and every entry is dated", () => {
   const entries = fs.readFileSync(QUARANTINE, "utf8")

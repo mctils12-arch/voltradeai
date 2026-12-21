@@ -126815,3 +126815,9 @@ CHECKS: python3 -m pytest -q: 5945 passed, 3 skipped (after installing requireme
 DOWNSTREAM: render plumbing only — no data, fetch, registry, memo boundary or UI change. Future volume layers construct a VolumeMesh instead of copying GL code.
 NEXT: 19.5 step 5 — move the remaining families onto their bands (meteors at their published peak-brightness altitude was last night's suggestion); hl1 registry note wording pass.
 STARVED: yes — step 5 families queued.
+## 2026-12-20 (nightly [PRODUCT] run, fall-through) [REPAIR] — gatedTests.test.ts: the test's calendar and the gate's calendar agree (gt-tz1) (shared tooling test: server/gatedTests.test.ts; package.json) (v1.0.1764)
+FOUND: running the full gate in this container at 19:45 ET, "an OVERDUE entry fails the build (T1.3)" failed (timeout, exit -1). Cause: the test dates "review by yesterday" with UTC (iso() uses setUTCDate/toISOString); scripts/gated_tests.sh dates "today" with python date.today(), the machine's local calendar. With TZ=America/New_York, from 19:00 ET to midnight ET UTC is already tomorrow, so the entry is not yet overdue to the gate, the gate falls through to running every suite and the test's 120 s timeout fires. CI runs on UTC and never sees it; any session machine west of UTC sees it every evening (the nightly routines run then).
+FIX: runGate pins the child to TZ=UTC (GATE_ENV), so both calendars are UTC. No assertion changed or weakened; the gate script (the rule) is untouched.
+RATCHET: new test "the test's calendar and the gate's calendar agree on today, whatever the machine's zone" — runs the gate's own date call under runGate's environment from Etc/GMT+12 (local date lags UTC 12 h of every day) and requires it to equal iso(0). Without GATE_ENV it reads 2026-12-20 against 2026-12-21 tonight: it would have caught this.
+CHECKS: server/gatedTests.test.ts 10/10 (the OVERDUE test included, at 20:00 ET).
+ROLLBACK: revert.
