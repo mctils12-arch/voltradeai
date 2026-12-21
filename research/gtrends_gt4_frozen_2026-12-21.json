@@ -1,0 +1,2071 @@
+{
+ "frozen_at": "2026-12-21T02:47:09+00:00",
+ "prereg": "research/gtrends_gt4_2026-12-20.md",
+ "terms_pulled": 20,
+ "of": 20,
+ "firms": [
+  "BARK",
+  "BYND",
+  "CAVA",
+  "CHWY",
+  "CROX",
+  "DNUT",
+  "ELF",
+  "FIGS",
+  "GRPN",
+  "LOVE",
+  "PRPL",
+  "PTON",
+  "REAL",
+  "SFIX",
+  "SG",
+  "WEN",
+  "WRBY",
+  "WW",
+  "YETI"
+ ],
+ "dropped": {
+  "no_event_date": 0,
+  "fewer_than_3_point_in_time_peers": 0
+ },
+ "n_events": 254,
+ "by_source": {
+  "8-K 2.02": 252,
+  "10-Q/10-K": 2
+ },
+ "sha256": "5c10a185eecae8040c180dbba983d536df2dcce1fc8b68213c9d4a962c277b0f",
+ "events": [
+  {
+   "ticker": "CROX",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-07-27",
+   "event_source": "8-K 2.02",
+   "signal": -0.1783317011
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2023-06-25",
+   "cal_q": "2023Q2",
+   "event_date": "2023-07-27",
+   "event_source": "8-K 2.02",
+   "signal": -0.1416332494
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-01",
+   "event_source": "8-K 2.02",
+   "signal": 0.3907510468
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-03",
+   "event_source": "8-K 2.02",
+   "signal": 0.065829079
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2023-07-01",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-03",
+   "event_source": "8-K 2.02",
+   "signal": 0.062168388
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2023-07-01",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0274541775
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0176486244
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-08",
+   "event_source": "8-K 2.02",
+   "signal": -0.2048620014
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-09",
+   "event_source": "8-K 2.02",
+   "signal": -0.0085614775
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.1241796479
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2023-07-02",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.2173692899
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.0085614775
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2023-07-02",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.1324286921
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2023-07-01",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.1387555383
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2023-07-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-16",
+   "event_source": "8-K 2.02",
+   "signal": -0.0561446138
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2023-06-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-23",
+   "event_source": "8-K 2.02",
+   "signal": 0.2808585552
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2023-07-30",
+   "cal_q": "2023Q2",
+   "event_date": "2023-08-30",
+   "event_source": "8-K 2.02",
+   "signal": -0.1144458631
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2023-07-29",
+   "cal_q": "2023Q2",
+   "event_date": "2023-09-18",
+   "event_source": "8-K 2.02",
+   "signal": -0.1275584428
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2023-10-29",
+   "cal_q": "2023Q3",
+   "event_date": "2023-10-30",
+   "event_source": "8-K 2.02",
+   "signal": -0.0083193424
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-01",
+   "event_source": "8-K 2.02",
+   "signal": -0.8079822202
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": -0.1018967896
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": 0.204868091
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": 0.1518454544
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": -0.0071676596
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2023-09-24",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": 0.0
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2023-10-01",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": 0.1277199565
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-02",
+   "event_source": "8-K 2.02",
+   "signal": -0.0182285222
+  },
+  {
+   "ticker": "CAVA",
+   "quarter_end": "2023-10-01",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1379840445
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0422821337
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-08",
+   "event_source": "8-K 2.02",
+   "signal": -0.1181311235
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.1142206139
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2023-10-01",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.2572879528
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.1083868585
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.2120042627
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2023-09-30",
+   "cal_q": "2023Q3",
+   "event_date": "2023-11-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.1330400421
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2023-10-28",
+   "cal_q": "2023Q3",
+   "event_date": "2023-12-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.1177506594
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2023-10-29",
+   "cal_q": "2023Q3",
+   "event_date": "2023-12-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.057187404
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-01-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.1542935065
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-01-12",
+   "event_source": "8-K 2.02",
+   "signal": -0.0672210314
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-01-18",
+   "event_source": "8-K 2.02",
+   "signal": -0.0417406164
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-01-23",
+   "event_source": "8-K 2.02",
+   "signal": -9.35631e-05
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-01",
+   "event_source": "8-K 2.02",
+   "signal": 0.1829367842
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.3250645996
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-13",
+   "event_source": "8-K 2.02",
+   "signal": 0.2310512777
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-15",
+   "event_source": "8-K 2.02",
+   "signal": -0.0565884023
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2023-12-30",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-15",
+   "event_source": "8-K 2.02",
+   "signal": -0.0467201972
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-27",
+   "event_source": "8-K 2.02",
+   "signal": 4.67816e-05
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-28",
+   "event_source": "8-K 2.02",
+   "signal": 0.0177408413
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-28",
+   "event_source": "8-K 2.02",
+   "signal": 0.0075111138
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2023-12-30",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-28",
+   "event_source": "8-K 2.02",
+   "signal": -0.0679007741
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-29",
+   "event_source": "8-K 2.02",
+   "signal": 0.0124866236
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2023-12-31",
+   "cal_q": "2023Q4",
+   "event_date": "2024-02-29",
+   "event_source": "8-K 2.02",
+   "signal": -0.0650998146
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2024-01-27",
+   "cal_q": "2023Q4",
+   "event_date": "2024-03-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.1244535451
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2024-01-28",
+   "cal_q": "2023Q4",
+   "event_date": "2024-03-20",
+   "event_source": "8-K 2.02",
+   "signal": 0.0191850707
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2024-02-04",
+   "cal_q": "2023Q4",
+   "event_date": "2024-04-11",
+   "event_source": "8-K 2.02",
+   "signal": -0.0791937488
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-02",
+   "event_source": "8-K 2.02",
+   "signal": -0.1453232573
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-02",
+   "event_source": "8-K 2.02",
+   "signal": 0.1246053729
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2024-03-30",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-02",
+   "event_source": "8-K 2.02",
+   "signal": 0.082903121
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0042517812
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0046205135
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0438602211
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2024-03-30",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.6119234341
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-09",
+   "event_source": "8-K 2.02",
+   "signal": -0.2324912674
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-09",
+   "event_source": "8-K 2.02",
+   "signal": -0.0150023938
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-09",
+   "event_source": "8-K 2.02",
+   "signal": -0.0780438347
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-09",
+   "event_source": "8-K 2.02",
+   "signal": -0.0007118774
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.0604293352
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2024-03-30",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-09",
+   "event_source": "8-K 2.02",
+   "signal": -0.0542943374
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-22",
+   "event_source": "8-K 2.02",
+   "signal": 0.0007118774
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2024-04-28",
+   "cal_q": "2024Q1",
+   "event_date": "2024-05-29",
+   "event_source": "8-K 2.02",
+   "signal": -0.0823855822
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2024-03-31",
+   "cal_q": "2024Q1",
+   "event_date": "2024-06-03",
+   "event_source": "8-K 2.02",
+   "signal": 0.0229182152
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2024-04-27",
+   "cal_q": "2024Q1",
+   "event_date": "2024-06-04",
+   "event_source": "8-K 2.02",
+   "signal": 0.0156155467
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2024-05-05",
+   "cal_q": "2024Q1",
+   "event_date": "2024-06-13",
+   "event_source": "8-K 2.02",
+   "signal": 0.0221769927
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-07-30",
+   "event_source": "8-K 2.02",
+   "signal": -0.0103206416
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-01",
+   "event_source": "8-K 2.02",
+   "signal": -0.0677184792
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-01",
+   "event_source": "8-K 2.02",
+   "signal": -0.0682116106
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2024-06-29",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-01",
+   "event_source": "8-K 2.02",
+   "signal": -0.0699682622
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.0103206416
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.0595809911
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0119762659
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2024-06-29",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1797983518
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0979062658
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-08",
+   "event_source": "8-K 2.02",
+   "signal": -0.4621225623
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0443193295
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0601663316
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-08",
+   "event_source": "8-K 2.02",
+   "signal": -0.0167962493
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2024-06-29",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0915987354
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2024-06-30",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-22",
+   "event_source": "8-K 2.02",
+   "signal": 0.0404449818
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2024-07-28",
+   "cal_q": "2024Q2",
+   "event_date": "2024-08-28",
+   "event_source": "8-K 2.02",
+   "signal": 0.050380075
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2024-08-04",
+   "cal_q": "2024Q2",
+   "event_date": "2024-09-12",
+   "event_source": "8-K 2.02",
+   "signal": 0.1105545856
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2024-08-03",
+   "cal_q": "2024Q2",
+   "event_date": "2024-09-24",
+   "event_source": "8-K 2.02",
+   "signal": -0.0203446834
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-10-28",
+   "event_source": "8-K 2.02",
+   "signal": 0.2566739246
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-10-29",
+   "event_source": "8-K 2.02",
+   "signal": -0.071934744
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-10-31",
+   "event_source": "8-K 2.02",
+   "signal": -0.0469765506
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2024-09-29",
+   "cal_q": "2024Q3",
+   "event_date": "2024-10-31",
+   "event_source": "8-K 2.02",
+   "signal": -0.0198452795
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.133838714
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2024-09-28",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.0130982285
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.4590518628
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2024-09-28",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.0203426022
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0670482818
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2024-09-29",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0593024745
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1380684068
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2024-09-29",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0369184491
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0024308396
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2024-09-28",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0
+  },
+  {
+   "ticker": "CAVA",
+   "quarter_end": "2024-10-06",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-12",
+   "event_source": "8-K 2.02",
+   "signal": 0.129273677
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2024-09-30",
+   "cal_q": "2024Q3",
+   "event_date": "2024-11-12",
+   "event_source": "8-K 2.02",
+   "signal": -0.0020461515
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2024-10-27",
+   "cal_q": "2024Q3",
+   "event_date": "2024-12-04",
+   "event_source": "8-K 2.02",
+   "signal": 0.0797540473
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2024-11-02",
+   "cal_q": "2024Q3",
+   "event_date": "2024-12-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.027077461
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2024-11-03",
+   "cal_q": "2024Q3",
+   "event_date": "2024-12-12",
+   "event_source": "8-K 2.02",
+   "signal": 0.0338554185
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-01-13",
+   "event_source": "8-K 2.02",
+   "signal": -0.1197217794
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.2438651852
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.1026779984
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.1705822954
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-13",
+   "event_source": "8-K 2.02",
+   "signal": -0.0886373024
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2024-12-29",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-13",
+   "event_source": "8-K 2.02",
+   "signal": 0.1271810287
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2024-12-28",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-13",
+   "event_source": "8-K 2.02",
+   "signal": 0.059375905
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2024-12-29",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-25",
+   "event_source": "8-K 2.02",
+   "signal": -0.3530698411
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-26",
+   "event_source": "8-K 2.02",
+   "signal": 0.1087440748
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2024-12-29",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-26",
+   "event_source": "8-K 2.02",
+   "signal": -0.0308084815
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-27",
+   "event_source": "8-K 2.02",
+   "signal": -0.0860559082
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-27",
+   "event_source": "8-K 2.02",
+   "signal": 0.0100286814
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2024-12-28",
+   "cal_q": "2024Q4",
+   "event_date": "2025-02-27",
+   "event_source": "8-K 2.02",
+   "signal": -0.0402467611
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-03-11",
+   "event_source": "8-K 2.02",
+   "signal": 0.0833586644
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2025-02-01",
+   "cal_q": "2024Q4",
+   "event_date": "2025-03-11",
+   "event_source": "8-K 2.02",
+   "signal": 0.0233394818
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2024-12-31",
+   "cal_q": "2024Q4",
+   "event_date": "2025-03-13",
+   "event_source": "8-K 2.02",
+   "signal": 0.1292104541
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2025-02-02",
+   "cal_q": "2024Q4",
+   "event_date": "2025-03-26",
+   "event_source": "8-K 2.02",
+   "signal": -0.0100286814
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2025-02-02",
+   "cal_q": "2024Q4",
+   "event_date": "2025-04-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.0157337171
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2025-03-30",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-02",
+   "event_source": "8-K 2.02",
+   "signal": -0.2285628186
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.0107336648
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2025-03-29",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.1284499463
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2025-03-29",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1404167745
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.1103196743
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0746086088
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2025-03-30",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": -0.0211838236
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.1641285198
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.138509966
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0107336648
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2025-03-30",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0298307344
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": -0.0403455784
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2025-03-29",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.0186750937
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-05-29",
+   "event_source": "10-Q/10-K",
+   "signal": -0.4069491986
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2025-03-31",
+   "cal_q": "2025Q1",
+   "event_date": "2025-06-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.0479431944
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2025-05-03",
+   "cal_q": "2025Q1",
+   "event_date": "2025-06-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.0904798366
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2025-05-04",
+   "cal_q": "2025Q1",
+   "event_date": "2025-06-11",
+   "event_source": "8-K 2.02",
+   "signal": 0.1138592357
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2025-05-04",
+   "cal_q": "2025Q1",
+   "event_date": "2025-06-12",
+   "event_source": "8-K 2.02",
+   "signal": -0.0272748047
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-07-29",
+   "event_source": "8-K 2.02",
+   "signal": -0.089061564
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2025-06-28",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.1266264854
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.6486055935
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.1034965837
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0031536343
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0206880822
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2025-06-29",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0753002543
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0529675424
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0607721673
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0815176135
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2025-06-29",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0836809436
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2025-06-30",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0075768557
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2025-06-28",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0568007128
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2025-06-29",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.1408323848
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2025-06-24",
+   "cal_q": "2025Q2",
+   "event_date": "2025-08-11",
+   "event_source": "8-K 2.02",
+   "signal": 0.2889900495
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2025-08-03",
+   "cal_q": "2025Q2",
+   "event_date": "2025-09-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.0321869153
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2025-08-03",
+   "cal_q": "2025Q2",
+   "event_date": "2025-09-11",
+   "event_source": "8-K 2.02",
+   "signal": -0.0031536343
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2025-08-02",
+   "cal_q": "2025Q2",
+   "event_date": "2025-09-24",
+   "event_source": "8-K 2.02",
+   "signal": 0.0685107508
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2025-09-27",
+   "cal_q": "2025Q3",
+   "event_date": "2025-10-24",
+   "event_source": "8-K 2.02",
+   "signal": 0.1273946417
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-10-30",
+   "event_source": "8-K 2.02",
+   "signal": -0.1042821274
+  },
+  {
+   "ticker": "CAVA",
+   "quarter_end": "2025-10-05",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-04",
+   "event_source": "8-K 2.02",
+   "signal": 0.0071751361
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-04",
+   "event_source": "8-K 2.02",
+   "signal": 0.0250846468
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.0106334358
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2025-09-28",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.3054178831
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.152500256
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.0899572385
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.088175975
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2025-09-28",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.053206399
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.0
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 1.0683578793
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2025-09-27",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.0747642987
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2025-09-28",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0063168773
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.1407390961
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2025-09-30",
+   "cal_q": "2025Q3",
+   "event_date": "2025-11-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.0290666241
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2025-11-01",
+   "cal_q": "2025Q3",
+   "event_date": "2025-12-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.0353448438
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2025-11-02",
+   "cal_q": "2025Q3",
+   "event_date": "2025-12-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.0429796594
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2025-11-02",
+   "cal_q": "2025Q3",
+   "event_date": "2025-12-11",
+   "event_source": "8-K 2.02",
+   "signal": -0.1136925293
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.3758764253
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.1216065926
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.1121345237
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-12",
+   "event_source": "8-K 2.02",
+   "signal": 0.0197800056
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2025-12-28",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-13",
+   "event_source": "8-K 2.02",
+   "signal": -0.3228588135
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2026-01-03",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-19",
+   "event_source": "8-K 2.02",
+   "signal": -0.038032194
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2025-12-28",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-26",
+   "event_source": "8-K 2.02",
+   "signal": -0.1583395255
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-26",
+   "event_source": "8-K 2.02",
+   "signal": 0.1416477236
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-26",
+   "event_source": "8-K 2.02",
+   "signal": 0.0
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2025-12-28",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-26",
+   "event_source": "8-K 2.02",
+   "signal": 0.0085244223
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-02-26",
+   "event_source": "8-K 2.02",
+   "signal": -0.0326074313
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-03-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.0152749368
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2026-01-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-03-11",
+   "event_source": "8-K 2.02",
+   "signal": 0.1067682102
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-03-16",
+   "event_source": "8-K 2.02",
+   "signal": 1.0338197506
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2026-02-01",
+   "cal_q": "2025Q4",
+   "event_date": "2026-03-25",
+   "event_source": "8-K 2.02",
+   "signal": -0.0585196622
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2026-02-01",
+   "cal_q": "2025Q4",
+   "event_date": "2026-03-26",
+   "event_source": "8-K 2.02",
+   "signal": -0.0056022133
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2026-03-28",
+   "cal_q": "2026Q1",
+   "event_date": "2026-03-31",
+   "event_source": "8-K 2.02",
+   "signal": -0.8764879579
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2025-12-31",
+   "cal_q": "2025Q4",
+   "event_date": "2026-03-31",
+   "event_source": "8-K 2.02",
+   "signal": 0.0247084784
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-04-28",
+   "event_source": "8-K 2.02",
+   "signal": 0.2887096522
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-04-30",
+   "event_source": "8-K 2.02",
+   "signal": 0.0780703933
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2026-03-29",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": 0.0695764306
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1944782311
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0665460648
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1149545836
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0069105335
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2026-03-29",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1045449212
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.1262710494
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2026-03-29",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-08",
+   "event_source": "8-K 2.02",
+   "signal": 0.2357091653
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2026-04-04",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-14",
+   "event_source": "8-K 2.02",
+   "signal": 0.1934835985
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-05-20",
+   "event_source": "8-K 2.02",
+   "signal": 0.18631664
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2026-03-31",
+   "cal_q": "2026Q1",
+   "event_date": "2026-06-10",
+   "event_source": "10-Q/10-K",
+   "signal": 0.0
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2026-05-03",
+   "cal_q": "2026Q1",
+   "event_date": "2026-06-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.0608229908
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2026-05-02",
+   "cal_q": "2026Q1",
+   "event_date": "2026-06-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.138268967
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2026-05-03",
+   "cal_q": "2026Q1",
+   "event_date": "2026-06-11",
+   "event_source": "8-K 2.02",
+   "signal": 0.181853618
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-07-30",
+   "event_source": "8-K 2.02",
+   "signal": 0.0887032698
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2026-06-27",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.2235088392
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.1427495298
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.1242498611
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.2222632533
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2026-06-28",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.0333443471
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.0405116459
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.1453815422
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.1265839488
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.0589327362
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2026-06-28",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": -0.03074692
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-06",
+   "event_source": "8-K 2.02",
+   "signal": 0.122066843
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2026-06-28",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-07",
+   "event_source": "8-K 2.02",
+   "signal": -0.0324768968
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2026-06-30",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.8755017441
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2026-07-04",
+   "cal_q": "2026Q2",
+   "event_date": "2026-08-13",
+   "event_source": "8-K 2.02",
+   "signal": 0.16034338
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2026-08-02",
+   "cal_q": "2026Q2",
+   "event_date": "2026-09-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.03074692
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2026-08-02",
+   "cal_q": "2026Q2",
+   "event_date": "2026-09-10",
+   "event_source": "8-K 2.02",
+   "signal": -0.1015845908
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2026-08-01",
+   "cal_q": "2026Q2",
+   "event_date": "2026-09-23",
+   "event_source": "8-K 2.02",
+   "signal": -0.1552905892
+  },
+  {
+   "ticker": "CROX",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-10-29",
+   "event_source": "8-K 2.02",
+   "signal": 0.0443450402
+  },
+  {
+   "ticker": "REAL",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-10-29",
+   "event_source": "8-K 2.02",
+   "signal": -0.1225601267
+  },
+  {
+   "ticker": "BYND",
+   "quarter_end": "2026-09-26",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.2981334795
+  },
+  {
+   "ticker": "CAVA",
+   "quarter_end": "2026-10-04",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-04",
+   "event_source": "8-K 2.02",
+   "signal": 0.0152203278
+  },
+  {
+   "ticker": "ELF",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-04",
+   "event_source": "8-K 2.02",
+   "signal": -0.2038839462
+  },
+  {
+   "ticker": "PRPL",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-04",
+   "event_source": "8-K 2.02",
+   "signal": -1.0593071355
+  },
+  {
+   "ticker": "BARK",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.2402902032
+  },
+  {
+   "ticker": "DNUT",
+   "quarter_end": "2026-09-27",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.1572033998
+  },
+  {
+   "ticker": "FIGS",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.4608782441
+  },
+  {
+   "ticker": "PTON",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.0
+  },
+  {
+   "ticker": "SG",
+   "quarter_end": "2026-09-27",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.0120759143
+  },
+  {
+   "ticker": "WEN",
+   "quarter_end": "2026-09-27",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": 0.1005635108
+  },
+  {
+   "ticker": "WRBY",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": -0.0220742821
+  },
+  {
+   "ticker": "WW",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-05",
+   "event_source": "8-K 2.02",
+   "signal": -1.863711571
+  },
+  {
+   "ticker": "GRPN",
+   "quarter_end": "2026-09-30",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.228024685
+  },
+  {
+   "ticker": "YETI",
+   "quarter_end": "2026-10-03",
+   "cal_q": "2026Q3",
+   "event_date": "2026-11-12",
+   "event_source": "8-K 2.02",
+   "signal": -0.3916972154
+  },
+  {
+   "ticker": "CHWY",
+   "quarter_end": "2026-11-01",
+   "cal_q": "2026Q3",
+   "event_date": "2026-12-09",
+   "event_source": "8-K 2.02",
+   "signal": 0.2714198552
+  },
+  {
+   "ticker": "LOVE",
+   "quarter_end": "2026-11-01",
+   "cal_q": "2026Q3",
+   "event_date": "2026-12-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.1616352
+  },
+  {
+   "ticker": "SFIX",
+   "quarter_end": "2026-10-31",
+   "cal_q": "2026Q3",
+   "event_date": "2026-12-10",
+   "event_source": "8-K 2.02",
+   "signal": 0.0958890466
+  }
+ ]
+}
