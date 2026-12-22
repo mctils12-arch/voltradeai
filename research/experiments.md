@@ -126852,3 +126852,19 @@ DOWNSTREAM: one more custom layer only while meteors is ON (off by default); no 
 ROLLBACK: revert.
 NEXT: mb2 — flight_restrictions onto low airspace as floor/ceiling columns (the TFR route already serves altitudes per area; check before building); or mb1 (entry path).
 STARVED: yes — step 5 families queued.
+
+## 2026-12-21 (edge routine, 21:37 ET) [RESEARCH] — floor cap test (rs4): what a 1.25x or 1.0x cap on the volatility-managed floor would have cost and saved, every 10%+ S&P fall since 1993, before and after tax (scripts/floor_cap_study.py + test_floor_cap_study.py, research/floor_cap_study_2026-12-21.md/.json) (v1.0.1767)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Mon 2026-12-21 21:37 ET; PR opened at night (DEPLOY WINDOW: before Tuesday's open).
+TERRITORY: research tooling (scripts/, a root test) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; nothing trades differently. No UI counterpart: a study; the floor's live setting is unchanged.
+SESSION START (02:38Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.2% from the $99,962 re-baselined peak, serving gates ok; charts and freshness degraded (known, not trading-critical). research_state_check: thrash 0/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new or critical) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up.
+ACCESS: no DIAG_TOKEN (seventh night), no Alpaca keys. Yahoo chart API answered (200) tonight. S&P 500 checked: high 7,819 on 10-06 (not "near 8,000"), low 6,893 on 12-15 (−11.8%), 7,349 on 12-21 (−6.0%).
+CHOICE: (a) first. The reaction-speed study is filed (12-16, 12-17); its three owed items were rs1 (needs the token: still blocked), rs4 (needs prices: runnable tonight) and rs5 (untestable on free data). rs4 is the number behind the owner's pending call (b). gt4-run (also unblocked by Yahoo) is next in the queue.
+PRIOR (in research/floor_cap_study_2026-12-21.md before the script existed): 5 numbered priors; key ones: C125 max DD 1-3 pp better OOS, C100 3-6 pp; after-tax cost smaller than pre-tax cost; neither clearly wins (75%).
+RESULT: 2016-2026 CAGR / Sharpe / max DD / after tax FIFO: live 14.80 / 0.797 / −19.5 / 8.97; C125 13.73 / 0.787 / −19.5 / 9.57; C100 12.41 / 0.773 / −19.2 / 9.44; SPY 14.21 / 0.705 / −33.7 / 13.29. Bootstrap after tax vs live: C125 +0.61 (−1.17..+3.10), C100 +0.47 (−3.14..+4.05), not significant at 0.05/7. Post-hoc HIFO flips it: live 11.47, C125 10.88, C100 10.24. Falls from calm: 2015 −16.0/−14.8/−12.4 (SPY −13.0), Jan 2018 −12.8/−11.1/−9.7 (−10.1), 2026 −11.5/−10.7/−9.2 (−11.6). Priors 1, 3, 4, 5 held; prior 2 half failed (the decade's max DD is 2022, where no cap binds — not checked before predicting).
+DISCOUNT: 7 alternatives now tried against the live floor on this history; nothing shipped, so the discount bites only on the reading.
+COMPILED: scripts/floor_cap_study.py (reuses reaction_speed_study's simulator, tax, whipsaw, falls, bootstrap unchanged; adds the cap axis, the 7-way Bonferroni, the sell-off/rebound legs and a HIFO post-hoc). 5 tests (test_floor_cap_study.py): the live design equals the reaction study's V1 bit for bit; each design reaches and never exceeds its cap in calm; caps agree when volatility is high; no design reads the return it is held over or later; the Bonferroni level counts all seven.
+FILED: open_questions.md 2026-12-21 (rs4 answered; rebound/add-back finding; rs6 the floor's after-tax turnover drag with a testable form); wishlist.md 2026-12-16 entry UPDATE 2026-12-21 (call (b) price list; TAX fact line).
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+ROLLBACK: revert (tooling and research text).
+STARVED: yes — queued: gt4-run (prices reachable tonight), rs1 (needs DIAG_TOKEN), rs6 (needs rs3 first).
