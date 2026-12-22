@@ -141,6 +141,21 @@ def test_forward_return_enters_the_bar_after_the_event_and_never_reads_it():
     assert g.forward_return(s, s[25][0]) is None
 
 
+def test_forward_return_drops_an_event_whose_series_starts_later():
+    # WW 2026-12-21: the listing begins 2025-06-27; a 2023 event must not be
+    # entered on that first bar (all such events would share one window)
+    s = _series(D(2025, 6, 27), 40, lambda i: 10.0 + i)
+    assert g.forward_return(s, "2023-08-03") is None
+    assert g.forward_return(s, "2025-06-19") is None          # 8 days before the first bar
+    assert g.forward_return(s, "2025-06-20")[0] == s[0][0]    # 7 days: a long weekend still enters
+    # a mid-series gap of more than a week also drops the event
+    gap = s[:5] + [(d, v) for d, v in _series(D(2025, 8, 1), 30, lambda i: 20.0 + i)]
+    assert g.forward_return(gap, s[4][0]) is None
+    rows, dropped = g.net_returns([{"ticker": "W", "cal_q": "2023Q2", "event_date": "2023-08-03", "signal": 0.1}],
+                                  {"W": s}, s)
+    assert rows == [] and dropped["window_incomplete"] == 1
+
+
 def test_net_returns_subtract_spy_over_the_same_dates():
     s = _series(D(2024, 1, 1), 40, lambda i: 100.0 * (1.01 ** i))
     spy = _series(D(2024, 1, 1), 40, lambda i: 50.0 * (1.005 ** i))

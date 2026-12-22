@@ -126868,3 +126868,16 @@ FILED: open_questions.md 2026-12-21 (rs4 answered; rebound/add-back finding; rs6
 LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
 ROLLBACK: revert (tooling and research text).
 STARVED: yes — queued: gt4-run (prices reachable tonight), rs1 (needs DIAG_TOKEN), rs6 (needs rs3 first).
+
+## 2026-12-21 (edge routine, fall-through) [RESEARCH] — Google Trends gt4: the return half RAN once on the frozen signal and FAILS; an entry-date defect found on the first run is fixed and pinned (scripts/gtrends_gt4.py + test_gtrends_gt4.py, research/gtrends_gt4_2026-12-20.md RESULT, research/gtrends_gt4_result_2026-12-21.json, datacore/signal_ladder.json note) (v1.0.1768)
+
+ROUTINE: voltrade-edge, same run as the floor cap study (#2144); own PR, own entry. PR opened at night (DEPLOY WINDOW).
+TERRITORY: T-DATACORE research tooling (scripts/, a root test, one ladder note) + research/*; package.json last. Nothing trades differently; no UI counterpart (the root has no surface: gate 1 pending, no redistribution licence).
+WHY: the prompt's fall-through. gt4-run was queued for "any session with prices"; Yahoo answered tonight.
+PRIOR (in the pre-registration, 2026-12-20): 25% / 10% (gt4), 20% / 7% (that session) for S1 / S2.
+RESULT: first run 251 events, S1 r −0.076 (p 0.96), S2 −6.9% net: FAIL/FAIL. Defect: WW's 8 events before its 2025-06-27 listing were all entered on that first bar (spec: the first trading day after the event; the prereg expected them to drop). Fixed (entry bar within 7 calendar days, else window_incomplete) and re-run: 243 events, S1 r −0.064 (p 0.93), S2 −2.6% gross / −5.6% net (p 0.81): FAIL/FAIL. Verdict identical; layer of death gate 2 return half.
+MEASUREMENT NOTE: the fix touches the analyzer AFTER seeing returns. Justified by a named bug against the pre-registered spec text, not by the result; both readings are published and agree.
+TESTS: test_gtrends_gt4.py +1 (an event before a series' first bar drops; 7 days still enters; a mid-series gap drops; net_returns counts it window_incomplete). 13 pass.
+FILED: open_questions.md 2026-12-21 fall-through (gt4 closed; gt8 nowcast-only path); signal_ladder.json google_trends_pytrends note (status unchanged: gate 1 access trial still running).
+ROLLBACK: revert.
+STARVED: yes — queued: rs1 (needs DIAG_TOKEN), rs6 (needs rs3 first).

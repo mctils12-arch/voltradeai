@@ -48,6 +48,7 @@ EVENT_MAX_DAYS = 100          # 8-K 2.02 must be filed within this many days of 
 REPORT_DATE_TOL = 5           # 10-Q/10-K reportDate within this many days of the quarter end
 MIN_PEERS = 3                 # point-in-time peer group, this firm included
 HOLD = 20                     # trading days
+MAX_ENTRY_GAP_DAYS = 7        # calendar days event -> entry bar (covers weekends + holidays; more = a gap in the series)
 COST_PER_LEG = 0.015          # round trip, each leg
 MIN_Q_EVENTS_TERCILE = 6
 ALPHA = 0.0125                # gt4: Bonferroni over 4 statistics
@@ -240,6 +241,13 @@ def forward_return(series: list, event: str, hold: int = HOLD):
     i = bisect.bisect_right(dates, event)
     j = i + hold
     if i >= len(series) or j >= len(series):
+        return None
+    # The entry must BE the first trading day after the event, not merely the
+    # first bar this series has: a series that starts (or resumes) later — WW's
+    # post-reorganisation listing begins 2025-06-27 — has no entry bar for an
+    # earlier event, which then drops as window_incomplete (the pre-registration's
+    # stated expectation). Found on the first run 2026-12-21; see the .md RESULT.
+    if (dt.date.fromisoformat(series[i][0]) - dt.date.fromisoformat(event[:10])).days > MAX_ENTRY_GAP_DAYS:
         return None
     a, b = series[i][1], series[j][1]
     if not a or a <= 0 or b is None:
