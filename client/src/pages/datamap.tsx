@@ -12,6 +12,8 @@ import { bandLegendRows } from "@/lib/heightLegend";
 import { GnssCloudLayer, type GnssCloudState } from "@/lib/gnssCloud/gnssCloudLayer";
 import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/gnssCloud/gnssCloudModel";
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
+import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
+import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
@@ -14810,7 +14812,12 @@ export default function DataMapPage() {
   // size = log flash energy, and a direction streak line ONLY for events
   // where NASA published the velocity vector. Card: viewer-local time
   // first, at-site local clock via the tz database, coverage links (AMS
-  // reports + date/region searches — searches, never claimed stories). ──
+  // reports + date/region searches — searches, never claimed stories).
+  // Map Master Prompt Part 19.5 step 5: each blast NASA publishes a
+  // peak-brightness altitude for is ALSO drawn at that altitude — a burst
+  // with a line down to the ground symbol — through the shared volume
+  // renderer (lib/meteorBurst/); events without a published altitude stay on
+  // the ground and the row counts them. A tap on the burst opens the same card. ──
   useEffect(() => {
     const map = mapRef.current;
     if (!enabled.meteors) {
@@ -14827,11 +14834,74 @@ export default function DataMapPage() {
     setStatus("meteors", "loading");
     let stop = false;
     let detach = () => {};
+    const burstLayer = new MeteorBurstLayer({ map });
+    try { map.addLayer(burstLayer); } catch (err) { console.warn("[VT] meteor burst layer not added:", err); }
+    const seam = window as unknown as { __vtMeteorBurst?: MeteorBurstLayer | null };
+    seam.__vtMeteorBurst = burstLayer; // harness seam (prod-inert, like __vtAuroraShell)
+    // the card for one event, from a symbol's properties or a picked burst
+    const openCard = (p: Record<string, unknown>) => {
+      const tSec = Number(p.t);
+      const dt = new Date(tSec * 1000);
+      const yourTime = dt.toLocaleString(undefined, {
+        month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+      });
+      const site = siteLocalTime(tSec, Number(p.la), Number(p.lo));
+      const altKm = p.alt != null && p.alt !== "null" ? Number(p.alt) : null;
+      const velKms = p.vel != null && p.vel !== "null" ? Number(p.vel) : null;
+      const hdg = p.hdg != null && p.hdg !== "null" ? Number(p.hdg) : null;
+      const imp = Number(p.imp);
+      const sys = getUnits();
+      const verdict = meteorCoverageVerdict(tSec, Number(p.la), Number(p.lo));
+      setDetail({
+        kind: "meteor",
+        title: `Meteor blast · ${String(p.date).slice(0, 10)}`,
+        subtitle: `Your time: ${yourTime} (${String(p.date).slice(11, 16)} UTC` +
+                  `${site ? ` · ${site} at the site` : ""})`,
+        // short labels + compact values (2026-08-13: the long forms
+        // truncated to "106299…" in the chip row); "—" = not published
+        stats: [
+          { label: "Blast", value: `${imp} kt` },
+          { label: "Altitude", value: fmtBlastAlt(altKm, sys) },
+          { label: "Speed", value: fmtEntrySpeed(velKms, sys) },
+          { label: "Heading", value: hdg != null ? `${Math.round(hdg)}° ${compassPoint(hdg)}` : "—" },
+        ],
+        sourceTag: "NASA/JPL CNEOS",
+        body: `${verdict.label}\n\n` +
+              `Flash energy ${p.e} × 10¹⁰ J · blast ≈ ${(imp / 15 * 100).toFixed(0)}% of Hiroshima. ` +
+              `A bolide — a large meteor that exploded in the atmosphere — detected by US Government ` +
+              `sensors, published by NASA/JPL after the fact. "—" = not published by NASA, never invented.\n\n` +
+              (altKm != null
+                ? `On the 3D globe it is ${METEOR_HEIGHT_NOTE}.\n\n`
+                : `NASA published no altitude for this blast, so it is drawn on the ground only.\n\n`) +
+              `Coverage links are searches and report browsers, not curated stories.`,
+        links: meteorCoverageLinks(String(p.date), Number(p.la), Number(p.lo)),
+        dossierKey: `meteor:${p.date}:${Date.now()}`,
+      });
+    };
+    // A tap on a burst up in the air is picked against what the last frame
+    // drew, AFTER every feature handler has had its say (the aurora shell's
+    // rule): the ground symbol's own handler claims its taps first.
+    const onBurstClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      const seq = detailSeqRef.current;
+      window.setTimeout(() => {
+        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
+        const b = burstLayer.pickAt(point.x, point.y);
+        if (!b) return;
+        if (oe) oe.__vtFeatClaim = true;
+        openCard({ ...b, alt: b.altM / 1000 });
+      }, 0);
+    };
+    map.on("click", onBurstClick);
     const load = async () => {
       try {
         const r = await fetch("/api/data/meteors");
         const d = await r.json();
         if (stop) return;
+        burstLayer.setPayload(d); // stored; the frame loop rebuilds the bursts
         const events: any[] = d.events || [];
         const pts = {
           type: "FeatureCollection",
@@ -14881,52 +14951,27 @@ export default function DataMapPage() {
           detach = attachLayerInteractions(map, "meteors-sym", (e: any) => {
             const f = e.features?.[0];
             if (!f) return;
-            const p = f.properties;
-            const tSec = Number(p.t);
-            const dt = new Date(tSec * 1000);
-            const yourTime = dt.toLocaleString(undefined, {
-              month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-            });
-            const site = siteLocalTime(tSec, Number(p.la), Number(p.lo));
-            const altKm = p.alt != null && p.alt !== "null" ? Number(p.alt) : null;
-            const velKms = p.vel != null && p.vel !== "null" ? Number(p.vel) : null;
-            const hdg = p.hdg != null && p.hdg !== "null" ? Number(p.hdg) : null;
-            const imp = Number(p.imp);
-            const sys = getUnits();
-            const verdict = meteorCoverageVerdict(tSec, Number(p.la), Number(p.lo));
-            setDetail({
-              kind: "meteor",
-              title: `Meteor blast · ${String(p.date).slice(0, 10)}`,
-              subtitle: `Your time: ${yourTime} (${String(p.date).slice(11, 16)} UTC` +
-                        `${site ? ` · ${site} at the site` : ""})`,
-              // short labels + compact values (2026-08-13: the long forms
-              // truncated to "106299…" in the chip row); "—" = not published
-              stats: [
-                { label: "Blast", value: `${imp} kt` },
-                { label: "Altitude", value: fmtBlastAlt(altKm, sys) },
-                { label: "Speed", value: fmtEntrySpeed(velKms, sys) },
-                { label: "Heading", value: hdg != null ? `${Math.round(hdg)}° ${compassPoint(hdg)}` : "—" },
-              ],
-              sourceTag: "NASA/JPL CNEOS",
-              body: `${verdict.label}\n\n` +
-                    `Flash energy ${p.e} × 10¹⁰ J · blast ≈ ${(imp / 15 * 100).toFixed(0)}% of Hiroshima. ` +
-                    `A bolide — a large meteor that exploded in the atmosphere — detected by US Government ` +
-                    `sensors, published by NASA/JPL after the fact. "—" = not published by NASA, never invented.\n\n` +
-                    `Coverage links are searches and report browsers, not curated stories.`,
-              links: meteorCoverageLinks(String(p.date), Number(p.la), Number(p.lo)),
-              dossierKey: `meteor:${p.date}:${Date.now()}`,
-            });
+            openCard(f.properties);
           });
         }
+        const placed = burstsOf(d);
         setStatus("meteors", "active", pts.features.length,
-          `NASA/JPL CNEOS · ${pts.features.length} blasts · ${streaks.features.length} with direction · self-archived`);
+          `NASA/JPL CNEOS · ${pts.features.length} blasts · ${streaks.features.length} with direction · ` +
+          `${burstStatusNote(placed.bursts.length, placed.unplaced)} · self-archived`);
       } catch {
         if (!stop) setStatus("meteors", "error");
       }
     };
     load();
     const iv = pollWhenVisible(load, 10 * 60_000);
-    return () => { stop = true; iv(); detach(); };
+    return () => {
+      stop = true;
+      iv();
+      detach();
+      try { map.off("click", onBurstClick); } catch (err) { console.warn("[VT] meteor burst click handler already gone:", err); }
+      burstLayer.dispose();
+      if (seam.__vtMeteorBurst === burstLayer) seam.__vtMeteorBurst = null;
+    };
   }, [enabled.meteors, mapReady, setStatus]);
 
   // ── USGS volcano alert levels (RAW; elevated volcanoes only, coordinates

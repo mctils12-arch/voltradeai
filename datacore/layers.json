@@ -3217,7 +3217,7 @@
    "name": "Large meteors (NASA)",
    "kind": "raw",
    "status": "live",
-   "band": {"id": "upper_atmosphere", "floorM": 14000, "ceilM": 90500, "basis": "measured", "note": "peak-brightness altitude as NASA/JPL CNEOS publishes it (14.0 to 90.5 km across the catalogue, 2026-12-16), absent for some events; drawn at the ground track for now"},
+   "band": {"id": "upper_atmosphere", "floorM": 14000, "ceilM": 90500, "basis": "measured", "note": "peak-brightness altitude as NASA/JPL CNEOS publishes it (14.0 to 90.5 km across the catalogue, 2026-12-16), absent for some events; drawn at that altitude as a burst with a line down to the ground point, events without one stay on the ground"},
    "group": "environmental",
    "costTier": "light",
    "description": "Big meteors that exploded in the atmosphere (bolides), detected by US Government sensors and published by NASA/JPL CNEOS after the fact — a few dozen per year worldwide. Symbol = blast; color = blast energy (kt TNT); streak = direction of travel, drawn only for events where NASA publishes the velocity vector. Events accumulate in our archive; ~6h refresh.",
