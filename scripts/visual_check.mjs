@@ -12516,6 +12516,164 @@ async function main() {
                    tti: null, perf: {}, failures: mbFailures, warnings: [], info: { meteorBurst: mbInfo } });
   }
 
+  // ── FLIGHT RESTRICTIONS AT THEIR LIMITS battery (Map Master Prompt Part 19.5 step 5, 2026-12-22; lib/tfrColumns/) ──
+  // The flight restrictions layer, its low-airspace family moved onto its band: each area of a restriction on the FAA's
+  // own list stands as a column from its published floor to its ceiling, through the shared volume renderer. Driven
+  // through the real map with a fixture answer of one FAA-list notice (Mayport, two areas: surface to 2,500 ft above sea
+  // level, and 1,700 to 14,000 ft) and one notice-feed circle: nothing drawn while off; switched on, ONE custom layer with
+  // exactly the two columns at the FAA's heights; tilted, a column's ceiling projects ABOVE its floor on screen; the row
+  // counts the two columns and the one feed notice left flat; tapping a column's top opens the restriction's card with
+  // its "Drawn in 3D" fact, inside the window at 1440 and 390; switched off, the custom layer and the seam go (Law IV;
+  // the live-registry exit is pinned in tfrColumns.test.ts). `--page tfrcolumns` runs this battery alone.
+  if (!only || only === "data" || only === "tfrcolumns") {
+    const tcFailures = [];
+    const tcInfo = {};
+    const fail = (m) => tcFailures.push("restriction columns: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const tcErrors = [];
+    page.on("pageerror", (e) => tcErrors.push(e.message));
+    page.on("crash", () => tcErrors.push("the page crashed"));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "flight_restrictions");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "flight_restrictions"), realEntry] }) }));
+    const T0 = Date.now(), H = 3600_000;
+    const MAYPORT = { id: "FAA:6/4823", source: "faa_list", citation: "FDC 6/4823", classification: "FDC", series: null, number: "6/4823", year: null, type: null, qcode: null, scenario: null,
+      location: "ZJX", issued: T0 - 5 * H, start: T0 - H, end: T0 + 70 * H, minFl: null, maxFl: null, center: null, radiusNm: null,
+      text: "!FDC 6/4823 ZJX FL..AIRSPACE MAYPORT, FL..TEMPORARY FLIGHT RESTRICTIONS. PURSUANT TO 14 CFR 99.7 SPECIAL SECURITY INSTRUCTIONS",
+      geometry: { kind: "polygon", from: "faa_list", rings: [[[30.2, -81.7], [30.2, -81.3], [30.5, -81.3], [30.5, -81.7], [30.2, -81.7]], [[30.6, -81.6], [30.6, -81.4], [30.8, -81.4], [30.8, -81.6], [30.6, -81.6]]] },
+      faa: { type: "SECURITY", rule: "99.7", place: "MAYPORT, FLORIDA", areas_without_outline: 0, areas: [
+        { name: "Area A", lower: { value: 0, uom: "FT", ref: "HEI" }, upper: { value: 2500, uom: "FT", ref: "ALT" }, scheduled: false },
+        { name: "Area B", lower: { value: 1700, uom: "FT", ref: "ALT" }, upper: { value: 14000, uom: "FT", ref: "ALT" }, scheduled: false }] } };
+    const FEED = { id: "LDZL:A4134/2026", series: "A", number: "4134", year: "2026", type: "N", classification: "INTL", location: "LDZL", qcode: "QRTCA", scenario: null,
+      issued: T0 - H, start: T0 - H, end: T0 + 9 * H, minFl: 0, maxFl: 999, center: [45.8, 15.95], radiusNm: 20, text: "TEMPORARY RESERVED AREA ACTIVATED",
+      geometry: { kind: "circle", center: [45.8, 15.95], radiusNm: 20, approximate: true } };
+    await page.route("**/api/data/swim/notam/tfrs", (route) => { const now = Date.now(); return route.fulfill({ contentType: "application/json", body: JSON.stringify({
+      at: now, tfrs: [MAYPORT, FEED], stats: { notams: 400, tfrs: 2, tfrs_without_shape: 0, byClassification: {}, parseErrors: 0 },
+      kept: { saved_every_s: 60, last_saved_at: now - 30_000, last_save: "ok", restored: null }, feed: { connected: true, last_message_at: now - 12_000 },
+      source: "FAA SWIM FNS NOTAM (fixture)",
+      faa_list: { status: "ok", read_at: now - 4 * 60_000, last_attempt_at: now - 4 * 60_000, last_cause: "ok", listed: 1, with_outline: 1, without_outline: 0, detail_pending: 0, also_in_feed: 0, not_drawn: [], restored: false, served: 1 } }) }); });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 16; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    // column 1 = Area B (1,700 to 14,000 ft): its top is the tap target
+    const state = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const c = window.__vtTfrColumns || null;
+      let layer = null;
+      try { const l = m.getLayer("flight-restrictions-columns"); if (l) layer = l.type; } catch {}
+      const cols = c ? c.getColumns() : [];
+      return { layer, seam: !!c, columns: cols.length, heights: cols.map((x) => [Math.round(x.floorM), Math.round(x.ceilM)]),
+               feedRows: c ? c.getResult().feedRows : null,
+               top: c && cols[1] ? c.screenPointAt(1, cols[1].ceilM) : null, floor: c && cols[1] ? c.screenPointAt(1, cols[1].floorM) : null,
+               alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null };
+    });
+    // tilted, looking north at Mayport; the phone view sits a little further south so the column lands on open map
+    const view = (lat = 29.9) => page.evaluate((la) => window.__vtMap.jumpTo({ center: [-81.5, la], zoom: 8, pitch: 60, bearing: 0 }), lat);
+    const row = () => page.evaluate(() => (document.querySelector('[data-vt-layer="flight_restrictions"]')?.textContent || "").replace(/\s+/g, " "));
+    const tapTop = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await view(w < 500 ? 30.2 : 29.9);
+      let st = null;
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); st = await state(); if (st.top && st.alpha > 0.5) break; }
+      if (!st?.top) { fail(`${w}: the column's top is not on screen to tap`); return; }
+      const rect = await page.evaluate(() => { const r = window.__vtMap.getContainer().getBoundingClientRect(); return { left: r.left, top: r.top }; });
+      const hit = await page.evaluate(([x, y]) => { const el = document.elementFromPoint(x, y); if (!el) return null; const anc = el.closest('[class*="vt-"]'); return `${el.tagName}.${String(el.className).slice(0, 40)} in ${anc ? String(anc.className).slice(0, 60) : '-'}`; }, [rect.left + st.top.x, rect.top + st.top.y]);
+      tcInfo[`tap${w}`] = { x: Math.round(st.top.x), y: Math.round(st.top.y), hit };
+      await page.mouse.click(rect.left + st.top.x, rect.top + st.top.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: tapping the column's top opened no card (${hit} at the tap point)`); return; }
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const c = await page.evaluate(() => {
+        const el = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const facts = Object.fromEntries(Array.from(el.querySelectorAll(".vt-card-fact")).map((f) => [f.querySelector(".vt-card-fact-l")?.textContent || "", f.querySelector(".vt-card-fact-v")?.textContent || ""]));
+        return { title: el.getAttribute("aria-label"), text: el.textContent || "", facts, left: Math.round(r.left), right: Math.round(r.right - window.innerWidth),
+                 top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight), pageOver: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      tcInfo[`card${w}`] = { title: c?.title, drawn: (c?.facts?.["Drawn in 3D"] || "").slice(0, 160) };
+      if (!(c?.text || "").includes("FDC 6/4823")) fail(`${w}: the card is not the Mayport restriction's`);
+      if (!/^2 columns: Area A the surface to [\d,.]+ (ft|m); Area B [\d,.]+ (ft|m) to [\d,.]+ (ft|m)$/.test(c?.facts?.["Drawn in 3D"] || "")) fail(`${w}: "Drawn in 3D" reads "${c?.facts?.["Drawn in 3D"]}"`);
+      if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-tfrcolumns-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await state();
+      if (before.layer || before.seam) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      await view();
+      await page.waitForTimeout(1500);
+      const off0 = await demandSample(page);
+      if (!(await flip("flight_restrictions", true))) fail("the layer toggle never landed");
+      await view();
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await state(); if (st.layer && st.columns && st.top && st.alpha > 0.5) break; }
+      tcInfo.on = { layer: st?.layer, columns: st?.columns, heights: st?.heights, feedRows: st?.feedRows, top: st?.top, floor: st?.floor, alpha: st?.alpha };
+      if (st?.layer !== "custom") fail(`the map holds ${JSON.stringify(st?.layer)} (one custom layer)`);
+      if (st?.columns !== 2) fail(`${st?.columns} columns from the fixture (want 2: Mayport's two areas)`);
+      if (JSON.stringify(st?.heights) !== JSON.stringify([[0, 762], [518, 4267]])) fail(`the columns stand at ${JSON.stringify(st?.heights)} m, not the FAA's published limits`);
+      if (st?.feedRows !== 1) fail(`${st?.feedRows} feed notices left flat (want 1)`);
+      if (!st?.top || !st?.floor) fail("the column's top or floor did not project on screen");
+      else if (!(st.floor.y - st.top.y > 8)) fail(`tilted, the column's ceiling is not drawn above its floor (top y ${Math.round(st.top.y)}, floor y ${Math.round(st.floor.y)})`);
+      if (st?.renderErrors) fail(`${st.renderErrors} render failures`);
+      // the column's own pick, apart from the surface outline under it: its top picks Area B
+      await page.waitForTimeout(400);
+      const picked = await page.evaluate(() => { const c = window.__vtTfrColumns; const k = c?.getColumns()?.[1]; const p = k ? c.screenPointAt(1, k.ceilM) : null; const got = p ? c.pickAt(p.x, p.y) : null; return got ? `${got.notice} ${got.areaName}` : null; });
+      tcInfo.picked = picked;
+      if (picked !== "FDC 6/4823 Area B") fail(`the column's top picks ${JSON.stringify(picked)} (want Area B)`);
+      const r1 = await row();
+      tcInfo.row = r1.slice(-200);
+      if (!r1.includes("2 areas at their FAA limits")) fail(`the row does not count the columns: "${r1.slice(0, 260)}"`);
+      if (!r1.includes("1 feed notice flat (index levels only)")) fail(`the row does not count the feed notice left flat: "${r1.slice(0, 260)}"`);
+      await page.screenshot({ path: path.join(OUT, "data-tfrcolumns-1440.png") }).catch(() => {});
+      const on0 = await demandSample(page);
+      tcInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
+      if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with the columns vs ${off0.p95Ms} ms without`);
+      await tapTop(1440);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(1200);
+      await tapTop(390);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("flight_restrictions", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await state();
+      const reg = await page.evaluate(() => { try { return !!window.__vtMap.getLayer("flight-restrictions-columns"); } catch { return null; } });
+      tcInfo.off = { layer: off.layer, seam: off.seam, mapLayer: reg };
+      if (off.layer || off.seam || reg) fail(`switched off, the map still holds ${JSON.stringify(tcInfo.off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of tcErrors) fail("pageerror: " + e);
+    console.log("\n[RESTRICTION COLUMNS] " + JSON.stringify(tcInfo) + (tcFailures.length ? "\n  ✗ " + tcFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-tfrcolumns", width: 1440, label: "restriction-columns", screenshot: path.join(OUT, "data-tfrcolumns-1440.png"),
+                   tti: null, perf: {}, failures: tcFailures, warnings: [], info: { tfrColumns: tcInfo } });
+  }
+
   // ── LEGEND BY HEIGHT battery (Map Master Prompt Part 19.2 / 19.5 step 2, 2026-12-19; lib/heightLegend.ts) ─────────
   // The legend's "By height, top to bottom" section: every fixture registry row gets the REAL registry's band block
   // (datacore/layers.json), the space weather layer is switched on, and the legend must then group the ON layers by
