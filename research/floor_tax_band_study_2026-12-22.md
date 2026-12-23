@@ -44,3 +44,35 @@ Anything short of that is reported as what it is. Post-hoc and NOT used to read:
 ## Result
 
 (written after the run, below this line)
+
+Run 2026-12-23 ~02:55Z on Yahoo daily closes (SPY adjusted, ^IRX), fetched this session, window to 2026-12-21; sha256 in `research/floor_tax_band_study_2026-12-22.json`. Script `scripts/floor_tax_band_study.py`, 6 tests in `test_floor_tax_band_study.py` (the 0.10 design equals the live simulator bit for bit; the decision book equals the measurement's ledger under FIFO and highest-cost-first; no decision reads the return it is held over; Bonferroni counts nine).
+
+| 2016-2026 (out of sample) | CAGR | Sharpe | max DD | after tax FIFO | taxes / final wealth | mean exposure | trades / yr | cuts / false exits |
+|---|---|---|---|---|---|---|---|---|
+| SPY held | 14.21 | 0.70 | −33.7 | 13.29 (11.45 sold) | 0 | 1.00 | — | — |
+| V1 live | 14.80 | 0.80 | −19.5 | 8.97 | 43.4% | 1.17 | 22.8 | 14 / 11 |
+| T1 defer 0.25 | 15.19 | 0.81 | −20.2 | 9.38 | 42.4% | 1.19 | 16.7 | 11 / 10 |
+| T2 defer 0.40 | 15.72 | 0.82 | −20.0 | **10.27** | 36.6% | 1.21 | 13.9 | 10 / 8 |
+
+| 1993-2015 | CAGR | Sharpe | max DD | after tax FIFO | trades / yr |
+|---|---|---|---|---|---|
+| SPY held | 8.95 | 0.41 | −55.2 | 8.57 | — |
+| V1 live | 8.86 | 0.45 | −48.4 | 5.68 | 24.3 |
+| T1 | 9.06 | 0.45 | −48.5 | 5.92 | 18.7 |
+| T2 | 9.40 | 0.47 | −47.9 | 6.51 | 17.0 |
+
+Bootstrap, after-tax growth vs V1, 2016-2026: T1 +0.42 pp/yr (95% −0.05 to +1.65, p(better) 0.39); T2 **+1.30 pp/yr (95% +0.16 to +2.54, p(better) 0.0195)**. The bar was p < 0.0056 (0.05/9): T2 misses it.
+
+Reading: **neither clearly wins.** T2 passes five of the six conditions (after-tax +1.30 out of sample and +0.83 in sample; max drawdown 0.47 pp worse and 0.54 pp better; Sharpe higher) and fails only the significance condition. T1 fails the +0.5 pp condition and significance.
+
+Post-hoc, decision book and measurement both highest-cost-first (not used to read): V1 11.47, T1 11.20, T2 12.50 (sold at the end: 10.77 / 10.50 / 11.82 vs SPY 11.45); max DD −19.5 / −20.8 / −20.4. T2 keeps about 1.0 pp/yr; T1's gain disappears.
+
+Where T2's gain comes from: about 0.9 of its 1.3 pp/yr is PRE-tax (CAGR 15.72 vs 14.80): it skips small trims that the live rule later buys back higher (3 fewer false exits out of sample), and holds 0.04x more exposure on average in a decade that rose. The rest is tax: 36.6% of final wealth paid vs 43.4%. So it is partly a slower-cutting rule, not only a tax rule.
+
+Falls of 10%+: T2 lost more than V1 in 10 of 13 (worst: 2018 Q4 −19.9 vs −17.5, 1997 Feb −12.0 vs −10.0, 1999 −14.1 vs −12.0, **this fall −12.6 vs −11.5**; the long ones only slightly: 2000-02 −46.9 vs −46.6, 2008 −36.7 vs −36.3, 2022 −20.0 vs −19.5) and less in 3 (2020 −18.5 vs −19.2, 1997 Oct −11.7 vs −12.3, 2018 Jan −12.6 vs −12.8). In this fall T2 skipped the trims into 11-02 (live 1.38x) and 11-05 (1.245x), held 1.5x, then cut to 0.80x on the same day as the live rule (into 11-06); its later steps lag by one or two sessions. The rebound since 12-15 is identical (+3.97%).
+
+Priors: 1 HELD (T1 +0.41); 2 half (T1 within 1 pp: held; T2 more than 1 pp worse: failed, −0.47); 3 held as a "no" (T2 closes 30% of the 4.3 pp FIFO gap, just under a third); 4 HELD (neither clearly wins); 5 FAILED as worded (T1 lost slightly LESS; the mechanism showed up in T2, −1.1 pp); 6 HELD (under highest-cost-first the bands add less).
+
+Discount: nine alternatives now tried against the live floor on this history. T2 is the better of two values on one axis; its raw p is 0.0195, 0.18 after Bonferroni 9. In its favour: the direction is the same in both windows and in both lot methods, and the effect is structural (taxes and fewer small round trips; nobody is on the other side of a tax deferral). Against it: it lost more than the live rule in most sell-offs, which is the floor's whole point.
+
+**Verdict: nothing ships.** It misses the pre-registered bar, paper pays no tax, and it slows small cuts in sell-offs, which is the opposite of the owner's 2026-12-15 concern. Filed as the best after-tax candidate so far (open_questions rs6; wishlist 2026-12-16 entry UPDATE 2026-12-22): the owner's call whether after-tax growth is the live objective that would justify a shadow log.
