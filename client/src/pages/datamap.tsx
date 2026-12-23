@@ -13,6 +13,8 @@ import { GnssCloudLayer, type GnssCloudState } from "@/lib/gnssCloud/gnssCloudLa
 import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/gnssCloud/gnssCloudModel";
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
+import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
+import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
@@ -12176,7 +12178,12 @@ export default function DataMapPage() {
   // outline, thinned above that (IV); every request is aborted and both
   // sources and all five layers removed on toggle-off (IV); the status line
   // says when the feed's last notice arrived, and a failed read keeps what is
-  // drawn and says so (V). Off by default. ──
+  // drawn and says so (V). Off by default.
+  // Map Master Prompt Part 19.5 step 5 (low airspace): each area of a
+  // restriction on the FAA's own list ALSO stands as a translucent column from
+  // its published floor to its ceiling, through the shared volume renderer
+  // (lib/tfrColumns/); feed rows and areas without a drawable limit pair stay
+  // flat and the row counts them. A tap on a column's top opens the same card. ──
   const flightRestrictionRowsRef = useRef<{ rows: Map<string, FlightRestriction>; kept: boolean; list: FaaListView | null }>({ rows: new Map(), kept: false, list: null });
   useEffect(() => {
     const map = mapRef.current;
@@ -12193,6 +12200,40 @@ export default function DataMapPage() {
     let attached = false;
     let detach = () => {};
     let ctl: AbortController | null = null;
+    const columnLayer = new TfrColumnLayer({ map });
+    try { map.addLayer(columnLayer); } catch (err) { console.warn("[VT] flight restriction columns not added:", err); }
+    const seam = window as unknown as { __vtTfrColumns?: TfrColumnLayer | null };
+    seam.__vtTfrColumns = columnLayer; // harness seam (prod-inert, like __vtMeteorBurst)
+    const openRestriction = (row: FlightRestriction) => {
+      const held = flightRestrictionRowsRef.current;
+      const u = { km: (km: number, digits?: number) => fmtKm(km, digits), meters: (m: number) => fmtMeters(m) };
+      const card = restrictionCard(row, Date.now(), u, held.kept, held.list);
+      const cols = columnsOf(Array.from(held.rows.values())).columns;
+      const withHeight = { ...card, facts: [...card.facts, columnFact(row, cols, u)] };
+      const dossierKey = `flightrestriction:${row.id}:${Date.now()}`;
+      setDetail({ kind: "flightrestriction", ...withHeight, dossierKey });
+      // a restriction is not an Everything Graph node: place-only dossier at its symbol
+      fetchDossier(dossierKey, null, row.center[1], row.center[0]);
+    };
+    // A tap on a column's top is picked against what the last frame drew,
+    // AFTER every feature handler has had its say (the meteor bursts' rule):
+    // the surface outline's own handler claims its taps first.
+    const onColumnClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      const seq = detailSeqRef.current;
+      window.setTimeout(() => {
+        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
+        const c = columnLayer.pickAt(point.x, point.y);
+        const row = c ? flightRestrictionRowsRef.current.rows.get(c.rowId) : undefined;
+        if (!row) return;
+        if (oe) oe.__vtFeatClaim = true;
+        openRestriction(row);
+      }, 0);
+    };
+    map.on("click", onColumnClick);
     const load = async () => {
       ctl?.abort();
       const mine = (ctl = new AbortController());
@@ -12204,23 +12245,19 @@ export default function DataMapPage() {
         if (!v) throw new Error("shape");
         flightRestrictionRowsRef.current = { rows: new Map(v.rows.map((x) => [x.id, x])), kept: v.kept, list: v.faaList };
         drawRestrictions(map, v.rows);
+        columnLayer.setRows(v.rows); // stored; the frame loop raises the columns
         // once per run of this effect: the layers can outlive a run (the map
         // becoming ready again), the click handlers do not
         if (!attached) {
           attached = true;
           detach = attachLayerInteractions(map, RESTRICTION_CLICK_LAYERS, (e: { features?: Array<{ properties?: { id?: string } }> }) => {
-            const held = flightRestrictionRowsRef.current;
-            const row = held.rows.get(e.features?.[0]?.properties?.id ?? "");
+            const row = flightRestrictionRowsRef.current.rows.get(e.features?.[0]?.properties?.id ?? "");
             if (!row) return;
-            const card = restrictionCard(row, Date.now(), { km: (km, digits) => fmtKm(km, digits), meters: (m) => fmtMeters(m) }, held.kept, held.list);
-            const dossierKey = `flightrestriction:${row.id}:${Date.now()}`;
-            setDetail({ kind: "flightrestriction", ...card, dossierKey });
-            // a restriction is not an Everything Graph node: place-only dossier at its symbol
-            fetchDossier(dossierKey, null, row.center[1], row.center[0]);
+            openRestriction(row);
           });
         }
         drawn = true;
-        setStatus("flight_restrictions", "active", v.rows.length, flightRestrictionStatus(v, Date.now()));
+        setStatus("flight_restrictions", "active", v.rows.length, `${flightRestrictionStatus(v, Date.now())} · ${columnStatusNote(columnsOf(v.rows))}`);
       } catch (err) {
         if (stop || mine.signal.aborted) return;
         setStatus("flight_restrictions", "error", undefined,
@@ -12229,7 +12266,12 @@ export default function DataMapPage() {
     };
     load();
     const iv = pollWhenVisible(load, FLIGHT_RESTRICTIONS_REFRESH_MS);
-    return () => { stop = true; ctl?.abort(); iv(); detach(); };
+    return () => {
+      stop = true; ctl?.abort(); iv(); detach();
+      try { map.off("click", onColumnClick); } catch (err) { console.warn("[VT] flight restriction column click handler already gone:", err); }
+      columnLayer.dispose();
+      if (seam.__vtTfrColumns === columnLayer) seam.__vtTfrColumns = null;
+    };
   }, [enabled.flight_restrictions, mapReady, setStatus]);
 
   // ── GPS interference cloud (Map Master Prompt Part 19.3; RAW data-quality
