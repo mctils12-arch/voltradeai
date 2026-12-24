@@ -13,6 +13,12 @@
 // registry. The layer does no network read of its own.
 // Law V: the flight restrictions row carries the columns' counts and says how
 // many areas and notices stay flat, and why.
+// Ground under above-ground limits (open_questions tc1): when rows land, the
+// terrain tiles under the areas that need ground are asked for once (a data
+// tick may start a read; it draws nothing); the frame loop then re-reads the
+// cached ground every GROUND_CHECK_MS for at most GROUND_WAIT_MS and rebuilds
+// ONCE per newly answered set — never on a camera event. A tile that fails
+// leaves its limit drawn from sea level and the row says so.
 
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
@@ -20,9 +26,10 @@ import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
 import { VolumeMesh, VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
 import type { FlightRestriction } from "../air/flightRestrictions.ts";
+import { groundElevationPeek, prefetchElevation } from "../elevation.ts";
 import {
   buildColumnGeometry, columnsOf, maxFeatures, pickColumn, vramBudget,
-  TFR_COLUMN_LAYER_ID, TFR_COLUMN_STRIDE, type TfrColumn, type TfrColumnsResult,
+  TFR_COLUMN_LAYER_ID, TFR_COLUMN_STRIDE, type GroundLookup, type TfrColumn, type TfrColumnsResult,
 } from "./tfrColumnModel.ts";
 
 export { maxFeatures, vramBudget };
@@ -33,7 +40,11 @@ if (TFR_COLUMN_STRIDE !== VOLUME_STRIDE) throw new Error("tfrColumns: TFR_COLUMN
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
 const FADE_HALF_LIFE_MS = 120;
-const EMPTY: TfrColumnsResult = { columns: [], flatAreas: 0, unpairedRows: 0, feedRows: 0, aboveGround: 0, capped: 0 };
+const EMPTY: TfrColumnsResult = { columns: [], flatAreas: 0, unpairedRows: 0, feedRows: 0, aboveGround: 0, onGround: 0, groundAsked: true, groundNeeded: [], capped: 0 };
+/** how often the frame loop re-reads the cached ground while some is missing */
+export const GROUND_CHECK_MS = 500;
+/** how long after rows land it keeps re-reading (a failed tile stays failed) */
+export const GROUND_WAIT_MS = 60_000;
 
 export class TfrColumnLayer implements CustomLayerInterface {
   readonly id = TFR_COLUMN_LAYER_ID;
@@ -47,15 +58,32 @@ export class TfrColumnLayer implements CustomLayerInterface {
   /** rows that landed and wait for RENDER; undefined = nothing new */
   private pending: readonly FlightRestriction[] | undefined = undefined;
   private result: TfrColumnsResult = EMPTY;
+  private rows: readonly FlightRestriction[] = [];
   private alpha = 0;
   private disposed = false;
+  private readonly ground: GroundLookup;
+  private readonly prefetch: (pts: ReadonlyArray<{ lon: number; lat: number }>) => void;
+  private readonly onResult: ((r: TfrColumnsResult) => void) | null;
+  private sinceCheck = 0;
+  private waited = 0;
   lastError: string | null = null;
   /** render failures (shader/GL), visible to tests, the harness and the perf HUD */
   get renderErrors(): number { return this.mesh.renderErrors; }
 
-  constructor(opts: { map: MapLibreMap; loop?: FrameLoop }) {
+  constructor(opts: {
+    map: MapLibreMap; loop?: FrameLoop;
+    /** the measured ground at a point (default: the terrain tiles already cached) */
+    ground?: GroundLookup;
+    /** ask for the ground under these points (default: the terrain tile queue) */
+    prefetch?: (pts: ReadonlyArray<{ lon: number; lat: number }>) => void;
+    /** told after every rebuild (the flight restrictions row re-reads its counts) */
+    onResult?: (r: TfrColumnsResult) => void;
+  }) {
     this.map = opts.map;
     this.loop = opts.loop ?? frameCore();
+    this.ground = opts.ground ?? groundElevationPeek;
+    this.prefetch = opts.prefetch ?? ((pts) => prefetchElevation(pts, { lane: "track" }));
+    this.onResult = opts.onResult ?? null;
     this.mesh = new VolumeMesh("TfrColumnLayer", this.map);
     this.unregister.push(
       this.loop.register((dt) => this.renderTick(dt), PRIORITY.RENDER, { label: "tfrColumns.render" }),
@@ -69,6 +97,17 @@ export class TfrColumnLayer implements CustomLayerInterface {
     this.pending = rows;
   }
 
+  private rebuild(): void {
+    this.result = columnsOf(this.rows, this.ground);
+    const g = buildColumnGeometry(this.result.columns);
+    this.mesh.setGeometry(g.verts, g.indices);
+    setGauge("tfrColumns.columns", this.result.columns.length);
+    setGauge("tfrColumns.groundNeeded", this.result.groundNeeded.length);
+    if (this.onResult) {
+      try { this.onResult(this.result); } catch (e) { this.lastError = `onResult: ${String(e)}`; }
+    }
+  }
+
   getResult(): TfrColumnsResult { return this.result; }
   getColumns(): readonly TfrColumn[] { return this.result.columns; }
   getAlpha(): number { return this.alpha; }
@@ -77,12 +116,26 @@ export class TfrColumnLayer implements CustomLayerInterface {
     if (this.disposed) return;
     let repaint = false;
     if (this.pending !== undefined) {
-      this.result = columnsOf(this.pending);
-      const g = buildColumnGeometry(this.result.columns);
-      this.mesh.setGeometry(g.verts, g.indices);
+      this.rows = this.pending;
       this.pending = undefined;
-      setGauge("tfrColumns.columns", this.result.columns.length);
+      this.rebuild();
+      this.sinceCheck = 0;
+      this.waited = 0;
+      if (this.result.groundNeeded.length) {
+        try { this.prefetch(this.result.groundNeeded.map(([lon, lat]) => ({ lon, lat }))); } catch (e) { this.lastError = `prefetch: ${String(e)}`; }
+      }
       repaint = true;
+    } else if (this.result.groundNeeded.length && this.waited < GROUND_WAIT_MS) {
+      this.sinceCheck += dt;
+      this.waited += dt;
+      if (this.sinceCheck >= GROUND_CHECK_MS) {
+        this.sinceCheck = 0;
+        // rebuild only when some missing ground has arrived since the last build
+        if (this.result.groundNeeded.some(([lon, lat]) => this.ground(lon, lat) != null)) {
+          this.rebuild();
+          repaint = true;
+        }
+      }
     }
     if (Math.abs(this.alpha - 1) > 0.004) {
       this.alpha = lerpTowards(this.alpha, 1, FADE_HALF_LIFE_MS, dt);
@@ -131,6 +184,8 @@ export class TfrColumnLayer implements CustomLayerInterface {
     this.mesh.dispose();
     this.result = EMPTY;
     this.pending = undefined;
+    this.rows = [];
     setGauge("tfrColumns.columns", 0);
+    setGauge("tfrColumns.groundNeeded", 0);
   }
 }

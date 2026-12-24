@@ -12547,8 +12547,22 @@ async function main() {
     const FEED = { id: "LDZL:A4134/2026", series: "A", number: "4134", year: "2026", type: "N", classification: "INTL", location: "LDZL", qcode: "QRTCA", scenario: null,
       issued: T0 - H, start: T0 - H, end: T0 + 9 * H, minFl: 0, maxFl: 999, center: [45.8, 15.95], radiusNm: 20, text: "TEMPORARY RESERVED AREA ACTIVATED",
       geometry: { kind: "circle", center: [45.8, 15.95], radiusNm: 20, approximate: true } };
+    // phase 2 (open_questions tc1): an above-ground ceiling stands on the measured ground. A Disney-shaped notice just
+    // south of Mayport, the surface to 3,000 ft above the ground, over a flat 100 m terrarium tile served locally.
+    const HEI = { ...MAYPORT, id: "FAA:6/6924", citation: "FDC 6/6924", number: "6/6924", text: "!FDC 6/6924 ZJX FL..AIRSPACE TEST..PURSUANT TO 14 CFR 99.7 SPECIAL SECURITY INSTRUCTIONS",
+      geometry: { kind: "polygon", from: "faa_list", rings: [[[29.95, -81.6], [29.95, -81.45], [30.05, -81.45], [30.05, -81.6], [29.95, -81.6]]] },
+      faa: { type: "SECURITY", rule: "99.7", place: "GROUND TEST, FLORIDA", areas_without_outline: 0, areas: [
+        { name: "Area A", lower: { value: 0, uom: "FT", ref: "HEI" }, upper: { value: 3000, uom: "FT", ref: "HEI" }, scheduled: false }] } };
+    let tfRows = [MAYPORT, FEED];
+    const flatDem = (() => {
+      const png = new PNG({ width: 256, height: 256 });
+      for (let i = 0; i < 256 * 256; i++) { png.data[i * 4] = 128; png.data[i * 4 + 1] = 100; png.data[i * 4 + 2] = 0; png.data[i * 4 + 3] = 255; }
+      return PNG.sync.write(png);
+    })();
+    let demReads = 0;
+    await page.route(/elevation-tiles-prod\/terrarium\/\d+\/\d+\/\d+\.png/, (route) => { demReads++; return route.fulfill({ status: 200, contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: flatDem }); });
     await page.route("**/api/data/swim/notam/tfrs", (route) => { const now = Date.now(); return route.fulfill({ contentType: "application/json", body: JSON.stringify({
-      at: now, tfrs: [MAYPORT, FEED], stats: { notams: 400, tfrs: 2, tfrs_without_shape: 0, byClassification: {}, parseErrors: 0 },
+      at: now, tfrs: tfRows, stats: { notams: 400, tfrs: 2, tfrs_without_shape: 0, byClassification: {}, parseErrors: 0 },
       kept: { saved_every_s: 60, last_saved_at: now - 30_000, last_save: "ok", restored: null }, feed: { connected: true, last_message_at: now - 12_000 },
       source: "FAA SWIM FNS NOTAM (fixture)",
       faa_list: { status: "ok", read_at: now - 4 * 60_000, last_attempt_at: now - 4 * 60_000, last_cause: "ok", listed: 1, with_outline: 1, without_outline: 0, detail_pending: 0, also_in_feed: 0, not_drawn: [], restored: false, served: 1 } }) }); });
@@ -12664,6 +12678,30 @@ async function main() {
       const reg = await page.evaluate(() => { try { return !!window.__vtMap.getLayer("flight-restrictions-columns"); } catch { return null; } });
       tcInfo.off = { layer: off.layer, seam: off.seam, mapLayer: reg };
       if (off.layer || off.seam || reg) fail(`switched off, the map still holds ${JSON.stringify(tcInfo.off)}`);
+      // phase 2: the above-ground ceiling on the measured ground
+      tfRows = [MAYPORT, HEI, FEED];
+      if (!(await flip("flight_restrictions", true))) fail("ground: the layer toggle never landed the second time");
+      await view();
+      let gs = null;
+      for (let i = 0; i < 60; i++) {
+        await page.waitForTimeout(300);
+        gs = await page.evaluate(() => { const c = window.__vtTfrColumns; const k = c?.getColumns()?.find((x) => x.notice === "FDC 6/6924");
+          return k ? { floor: Math.round(k.floorM), ceil: Math.round(k.ceilM), ground: k.groundM, onGround: c.getResult().onGround, columns: c.getColumns().length } : null; });
+        if (gs && gs.ground != null) break;
+      }
+      const r2 = await row();
+      tcInfo.ground = { ...gs, demReads, row: r2.slice(-220) };
+      if (!gs) fail("ground: the above-ground notice drew no column");
+      else {
+        if (gs.ground !== 100) fail(`ground: the column stands on ${gs.ground} m (want the 100 m terrain tile)`);
+        if (gs.floor !== 0 || gs.ceil !== Math.round(100 + 3000 * 0.3048)) fail(`ground: the column stands at [${gs.floor}, ${gs.ceil}] m (want [0, ${Math.round(100 + 3000 * 0.3048)}])`);
+        if (gs.columns !== 3) fail(`ground: ${gs.columns} columns (want Mayport's two and the test area)`);
+      }
+      if (!demReads) fail("ground: no terrain tile was asked for");
+      if (!r2.includes("1 with an above-ground limit on the measured ground")) fail(`ground: the row does not say the limit stands on the measured ground: "${r2.slice(0, 300)}"`);
+      if (r2.includes("drawn from sea level")) fail(`ground: the row still says a limit is drawn from sea level after the ground landed: "${r2.slice(0, 300)}"`);
+      await page.screenshot({ path: path.join(OUT, "data-tfrcolumns-ground-1440.png") }).catch(() => {});
+      if (!(await flip("flight_restrictions", false))) fail("ground: the layer would not switch off the second time");
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
     }

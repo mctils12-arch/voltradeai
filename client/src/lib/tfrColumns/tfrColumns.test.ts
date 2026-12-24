@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers, verifyLayerContract, fitsBudget } from "../../render/layerContract.ts";
 import * as layerModule from "./tfrColumnLayer.ts";
-import { TfrColumnLayer } from "./tfrColumnLayer.ts";
+import { TfrColumnLayer, GROUND_CHECK_MS, GROUND_WAIT_MS } from "./tfrColumnLayer.ts";
 import { VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
 import { parseFlightRestrictions, RESTRICTION_KIND_COLOR, type FlightRestriction } from "../air/flightRestrictions.ts";
 import {
-  buildColumnGeometry, columnFact, columnsOf, columnStatusNote, limitHeight, pickColumn, rimHeightM, thinRing, worstCaseBytes,
+  areaCentre, buildColumnGeometry, columnFact, columnsOf, TFR_GROUND_SOURCE, columnStatusNote, limitHeight, pickColumn, rimHeightM, thinRing, worstCaseBytes,
   MAX_WALL_CORNERS, TFR_BAND_CEIL_M, TFR_BAND_FLOOR_M, TFR_COLUMN_LAYER_ID, TFR_COLUMN_STRIDE, TFR_HEIGHT_NOTE, TFR_REGISTRY_ID,
   maxFeatures, vramBudget,
 } from "./tfrColumnModel.ts";
@@ -234,4 +234,115 @@ test("layer: rows are only stored; RENDER raises the columns and fades in; torn 
   layer.setRows(rowsOf([MAYPORT]));
   step(16);
   assert.equal(layer.getColumns().length, 0, "a disposed layer ignores late rows");
+});
+
+// ── ground under above-ground limits (open_questions tc1) ───────────────────
+// Belgrade MT, read 2026-12-23: three areas, the surface to 4,999 ft above the ground
+const BELGRADE = listRow("6/4981", [box(45.7, -111.2, 0.1)], [area("A5", ft(0, "HEI"), ft(4999, "HEI"))]);
+// an above-ground CEILING over a sea-level floor: flat without the ground, a column with it
+const HEI_OVER_ALT = listRow("6/0020", [box(39.5, -105.0, 0.1)], [area("D", ft(6000), ft(1000, "HEI"))]);
+// above-ground floor and ceiling (Clear AK's Area E shape)
+const BOTH_HEI = listRow("6/0021", [box(64.3, -149.1, 0.1)], [area("E", ft(1000, "HEI"), ft(2600, "HEI"))]);
+
+test("ground: areaCentre is the outline's vertex mean, the closing point counted once", () => {
+  assert.deepEqual(areaCentre([[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]]), [1, 1]);
+  assert.deepEqual(areaCentre([[0, 0], [2, 0], [2, 2], [0, 2]]), [1, 1], "an open ring too");
+  assert.equal(areaCentre([]), null);
+});
+
+test("ground: an above-ground limit stands on the measured ground; every other limit is untouched", () => {
+  const reads: Array<[number, number]> = [];
+  const ground = (lon: number, lat: number) => { reads.push([lon, lat]); return 1350; };
+  const rows = rowsOf([MAYPORT, BELGRADE, BOTH_HEI]);
+  const plain = columnsOf(rows), r = columnsOf(rows, ground);
+  // Mayport (a surface floor, ALT and FL limits) is drawn exactly as without the ground, and asks for none
+  const may = (x: typeof r) => x.columns.filter((c) => c.notice === "FDC 6/4823");
+  assert.equal(may(r).length, 3);
+  may(r).forEach((c, k) => assert.deepEqual([c.floorM, c.ceilM, c.groundM], [may(plain)[k].floorM, may(plain)[k].ceilM, null]));
+  const bel = r.columns.find((c) => c.notice === "FDC 6/4981")!;
+  assert.equal(bel.floorM, 0, "the surface stays the drawn ground");
+  assert.equal(bel.ceilM, 1350 + 4999 * 0.3048, "4,999 ft above a 1,350 m ground");
+  assert.equal(bel.groundM, 1350);
+  const e = r.columns.find((c) => c.notice === "FDC 6/0021")!;
+  assert.deepEqual([e.floorM, e.ceilM], [1350 + 1000 * 0.3048, 1350 + 2600 * 0.3048], "both limits on the same ground");
+  assert.equal(reads.length, 2, "one ground read per area with an above-ground limit, none for the others");
+  assert.ok(reads.some(([lo, la]) => Math.abs(lo + 111.15) < 1e-9 && Math.abs(la - 45.75) < 1e-9), `read at the area's centre (${JSON.stringify(reads)})`);
+  assert.deepEqual([r.onGround, r.aboveGround, r.groundNeeded.length, r.groundAsked], [2, 0, 0, true]);
+  for (const c of r.columns) assert.ok(c.floorM >= TFR_BAND_FLOOR_M && c.ceilM <= TFR_BAND_CEIL_M);
+});
+
+test("ground: not read yet -> drawn from sea level, flagged and listed for the read; below sea level counts as 0", () => {
+  const rows = rowsOf([BELGRADE, HEI_OVER_ALT]);
+  const r = columnsOf(rows, () => null);
+  assert.equal(r.columns.length, 1, "6,000 ft ALT to 1,000 ft above an unread ground is not a column");
+  assert.equal(r.columns[0].ceilM, 4999 * 0.3048);
+  assert.equal(r.columns[0].groundM, null);
+  assert.equal(r.flatAreas, 1);
+  assert.deepEqual([r.aboveGround, r.onGround], [1, 0]);
+  assert.equal(r.groundNeeded.length, 2, "both areas are asked for, the flat one included");
+  const withGround = columnsOf(rows, () => 1700);
+  const d = withGround.columns.find((c) => c.notice === "FDC 6/0020")!;
+  assert.ok(d, "on a 1,700 m ground the 1,000 ft-above ceiling clears the 6,000 ft floor");
+  assert.deepEqual([d.floorM, d.ceilM], [6000 * 0.3048, 1700 + 1000 * 0.3048]);
+  assert.equal(withGround.flatAreas, 0);
+  const sea = columnsOf(rowsOf([BELGRADE]), () => -40).columns[0];
+  assert.deepEqual([sea.groundM, sea.ceilM], [0, 4999 * 0.3048], "over water the ground is the sea");
+  const bad = columnsOf(rowsOf([BELGRADE]), () => NaN);
+  assert.deepEqual([bad.columns[0].groundM, bad.aboveGround, bad.groundNeeded.length], [null, 1, 1], "a non-number is not a ground");
+});
+
+test("ground words: the row and the card say which limits stand on the measured ground", () => {
+  const rows = rowsOf([BELGRADE, DISNEY]);
+  const ground = (lon: number) => (lon < -100 ? 1350 : null); // Belgrade read, Disney not yet
+  const r = columnsOf(rows, ground);
+  assert.equal(columnStatusNote(r),
+    "2 areas at their FAA limits · 1 with an above-ground limit on the measured ground · 1 with an above-ground limit drawn from sea level (ground not read yet)");
+  const bel = columnFact(rows.find((x) => x.id === "FAA:6/4981")!, r.columns, U);
+  assert.equal(bel.value,
+    `a column from the surface to 2874 m (1524 m above a measured ground of 1350 m). A limit above the ground stands on the ground measured by ${TFR_GROUND_SOURCE}; across a large area the real ground varies`);
+  const dis = columnFact(rows.find((x) => x.id === "FAA:6/6924")!, r.columns, U);
+  assert.match(dis.value, /drawn above sea level\)\. A limit above the ground is drawn above sea level/, "the unread one keeps its caveat");
+  assert.doesNotMatch(dis.value, /measured ground/);
+  for (const s of [bel.value, dis.value]) assert.doesNotMatch(s, /NaN|undefined|null/);
+});
+
+test("ground layer: asks once for the missing ground, rebuilds once when it lands, gives up after the wait", () => {
+  const fm = fakeMap();
+  const { loop, step } = manualLoop();
+  let g: number | null = null;
+  const asked: Array<Array<{ lon: number; lat: number }>> = [];
+  const results: number[] = [];
+  const layer = new TfrColumnLayer({ map: fm.map, loop, ground: () => g, prefetch: (p) => { asked.push([...p]); },
+    onResult: (r) => { results.push(r.onGround); } });
+  layer.setRows(rowsOf([BELGRADE, MAYPORT]));
+  assert.equal(asked.length, 0, "stored only: no read before the frame loop runs");
+  step(16);
+  assert.equal(asked.length, 1, "one ask per landed answer");
+  assert.equal(asked[0].length, 1, "only the area that needs ground");
+  assert.ok(Math.abs(asked[0][0].lon + 111.15) < 1e-9 && Math.abs(asked[0][0].lat - 45.75) < 1e-9);
+  assert.deepEqual(results, [0]);
+  assert.equal(layer.getColumns().find((c) => c.notice === "FDC 6/4981")!.ceilM, 4999 * 0.3048, "from sea level until read");
+  step(16, Math.ceil(GROUND_CHECK_MS / 16) + 1);
+  assert.deepEqual(results, [0], "no rebuild while the ground is still missing");
+  g = 1350;
+  step(16, Math.ceil(GROUND_CHECK_MS / 16) + 1);
+  assert.deepEqual(results, [0, 1], "rebuilt once the ground answered");
+  assert.equal(layer.getColumns().find((c) => c.notice === "FDC 6/4981")!.ceilM, 1350 + 4999 * 0.3048);
+  step(16, Math.ceil(GROUND_CHECK_MS / 16) * 3);
+  assert.deepEqual(results, [0, 1], "nothing left to read: no further rebuilds");
+  assert.equal(asked.length, 1);
+  // a tile that never answers: re-read only for GROUND_WAIT_MS, then left flagged
+  g = null;
+  let reads = 0;
+  const layer2 = new TfrColumnLayer({ map: fm.map, loop, ground: () => { reads++; return null; }, prefetch: () => {} });
+  layer2.setRows(rowsOf([BELGRADE]));
+  step(16);
+  step(100, Math.ceil(GROUND_WAIT_MS / 100) + 50);
+  const after = reads;
+  step(100, 50);
+  assert.equal(reads, after, "stops re-reading after the wait");
+  assert.ok(after <= GROUND_WAIT_MS / GROUND_CHECK_MS + 3, `bounded reads (${after})`);
+  assert.equal(layer2.getResult().aboveGround, 1);
+  layer.dispose();
+  layer2.dispose();
 });

@@ -16,14 +16,26 @@
 //                                               true height moves with the
 //                                               day's pressure
 //   0        the surface                     -> the drawn ground (0 m)
-//   FT HEI   feet above the GROUND           -> drawn above SEA LEVEL: this
-//            (non-zero)                         renderer has no ground height
-//                                               under the outline, so where
-//                                               the ground is high the drawn
-//                                               limit is lower than the real
-//                                               one by the ground's height.
-//                                               Counted on the row and said on
-//                                               the card, never hidden.
+//   FT HEI   feet above the GROUND           -> the measured ground at the
+//            (non-zero)                         area's centre + the limit, so
+//                                               it shares the sea-level frame
+//                                               every FT ALT limit and every
+//                                               aircraft altitude is drawn in
+//                                               (open_questions tc1). The
+//                                               ground is the terrain model
+//                                               the map's 3D relief already
+//                                               streams (lib/elevation.ts:
+//                                               AWS Terrain Tiles, terrarium,
+//                                               SRTM/ETOPO-class), one point
+//                                               per area; ground below sea
+//                                               level counts as 0 (over water
+//                                               the ground is the sea). Until
+//                                               that tile is read the limit is
+//                                               drawn above SEA LEVEL, lower
+//                                               than the real one by the
+//                                               ground's height — counted on
+//                                               the row and said on the card,
+//                                               never hidden.
 // What it never draws: a height the FAA did not publish. An area with a
 // missing limit, a limit pair whose ceiling is not above its floor, or a
 // notice whose areas cannot be matched one-to-one with its outlines (the
@@ -99,7 +111,17 @@ export interface TfrColumn {
   ceilFl: boolean;
   /** the published ceiling is above the band's top and was drawn at the top */
   ceilClamped: boolean;
+  /** the measured ground (m above sea level, 0 if below) added to this
+   *  column's above-ground limits; null = it has none, or the ground is not
+   *  read yet (its above-ground limits are then drawn from sea level) */
+  groundM: number | null;
 }
+
+/** Ground height (m above sea level) at a point, or null while it is not read. */
+export type GroundLookup = (lon: number, lat: number) => number | null;
+
+/** where the ground under an above-ground limit comes from (card + registry wording) */
+export const TFR_GROUND_SOURCE = "the terrain model the map's 3D relief uses (AWS Terrain Tiles, SRTM/ETOPO-class), read at the area's centre";
 
 export interface TfrColumnsResult {
   columns: TfrColumn[];
@@ -109,8 +131,17 @@ export interface TfrColumnsResult {
   unpairedRows: number;
   /** notice-feed rows: index levels only, drawn flat */
   feedRows: number;
-  /** columns with a limit above the ground, drawn above sea level */
+  /** columns with a limit above the ground, drawn above sea level (ground not read) */
   aboveGround: number;
+  /** columns with a limit above the ground, drawn on the measured ground */
+  onGround: number;
+  /** a ground lookup was given (the row then says the ground is not read yet) */
+  groundAsked: boolean;
+  /** [lon, lat] centres of FAA-list areas with an above-ground limit whose
+   *  ground is not read yet — what the layer asks the terrain model for (an
+   *  above-ground CEILING over a sea-level floor may only become a column
+   *  once its ground is known, so this counts areas, not just columns) */
+  groundNeeded: Array<[number, number]>;
   /** columns over maxFeatures, left flat */
   capped: number;
 }
@@ -140,9 +171,24 @@ export function thinRing(ring: ReadonlyArray<readonly [number, number]>, max = M
   return kept.length ? [...kept, kept[0]] : [];
 }
 
-/** The rows the layer drew -> columns at the FAA's published limits. Pure. */
-export function columnsOf(rows: readonly FlightRestriction[]): TfrColumnsResult {
+/** The vertex mean of a closed outline: the one point per area the ground is read at. */
+export function areaCentre(ring: ReadonlyArray<readonly [number, number]>): [number, number] | null {
+  const closed = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1];
+  const n = closed ? ring.length - 1 : ring.length;
+  if (n < 1) return null;
+  let lon = 0, lat = 0;
+  for (let i = 0; i < n; i++) { lon += ring[i][0]; lat += ring[i][1]; }
+  lon /= n; lat /= n;
+  return Number.isFinite(lon) && Number.isFinite(lat) ? [lon, lat] : null;
+}
+
+/** The rows the layer drew -> columns at the FAA's published limits. Pure.
+ *  `ground` (optional) gives the measured ground at an area's centre; an
+ *  above-ground limit is drawn on it when it answers, from sea level when it
+ *  does not (or when no lookup is given). */
+export function columnsOf(rows: readonly FlightRestriction[], ground?: GroundLookup): TfrColumnsResult {
   const all: TfrColumn[] = [];
+  const groundNeeded: Array<[number, number]> = [];
   let flatAreas = 0, unpairedRows = 0, feedRows = 0;
   for (const r of rows) {
     if (r.shape !== "faa" || !r.faa) { feedRows++; continue; }
@@ -152,13 +198,23 @@ export function columnsOf(rows: readonly FlightRestriction[]): TfrColumnsResult 
       const lo = limitHeight(a.lower), hi = limitHeight(a.upper);
       const ring = r.rings[i];
       if (!lo || !hi || !ring || ring.length < 4) { flatAreas++; return; }
+      let groundM: number | null = null;
+      if (lo.aboveGround || hi.aboveGround) {
+        const c = areaCentre(ring);
+        const g = c && ground ? ground(c[0], c[1]) : null;
+        if (g != null && Number.isFinite(g)) {
+          groundM = Math.max(0, g);
+          if (lo.aboveGround) lo.m += groundM;
+          if (hi.aboveGround) hi.m += groundM;
+        } else if (c) groundNeeded.push(c);
+      }
       const ceilClamped = hi.m > TFR_BAND_CEIL_M;
       const ceilM = Math.min(TFR_BAND_CEIL_M, hi.m);
       if (!(ceilM > lo.m)) { flatAreas++; return; }
       all.push({
         rowId: r.id, notice: r.notice, area: i, areaName: a.name, kind: r.kind, inForce: r.inForce,
         ring: thinRing(ring), floorM: lo.m, ceilM,
-        floorAboveGround: lo.aboveGround, ceilAboveGround: hi.aboveGround, floorFl: lo.fl, ceilFl: hi.fl, ceilClamped,
+        floorAboveGround: lo.aboveGround, ceilAboveGround: hi.aboveGround, floorFl: lo.fl, ceilFl: hi.fl, ceilClamped, groundM,
       });
     });
   }
@@ -167,8 +223,9 @@ export function columnsOf(rows: readonly FlightRestriction[]): TfrColumnsResult 
     columns = [...all].sort((a, b) => Number(b.inForce) - Number(a.inForce)).slice(0, maxFeatures);
     capped = all.length - maxFeatures;
   }
-  const aboveGround = columns.filter((c) => c.floorAboveGround || c.ceilAboveGround).length;
-  return { columns, flatAreas, unpairedRows, feedRows, aboveGround, capped };
+  const ag = columns.filter((c) => c.floorAboveGround || c.ceilAboveGround);
+  const onGround = ag.filter((c) => c.groundM != null).length;
+  return { columns, flatAreas, unpairedRows, feedRows, aboveGround: ag.length - onGround, onGround, groundAsked: !!ground, groundNeeded, capped };
 }
 
 function hexRgb(h: string): [number, number, number] {
@@ -265,12 +322,13 @@ export function pickColumn(columns: readonly TfrColumn[], project: Project, px: 
 
 /** the registry band note (datacore/layers.json flight_restrictions.band.note; a test holds them equal) */
 export const TFR_HEIGHT_NOTE =
-  "FAA-list areas drawn as columns from each area's published floor to its ceiling (a limit above the ground is drawn above sea level); notice-feed rows stay flat";
+  "FAA-list areas drawn as columns from each area's published floor to its ceiling (a limit above the ground is drawn on the terrain model's ground at the area's centre, from sea level until that ground is read); notice-feed rows stay flat";
 
 /** Law V + honesty: the row's height clause — what stands at its limits and what stays flat, never a silent drop. */
 export function columnStatusNote(r: TfrColumnsResult): string {
   const parts = [`${r.columns.length} area${r.columns.length === 1 ? "" : "s"} at their FAA limits`];
-  if (r.aboveGround > 0) parts.push(`${r.aboveGround} with an above-ground limit drawn from sea level`);
+  if (r.onGround > 0) parts.push(`${r.onGround} with an above-ground limit on the measured ground`);
+  if (r.aboveGround > 0) parts.push(`${r.aboveGround} with an above-ground limit drawn from sea level${r.groundAsked ? " (ground not read yet)" : ""}`);
   const flat = r.flatAreas + r.capped;
   if (flat > 0) parts.push(`${flat} area${flat === 1 ? "" : "s"} flat (limits not drawable)`);
   if (r.unpairedRows > 0) parts.push(`${r.unpairedRows} notice${r.unpairedRows === 1 ? "" : "s"} flat (areas and outlines not paired)`);
@@ -288,13 +346,20 @@ export function columnFact(row: FlightRestriction, cols: readonly TfrColumn[], u
   if (!mine.length) {
     return { label: "Drawn in 3D", value: "flat on the surface: the FAA's file gives no limit pair that can be drawn as a column for its outlines" };
   }
-  const h = (m: number, ag: boolean, fl: boolean) => (m === 0 ? "the surface" : `${u.meters(m)}${ag ? " (above the ground, drawn above sea level)" : fl ? " (flight level, at standard pressure)" : ""}`);
-  const one = (c: TfrColumn) => `${h(c.floorM, c.floorAboveGround, c.floorFl)} to ${h(c.ceilM, c.ceilAboveGround, c.ceilFl)}${c.ceilClamped ? " (ceiling above the band's top, drawn at the top)" : ""}`;
+  const h = (m: number, ag: boolean, fl: boolean, g: number | null) => (m === 0 ? "the surface"
+    : ag && g != null ? `${u.meters(m)} (${u.meters(m - g)} above a measured ground of ${u.meters(g)})`
+    : `${u.meters(m)}${ag ? " (above the ground, drawn above sea level)" : fl ? " (flight level, at standard pressure)" : ""}`);
+  const one = (c: TfrColumn) => `${h(c.floorM, c.floorAboveGround, c.floorFl, c.groundM)} to ${h(c.ceilM, c.ceilAboveGround, c.ceilFl, c.groundM)}${c.ceilClamped ? " (ceiling above the band's top, drawn at the top)" : ""}`;
   const body = mine.length === 1
     ? `a column from ${one(mine[0])}`
     : `${mine.length} columns: ${mine.map((c) => `${c.areaName ?? `area ${c.area + 1}`} ${one(c)}`).join("; ")}`;
-  const ag = mine.some((c) => c.floorAboveGround || c.ceilAboveGround)
+  const hasAg = (c: TfrColumn) => c.floorAboveGround || c.ceilAboveGround;
+  const placed = mine.some((c) => hasAg(c) && c.groundM != null);
+  const ag = mine.some((c) => hasAg(c) && c.groundM == null)
     ? ". A limit above the ground is drawn above sea level: where the ground is high, the real limit is higher than drawn by the ground's height"
     : "";
-  return { label: "Drawn in 3D", value: body + ag };
+  const onGround = placed
+    ? `. A limit above the ground stands on the ground measured by ${TFR_GROUND_SOURCE}; across a large area the real ground varies`
+    : "";
+  return { label: "Drawn in 3D", value: body + ag + onGround };
 }

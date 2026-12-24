@@ -12200,7 +12200,13 @@ export default function DataMapPage() {
     let attached = false;
     let detach = () => {};
     let ctl: AbortController | null = null;
-    const columnLayer = new TfrColumnLayer({ map });
+    let lastView: ReturnType<typeof parseFlightRestrictions> = null;
+    // the row's height clause re-reads the drawn columns after every rebuild:
+    // ground under above-ground limits lands after the rows (open_questions tc1)
+    const columnLayer = new TfrColumnLayer({ map, onResult: (r) => {
+      if (stop || !lastView) return;
+      setStatus("flight_restrictions", "active", lastView.rows.length, `${flightRestrictionStatus(lastView, Date.now())} · ${columnStatusNote(r)}`);
+    } });
     try { map.addLayer(columnLayer); } catch (err) { console.warn("[VT] flight restriction columns not added:", err); }
     const seam = window as unknown as { __vtTfrColumns?: TfrColumnLayer | null };
     seam.__vtTfrColumns = columnLayer; // harness seam (prod-inert, like __vtMeteorBurst)
@@ -12208,7 +12214,8 @@ export default function DataMapPage() {
       const held = flightRestrictionRowsRef.current;
       const u = { km: (km: number, digits?: number) => fmtKm(km, digits), meters: (m: number) => fmtMeters(m) };
       const card = restrictionCard(row, Date.now(), u, held.kept, held.list);
-      const cols = columnsOf(Array.from(held.rows.values())).columns;
+      // what the columns layer actually drew (ground under above-ground limits included)
+      const cols = columnLayer.getColumns();
       const withHeight = { ...card, facts: [...card.facts, columnFact(row, cols, u)] };
       const dossierKey = `flightrestriction:${row.id}:${Date.now()}`;
       setDetail({ kind: "flightrestriction", ...withHeight, dossierKey });
@@ -12244,6 +12251,7 @@ export default function DataMapPage() {
         if (stop || mine.signal.aborted) return;
         if (!v) throw new Error("shape");
         flightRestrictionRowsRef.current = { rows: new Map(v.rows.map((x) => [x.id, x])), kept: v.kept, list: v.faaList };
+        lastView = v;
         drawRestrictions(map, v.rows);
         columnLayer.setRows(v.rows); // stored; the frame loop raises the columns
         // once per run of this effect: the layers can outlive a run (the map
@@ -12257,7 +12265,7 @@ export default function DataMapPage() {
           });
         }
         drawn = true;
-        setStatus("flight_restrictions", "active", v.rows.length, `${flightRestrictionStatus(v, Date.now())} · ${columnStatusNote(columnsOf(v.rows))}`);
+        setStatus("flight_restrictions", "active", v.rows.length, `${flightRestrictionStatus(v, Date.now())} · ${columnStatusNote(columnsOf(v.rows, groundElevationPeek))}`);
       } catch (err) {
         if (stop || mine.signal.aborted) return;
         setStatus("flight_restrictions", "error", undefined,
