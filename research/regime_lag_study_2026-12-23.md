@@ -52,3 +52,30 @@ Not done here, on purpose: no alternative engine design is run. The engine gates
 validated edge (composite score v2 holds its measured anti-predictive terms neutral, 2026-11-06), so
 faster re-entry cannot be judged on an SPY overlay, and nine alternatives have already been tried
 against the floor on this history (Bonferroni 9). A candidate is filed as a testable form instead.
+
+## RESULT (run 2026-12-24 ~03:05Z, one look; engine PARAMS_VERSION 2026-11-23.1; Yahoo closes 2015-06-25 → 2026-12-23; `research/regime_lag_study_2026-12-23.json`)
+
+Six SPY falls of 10%+ after the engine's first vol reading (2018 Jan, 2018 Q4, 2020, 2022, 2025, 2026). The 2026 rebound has only 6 sessions after the 12-15 close-to-close trough, so it is excluded from the rebound priors.
+
+| fall | SPY | first exposure ≤ 0.5 | first exposure 0 (share of fall done) | first non-bull label | back ≥ 0.75 after trough (SPY from trough) | 60 sessions after trough: SPY / sat out ≤ 0.25 | overlay saved in fall / gave back in rebound |
+|---|---|---|---|---|---|---|---|
+| 2018 Jan-Apr | −10.2 | session 9, −10.1 | never (0.25 at trough) | CRISIS s10 | 36 sessions (+5.9) | +5.5 / 31 sessions | 0.0 / 4.7 pp |
+| 2018 Q4 | −20.2 | s21, −5.9 | s27, −10.1 (0.50) | CRISIS s28 | 50 (+17.1) | +19.2 / 44 | 12.3 / 17.5 |
+| 2020 Covid | −34.1 | s6, −12.1 | s15, −18.9 (0.55) | CRISIS s9 | 94 (+49.0) | +39.8 / 60 | 20.4 / 39.7 |
+| 2022 | −25.4 | s18, −7.5 | s37, −8.4 (0.33) | BEAR s18 | 78 (+15.6) | +8.8 / 60 | 13.4 / 8.4 |
+| 2025 Feb-Apr | −19.0 | s11, −6.6 | s17, −8.2 (0.43) | BEAR s16 | 42 (+20.8) | +25.0 / 32 | 12.0 / 21.1 |
+| **2026 Oct-Dec** | **−11.6** | **s25, −3.7** | **s35, −7.7 (0.67)** | **CRISIS s36** | **not yet (still 0 on 12-23)** | +6.7 in 6 sessions, all sat out | 4.3 / 6.7 so far |
+
+Priors, read mechanically by `judge()`:
+- P1 HELD (70%): median share of the fall already done at the first exposure 0 = 0.53 (2026: 0.67, the latest of the six).
+- P2 HELD (65%): median 44 sessions at ≤ 0.25 in the 60 after the trough; median SPY gain while sat out +16.6%.
+- P3 FAILED (60%): the overlay did not save in every fall (2018 Jan: 0.0), and the give-back was LARGER than predicted, a median 1.59x the saving, not ≥ 0.5x. In 3 of the 4 falls where it saved, the 60-session give-back exceeded the saving (2018 Q4, 2020, 2025); only 2022, a slow bear with a weak first rebound, kept a net saving.
+- P4 FAILED (55%): the label lags the first exposure cut by a median 8 sessions (not 10+); 2026 was the longest, 21.
+
+What it means:
+1. The engine is a slow-in gate, not a slow-out one. It starts trimming early (2026: 0.75 on 10-27 at SPY −1.2%, 0.5 at −3.7%) but reaches zero only after about half the fall is done, and then holds the satellites out for 2-4 months after the bottom. CRISIS is held by the realized-vol percentile's 20-day half-life (exit below the 0.85 percentile), and the trend label needs SPY back above its 120-240-day averages, so both sides of the add-back read the past.
+2. As an SPY overlay over the full fall plus 60 sessions, that is a net LOSS in the median fall. The overlay overstates the effect (the multiplier sizes NEW satellite risk and sells nothing; the satellites are not SPY; and the satellites' score has no validated edge, 2026-11-06), so the honest reading is about beta, not alpha: while the engine is at 0, the book's only equity exposure is the floor.
+3. Live check of that reading (no DIAG_TOKEN, so from /api/health's drawdown, $99,962 peak): 12-15 → 12-23 the account rose about +3.5% (−14.0% → −11.0%) vs SPY +6.7%, a ratio of about 0.52. That equals the floor's simulated 0.60x on 85% of equity (0.51) with the satellites contributing about nothing, as a blocked sizer predicts.
+4. Two regime numbers disagree today: the risk budget (fast out, rises 0.1 a session) reads 0.75, and the engine's exposure multiplier reads 0. The satellite sizers apply the multiplier.
+
+Not changed: nothing. The candidate (rg1 in open_questions.md) is a testable form for a later, separately pre-registered run. It is not tuned here on the history just looked at.
