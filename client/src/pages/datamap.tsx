@@ -325,7 +325,7 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
-import { Cctv } from "lucide-react";
+import { Cctv, ScanLine } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
@@ -353,6 +353,7 @@ import { createLineTracer, traceFacts, registerTraceResolver, TRACE_ROW_RE, TRAC
 import { cableTraceResolver } from "@/lib/lineTraceCables";
 import { formatPortDetail } from "@/lib/portDetail";
 import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, WIND_TURBINES_LAYER_ID, WIND_TURBINES_TILES, WIND_TURBINES_META, TURBINE_KIND_ORDER, TURBINE_KIND_ICON, TURBINE_KIND_LABEL, CAP_CLASS_ORDER, CAP_CLASS_COLOR, CAP_CLASS_LABEL, WIND_TURBINES_COVERAGE_NOTE, type TurbineProps, type TurbineMeta } from "@/lib/windTurbines";
+import { addReaderLayer, removeReaderLayer, readerDetail, readerStatusNote, PLATE_READERS_LAYER_ID, PLATE_READERS_TILES, PLATE_READERS_META, PLATE_READERS_ALL_FROM_ZOOM, READER_FACING_ORDER, READER_FACING_ICON, READER_FACING_LABEL, READER_MAKER_ORDER, READER_MAKER_COLOR, READER_MAKER_LABEL, VOLUNTEER_NOTE as READER_VOLUNTEER_NOTE, LOCATION_ONLY_NOTE as READER_LOCATION_ONLY_NOTE, type ReaderProps, type ReaderMeta } from "@/lib/plateReaders";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
@@ -626,7 +627,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
   title: string;
   subtitle: string;
   body: string;
@@ -1119,6 +1120,7 @@ const LAYER_GROUP: Record<string, string> = {
   cameras_nps_yellowstone: "cameras",
   cameras_usgs_rivers: "cameras",
   cameras_usgs_ashcam: "cameras",
+  plate_readers: "cameras", // locations only; not a cameras_ source, so "All cameras" leaves it alone
   biomass: "environmental",
   insider: "filings", earnings: "filings", shortvol: "filings", attention: "filings", cot: "filings", shadowstats: "filings", portdwell: "filings",
   ats_summary: "filings", midas: "filings", secftd: "filings", tff: "filings", treasury_auctions: "filings", treasury_dts: "filings", fda_events: "filings", clinical_trials: "filings", vehicle_complaints: "filings", bank_failures: "filings", fleet_utilization: "filings", occ_volume: "filings", contracts: "filings",
@@ -2243,6 +2245,20 @@ const LegendPanel = memo(function LegendPanel({
                 <LegendIcon icon="vt-camera-facing" color={CAMERA_COLOR} label="Facing arrow + faint cone, close zoom — only when the source publishes a heading; cone width is drawn, not published" />
               </div>
               <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. Round icon = direction not published. Tap a camera: live video where its owner shares it, else the newest photo.</div>
+            </div>
+          )}
+          {enabled.plate_readers && (
+            <div className="vt-legend-sec" data-vt-legend-platereaders>
+              <div className="vt-legend-sec-head">License plate readers</div>
+              <div className="vt-legend-items">
+                {READER_FACING_ORDER.map((k) => (
+                  <LegendIcon key={k} icon={READER_FACING_ICON[k]} color="#e2e8f0" label={READER_FACING_LABEL[k]} />
+                ))}
+                {READER_MAKER_ORDER.map((k) => (
+                  <span key={k} className="vt-legend-chip" data-vt-reader-maker={k}><i style={{ background: READER_MAKER_COLOR[k] }} /> {READER_MAKER_LABEL[k]}</span>
+                ))}
+              </div>
+              <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
           {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
@@ -10114,6 +10130,39 @@ export default function DataMapPage() {
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.comm_towers, mapReady, setStatus]);
 
+  // ── license plate readers (RAW; ALPR nodes volunteers mapped in OpenStreetMap,
+  // most through DeFlock, ODbL; scripts/plate_readers_build.py -> PMTiles thinned
+  // below z10). Locations only: no live view, no plate data. Layer def, legend
+  // tables and card in lib/plateReaders.ts. Zero cost when off. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.plate_readers) {
+      removeReaderLayer(map);
+      setStatus("plate_readers", "off");
+      return;
+    }
+    setStatus("plate_readers", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(tilePath(PLATE_READERS_META), { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const meta: ReaderMeta = await r.json();
+        if (signal.aborted) return;
+        addReaderLayer(map, `${window.location.origin}${tilePath(PLATE_READERS_TILES)}`);
+        detach.push(attachLayerInteractions(map, PLATE_READERS_LAYER_ID, (e: { features?: Array<{ properties: ReaderProps }> }) => {
+          const f = e.features?.[0]; if (!f) return;
+          setDetail({ kind: "platereader", ...readerDetail(f.properties, meta) });
+        }));
+        setStatus("plate_readers", "active", meta?.summary?.count, withDatasetAge(readerStatusNote(meta), "plate_readers"));
+      },
+      (failures) => setStatus("plate_readers", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.plate_readers, mapReady, setStatus]);
+
   // ── major roads (RAW; FHWA HPMS, each state DOT's arterial inventory, public
   // domain; scripts/roads_build.py -> zoom-gated PMTiles). Width = class x
   // reported lanes; layer defs, card and the road-segment lookup the cameras
@@ -16101,6 +16150,7 @@ export default function DataMapPage() {
     id === "ocean_sensors" ? <Waves size={15} /> :
     id === "comm_towers" ? <RadioTower size={15} /> :
     id.startsWith(CAMERA_LAYER_PREFIX) ? <Cctv size={15} /> :
+    id === "plate_readers" ? <ScanLine size={15} /> :
     id === "attention" ? <Eye size={15} /> :
     id === "cot" ? <Scale size={15} /> :
     id === "insider" || id === "earnings" ? <FileText size={15} /> :
@@ -16137,7 +16187,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

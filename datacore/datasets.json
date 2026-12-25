@@ -217,6 +217,29 @@
    }
   },
   {
+   "id": "plate_readers",
+   "label": "License plate readers (OpenStreetMap surveillance:type=ALPR, mapped through DeFlock)",
+   "layer": "plate_readers",
+   "storage": "repo",
+   "builder": "scripts/plate_readers_build.py",
+   "artifacts": [
+    "client/public/tiles/plate_readers.meta.json",
+    "client/public/tiles/plate_readers.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 5400,
+   "builder_args": [
+    "--registry"
+   ],
+   "rebuild_note": "Volunteers add and correct readers every day; monthly keeps the map close to that. The public Overpass servers often answer 504, so the build waits and retries (17 minutes on 2026-12-25). Past 90 days the snapshot is called stale.",
+   "shrink": {
+    "feature_count": 0.1,
+    "us48_box": 0.1,
+    "by_maker.flock": 0.15
+   }
+  },
+  {
    "id": "dams",
    "label": "US dams (USACE National Inventory of Dams)",
    "layer": "dams",

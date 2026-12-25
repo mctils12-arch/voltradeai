@@ -1362,6 +1362,63 @@
    },
    "built_at_from": "commit"
   },
+  "plate_readers": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "plate_readers",
+   "version": "20261225T224506Z-7f303696",
+   "status": "published",
+   "built_at": "2026-12-25T22:45:06Z",
+   "builder": {
+    "script": "scripts/plate_readers_build.py",
+    "git_sha": "ebf0b4ac510e0c6e0989a3283e79282b6d9a2a5b",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "OpenStreetMap (Overpass: man_made=surveillance + surveillance:type=ALPR nodes; most mapped through DeFlock)",
+     "as_of": "2026-12-25T22:23:33Z",
+     "licence": "ODbL 1.0",
+     "id": "osm",
+     "commercial_use": true,
+     "share_alike": true,
+     "feature_count": 162957
+    }
+   ],
+   "source_date": "2026-12-25T22:23:33Z",
+   "licence": "ODbL 1.0",
+   "attribution": "© OpenStreetMap contributors, DeFlock (ODbL)",
+   "feature_count": 162957,
+   "coverage": {
+    "by_maker.flock": 118345,
+    "by_maker.motorola": 8677,
+    "by_maker.none": 17113,
+    "by_maker.other": 18822,
+    "us48_box": 150793,
+    "with_facing": 157578,
+    "with_operator": 29626
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/plate_readers.meta.json",
+     "bytes": 1254,
+     "sha256": "4643db416a10b851d2ada84b6688c88978b07eb5b1df559313ac8465ceabd3f3"
+    },
+    {
+     "path": "client/public/tiles/plate_readers.pmtiles",
+     "bytes": 8828023,
+     "sha256": "1b949694b706821a97b07c9d480c008564c16f3af45976c099706dfc0c067b57"
+    }
+   ],
+   "bytes": 8829277,
+   "content_hash": "sha256:7f30369620f820ee7fd2c92711dca82cffd06a415b0589f0464db2bde742f57c",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "port_anchorages": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "port_anchorages",
