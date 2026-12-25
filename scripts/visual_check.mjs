@@ -567,7 +567,9 @@ function evidenceFixtures({ now, ago }) {
       by_day: [
         day(2, { n: 32, differs: 6, decisions: { block: 6, take: 26 }, blocks_by_guard: { knife: 6, rs: 1 }, size_cut: 0 }, { n: 15, differs: 9, decisions: { take: 15 }, blocks_by_guard: {}, size_cut: 9 }, 0.8607),
         day(1, { n: 18, differs: 9, decisions: { take: 9, block: 9 }, blocks_by_guard: { knife: 2, rs: 9 }, size_cut: 0 }, { n: 10, differs: 10, decisions: { take: 10 }, blocks_by_guard: {}, size_cut: 10 }, 0.6643),
-        day(0, { n: 0, differs: 0, decisions: {}, blocks_by_guard: {}, size_cut: 0 }, { n: 0, differs: 0, decisions: {}, blocks_by_guard: {}, size_cut: 0 }, null),
+        // rg1 (2026-12-24): the stock sizer's budget-shadow column, one clause on the regime line
+        { ...day(0, { n: 0, differs: 0, decisions: {}, blocks_by_guard: {}, size_cut: 0 }, { n: 0, differs: 0, decisions: {}, blocks_by_guard: {}, size_cut: 0 }, null),
+          sizing: { stock: { n: 4, applied: 4, stale: 0, mean_legacy_multiplier: 0.5, mean_engine_multiplier: 0, budget_shadow: { n: 4, engine_blocks: 4, disagrees: 3, stale: 0, mean_budget_multiplier: 0.8 } } } },
       ] },
     "/api/bot/options-feed": { feed: "indicative", opra: "not_entitled", indicative: "entitled", checked_at: iso(40) },
   };
@@ -6413,7 +6415,7 @@ async function main() {
                 }
                 await evShot('.vt-why-sec[data-sec="rules"]', "rules");
                 const rg2 = await openSec("regime");
-                if (!rg2 || rg2.cf !== "Against the old rule, the last 14 days: 34 of 75 entry decisions came out differently; 15 entries blocked (weak against the market 10, falling knife 8; one entry can trip several); 19 option entries cut in size; tier 1 sized at 0.50× against 0.66× under the old rule on " + new Date(PAGE_FIXTURES["/api/bot/regime-counterfactual"].by_day[1].date + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + ". Counts only: what the blocked names went on to do is not in this report.") evFail(`the engine-vs-old-rule line reads "${rg2?.cf}"`);
+                if (!rg2 || rg2.cf !== "Against the old rule, the last 14 days: 34 of 75 entry decisions came out differently; 15 entries blocked (weak against the market 10, falling knife 8; one entry can trip several); 19 option entries cut in size; tier 1 sized at 0.50× against 0.66× under the old rule on " + new Date(PAGE_FIXTURES["/api/bot/regime-counterfactual"].by_day[1].date + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) + "; 4 stock sizing decisions blocked at regime exposure 0, 3 of which the risk budget would have sized (a shadow test, no orders; judged after Mar 24). Counts only: what the blocked names went on to do is not in this report.") evFail(`the engine-vs-old-rule line reads "${rg2?.cf}"`);
                 const after = await read();
                 if (after.pageOver > 1) evFail(`the page scrolls sideways by ${after.pageOver}px with the evidence sections open`);
               } else {
