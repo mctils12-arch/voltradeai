@@ -313,6 +313,19 @@
     -95.0437
    ],
    "evidence": "Batch wind-fleet audit 2026-07-18: no wind-tagged OSM feature within 3km of registry point (nearest wind generator 4.91km); OSM power=plant relation/11987839 'Windom Wind Project' centroid 6.59km away, capacity 15 MW. 'to' = relation member-node centroid (12 pts), 7.0km from 'from'. OSM 15MW ~ ours 15.6MW; small compact farm, registry point 4.9km from any turbine cannot be inside it."
+  },
+  {
+   "gppd_idnr": "USA0003393",
+   "name": "Allen",
+   "from": [
+    35.0741,
+    -90.1487
+   ],
+   "to": [
+    35.0676,
+    -90.1451
+   ],
+   "evidence": "Imagery check 2026-12-25 (Esri World Imagery): the registry point is the cleared site of the retired Allen coal station; the operating gas combined-cycle plant (two trains, cooling cells) stands 0.8 km south-southeast. 'to' = the plant in the image."
   }
  ]
 }

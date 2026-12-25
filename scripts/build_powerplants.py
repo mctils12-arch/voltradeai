@@ -59,7 +59,8 @@ def load_eia(xlsx: str) -> dict:
 
 
 def build_plants(src: str, eia: dict, verified: set, overrides: dict,
-                  capacity_override: dict | None = None) -> tuple[list, int, int]:
+                  capacity_override: dict | None = None,
+                  closed: set | None = None) -> tuple[list, int, int]:
     """Reads the GPPD USA rows and returns (plants, eia_used, overrides_used)
     — the pure GPPD-sourced plant list, unsorted-write-ready but NOT yet
     sorted (callers that append additional rows, e.g.
@@ -76,7 +77,11 @@ def build_plants(src: str, eia: dict, verified: set, overrides: dict,
     cannot cross-contaminate the wrong GPPD row (GPPD assigns one
     primary_fuel per idnr). Default None reproduces prior behavior
     exactly — every existing caller that omits this argument is
-    unaffected."""
+    unaffected.
+
+    closed (2026-12-25): optional set of EIA plant codes to leave out, the
+    plants EIA-860M lists as retired with nothing still operating (GPPD is a
+    2021 snapshot and never drops a plant)."""
     plants, eia_used, overrides_used = [], 0, 0
     with open(src, newline="", encoding="utf-8") as f:
         for row in csv.DictReader(f):
@@ -92,6 +97,8 @@ def build_plants(src: str, eia: dict, verified: set, overrides: dict,
                 code = int(idnr.replace("USA", ""))
             except ValueError:
                 code = None
+            if closed and code in closed:
+                continue
             if code is not None and code in eia:
                 lat, lon = eia[code]
                 eia_used += 1

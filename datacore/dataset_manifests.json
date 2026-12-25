@@ -7029,12 +7029,12 @@
   "powerplants": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "powerplants",
-   "version": "20261225T150526Z-681f944a",
+   "version": "20261225T155119Z-eda329b5",
    "status": "published",
-   "built_at": "2026-12-25T15:05:26Z",
+   "built_at": "2026-12-25T15:51:19Z",
    "builder": {
     "script": "scripts/powerplants_refresh.py",
-    "git_sha": "dacc1a81664920bfe4228bd44c7c72b4ebd27310",
+    "git_sha": "81b11473045cb8d9e23af204a668f0a065228852",
     "git_dirty": true
    },
    "sources": [
@@ -7064,28 +7064,28 @@
    "source_date": null,
    "licence": "CC BY 4.0 (WRI GPPD); public domain (EIA-860)",
    "attribution": "Global Power Plant Database v1.3.0 (WRI, CC BY 4.0) + EIA-860",
-   "feature_count": 14677,
+   "feature_count": 14138,
    "coverage": {
     "verified": 100
    },
    "artifacts": [
     {
      "path": "datacore/powerplants/us_power_plants.json",
-     "bytes": 1197918,
-     "sha256": "798e74fbe9aee76689abc10846d7a457e22e84243592c1919af80388f1603eb5"
+     "bytes": 1153636,
+     "sha256": "65609f6e61a9b0d72b84409527c99ac28e98f1683bc5d95c490cbd3bbd7803a2"
     }
    ],
-   "bytes": 1197918,
-   "content_hash": "sha256:681f944a2686fa71640f764ac6782b910192c7946976a337072145f84afda908",
-   "previous_version": "20261225T144749Z-a43cdce3",
+   "bytes": 1153636,
+   "content_hash": "sha256:eda329b5048adb9cf452aa7dfd3c8e0f0a71a033c1e5dcd2779caf0533f61eda",
+   "previous_version": "20261225T150526Z-681f944a",
    "guard": {
     "verdict": "passed",
     "checks": [
      {
       "metric": "feature_count",
       "previous": 14677,
-      "new": 14677,
-      "drop": 0.0,
+      "new": 14138,
+      "drop": 0.0367,
       "limit": 0.05,
       "ok": true
      },

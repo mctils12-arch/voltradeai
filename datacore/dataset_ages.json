@@ -253,10 +253,10 @@
   },
   "powerplants": {
    "dataset_id": "powerplants",
-   "version": "20261225T150526Z-681f944a",
-   "built_at": "2026-12-25T15:05:26Z",
+   "version": "20261225T155119Z-eda329b5",
+   "built_at": "2026-12-25T15:51:19Z",
    "source_date": null,
-   "feature_count": 14677,
+   "feature_count": 14138,
    "source_limits": [
     {
      "id": "eia860",

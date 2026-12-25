@@ -55,6 +55,17 @@ def test_unverified_giants_are_held_back_until_the_top_is_all_verified():
     assert sorted(p[0] for p in held) == ["also new", "new"]
 
 
+def test_a_plant_is_closed_only_when_nothing_there_still_runs():
+    operating = [(1, "Natural Gas Steam Turbine"), (3, "Batteries")]
+    retired = [(1, "Conventional Steam Coal"), (2, "Conventional Steam Coal"), (3, "Conventional Steam Coal"), (4, "Batteries")]
+    assert pr.closed_plants(operating, retired) == {2, 3}
+
+
+def test_the_built_layer_has_no_known_closed_plant():
+    names = {p[0] for p in json.load(open(os.path.join(ROOT, pr.OUT_REL), encoding="utf-8"))["plants"]}
+    assert not names & {"G G Allen", "FirstEnergy W H Sammis", "Homer City Generating Station", "Indian Point 2", "Indian Point 3"}
+
+
 def test_the_dataset_is_scheduled_with_this_builder():
     reg = json.load(open(os.path.join(ROOT, "datacore", "datasets.json"), encoding="utf-8"))
     row = next(d for d in reg["datasets"] if d["id"] == "powerplants")

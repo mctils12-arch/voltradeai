@@ -6,6 +6,7 @@ Runs the three hand-run steps as one, reusing their functions unchanged:
   1. build_powerplants.build_plants       GPPD plants, EIA-860 coordinates, audited position fixes
   2. eia860m_refresh_registry             current solar/wind capacity (EIA-860M) + the plants GPPD lacks
   3. eia860m_add_brand_new_plants         solar/wind plants newer than the EIA-860 annual file
+and leaves out every plant EIA-860M lists as retired with nothing still operating,
 then publishes through dataset_manifest.publish_repo_build (a build that loses more than
 the shrink limit is refused and the served file stays).
 
@@ -120,6 +121,27 @@ def hold_unverified_top(plants, top=VERIFIED_TOP):
         plants = [p for p in plants if id(p) not in ids]
 
 
+def monthly_generators(xlsx_path, sheet):
+    """(plant id, technology) of every generator on one EIA-860M sheet."""
+    import openpyxl
+    rows = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)[sheet].iter_rows(values_only=True)
+    hdr = next(r for r in rows if r and "Plant ID" in r)
+    i_id, i_tech = hdr.index("Plant ID"), hdr.index("Technology")
+    for r in rows:
+        try:
+            yield int(r[i_id]), str(r[i_tech] or "")
+        except (TypeError, ValueError):
+            continue
+
+
+def closed_plants(operating, retired):
+    """Plant codes with a retired generator and none still operating. EIA's Operating sheet also holds
+    units on standby or out of service, so a plant that is only idle stays. A battery installed at a
+    closed station does not keep the old station on the map."""
+    running = {pid for pid, tech in operating if "batter" not in tech.lower()}
+    return {pid for pid, tech in retired if "batter" not in tech.lower()} - running
+
+
 def build(gppd, sheets, monthly):
     bpp, ref, new = _load("build_powerplants"), _load("eia860m_refresh_registry"), _load("eia860m_add_brand_new_plants")
     dst = os.path.join(ROOT, "datacore", "powerplants")
@@ -129,7 +151,10 @@ def build(gppd, sheets, monthly):
         overrides = {o["gppd_idnr"]: o for o in json.load(f)["overrides"]}
     as_of, rows = ref.load_eia860m_operating_plant_rows(monthly)
     capacity, bad_ids = ref.eia860m_capacity_by_plant_fuel(rows)
-    base, _, _ = bpp.build_plants(gppd, bpp.load_eia(sheets["plants"]), verified, overrides, capacity_override=capacity)
+    closed = closed_plants(monthly_generators(monthly, "Operating"), monthly_generators(monthly, "Retired"))
+    eia = bpp.load_eia(sheets["plants"])
+    base, _, _ = bpp.build_plants(gppd, eia, verified, overrides, capacity_override=capacity, closed=closed)
+    every, _, _ = bpp.build_plants(gppd, eia, verified, overrides, capacity_override=capacity)
     by_fuel = defaultdict(dict)
     for (code, fuel), mw in capacity.items():
         by_fuel[fuel][code] = mw
@@ -142,7 +167,8 @@ def build(gppd, sheets, monthly):
         annual = set(new.eia860_capacity_by_code(new.load_eia860_generator_rows(sheets[fuel])))
         brand_new += new.build_brand_new_plant_rows(fuel, monthly_plants.get(fuel, {}), annual, gppd_codes)[0]
     plants, held = hold_unverified_top(base + missing + brand_new)
-    return plants, {"eia860m_as_of": as_of, "gppd_rows": len(base), "missing_plants_added": len(missing),
+    return plants, {"eia860m_as_of": as_of, "gppd_rows": len(base),
+                    "closed_plants_removed": len(every) - len(base), "closed_mw_removed": round(sum(p[1] for p in every) - sum(p[1] for p in base)), "missing_plants_added": len(missing),
                     "brand_new_plants_added": len(brand_new), "skipped_bad_plant_id": bad_ids,
                     "held_back_until_imagery_verified": [{"name": p[0], "mw": p[1], "fuel": p[2]} for p in held]}
 
@@ -182,7 +208,8 @@ def main(argv=None):
     out = {
         "_doc": "US power plants (RAW reference layer). Plants: WRI GPPD v1.3.0 (CC BY 4.0) plus the solar and wind plants it "
                 f"lacks from EIA-860 {year} and EIA-860M {MONTHS[mm - 1].title()} {my}; coordinates preferentially from EIA-860; "
-                "solar and wind capacity from EIA-860M. Other fuels keep GPPD's capacity. row[6]=1 means position imagery-verified, "
+                "solar and wind capacity from EIA-860M. Other fuels keep GPPD's capacity. Plants EIA-860M lists as retired with nothing "
+                "still operating are left out. row[6]=1 means position imagery-verified, "
                 "0 means as the registry reports it. Rebuilt on a schedule by " + BUILDER + ".",
         "source": "Global Power Plant Database v1.3.0 (WRI, CC BY 4.0) + EIA-860",
         "editions": {"eia860": year, "eia860m": f"{my}-{mm:02d}"},
