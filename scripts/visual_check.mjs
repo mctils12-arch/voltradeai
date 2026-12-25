@@ -17551,7 +17551,7 @@ async function main() {
         if (st.drapedAbove.length) fail(`${w}: ground layers above the city: ${st.drapedAbove}`);
         if (px < 0.15) fail(`${w}: the city changed only ${(px * 100).toFixed(1)}% of the screen`);
         // terrain off takes the city with it and frees it
-        await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => fail(`${w}: no layers button over the city`));
+        await page.click(".vt-map-fab", { timeout: 20000 }).catch(() => fail(`${w}: no layers button over the city`)); // software GL draws the city at a few fps
         await page.waitForTimeout(400);
         await flip("terrain", false); await page.waitForTimeout(1500);
         if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city3d"))) fail(`${w}: terrain off, city still on the map`);
