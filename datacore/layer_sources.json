@@ -1323,6 +1323,11 @@
    "row": "dataset:data_centers",
    "note": "client fetches /datacenters/data_centers.json (scripts/data_centers_build.py; OpenStreetMap via Overpass, nearest mapped substation within 5 km)"
   },
+  "class_airspace": {
+   "source": "row",
+   "row": "dataset:class_airspace",
+   "note": "client fetches /airspace/class_airspace.json (scripts/class_airspace_build.py; FAA AIS Class Airspace feature service, once per 56-day chart cycle)"
+  },
   "gnss_cloud": {
    "source": "row",
    "row": "archive:aircraft",

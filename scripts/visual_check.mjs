@@ -12712,6 +12712,190 @@ async function main() {
                    tti: null, perf: {}, failures: tcFailures, warnings: [], info: { tfrColumns: tcInfo } });
   }
 
+  // ── CONTROLLED AIRSPACE battery (Map Master Prompt Part 19.5 step 5, 2026-12-24; lib/classAirspace/) ───────────────
+  // The class_airspace layer: every US Class B/C/D shelf the FAA publishes stands as a column from its published floor
+  // to its ceiling over its surface outline. Phase 1, a fixture file (Boston's Class B core, surface to 7,000 ft; its
+  // Area B ring, 2,000 to 7,000 ft, with the core in its hole; a part-time Class D at Bedford, surface to 2,600 ft):
+  // nothing drawn while off; switched on, ONE custom layer with exactly the three columns at the FAA's heights, both
+  // outline layers on the map; tilted, a ceiling projects ABOVE its floor; the core's top picks the core, a point in
+  // the ring's band picks the ring; the row counts the shelves and names the FAA date; tapping the core's top opens its
+  // card, inside the window at 1440 and 390; the legend shows the three classes; switched off, the column layer, both
+  // outline layers, the source and the seam go (Law IV). Phase 2, the committed real file: every shelf becomes a column
+  // and the frame p95 with all of them on stays inside 2x + 20 ms of the map without them. `--page classairspace` runs
+  // this battery alone.
+  if (!only || only === "data" || only === "classairspace") {
+    const caFailures = [];
+    const caInfo = {};
+    const fail = (m) => caFailures.push("class airspace: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const caErrors = [];
+    page.on("pageerror", (e) => caErrors.push(e.message));
+    page.on("crash", () => caErrors.push("the page crashed"));
+    const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "class_airspace");
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "class_airspace"), realEntry] }) }));
+    const sq = (lat, lon, d) => [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d], [lon - d, lat - d]];
+    const FIXTURE_DOC = {
+      source_date: "2026-12-23T12:04:33Z", built_at: "2026-12-24T19:31:00Z",
+      summary: { count: 3, airports: 2, dropped: { exclusion_area: 5 } },
+      rows: [
+        { c: "B", id: "BOS", icao: "KBOS", n: "BOSTON CLASS B", s: "AREA A", city: "BOSTON", st: "MA", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 7000 }, h: "H24", oid: 38, r: [sq(42.36, -71.0, 0.05)] },
+        { c: "B", id: "BOS", icao: "KBOS", n: "BOSTON CLASS B", s: "AREA B", city: "BOSTON", st: "MA", lo: { ref: "MSL", ft: 2000 }, hi: { ref: "MSL", ft: 7000 }, h: "H24", oid: 39, r: [sq(42.36, -71.0, 0.15), sq(42.36, -71.0, 0.05)] },
+        { c: "D", id: "BED", icao: "KBED", n: "BEDFORD CLASS D", city: "BEDFORD", st: "MA", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 2600, tni: true }, h: "NOTAM", oid: 40, r: [sq(42.47, -71.29, 0.04)] },
+      ],
+    };
+    let useFixture = true;
+    let fileReads = 0;
+    await page.route("**/airspace/class_airspace.json", (route) => { fileReads++; return useFixture
+      ? route.fulfill({ contentType: "application/json", body: JSON.stringify(FIXTURE_DOC) })
+      : route.fulfill({ contentType: "application/json", body: readFileSync(path.join(ROOT, "client", "public", "airspace", "class_airspace.json"), "utf8") }); });
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+    await page.waitForTimeout(300);
+    for (let round = 0; round < 16; round++) {
+      const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
+      if (!(await head.count())) break;
+      await head.click().catch(() => {});
+      await page.waitForTimeout(100);
+    }
+    for (let round = 0; round < 8; round++) {
+      const more = page.locator(".vt-layer-showmore").first();
+      if (!(await more.count())) break;
+      await more.click().catch(() => {});
+      await page.waitForTimeout(120);
+    }
+    const state = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const c = window.__vtClassAirspace || null;
+      const has = (id) => { try { return !!m.getLayer(id); } catch { return null; } };
+      let layer = null;
+      try { const l = m.getLayer("class-airspace-columns"); if (l) layer = l.type; } catch {}
+      let source = null;
+      try { source = !!m.getSource("class-airspace"); } catch {}
+      const cols = c ? c.getColumns() : [];
+      return { layer, seam: !!c, source, solid: has("class-airspace-line-bc"), dashed: has("class-airspace-line-d"),
+               columns: cols.length, heights: cols.slice(0, 5).map((x) => [Math.round(x.floorM), Math.round(x.ceilM)]),
+               top: c && cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null, floor: c && cols[0] ? c.screenPointAt(0, cols[0].floorM) : null,
+               alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null };
+    });
+    const view = (lat = 42.1) => page.evaluate((la) => window.__vtMap.jumpTo({ center: [-71.0, la], zoom: 8.6, pitch: 60, bearing: 0 }), lat);
+    const row = () => page.evaluate(() => (document.querySelector('[data-vt-layer="class_airspace"]')?.textContent || "").replace(/\s+/g, " "));
+    const tapTop = async (w) => {
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      await view(w < 500 ? 42.25 : 42.1);
+      let st = null;
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); st = await state(); if (st.top && st.alpha > 0.5) break; }
+      if (!st?.top) { fail(`${w}: the core's top is not on screen to tap`); return; }
+      const rect = await page.evaluate(() => { const r = window.__vtMap.getContainer().getBoundingClientRect(); return { left: r.left, top: r.top }; });
+      await page.mouse.click(rect.left + st.top.x, rect.top + st.top.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: tapping the core's top opened no card`); return; }
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
+      const c = await page.evaluate(() => {
+        const el = document.querySelector('.vt-site-card[role="dialog"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        const facts = Object.fromEntries(Array.from(el.querySelectorAll(".vt-card-fact")).map((f) => [f.querySelector(".vt-card-fact-l")?.textContent || "", f.querySelector(".vt-card-fact-v")?.textContent || ""]));
+        return { title: el.getAttribute("aria-label"), text: el.textContent || "", facts, left: Math.round(r.left), right: Math.round(r.right - window.innerWidth),
+                 top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight), pageOver: document.documentElement.scrollWidth - window.innerWidth };
+      });
+      caInfo[`card${w}`] = { title: c?.title, floor: c?.facts?.Floor, ceiling: c?.facts?.Ceiling };
+      if (!(c?.text || "").includes("Boston Class B — Area A")) fail(`${w}: the card is not the Boston core's (${JSON.stringify(c?.title)})`);
+      if (c?.facts?.Floor !== "the surface") fail(`${w}: Floor reads "${c?.facts?.Floor}"`);
+      if (!/^7,?000 ft above sea level$|^2134 m above sea level$/.test(c?.facts?.Ceiling || "")) fail(`${w}: Ceiling reads "${c?.facts?.Ceiling}"`);
+      if (!(c?.text || "").includes("NOT FOR NAVIGATION")) fail(`${w}: the card does not say it is not for navigation`);
+      if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-classairspace-card-${w}.png`) }).catch(() => {});
+    };
+    try {
+      const before = await state();
+      if (before.layer || before.seam || before.source) fail(`drawn before the layer is switched on: ${JSON.stringify(before)}`);
+      if (fileReads) fail(`the file was read ${fileReads} time(s) with the layer off`);
+      await view();
+      await page.waitForTimeout(1500);
+      const off0 = await demandSample(page);
+      if (!(await flip("class_airspace", true))) fail("the layer toggle never landed");
+      await view();
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await state(); if (st.layer && st.columns && st.top && st.alpha > 0.5) break; }
+      caInfo.on = { layer: st?.layer, columns: st?.columns, heights: st?.heights, solid: st?.solid, dashed: st?.dashed, top: st?.top, floor: st?.floor };
+      if (st?.layer !== "custom") fail(`the map holds ${JSON.stringify(st?.layer)} (one custom layer)`);
+      if (st?.columns !== 3) fail(`${st?.columns} columns from the fixture (want 3)`);
+      if (JSON.stringify(st?.heights) !== JSON.stringify([[0, 2134], [610, 2134], [0, 792]])) fail(`the columns stand at ${JSON.stringify(st?.heights)} m, not the FAA's published limits`);
+      if (!st?.solid || !st?.dashed) fail("an outline layer is missing");
+      if (!st?.top || !st?.floor) fail("the core's top or floor did not project on screen");
+      else if (!(st.floor.y - st.top.y > 8)) fail(`tilted, the core's ceiling is not drawn above its floor (top y ${Math.round(st.top.y)}, floor y ${Math.round(st.floor.y)})`);
+      if (st?.renderErrors) fail(`${st.renderErrors} render failures`);
+      await page.waitForTimeout(400);
+      const picked = await page.evaluate(() => {
+        const c = window.__vtClassAirspace; const cols = c?.getColumns() || [];
+        const core = cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null;
+        const band = cols[1] ? c.mesh.screenPoint(-71.0 + 0.1, 42.36, cols[1].ceilM) : null;
+        const a = core ? c.pickAt(core.x, core.y) : null, b = band ? c.pickAt(band.x, band.y) : null;
+        return { core: a ? a.i : null, band: b ? b.i : null };
+      });
+      caInfo.picked = picked;
+      if (picked.core !== 0) fail(`the core's top picks ${JSON.stringify(picked.core)} (want row 0: the core sits in the ring's hole)`);
+      if (picked.band !== 1) fail(`a point in the ring's band picks ${JSON.stringify(picked.band)} (want row 1)`);
+      const r1 = await row();
+      caInfo.row = r1.slice(-240);
+      if (!r1.includes("3 shelves at their FAA limits around 2 airports")) fail(`the row does not count the shelves: "${r1.slice(0, 300)}"`);
+      if (!r1.includes("FAA data of 2026-12-23")) fail(`the row does not name the FAA date: "${r1.slice(0, 300)}"`);
+      if (!r1.includes("5 exclusion areas not drawn as airspace")) fail(`the row does not count what was left out: "${r1.slice(0, 300)}"`);
+      const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-class-airspace-legend]")).map((e) => e.getAttribute("data-vt-class-airspace-legend")));
+      caInfo.legend = legend;
+      if (JSON.stringify(legend) !== JSON.stringify(["B", "C", "D"])) fail(`the legend shows ${JSON.stringify(legend)} (want B, C, D)`);
+      await page.screenshot({ path: path.join(OUT, "data-classairspace-1440.png") }).catch(() => {});
+      await tapTop(1440);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.waitForTimeout(1200);
+      await tapTop(390);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press("Escape").catch(() => {});
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      if (!(await flip("class_airspace", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await state();
+      caInfo.off = { layer: off.layer, seam: off.seam, source: off.source, solid: off.solid, dashed: off.dashed };
+      if (off.layer || off.seam || off.source || off.solid || off.dashed) fail(`switched off, the map still holds ${JSON.stringify(caInfo.off)}`);
+      // phase 2: the committed real file, every shelf, and the frame cost of all of them
+      useFixture = false;
+      if (!(await flip("class_airspace", true))) fail("real file: the layer toggle never landed the second time");
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-74.0, 40.7], zoom: 7.2, pitch: 60, bearing: 20 }));
+      const doc = JSON.parse(readFileSync(path.join(ROOT, "client", "public", "airspace", "class_airspace.json"), "utf8"));
+      let rs = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); rs = await state(); if (rs.columns === doc.rows.length && rs.alpha > 0.5) break; }
+      const r2 = await row();
+      await page.screenshot({ path: path.join(OUT, "data-classairspace-nyc-1440.png") }).catch(() => {});
+      const on0 = await demandSample(page);
+      caInfo.real = { columns: rs?.columns, rows: doc.rows.length, corners: rs?.corners, renderErrors: rs?.renderErrors, row: r2.slice(-200) };
+      caInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
+      if (rs?.columns !== doc.rows.length) fail(`real file: ${rs?.columns} columns for ${doc.rows.length} shelves`);
+      if (rs?.renderErrors) fail(`real file: ${rs.renderErrors} render failures`);
+      if (!r2.includes(`${doc.rows.length.toLocaleString("en-US")} shelves at their FAA limits`)) fail(`real file: the row reads "${r2.slice(0, 300)}"`);
+      if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with every shelf vs ${off0.p95Ms} ms without`);
+      if (!(await flip("class_airspace", false))) fail("real file: the layer would not switch off");
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of caErrors) fail("pageerror: " + e);
+    console.log("\n[CLASS AIRSPACE] " + JSON.stringify(caInfo) + (caFailures.length ? "\n  ✗ " + caFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-classairspace", width: 1440, label: "class-airspace", screenshot: path.join(OUT, "data-classairspace-1440.png"),
+                   tti: null, perf: {}, failures: caFailures, warnings: [], info: { classAirspace: caInfo } });
+  }
+
   // ── LEGEND BY HEIGHT battery (Map Master Prompt Part 19.2 / 19.5 step 2, 2026-12-19; lib/heightLegend.ts) ─────────
   // The legend's "By height, top to bottom" section: every fixture registry row gets the REAL registry's band block
   // (datacore/layers.json), the space weather layer is switched on, and the legend must then group the ON layers by

@@ -43,6 +43,13 @@
    "source_date": "2026-08-11T13:20:00Z",
    "feature_count": 3143
   },
+  "class_airspace": {
+   "dataset_id": "class_airspace",
+   "version": "20261225T010543Z-cf3666ec",
+   "built_at": "2026-12-25T01:05:43Z",
+   "source_date": "2026-12-23T12:04:33Z",
+   "feature_count": 1281
+  },
   "comm_towers": {
    "dataset_id": "comm_towers",
    "version": "20261216T061616Z-31fc1a77",

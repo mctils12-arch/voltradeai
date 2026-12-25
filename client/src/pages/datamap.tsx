@@ -15,6 +15,8 @@ import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
+import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
+import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
@@ -319,6 +321,7 @@ import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
 import { Cctv } from "lucide-react";
+import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
 import { CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
@@ -617,7 +620,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "boundary" | "timezone" | "line" | "gnsscloud";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
   title: string;
   subtitle: string;
   body: string;
@@ -1068,7 +1071,7 @@ const LAYER_GROUP: Record<string, string> = {
   // proposal filed in wishlist.md (workflows are frozen).
   timezones: "base",
   celestial_paths: "base",
-  aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live", gnss_cloud: "live",
+  aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live", class_airspace: "live", gnss_cloud: "live",
   sites: "facilities", powerplants: "facilities", nukefacilities: "facilities", military_installations: "facilities",
   plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
@@ -1879,7 +1882,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions || enabled.gnss_cloud) && (
+          {(enabled.aircraft || enabled.vessels || enabled.cable_ships || enabled.trains || enabled.flight_restrictions || enabled.class_airspace || enabled.gnss_cloud) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Live Tracking</div>
               <div className="vt-legend-items">
@@ -1995,6 +1998,14 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Outline read from the notice's text</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> A circle that encloses it (outline not sent)</span>
                     <span className="vt-legend-note">FAA public list (US) and FAA notice feed, each named on its card. The layer's status line says when the FAA's list was read; without that read this is not the FAA's complete list. Faint = starts within 6 hours. Not for flight planning.</span>
+                  </>
+                )}
+                {enabled.class_airspace && (
+                  <>
+                    {AIRSPACE_CLASS_ORDER.map((c) => (
+                      <span key={c} className="vt-legend-chip" data-vt-class-airspace-legend={c}><i style={{ borderRadius: 2, border: `1.5px ${c === "D" ? "dashed" : "solid"} ${AIRSPACE_CLASS_COLOR[c]}`, background: `${AIRSPACE_CLASS_COLOR[c]}22` }} /> {AIRSPACE_CLASS_LABEL[c]}</span>
+                    ))}
+                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
                   </>
                 )}
                 {enabled.gnss_cloud && (
@@ -12282,6 +12293,98 @@ export default function DataMapPage() {
     };
   }, [enabled.flight_restrictions, mapReady, setStatus]);
 
+  // ── Controlled airspace (RAW; FAA Aeronautical Information Services, Class
+  // Airspace, compiled once per chart cycle by scripts/class_airspace_build.py
+  // into /airspace/class_airspace.json). Map Master Prompt Part 19.5 step 5,
+  // the low-airspace family (open_questions tc4): every US Class B, C and D
+  // shelf stands as a column from its published floor to its published
+  // ceiling through the shared volume renderer (lib/classAirspace/), over its
+  // surface outline (B and C solid, D dashed, the FAA chart convention).
+  // RENDERING & MOTION LAW: no map-event handler drives geometry (I: the file
+  // is stored and the frame loop builds the columns once); the file is read
+  // only while the layer is on, the read is aborted on toggle-off, and the
+  // source, both outline layers and the column layer are removed (IV, with the
+  // model's shelf and corner caps); the row carries the FAA data date and the
+  // snapshot's age (V). Off by default. A tap on an outline opens the shelf's
+  // card; a tap inside a column's top is picked AFTER every feature handler
+  // has had its say (the flight-restriction columns' rule). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!enabled.class_airspace) {
+      removeClassAirspaceOutlines(map);
+      setStatus("class_airspace", "off");
+      return;
+    }
+    if (!map || !mapReady) return;
+    setStatus("class_airspace", "loading");
+    let stop = false;
+    let doc: CaDoc | null = null;
+    const detach: Array<() => void> = [];
+    const openShelf = (i: number) => {
+      const card = classAirspaceCard(i, doc, { meters: (m: number) => fmtMeters(m) });
+      if (card) setDetail({ kind: "classairspace", ...card });
+    };
+    const columnLayer = new ClassAirspaceLayer({ map, onResult: (r) => {
+      if (stop || !doc) return;
+      setStatus("class_airspace", "active", r.columns.length, withDatasetAge(classAirspaceStatusNote(doc, r), "class_airspace"));
+    } });
+    try { map.addLayer(columnLayer); } catch (err) { console.warn("[VT] class airspace columns not added:", err); }
+    const seam = window as unknown as { __vtClassAirspace?: ClassAirspaceLayer | null };
+    seam.__vtClassAirspace = columnLayer; // harness seam (prod-inert, like __vtTfrColumns)
+    const onColumnClick = (e: MapMouseEvent) => {
+      const oe = e.originalEvent as (MouseEvent & { __vtAirClaim?: boolean; __vtFeatClaim?: boolean }) | undefined;
+      const point = e.point;
+      if (!point) return;
+      const seq = detailSeqRef.current;
+      window.setTimeout(() => {
+        if (oe?.__vtAirClaim || oe?.__vtFeatClaim) return;
+        if (detailSeqRef.current !== seq || spaceActiveRef.current) return;
+        const c = columnLayer.pickAt(point.x, point.y);
+        if (!c) return;
+        if (oe) oe.__vtFeatClaim = true;
+        openShelf(c.i);
+      }, 0);
+    };
+    map.on("click", onColumnClick);
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(CLASS_AIRSPACE_URL, { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d: CaDoc = await r.json();
+        if (signal.aborted || stop) return;
+        doc = d;
+        const fc = outlineFeatures(d);
+        const geo = fc as unknown as GeoJSON.FeatureCollection;
+        const src = map.getSource(CLASS_AIRSPACE_SOURCE_ID) as { setData?: (d: GeoJSON.FeatureCollection) => void } | undefined;
+        if (src?.setData) src.setData(geo);
+        else {
+          map.addSource(CLASS_AIRSPACE_SOURCE_ID, { type: "geojson", data: geo });
+          for (const def of outlineLayerDefs()) map.addLayer(def as unknown as Parameters<typeof map.addLayer>[0]);
+        }
+        columnLayer.setDoc(d); // stored; the frame loop raises the columns
+        if (!detach.length) {
+          // a shelf's top drawn at the tap point wins over a surface outline behind it: tilted, a raised
+          // ceiling stands in front of the ground where some other shelf's outline (or this one's) runs
+          detach.push(attachLayerInteractions(map, [...CLASS_AIRSPACE_LINE_LAYERS], (e: { point?: { x: number; y: number }; features?: Array<{ properties?: { i?: number } }> }) => {
+            const top = e.point ? columnLayer.pickAt(e.point.x, e.point.y) : null;
+            const i = top ? top.i : Number(e.features?.[0]?.properties?.i);
+            if (Number.isFinite(i)) openShelf(i);
+          }));
+        }
+        setStatus("class_airspace", "active", d.rows?.length, withDatasetAge(classAirspaceStatusNote(d, airspaceColumnsOf(d)), "class_airspace"));
+      },
+      (failures) => setStatus("class_airspace", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => {
+      stop = true; cleanup(); detach.forEach((x) => x());
+      try { map.off("click", onColumnClick); } catch (err) { console.warn("[VT] class airspace column click handler already gone:", err); }
+      columnLayer.dispose();
+      if (seam.__vtClassAirspace === columnLayer) seam.__vtClassAirspace = null;
+      removeClassAirspaceOutlines(map);
+    };
+  }, [enabled.class_airspace, mapReady, setStatus]);
+
   // ── GPS interference cloud (Map Master Prompt Part 19.3; RAW data-quality
   // overlay, renderKind "volume"): lib/gnssCloud/. The layer polls the camera
   // and its own read in the one frame loop (Law I), declares its caps and
@@ -15938,6 +16041,7 @@ export default function DataMapPage() {
     id === "nrc_reactor_status" ? <Zap size={15} /> :
     id === "faa_airports" ? <TowerControl size={15} /> :
     id === "flight_restrictions" ? <Ban size={15} /> :
+    id === "class_airspace" ? <Cylinder size={15} /> :
     id === "gnss_cloud" ? <Radar size={15} /> :
     id === "border_waits" ? <Milestone size={15} /> :
     id === "coal_mine_features" ? <Mountain size={15} /> :
@@ -16001,7 +16105,7 @@ export default function DataMapPage() {
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
+      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
       return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${unit}` : "active", note: rt.note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };

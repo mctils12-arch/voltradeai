@@ -244,6 +244,30 @@
    }
   },
   {
+   "id": "class_airspace",
+   "name": "Controlled airspace (FAA Class B, C, D)",
+   "kind": "raw",
+   "status": "live",
+   "group": "live",
+   "costTier": "moderate",
+   "source": "FAA Aeronautical Information Services, Class Airspace (the FAA's open-data feature service, services6.arcgis.com/ssFJjBXIUyZDrSYZ/.../Class_Airspace), compiled once per chart cycle by scripts/class_airspace_build.py into client/public/airspace/class_airspace.json",
+   "description": "Every shelf of the US Class B, C and D airspace as the FAA publishes it for the current 56-day chart cycle (FAA data of 2026-12-23: 1,281 shelves around 701 airports; 365 Class B, 340 Class C, 576 Class D). Each shelf stands as a translucent column on its own outline from its published floor to its published ceiling, so a tilted view shows a Class B's 'upside-down wedding cake': the surface core, then each outer ring starting higher. Floors are the surface or feet above sea level and ceilings feet above sea level, as the FAA writes them; the 'above, not including' and 'to, not including' qualifiers are on the card. The surface is drawn at sea level, as every column on this map. Left out and counted on the status line: the 5 exclusion areas (a corridor the class leaves out is not airspace of that class) and the one shelf whose floor is written above the ground (Yuma's Class D, 300 ft above the surface). Not drawn: Class E (its limits are mostly above the ground; a later slice) and other countries' airspace in the same service (their class letters follow their own rules). Surface outlines: Class B blue and Class C magenta, solid; Class D light blue, dashed (the FAA chart convention). Part-time airspace (651 shelves, hours by notice) is drawn whether or not it is active now, and the card says so. Each card gives the class, shelf, floor, ceiling, hours, airport and the FAA's data date. RAW, as published, no predictive claim. NOT FOR NAVIGATION. Off by default.",
+   "altitudeRef": "msl",
+   "band": {"id": "low_airspace", "floorM": 0, "ceilM": 3810, "basis": "declared", "note": "every US Class B, C and D shelf drawn as a column from its published floor (the surface, or feet above sea level) to its published ceiling (feet above sea level); the highest ceiling is 12,500 ft"},
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "volume",
+   "provenance": {
+    "license": "US government work, not subject to copyright in the United States (17 U.S.C. 105)",
+    "commercialOk": true,
+    "updateFreq": "the FAA revises it each 56-day chart cycle; rebuilt once per cycle (the status line carries the FAA data date and the snapshot's age)",
+    "resolution": "the FAA's outlines simplified to 0.0008 degrees (about 90 m)",
+    "coverage": "United States: every Class B, C and D shelf in the FAA's file with limits stated as the surface or feet above sea level",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "gnss_cloud",
    "name": "GPS interference (estimated from aircraft reports)",
    "kind": "raw",
