@@ -190,7 +190,17 @@ class TestJudge(unittest.TestCase):
             self.assertEqual(j.main(["x", "--cf", cf, "--shadow", sh, "--spy", sp, out]), 0)
             res = json.load(open(out))
             self.assertEqual(res["join"]["joined"], 1)
+            self.assertEqual(res["join"]["torn_cf_lines"], 0)
             self.assertEqual(res["result"]["verdict"], "INSUFFICIENT")
+
+    def test_a_torn_line_is_counted_not_swallowed(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "cf.jsonl")
+            with open(p, "w") as f:
+                f.write(json.dumps(cf_row("AMD", "2026-12-28")) + "\n" + '{"kind": "siz' + "\n")
+            bad = {}
+            self.assertEqual(len(j.read_jsonl([p], bad)), 1)
+            self.assertEqual(bad, {"torn_lines": 1})
 
 
 if __name__ == "__main__":

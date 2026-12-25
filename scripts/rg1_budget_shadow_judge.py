@@ -49,8 +49,11 @@ ALPHA = 0.05
 BLOCK_REASON = "regime engine: exposure 0"
 
 
-def read_jsonl(paths: Iterable[str]) -> List[Dict]:
+def read_jsonl(paths: Iterable[str], bad: Optional[Dict[str, int]] = None) -> List[Dict]:
+    """Rows of the JSONL files; an unreadable line (a torn last append) is counted in
+    bad["torn_lines"] and reported, never silently dropped."""
     out: List[Dict] = []
+    torn = 0
     for p in paths:
         if not p or not os.path.exists(p):
             continue
@@ -62,7 +65,11 @@ def read_jsonl(paths: Iterable[str]) -> List[Dict]:
                 try:
                     out.append(json.loads(line))
                 except ValueError:
-                    continue
+                    torn += 1
+    if bad is not None:
+        bad["torn_lines"] = bad.get("torn_lines", 0) + torn
+    if torn:
+        print(f"[rg1] {torn} unreadable counterfactual line(s) skipped", file=sys.stderr)
     return out
 
 
@@ -207,8 +214,10 @@ def main(argv: List[str]) -> int:
     else:
         import regime_engine as re_
         spy = re_._yahoo_closes("SPY", 400)
-    entries = rg1_entries(read_jsonl(cf))
+    bad: Dict[str, int] = {}
+    entries = rg1_entries(read_jsonl(cf, bad))
     joined, counts = join(entries, _load_shadow(shadow_path))
+    counts["torn_cf_lines"] = bad.get("torn_lines", 0)
     dm = day_means(joined, spy)
     res = {"study": "rg1_budget_shadow", "prereg": PREREG, "join": counts, "result": judge(dm), "by_day": dm}
     with open(out_path, "w") as f:
