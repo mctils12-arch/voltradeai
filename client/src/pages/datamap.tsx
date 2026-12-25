@@ -324,7 +324,7 @@ import { Cctv } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
-import { CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
+import { allCamerasOn, setAllCameras, CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
 // when a live poll may ask again after a failure, a Retry-After or a partial answer
 import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
@@ -17138,6 +17138,36 @@ export default function DataMapPage() {
     );
   };
 
+  // ALL CAMERAS (owner request 2026-12-25): one switch for every camera source,
+  // first row of the Cameras group. State rules: lib/cameras.ts.
+  const renderAllCamerasRow = (members: LayerMeta[]) => {
+    const ids = members.filter((l) => l.id.startsWith(CAMERA_LAYER_PREFIX) && toggleable(l)).map((l) => l.id);
+    if (ids.length < 2) return null;
+    const on = allCamerasOn(enabled, ids);
+    const n = ids.filter((id) => enabled[id]).length;
+    return (
+      <div key="cameras-all" className="vt-layer-row" data-vt-layer="cameras_all">
+        <span className="vt-layer-ic"><Cctv size={15} /></span>
+        <span className="vt-layer-name">
+          All cameras
+          <span className="vt-layer-status">
+            <i style={{ background: n ? "var(--accent-green)" : "var(--text-tertiary)" }} />
+            {n ? `${n} of ${ids.length} sources on` : "off"}
+          </span>
+        </span>
+        <button
+          role="switch"
+          aria-checked={on}
+          aria-label="Toggle all cameras"
+          className={`vt-switch${on ? " on" : ""}`}
+          onClick={() => setEnabled((s) => setAllCameras(s, ids, !allCamerasOn(s, ids)))}
+        >
+          <i />
+        </button>
+      </div>
+    );
+  };
+
   const renderPanelGroup = (id: string, label: string, members: LayerMeta[], lead?: React.ReactNode) => {
     if (members.length === 0) return null;
     const onCount = members.filter(isLayerOn).length;
@@ -17809,7 +17839,7 @@ export default function DataMapPage() {
               const members = layers.filter((l) => groupOf(l) === g.id && !regionFamOf.has(l.id));
               const fam = regionFams.find((f) => f.groups.includes(g.id) &&
                 PANEL_GROUPS.find((x) => f.groups.includes(x.id))?.id === g.id);
-              const grp = renderPanelGroup(g.id, g.label, members);
+              const grp = renderPanelGroup(g.id, g.label, members, g.id === "cameras" ? renderAllCamerasRow(members) : undefined);
               const out = [] as React.ReactNode[];
               // ALL POWER GRIDS master pinned above the power-grid family —
               // one switch for everything mapped so far. Only when a

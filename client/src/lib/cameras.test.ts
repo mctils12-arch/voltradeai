@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
+import { allCamerasOn, setAllCameras,
   cameraIconFor, cameraFeatures, coneFeatures, viewCone, camerasAlongRoute, cameraLayerSpecs, cameraLayerIds, tierAt,
   CAMERA_TIERS, StillRefresher, STILL_MIN_REFRESH_MS, stillAge, fmtAge, fitViewer, defaultViewerSize, openViewerList,
   pinchResize, stackedOrigin, VIEWER_MIN, VIEWER_MARGIN, MAX_VIEWERS, cameraLayerId, sourceOfLayer, type Camera, type Box,
@@ -247,4 +247,22 @@ test("pinch resize scales and clamps", () => {
   assert.deepEqual(pinchResize({ width: 260, height: 220 }, 100, 50, bounds), { width: VIEWER_MIN.width, height: VIEWER_MIN.height });
   const g = pinchResize({ width: 260, height: 220 }, 100, 1000, bounds);
   assert.ok(g.width <= 390 - 2 * VIEWER_MARGIN);
+});
+
+test("all cameras: ON needs every source, flips every source, leaves other layers alone", () => {
+  const ids = ["cameras_caltrans", "cameras_wsdot", "cameras_ncdot"];
+  assert.equal(allCamerasOn({}, ids), false);
+  assert.equal(allCamerasOn({}, []), false, "no sources: never reads on");
+  assert.equal(allCamerasOn({ cameras_caltrans: true }, ids), false);
+  const before = { cameras_caltrans: true, vessels: true, roads: false };
+  const on = setAllCameras(before, ids, true);
+  assert.equal(allCamerasOn(on, ids), true);
+  assert.equal(on.vessels, true);
+  assert.equal(on.roads, false);
+  assert.deepEqual(before, { cameras_caltrans: true, vessels: true, roads: false }, "input not mutated");
+});
+
+test("all cameras: OFF clears the whole family, sources no longer listed included", () => {
+  const off = setAllCameras({ cameras_caltrans: true, cameras_retired: true, vessels: true }, ["cameras_caltrans"], false);
+  assert.deepEqual(off, { cameras_caltrans: false, cameras_retired: false, vessels: true });
 });

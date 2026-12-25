@@ -17189,6 +17189,7 @@ async function main() {
     const camErrors = [];
     page.on("pageerror", (e) => camErrors.push(e.message));
     const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "cameras_caltrans");
+    const secondEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "cameras_wsdot");
     const mk = (id, name, lat, lon, heading, inService) => ({
       id: "caltrans:" + id, source: "caltrans", source_id: id, name, src_lat: lat, src_lon: lon, lat, lon,
       snapped: false, snap_m: null, snap_ref: null, heading_deg: heading, heading_field: heading == null ? null : "fixture",
@@ -17198,7 +17199,7 @@ async function main() {
     const camFixture = { kind: "raw", count: 3, sources: [{ id: "caltrans", label: "Caltrans (California DOT)", credit: "Caltrans CWWP2 — California Department of Transportation", commercial_ok: true, terms_url: "https://dot.ca.gov/programs/traffic-operations/traveler-information/cwwp", count: 3, fetched_at: new Date().toISOString(), error: null }],
       cameras: [mk("d4-a", "TV102 -- I-580 : West of SR-24", 37.82539, -122.27291, 135, true), mk("d4-b", "TV103 -- I-580 : Harrison St", 37.8178, -122.2600, null, true), mk("d4-c", "TV104 -- I-580 : Lakeshore", 37.8135, -122.2480, null, false)] };
     await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
-      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry, secondEntry] }) }));
     await page.route(/\/api\/data\/cameras(\?|$)/, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(camFixture) }));
     const stillCalls = [];
     const STILL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAIAAAD+Tyo8AAACMklEQVR42u3TsQmAQBAAwa/EAgQzEUEjA8HEUCt4S7AE6xa8JjwYmAoWtjTdCiRVJAADAwYGDAwGBgwMGBgwMBgYMDBgYDAwYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDgG7idDiApA4OBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAQAw/bBSRlYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgZi4OW8gaQMDAYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwEAMvNcHSMrAYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDMTA/TgDSRkYDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAYWAUwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgwMBgZ+4AWA4Zug9lHIDwAAAABJRU5ErkJggg==", "base64");
@@ -17324,6 +17325,31 @@ async function main() {
       await page.waitForTimeout(800);
       const off = await mapState();
       if (off.layers.length || off.src) fail("switched off, the map still holds " + JSON.stringify(off));
+      // ALL CAMERAS: one switch turns every camera source on, then clears the family
+      const master = page.locator('[data-vt-layer="cameras_all"] [role="switch"]');
+      const picks = () => page.evaluate(() => ["cameras_caltrans", "cameras_wsdot"].map((id) => document.querySelector(`[data-vt-layer="${id}"] [role="switch"]`)?.getAttribute("aria-checked")));
+      if (!(await master.count())) fail("no All cameras switch in the Cameras group");
+      else {
+        for (const [w, h] of [[1440, 900], [390, 844]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForTimeout(700);
+          if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+          await master.scrollIntoViewIfNeeded();
+          const calls = catalogCalls.length;
+          await master.click();
+          await page.waitForTimeout(900);
+          await master.scrollIntoViewIfNeeded();
+          const on = await picks();
+          camInfo["all" + w] = { on, requests: catalogCalls.length - calls };
+          if (on.some((v) => v !== "true")) fail("All cameras on at " + w + ": sources read " + JSON.stringify(on));
+          if (catalogCalls.length - calls !== 1) fail("All cameras made " + (catalogCalls.length - calls) + " catalog requests, not 1");
+          await page.screenshot({ path: path.join(OUT, "data-cameras-all-" + w + ".png") }).catch(() => {});
+          await master.click();
+          await page.waitForTimeout(700);
+          const cleared = await picks();
+          if (cleared.some((v) => v !== "false")) fail("All cameras off at " + w + ": sources read " + JSON.stringify(cleared));
+        }
+      }
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
     }

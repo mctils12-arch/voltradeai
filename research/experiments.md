@@ -126981,3 +126981,11 @@ EXPLORATORY: kill date 2027-04-22 (outcomes complete); judge on/after 2027-03-24
 LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
 ROLLBACK: revert.
 STARVED: no — what stays queued waits on the owner (rs1 DIAG_TOKEN, rs3 broker lot setting, rs7 his word on after-tax) or on time (rg1 judge 2027-03-24), not on session capacity. (The last nine logged STARVED with the same kind of blocked queue; recorded so the starvation count reads capacity, not owner-blocked work.)
+
+## 2026-12-25 (owner session, by voice) [PRODUCT] — one "All cameras" switch in the map's Cameras group (v1.0.1775)
+
+DIRECTIVE: Mike, 2026-12-25: "yes to all cameras". He saw only California: each of the 14 camera sources has its own switch and only Caltrans was on.
+CHANGE: lib/cameras.ts allCamerasOn / setAllCameras (pure; ON = every camera source the registry offers, OFF = every cameras_* key); datamap.tsx draws the switch as the first row of the Cameras group, with "n of 14 sources on". Same pattern as "All power grids". It puts camera icons on the map; a picture or stream still loads only when a camera is tapped.
+MEASURED (production, 2026-12-25): the catalog with every source on is one request, 11,457 cameras, 437 KB on the wire (5.3 MB of JSON), under the layer's 60,000 cap. Six sources (Ohio, Georgia, Arizona, Nevada, Idaho, Utah) return 0 until their free keys are set.
+TESTS: cameras.test.ts +2. HARNESS: --page cameras PASS, extended: the switch turns two sources on with one catalog request and clears them, at 1440 and 390.
+ROLLBACK: revert.

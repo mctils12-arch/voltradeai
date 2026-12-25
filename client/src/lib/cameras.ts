@@ -71,6 +71,21 @@ export function sourceOfLayer(layerId: string): string | null {
   return layerId.startsWith(CAMERA_LAYER_PREFIX) ? layerId.slice(CAMERA_LAYER_PREFIX.length) : null;
 }
 
+/** The one switch for every camera source reads ON only when every source is on. */
+export function allCamerasOn(enabled: Record<string, boolean>, ids: readonly string[]): boolean {
+  return ids.length > 0 && ids.every((id) => !!enabled[id]);
+}
+
+/** Next `enabled` state for that switch. ON: every camera source in the registry.
+ *  OFF: every cameras_* key, including one saved from an older registry.
+ *  Input is never mutated; other layers are untouched. */
+export function setAllCameras(enabled: Record<string, boolean>, ids: readonly string[], on: boolean): Record<string, boolean> {
+  const next = { ...enabled };
+  if (!on) for (const k of Object.keys(next)) if (k.startsWith(CAMERA_LAYER_PREFIX)) next[k] = false;
+  for (const id of ids) next[id] = on;
+  return next;
+}
+
 export const CAMERA_COLOR = "#38bdf8";
 export const CAMERA_OUT_COLOR = "#64748b";
 export const CAMERA_ICON = "vt-camera";
