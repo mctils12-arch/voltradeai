@@ -126998,3 +126998,11 @@ TESTS: cameraWall.test.ts 3, cameras.test.ts +1. HARNESS: --page cameras PASS, e
 LIMITS: one shared wall (two wall windows show the same eight). Up to eight live streams play at once on a computer; none in a hidden window.
 ROLLBACK: revert.
 SAME PR, two fixes from his phone screenshots the same morning. (1) "Why do the cameras face one way": 7 of 8 working sources publish no heading, and their icon was the forward-facing camera drawn pointing up, which reads as north. A camera without a published heading now gets a round icon with no front (vt-camera-round); one with a heading keeps the turned camera. (2) "I want it to be the live feed": a tap already plays live video where the source shares a stream (Caltrans 2,312 of 3,642, Iowa 675 of 1,235 on 2026-12-25). NCDOT shares none (its stream servers answer 401 to outside sites) and renews its photo about every 3 minutes, so the viewer now says "Photo" and that live video is not shared.
+
+## 2026-12-25 [PRODUCT] River and park cameras; full-screen camera could not be closed on a phone (v1.0.1778)
+WHY: Mike asked which cameras exist besides highways, then "build the rest". Two sources are open to this use and are built.
+BUILT: (1) cameras_usgs_rivers: USGS HIVIS catalog (api.waterdata.usgs.gov/nims, keyless, public domain): 1,222 public cameras, 937 reporting in the last 24 h on 2026-12-25, 804 of them with the water level or flow of the same USGS station. Readings come from latest-continuous (0.3 s a request; the instantaneous-values service took 7 s each and would have held up the whole camera catalog) under one 8 s deadline. (2) cameras_nps_yellowstone: nine NPS stills. Three positions are corrected: the NPS API puts them in the wrong town.
+NOT BUILT: ALERTWest wildfire (terms forbid display without an agreement); WebCOOS beaches (needs an account token); FAA WeatherCams (needs FAA permission).
+FIX: the full-screen viewer was drawn inside the map page's stacking context, so the site's top bar covered its close and restore buttons (his phone, 10:21 ET). It is now drawn on the body; Back and Escape return to the small viewer.
+TESTS: usgs_rivers.test.ts 6. HARNESS: --page cameras now opens full screen, checks by elementFromPoint that both buttons can be hit, and leaves by button, Back and Escape.
+ROLLBACK: revert.

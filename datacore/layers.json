@@ -3357,6 +3357,56 @@
    }
   },
   {
+   "id": "cameras_nps_yellowstone",
+   "name": "Yellowstone webcams (National Park Service)",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "National Park Service, Yellowstone webcams (nps.gov/yell; public domain; keyless)",
+   "description": "The nine still cameras Yellowstone National Park publishes: the park entrances, Mammoth Hot Springs and Mount Washburn. NPS replaces each photo every 30 to 60 seconds. The Old Faithful live stream is not included: NPS offers it only on its own page. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US public domain (NPS), commercial_ok true in datacore/attributions.json",
+    "coverage": "Yellowstone National Park",
+    "confidence": "verified"
+   }
+  },
+  {
+   "id": "cameras_usgs_rivers",
+   "name": "USGS river cameras",
+   "kind": "raw",
+   "status": "live",
+   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "camera positions as the owner publishes them"},
+   "group": "cameras",
+   "costTier": "light",
+   "source": "USGS HIVIS / National Imagery Management System camera catalog (api.waterdata.usgs.gov/nims; public domain; keyless)",
+   "description": "About 1,200 cameras USGS runs at its river and lake gauges. Tap one for its newest photo, most of them 5 to 60 minutes old, with the water level and flow from the same station where USGS measures them. Cameras that have sent nothing for a day are left off the map. USGS publishes no compass direction, so the icon is round. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "US public domain (USGS), commercial_ok true in datacore/attributions.json",
+    "coverage": "United States, Guam and Puerto Rico, at USGS monitoring sites",
+    "confidence": "verified"
+   }
+  },
+  {
    "id": "cameras_digitraffic_fi",
    "name": "Finland road weather cameras (Digitraffic)",
    "kind": "raw",

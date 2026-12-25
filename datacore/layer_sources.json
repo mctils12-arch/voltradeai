@@ -1388,6 +1388,16 @@
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
+  "cameras_nps_yellowstone": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "cameras_usgs_rivers": {
+   "source": "server-live",
+   "route": "/api/data/cameras",
+   "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
   "cameras_digitraffic_fi": {
    "source": "server-live",
    "route": "/api/data/cameras",

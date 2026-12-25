@@ -10,6 +10,7 @@
 // shows the full-screen card and "Restore" returns to the floating panel.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import "./cameraViewer.css";
 import type Hls from "hls.js";
 import {
@@ -77,11 +78,14 @@ export function CameraViewers({ sources }: { sources: readonly CameraSource[] })
 }
 
 /** One camera's still: loads on mount, refreshes at the source's period, pauses off-screen
- *  and in a hidden tab, stops on unmount. Shared by the floating viewer and the camera wall. */
-export function useCameraStill(cam: Camera, ref: React.RefObject<HTMLElement | null>) {
+ *  and in a hidden tab, stops on unmount. Shared by the floating viewer and the camera wall.
+ *  `placement`: changes when the panel's element is replaced (full screen), so the new one is watched. */
+export function useCameraStill(cam: Camera, ref: React.RefObject<HTMLElement | null>, placement: unknown = null) {
   const [img, setImg] = useState<{ url: string; ageMs: number | null; basis: string | null; stale: boolean; at: number } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
+  const onScreen = useRef(true);
+  const syncRef = useRef<() => void>(() => {});
   // lazy still: loads on open, source-period refresh, pause off-screen, stop on close
   useEffect(() => {
     let alive = true;
@@ -106,23 +110,24 @@ export function useCameraStill(cam: Camera, ref: React.RefObject<HTMLElement | n
       }
     };
     const refresher = new StillRefresher(() => { void load(); }, cam.still_update_s);
-    let onScreen = true;
-    const sync = () => refresher.setVisible(onScreen && document.visibilityState !== "hidden");
-    const io = typeof IntersectionObserver !== "undefined" && ref.current
-      ? new IntersectionObserver((es) => { onScreen = es.some((e) => e.isIntersecting); sync(); })
-      : null;
-    if (io && ref.current) io.observe(ref.current);
+    const sync = () => refresher.setVisible(onScreen.current && document.visibilityState !== "hidden");
+    syncRef.current = sync;
     document.addEventListener("visibilitychange", sync);
     refresher.start();
     return () => {
       alive = false;
       refresher.stop();
       ctrl?.abort();
-      io?.disconnect();
       document.removeEventListener("visibilitychange", sync);
       if (urlRef.current) { URL.revokeObjectURL(urlRef.current); urlRef.current = null; }
     };
   }, [cam.id, cam.still_update_s]);
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined" || !ref.current) return;
+    const io = new IntersectionObserver((es) => { onScreen.current = es[es.length - 1].isIntersecting; syncRef.current(); });
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [ref, placement]);
   return { img, err, setErr };
 }
 
@@ -141,7 +146,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
   const [expanded, setExpanded] = useState(false);
   const wide = boundsBox().width >= 768;
   const [z, setZ] = useState(() => ++zTop);
-  const { img, err, setErr } = useCameraStill(cam, ref);
+  const { img, err, setErr } = useCameraStill(cam, ref, expanded);
   // live video first wherever the source publishes a stream (falls back to the still on error)
   const [live, setLive] = useState(() => !!cam.stream_url);
   const [now, setNow] = useState(() => Date.now());
@@ -162,6 +167,22 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
     const h = setInterval(() => setNow(Date.now()), 15_000);
     return () => clearInterval(h);
   }, []);
+
+  // full screen: the phone's Back button and Escape return to the small viewer,
+  // instead of leaving the map
+  useEffect(() => {
+    if (!expanded) return;
+    window.history.pushState({ ...window.history.state, vtCam: cam.id }, "");
+    const shrink = () => setExpanded(false);
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") shrink(); };
+    window.addEventListener("popstate", shrink);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("popstate", shrink);
+      window.removeEventListener("keydown", onKey);
+      if (window.history.state?.vtCam === cam.id) window.history.back(); // closed by a button: drop the extra entry
+    };
+  }, [expanded, cam.id]);
 
   // drag (header) — pointer events, works with a finger too
   const drag = useRef<{ dx: number; dy: number } | null>(null);
@@ -228,9 +249,9 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
   const canHls = useMemo(() => !!cam.stream_url && typeof document !== "undefined" && (nativeHls() || mseHls()), [cam.stream_url]);
 
   const ageMs = img?.ageMs == null ? null : img.ageMs + (now - img.at);
-  const style: React.CSSProperties = expanded ? { zIndex: 120 } : { left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 32 + Math.min(z, 60) };
+  const style: React.CSSProperties = expanded ? {} : { left: box.left, top: box.top, width: box.width, height: box.height, zIndex: 32 + Math.min(z, 60) };
 
-  return (
+  const panel = (
     <div
       ref={ref}
       className={`vt-cam-viewer${expanded ? " vt-cam-viewer--expanded" : ""}`}
@@ -316,6 +337,9 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
       )}
     </div>
   );
+  // the map page is a stacking context below the site's top bar, so a full-screen
+  // panel inside it had its own buttons covered: full screen is drawn on the body
+  return expanded ? createPortal(panel, document.body) : panel;
 }
 
 export { MAX_VIEWERS };

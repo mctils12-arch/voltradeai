@@ -52,7 +52,8 @@ export function readWall(): Camera[] {
 export function writeWall(wall: readonly Camera[]): void {
   const raw = JSON.stringify(wall);
   cache = { raw, wall: [...wall] };
-  try { window.localStorage.setItem(WALL_KEY, raw); } catch { /* storage blocked: this window only */ }
+  try { window.localStorage.setItem(WALL_KEY, raw); }
+  catch (e) { console.warn("[camera wall] storage blocked: the wall stays in this window only", e); }
   for (const f of listeners) f();
 }
 export function subscribeWall(fn: () => void): () => void {

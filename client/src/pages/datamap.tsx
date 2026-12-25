@@ -1107,6 +1107,8 @@ const LAYER_GROUP: Record<string, string> = {
   cameras_digitraffic_fi: "cameras",
   cameras_drivebc: "cameras",
   cameras_ndbc_buoycam: "cameras",
+  cameras_nps_yellowstone: "cameras",
+  cameras_usgs_rivers: "cameras",
   cameras_usgs_ashcam: "cameras",
   biomass: "environmental",
   insider: "filings", earnings: "filings", shortvol: "filings", attention: "filings", cot: "filings", shadowstats: "filings", portdwell: "filings",

@@ -17312,6 +17312,26 @@ async function main() {
         if (w === 390 && vb && vb.h > 844 * 0.6) fail("the phone viewer is not a small floating panel (h=" + vb.h + ")");
         await page.screenshot({ path: path.join(OUT, "data-cameras-viewer-" + w + ".png") }).catch(() => {});
       }
+      // full screen (2026-12-25, his phone): the site's top bar covered the viewer's own buttons, so it could not be closed.
+      // elementFromPoint is the test: visible is not enough, the button must be what a finger lands on.
+      {
+        const isTop = (label) => page.evaluate((l) => { const b = document.querySelector(`[data-vt-camera-viewer] [aria-label="${l}"]`); if (!b) return "missing"; const r = b.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === t || b.contains(t) ? "ok" : `covered by ${t?.className || t?.tagName}`; }, label);
+        const full = () => page.locator(".vt-cam-viewer--expanded").count();
+        const urlBefore = page.url();
+        const ways = [["Restore button", () => page.click('[aria-label="Restore floating viewer"]', { timeout: 2000 })], ["Back button", () => page.goBack()], ["Escape", () => page.keyboard.press("Escape")]];
+        for (const [name, leave] of ways) {
+          await page.click('[aria-label="Expand to full screen"]', { timeout: 2000 }).catch(() => fail(`full screen (${name}): the expand button could not be clicked`));
+          await page.waitForTimeout(300);
+          if (!(await full())) fail(`full screen (${name}): did not open`);
+          for (const b of ["Close camera viewer", "Restore floating viewer"]) { const s = await isTop(b); if (s !== "ok") fail(`full screen: "${b}" is ${s}`); }
+          if (name === "Restore button") await page.screenshot({ path: path.join(OUT, `camera-fullscreen-${page.viewportSize().width}.png`) }).catch(() => {});
+          await leave().catch((e) => fail(`full screen (${name}): ${String(e).slice(0, 120)}`));
+          await page.waitForTimeout(400);
+          if (await full()) fail(`full screen (${name}): did not return to the small viewer`);
+          if ((await page.locator("[data-vt-camera-viewer]").count()) !== 1) fail(`full screen (${name}): the small viewer is gone`);
+          if (page.url() !== urlBefore) fail(`full screen (${name}): left the map page`);
+        }
+      }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(500);
       const n = stillCalls.length;
