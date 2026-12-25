@@ -14,8 +14,8 @@ import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
-import { CitySplatsLayer, type CityStatus } from "@/lib/citySplats/cityLayer";
-import { CITY_PREF_KEY, readCityPref } from "@/lib/citySplats/cityModel";
+import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
+import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
@@ -6961,21 +6961,20 @@ export default function DataMapPage() {
     };
   }, [mapReady, enabled.imagery, mapPreset]);
 
-  // ── 3D CITY (lib/citySplats): part of the 3D terrain map, not a layer of its own to find. With terrain on, the
-  // buildings and trees of a scanned city stand on the terrain as the camera comes near; roads, lines and every
-  // other layer stay on the ground under them. Off in Map settings, and never fetched when the browser asks to
-  // save data. ──
+  // ── 3D CITY (lib/city3d): part of the 3D terrain map, not a layer of its own to find. With terrain on, buildings
+  // and trees stand on the terrain as the camera comes near a built area; roads, lines and every other layer stay on
+  // the ground under them. Off in Map settings, and never fetched when the browser asks to save data. ──
   const [cityOn, setCityOn] = useState<boolean>(readCityPref);
   const [cityStatus, setCityStatus] = useState<CityStatus | null>(null);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady || !enabled.terrain || !cityOn) return;
-    const layer = new CitySplatsLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, onStatus: setCityStatus });
-    (window as unknown as { __vtCity?: CitySplatsLayer | null }).__vtCity = layer; // harness seam (prod-inert)
+    const layer = new CityLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
+    (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
     return () => {
       layer.dispose();
-      (window as unknown as { __vtCity?: CitySplatsLayer | null }).__vtCity = null;
+      (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = null;
       setCityStatus(null);
     };
   }, [mapReady, enabled.terrain, cityOn]);
@@ -17126,9 +17125,8 @@ export default function DataMapPage() {
           </div>
           <span className="vt-map-settings-note" role="note" data-vt-city-note>
             {!terrainOn ? "Needs Terrain (3D relief)."
-              : cityStatus?.state === "loading" ? `Loading ${cityStatus.city}…`
               : cityStatus?.state === "error" ? cityStatus.note
-              : `Charlotte: buildings and trees from a 2016 laser scan, newer towers from OpenStreetMap. Wall colors and windows are estimated.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+              : `Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>
         </div>
         {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The

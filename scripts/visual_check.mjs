@@ -17331,7 +17331,7 @@ async function main() {
                    tti: null, perf: {}, failures: g3Failures, warnings: [], info: { google3d: g3Info } });
   }
 
-  // ── 3D CITY battery (2026-12-25; lib/citySplats): the real city files on the real map page, terrain on. The
+  // ── 3D CITY battery (2026-12-25; lib/city3d): the real city tiles on the real map page, terrain on. The
   // buildings must stand on screen, zooming out must not fetch, the switch must take them off, no page errors.
   if (!only || only === "data" || only === "city") {
     const cFailures = [], cInfo = {};
@@ -17339,7 +17339,7 @@ async function main() {
     const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
     const errs = [], asked = [];
     page.on("pageerror", (e) => errs.push(e.message));
-    page.on("request", (r) => { if (r.url().includes("/splats/")) asked.push(r.url().split("/").pop()); });
+    page.on("request", (r) => { if (r.url().includes("/city3d/")) asked.push(r.url().split("/").pop()); });
     try {
       // the terrain source, answered flat at Uptown's 214 m (terrarium: 128*256 + 214 - 32768)
       const flat = Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); g.fillStyle = "rgb(128,214,0)"; g.fillRect(0, 0, 256, 256); return c.toDataURL("image/png").split(",")[1]; }), "base64");
@@ -17361,20 +17361,22 @@ async function main() {
         await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80.8425, 35.2245], zoom: 15.2, pitch: 62, bearing: -35 }));
         await page.waitForTimeout(1000);
         const before = await page.screenshot();
-        for (let i = 0; i < 160 && (await page.evaluate(() => window.__vtCity?.draw?.meshes?.length ?? 0)) < 2; i++) { if (await page.evaluate(() => window.__vtCity?.status.state === "error")) break; await page.waitForTimeout(500); }
-        await page.waitForTimeout(12000);
+        for (let i = 0; i < 120; i++) { await page.waitForTimeout(500); if (await page.evaluate(() => { const l = window.__vtCity; return l && (l.status.state === "error" || (l.count > 3 && l.loading === 0)); })) break; }
+        await page.waitForTimeout(2500);
         const shot = path.join(OUT, `city-${w}.png`), after = await page.screenshot({ path: shot });
         const px = await page.evaluate(async ([a, b]) => { const rd = async (x) => { const im = new Image(); im.src = "data:image/png;base64," + x; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
           const A = await rd(a), B = await rd(b); let n = 0; for (let i = 0; i < A.length; i += 4) if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 60) n++; return n / (A.length / 4); }, [before.toString("base64"), after.toString("base64")]);
-        const st = await page.evaluate(() => ({ status: window.__vtCity.status, splats: window.__vtCity.draw?.count, order: window.__vtMap.style._order.indexOf("vt-city-splats") }));
-        cInfo[w] = { changed: +px.toFixed(3), ...st, asked: [...asked] };
+        const st = await page.evaluate(() => { const l = window.__vtCity, o = window.__vtMap.style._order, ty = (id) => window.__vtMap.style._layers[id]?.type; const at = o.indexOf("vt-city3d"); return { status: l.status, tiles: l.count, mb: Math.round((l.draw?.bytes ?? 0) / 1e6), drapedAbove: o.slice(at + 1).filter((id) => ["raster", "line", "fill", "hillshade"].includes(ty(id))) }; });
+        cInfo[w] = { changed: +px.toFixed(3), ...st, asked: asked.length };
         if (st.status.state !== "on") fail(`${w}: state ${JSON.stringify(st.status)}`);
+        if (st.tiles < 4) fail(`${w}: ${st.tiles} tiles`);
+        if (st.drapedAbove.length) fail(`${w}: ground layers above the city: ${st.drapedAbove}`);
         if (px < 0.15) fail(`${w}: the city changed only ${(px * 100).toFixed(1)}% of the screen`);
         // terrain off takes the city with it and frees it
         await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => fail(`${w}: no layers button over the city`));
         await page.waitForTimeout(400);
         await flip("terrain", false); await page.waitForTimeout(1500);
-        if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city-splats"))) fail(`${w}: terrain off, city still on the map`);
+        if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city3d"))) fail(`${w}: terrain off, city still on the map`);
       }
     } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
     for (const e of errs) fail("pageerror: " + e);
