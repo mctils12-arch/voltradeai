@@ -1546,7 +1546,12 @@ COUNTERFACTUAL_SCHEMA = 1
 COUNTERFACTUAL_PARAMS = {
     "max_rows_per_day": 5000,           # per process; the per-day dedupe keeps a normal day in the hundreds
     "max_bytes": 32 * 1024 * 1024,      # rotate to <path>.1 above this (one generation kept)
+    # rg1 (2026-12-24, research/rg1_budget_shadow_2026-12-24.md, EXPLORATORY logging; kill date
+    # 2027-04-22): the stock sizer's row also records what min(1, risk_budget) would have sized in
+    # place of exposure_multiplier (`budget_shadow`). Logging only. False = the column is not written.
+    "budget_shadow": True,
 }
+BUDGET_SHADOW_SLEEVES = ("stock",)
 _CF = {"day": None, "keys": set(), "rows": 0, "dropped": 0}
 
 
@@ -1600,11 +1605,32 @@ def counterfactual_differs(kind, legacy, engine):
     return bool(engine.get("dip_neutralized"))
 
 
+def budget_shadow_block(state, engine, env=None, today=None):
+    """Pure (rg1, research/rg1_budget_shadow_2026-12-24.md): what min(1, risk_budget) would have
+    sized at a stock-sizer decision in place of the engine's exposure_multiplier, or None when the
+    state carries no budget. `engine` = the row's engine block ({multiplier, applied, ...}).
+    `disagrees` = the live engine blocked (applied, multiplier <= 0) and a FRESH budget would not
+    have: the rg1 entry. A stale budget is reported stale and never disagrees."""
+    view = risk_budget_view(state, env, today)
+    if view is None:
+        return None
+    eng = engine or {}
+    mult = max(0.0, min(1.0, float(view["budget"])))
+    engine_blocks = bool(eng.get("applied")) and _num(eng.get("multiplier")) <= 0.0
+    would_block = mult <= 0.0
+    stale = bool(view["stale"])
+    return {"rule": "risk_budget", "multiplier": round(mult, 4), "budget": view["budget"], "stale": stale,
+            "as_of": view["as_of"], "would_block": would_block, "engine_blocks": engine_blocks,
+            "disagrees": bool(engine_blocks and not would_block and not stale)}
+
+
 def log_counterfactual(kind, key, legacy, engine, source, state=None, shadow_decision=None,
-                       ticker=None, sleeve=None, env=None, path=None, today=None) -> bool:
+                       ticker=None, sleeve=None, env=None, path=None, today=None, budget_shadow=None) -> bool:
     """Append one legacy-vs-engine row (schema above). Only while the engine is on (with it
     off there is nothing to compare); once per (kind, key, source, content) per UTC day;
-    capped per day; rotated above max_bytes. Returns whether a row was written. Never raises."""
+    capped per day; rotated above max_bytes. Returns whether a row was written. Never raises.
+    `budget_shadow` (rg1, stock sizing rows only): budget_shadow_block()'s dict, written as the
+    row's `budget_shadow` field and part of the dedupe content; absent on every other row."""
     try:
         if kind not in COUNTERFACTUAL_KINDS or not engine_allowed(env):
             return False
@@ -1614,7 +1640,10 @@ def log_counterfactual(kind, key, legacy, engine, source, state=None, shadow_dec
             c.update(day=d, keys=set(), rows=0, dropped=0)
         legacy = _cf_round(dict(legacy or {}))
         engine = _cf_round(dict(engine or {}))
-        dk = (kind, str(key), str(source), json.dumps([legacy, engine, shadow_decision], sort_keys=True, default=str))
+        bshadow = _cf_round(dict(budget_shadow)) if isinstance(budget_shadow, dict) else None
+        dk = (kind, str(key), str(source),
+              json.dumps([legacy, engine, shadow_decision] + ([bshadow] if bshadow is not None else []),
+                         sort_keys=True, default=str))
         if dk in c["keys"]:
             return False
         if c["rows"] >= COUNTERFACTUAL_PARAMS["max_rows_per_day"]:
@@ -1630,6 +1659,8 @@ def log_counterfactual(kind, key, legacy, engine, source, state=None, shadow_dec
             "regime": state_snapshot(state),
             "flags": {k: v["value"] for k, v in effective_flags(env).items()},
         }
+        if bshadow is not None:
+            row["budget_shadow"] = bshadow
         p = path or _cf_path()
         if os.path.exists(p) and os.path.getsize(p) > COUNTERFACTUAL_PARAMS["max_bytes"]:
             os.replace(p, p + ".1")
@@ -1666,8 +1697,16 @@ def counterfactual_sizing(sleeve, key, legacy, applied, source, ticker=None, env
         res = applied if applied is not None else sizing_multiplier(st, sleeve, today)
         eng = {"multiplier": res.get("multiplier"), "source": res.get("source"), "stale": bool(res.get("stale")),
                "applied": applied is not None}
+        # rg1 shadow column (stock only; logging only): what the risk budget would have sized. When
+        # the live engine blocks, the sizer's refusal writes the shadow bucket `rejected_sizing`;
+        # the row names it so the outcome join is ticker + day + decision.
+        bshadow, shadow = None, None
+        if COUNTERFACTUAL_PARAMS.get("budget_shadow") and sleeve in BUDGET_SHADOW_SLEEVES:
+            bshadow = budget_shadow_block(st, eng, env, today)
+            if bshadow and bshadow["engine_blocks"]:
+                shadow = "rejected_sizing"
         return log_counterfactual("sizing", key, legacy, eng, source, state=st, ticker=ticker, sleeve=sleeve,
-                                  env=env, path=path, today=today)
+                                  shadow_decision=shadow, env=env, path=path, today=today, budget_shadow=bshadow)
     except Exception as e:
         logger.debug(f"counterfactual_sizing({sleeve}) failed: {e}")
         return False

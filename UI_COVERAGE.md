@@ -448,7 +448,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `daily_line` | `server/bot.ts /api/diag/daily_line` | Overview: daily line |
 | probe | `regime` | `server/bot.ts /api/diag/regime` | regime card |
 | probe | `flows` | `server/bot.ts /api/diag/flows` | flows estimate card |
-| probe | `regime_counterfactual` | `server/bot.ts /api/diag/regime_counterfactual` | What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual. |
+| probe | `regime_counterfactual` | `server/bot.ts /api/diag/regime_counterfactual` | What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual. Since 2026-12-24 (rg1) the same line counts the stock sizing decisions blocked at exposure 0 that the risk budget would have sized (a shadow test, judged after 2027-03-24). |
 | probe | `tax` | `server/bot.ts /api/diag/tax` | tax card |
 | probe | `sleeves` | `server/bot.ts /api/diag/sleeves` | expectancy by sleeve |
 | probe | `floor_tracking` | `server/bot.ts /api/diag/floor_tracking` | The base holding against its own rule. Since 2026-11-20 the Why panel's 'Base holding' section shows the sentence, the per-session table, the rollback line and turnover, through /api/bot/floor-tracking. Since 2026-11-22 the rollback line's sentence also carries the account's drawdown against its limit (the trigger's second leg); the page shows the server's sentence as it is. |

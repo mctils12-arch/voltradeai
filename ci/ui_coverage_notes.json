@@ -250,7 +250,7 @@
   ],
   "regime_counterfactual": [
    "surfaced",
-   "What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual."
+   "What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual. Since 2026-12-24 (rg1) the same line counts the stock sizing decisions blocked at exposure 0 that the risk budget would have sized (a shadow test, judged after 2027-03-24)."
   ],
   "tax": [
    "surfaced",
