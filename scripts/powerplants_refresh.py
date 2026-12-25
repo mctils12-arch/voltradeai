@@ -127,11 +127,19 @@ def monthly_generators(xlsx_path, sheet):
     rows = openpyxl.load_workbook(xlsx_path, read_only=True, data_only=True)[sheet].iter_rows(values_only=True)
     hdr = next(r for r in rows if r and "Plant ID" in r)
     i_id, i_tech = hdr.index("Plant ID"), hdr.index("Technology")
+    odd = []
     for r in rows:
-        try:
-            yield int(r[i_id]), str(r[i_tech] or "")
-        except (TypeError, ValueError):
-            continue
+        v = str(r[i_id] if i_id < len(r) and r[i_id] is not None else "").strip().removesuffix(".0")
+        if v.isdigit():
+            yield int(v), str(r[i_tech] or "")
+        elif v:
+            odd.append(v[:60])
+    # the sheet ends in a few note lines; more than that means EIA changed the plant codes, and a plant
+    # missing here could be taken for closed
+    if odd:
+        print(f"[powerplants] {sheet}: {len(odd)} rows without a plant code: {odd[:3]}")
+    if len(odd) > 10:
+        raise SystemExit(f"{sheet}: {len(odd)} rows without a plant code, expected only note lines")
 
 
 def closed_plants(operating, retired):

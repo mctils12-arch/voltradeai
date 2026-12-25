@@ -70,3 +70,23 @@ def test_the_dataset_is_scheduled_with_this_builder():
     reg = json.load(open(os.path.join(ROOT, "datacore", "datasets.json"), encoding="utf-8"))
     row = next(d for d in reg["datasets"] if d["id"] == "powerplants")
     assert row["builder"] == pr.BUILDER and row["rebuild_every_h"] == 720 and "builder_note" not in row
+
+
+def test_monthly_generators_reads_codes_and_refuses_a_changed_sheet(tmp_path):
+    import openpyxl
+    import pytest
+
+    def sheet(rows):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Operating"
+        for r in [["note"], ["Plant ID", "Technology"], *rows]:
+            ws.append(r)
+        path = str(tmp_path / "m.xlsx")
+        wb.save(path)
+        return path
+
+    rows = [[3, "Coal"], ["7", None], [None, None], ["NOTES: capacity from ...", None]]
+    assert list(pr.monthly_generators(sheet(rows), "Operating")) == [(3, "Coal"), (7, "")]
+    with pytest.raises(SystemExit):
+        list(pr.monthly_generators(sheet([[f"P-{i}", "Coal"] for i in range(20)]), "Operating"))
