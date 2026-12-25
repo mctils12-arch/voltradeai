@@ -127029,3 +127029,4 @@ BUILT: GET /api/data/argo/:wmo (server/argoFloat.ts): every surfacing and the la
 SLOWDOWN: measured on Railway: 0.1-0.3 cores, no request to his phone over 1.5 s between 16:00 and 16:24 UTC, so not the server. At 16:20 his phone was loading pipelines, dams, roads, towers, turbines, several power grids, places, cameras, planes, ships and trains together. Inferred, not reproduced: the phone was overloaded. "Turn all off" switches off everything but the satellite picture, and says from 8 layers on that many at once can slow the map.
 TESTS: argoFloat.test.ts 7 (server) and 3 (client). HARNESS: --page argo at 1440 and 390, incl. Turn all off.
 ROLLBACK: revert.
+STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts.
