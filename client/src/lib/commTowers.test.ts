@@ -148,3 +148,10 @@ test("status note: counts, the FCC file date, privacy rule", () => {
   assert.match(n, /organisation/);
   assert.match(n, /tallest \d+ ft/);
 });
+
+test("a tower standing in another state than its record names is called uncertain, others are not", () => {
+  const bad = towerDetail({ r: "1029242", s: "C", c: 0, st: "KS", h: 90 });
+  assert.match(bad.subtitle, /location uncertain/);
+  assert.match(bad.body, /record says KS/);
+  assert.doesNotMatch(towerDetail({ r: "1240696", s: "C", c: 0, st: "AK", h: 24 }).subtitle, /uncertain/);
+});

@@ -14,7 +14,7 @@ import path from "path";
  * `.html` is deliberately absent: a page-like path still gets the app.
  */
 export const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
-  "pmtiles", "mvt", "pbf", "json", "geojson", "csv", "txt", "gz",
+  "pmtiles", "spz", "mvt", "pbf", "json", "geojson", "csv", "txt", "gz",
   "png", "jpg", "jpeg", "webp", "gif", "svg", "ico", "avif",
   "js", "mjs", "css", "map", "wasm",
   "woff", "woff2", "ttf", "otf",
@@ -51,7 +51,8 @@ export function serveStatic(app: Express, distDir?: string) {
       setHeaders: (res, filePath) => {
         // Vite emits hashed filenames under /assets/ — they're immutable
         if (filePath.includes(`${path.sep}assets${path.sep}`) ||
-            filePath.includes("/assets/")) {
+            filePath.includes("/assets/") ||
+            /-[0-9a-f]{10}\.spz$/.test(filePath)) { // 3D city files carry their hash too (scripts/city_splats)
           res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         }
         // index.html (and any HTML at root) must never be cached

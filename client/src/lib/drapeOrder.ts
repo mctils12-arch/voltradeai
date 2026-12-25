@@ -130,6 +130,12 @@ export function fullLayerOrder(map: MapLike): OrderedLayer[] {
   }
 }
 
+/** The layer a new non-draped layer goes beneath to sit on top of the terrain drape but under every icon, label and
+ *  aircraft; undefined (the top) when nothing non-draped is on the map yet. */
+export function firstUndrapedId(map: MapLike): string | undefined {
+  return fullLayerOrder(map).find((l) => !DRAPED_TYPES.has(l.type))?.id;
+}
+
 /** Float every buried custom layer to the top (relative order preserved —
  *  they are moved bottom-most first). Returns how many moved. No-throw. */
 export function floatBuriedCustomLayers(map: MapLike): number {

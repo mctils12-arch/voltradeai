@@ -127,6 +127,16 @@ test("card: missing fields say so; an unpublished condition is never shown as a 
   assert.ok(!/NaN|undefined|\bnull\b/i.test(JSON.stringify(c)));
 });
 
+test("card: the folded line says what the dam is; a pond is not shown as a bare hazard and height", () => {
+  const pond = { id: "NC07596", n: "Phoenix Rising Dam", st: "NC", ow: "Private", pp: "Debris Control", ty: "Earth", hz: "S", pq: 3 };
+  assert.equal(damDetail(pond).peek, "Earth dam · Debris Control · Private owner");
+  assert.match(damDetail(pond).subtitle, /Debris Control/);
+  const lost = damDetail({ ...pond, id: "WV02502", st: "WV" });
+  assert.match(lost.peek, /Location uncertain$/);
+  assert.match(facts(lost).Position, /record says WV/);
+  assert.match(lost.body, /Drawn faded/);
+});
+
 test("storage and discharge convert only for metric viewers and keep the published unit", () => {
   assert.equal(fmtStorage(100, "imperial"), "100 acre-ft");
   assert.equal(fmtStorage(100, "metric"), "123,348 m³ (100 acre-ft)");

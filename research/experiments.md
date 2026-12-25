@@ -126993,3 +126993,61 @@ LIMITS: gas, coal, nuclear, hydro and oil still carry WRI GPPD v1.3.0 capacity (
 TESTS: test_powerplants_refresh.py 6; server/powerplants.test.ts and the dataset suites green on the new file.
 ROLLBACK: revert (the old file is in git); rebuild_every_h null stops the schedule.
 SAME PR, closed plants (Mike, same day: "Look to see that the objects are right", then "Fix these issues"): the layer never dropped a plant, because GPPD is a 2021 snapshot. The builder now leaves out every plant EIA-860M lists as retired with nothing still operating (idle and standby units count as operating; a battery at a closed station does not). RESULT: 539 rows and 51,793 MW removed (G G Allen, Sammis, Homer City, Mystic, Indian Point 2 and 3 among them); 14,138 plants. Four of them were in the top 100, so four plants were imagery-checked to take their place: White Bluff, Oak Grove TX and Martins Creek sit at their point; Allen TN's point is the cleared coal site, and an override moves it 0.8 km to the gas plant. FOUND, not changed: about 40 rows still say coal where EIA-860M now lists only other fuels (e.g. A B Brown).
+
+## 2026-12-25 (owner session, by voice) [PRODUCT] — one "All cameras" switch in the map's Cameras group (v1.0.1775)
+
+DIRECTIVE: Mike, 2026-12-25: "yes to all cameras". He saw only California: each of the 14 camera sources has its own switch and only Caltrans was on.
+CHANGE: lib/cameras.ts allCamerasOn / setAllCameras (pure; ON = every camera source the registry offers, OFF = every cameras_* key); datamap.tsx draws the switch as the first row of the Cameras group, with "n of 14 sources on". Same pattern as "All power grids". It puts camera icons on the map; a picture or stream still loads only when a camera is tapped.
+MEASURED (production, 2026-12-25): the catalog with every source on is one request, 11,457 cameras, 437 KB on the wire (5.3 MB of JSON), under the layer's 60,000 cap. Six sources (Ohio, Georgia, Arizona, Nevada, Idaho, Utah) return 0 until their free keys are set.
+TESTS: cameras.test.ts +2. HARNESS: --page cameras PASS, extended: the switch turns two sources on with one catalog request and clears them, at 1440 and 390.
+ROLLBACK: revert.
+
+## 2026-12-25 (owner session, by voice) [PRODUCT] — camera wall at /cameras: up to 8 cameras in a second window, picked on the map; two floating viewers at most on a phone (v1.0.1776)
+
+DIRECTIVE: Mike, 2026-12-25: "for a phone it'd be maximum of two. Like a computer ... a separate tab ... 8 squares with 8 different cameras ... click on the map and be like, I want this one, this one, this one. Boom, they go in the camera feed."
+CHANGE: lib/cameraWall.ts (list in localStorage, shared by the two windows through the storage event; ninth pick replaces the oldest; "wall is open" = a Web Lock the wall window holds, freed by the browser on close or crash) + pages/cameraWall.tsx. While the wall is open a map click goes to it; closed, the floating viewer opens as before. "Open camera wall" sits under All cameras at 768 px and wider; each floating viewer has a "Move to camera wall" button there. CameraViewer's still loader became the shared hook useCameraStill (same refresher, same pauses). viewerCap: 2 under 768 px, 4 above; the phone's second viewer opens above the first.
+TESTS: cameraWall.test.ts 3, cameras.test.ts +1. HARNESS: --page cameras PASS, extended with a second window: two map clicks fill two squares and open no floating viewer; eight squares whole at 1920 and 1280, two at 390; wall closed, a click opens the floating viewer again.
+LIMITS: one shared wall (two wall windows show the same eight). Up to eight live streams play at once on a computer; none in a hidden window.
+ROLLBACK: revert.
+SAME PR, two fixes from his phone screenshots the same morning. (1) "Why do the cameras face one way": 7 of 8 working sources publish no heading, and their icon was the forward-facing camera drawn pointing up, which reads as north. A camera without a published heading now gets a round icon with no front (vt-camera-round); one with a heading keeps the turned camera. (2) "I want it to be the live feed": a tap already plays live video where the source shares a stream (Caltrans 2,312 of 3,642, Iowa 675 of 1,235 on 2026-12-25). NCDOT shares none (its stream servers answer 401 to outside sites) and renews its photo about every 3 minutes, so the viewer now says "Photo" and that live video is not shared.
+
+## 2026-12-25 [PRODUCT] River and park cameras; full-screen camera could not be closed on a phone (v1.0.1778)
+WHY: Mike asked which cameras exist besides highways, then "build the rest". Two sources are open to this use and are built.
+BUILT: (1) cameras_usgs_rivers: USGS HIVIS catalog (api.waterdata.usgs.gov/nims, keyless, public domain): 1,222 public cameras, 937 reporting in the last 24 h on 2026-12-25, 804 of them with the water level or flow of the same USGS station. Readings come from latest-continuous (0.3 s a request; the instantaneous-values service took 7 s each and would have held up the whole camera catalog) under one 8 s deadline. (2) cameras_nps_yellowstone: nine NPS stills. Three positions are corrected: the NPS API puts them in the wrong town.
+NOT BUILT: ALERTWest wildfire (terms forbid display without an agreement); WebCOOS beaches (needs an account token); FAA WeatherCams (needs FAA permission).
+FIX: the full-screen viewer was drawn inside the map page's stacking context, so the site's top bar covered its close and restore buttons (his phone, 10:21 ET). It is now drawn on the body; Back and Escape return to the small viewer.
+TESTS: usgs_rivers.test.ts 6. HARNESS: --page cameras now opens full screen, checks by elementFromPoint that both buttons can be hit, and leaves by button, Back and Escape.
+ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Map positions checked against each record's own state or country; wrong ones fixed or called uncertain (v1.0.1779)
+WHY: Mike, looking at a small basin labelled "Phoenix Rising Dam": "How is this a dam?", "Look to see that the objects are right and not just random dots", "Fix these issues".
+MEASURED (Charlotte area, OpenStreetMap as the independent source): 85% of 297 dams within 25 m of a mapped pond or dam, against 2% of random points; 78% of 169 mapped airfields and 64% of 261 mapped power plants (NC/SC) within 250 m of ours, against under 1%.
+BUILT: scripts/position_audit.py checks 92,521 dams, 160,607 towers, 77,839 turbines and 1,293 steel plants. 5 dams and 34 towers stand on land in another state than their record names: drawn faded, card says "Location uncertain". Not doubted: towers at sea, and levees whose dam is in the named state. Two steel plants stood in the wrong country (Hyundai Louisiana, Amir Azerbaijan): datacore/gem/position_fixes.json moves them to their town centre, says so on the card, and switches off when GEM changes the value. The folded dam card now reads type, purpose and owner type.
+FIX: geo_consistency.country_key gave "United Kingdom" to the Cyprus bases and "Netherlands" to Sint Maarten.
+GATE: test_position_audit.py fails when a tileset or the GEM file changes without the audit being re-run.
+LIMITS: a doubt says the record contradicts itself, not which half is wrong. Moving objects, pipelines, data centers, ocean sensors and quakes were not checked.
+ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Google 3D view: the owner opens Google's Photorealistic 3D Tiles from the map (v1.0.1780)
+WHY: Mike: "Do the Google one yes and wire it up". The server half existed since worldview G3 with no client.
+BUILT: a "See this in Google 3D" button on the map from zoom 13 (owner, key set), opening a full-screen view (three.js + 3d-tiles-renderer, a lazy chunk of 206 KB gzipped) at the map's place and bearing; closing returns the map to where the view ended. One root per 2.5 h, held in memory. Tile proxy requests count in the tiles rate class. Own view, not a map layer: Google's imagery is not mixed with another basemap, and its credits stay on screen. Not stored in R2 (Mike asked): Google's policies forbid it.
+BLOCKED: Google answers this project's root with 404 NOT_FOUND "Requested entity was not found." (Mike's own request, 2026-12-25 11:01 ET). Others with the same answer were pointed to billing. The view says so in words. Never tested against Google's real tiles.
+TESTS: google3d.test.ts 5. HARNESS: --page google3d at 1440 and 390 with a stand-in Draco city we made: button, one root, session on tiles, credits, pixels of the city, Back, close, refusal text.
+ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Argo floats show their whole track and their last dives; "Turn all off" in the layers panel (v1.0.1781)
+WHY: Mike, with a screenshot of Argo Fleet Monitoring: "Why dont we have this for the floats", "Put the float track on the map"; then "The site was running well but now it slowed to nothing look into this".
+BUILT: GET /api/data/argo/:wmo (server/argoFloat.ts): every surfacing and the last six profiles from Argovis, with Ifremer ERDDAP as the backup (both keyless, data CC BY 4.0), asked when a card opens, held 6 h. Two sources because ERDDAP unloaded the dataset for a while that day and answered every float 404 (0 of 60 sampled floats; Argovis 60 of 60). The card (ArgoFloatPanel) draws temperature and salinity against depth; the track with dive numbers stays on the map while the float is selected. Only readings the data centres flag good: float 4903000's failing cell reads 12 PSU and is left out. Not shown: density and the sections chart.
+SLOWDOWN: measured on Railway: 0.1-0.3 cores, no request to his phone over 1.5 s between 16:00 and 16:24 UTC, so not the server. At 16:20 his phone was loading pipelines, dams, roads, towers, turbines, several power grids, places, cameras, planes, ships and trains together. Inferred, not reproduced: the phone was overloaded. "Turn all off" switches off everything but the satellite picture, and says from 8 layers on that many at once can slow the map.
+TESTS: argoFloat.test.ts 7 (server) and 3 (client). HARNESS: --page argo at 1440 and 390, incl. Turn all off.
+ROLLBACK: revert.
+STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts.
+
+## 2026-12-25 [PRODUCT] 3D Charlotte stands on the terrain map (v1.0.1782)
+WHY: Mike, 2026-12-25: "I want it to be integrated in to the base 3d map that the topography map", "It needs to be one", "how up to date can we get ... Like 2026".
+BUILT: lib/citySplats: a MapLibre 3D custom layer that draws Gaussian splats (Spark, MIT, in the map's own GL context) against the terrain's depth. The files hold only buildings and trees; the ground stays the map's terrain and satellite picture, so lines and layers still show. Each splat is lifted by the ground under it times the live exaggeration. On with Terrain, from zoom 12.4 near the city; freed a minute after leaving; switch in Map settings; not fetched when the browser asks to save data. scripts/city_splats builds the files.
+DATA (checked 2026-12-25): ground picture Esri World Imagery, Uptown dated 2026-03-06; shapes USGS laser scan 2016, the newest free one found; 200 buildings the scan lacks from OpenStreetMap, plain blocks at their mapped height; roof colors NC OneMap 2020-2023; tree colors NAIP.
+LIMITS: wall colors (27 towers by hand, the rest estimated) and windows are not measured. Buildings torn down since 2016 may still stand. 27 MB for the two files. Frame rate not measured on a real phone.
+TESTS: cityModel.test.ts 3. HARNESS: --page city at 1440 and 390. Also drawn on the real imagery and terrain outside the harness.
+ROLLBACK: revert.
+STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts and more cities.

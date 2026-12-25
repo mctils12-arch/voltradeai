@@ -859,6 +859,17 @@ const shapes: Record<string, () => ImageData> = {
   // camera, LENS POINTING UP (north) so icon-rotate turns it to the source's
   // published heading: a body with its lens ring, the hood flaring forward
   "vt-camera": () => draw(S, paintCamera),
+  // a camera whose source does not say where it points: a disc with a lens,
+  // the same from every side, so the icon never suggests a direction
+  "vt-camera-round": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.arc(m, m, 13, 0, Math.PI * 2); ctx.fill();
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.beginPath(); ctx.arc(m, m, 7.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    ctx.beginPath(); ctx.arc(m, m, 4, 0, Math.PI * 2); ctx.fill();
+  }),
   // the direction arrow drawn AHEAD of the lens (top edge of the canvas) —
   // rotated with the camera, it points where the camera faces
   "vt-camera-arrow": () => draw(S, paintCameraArrow),

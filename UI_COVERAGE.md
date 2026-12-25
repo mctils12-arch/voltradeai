@@ -18,11 +18,11 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 300 | 5 | 2 | 28 | 11 |
+| HTTP routes | 304 | 5 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 283 in `datacore/layers.json` (282 live). The /data layers panel, the legend and
+Map layers: 285 in `datacore/layers.json` (284 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
@@ -85,7 +85,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/shorts/dashboard` | `server/routes.ts` | pre-refocus route; no page reads it. Removal candidate. |
 | route | `GET /api/trades/history` | `server/routes.ts` | pre-refocus route. Removal candidate. |
 
-## Plumbing: not user features (42)
+## Plumbing: not user features (39)
 
 | Kind | Item | Why |
 |---|---|---|
@@ -114,9 +114,6 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `POST /api/ml/retrain` | operator action; retrain runs on schedule |
 | route | `GET /api/data/swim/samples` | raw message samples for debugging |
 | route | `GET /api/legal/terms` | terms text; the marketing pages carry their own copy |
-| route | `GET /api/data/3dtiles/status` | 3D tiles status: key set, last root attempt and its reason, budget; public, spends nothing; no UI (not wired) |
-| route | `GET /api/data/3dtiles/root` | no UI (not wired; owner-only): owner session or diag token, billable root request |
-| route | `GET /api/data/3dtiles/proxy` | no UI (not wired; owner-only): child-tile proxy, owner session or diag token |
 | probe | `daemon` | process health |
 | probe | `option_bars` | session-only price lookup for up to 10 contracts |
 | probe | `reconstruct_pnl` | reconciliation diagnostic |
@@ -132,7 +129,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (344)
+## Surfaced (348)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -142,6 +139,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
+| route | `GET /api/data/argo/:wmo` | `server/argoFloat.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/register` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/logout` | `server/auth.ts` | a page calls it |
@@ -434,6 +432,9 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/swim/notam/tfrs` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /api/data/swim/notam/tfrs/history` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /terms` | `server/terms.ts` | a page calls it |
+| route | `GET /api/data/3dtiles/status` | `server/tiles3dRoutes.ts` | a page calls it |
+| route | `GET /api/data/3dtiles/root` | `server/tiles3dRoutes.ts` | a page calls it |
+| route | `GET /api/data/3dtiles/proxy` | `server/tiles3dRoutes.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals` | `server/xbrlFrames.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals/company` | `server/xbrlFrames.ts` | a page calls it |
 | probe | `audit` | `server/bot.ts /api/diag/audit` | AI Engine activity log (/api/bot/audit) |

@@ -3147,6 +3147,10 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   color: var(--text-secondary); letter-spacing: 0.02em;
 }
 .vt-layer-onnow { border-bottom: 1px solid rgba(77, 159, 255, 0.08); }
+.vt-layer-alloff {
+  display: block; width: calc(100% - 28px); margin: 2px 14px 8px; min-height: 44px; padding: 6px 12px; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--accent-bright); font-size: 13px; cursor: pointer;
+}
 .vt-layer-onnow-head {
   display: flex; align-items: center; gap: 8px; width: 100%;
   min-height: 36px; padding: 0 14px; color: var(--accent-bright); font-size: 10.5px;

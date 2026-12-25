@@ -15,7 +15,9 @@ import { wsdotAdapter } from "./wsdot";
 import { digitrafficFiAdapter } from "./digitraffic_fi";
 import { drivebcAdapter } from "./drivebc";
 import { ndbcBuoycamAdapter } from "./ndbc_buoycam";
+import { npsYellowstoneAdapter } from "./nps_yellowstone";
 import { usgsAshcamAdapter } from "./usgs_ashcam";
+import { usgsRiversAdapter } from "./usgs_rivers";
 
 export const CAMERA_ADAPTERS: CameraAdapter[] = [
   az511Adapter,
@@ -31,7 +33,9 @@ export const CAMERA_ADAPTERS: CameraAdapter[] = [
   digitrafficFiAdapter,
   drivebcAdapter,
   ndbcBuoycamAdapter,
+  npsYellowstoneAdapter,
   usgsAshcamAdapter,
+  usgsRiversAdapter,
 ];
 
 /** routes.ts calls this once: GET /api/data/cameras + /api/data/cameras/still/:id.

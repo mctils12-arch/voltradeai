@@ -7,8 +7,9 @@
 import { useEffect, useState } from "react";
 import {
   type Camera, type CameraSource, cameraFeatures, coneFeatures, cameraLayerIds, cameraLayerSpecs, cameraLayerId,
-  CAMERA_TIERS, rememberCameras, openCameraViewer, closeAllCameraViewers,
+  CAMERA_TIERS, rememberCameras, closeAllCameraViewers,
 } from "./cameras";
+import { pickCamera } from "./cameraWall";
 import { attachLayerInteractions } from "./mapInteractions";
 import { pollWhenVisible } from "./tabResume";
 
@@ -107,7 +108,7 @@ export function useCamerasLayer(
           attached = true;
           detach = attachLayerInteractions(map as never, IDS.icons, (e: { features?: Array<{ properties?: { id?: string } }> }) => {
             const id = e.features?.[0]?.properties?.id;
-            if (id) openCameraViewer(id);
+            if (id) void pickCamera(id);
           });
           // a tapped cluster count zooms to where it splits (user action, not a map event)
           const offCluster = attachLayerInteractions(map as never, IDS.clusters, (e: { features?: Array<{ properties?: { cluster_id?: number }; geometry?: { coordinates?: [number, number] } }> }) => {

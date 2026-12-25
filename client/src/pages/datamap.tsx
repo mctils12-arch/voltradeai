@@ -14,6 +14,8 @@ import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
+import { CitySplatsLayer, type CityStatus } from "@/lib/citySplats/cityLayer";
+import { CITY_PREF_KEY, readCityPref } from "@/lib/citySplats/cityModel";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
@@ -103,6 +105,9 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // W3 TIME SCRUBBER (console charter): lazy chunk, same zero-cost-when-off
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
+const ArgoFloatPanel = lazy(() => import("@/components/ArgoFloatPanel"));
+const ArgoTrack = lazy(() => import("@/components/ArgoFloatPanel").then((m) => ({ default: m.ArgoTrack })));
+const Google3dButton = lazy(() => import("@/components/Google3dButton")); // owner only; the 3D code itself loads on the tap
 // REGION PICKER (2026-12-15): loaded with its shapes only when opened
 const RegionPicker = lazy(() => import("@/components/RegionPicker"));
 /** below this width the layers panel steps aside while the region picker is open */
@@ -324,7 +329,8 @@ import { Cctv } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
-import { CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
+import { openWallWindow } from "@/lib/cameraWall";
+import { allCamerasOn, setAllCameras, CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_ROUND_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
 // when a live poll may ask again after a failure, a Retry-After or a partial answer
 import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
@@ -363,7 +369,7 @@ import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/cred
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
-import { installDrapeOrderGuard } from "@/lib/drapeOrder";
+import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
@@ -628,6 +634,8 @@ interface Detail {
    *  (design 1a: ALT · SPEED · INCL · PERIOD). Values pre-formatted through
    *  lib/units.ts where a unit applies. Cards WITHOUT stats default their
    *  Details open (content still scrolls INSIDE the card, capped ~60vh). */
+  argoId?: string; // an Argo float's WMO number: the card asks for its track and profiles
+  peek?: string; // the folded phone card's one line, when the first two stats would not say what this is
   stats?: DetailKV[];
   /** Structured key/value grid at the top of the Details expander
    *  (design 1b: apogee/perigee/RAAN/… for satellites). */
@@ -1029,6 +1037,8 @@ const TRIP_QUALITY_LABEL: Record<string, string> = {
 
 const HAZARD_RADIUS_PRESETS_KM = [10, 25, 50, 100, 200];
 const HAZARD_RADIUS_KM_DEFAULT = 50;
+/** From this many layers on, the panel says that together they can slow the map. */
+const HEAVY_LAYER_COUNT = 8;
 const ALL_OFF = typeof window !== "undefined" && window.sessionStorage?.getItem("vt-layers-all-off") === "1";
 // The opening layer set (brief A1, 2026-12-05): the layers this browser had on
 // last time, else the first-visit defaults (aircraft, ships, satellite imagery,
@@ -1106,6 +1116,8 @@ const LAYER_GROUP: Record<string, string> = {
   cameras_digitraffic_fi: "cameras",
   cameras_drivebc: "cameras",
   cameras_ndbc_buoycam: "cameras",
+  cameras_nps_yellowstone: "cameras",
+  cameras_usgs_rivers: "cameras",
   cameras_usgs_ashcam: "cameras",
   biomass: "environmental",
   insider: "filings", earnings: "filings", shortvol: "filings", attention: "filings", cot: "filings", shadowstats: "filings", portdwell: "filings",
@@ -2225,11 +2237,12 @@ const LegendPanel = memo(function LegendPanel({
             <div className="vt-legend-sec" data-vt-legend-cameras>
               <div className="vt-legend-sec-head">Cameras</div>
               <div className="vt-legend-items">
-                <LegendIcon icon={CAMERA_ICON} color={CAMERA_COLOR} label="Camera (rotated to its published heading)" />
+                <LegendIcon icon={CAMERA_ICON} color={CAMERA_COLOR} label="Camera, turned to face where its owner says it points" />
+                <LegendIcon icon={CAMERA_ROUND_ICON} color={CAMERA_COLOR} label="Camera whose owner does not say which way it points" />
                 <LegendIcon icon={CAMERA_ICON} color={CAMERA_OUT_COLOR} label="Out of service (per source)" />
                 <LegendIcon icon="vt-camera-facing" color={CAMERA_COLOR} label="Facing arrow + faint cone, close zoom — only when the source publishes a heading; cone width is drawn, not published" />
               </div>
-              <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. No heading published = un-rotated icon, no arrow. Tap a camera for its latest still.</div>
+              <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. Round icon = direction not published. Tap a camera: live video where its owner shares it, else the newest photo.</div>
             </div>
           )}
           {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
@@ -6947,6 +6960,25 @@ export default function DataMapPage() {
       ctrl?.abort();
     };
   }, [mapReady, enabled.imagery, mapPreset]);
+
+  // ── 3D CITY (lib/citySplats): part of the 3D terrain map, not a layer of its own to find. With terrain on, the
+  // buildings and trees of a scanned city stand on the terrain as the camera comes near; roads, lines and every
+  // other layer stay on the ground under them. Off in Map settings, and never fetched when the browser asks to
+  // save data. ──
+  const [cityOn, setCityOn] = useState<boolean>(readCityPref);
+  const [cityStatus, setCityStatus] = useState<CityStatus | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !enabled.terrain || !cityOn) return;
+    const layer = new CitySplatsLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, onStatus: setCityStatus });
+    (window as unknown as { __vtCity?: CitySplatsLayer | null }).__vtCity = layer; // harness seam (prod-inert)
+    try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
+    return () => {
+      layer.dispose();
+      (window as unknown as { __vtCity?: CitySplatsLayer | null }).__vtCity = null;
+      setCityStatus(null);
+    };
+  }, [mapReady, enabled.terrain, cityOn]);
 
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
@@ -17082,6 +17114,23 @@ export default function DataMapPage() {
             </span>
           )}
         </div>
+        {/* 3D city (2026-12-25, Mike: "integrated in to the base 3d map ... It needs to be one"): part of the terrain
+            map, so on by default; the switch is here for a slow device or a metered connection */}
+        <div className="vt-map-settings-row vt-map-settings-row-stack" data-vt-setting="city">
+          <div className="vt-map-settings-inline">
+            <span className="vt-map-settings-label">3D city</span>
+            <button type="button" className={`vt-preset-pill${cityOn ? " vt-preset-pill-on" : ""}`} aria-pressed={cityOn} disabled={!terrainOn}
+                    onClick={() => { const v = !cityOn; setCityOn(v); try { localStorage.setItem(CITY_PREF_KEY, v ? "on" : "off"); } catch (e) { console.warn("[VT] 3D city choice not saved:", e); } }}>
+              {cityOn ? "On" : "Off"}
+            </button>
+          </div>
+          <span className="vt-map-settings-note" role="note" data-vt-city-note>
+            {!terrainOn ? "Needs Terrain (3D relief)."
+              : cityStatus?.state === "loading" ? `Loading ${cityStatus.city}…`
+              : cityStatus?.state === "error" ? cityStatus.note
+              : `Charlotte: buildings and trees from a 2016 laser scan, newer towers from OpenStreetMap. Wall colors and windows are estimated.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+          </span>
+        </div>
         {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The
             layers button stays on the map in fullscreen, so this toggle is
             always two presses away (layers button, gear). Credits (every
@@ -17115,6 +17164,8 @@ export default function DataMapPage() {
     const total = ordered.filter((e) => isFamilyEntry(e) || toggleable(e)).length;
     const showAll = onNow.length <= GROUP_ROW_CAP || !!groupShowAll._onnow;
     const shown = showAll ? onNow : onNow.slice(0, GROUP_ROW_CAP);
+    // everything listed but the satellite picture, which is the map itself
+    const offIds = onNow.flatMap((e) => (isFamilyEntry(e) ? onIds(enabled, e.family) : e.id === "imagery" ? [] : [e.id]));
     return (
       <>
         <div className="vt-layer-countline" role="status" data-testid="layers-count-line">{panelCountLine(onNow.length, total)}</div>
@@ -17123,6 +17174,13 @@ export default function DataMapPage() {
             <span>On now</span>
             <span className="vt-layer-group-count">{onNow.length}</span>
           </div>
+          {offIds.length > 1 && (
+            // owner 2026-12-25 ("it slowed to nothing"): his phone was drawing a dozen heavy layers at once
+            <button type="button" className="vt-layer-alloff" data-vt-all-off
+                    onClick={() => setEnabled((s) => ({ ...s, ...Object.fromEntries(offIds.map((id) => [id, false])) }))}>
+              Turn all off{onNow.length >= HEAVY_LAYER_COUNT ? ": many layers at once can slow the map" : ""}
+            </button>
+          )}
           {onNow.length === 0 && (
             <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
           )}
@@ -17135,6 +17193,37 @@ export default function DataMapPage() {
           )}
         </section>
       </>
+    );
+  };
+
+  // ALL CAMERAS (owner request 2026-12-25): one switch for every camera source,
+  // first row of the Cameras group. State rules: lib/cameras.ts.
+  const renderAllCamerasRow = (members: LayerMeta[]) => {
+    const ids = members.filter((l) => l.id.startsWith(CAMERA_LAYER_PREFIX) && toggleable(l)).map((l) => l.id);
+    if (ids.length < 2) return null;
+    const on = allCamerasOn(enabled, ids);
+    const n = ids.filter((id) => enabled[id]).length;
+    return (
+      <div key="cameras-all" className="vt-layer-row" data-vt-layer="cameras_all">
+        <span className="vt-layer-ic"><Cctv size={15} /></span>
+        <span className="vt-layer-name">
+          All cameras
+          <span className="vt-layer-status">
+            <i style={{ background: n ? "var(--accent-green)" : "var(--text-tertiary)" }} />
+            {n ? `${n} of ${ids.length} sources on` : "off"}
+          </span>
+          {window.innerWidth >= 768 && <button type="button" className="vt-layer-showmore" data-vt-open-wall onClick={openWallWindow}>Open camera wall</button>}
+        </span>
+        <button
+          role="switch"
+          aria-checked={on}
+          aria-label="Toggle all cameras"
+          className={`vt-switch${on ? " on" : ""}`}
+          onClick={() => setEnabled((s) => setAllCameras(s, ids, !allCamerasOn(s, ids)))}
+        >
+          <i />
+        </button>
+      </div>
     );
   };
 
@@ -17532,6 +17621,9 @@ export default function DataMapPage() {
       )}
 
       <div ref={mapContainer} className="vt-map-canvas" />
+      {mapReady && !spaceActive && mapRef.current && (
+        <Suspense fallback={null}><Google3dButton map={mapRef.current} /></Suspense>
+      )}
       {/* GL context died and never came back — honest recovery path
           instead of a silent blank canvas (2026-07-21) */}
       {glLost && (
@@ -17809,7 +17901,7 @@ export default function DataMapPage() {
               const members = layers.filter((l) => groupOf(l) === g.id && !regionFamOf.has(l.id));
               const fam = regionFams.find((f) => f.groups.includes(g.id) &&
                 PANEL_GROUPS.find((x) => f.groups.includes(x.id))?.id === g.id);
-              const grp = renderPanelGroup(g.id, g.label, members);
+              const grp = renderPanelGroup(g.id, g.label, members, g.id === "cameras" ? renderAllCamerasRow(members) : undefined);
               const out = [] as React.ReactNode[];
               // ALL POWER GRIDS master pinned above the power-grid family —
               // one switch for everything mapped so far. Only when a
@@ -18708,6 +18800,7 @@ export default function DataMapPage() {
       {/* (the separate ephemeris inspect overlay + its chrome are DELETED —
           human 2026-07-19 Space View brief FIX 2: inspect IS the map; no
           on-screen methodology essay; honesty lives in the card's chips) */}
+      {detail?.argoId && <Suspense fallback={null}><ArgoTrack key={detail.argoId} wmo={detail.argoId} map={mapRef.current} /></Suspense>}
       {detail && detailMin && (
         // O6 minimize (human-requested): the card collapses to a pill so the
         // globe shows through — the focus/follow keeps running underneath.
@@ -18730,6 +18823,8 @@ export default function DataMapPage() {
               <span className="vt-bar-stats" ref={flightGridRef}>
                 <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
               </span>
+            ) : detail.peek ? (
+              <span className="vt-bar-stats">{detail.peek}</span>
             ) : detail.stats && detail.stats.length > 0 ? (
               <span className="vt-bar-stats">
                 {detail.stats.slice(0, 2).map((st) => `${st.label} ${st.value}`).join(" · ")}
@@ -18931,6 +19026,11 @@ export default function DataMapPage() {
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>
             </div>
+          )}
+          {detail.kind === "oceansensor" && detail.argoId && (
+            <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
+              <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
+            </Suspense>
           )}
           {detail.kind === "vessel" && detail.trailId && (
             <VoyageReplayRow mmsi={String(detail.trailId)} voyage={detail.trailVoyage} onOpened={() => setDetailMin(true)} />

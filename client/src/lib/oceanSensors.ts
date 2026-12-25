@@ -156,6 +156,7 @@ const SOURCE_TAG: Readonly<Record<string, string>> = {
 export interface SensorCard {
   title: string; subtitle: string; body: string; stats: { label: string; value: string }[];
   facts: { label: string; value: string }[]; links: { label: string; href: string }[]; sourceTag: string; sourceUrl: string;
+  argoId?: string;
 }
 
 /** The click card, from the row the clicked feature points at (`i`). */
@@ -194,6 +195,7 @@ export function sensorDetail(i: number, doc: SensorDoc | null | undefined, now: 
     subtitle: SENSOR_KIND_LABEL[r.k],
     body: [src?.credit ? `${src.credit}` : null, SENSOR_LIMIT_NOTE].filter(Boolean).join("\n\n"),
     stats, facts, links,
+    ...(r.k === "float" && /^\d{5,7}$/.test(r.id) ? { argoId: r.id } : {}),
     sourceTag: SOURCE_TAG[r.src] || r.src.toUpperCase(),
     sourceUrl: r.url || src?.url || "",
   };

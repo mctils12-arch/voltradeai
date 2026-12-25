@@ -1,0 +1,37 @@
+/* Google 3D (Google3dView.tsx): full screen over everything. The credit line is Google's
+   requirement: always visible, never covered (developers.google.com/maps/documentation/tile/policies). */
+.vt-g3d { position: fixed; inset: 0; z-index: 1190; background: #0b1220; overscroll-behavior: contain; }
+.vt-g3d-canvas { position: absolute; inset: 0; }
+.vt-g3d-canvas canvas { display: block; touch-action: none; }
+.vt-g3d-close {
+  position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
+  min-height: 48px; padding: 0 16px; border-radius: 24px; border: 1px solid var(--border);
+  background: var(--bg-secondary); color: var(--text-primary); font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.vt-g3d-load, .vt-g3d-msg {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); box-sizing: border-box;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-lg);
+  color: var(--text-secondary); padding: 12px 16px; font-size: 14px; line-height: 1.45;
+}
+.vt-g3d-load { white-space: nowrap; }
+.vt-g3d-msg { width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.vt-g3d-msg b { color: var(--text-primary); }
+.vt-g3d-credit {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; align-items: baseline;
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom)); pointer-events: none;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .7)); color: #fff; font-size: 11px; line-height: 1.35;
+}
+.vt-g3d-credit b { font-size: 14px; font-weight: 500; white-space: nowrap; }
+/* the way in, on the map */
+.vt-g3d-open {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 64px; z-index: 12; min-height: 44px; padding: 0 18px;
+  border-radius: 22px; border: 1px solid var(--flight-accent); background: var(--bg-secondary); color: var(--text-primary);
+  font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+/* a card, a sheet or a panel has the bottom of the map: the button waits */
+@media (max-width: 639px) {
+  .vt-map-page:has(.vt-card-bar) .vt-g3d-open, .vt-map-page:has(.vt-site-card) .vt-g3d-open,
+  .vt-map-page[data-vt-panel-open="true"] .vt-g3d-open, .vt-map-page[data-vt-search-open="true"] .vt-g3d-open,
+  .vt-map-page[data-vt-analyst-open="true"] .vt-g3d-open, .vt-map-page[data-vt-timescrub-open="true"] .vt-g3d-open { display: none; }
+}
+.vt-map-page:has(.vt-nuke-timebar) .vt-g3d-open { display: none; }

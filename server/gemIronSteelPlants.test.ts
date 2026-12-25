@@ -339,3 +339,13 @@ test("cachedGemIronSteelPlants: caches across calls (same object reference, pars
     _resetGemIronSteelPlantsCacheForTests();
   }
 });
+
+test("a plant GEM published in the wrong country is drawn at its town, and only while GEM still publishes that value", () => {
+  const { plants } = loadGemIronSteelPlants();
+  const at = (id: string) => { const p = plants.find((x) => x.id === id)!; return [p.lat, p.lon]; };
+  assert.deepEqual(at("P100001047682"), [30.1052, -90.9876]);
+  assert.deepEqual(at("P100001064479"), [37.8429, 46.834]);
+  assert.match(plants.find((x) => x.id === "P100001047682")!.coordinateAccuracy!, /town centre/);
+  const moved = normalizeIronSteelPlants([{ "GEM plant ID": "P100001047682", "Plant name (English)": "x", Coordinates: "30.1, -90.9" }]);
+  assert.deepEqual([moved[0].lat, moved[0].lon], [30.1, -90.9]);
+});

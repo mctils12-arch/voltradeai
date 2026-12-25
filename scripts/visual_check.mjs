@@ -17172,6 +17172,217 @@ async function main() {
                    tti: null, perf: {}, failures: vmFailures, warnings: [], info: { viewMemory: vmInfo } });
   }
 
+  // ARGO FLOAT CARD (2026-12-25, components/ArgoFloatPanel.tsx): a float's track on the map and its last dives' charts on
+  // its card. Fixture: float 4904000 as Ifremer answered that day. `--page argo` runs this battery alone.
+  if (!only || only === "data" || only === "argo") {
+    const aFailures = [], aInfo = {};
+    const fail = (m) => aFailures.push("argo: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const errs = [], asks = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    const entry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "ocean_sensors");
+    await page.route("**/api/data/layers", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "ocean_sensors"), entry] }) }));
+    await page.route("**/api/data/argo/**", (r) => { asks.push(r.request().url()); return r.fulfill({ contentType: "application/json", body: readFileSync(path.join(ROOT, "scripts", "fixtures", "argo_4904000.json")) }); });
+    const track = () => page.evaluate(() => ["argo-track-line", "argo-track-points", "argo-track-labels"].filter((l) => !!window.__vtMap.getLayer(l)).length);
+    try {
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.reload({ waitUntil: "load" });
+        for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break; await page.waitForTimeout(250); }
+        await page.waitForTimeout(1500);
+        if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        for (let round = 0; round < 10; round++) { const g = page.locator('.vt-layer-group-head[aria-expanded="false"]').first(); if (!(await g.count())) break; await g.click().catch(() => {}); await page.waitForTimeout(80); }
+        for (let round = 0; round < 10; round++) { const m = page.locator(".vt-layer-showmore").first(); if (!(await m.count())) break; await m.click().catch(() => {}); await page.waitForTimeout(100); }
+        if (!(await page.evaluate(() => !!window.__vtMap.getLayer("ocean-sensors"))) && !(await flip("ocean_sensors", true))) { fail(`${w}: the layer toggle never landed`); continue; }
+        if (w < 640) await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+        await page.locator('.vt-device-notice [aria-label="Dismiss"]').click({ timeout: 800 }).catch(() => {});
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-33.554, 38.637], zoom: 7, pitch: 0, bearing: 0 }));
+        for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => { try { return window.__vtMap.queryRenderedFeatures({ layers: ["ocean-sensors"] }).length > 0; } catch { return false; } })) break; }
+        await page.waitForTimeout(500);
+        asks.length = 0;
+        if (await track()) fail(`${w}: a track is drawn before a float is tapped`);
+        const at = await page.evaluate(() => { const p = window.__vtMap.project([-33.554, 38.637]), r = window.__vtMap.getContainer().getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; });
+        await page.mouse.click(at[0], at[1]);
+        if (!(await page.waitForSelector(".vt-argo-chart svg path", { timeout: 8000 }).catch(() => null))) { fail(`${w}: no charts on the card`); await page.screenshot({ path: path.join(OUT, `argo-${w}.png`) }); continue; }
+        await page.waitForTimeout(600);
+        const c = await page.evaluate(() => ({ lines: [...document.querySelectorAll(".vt-argo-chart")].map((f) => f.querySelectorAll("path").length), key: document.querySelectorAll(".vt-argo-key span").length, row: document.querySelector(".vt-argo-row")?.innerText,
+          over: [...document.querySelectorAll(".vt-argo svg, .vt-argo-row, .vt-argo-key")].some((e) => e.getBoundingClientRect().right > document.querySelector(".vt-site-card").getBoundingClientRect().right + 1), pageOver: document.documentElement.scrollWidth - innerWidth }));
+        aInfo[w] = { ...c, asks: asks.length, track: await track() };
+        if (c.lines.join() !== "6,6" || c.key !== 6) fail(`${w}: charts ${JSON.stringify(c)}`);
+        if (c.over || c.pageOver > 1) fail(`${w}: the section leaves the card`);
+        if (asks.length !== 1 || !/\/argo\/4904000$/.test(asks[0])) fail(`${w}: asks ${JSON.stringify(asks)}`);
+        if (aInfo[w].track !== 3) fail(`${w}: track layers ${aInfo[w].track}`);
+        await page.locator(".vt-argo").scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({ path: path.join(OUT, `argo-${w}.png`) });
+        await page.locator(".vt-argo-row button").click();
+        await page.waitForTimeout(1800);
+        if ((await track()) !== 3) fail(`${w}: Show track erased the track`);
+        if (await page.locator(".vt-argo").count()) fail(`${w}: Show track left the card over the map`);
+        await page.screenshot({ path: path.join(OUT, `argo-track-${w}.png`) });
+        await page.locator('[aria-label="Clear selection"]').first().click({ timeout: 2000 }).catch(() => fail(`${w}: no clear-selection button`));
+        await page.waitForTimeout(400);
+        if (await track()) fail(`${w}: the track stays after the float is let go`);
+        if (w >= 640) { // "Turn all off" (2026-12-25): everything but the satellite picture
+          await flip("rivergauges", true);
+          const b = page.locator("[data-vt-all-off]");
+          if (!(await b.count())) fail("no Turn all off button with two layers on"); else await b.click();
+          await page.waitForTimeout(900);
+          const left = await page.evaluate(() => [...document.querySelectorAll('[data-testid="layers-on-now"] [data-vt-layer]')].map((e) => e.getAttribute("data-vt-layer")));
+          if (left.join() !== "imagery") fail(`Turn all off left ${left.join()}`);
+          if (await page.evaluate(() => !!window.__vtMap.getLayer("ocean-sensors"))) fail("Turn all off left the ocean layer on the map");
+        }
+      }
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of errs) fail("pageerror: " + e);
+    console.log("\n[ARGO] " + JSON.stringify(aInfo) + (aFailures.length ? "\n  ✗ " + aFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-argo", width: 1440, label: "argo", screenshot: path.join(OUT, "argo-1440.png"), tti: null, perf: {}, failures: aFailures, warnings: [], info: { argo: aInfo } });
+  }
+
+
+  // GOOGLE 3D (2026-12-25, components/Google3dView.tsx): the owner's button over a city, the viewer in WebGL, and the way
+  // back. Google's own tiles may not be stored, so the tiles here are a stand-in city we made (scripts/fixtures/
+  // google3d_standin.glb: 25 boxes, Draco-compressed like Google's) at Uptown Charlotte. `--page google3d` runs this alone.
+  if (!only || only === "data" || only === "google3d") {
+    const g3Failures = [], g3Info = {};
+    const fail = (m) => g3Failures.push("google3d: " + m);
+    const { ctx, page } = await bootDemandPage(browser, port, 1);
+    const errs = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    const [LAT, LON] = [35.2271, -80.8431], rad = Math.PI / 180;
+    const [sa, ca, so, co] = [Math.sin(LAT * rad), Math.cos(LAT * rad), Math.sin(LON * rad), Math.cos(LON * rad)];
+    const N = 6378137 / Math.sqrt(1 - 0.00669437999014 * sa * sa);
+    const transform = [-so, co, 0, 0, -sa * co, -sa * so, ca, 0, ca * co, ca * so, sa, 0, N * ca * co, N * ca * so, N * (1 - 0.00669437999014) * sa, 1];
+    const box = [0, 0, 250, 1600, 0, 0, 0, 1600, 0, 0, 0, 260];
+    const ROOT3D = { asset: { version: "1.1" }, geometricError: 1e6, root: { boundingVolume: { box }, transform, geometricError: 1e5, refine: "REPLACE",
+      children: [{ boundingVolume: { box }, geometricError: 0, content: { uri: "/v1/3dtiles/datasets/CgA/files/city.glb?session=STANDIN" } }] } };
+    let refuse = false; const roots = [], tiles = [];
+    await page.route("**/api/auth/me", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }) }));
+    await page.route("**/api/data/3dtiles/status", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ enabled: true, available: true }) }));
+    await page.route("**/api/data/3dtiles/root", (r) => { roots.push(1); return refuse
+      ? r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "google 3dtiles root 404", google: { http: 404, status: "NOT_FOUND", reason: null, message: "Requested entity was not found." } }) })
+      : r.fulfill({ contentType: "application/json", body: JSON.stringify(ROOT3D) }); });
+    await page.route("**/api/data/3dtiles/proxy?**", (r) => { tiles.push(new URL(r.request().url()).searchParams.get("u")); return r.fulfill({ contentType: "model/gltf-binary", body: readFileSync(path.join(ROOT, "scripts", "fixtures", "google3d_standin.glb")) }); });
+    const openBtn = page.locator(".vt-g3d-open");
+    const go = async (z) => { await page.evaluate(([c, zz]) => window.__vtMap.jumpTo({ center: c, zoom: zz, pitch: 0, bearing: 0 }), [[LON, LAT], z]); await page.waitForTimeout(1200); };
+    const state = () => page.locator("[data-vt-google3d]").getAttribute("data-vt-google3d").catch(() => null);
+    const isTop = (sel) => page.evaluate((s) => { const b = document.querySelector(s); if (!b) return "missing"; const r = b.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === t || b.contains(t) ? "ok" : `covered by ${t?.className || t?.tagName}`; }, sel);
+    try {
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.reload({ waitUntil: "load" });
+        for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break; await page.waitForTimeout(250); }
+        await page.waitForTimeout(1500);
+        for (const b of ['.vt-device-notice [aria-label="Dismiss"]', '.vt-layer-panel [aria-label*="lose"]']) if (await page.locator(b).count()) await page.locator(b).first().click({ timeout: 1500 }).catch(() => {});
+        await page.waitForTimeout(300);
+        if (await page.locator(".vt-layer-panel").count()) await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+        await page.waitForTimeout(400);
+        roots.length = 0; tiles.length = 0;
+        await go(6);
+        if (await openBtn.count()) fail(`${w}: the button shows far out`);
+        await go(15);
+        if (!(await openBtn.count())) { fail(`${w}: no button over the city`); continue; }
+        const top = await isTop(".vt-g3d-open"); if (top !== "ok") fail(`${w}: the button is ${top}`);
+        await page.screenshot({ path: path.join(OUT, `google3d-button-${w}.png`) }).catch(() => {});
+        if (roots.length) fail(`${w}: Google was asked before the tap`);
+        await openBtn.click();
+        for (let i = 0; i < 80 && (await state()) !== "ready"; i++) await page.waitForTimeout(250);
+        await page.waitForTimeout(1500);
+        const shot = path.join(OUT, `google3d-${w}.png`);
+        await page.screenshot({ path: shot });
+        g3Info[w] = { state: await state(), roots: roots.length, tile: tiles[0], credit: await page.locator(".vt-g3d-credit").innerText() };
+        if (g3Info[w].state !== "ready") fail(`${w}: state ${g3Info[w].state}`);
+        if (roots.length !== 1) fail(`${w}: ${roots.length} root requests for one opening`);
+        if (!/session=STANDIN/.test(tiles[0] || "")) fail(`${w}: the tile request carries no session (${tiles[0]})`);
+        if (!/Google Maps/.test(g3Info[w].credit) || !/Stand-in data/.test(g3Info[w].credit)) fail(`${w}: credit line reads "${g3Info[w].credit}"`);
+        const x = await isTop(".vt-g3d-close"); if (x !== "ok") fail(`${w}: the close button is ${x}`);
+        // the drawn city, not an empty sky: the grey-red boxes and the green ground are both on screen
+        const px = await page.evaluate(async (b64) => { const im = new Image(); im.src = "data:image/png;base64," + b64; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+          const d = g.getImageData(0, 0, c.width, c.height).data; let green = 0, wall = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 1] > d[i] + 15 && d[i + 1] > d[i + 2] + 15) green++; else if (d[i] > d[i + 1] + 8 && d[i] > 60) wall++; } const n = d.length / 4; return { green: green / n, wall: wall / n }; }, readFileSync(shot).toString("base64"));
+        g3Info[w].px = px;
+        if (px.green < 0.1 || px.wall < 0.01) fail(`${w}: the city is not on screen ${JSON.stringify(px)}`);
+        const url = page.url();
+        await page.goBack(); await page.waitForTimeout(900);
+        if (await page.locator(".vt-g3d").count()) fail(`${w}: Back did not close the view`);
+        if (page.url() !== url) fail(`${w}: Back left the map`);
+        const at = await page.evaluate(() => { const c = window.__vtMap.getCenter(); return [c.lat, c.lng, window.__vtMap.getZoom()]; });
+        g3Info[w].back = at;
+        if (Math.abs(at[0] - LAT) > 0.01 || Math.abs(at[1] - LON) > 0.01 || Math.abs(at[2] - 15) > 2) fail(`${w}: the map came back at ${at}`);
+        // again: the held root is used
+        await go(15); await openBtn.click(); await page.waitForTimeout(2500);
+        if (roots.length !== 1) fail(`${w}: re-opening asked Google for a second root`);
+        await page.click(".vt-g3d-close"); await page.waitForTimeout(600);
+        if (await page.locator(".vt-g3d").count()) fail(`${w}: the close button did not close the view`);
+      }
+      refuse = true;
+      await page.reload({ waitUntil: "load" }); await page.waitForTimeout(4000);
+      await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+      await go(15);
+      await openBtn.click(); await page.waitForTimeout(2500);
+      g3Info.refused = await page.locator(".vt-g3d-msg").innerText().catch(() => "");
+      if (!/NOT_FOUND/.test(g3Info.refused) || !/billing/.test(g3Info.refused)) fail(`a refusal reads "${g3Info.refused}"`);
+      await page.screenshot({ path: path.join(OUT, "google3d-refused-390.png") }).catch(() => {});
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of errs) fail("pageerror: " + e);
+    console.log("\n[GOOGLE3D] " + JSON.stringify(g3Info) + (g3Failures.length ? "\n  ✗ " + g3Failures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-google3d", width: 1440, label: "google3d", screenshot: path.join(OUT, "google3d-1440.png"),
+                   tti: null, perf: {}, failures: g3Failures, warnings: [], info: { google3d: g3Info } });
+  }
+
+  // ── 3D CITY battery (2026-12-25; lib/citySplats): the real city files on the real map page, terrain on. The
+  // buildings must stand on screen, zooming out must not fetch, the switch must take them off, no page errors.
+  if (!only || only === "data" || only === "city") {
+    const cFailures = [], cInfo = {};
+    const fail = (m) => cFailures.push("city: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const errs = [], asked = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    page.on("request", (r) => { if (r.url().includes("/splats/")) asked.push(r.url().split("/").pop()); });
+    try {
+      // the terrain source, answered flat at Uptown's 214 m (terrarium: 128*256 + 214 - 32768)
+      const flat = Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); g.fillStyle = "rgb(128,214,0)"; g.fillRect(0, 0, 256, 256); return c.toDataURL("image/png").split(",")[1]; }), "base64");
+      await page.route("**tiles.mapterhorn.com/**", (r) => r.request().url().includes("tilejson")
+        ? r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ tilejson: "3.0.0", tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"], minzoom: 0, maxzoom: 12, tileSize: 256, encoding: "terrarium" }) })
+        : r.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: flat }));
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        if (!(await page.locator('[data-vt-layer="terrain"]').count())) await page.click(".vt-map-fab", { timeout: 2000 });
+        await page.waitForTimeout(400);
+        if (!(await flip("terrain", true))) { fail(`${w}: could not turn terrain on`); continue; }
+        for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtCity)); i++) await page.waitForTimeout(250);
+        if (!(await page.evaluate(() => !!window.__vtCity))) { fail(`${w}: no city layer with terrain on`); continue; }
+        await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+        asked.length = 0;
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80.8425, 35.2245], zoom: 9, pitch: 0 }));
+        await page.waitForTimeout(1500);
+        if (asked.length) fail(`${w}: fetched ${asked} while zoomed out`);
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80.8425, 35.2245], zoom: 15.2, pitch: 62, bearing: -35 }));
+        await page.waitForTimeout(1000);
+        const before = await page.screenshot();
+        for (let i = 0; i < 160 && (await page.evaluate(() => window.__vtCity?.draw?.meshes?.length ?? 0)) < 2; i++) { if (await page.evaluate(() => window.__vtCity?.status.state === "error")) break; await page.waitForTimeout(500); }
+        await page.waitForTimeout(12000);
+        const shot = path.join(OUT, `city-${w}.png`), after = await page.screenshot({ path: shot });
+        const px = await page.evaluate(async ([a, b]) => { const rd = async (x) => { const im = new Image(); im.src = "data:image/png;base64," + x; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
+          const A = await rd(a), B = await rd(b); let n = 0; for (let i = 0; i < A.length; i += 4) if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 60) n++; return n / (A.length / 4); }, [before.toString("base64"), after.toString("base64")]);
+        const st = await page.evaluate(() => ({ status: window.__vtCity.status, splats: window.__vtCity.draw?.count, order: window.__vtMap.style._order.indexOf("vt-city-splats") }));
+        cInfo[w] = { changed: +px.toFixed(3), ...st, asked: [...asked] };
+        if (st.status.state !== "on") fail(`${w}: state ${JSON.stringify(st.status)}`);
+        if (px < 0.15) fail(`${w}: the city changed only ${(px * 100).toFixed(1)}% of the screen`);
+        // terrain off takes the city with it and frees it
+        await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => fail(`${w}: no layers button over the city`));
+        await page.waitForTimeout(400);
+        await flip("terrain", false); await page.waitForTimeout(1500);
+        if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city-splats"))) fail(`${w}: terrain off, city still on the map`);
+      }
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of errs) fail("pageerror: " + e);
+    console.log("\n[CITY] " + JSON.stringify(cInfo) + (cFailures.length ? "\n  ✗ " + cFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-city", width: 1440, label: "city", screenshot: path.join(OUT, "city-1440.png"), tti: null, perf: {}, failures: cFailures, warnings: [], info: { city: cInfo } });
+  }
+
   // ── CAMERAS battery (item 22, 2026-12-16; lib/cameras.ts, lib/camerasLayer.ts, components/CameraViewer.tsx) ──
   // Mike: "on the road it shows the pinpoint of the camera, and the arrow of the direction ... As you zoom in
   // you get more detail; when you move away, it goes away to a degree." Fixture catalog (3 cameras near Oakland:
@@ -17189,6 +17400,7 @@ async function main() {
     const camErrors = [];
     page.on("pageerror", (e) => camErrors.push(e.message));
     const realEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "cameras_caltrans");
+    const secondEntry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "cameras_wsdot");
     const mk = (id, name, lat, lon, heading, inService) => ({
       id: "caltrans:" + id, source: "caltrans", source_id: id, name, src_lat: lat, src_lon: lon, lat, lon,
       snapped: false, snap_m: null, snap_ref: null, heading_deg: heading, heading_field: heading == null ? null : "fixture",
@@ -17198,7 +17410,7 @@ async function main() {
     const camFixture = { kind: "raw", count: 3, sources: [{ id: "caltrans", label: "Caltrans (California DOT)", credit: "Caltrans CWWP2 — California Department of Transportation", commercial_ok: true, terms_url: "https://dot.ca.gov/programs/traffic-operations/traveler-information/cwwp", count: 3, fetched_at: new Date().toISOString(), error: null }],
       cameras: [mk("d4-a", "TV102 -- I-580 : West of SR-24", 37.82539, -122.27291, 135, true), mk("d4-b", "TV103 -- I-580 : Harrison St", 37.8178, -122.2600, null, true), mk("d4-c", "TV104 -- I-580 : Lakeshore", 37.8135, -122.2480, null, false)] };
     await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
-      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry] }) }));
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers, realEntry, secondEntry] }) }));
     await page.route(/\/api\/data\/cameras(\?|$)/, (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify(camFixture) }));
     const stillCalls = [];
     const STILL = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAUAAAADwCAIAAAD+Tyo8AAACMklEQVR42u3TsQmAQBAAwa/EAgQzEUEjA8HEUCt4S7AE6xa8JjwYmAoWtjTdCiRVJAADAwYGDAwGBgwMGBgwMBgYMDBgYDAwYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDgG7idDiApA4OBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAQAw/bBSRlYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgMDBgYMDBgYDAwYGDAwYGAwMGBgwMBgYMDAgIEBA4OBAQMDBgZi4OW8gaQMDAYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwEAMvNcHSMrAYGDAwICBwcCAgQEDAwYGAwMGBgwMBgYMDBgYMDAYGDAwYGDAwGBgwMCAgcHAgIEBAwMGBgMDBgYMDMTA/TgDSRkYDAwYGDAwGBgwMGBgwMBgYMDAgIHBwICBAQMDBgYDAwYGDAwYGAwMGBgwMBgYMDBgYMDAYGDAwICBAQODgQEDAwYGAwMGBgwMGBgMDBgYMDAYWAUwMGBgwMBgYMDAgIEBA4OBAQMDBgYDAwYGDAwYGAwMGBgwMGBgMDBgYMDAYGDAwICBAQODgQEDAwYGDAwGBgwMGBgMDBgYMDBgYDAwYGDAwGBgwMCAgQEDg4EBAwMGBgwMBgZ+4AWA4Zug9lHIDwAAAABJRU5ErkJggg==", "base64");
@@ -17311,6 +17523,26 @@ async function main() {
         if (w === 390 && vb && vb.h > 844 * 0.6) fail("the phone viewer is not a small floating panel (h=" + vb.h + ")");
         await page.screenshot({ path: path.join(OUT, "data-cameras-viewer-" + w + ".png") }).catch(() => {});
       }
+      // full screen (2026-12-25, his phone): the site's top bar covered the viewer's own buttons, so it could not be closed.
+      // elementFromPoint is the test: visible is not enough, the button must be what a finger lands on.
+      {
+        const isTop = (label) => page.evaluate((l) => { const b = document.querySelector(`[data-vt-camera-viewer] [aria-label="${l}"]`); if (!b) return "missing"; const r = b.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === t || b.contains(t) ? "ok" : `covered by ${t?.className || t?.tagName}`; }, label);
+        const full = () => page.locator(".vt-cam-viewer--expanded").count();
+        const urlBefore = page.url();
+        const ways = [["Restore button", () => page.click('[aria-label="Restore floating viewer"]', { timeout: 2000 })], ["Back button", () => page.goBack()], ["Escape", () => page.keyboard.press("Escape")]];
+        for (const [name, leave] of ways) {
+          await page.click('[aria-label="Expand to full screen"]', { timeout: 2000 }).catch(() => fail(`full screen (${name}): the expand button could not be clicked`));
+          await page.waitForTimeout(300);
+          if (!(await full())) fail(`full screen (${name}): did not open`);
+          for (const b of ["Close camera viewer", "Restore floating viewer"]) { const s = await isTop(b); if (s !== "ok") fail(`full screen: "${b}" is ${s}`); }
+          if (name === "Restore button") await page.screenshot({ path: path.join(OUT, `camera-fullscreen-${page.viewportSize().width}.png`) }).catch(() => {});
+          await leave().catch((e) => fail(`full screen (${name}): ${String(e).slice(0, 120)}`));
+          await page.waitForTimeout(400);
+          if (await full()) fail(`full screen (${name}): did not return to the small viewer`);
+          if ((await page.locator("[data-vt-camera-viewer]").count()) !== 1) fail(`full screen (${name}): the small viewer is gone`);
+          if (page.url() !== urlBefore) fail(`full screen (${name}): left the map page`);
+        }
+      }
       await page.setViewportSize({ width: 1440, height: 900 });
       await page.waitForTimeout(500);
       const n = stillCalls.length;
@@ -17324,8 +17556,76 @@ async function main() {
       await page.waitForTimeout(800);
       const off = await mapState();
       if (off.layers.length || off.src) fail("switched off, the map still holds " + JSON.stringify(off));
+      // ALL CAMERAS: one switch turns every camera source on, then clears the family
+      const master = page.locator('[data-vt-layer="cameras_all"] [role="switch"]');
+      const picks = () => page.evaluate(() => ["cameras_caltrans", "cameras_wsdot"].map((id) => document.querySelector(`[data-vt-layer="${id}"] [role="switch"]`)?.getAttribute("aria-checked")));
+      if (!(await master.count())) fail("no All cameras switch in the Cameras group");
+      else {
+        for (const [w, h] of [[1440, 900], [390, 844]]) {
+          await page.setViewportSize({ width: w, height: h });
+          await page.waitForTimeout(700);
+          if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+          await master.scrollIntoViewIfNeeded();
+          const calls = catalogCalls.length;
+          await master.click();
+          await page.waitForTimeout(900);
+          await master.scrollIntoViewIfNeeded();
+          const on = await picks();
+          camInfo["all" + w] = { on, requests: catalogCalls.length - calls };
+          if (on.some((v) => v !== "true")) fail("All cameras on at " + w + ": sources read " + JSON.stringify(on));
+          if (catalogCalls.length - calls !== 1) fail("All cameras made " + (catalogCalls.length - calls) + " catalog requests, not 1");
+          await page.screenshot({ path: path.join(OUT, "data-cameras-all-" + w + ".png") }).catch(() => {});
+          await master.click();
+          await page.waitForTimeout(700);
+          const cleared = await picks();
+          if (cleared.some((v) => v !== "false")) fail("All cameras off at " + w + ": sources read " + JSON.stringify(cleared));
+        }
+      }
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    // CAMERA WALL: with /cameras open in a second window, a camera clicked on the map lands there, not in a floating viewer
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await flip("cameras_caltrans", true);
+      const wall = await ctx.newPage();
+      wall.on("pageerror", (e) => camErrors.push("wall: " + e.message));
+      await wall.route("**/api/data/cameras/still/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: STILL }));
+      await wall.setViewportSize({ width: 1280, height: 760 });
+      await wall.goto(new URL("/cameras", page.url()).href, { waitUntil: "load" });
+      await wall.waitForSelector("[data-vt-camera-wall]", { timeout: 10_000 });
+      await wall.screenshot({ path: path.join(OUT, "data-camera-wall-empty-1280.png") }).catch(() => {});
+      await page.bringToFront();
+      await settle([-122.2665, 37.8215], 13);
+      for (const [lon, lat] of [[-122.27291, 37.82539], [-122.2600, 37.8178]]) {
+        const pt = await page.evaluate(([x, y]) => { const q = window.__vtMap.project([x, y]); const r = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: r.left + q.x, y: r.top + q.y }; }, [lon, lat]);
+        await page.mouse.click(pt.x, pt.y);
+        await page.waitForTimeout(700);
+      }
+      camInfo.wall = { tiles: await wall.locator("[data-vt-wall-tile]").count(), floating: await page.locator("[data-vt-camera-viewer]").count() };
+      if (camInfo.wall.tiles !== 2) fail("camera wall shows " + camInfo.wall.tiles + " of 2 picked cameras");
+      if (camInfo.wall.floating) fail("a floating viewer opened while the wall was open");
+      // fill it to eight, then look at every width
+      await wall.bringToFront();
+      await wall.evaluate(() => { const w = JSON.parse(localStorage.getItem("vt-camera-wall-v1")); const all = Array.from({ length: 8 }, (_, i) => ({ ...w[i % 2], id: w[i % 2].id + (i < 2 ? "" : "-" + i), name: "Camera " + (i + 1) })); localStorage.setItem("vt-camera-wall-v1", JSON.stringify(all)); });
+      await wall.reload({ waitUntil: "load" });
+      for (const [w, h, want] of [[1920, 1000, 8], [1280, 760, 8], [390, 844, 2]]) {
+        await wall.setViewportSize({ width: w, height: h });
+        await wall.waitForTimeout(900);
+        const m = await wall.evaluate(() => ({ n: document.querySelectorAll("[data-vt-wall-tile]").length, over: document.documentElement.scrollWidth - window.innerWidth,
+          cut: Array.from(document.querySelectorAll("[data-vt-wall-tile]")).some((t) => { const r = t.getBoundingClientRect(); return r.bottom > window.innerHeight + 1 || r.right > window.innerWidth + 1 || r.height < 80; }) }));
+        camInfo["wall" + w] = m;
+        if (m.n !== want || m.over > 1 || m.cut) fail("camera wall at " + w + ": " + JSON.stringify(m));
+        await wall.screenshot({ path: path.join(OUT, "data-camera-wall-" + w + ".png") }).catch(() => {});
+      }
+      await wall.close();
+      await page.bringToFront();
+      const pt = await page.evaluate(() => { const q = window.__vtMap.project([-122.2600, 37.8178]); const r = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: r.left + q.x, y: r.top + q.y }; });
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(700);
+      if ((await page.locator("[data-vt-camera-viewer]").count()) !== 1) fail("with the wall closed, a click no longer opens the floating viewer");
+    } catch (e) {
+      fail("wall battery crashed: " + String(e?.message || e).split("\n")[0]);
     }
     for (const e of camErrors) fail("pageerror: " + e);
     console.log("\n[CAMERAS] " + JSON.stringify(camInfo) + (camFailures.length ? "\n  ✗ " + camFailures.join("\n  ✗ ") : ""));

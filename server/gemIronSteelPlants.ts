@@ -197,6 +197,13 @@ export function classifyProductionTechnology(raw: string | null | undefined): St
   return "other";
 }
 
+interface PositionFix { from: string; to: [number, number]; place: string }
+/** Audited corrections (datacore/gem/position_fixes.json, scripts/position_audit.py). */
+export function loadPositionFixes(fp: string = repoDataPath("datacore/gem/position_fixes.json")): Record<string, PositionFix> {
+  try { return JSON.parse(fs.readFileSync(fp, "utf8")).fixes ?? {}; }
+  catch (e) { console.warn("[gem] position_fixes.json unreadable, positions shown as published", e); return {}; }
+}
+
 /** Normalizes the release's raw per-row columns into the clean API
  *  schema. Drops rows with no usable coordinates, no name, or no id —
  *  nothing to key or place on a map (same drop-not-infer rule as
@@ -208,12 +215,14 @@ export function classifyProductionTechnology(raw: string | null | undefined): St
 export function normalizeIronSteelPlants(
   rows: Record<string, unknown>[],
   unitsByPlantId?: Map<string, SteelFurnaceUnit[]>,
+  fixes: Record<string, PositionFix> = loadPositionFixes(),
 ): IronSteelPlant[] {
   const out: IronSteelPlant[] = [];
   for (const r of rows || []) {
     const id = toStrOrNull(r["GEM plant ID"]);
     const name = toStrOrNull(r["Plant name (English)"]);
-    const coords = parseGemCoordinates(r["Coordinates"]);
+    const fix = id && fixes[id]?.from === r["Coordinates"] ? fixes[id] : null; // off once GEM changes the value
+    const coords = fix ? { lat: fix.to[0], lon: fix.to[1] } : parseGemCoordinates(r["Coordinates"]);
     if (!id || !name || !coords) continue;
     const technologyRaw = toStrOrNull(r["Main production equipment"]);
     out.push({
@@ -226,7 +235,7 @@ export function normalizeIronSteelPlants(
       region: toStrOrNull(r["Region"]),
       municipality: toStrOrNull(r["Municipality"]),
       subnationalUnit: toStrOrNull(r["Subnational unit"]),
-      coordinateAccuracy: toStrOrNull(r["Coordinate accuracy"]),
+      coordinateAccuracy: fix ? `town centre (${fix.place}); GEM's published point was in the wrong country` : toStrOrNull(r["Coordinate accuracy"]),
       workforceSize: toNumOrNull(r["Workforce size"]),
       startDate: toDateOrNull(r["Start date"]),
       retiredDate: toDateOrNull(r["Retired date"]),

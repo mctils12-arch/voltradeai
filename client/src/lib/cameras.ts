@@ -71,9 +71,26 @@ export function sourceOfLayer(layerId: string): string | null {
   return layerId.startsWith(CAMERA_LAYER_PREFIX) ? layerId.slice(CAMERA_LAYER_PREFIX.length) : null;
 }
 
+/** The one switch for every camera source reads ON only when every source is on. */
+export function allCamerasOn(enabled: Record<string, boolean>, ids: readonly string[]): boolean {
+  return ids.length > 0 && ids.every((id) => !!enabled[id]);
+}
+
+/** Next `enabled` state for that switch. ON: every camera source in the registry.
+ *  OFF: every cameras_* key, including one saved from an older registry.
+ *  Input is never mutated; other layers are untouched. */
+export function setAllCameras(enabled: Record<string, boolean>, ids: readonly string[], on: boolean): Record<string, boolean> {
+  const next = { ...enabled };
+  if (!on) for (const k of Object.keys(next)) if (k.startsWith(CAMERA_LAYER_PREFIX)) next[k] = false;
+  for (const id of ids) next[id] = on;
+  return next;
+}
+
 export const CAMERA_COLOR = "#38bdf8";
 export const CAMERA_OUT_COLOR = "#64748b";
 export const CAMERA_ICON = "vt-camera";
+/** direction not published: a round icon that points nowhere */
+export const CAMERA_ROUND_ICON = "vt-camera-round";
 export const CAMERA_ARROW_ICON = "vt-camera-arrow";
 
 // ── icon + features ────────────────────────────────────────────────────
@@ -84,7 +101,7 @@ export interface CameraIcon { icon: string; rotate: number; arrow: boolean }
  *  unknown heading -> un-rotated, no arrow. */
 export function cameraIconFor(c: Pick<Camera, "heading_deg">): CameraIcon {
   const h = c.heading_deg;
-  if (h == null || !Number.isFinite(h)) return { icon: CAMERA_ICON, rotate: 0, arrow: false };
+  if (h == null || !Number.isFinite(h)) return { icon: CAMERA_ROUND_ICON, rotate: 0, arrow: false };
   return { icon: CAMERA_ICON, rotate: ((h % 360) + 360) % 360, arrow: true };
 }
 
@@ -193,7 +210,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
       id: ids.clusters, type: "symbol", source: ids.src, minzoom: T.clusterMin - T.fade / 2, maxzoom: T.clusterMaxZoom + 1,
       filter: ["has", "point_count"],
       layout: {
-        "icon-image": CAMERA_ICON, "icon-size": 0.42, "icon-allow-overlap": false,
+        "icon-image": CAMERA_ROUND_ICON, "icon-size": 0.42, "icon-allow-overlap": false,
         "text-field": ["get", "point_count_abbreviated"], "text-size": 10, "text-offset": [0.9, -0.6], "text-anchor": "left",
         "text-allow-overlap": false, "text-optional": true,
       },
@@ -208,7 +225,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
       id: ids.icons, type: "symbol", source: ids.src, minzoom: T.clusterMin - T.fade / 2,
       filter: ["!", ["has", "point_count"]],
       layout: {
-        "icon-image": CAMERA_ICON,
+        "icon-image": ["case", ["==", ["get", "dir"], 1], CAMERA_ICON, CAMERA_ROUND_ICON],
         "icon-rotate": ["get", "rot"],
         "icon-rotation-alignment": "map",
         "icon-size": ["interpolate", ["linear"], ["zoom"], T.clusterMin, 0.35, T.individualMin, 0.6, T.detailMin, 0.85],
@@ -343,6 +360,8 @@ export function fmtAge(ms: number | null): string {
 export interface Box { left: number; top: number; width: number; height: number }
 
 export const MAX_VIEWERS = 4;
+/** A phone fits two (owner, 2026-12-25). */
+export function viewerCap(vw: number): number { return vw < 768 ? 2 : MAX_VIEWERS; }
 export const VIEWER_STACK_PX = 28;
 export const VIEWER_MIN = { width: 200, height: 170 } as const;
 export const VIEWER_MARGIN = 8;
@@ -461,7 +480,7 @@ const emit = () => { for (const f of listeners) f(); };
 export function rememberCameras(cams: readonly Camera[]): void { for (const c of cams) camById.set(c.id, c); }
 export function cameraById(id: string): Camera | undefined { return camById.get(id); }
 export function allCameras(): Camera[] { return Array.from(camById.values()); }
-export function openCameraViewer(id: string): void { openIds = openViewerList(openIds, id); emit(); }
+export function openCameraViewer(id: string): void { openIds = openViewerList(openIds, id, viewerCap(typeof window === "undefined" ? 1440 : window.innerWidth)); emit(); }
 export function closeCameraViewer(id: string): void { openIds = openIds.filter((x) => x !== id); emit(); }
 export function closeAllCameraViewers(): void { if (openIds.length) { openIds = []; emit(); } }
 export function openCameraViewers(): readonly string[] { return openIds; }

@@ -35,6 +35,13 @@ def test_inside_claim_is_not_flagged_and_aliases_resolve():
     assert found == [] and stats["judged"] == 3
 
 
+def test_a_dependency_listed_first_does_not_take_its_sovereigns_name():
+    b = g.Boundaries(admin0={"features": [
+        {"properties": {"ISO_A2": "SX", "ADM0_A3": "SXM", "NAME": "Sint Maarten", "SOVEREIGNT": "Netherlands"}, "geometry": _sq(-64, 18, -63, 19)},
+        {"properties": {"ISO_A2": "NL", "ADM0_A3": "NLD", "NAME": "Netherlands", "SOVEREIGNT": "Netherlands"}, "geometry": _sq(3, 50, 7, 54)}]}, admin1=ADMIN1)
+    assert b.country_key("Netherlands") == "NL"
+
+
 def test_contradiction_is_diagnosed():
     recs = [{"name": "swapped", "lat": 45, "lon": 25, "country": "SA"},        # valid but swapped
             {"name": "swapped-oor", "lat": -116, "lon": 37, "country": "US"},  # lat out of range

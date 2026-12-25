@@ -24,3 +24,5 @@ pmtiles             # scripts/faa_charts/ (FAA chart bake: PMTiles writer/reader
 mapbox-vector-tile  # scripts/roads_build.py (MVT encode for the roads tileset bake; build-time only)
 boto3               # scripts/faa_charts/run.py (publish baked charts to the public tiles bucket, S3 API)
 botocore            # scripts/faa_charts/run.py (boto3's transfer config; installed with boto3)
+laspy[lazrs]        # scripts/city_splats/fetch.py (reads the laser scan)
+pyproj              # scripts/city_splats (map coordinates)

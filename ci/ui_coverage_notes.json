@@ -105,18 +105,6 @@
    "plumbing",
    "internal scope list for the world feed"
   ],
-  "GET /api/data/3dtiles/status": [
-   "plumbing",
-   "3D tiles status: key set, last root attempt and its reason, budget; public, spends nothing; no UI (not wired)"
-  ],
-  "GET /api/data/3dtiles/root": [
-   "plumbing",
-   "no UI (not wired; owner-only): owner session or diag token, billable root request"
-  ],
-  "GET /api/data/3dtiles/proxy": [
-   "plumbing",
-   "no UI (not wired; owner-only): child-tile proxy, owner session or diag token"
-  ],
   "GET /api/data/aircraft/hexes": [
    "plumbing",
    "internal lookup for scripts/build_entity_spine.py; built in the background, 503 warming until the first archive pass"
@@ -185,7 +173,10 @@
    "partial",
    "A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps."
   ],
-  "GET /api/data/polar/status": ["plumbing", "What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10)."],
+  "GET /api/data/polar/status": [
+   "plumbing",
+   "What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10)."
+  ],
   "GET /api/data/disruptions": [
    "missing",
    "RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet."

@@ -1,0 +1,19 @@
+/* Argo float section of the map card (ArgoFloatPanel.tsx). */
+.vt-argo { padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 13px; }
+.vt-argo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; line-height: 1.4; }
+.vt-argo b { color: var(--text-primary); font-weight: 600; }
+.vt-argo button, .vt-argo-note button {
+  min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent;
+  color: var(--accent-bright); font-size: 13px; cursor: pointer; white-space: nowrap;
+}
+.vt-argo-key { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vt-argo-key span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.vt-argo-key i { width: 14px; height: 3px; border-radius: 2px; }
+.vt-argo-chart { margin: 12px 0 0; }
+.vt-argo-chart figcaption { color: var(--text-primary); font-weight: 600; font-size: 13px; }
+.vt-argo-chart svg { display: block; width: 100%; max-width: 420px; height: auto; overflow: visible; }
+.vt-argo-chart path { fill: none; stroke-linejoin: round; }
+.vt-argo-chart .grid { stroke: var(--border-subtle); stroke-width: 1; }
+.vt-argo-chart text { fill: var(--text-tertiary); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.vt-argo-src { margin-top: 8px; color: var(--text-tertiary); font-size: 11.5px; line-height: 1.4; }
+.vt-argo-note { padding: 12px 14px; color: var(--text-tertiary); font-size: 13px; }

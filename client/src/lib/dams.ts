@@ -25,6 +25,7 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/dams.test.ts`.
 
+import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
 import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
 
@@ -126,7 +127,7 @@ export function damLayerDef(): Record<string, unknown> {
     paint: {
       "icon-color": damColorExpression(),
       "icon-halo-color": "#0b1220", "icon-halo-width": 1,
-      "icon-opacity": ["case", ["<=", ["coalesce", ["get", "pq"], 4], DAM_APPROX_DECIMALS], DAM_APPROX_OPACITY, 1],
+      "icon-opacity": ["case", doubtExpression("dams", "id"), DOUBT_OPACITY, ["<=", ["coalesce", ["get", "pq"], 4], DAM_APPROX_DECIMALS], DAM_APPROX_OPACITY, 1],
     },
   };
 }
@@ -207,6 +208,8 @@ export function damPositionConfidence(pq: unknown): { approximate: boolean; text
 
 export interface DamCard {
   title: string; subtitle: string; body: string;
+  /** the folded card's one line: what this dam is, before its numbers */
+  peek: string;
   stats: { label: string; value: string }[]; facts: { label: string; value: string }[];
   sourceTag: string; sourceUrl: string;
 }
@@ -217,7 +220,8 @@ export function damDetail(p: DamProps, dataAsOf?: string | null, units: UnitSyst
   const nh = num(p.nh), dh = num(p.dh), sto = num(p.sto), md = num(p.md), yc = num(p.yc);
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
-  const pos = damPositionConfidence(p.pq);
+  const doubt = positionDoubt("dams", p.id);
+  const pos = doubt ? { approximate: true, text: doubt } : damPositionConfidence(p.pq);
 
   add("Hazard potential if the dam failed (not a condition rating)", DAM_HAZARD_LABEL[hz]);
   const cond = str(p.ca);
@@ -263,8 +267,10 @@ export function damDetail(p: DamProps, dataAsOf?: string | null, units: UnitSyst
     "Owner names are not shown (owner type only).",
   ].filter(Boolean).join("\n\n");
   const title = str(p.n) || (str(p.id) ? `Dam ${str(p.id)}` : "Dam");
-  const subtitle = [DAM_KIND_LABEL[kind].split(" (")[0], `${DAM_HAZARD_SHORT[hz]} hazard potential`, str(p.st)].filter(Boolean).join(" · ");
-  return { title, subtitle, body, stats, facts, sourceTag: "USACE NID", sourceUrl: DAM_SOURCE_URL };
+  const subtitle = [DAM_KIND_LABEL[kind].split(" (")[0], str(p.pp), `${DAM_HAZARD_SHORT[hz]} hazard potential`, str(p.st)].filter(Boolean).join(" · ");
+  const owner = str(p.ow);
+  const peek = [str(p.ty) ? `${str(p.ty)} dam` : "Dam", str(p.pp), owner ? `${owner} owner` : null, doubt ? "Location uncertain" : null].filter(Boolean).join(" · ");
+  return { title, subtitle, peek, body, stats, facts, sourceTag: "USACE NID", sourceUrl: DAM_SOURCE_URL };
 }
 
 /** Status line: counts and the data's date (RENDERING & MOTION LAW V). */
