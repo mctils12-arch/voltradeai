@@ -7029,13 +7029,13 @@
   "powerplants": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "powerplants",
-   "version": "20261225T144749Z-a43cdce3",
+   "version": "20261225T150526Z-681f944a",
    "status": "published",
-   "built_at": "2026-12-25T14:47:49Z",
+   "built_at": "2026-12-25T15:05:26Z",
    "builder": {
     "script": "scripts/powerplants_refresh.py",
-    "git_sha": "05a377883839e368d685e9c71dbceba03cbae65b",
-    "git_dirty": false
+    "git_sha": "dacc1a81664920bfe4228bd44c7c72b4ebd27310",
+    "git_dirty": true
    },
    "sources": [
     {
@@ -7071,21 +7071,21 @@
    "artifacts": [
     {
      "path": "datacore/powerplants/us_power_plants.json",
-     "bytes": 1197871,
-     "sha256": "dc3f46c751ee447eaaa0619afd1bae891824be61688ad76d80c4af7153ab435e"
+     "bytes": 1197918,
+     "sha256": "798e74fbe9aee76689abc10846d7a457e22e84243592c1919af80388f1603eb5"
     }
    ],
-   "bytes": 1197871,
-   "content_hash": "sha256:a43cdce38b0dc800711de6af8dd3c4779cc1d996c4a1c7edfcb90cca3e60f9ff",
-   "previous_version": "20260914T003420Z-4a101b66",
+   "bytes": 1197918,
+   "content_hash": "sha256:681f944a2686fa71640f764ac6782b910192c7946976a337072145f84afda908",
+   "previous_version": "20261225T144749Z-a43cdce3",
    "guard": {
     "verdict": "passed",
     "checks": [
      {
       "metric": "feature_count",
-      "previous": 14428,
+      "previous": 14677,
       "new": 14677,
-      "drop": -0.0173,
+      "drop": 0.0,
       "limit": 0.05,
       "ok": true
      },

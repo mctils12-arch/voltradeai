@@ -147,6 +147,23 @@ def build(gppd, sheets, monthly):
                     "held_back_until_imagery_verified": [{"name": p[0], "mw": p[1], "fuel": p[2]} for p in held]}
 
 
+def manifest_inputs(doc):
+    """The dataset manifest's inputs, read from the built file itself."""
+    year = doc["editions"]["eia860"]
+    my, mm = map(int, doc["editions"]["eia860m"].split("-"))
+    return {
+        "licence": "CC BY 4.0 (WRI GPPD); public domain (EIA-860)", "attribution": doc["source"],
+        "feature_count": len(doc["plants"]), "coverage": {"verified": doc["verified_count"]},
+        "sources": [
+            {"id": "gppd", "name": "WRI Global Power Plant Database v1.3.0", "as_of": None, "licence": "CC BY 4.0"},
+            {"id": "eia860", "name": f"EIA-860 annual, {year}", "as_of": f"{year}-12-31", "licence": "public domain",
+             "max_age_h": 17520, "max_age_note": "EIA publishes one final annual file, about nine months after the year ends"},
+            {"id": "eia860m", "name": "EIA-860M monthly", "as_of": month_end(my, mm), "licence": "public domain",
+             "max_age_h": 2880, "max_age_note": "EIA publishes each month about four weeks after it ends"},
+        ],
+    }
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--cache", help="directory for downloads (reused when present)")
@@ -168,6 +185,7 @@ def main(argv=None):
                 "solar and wind capacity from EIA-860M. Other fuels keep GPPD's capacity. row[6]=1 means position imagery-verified, "
                 "0 means as the registry reports it. Rebuilt on a schedule by " + BUILDER + ".",
         "source": "Global Power Plant Database v1.3.0 (WRI, CC BY 4.0) + EIA-860",
+        "editions": {"eia860": year, "eia860m": f"{my}-{mm:02d}"},
         "fuels": ["nuclear", "coal", "gas", "oil", "hydro", "wind", "solar", "other"],
         "count": len(plants), "verified_count": sum(p[6] for p in plants), "plants": plants,
     }
@@ -175,17 +193,8 @@ def main(argv=None):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, separators=(",", ":"))
     dm = _load("dataset_manifest")
-    m = dm.publish_repo_build(
-        DATASET_ID, [(OUT_REL, tmp)], built_at=dm.utc_now_iso(), builder_script=BUILDER, override_reason=args.allow_shrink,
-        licence="CC BY 4.0 (WRI GPPD); public domain (EIA-860)", attribution=out["source"],
-        feature_count=len(plants), coverage={"verified": out["verified_count"]},
-        sources=[
-            {"id": "gppd", "name": "WRI Global Power Plant Database v1.3.0", "as_of": None, "licence": "CC BY 4.0"},
-            {"id": "eia860", "name": f"EIA-860 annual, {year}", "as_of": f"{year}-12-31", "licence": "public domain",
-             "max_age_h": 17520, "max_age_note": "EIA publishes one final annual file, about nine months after the year ends"},
-            {"id": "eia860m", "name": "EIA-860M monthly", "as_of": month_end(my, mm), "licence": "public domain",
-             "max_age_h": 2880, "max_age_note": "EIA publishes each month about four weeks after it ends"},
-        ])
+    m = dm.publish_repo_build(DATASET_ID, [(OUT_REL, tmp)], built_at=dm.utc_now_iso(), builder_script=BUILDER,
+                              override_reason=args.allow_shrink, **manifest_inputs(out))
     print(json.dumps({**report, "plants": len(plants), "status": m["status"], "version": m["version"]}, indent=1))
     if m["status"] == "rejected":
         raise SystemExit("refused by the shrink guard: " + str(m["guard"]["reason"]))
