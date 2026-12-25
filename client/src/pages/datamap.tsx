@@ -103,6 +103,8 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // W3 TIME SCRUBBER (console charter): lazy chunk, same zero-cost-when-off
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
+const ArgoFloatPanel = lazy(() => import("@/components/ArgoFloatPanel"));
+const ArgoTrack = lazy(() => import("@/components/ArgoFloatPanel").then((m) => ({ default: m.ArgoTrack })));
 const Google3dButton = lazy(() => import("@/components/Google3dButton")); // owner only; the 3D code itself loads on the tap
 // REGION PICKER (2026-12-15): loaded with its shapes only when opened
 const RegionPicker = lazy(() => import("@/components/RegionPicker"));
@@ -630,6 +632,7 @@ interface Detail {
    *  (design 1a: ALT · SPEED · INCL · PERIOD). Values pre-formatted through
    *  lib/units.ts where a unit applies. Cards WITHOUT stats default their
    *  Details open (content still scrolls INSIDE the card, capped ~60vh). */
+  argoId?: string; // an Argo float's WMO number: the card asks for its track and profiles
   peek?: string; // the folded phone card's one line, when the first two stats would not say what this is
   stats?: DetailKV[];
   /** Structured key/value grid at the top of the Details expander
@@ -1032,6 +1035,8 @@ const TRIP_QUALITY_LABEL: Record<string, string> = {
 
 const HAZARD_RADIUS_PRESETS_KM = [10, 25, 50, 100, 200];
 const HAZARD_RADIUS_KM_DEFAULT = 50;
+/** From this many layers on, the panel says that together they can slow the map. */
+const HEAVY_LAYER_COUNT = 8;
 const ALL_OFF = typeof window !== "undefined" && window.sessionStorage?.getItem("vt-layers-all-off") === "1";
 // The opening layer set (brief A1, 2026-12-05): the layers this browser had on
 // last time, else the first-visit defaults (aircraft, ships, satellite imagery,
@@ -17121,6 +17126,8 @@ export default function DataMapPage() {
     const total = ordered.filter((e) => isFamilyEntry(e) || toggleable(e)).length;
     const showAll = onNow.length <= GROUP_ROW_CAP || !!groupShowAll._onnow;
     const shown = showAll ? onNow : onNow.slice(0, GROUP_ROW_CAP);
+    // everything listed but the satellite picture, which is the map itself
+    const offIds = onNow.flatMap((e) => (isFamilyEntry(e) ? onIds(enabled, e.family) : e.id === "imagery" ? [] : [e.id]));
     return (
       <>
         <div className="vt-layer-countline" role="status" data-testid="layers-count-line">{panelCountLine(onNow.length, total)}</div>
@@ -17129,6 +17136,13 @@ export default function DataMapPage() {
             <span>On now</span>
             <span className="vt-layer-group-count">{onNow.length}</span>
           </div>
+          {offIds.length > 1 && (
+            // owner 2026-12-25 ("it slowed to nothing"): his phone was drawing a dozen heavy layers at once
+            <button type="button" className="vt-layer-alloff" data-vt-all-off
+                    onClick={() => setEnabled((s) => ({ ...s, ...Object.fromEntries(offIds.map((id) => [id, false])) }))}>
+              Turn all off{onNow.length >= HEAVY_LAYER_COUNT ? ": many layers at once can slow the map" : ""}
+            </button>
+          )}
           {onNow.length === 0 && (
             <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
           )}
@@ -18748,6 +18762,7 @@ export default function DataMapPage() {
       {/* (the separate ephemeris inspect overlay + its chrome are DELETED —
           human 2026-07-19 Space View brief FIX 2: inspect IS the map; no
           on-screen methodology essay; honesty lives in the card's chips) */}
+      {detail?.argoId && <Suspense fallback={null}><ArgoTrack key={detail.argoId} wmo={detail.argoId} map={mapRef.current} /></Suspense>}
       {detail && detailMin && (
         // O6 minimize (human-requested): the card collapses to a pill so the
         // globe shows through — the focus/follow keeps running underneath.
@@ -18973,6 +18988,11 @@ export default function DataMapPage() {
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>
             </div>
+          )}
+          {detail.kind === "oceansensor" && detail.argoId && (
+            <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
+              <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
+            </Suspense>
           )}
           {detail.kind === "vessel" && detail.trailId && (
             <VoyageReplayRow mmsi={String(detail.trailId)} voyage={detail.trailVoyage} onOpened={() => setDetailMin(true)} />

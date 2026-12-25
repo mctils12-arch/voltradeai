@@ -17172,6 +17172,75 @@ async function main() {
                    tti: null, perf: {}, failures: vmFailures, warnings: [], info: { viewMemory: vmInfo } });
   }
 
+  // ARGO FLOAT CARD (2026-12-25, components/ArgoFloatPanel.tsx): a float's track on the map and its last dives' charts on
+  // its card. Fixture: float 4904000 as Ifremer answered that day. `--page argo` runs this battery alone.
+  if (!only || only === "data" || only === "argo") {
+    const aFailures = [], aInfo = {};
+    const fail = (m) => aFailures.push("argo: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const errs = [], asks = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    const entry = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers.find((l) => l.id === "ocean_sensors");
+    await page.route("**/api/data/layers", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ ...FIXTURES["/api/data/layers"], layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => l.id !== "ocean_sensors"), entry] }) }));
+    await page.route("**/api/data/argo/**", (r) => { asks.push(r.request().url()); return r.fulfill({ contentType: "application/json", body: readFileSync(path.join(ROOT, "scripts", "fixtures", "argo_4904000.json")) }); });
+    const track = () => page.evaluate(() => ["argo-track-line", "argo-track-points", "argo-track-labels"].filter((l) => !!window.__vtMap.getLayer(l)).length);
+    try {
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.reload({ waitUntil: "load" });
+        for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break; await page.waitForTimeout(250); }
+        await page.waitForTimeout(1500);
+        if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        for (let round = 0; round < 10; round++) { const g = page.locator('.vt-layer-group-head[aria-expanded="false"]').first(); if (!(await g.count())) break; await g.click().catch(() => {}); await page.waitForTimeout(80); }
+        for (let round = 0; round < 10; round++) { const m = page.locator(".vt-layer-showmore").first(); if (!(await m.count())) break; await m.click().catch(() => {}); await page.waitForTimeout(100); }
+        if (!(await page.evaluate(() => !!window.__vtMap.getLayer("ocean-sensors"))) && !(await flip("ocean_sensors", true))) { fail(`${w}: the layer toggle never landed`); continue; }
+        if (w < 640) await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+        await page.locator('.vt-device-notice [aria-label="Dismiss"]').click({ timeout: 800 }).catch(() => {});
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-33.554, 38.637], zoom: 7, pitch: 0, bearing: 0 }));
+        for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => { try { return window.__vtMap.queryRenderedFeatures({ layers: ["ocean-sensors"] }).length > 0; } catch { return false; } })) break; }
+        await page.waitForTimeout(500);
+        asks.length = 0;
+        if (await track()) fail(`${w}: a track is drawn before a float is tapped`);
+        const at = await page.evaluate(() => { const p = window.__vtMap.project([-33.554, 38.637]), r = window.__vtMap.getContainer().getBoundingClientRect(); return [r.left + p.x, r.top + p.y]; });
+        await page.mouse.click(at[0], at[1]);
+        if (!(await page.waitForSelector(".vt-argo-chart svg path", { timeout: 8000 }).catch(() => null))) { fail(`${w}: no charts on the card`); await page.screenshot({ path: path.join(OUT, `argo-${w}.png`) }); continue; }
+        await page.waitForTimeout(600);
+        const c = await page.evaluate(() => ({ lines: [...document.querySelectorAll(".vt-argo-chart")].map((f) => f.querySelectorAll("path").length), key: document.querySelectorAll(".vt-argo-key span").length, row: document.querySelector(".vt-argo-row")?.innerText,
+          over: [...document.querySelectorAll(".vt-argo svg, .vt-argo-row, .vt-argo-key")].some((e) => e.getBoundingClientRect().right > document.querySelector(".vt-site-card").getBoundingClientRect().right + 1), pageOver: document.documentElement.scrollWidth - innerWidth }));
+        aInfo[w] = { ...c, asks: asks.length, track: await track() };
+        if (c.lines.join() !== "6,6" || c.key !== 6) fail(`${w}: charts ${JSON.stringify(c)}`);
+        if (c.over || c.pageOver > 1) fail(`${w}: the section leaves the card`);
+        if (asks.length !== 1 || !/\/argo\/4904000$/.test(asks[0])) fail(`${w}: asks ${JSON.stringify(asks)}`);
+        if (aInfo[w].track !== 3) fail(`${w}: track layers ${aInfo[w].track}`);
+        await page.locator(".vt-argo").scrollIntoViewIfNeeded().catch(() => {});
+        await page.screenshot({ path: path.join(OUT, `argo-${w}.png`) });
+        await page.locator(".vt-argo-row button").click();
+        await page.waitForTimeout(1800);
+        if ((await track()) !== 3) fail(`${w}: Show track erased the track`);
+        if (await page.locator(".vt-argo").count()) fail(`${w}: Show track left the card over the map`);
+        await page.screenshot({ path: path.join(OUT, `argo-track-${w}.png`) });
+        await page.locator('[aria-label="Clear selection"]').first().click({ timeout: 2000 }).catch(() => fail(`${w}: no clear-selection button`));
+        await page.waitForTimeout(400);
+        if (await track()) fail(`${w}: the track stays after the float is let go`);
+        if (w >= 640) { // "Turn all off" (2026-12-25): everything but the satellite picture
+          await flip("rivergauges", true);
+          const b = page.locator("[data-vt-all-off]");
+          if (!(await b.count())) fail("no Turn all off button with two layers on"); else await b.click();
+          await page.waitForTimeout(900);
+          const left = await page.evaluate(() => [...document.querySelectorAll('[data-testid="layers-on-now"] [data-vt-layer]')].map((e) => e.getAttribute("data-vt-layer")));
+          if (left.join() !== "imagery") fail(`Turn all off left ${left.join()}`);
+          if (await page.evaluate(() => !!window.__vtMap.getLayer("ocean-sensors"))) fail("Turn all off left the ocean layer on the map");
+        }
+      }
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of errs) fail("pageerror: " + e);
+    console.log("\n[ARGO] " + JSON.stringify(aInfo) + (aFailures.length ? "\n  ✗ " + aFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-argo", width: 1440, label: "argo", screenshot: path.join(OUT, "argo-1440.png"), tti: null, perf: {}, failures: aFailures, warnings: [], info: { argo: aInfo } });
+  }
+
+
   // GOOGLE 3D (2026-12-25, components/Google3dView.tsx): the owner's button over a city, the viewer in WebGL, and the way
   // back. Google's own tiles may not be stored, so the tiles here are a stand-in city we made (scripts/fixtures/
   // google3d_standin.glb: 25 boxes, Draco-compressed like Google's) at Uptown Charlotte. `--page google3d` runs this alone.

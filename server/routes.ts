@@ -70,6 +70,7 @@ import { readHealthHistory, summarizeWindow } from "./pipelineHealthHistory";
 import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
+import { registerArgoRoutes } from "./argoFloat";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
@@ -1258,6 +1259,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // owner's session or the diag token only, a failed root carries Google's
   // scrubbed reason, /status reports the last root attempt, and the proxy
   // forwards Google's caching headers. The audit line goes to audit_log.
+  registerArgoRoutes(app);
   registerTiles3dRoutes(app, {
     ownerGate: requireOwner,
     audit: (type, message) => {

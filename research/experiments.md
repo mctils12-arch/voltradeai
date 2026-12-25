@@ -127022,3 +127022,10 @@ BUILT: a "See this in Google 3D" button on the map from zoom 13 (owner, key set)
 BLOCKED: Google answers this project's root with 404 NOT_FOUND "Requested entity was not found." (Mike's own request, 2026-12-25 11:01 ET). Others with the same answer were pointed to billing. The view says so in words. Never tested against Google's real tiles.
 TESTS: google3d.test.ts 5. HARNESS: --page google3d at 1440 and 390 with a stand-in Draco city we made: button, one root, session on tiles, credits, pixels of the city, Back, close, refusal text.
 ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Argo floats show their whole track and their last dives; "Turn all off" in the layers panel (v1.0.1781)
+WHY: Mike, with a screenshot of Argo Fleet Monitoring: "Why dont we have this for the floats", "Put the float track on the map"; then "The site was running well but now it slowed to nothing look into this".
+BUILT: GET /api/data/argo/:wmo (server/argoFloat.ts): every surfacing and the last six profiles from Argovis, with Ifremer ERDDAP as the backup (both keyless, data CC BY 4.0), asked when a card opens, held 6 h. Two sources because ERDDAP unloaded the dataset for a while that day and answered every float 404 (0 of 60 sampled floats; Argovis 60 of 60). The card (ArgoFloatPanel) draws temperature and salinity against depth; the track with dive numbers stays on the map while the float is selected. Only readings the data centres flag good: float 4903000's failing cell reads 12 PSU and is left out. Not shown: density and the sections chart.
+SLOWDOWN: measured on Railway: 0.1-0.3 cores, no request to his phone over 1.5 s between 16:00 and 16:24 UTC, so not the server. At 16:20 his phone was loading pipelines, dams, roads, towers, turbines, several power grids, places, cameras, planes, ships and trains together. Inferred, not reproduced: the phone was overloaded. "Turn all off" switches off everything but the satellite picture, and says from 8 layers on that many at once can slow the map.
+TESTS: argoFloat.test.ts 7 (server) and 3 (client). HARNESS: --page argo at 1440 and 390, incl. Turn all off.
+ROLLBACK: revert.
