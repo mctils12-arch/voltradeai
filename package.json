@@ -1,6 +1,6 @@
 {
   "name": "rest-express",
-  "version": "1.0.1779",
+  "version": "1.0.1780",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -20,6 +20,7 @@
     "@types/bcryptjs": "^2.4.6",
     "@types/better-sqlite3": "^7.6.13",
     "@types/cookie-parser": "^1.4.10",
+    "3d-tiles-renderer": "^0.5.5",
     "astronomy-engine": "^2.1.19",
     "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.8.0",
@@ -44,6 +45,7 @@
     "stripe": "^18.0.0",
     "tailwind-merge": "^2.6.0",
     "tailwindcss-animate": "^1.0.7",
+    "three": "^0.188.0",
     "topojson-client": "^3.1.0",
     "wouter": "^3.3.5",
     "ws": "^8.18.0"
@@ -54,6 +56,7 @@
     "@types/node": "20.19.27",
     "@types/react": "^18.3.11",
     "@types/react-dom": "^18.3.1",
+    "@types/three": "^0.188.0",
     "@types/topojson-client": "^3.1.5",
     "@types/ws": "^8.5.13",
     "@vitejs/plugin-react": "^4.7.0",

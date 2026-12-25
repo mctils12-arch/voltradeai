@@ -17172,6 +17172,96 @@ async function main() {
                    tti: null, perf: {}, failures: vmFailures, warnings: [], info: { viewMemory: vmInfo } });
   }
 
+  // GOOGLE 3D (2026-12-25, components/Google3dView.tsx): the owner's button over a city, the viewer in WebGL, and the way
+  // back. Google's own tiles may not be stored, so the tiles here are a stand-in city we made (scripts/fixtures/
+  // google3d_standin.glb: 25 boxes, Draco-compressed like Google's) at Uptown Charlotte. `--page google3d` runs this alone.
+  if (!only || only === "data" || only === "google3d") {
+    const g3Failures = [], g3Info = {};
+    const fail = (m) => g3Failures.push("google3d: " + m);
+    const { ctx, page } = await bootDemandPage(browser, port, 1);
+    const errs = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    const [LAT, LON] = [35.2271, -80.8431], rad = Math.PI / 180;
+    const [sa, ca, so, co] = [Math.sin(LAT * rad), Math.cos(LAT * rad), Math.sin(LON * rad), Math.cos(LON * rad)];
+    const N = 6378137 / Math.sqrt(1 - 0.00669437999014 * sa * sa);
+    const transform = [-so, co, 0, 0, -sa * co, -sa * so, ca, 0, ca * co, ca * so, sa, 0, N * ca * co, N * ca * so, N * (1 - 0.00669437999014) * sa, 1];
+    const box = [0, 0, 250, 1600, 0, 0, 0, 1600, 0, 0, 0, 260];
+    const ROOT3D = { asset: { version: "1.1" }, geometricError: 1e6, root: { boundingVolume: { box }, transform, geometricError: 1e5, refine: "REPLACE",
+      children: [{ boundingVolume: { box }, geometricError: 0, content: { uri: "/v1/3dtiles/datasets/CgA/files/city.glb?session=STANDIN" } }] } };
+    let refuse = false; const roots = [], tiles = [];
+    await page.route("**/api/auth/me", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } }) }));
+    await page.route("**/api/data/3dtiles/status", (r) => r.fulfill({ contentType: "application/json", body: JSON.stringify({ enabled: true, available: true }) }));
+    await page.route("**/api/data/3dtiles/root", (r) => { roots.push(1); return refuse
+      ? r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: "google 3dtiles root 404", google: { http: 404, status: "NOT_FOUND", reason: null, message: "Requested entity was not found." } }) })
+      : r.fulfill({ contentType: "application/json", body: JSON.stringify(ROOT3D) }); });
+    await page.route("**/api/data/3dtiles/proxy?**", (r) => { tiles.push(new URL(r.request().url()).searchParams.get("u")); return r.fulfill({ contentType: "model/gltf-binary", body: readFileSync(path.join(ROOT, "scripts", "fixtures", "google3d_standin.glb")) }); });
+    const openBtn = page.locator(".vt-g3d-open");
+    const go = async (z) => { await page.evaluate(([c, zz]) => window.__vtMap.jumpTo({ center: c, zoom: zz, pitch: 0, bearing: 0 }), [[LON, LAT], z]); await page.waitForTimeout(1200); };
+    const state = () => page.locator("[data-vt-google3d]").getAttribute("data-vt-google3d").catch(() => null);
+    const isTop = (sel) => page.evaluate((s) => { const b = document.querySelector(s); if (!b) return "missing"; const r = b.getBoundingClientRect(); const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return b === t || b.contains(t) ? "ok" : `covered by ${t?.className || t?.tagName}`; }, sel);
+    try {
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.reload({ waitUntil: "load" });
+        for (let i = 0; i < 60; i++) { if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton") && !!window.__vtMap)) break; await page.waitForTimeout(250); }
+        await page.waitForTimeout(1500);
+        for (const b of ['.vt-device-notice [aria-label="Dismiss"]', '.vt-layer-panel [aria-label*="lose"]']) if (await page.locator(b).count()) await page.locator(b).first().click({ timeout: 1500 }).catch(() => {});
+        await page.waitForTimeout(300);
+        if (await page.locator(".vt-layer-panel").count()) await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+        await page.waitForTimeout(400);
+        roots.length = 0; tiles.length = 0;
+        await go(6);
+        if (await openBtn.count()) fail(`${w}: the button shows far out`);
+        await go(15);
+        if (!(await openBtn.count())) { fail(`${w}: no button over the city`); continue; }
+        const top = await isTop(".vt-g3d-open"); if (top !== "ok") fail(`${w}: the button is ${top}`);
+        await page.screenshot({ path: path.join(OUT, `google3d-button-${w}.png`) }).catch(() => {});
+        if (roots.length) fail(`${w}: Google was asked before the tap`);
+        await openBtn.click();
+        for (let i = 0; i < 80 && (await state()) !== "ready"; i++) await page.waitForTimeout(250);
+        await page.waitForTimeout(1500);
+        const shot = path.join(OUT, `google3d-${w}.png`);
+        await page.screenshot({ path: shot });
+        g3Info[w] = { state: await state(), roots: roots.length, tile: tiles[0], credit: await page.locator(".vt-g3d-credit").innerText() };
+        if (g3Info[w].state !== "ready") fail(`${w}: state ${g3Info[w].state}`);
+        if (roots.length !== 1) fail(`${w}: ${roots.length} root requests for one opening`);
+        if (!/session=STANDIN/.test(tiles[0] || "")) fail(`${w}: the tile request carries no session (${tiles[0]})`);
+        if (!/Google Maps/.test(g3Info[w].credit) || !/Stand-in data/.test(g3Info[w].credit)) fail(`${w}: credit line reads "${g3Info[w].credit}"`);
+        const x = await isTop(".vt-g3d-close"); if (x !== "ok") fail(`${w}: the close button is ${x}`);
+        // the drawn city, not an empty sky: the grey-red boxes and the green ground are both on screen
+        const px = await page.evaluate(async (b64) => { const im = new Image(); im.src = "data:image/png;base64," + b64; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0);
+          const d = g.getImageData(0, 0, c.width, c.height).data; let green = 0, wall = 0; for (let i = 0; i < d.length; i += 4) { if (d[i + 1] > d[i] + 15 && d[i + 1] > d[i + 2] + 15) green++; else if (d[i] > d[i + 1] + 8 && d[i] > 60) wall++; } const n = d.length / 4; return { green: green / n, wall: wall / n }; }, readFileSync(shot).toString("base64"));
+        g3Info[w].px = px;
+        if (px.green < 0.1 || px.wall < 0.01) fail(`${w}: the city is not on screen ${JSON.stringify(px)}`);
+        const url = page.url();
+        await page.goBack(); await page.waitForTimeout(900);
+        if (await page.locator(".vt-g3d").count()) fail(`${w}: Back did not close the view`);
+        if (page.url() !== url) fail(`${w}: Back left the map`);
+        const at = await page.evaluate(() => { const c = window.__vtMap.getCenter(); return [c.lat, c.lng, window.__vtMap.getZoom()]; });
+        g3Info[w].back = at;
+        if (Math.abs(at[0] - LAT) > 0.01 || Math.abs(at[1] - LON) > 0.01 || Math.abs(at[2] - 15) > 2) fail(`${w}: the map came back at ${at}`);
+        // again: the held root is used
+        await go(15); await openBtn.click(); await page.waitForTimeout(2500);
+        if (roots.length !== 1) fail(`${w}: re-opening asked Google for a second root`);
+        await page.click(".vt-g3d-close"); await page.waitForTimeout(600);
+        if (await page.locator(".vt-g3d").count()) fail(`${w}: the close button did not close the view`);
+      }
+      refuse = true;
+      await page.reload({ waitUntil: "load" }); await page.waitForTimeout(4000);
+      await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+      await go(15);
+      await openBtn.click(); await page.waitForTimeout(2500);
+      g3Info.refused = await page.locator(".vt-g3d-msg").innerText().catch(() => "");
+      if (!/NOT_FOUND/.test(g3Info.refused) || !/billing/.test(g3Info.refused)) fail(`a refusal reads "${g3Info.refused}"`);
+      await page.screenshot({ path: path.join(OUT, "google3d-refused-390.png") }).catch(() => {});
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of errs) fail("pageerror: " + e);
+    console.log("\n[GOOGLE3D] " + JSON.stringify(g3Info) + (g3Failures.length ? "\n  ✗ " + g3Failures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-google3d", width: 1440, label: "google3d", screenshot: path.join(OUT, "google3d-1440.png"),
+                   tti: null, perf: {}, failures: g3Failures, warnings: [], info: { google3d: g3Info } });
+  }
+
   // ── CAMERAS battery (item 22, 2026-12-16; lib/cameras.ts, lib/camerasLayer.ts, components/CameraViewer.tsx) ──
   // Mike: "on the road it shows the pinpoint of the camera, and the arrow of the direction ... As you zoom in
   // you get more detail; when you move away, it goes away to a degree." Fixture catalog (3 cameras near Oakland:

@@ -103,6 +103,7 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // W3 TIME SCRUBBER (console charter): lazy chunk, same zero-cost-when-off
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
+const Google3dButton = lazy(() => import("@/components/Google3dButton")); // owner only; the 3D code itself loads on the tap
 // REGION PICKER (2026-12-15): loaded with its shapes only when opened
 const RegionPicker = lazy(() => import("@/components/RegionPicker"));
 /** below this width the layers panel steps aside while the region picker is open */
@@ -17568,6 +17569,9 @@ export default function DataMapPage() {
       )}
 
       <div ref={mapContainer} className="vt-map-canvas" />
+      {mapReady && !spaceActive && mapRef.current && (
+        <Suspense fallback={null}><Google3dButton map={mapRef.current} /></Suspense>
+      )}
       {/* GL context died and never came back — honest recovery path
           instead of a silent blank canvas (2026-07-21) */}
       {glLost && (

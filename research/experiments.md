@@ -127015,3 +127015,10 @@ FIX: geo_consistency.country_key gave "United Kingdom" to the Cyprus bases and "
 GATE: test_position_audit.py fails when a tileset or the GEM file changes without the audit being re-run.
 LIMITS: a doubt says the record contradicts itself, not which half is wrong. Moving objects, pipelines, data centers, ocean sensors and quakes were not checked.
 ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Google 3D view: the owner opens Google's Photorealistic 3D Tiles from the map (v1.0.1780)
+WHY: Mike: "Do the Google one yes and wire it up". The server half existed since worldview G3 with no client.
+BUILT: a "See this in Google 3D" button on the map from zoom 13 (owner, key set), opening a full-screen view (three.js + 3d-tiles-renderer, a lazy chunk of 206 KB gzipped) at the map's place and bearing; closing returns the map to where the view ended. One root per 2.5 h, held in memory. Tile proxy requests count in the tiles rate class. Own view, not a map layer: Google's imagery is not mixed with another basemap, and its credits stay on screen. Not stored in R2 (Mike asked): Google's policies forbid it.
+BLOCKED: Google answers this project's root with 404 NOT_FOUND "Requested entity was not found." (Mike's own request, 2026-12-25 11:01 ET). Others with the same answer were pointed to billing. The view says so in words. Never tested against Google's real tiles.
+TESTS: google3d.test.ts 5. HARNESS: --page google3d at 1440 and 390 with a stand-in Draco city we made: button, one root, session on tiles, credits, pixels of the city, Back, close, refusal text.
+ROLLBACK: revert.
