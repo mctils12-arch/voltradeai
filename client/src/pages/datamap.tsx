@@ -629,6 +629,7 @@ interface Detail {
    *  (design 1a: ALT · SPEED · INCL · PERIOD). Values pre-formatted through
    *  lib/units.ts where a unit applies. Cards WITHOUT stats default their
    *  Details open (content still scrolls INSIDE the card, capped ~60vh). */
+  peek?: string; // the folded phone card's one line, when the first two stats would not say what this is
   stats?: DetailKV[];
   /** Structured key/value grid at the top of the Details expander
    *  (design 1b: apogee/perigee/RAAN/… for satellites). */
@@ -18765,6 +18766,8 @@ export default function DataMapPage() {
               <span className="vt-bar-stats" ref={flightGridRef}>
                 <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
               </span>
+            ) : detail.peek ? (
+              <span className="vt-bar-stats">{detail.peek}</span>
             ) : detail.stats && detail.stats.length > 0 ? (
               <span className="vt-bar-stats">
                 {detail.stats.slice(0, 2).map((st) => `${st.label} ${st.value}`).join(" · ")}

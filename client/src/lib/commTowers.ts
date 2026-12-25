@@ -16,6 +16,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/commTowers.test.ts`.
 
+import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 
 export type TowerClass = "tower" | "guyed" | "mono" | "building" | "array" | "tank" | "other";
@@ -130,7 +131,7 @@ export function towerLayerDef(): Record<string, unknown> {
     },
     paint: {
       "icon-color": towerColorExpression(),
-      "icon-opacity": ["match", ["get", "s"], "G", GRANTED_OPACITY, 1],
+      "icon-opacity": ["case", doubtExpression("comm_towers", "r"), DOUBT_OPACITY, ["==", ["get", "s"], "G"], GRANTED_OPACITY, 1],
       "icon-halo-color": "rgba(5,10,19,0.92)", "icon-halo-width": 1.1,
     },
   };
@@ -239,7 +240,8 @@ export function towerDetail(p: TowerProps, meta: TowerMeta | null = null, units:
   } else {
     add("More", `Zoom in to level ${COMM_TOWERS_FULL_ZOOM} or closer and tap the structure again for its owner, registration number, FAA study and marking.`);
   }
-  add("Position", k === "array" ? ARRAY_POSITION_NOTE : POSITION_NOTE);
+  const doubt = positionDoubt("comm_towers", p.r);
+  add("Position", doubt ?? (k === "array" ? ARRAY_POSITION_NOTE : POSITION_NOTE));
   const asOf = meta?.source_date ? `weekly complete file of ${meta.source_date}` : "weekly complete file";
   add("Source", `FCC Antenna Structure Registration, ${asOf} (US government work, public domain)`);
   const stats: { label: string; value: string }[] = [];
@@ -254,8 +256,8 @@ export function towerDetail(p: TowerProps, meta: TowerMeta | null = null, units:
   const r = str(p.r);
   return {
     title: r ? `Antenna structure ${r}` : "Antenna structure",
-    subtitle: `${TOWER_CLASS_LABEL[k]}${h != null ? ` · ${fmtMeters(h, 0, units)}` : ""}${granted ? " · granted, not reported built" : ""}`,
-    body: `${LIMIT_NOTE} Towers are obstacles to aircraft: the FAA studies each one (the study number above), and its marking and lighting follow FAA Advisory Circular 70/7460-1.`,
+    subtitle: `${TOWER_CLASS_LABEL[k]}${h != null ? ` · ${fmtMeters(h, 0, units)}` : ""}${granted ? " · granted, not reported built" : ""}${doubt ? " · location uncertain" : ""}`,
+    body: `${doubt ? `${doubt}. Drawn faded on the map.\n\n` : ""}${LIMIT_NOTE} Towers are obstacles to aircraft: the FAA studies each one (the study number above), and its marking and lighting follow FAA Advisory Circular 70/7460-1.`,
     stats, facts, links,
     sourceTag: "FCC ASR",
     sourceUrl: reg || COMM_TOWERS_SOURCE_PAGE,

@@ -127006,3 +127006,12 @@ NOT BUILT: ALERTWest wildfire (terms forbid display without an agreement); WebCO
 FIX: the full-screen viewer was drawn inside the map page's stacking context, so the site's top bar covered its close and restore buttons (his phone, 10:21 ET). It is now drawn on the body; Back and Escape return to the small viewer.
 TESTS: usgs_rivers.test.ts 6. HARNESS: --page cameras now opens full screen, checks by elementFromPoint that both buttons can be hit, and leaves by button, Back and Escape.
 ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Map positions checked against each record's own state or country; wrong ones fixed or called uncertain (v1.0.1779)
+WHY: Mike, looking at a small basin labelled "Phoenix Rising Dam": "How is this a dam?", "Look to see that the objects are right and not just random dots", "Fix these issues".
+MEASURED (Charlotte area, OpenStreetMap as the independent source): 85% of 297 dams within 25 m of a mapped pond or dam, against 2% of random points; 78% of 169 mapped airfields and 64% of 261 mapped power plants (NC/SC) within 250 m of ours, against under 1%.
+BUILT: scripts/position_audit.py checks 92,521 dams, 160,607 towers, 77,839 turbines and 1,293 steel plants. 5 dams and 34 towers stand on land in another state than their record names: drawn faded, card says "Location uncertain". Not doubted: towers at sea, and levees whose dam is in the named state. Two steel plants stood in the wrong country (Hyundai Louisiana, Amir Azerbaijan): datacore/gem/position_fixes.json moves them to their town centre, says so on the card, and switches off when GEM changes the value. The folded dam card now reads type, purpose and owner type.
+FIX: geo_consistency.country_key gave "United Kingdom" to the Cyprus bases and "Netherlands" to Sint Maarten.
+GATE: test_position_audit.py fails when a tileset or the GEM file changes without the audit being re-run.
+LIMITS: a doubt says the record contradicts itself, not which half is wrong. Moving objects, pipelines, data centers, ocean sensors and quakes were not checked.
+ROLLBACK: revert.

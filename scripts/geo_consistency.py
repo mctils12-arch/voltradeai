@@ -138,9 +138,17 @@ class Boundaries:
                 key = f"{key}#{len(self.countries)}"
             self.countries[key] = _Poly(key, p.get("NAME") or key, f["geometry"])
             for a in (iso2, iso3, p.get("ISO_A3"), p.get("NAME"), p.get("NAME_LONG"), p.get("ADMIN"),
-                      p.get("FORMAL_EN"), p.get("NAME_EN"), p.get("SOVEREIGNT"), p.get("ABBREV")):
+                      p.get("FORMAL_EN"), p.get("NAME_EN"), p.get("ABBREV")):
                 if a and a != "-99":
                     self.alias.setdefault(_norm(a), key.split("#")[0])
+        # the sovereign's name last: a dependency listed earlier in the file (Sint Maarten, the Cyprus
+        # bases) must not claim "Netherlands" or "United Kingdom" before the country itself does
+        for f in a0["features"]:
+            p = f["properties"]
+            iso2 = p.get("ISO_A2_EH") if p.get("ISO_A2") in (None, "-99") else p.get("ISO_A2")
+            key = (iso2 if iso2 and iso2 != "-99" else p.get("ADM0_A3") or p.get("ISO_A3") or p.get("NAME", "?")).upper()
+            if p.get("SOVEREIGNT"):
+                self.alias.setdefault(_norm(p["SOVEREIGNT"]), key)
         for a, k in _EXTRA_COUNTRY_ALIASES.items():
             self.alias.setdefault(_norm(a), k)
         self._admin1_src = admin1
