@@ -127051,3 +127051,14 @@ LIMITS: wall colors (27 towers by hand, the rest estimated) and windows are not 
 TESTS: cityModel.test.ts 3. HARNESS: --page city at 1440 and 390. Also drawn on the real imagery and terrain outside the harness.
 ROLLBACK: revert.
 STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts and more cities.
+
+## 2026-12-25 [PRODUCT] Charlotte's buildings are solid shapes with drawn windows; splats stay for trees; the airport is in (v1.0.1783)
+WHY: Mike, 2026-12-25, by voice: use splats for "trees and glass or whatever ... and not for cities, and do what Google does", "Switch everything over to that", "build out Charlotte, right now", "it doesn't show blurriness", "whatever's on the screen being viewed ... needs to be the most accurate", "figure that out with each individual phone's graphics card".
+REPLACES v1.0.1782's splat city (two files, 27 MB, five miles across).
+BUILT: lib/city3d. One world grid of z15 tiles, so any place can be added or rebuilt alone. Buildings are outlines with levels and pitched roofs; walls and windows are worked out per pixel, sharp at any zoom. Trees are a measured height grid the page grows into splats. Only tiles in the picture are asked for. The amount drawn follows this device's own frame times while the map moves (quality.ts), not a list of phones. scripts/city3d builds an area.
+MEASURED: 101,153 buildings over 11 x 9 miles in 5 MB; roof photos and trees are the rest of the total in client/public/city3d. Before, Midtown Manhattan as splats was 7 MB for one tile; as shapes 0.16 MB.
+DATA: outlines Mecklenburg County, edited up to April 2026; heights 2016 laser scan (about 70,000 buildings), OpenStreetMap for about 800, a typical height for about 26,500 the scan does not have.
+LIMITS: wall colors and windows estimated. A building the county has dropped is gone here too. Frame rate not measured on a real phone. County outlines have no stated reuse terms: marked not cleared for commercial use.
+TESTS: city3d.test.ts 9. HARNESS: --page city at 1440 and 390; also drawn on the real imagery and terrain outside the harness.
+ROLLBACK: revert.
+STARVED: yes — queued: New York, the Netherlands, plate-reader layer, our own base imagery, links between layers.

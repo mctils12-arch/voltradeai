@@ -1,6 +1,6 @@
 {
   "name": "rest-express",
-  "version": "1.0.1782",
+  "version": "1.0.1783",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -30,6 +30,7 @@
     "compression": "^1.8.1",
     "cookie-parser": "^1.4.7",
     "cross-env": "^10.1.0",
+    "earcut": "^3.2.3",
     "express": "^5.0.1",
     "fflate": "^0.8.3",
     "gray-matter": "^4.0.3",

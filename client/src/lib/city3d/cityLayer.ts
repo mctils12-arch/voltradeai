@@ -1,0 +1,236 @@
+// THE 3D CITY ON THE TERRAIN MAP. Tiles of buildings and trees stand on the map's own terrain; the ground, roads and
+// every other layer stay as they are. See worldGrid.ts (what is asked for), quality.ts (how much this device draws).
+//
+// Law I: no map.on(...). A STREAM step looks at the camera and starts or drops tiles; drawing happens in the map's own
+// frame. Law II: a tile rises when it is whole; the ground under it never blanks. Law IV: only tiles in the picture are
+// asked for, at most the quality step's count is held, every fetch is aborted and every GL object freed on dispose.
+// Law V: status() says what is drawn, loading or failed.
+import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
+import type { SplatMesh } from "@sparkjsdev/spark";
+import { frameCore, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
+import { registerLayer } from "../../render/layerContract.ts";
+import { setGauge } from "../../render/perfMetrics.ts";
+import { originAt } from "./camera.ts";
+import type { CityRender, Drawn } from "./cityRender.ts";
+import { buildMesh, gunzip } from "./meshTile.ts";
+import { Governor } from "./quality.ts";
+import type { TreeRender } from "./treeRender.ts";
+import { growTrees, gzip, parseTrees } from "./treeTile.ts";
+import { MIN_ZOOM, STEPS, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
+
+export const CITY_LAYER_ID = "vt-city3d";
+/** hard cap on buildings' parts held (150 tiles at the average of the densest city measured) */
+export const maxFeatures = 400_000;
+export const vramBudget = 420; // MB
+const LOOK_EVERY_MS = 160;
+const PARALLEL = 4;
+const RETRY_MS = 30_000;
+const KEEP_AWAY_MS = 45_000;
+
+export interface CityStatus { state: "off" | "loading" | "on" | "error"; note: string; step: number }
+interface Held { want: Want; drawn: Drawn | null; trees: SplatMesh | null; treeExag: number; ctl: AbortController; busy: number; failedAt: number; seen: number; roofAsked: number; treesAsked: boolean; ready: boolean }
+
+export class CityLayer implements CustomLayerInterface {
+  readonly id = CITY_LAYER_ID;
+  readonly type = "custom" as const;
+  readonly renderingMode = "3d" as const;
+  private readonly map: MapLibreMap;
+  private readonly indexUrl: string;
+  private readonly onStatus: (s: CityStatus) => void;
+  private readonly off: Array<() => void> = [];
+  readonly governor: Governor;
+  private index: GridIndex | null = null;
+  private indexAt = 0;
+  private asking = false;
+  private gl: WebGL2RenderingContext | null = null;
+  private draw: CityRender | null = null;
+  private drawAsked = false;
+  private trees: TreeRender | null = null;
+  private treesAsked = false;
+  private readonly held = new Map<string, Held>();
+  private since = LOOK_EVERY_MS;
+  private clock = 1;
+  private away = 0;
+  private lastFrame = 0;
+  private lastCam = "";
+  private matrix: ArrayLike<number> | null = null;
+  private exag = 0;
+  private disposed = false;
+  private error = "";
+  status: CityStatus = { state: "off", note: "", step: 0 };
+
+  constructor(opts: { map: MapLibreMap; loop?: FrameLoop; phone: boolean; memoryGB?: number; indexUrl?: string; onStatus?: (s: CityStatus) => void }) {
+    this.map = opts.map;
+    this.indexUrl = opts.indexUrl ?? "/city3d/index.json";
+    this.onStatus = opts.onStatus ?? (() => undefined);
+    this.governor = new Governor(opts);
+    this.off.push(
+      (opts.loop ?? frameCore()).register((dt) => this.look(dt), PRIORITY.STREAM, { label: "city3d.look" }),
+      registerLayer({ id: CITY_LAYER_ID, maxFeatures, vramBudget, dispose: () => this.dispose() }),
+    );
+  }
+
+  /** tiles standing on the map, for the harness and the settings row */
+  get count(): number { let n = 0; for (const h of this.held.values()) if (h.drawn) n++; return n; }
+  get loading(): number { let n = 0; for (const h of this.held.values()) if (h.busy) n++; return n; }
+
+  private say(): void {
+    const loading = this.loading, count = this.count;
+    const state = this.error && !count ? "error" : loading && !count ? "loading" : count ? "on" : "off", note = this.error;
+    if (state === this.status.state && note === this.status.note && this.governor.step === this.status.step) return;
+    this.status = { state, note, step: this.governor.step };
+    this.onStatus(this.status);
+  }
+
+  private look(dt: number): void {
+    if (this.disposed || !this.gl) return;
+    this.clock += dt;
+    if ((this.since += dt) < LOOK_EVERY_MS) return;
+    const step = this.since; this.since = 0;
+    const zoom = this.map.getZoom();
+    if (zoom < MIN_ZOOM - 0.3) {
+      if (this.held.size && (this.away += step) > KEEP_AWAY_MS) { this.dropAll(); this.say(); }
+      return;
+    }
+    this.away = 0;
+    if (!this.index) { void this.loadIndex(); return; }
+    const c = this.map.getCenter(), at = originAt(c.lng, c.lat), q = STEPS[this.governor.step];
+    const list = wanted(this.index, { x: at.x, y: at.y, zoom, unitsPerM: at.unitsPerM, mercToClip: this.matrix ?? undefined }, q);
+    if (!this.draw) { if (list.length) void this.startDraw(at); return; }
+    this.exag = this.map.getTerrain()?.exaggeration ?? 0;
+    for (const w of list) {
+      let h = this.held.get(w.key);
+      if (!h) { h = { want: w, drawn: null, trees: null, treeExag: 0, ctl: new AbortController(), busy: 0, failedAt: 0, seen: 0, roofAsked: 0, treesAsked: false, ready: false }; this.held.set(w.key, h); }
+      h.want = w; h.seen = this.clock;
+    }
+    // over the count: let go of what has been out of the picture longest; a tile still wanted always stays
+    if (this.held.size > q.tiles) {
+      const old = [...this.held].filter(([, h]) => h.seen !== this.clock).sort((a, b) => a[1].seen - b[1].seen);
+      for (const [k, h] of old.slice(0, this.held.size - q.tiles)) this.drop(k, h);
+    }
+    let busy = 0;
+    for (const h of this.held.values()) busy += h.busy;
+    for (const w of list) {
+      if (busy >= PARALLEL) break;
+      const h = this.held.get(w.key)!, t = this.index.tiles[w.key];
+      if (h.busy || (h.failedAt && this.clock - h.failedAt < RETRY_MS)) continue;
+      if (!h.ready) { busy++; void this.run(h, () => this.loadBuildings(h)); }
+      else if (h.drawn && t.r && h.roofAsked < w.roofPx) { busy++; h.roofAsked = w.roofPx; void this.run(h, () => this.loadRoof(h, w.roofPx)); }
+      else if (w.trees && (!h.treesAsked || (h.trees && Math.abs(h.treeExag - this.exag) > 0.01 && !this.map.isMoving()))) { busy++; h.treesAsked = true; void this.run(h, () => this.loadTrees(h)); }
+    }
+    for (const h of this.held.values()) if (h.trees) { const show = h.want.trees && h.seen === this.clock; if (h.trees.visible !== show) { h.trees.visible = show; this.repaint(); } }
+    this.trees?.budget(Math.max(1, q.treeSplats));
+    this.say();
+  }
+
+  private async run(h: Held, job: () => Promise<void>): Promise<void> {
+    h.busy = 1;
+    try { await job(); h.failedAt = 0; this.error = ""; } catch (e) {
+      if (!h.ctl.signal.aborted) { h.failedAt = this.clock; this.error = `part of the 3D city did not load (${e instanceof Error ? e.message : String(e)})`; }
+    } finally { h.busy = 0; if (!this.disposed) { this.say(); this.repaint(); } }
+  }
+
+  private async read(name: string, signal: AbortSignal): Promise<Response> {
+    const r = await fetch(this.index!.base + name, { signal });
+    if (!r.ok) throw new Error(`${r.status}`);
+    return r;
+  }
+
+  private async loadIndex(): Promise<void> {
+    if (this.asking || (this.indexAt && this.clock - this.indexAt < RETRY_MS)) return;
+    this.asking = true; this.indexAt = this.clock;
+    try {
+      const r = await fetch(this.indexUrl);
+      if (!r.ok) throw new Error(`${r.status}`);
+      this.index = (await r.json()) as GridIndex;
+      this.error = "";
+    } catch (e) { this.error = `3D city did not load (${e instanceof Error ? e.message : String(e)})`; } finally { this.asking = false; if (!this.disposed) this.say(); }
+  }
+
+  private async startDraw(at: ReturnType<typeof originAt>): Promise<void> {
+    if (this.drawAsked) return;
+    this.drawAsked = true;
+    try {
+      const { CityRender } = await import("./cityRender.ts");
+      if (!this.disposed && this.gl) this.draw = new CityRender(this.gl, at);
+    } catch (e) { this.error = `3D city did not start (${e instanceof Error ? e.message : String(e)})`; this.say(); }
+  }
+
+  private async loadBuildings(h: Held): Promise<void> {
+    const t = this.index!.tiles[h.want.key], names = [t.b, t.o].flatMap((f) => (f ? [f[0]] : []));
+    const parts = await Promise.all(names.map(async (n) => buildMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()))));
+    if (h.ctl.signal.aborted || !this.draw) return;
+    if (parts.length) h.drawn = this.draw.add(h.want.x, h.want.y, parts);
+    h.ready = true;
+    setGauge("city3d.tiles", this.count);
+  }
+
+  private async loadRoof(h: Held, px: RoofPx): Promise<void> {
+    const blob = await (await this.read(this.index!.tiles[h.want.key].r![0], h.ctl.signal)).blob();
+    const img = await createImageBitmap(blob, { resizeWidth: px, resizeHeight: px, resizeQuality: "high" });
+    if (h.ctl.signal.aborted || !h.drawn || !this.draw) { img.close(); return; }
+    this.draw.roof(h.drawn, img);
+    setGauge("city3d.mb", Math.round(this.draw.bytes / 1e6));
+  }
+
+  private async loadTrees(h: Held): Promise<void> {
+    if (!this.trees) {
+      if (this.treesAsked) { h.treesAsked = false; return; }
+      this.treesAsked = true;
+      const { TreeRender } = await import("./treeRender.ts");
+      if (this.disposed || !this.draw) return;
+      this.trees = new TreeRender(this.draw, STEPS[this.governor.step].treeSplats, () => this.repaint());
+    }
+    const exag = this.exag, t = parseTrees(await gunzip(await (await this.read(this.index!.tiles[h.want.key].t![0], h.ctl.signal)).arrayBuffer()));
+    const spz = await gzip(growTrees(t, exag));
+    if (h.ctl.signal.aborted || !this.trees) return;
+    const m = await this.trees.add(h.want.x, h.want.y, t.unitsPerM, spz);
+    if (!m) return;
+    if (h.ctl.signal.aborted) { this.trees.remove(m); return; }
+    if (h.trees) this.trees.remove(h.trees);
+    h.trees = m; h.treeExag = exag;
+  }
+
+  private repaint(): void { if (!this.disposed) this.map.triggerRepaint(); }
+  private drop(key: string, h: Held): void {
+    h.ctl.abort();
+    if (h.trees) this.trees?.remove(h.trees);
+    if (h.drawn) this.draw?.remove(h.drawn);
+    this.held.delete(key);
+  }
+  private dropAll(): void { for (const [k, h] of [...this.held]) this.drop(k, h); setGauge("city3d.tiles", 0); }
+
+  onAdd(_map: MapLibreMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void {
+    if (typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext) this.gl = gl;
+    else { this.error = "the 3D city needs a newer browser"; this.say(); }
+  }
+  onRemove(): void { this.free(); this.gl = null; }
+
+  render(_gl: WebGLRenderingContext | WebGL2RenderingContext, args: CustomRenderMethodInput): void {
+    if (this.disposed) return;
+    const m = args.defaultProjectionData.fallbackMatrix, now = performance.now(), dt = now - (this.lastFrame || now);
+    this.lastFrame = now;
+    this.matrix = m;
+    if (!this.draw || !this.held.size) return;
+    // only frames in which the camera really moved say how fast this device is
+    const cam = `${m[0]},${m[5]},${m[12]},${m[13]}`;
+    if (cam !== this.lastCam && this.governor.frame(dt, now)) this.say();
+    this.lastCam = cam;
+    if (this.draw.draw(m, args.projectionMatrix, this.map.getTerrain()?.exaggeration ?? 0, Math.min(100, dt))) this.repaint();
+  }
+
+  private free(): void {
+    this.dropAll();
+    this.trees?.dispose(); this.trees = null; this.treesAsked = false;
+    this.draw?.dispose(); this.draw = null; this.drawAsked = false;
+  }
+
+  /** Law IV teardown: idempotent. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.free();
+    this.disposed = true;
+    for (const u of this.off.splice(0)) u();
+    if (this.map.getLayer(CITY_LAYER_ID)) this.map.removeLayer(CITY_LAYER_ID);
+  }
+}
