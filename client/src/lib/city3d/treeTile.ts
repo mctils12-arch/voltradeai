@@ -18,7 +18,7 @@ export function parseTrees(buf: ArrayBuffer): TreeTile {
 function rnd(i: number, k: number): number {
   let h = Math.imul(i + 1, 374761393) + Math.imul(k + 1, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32;
 }
 /** smooth 0..1 noise over cells, so neighbouring trees share a shade and crowns read as crowns */
 function drift(x: number, y: number, size: number, k: number): number {
