@@ -380,38 +380,16 @@
    "label": "US power plants",
    "layer": "powerplants",
    "storage": "repo",
-   "builder": "scripts/build_powerplants.py",
-   "builder_note": "scripts/eia860m_refresh_registry.py and eia860m_add_brand_new_plants.py also edit this file in place; its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders",
+   "builder": "scripts/powerplants_refresh.py",
    "artifacts": [
     "datacore/powerplants/us_power_plants.json"
    ],
-   "rebuild_every_h": null,
+   "rebuild_every_h": 720,
    "max_age_h": 2160,
+   "budget_s": 1200,
+   "rebuild_note": "EIA publishes a new EIA-860M month about four weeks after it ends; a monthly rebuild tracks it.",
    "shrink": {
     "feature_count": 0.05
-   },
-   "manifest": {
-    "count": "len:plants",
-    "coverage": {
-     "verified": "value:verified_count"
-    },
-    "built_at": "commit",
-    "licence": "CC BY 4.0 (WRI GPPD); public domain (EIA-860)",
-    "attribution": "value:source",
-    "sources": [
-     {
-      "id": "gppd",
-      "name": "WRI Global Power Plant Database v1.3.0",
-      "as_of": null,
-      "licence": "CC BY 4.0"
-     },
-     {
-      "id": "eia860",
-      "name": "EIA-860 / EIA-860M",
-      "as_of": null,
-      "licence": "public domain"
-     }
-    ]
    }
   },
   {

@@ -126982,6 +126982,18 @@ LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
 ROLLBACK: revert.
 STARVED: no — what stays queued waits on the owner (rs1 DIAG_TOKEN, rs3 broker lot setting, rs7 his word on after-tax) or on time (rg1 judge 2027-03-24), not on session capacity. (The last nine logged STARVED with the same kind of blocked queue; recorded so the starvation count reads capacity, not owner-blocked work.)
 
+## 2026-12-25 (owner session, by voice) [PIPELINE] — the US power plants layer rebuilds itself: one scheduled builder, November 2026 data published (v1.0.1777)
+
+DIRECTIVE: Mike, 2026-12-25: "can it just be automated? For the power plant one?" The layer was 102 days old, past its 90-day limit, because its three build steps were hand-run and its row was never scheduled.
+CHANGE: scripts/powerplants_refresh.py runs the three existing steps with their functions unchanged, finds the newest EIA editions on EIA's index pages (a listed file that is not really there yet is skipped by its bytes: December was listed and empty today), and publishes through the shrink guard. datasets.json: builder, rebuild_every_h 720. A plant big enough for the top 100 is held back until its position is imagery-verified (server/powerplants.test.ts), and named in the run's report.
+RESULT (this commit's data): 14,428 -> 14,677 plants; solar 7,582 -> 7,823 rows, 167,739 -> 177,773 MW; wind 1,435 -> 1,443 rows, 164,699 -> 166,696 MW; every other fuel identical. Held back: SunZia Wind South (2,561.2 MW), as before. A second run through dataset_scheduler.py returned "unchanged".
+FOUND: EIA's server answers 403 to a pretend-browser User-Agent and 200 to an honest one.
+WHAT RUNS IT: nothing had ever run dataset_scheduler.py (wishlist 2026-12-08, awaiting the owner). His go-ahead today covers this dataset: a monthly scheduled task runs `dataset_scheduler.py run --only powerplants`. The other datasets still wait on that decision.
+LIMITS: gas, coal, nuclear, hydro and oil still carry WRI GPPD v1.3.0 capacity (2021): only solar and wind are refreshed.
+TESTS: test_powerplants_refresh.py 6; server/powerplants.test.ts and the dataset suites green on the new file.
+ROLLBACK: revert (the old file is in git); rebuild_every_h null stops the schedule.
+SAME PR, closed plants (Mike, same day: "Look to see that the objects are right", then "Fix these issues"): the layer never dropped a plant, because GPPD is a 2021 snapshot. The builder now leaves out every plant EIA-860M lists as retired with nothing still operating (idle and standby units count as operating; a battery at a closed station does not). RESULT: 539 rows and 51,793 MW removed (G G Allen, Sammis, Homer City, Mystic, Indian Point 2 and 3 among them); 14,138 plants. Four of them were in the top 100, so four plants were imagery-checked to take their place: White Bluff, Oak Grove TX and Martins Creek sit at their point; Allen TN's point is the cleared coal site, and an override moves it 0.8 km to the gas plant. FOUND, not changed: about 40 rows still say coal where EIA-860M now lists only other fuels (e.g. A B Brown).
+
 ## 2026-12-25 (owner session, by voice) [PRODUCT] — one "All cameras" switch in the map's Cameras group (v1.0.1775)
 
 DIRECTIVE: Mike, 2026-12-25: "yes to all cameras". He saw only California: each of the 14 camera sources has its own switch and only Caltrans was on.
