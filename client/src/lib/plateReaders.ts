@@ -29,7 +29,7 @@ export const READER_MAKER_LABEL: Readonly<Record<ReaderMaker, string>> = {
 };
 export const READER_MAKER_COLOR: Readonly<Record<ReaderMaker, string>> = {
   flock: "#fb7185",    // rose
-  motorola: "#38bdf8", // sky
+  motorola: "#a78bfa", // violet: sky is the live cameras' color
   other: "#facc15",    // yellow
   none: "#cbd5e1",     // pale slate
 };
