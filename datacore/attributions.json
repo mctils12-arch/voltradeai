@@ -70,17 +70,17 @@
     {"id": "nasa-trek", "name": "NASA Moon/Mars/Mercury/Venus Trek and LRO imagery", "credit": "NASA/JPL Trek (LRO LROC WAC/NAC, Mars, Mercury, Venus mosaics); NASA/JPL planetary textures via threex.planets", "on_screen_text": "", "license": "NASA public domain", "url": "https://trek.nasa.gov/", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain. The space view's one-line caption naming which mosaic is drawn stays (it tells you what image you are looking at, like the imagery date); the panel note credit moved here.", "match": ["NASA LRO", "trek.nasa.gov", "threex.planets"]},
     {"id": "yale-bsc", "name": "Yale Bright Star Catalog", "credit": "Yale Bright Star Catalog, 5th revised ed. (Hoffleit & Warren 1991)", "on_screen_text": "", "license": "Public domain", "url": "http://tdc-www.harvard.edu/catalogs/bsc5.html", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain courtesy credit; removed from the space-view caption and moved here.", "match": ["Bright Star"]},
     {
-      "id": "city-splats-charlotte",
+      "id": "city3d-charlotte",
       "name": "3D city: Charlotte buildings and trees",
-      "credit": "Shapes and heights: USGS 3D Elevation Program laser scan, 2016. Roof colors: NC OneMap orthoimagery 2020-2023 (NC Center for Geographic Information and Analysis). Tree colors: USDA NAIP. Newer buildings: OpenStreetMap contributors. Drawn with Spark (MIT). Wall colors and windows are estimated, not photographed.",
+      "credit": "Outlines: Mecklenburg County building footprints. Heights, roofs and trees: USGS 3D Elevation Program laser scan, 2016. Roof colors: NC OneMap orthoimagery 2020-2023 (NC Center for Geographic Information and Analysis). Some newer buildings: OpenStreetMap contributors. Trees drawn with Spark (MIT). Wall colors and windows are estimated, not photographed.",
       "on_screen_text": "",
-      "license": "USGS and USDA: public domain; NC OneMap: free public use with credit; OpenStreetMap: ODbL",
-      "url": "https://www.nconemap.gov/pages/imagery",
-      "commercial_ok": true,
+      "license": "USGS: public domain; NC OneMap: free public use with credit; OpenStreetMap: ODbL; Mecklenburg County: no reuse terms stated",
+      "url": "https://gis.mecknc.gov/data-center",
+      "commercial_ok": false,
       "on_screen": "credits_page",
-      "reason": "No source requires on-map text; the map settings row says what is estimated.",
+      "reason": "No source requires on-map text; the map settings row says what is estimated. Not cleared for commercial use until the county confirms reuse of its outlines.",
       "match": [
-        "city splats"
+        "city3d"
       ]
     }
   ],
