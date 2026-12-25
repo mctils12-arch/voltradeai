@@ -324,6 +324,7 @@ import { Cctv } from "lucide-react";
 import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
+import { openWallWindow } from "@/lib/cameraWall";
 import { allCamerasOn, setAllCameras, CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
 // when a live poll may ask again after a failure, a Retry-After or a partial answer
 import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
@@ -17154,6 +17155,7 @@ export default function DataMapPage() {
             <i style={{ background: n ? "var(--accent-green)" : "var(--text-tertiary)" }} />
             {n ? `${n} of ${ids.length} sources on` : "off"}
           </span>
+          {window.innerWidth >= 768 && <button type="button" className="vt-layer-showmore" data-vt-open-wall onClick={openWallWindow}>Open camera wall</button>}
         </span>
         <button
           role="switch"

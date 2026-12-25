@@ -358,6 +358,8 @@ export function fmtAge(ms: number | null): string {
 export interface Box { left: number; top: number; width: number; height: number }
 
 export const MAX_VIEWERS = 4;
+/** A phone fits two (owner, 2026-12-25). */
+export function viewerCap(vw: number): number { return vw < 768 ? 2 : MAX_VIEWERS; }
 export const VIEWER_STACK_PX = 28;
 export const VIEWER_MIN = { width: 200, height: 170 } as const;
 export const VIEWER_MARGIN = 8;
@@ -476,7 +478,7 @@ const emit = () => { for (const f of listeners) f(); };
 export function rememberCameras(cams: readonly Camera[]): void { for (const c of cams) camById.set(c.id, c); }
 export function cameraById(id: string): Camera | undefined { return camById.get(id); }
 export function allCameras(): Camera[] { return Array.from(camById.values()); }
-export function openCameraViewer(id: string): void { openIds = openViewerList(openIds, id); emit(); }
+export function openCameraViewer(id: string): void { openIds = openViewerList(openIds, id, viewerCap(typeof window === "undefined" ? 1440 : window.innerWidth)); emit(); }
 export function closeCameraViewer(id: string): void { openIds = openIds.filter((x) => x !== id); emit(); }
 export function closeAllCameraViewers(): void { if (openIds.length) { openIds = []; emit(); } }
 export function openCameraViewers(): readonly string[] { return openIds; }

@@ -17353,6 +17353,49 @@ async function main() {
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
     }
+    // CAMERA WALL: with /cameras open in a second window, a camera clicked on the map lands there, not in a floating viewer
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await flip("cameras_caltrans", true);
+      const wall = await ctx.newPage();
+      wall.on("pageerror", (e) => camErrors.push("wall: " + e.message));
+      await wall.route("**/api/data/cameras/still/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: STILL }));
+      await wall.setViewportSize({ width: 1280, height: 760 });
+      await wall.goto(new URL("/cameras", page.url()).href, { waitUntil: "load" });
+      await wall.waitForSelector("[data-vt-camera-wall]", { timeout: 10_000 });
+      await wall.screenshot({ path: path.join(OUT, "data-camera-wall-empty-1280.png") }).catch(() => {});
+      await page.bringToFront();
+      await settle([-122.2665, 37.8215], 13);
+      for (const [lon, lat] of [[-122.27291, 37.82539], [-122.2600, 37.8178]]) {
+        const pt = await page.evaluate(([x, y]) => { const q = window.__vtMap.project([x, y]); const r = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: r.left + q.x, y: r.top + q.y }; }, [lon, lat]);
+        await page.mouse.click(pt.x, pt.y);
+        await page.waitForTimeout(700);
+      }
+      camInfo.wall = { tiles: await wall.locator("[data-vt-wall-tile]").count(), floating: await page.locator("[data-vt-camera-viewer]").count() };
+      if (camInfo.wall.tiles !== 2) fail("camera wall shows " + camInfo.wall.tiles + " of 2 picked cameras");
+      if (camInfo.wall.floating) fail("a floating viewer opened while the wall was open");
+      // fill it to eight, then look at every width
+      await wall.bringToFront();
+      await wall.evaluate(() => { const w = JSON.parse(localStorage.getItem("vt-camera-wall-v1")); const all = Array.from({ length: 8 }, (_, i) => ({ ...w[i % 2], id: w[i % 2].id + (i < 2 ? "" : "-" + i), name: "Camera " + (i + 1) })); localStorage.setItem("vt-camera-wall-v1", JSON.stringify(all)); });
+      await wall.reload({ waitUntil: "load" });
+      for (const [w, h, want] of [[1920, 1000, 8], [1280, 760, 8], [390, 844, 2]]) {
+        await wall.setViewportSize({ width: w, height: h });
+        await wall.waitForTimeout(900);
+        const m = await wall.evaluate(() => ({ n: document.querySelectorAll("[data-vt-wall-tile]").length, over: document.documentElement.scrollWidth - window.innerWidth,
+          cut: Array.from(document.querySelectorAll("[data-vt-wall-tile]")).some((t) => { const r = t.getBoundingClientRect(); return r.bottom > window.innerHeight + 1 || r.right > window.innerWidth + 1 || r.height < 80; }) }));
+        camInfo["wall" + w] = m;
+        if (m.n !== want || m.over > 1 || m.cut) fail("camera wall at " + w + ": " + JSON.stringify(m));
+        await wall.screenshot({ path: path.join(OUT, "data-camera-wall-" + w + ".png") }).catch(() => {});
+      }
+      await wall.close();
+      await page.bringToFront();
+      const pt = await page.evaluate(() => { const q = window.__vtMap.project([-122.2600, 37.8178]); const r = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: r.left + q.x, y: r.top + q.y }; });
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(700);
+      if ((await page.locator("[data-vt-camera-viewer]").count()) !== 1) fail("with the wall closed, a click no longer opens the floating viewer");
+    } catch (e) {
+      fail("wall battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
     for (const e of camErrors) fail("pageerror: " + e);
     console.log("\n[CAMERAS] " + JSON.stringify(camInfo) + (camFailures.length ? "\n  ✗ " + camFailures.join("\n  ✗ ") : ""));
     await ctx.close();

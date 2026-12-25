@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allCamerasOn, setAllCameras,
+import { viewerCap, allCamerasOn, setAllCameras,
   cameraIconFor, cameraFeatures, coneFeatures, viewCone, camerasAlongRoute, cameraLayerSpecs, cameraLayerIds, tierAt,
   CAMERA_TIERS, StillRefresher, STILL_MIN_REFRESH_MS, stillAge, fmtAge, fitViewer, defaultViewerSize, openViewerList,
   pinchResize, stackedOrigin, VIEWER_MIN, VIEWER_MARGIN, MAX_VIEWERS, cameraLayerId, sourceOfLayer, type Camera, type Box,
@@ -265,4 +265,10 @@ test("all cameras: ON needs every source, flips every source, leaves other layer
 test("all cameras: OFF clears the whole family, sources no longer listed included", () => {
   const off = setAllCameras({ cameras_caltrans: true, cameras_retired: true, vessels: true }, ["cameras_caltrans"], false);
   assert.deepEqual(off, { cameras_caltrans: false, cameras_retired: false, vessels: true });
+});
+
+test("viewers: two at most on a phone, four on a bigger screen", () => {
+  assert.equal(viewerCap(412), 2);
+  assert.equal(viewerCap(1440), MAX_VIEWERS);
+  assert.deepEqual(openViewerList(["a", "b"], "c", viewerCap(412)), ["b", "c"]);
 });

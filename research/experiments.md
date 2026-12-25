@@ -126989,3 +126989,11 @@ CHANGE: lib/cameras.ts allCamerasOn / setAllCameras (pure; ON = every camera sou
 MEASURED (production, 2026-12-25): the catalog with every source on is one request, 11,457 cameras, 437 KB on the wire (5.3 MB of JSON), under the layer's 60,000 cap. Six sources (Ohio, Georgia, Arizona, Nevada, Idaho, Utah) return 0 until their free keys are set.
 TESTS: cameras.test.ts +2. HARNESS: --page cameras PASS, extended: the switch turns two sources on with one catalog request and clears them, at 1440 and 390.
 ROLLBACK: revert.
+
+## 2026-12-25 (owner session, by voice) [PRODUCT] — camera wall at /cameras: up to 8 cameras in a second window, picked on the map; two floating viewers at most on a phone (v1.0.1776)
+
+DIRECTIVE: Mike, 2026-12-25: "for a phone it'd be maximum of two. Like a computer ... a separate tab ... 8 squares with 8 different cameras ... click on the map and be like, I want this one, this one, this one. Boom, they go in the camera feed."
+CHANGE: lib/cameraWall.ts (list in localStorage, shared by the two windows through the storage event; ninth pick replaces the oldest; "wall is open" = a Web Lock the wall window holds, freed by the browser on close or crash) + pages/cameraWall.tsx. While the wall is open a map click goes to it; closed, the floating viewer opens as before. "Open camera wall" sits under All cameras at 768 px and wider; each floating viewer has a "Move to camera wall" button there. CameraViewer's still loader became the shared hook useCameraStill (same refresher, same pauses). viewerCap: 2 under 768 px, 4 above; the phone's second viewer opens above the first.
+TESTS: cameraWall.test.ts 3, cameras.test.ts +1. HARNESS: --page cameras PASS, extended with a second window: two map clicks fill two squares and open no floating viewer; eight squares whole at 1920 and 1280, two at 390; wall closed, a click opens the floating viewer again.
+LIMITS: one shared wall (two wall windows show the same eight). Up to eight live streams play at once on a computer; none in a hidden window.
+ROLLBACK: revert.
