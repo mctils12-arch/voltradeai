@@ -255,6 +255,57 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "class_airspace": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "class_airspace",
+   "version": "20261225T010543Z-cf3666ec",
+   "status": "published",
+   "built_at": "2026-12-25T01:05:43Z",
+   "builder": {
+    "script": "scripts/class_airspace_build.py",
+    "git_sha": "d712cce7fda26e81931d5b50721442b92140d07a",
+    "git_dirty": true
+   },
+   "sources": [
+    {
+     "name": "FAA Aeronautical Information Services, Class Airspace feature service",
+     "as_of": "2026-12-23T12:04:33Z",
+     "licence": "US government work, not subject to copyright in the United States (17 U.S.C. 105)",
+     "id": "faa-class-airspace",
+     "url": "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Class_Airspace/FeatureServer/0",
+     "commercial_use": true,
+     "share_alike": false,
+     "feature_count": 1281
+    }
+   ],
+   "source_date": "2026-12-23T12:04:33Z",
+   "licence": "US government work, not subject to copyright in the United States (17 U.S.C. 105)",
+   "attribution": "FAA Aeronautical Information Services, Class Airspace (US government work)",
+   "feature_count": 1281,
+   "coverage": {
+    "by_class.B": 365,
+    "by_class.C": 340,
+    "by_class.D": 576,
+    "part_time": 651,
+    "raised_floor": 559
+   },
+   "artifacts": [
+    {
+     "path": "client/public/airspace/class_airspace.json",
+     "bytes": 1150595,
+     "sha256": "1b633d9d90d8ba2d400e7b0777d7d9cdb96bb7c22a3023dc677f1386103fa6c5"
+    }
+   ],
+   "bytes": 1150595,
+   "content_hash": "sha256:cf3666ec4841958f1bae9df40502b6e0afad94ca3c504c97f86f427aa10ffdcb",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "comm_towers": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "comm_towers",

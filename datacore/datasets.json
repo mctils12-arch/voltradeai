@@ -128,6 +128,23 @@
    }
   },
   {
+   "id": "class_airspace",
+   "label": "US Class B/C/D airspace shelves (FAA Aeronautical Information Services, Class Airspace)",
+   "layer": "class_airspace",
+   "storage": "repo",
+   "builder": "scripts/class_airspace_build.py",
+   "artifacts": [
+    "client/public/airspace/class_airspace.json"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 1512,
+   "budget_s": 600,
+   "rebuild_note": "The FAA revises Class airspace on the 56-day aeronautical chart cycle (1,344 h). A weekly rebuild (two small reads; identical bytes publish nothing) picks a new cycle up within 7 days; FAA data older than one cycle plus that week is called stale, because a shelf may have changed.",
+   "shrink": {
+    "feature_count": 0.05
+   }
+  },
+  {
    "id": "cable_ships",
    "label": "Cable ships (Wikidata cable layers with an MMSI)",
    "layer": "cable_ships",
