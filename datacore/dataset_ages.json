@@ -253,10 +253,22 @@
   },
   "powerplants": {
    "dataset_id": "powerplants",
-   "version": "20260914T003420Z-4a101b66",
-   "built_at": "2026-09-14T00:34:20Z",
+   "version": "20261225T155119Z-eda329b5",
+   "built_at": "2026-12-25T15:51:19Z",
    "source_date": null,
-   "feature_count": 14428
+   "feature_count": 14138,
+   "source_limits": [
+    {
+     "id": "eia860",
+     "as_of": "2025-12-31",
+     "max_age_h": 17520
+    },
+    {
+     "id": "eia860m",
+     "as_of": "2026-11-30",
+     "max_age_h": 2880
+    }
+   ]
   },
   "quakehistory": {
    "dataset_id": "quakehistory",
