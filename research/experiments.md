@@ -127030,3 +127030,12 @@ SLOWDOWN: measured on Railway: 0.1-0.3 cores, no request to his phone over 1.5 s
 TESTS: argoFloat.test.ts 7 (server) and 3 (client). HARNESS: --page argo at 1440 and 390, incl. Turn all off.
 ROLLBACK: revert.
 STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts.
+
+## 2026-12-25 [PRODUCT] 3D Charlotte stands on the terrain map (v1.0.1782)
+WHY: Mike, 2026-12-25: "I want it to be integrated in to the base 3d map that the topography map", "It needs to be one", "how up to date can we get ... Like 2026".
+BUILT: lib/citySplats: a MapLibre 3D custom layer that draws Gaussian splats (Spark, MIT, in the map's own GL context) against the terrain's depth. The files hold only buildings and trees; the ground stays the map's terrain and satellite picture, so lines and layers still show. Each splat is lifted by the ground under it times the live exaggeration. On with Terrain, from zoom 12.4 near the city; freed a minute after leaving; switch in Map settings; not fetched when the browser asks to save data. scripts/city_splats builds the files.
+DATA (checked 2026-12-25): ground picture Esri World Imagery, Uptown dated 2026-03-06; shapes USGS laser scan 2016, the newest free one found; 200 buildings the scan lacks from OpenStreetMap, plain blocks at their mapped height; roof colors NC OneMap 2020-2023; tree colors NAIP.
+LIMITS: wall colors (27 towers by hand, the rest estimated) and windows are not measured. Buildings torn down since 2016 may still stand. 27 MB for the two files. Frame rate not measured on a real phone.
+TESTS: cityModel.test.ts 3. HARNESS: --page city at 1440 and 390. Also drawn on the real imagery and terrain outside the harness.
+ROLLBACK: revert.
+STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts and more cities.

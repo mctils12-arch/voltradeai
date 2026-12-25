@@ -67,7 +67,21 @@
     {"id": "cable-fault-reports", "name": "Reported submarine cable faults", "credit": "Taiwan MODA, PTA, ABC News and others (each card cites its report)", "on_screen_text": "", "license": "Citations of public reporting (facts, no copied text)", "url": "", "commercial_ok": true, "on_screen": "credits_page", "reason": "Citations, not a licence credit; each fault card names its report, so the map control no longer repeats them.", "match": ["Reported faults"]},
     {"id": "solar-system-scope", "name": "Solar System Scope (Milky Way panorama)", "credit": "Milky Way: 8k panorama © Solar System Scope (solarsystemscope.com)", "on_screen_text": "Milky Way: solarsystemscope.com CC-BY 4.0", "license": "CC BY 4.0", "url": "https://www.solarsystemscope.com/textures/", "commercial_ok": true, "on_screen": "required", "reason": "The space view draws it on the canvas, where there is no map control to link from, so the short credit stays in the canvas caption while the panorama is visible. Removed from the layers-panel note.", "match": ["solarsystemscope", "Solar System Scope"]},
     {"id": "nasa-trek", "name": "NASA Moon/Mars/Mercury/Venus Trek and LRO imagery", "credit": "NASA/JPL Trek (LRO LROC WAC/NAC, Mars, Mercury, Venus mosaics); NASA/JPL planetary textures via threex.planets", "on_screen_text": "", "license": "NASA public domain", "url": "https://trek.nasa.gov/", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain. The space view's one-line caption naming which mosaic is drawn stays (it tells you what image you are looking at, like the imagery date); the panel note credit moved here.", "match": ["NASA LRO", "trek.nasa.gov", "threex.planets"]},
-    {"id": "yale-bsc", "name": "Yale Bright Star Catalog", "credit": "Yale Bright Star Catalog, 5th revised ed. (Hoffleit & Warren 1991)", "on_screen_text": "", "license": "Public domain", "url": "http://tdc-www.harvard.edu/catalogs/bsc5.html", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain courtesy credit; removed from the space-view caption and moved here.", "match": ["Bright Star"]}
+    {"id": "yale-bsc", "name": "Yale Bright Star Catalog", "credit": "Yale Bright Star Catalog, 5th revised ed. (Hoffleit & Warren 1991)", "on_screen_text": "", "license": "Public domain", "url": "http://tdc-www.harvard.edu/catalogs/bsc5.html", "commercial_ok": true, "on_screen": "credits_page", "reason": "Public domain courtesy credit; removed from the space-view caption and moved here.", "match": ["Bright Star"]},
+    {
+      "id": "city-splats-charlotte",
+      "name": "3D city: Charlotte buildings and trees",
+      "credit": "Shapes and heights: USGS 3D Elevation Program laser scan, 2016. Roof colors: NC OneMap orthoimagery 2020-2023 (NC Center for Geographic Information and Analysis). Tree colors: USDA NAIP. Newer buildings: OpenStreetMap contributors. Drawn with Spark (MIT). Wall colors and windows are estimated, not photographed.",
+      "on_screen_text": "",
+      "license": "USGS and USDA: public domain; NC OneMap: free public use with credit; OpenStreetMap: ODbL",
+      "url": "https://www.nconemap.gov/pages/imagery",
+      "commercial_ok": true,
+      "on_screen": "credits_page",
+      "reason": "No source requires on-map text; the map settings row says what is estimated.",
+      "match": [
+        "city splats"
+      ]
+    }
   ],
   "site_pages": [
     {"id": "fred", "name": "FRED, Federal Reserve Bank of St. Louis", "where": "/app macro pages", "license": "FRED terms; third-party series carry their own copyright", "url": "https://fred.stlouisfed.org/legal/", "commercial_ok": null, "on_screen": "required", "reason": "FRED's terms want the source cited next to each series; the per-series line stays beside the chart."},

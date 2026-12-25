@@ -14,6 +14,8 @@ import { slabCard, cloudStatusLine, CLASS_LEGEND, GNSS_CLOUD_NAME } from "@/lib/
 import { AuroraShellLayer } from "@/lib/auroraShell/auroraShellLayer";
 import { MeteorBurstLayer } from "@/lib/meteorBurst/meteorBurstLayer";
 import { TfrColumnLayer } from "@/lib/tfrColumns/tfrColumnLayer";
+import { CitySplatsLayer, type CityStatus } from "@/lib/citySplats/cityLayer";
+import { CITY_PREF_KEY, readCityPref } from "@/lib/citySplats/cityModel";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
@@ -367,7 +369,7 @@ import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/cred
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
-import { installDrapeOrderGuard } from "@/lib/drapeOrder";
+import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
@@ -6958,6 +6960,25 @@ export default function DataMapPage() {
       ctrl?.abort();
     };
   }, [mapReady, enabled.imagery, mapPreset]);
+
+  // ── 3D CITY (lib/citySplats): part of the 3D terrain map, not a layer of its own to find. With terrain on, the
+  // buildings and trees of a scanned city stand on the terrain as the camera comes near; roads, lines and every
+  // other layer stay on the ground under them. Off in Map settings, and never fetched when the browser asks to
+  // save data. ──
+  const [cityOn, setCityOn] = useState<boolean>(readCityPref);
+  const [cityStatus, setCityStatus] = useState<CityStatus | null>(null);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !enabled.terrain || !cityOn) return;
+    const layer = new CitySplatsLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, onStatus: setCityStatus });
+    (window as unknown as { __vtCity?: CitySplatsLayer | null }).__vtCity = layer; // harness seam (prod-inert)
+    try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
+    return () => {
+      layer.dispose();
+      (window as unknown as { __vtCity?: CitySplatsLayer | null }).__vtCity = null;
+      setCityStatus(null);
+    };
+  }, [mapReady, enabled.terrain, cityOn]);
 
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
@@ -17092,6 +17113,23 @@ export default function DataMapPage() {
               3D terrain is off. Turn on Terrain (3D relief) under Base to use this.
             </span>
           )}
+        </div>
+        {/* 3D city (2026-12-25, Mike: "integrated in to the base 3d map ... It needs to be one"): part of the terrain
+            map, so on by default; the switch is here for a slow device or a metered connection */}
+        <div className="vt-map-settings-row vt-map-settings-row-stack" data-vt-setting="city">
+          <div className="vt-map-settings-inline">
+            <span className="vt-map-settings-label">3D city</span>
+            <button type="button" className={`vt-preset-pill${cityOn ? " vt-preset-pill-on" : ""}`} aria-pressed={cityOn} disabled={!terrainOn}
+                    onClick={() => { const v = !cityOn; setCityOn(v); try { localStorage.setItem(CITY_PREF_KEY, v ? "on" : "off"); } catch (e) { console.warn("[VT] 3D city choice not saved:", e); } }}>
+              {cityOn ? "On" : "Off"}
+            </button>
+          </div>
+          <span className="vt-map-settings-note" role="note" data-vt-city-note>
+            {!terrainOn ? "Needs Terrain (3D relief)."
+              : cityStatus?.state === "loading" ? `Loading ${cityStatus.city}…`
+              : cityStatus?.state === "error" ? cityStatus.note
+              : `Charlotte: buildings and trees from a 2016 laser scan, newer towers from OpenStreetMap. Wall colors and windows are estimated.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+          </span>
         </div>
         {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The
             layers button stays on the map in fullscreen, so this toggle is

@@ -17331,6 +17331,58 @@ async function main() {
                    tti: null, perf: {}, failures: g3Failures, warnings: [], info: { google3d: g3Info } });
   }
 
+  // ── 3D CITY battery (2026-12-25; lib/citySplats): the real city files on the real map page, terrain on. The
+  // buildings must stand on screen, zooming out must not fetch, the switch must take them off, no page errors.
+  if (!only || only === "data" || only === "city") {
+    const cFailures = [], cInfo = {};
+    const fail = (m) => cFailures.push("city: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const errs = [], asked = [];
+    page.on("pageerror", (e) => errs.push(e.message));
+    page.on("request", (r) => { if (r.url().includes("/splats/")) asked.push(r.url().split("/").pop()); });
+    try {
+      // the terrain source, answered flat at Uptown's 214 m (terrarium: 128*256 + 214 - 32768)
+      const flat = Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); g.fillStyle = "rgb(128,214,0)"; g.fillRect(0, 0, 256, 256); return c.toDataURL("image/png").split(",")[1]; }), "base64");
+      await page.route("**tiles.mapterhorn.com/**", (r) => r.request().url().includes("tilejson")
+        ? r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ tilejson: "3.0.0", tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"], minzoom: 0, maxzoom: 12, tileSize: 256, encoding: "terrarium" }) })
+        : r.fulfill({ contentType: "image/png", headers: { "access-control-allow-origin": "*" }, body: flat }));
+      for (const [w, h] of [[1440, 900], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        if (!(await page.locator('[data-vt-layer="terrain"]').count())) await page.click(".vt-map-fab", { timeout: 2000 });
+        await page.waitForTimeout(400);
+        if (!(await flip("terrain", true))) { fail(`${w}: could not turn terrain on`); continue; }
+        for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtCity)); i++) await page.waitForTimeout(250);
+        if (!(await page.evaluate(() => !!window.__vtCity))) { fail(`${w}: no city layer with terrain on`); continue; }
+        await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel-head button")].pop()?.click());
+        asked.length = 0;
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80.8425, 35.2245], zoom: 9, pitch: 0 }));
+        await page.waitForTimeout(1500);
+        if (asked.length) fail(`${w}: fetched ${asked} while zoomed out`);
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80.8425, 35.2245], zoom: 15.2, pitch: 62, bearing: -35 }));
+        await page.waitForTimeout(1000);
+        const before = await page.screenshot();
+        for (let i = 0; i < 160 && (await page.evaluate(() => window.__vtCity?.draw?.meshes?.length ?? 0)) < 2; i++) { if (await page.evaluate(() => window.__vtCity?.status.state === "error")) break; await page.waitForTimeout(500); }
+        await page.waitForTimeout(12000);
+        const shot = path.join(OUT, `city-${w}.png`), after = await page.screenshot({ path: shot });
+        const px = await page.evaluate(async ([a, b]) => { const rd = async (x) => { const im = new Image(); im.src = "data:image/png;base64," + x; await im.decode(); const c = document.createElement("canvas"); c.width = im.width; c.height = im.height; const g = c.getContext("2d"); g.drawImage(im, 0, 0); return g.getImageData(0, 0, c.width, c.height).data; };
+          const A = await rd(a), B = await rd(b); let n = 0; for (let i = 0; i < A.length; i += 4) if (Math.abs(A[i] - B[i]) + Math.abs(A[i + 1] - B[i + 1]) + Math.abs(A[i + 2] - B[i + 2]) > 60) n++; return n / (A.length / 4); }, [before.toString("base64"), after.toString("base64")]);
+        const st = await page.evaluate(() => ({ status: window.__vtCity.status, splats: window.__vtCity.draw?.count, order: window.__vtMap.style._order.indexOf("vt-city-splats") }));
+        cInfo[w] = { changed: +px.toFixed(3), ...st, asked: [...asked] };
+        if (st.status.state !== "on") fail(`${w}: state ${JSON.stringify(st.status)}`);
+        if (px < 0.15) fail(`${w}: the city changed only ${(px * 100).toFixed(1)}% of the screen`);
+        // terrain off takes the city with it and frees it
+        await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => fail(`${w}: no layers button over the city`));
+        await page.waitForTimeout(400);
+        await flip("terrain", false); await page.waitForTimeout(1500);
+        if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city-splats"))) fail(`${w}: terrain off, city still on the map`);
+      }
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    for (const e of errs) fail("pageerror: " + e);
+    console.log("\n[CITY] " + JSON.stringify(cInfo) + (cFailures.length ? "\n  ✗ " + cFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-city", width: 1440, label: "city", screenshot: path.join(OUT, "city-1440.png"), tti: null, perf: {}, failures: cFailures, warnings: [], info: { city: cInfo } });
+  }
+
   // ── CAMERAS battery (item 22, 2026-12-16; lib/cameras.ts, lib/camerasLayer.ts, components/CameraViewer.tsx) ──
   // Mike: "on the road it shows the pinpoint of the camera, and the arrow of the direction ... As you zoom in
   // you get more detail; when you move away, it goes away to a degree." Fixture catalog (3 cameras near Oakland:

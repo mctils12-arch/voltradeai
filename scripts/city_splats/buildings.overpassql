@@ -1,0 +1,1 @@
+[out:json][timeout:170];(way["building"]["height"](35.188,-80.892,35.264,-80.797);way["building"]["building:levels"](35.188,-80.892,35.264,-80.797);way["building:part"]["height"](35.188,-80.892,35.264,-80.797););out geom tags;
