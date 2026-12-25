@@ -264,7 +264,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
         <div className="vt-cam-age" data-vt-camera-age>
           {live && canHls ? "Live stream (source-published)" : img ? (
             <>
-              <b>{fmtAge(ageMs)}</b>
+              <b>Photo · {fmtAge(ageMs)}</b>
               {img.basis === "source" ? " · source time" : img.basis === "fetched" ? " · our fetch time" : ""}
               {img.stale ? " · source rate limit, last still shown" : ""}
             </>
@@ -275,6 +275,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
           )}
         </div>
         <dl className="vt-cam-facts">
+          {!cam.stream_url && (<><dt>Live video</dt><dd>not shared by this source, so this is its newest photo</dd></>)}
           <dt>Camera direction</dt>
           <dd>{cam.heading_deg == null ? "not published by the source" : `faces ${Math.round(cam.heading_deg)}° (${compass(cam.heading_deg)})`}</dd>
           {cam.road && (cam.road.ref || cam.road.travel_direction) ? (<>

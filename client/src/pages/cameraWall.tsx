@@ -63,7 +63,7 @@ function Tile({ cam, visible }: { cam: Camera; visible: boolean }) {
         : <div className="vt-wall-wait">{err ?? "Loading…"}</div>}
       <div className="vt-wall-cap">
         <span title={cam.name}>{cam.name}</span>
-        <small>{live ? "Live" : img ? fmtAge(age) : ""}</small>
+        <small>{live ? "Live" : img ? `Photo · ${fmtAge(age)}` : ""}</small>
         <button type="button" aria-label={`Remove ${cam.name}`} onClick={() => writeWall(readWall().filter((c) => c.id !== cam.id))}>✕</button>
       </div>
     </section>

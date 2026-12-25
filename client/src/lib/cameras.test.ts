@@ -20,7 +20,7 @@ test("icon rotation equals the published heading; arrow only when a heading exis
   assert.deepEqual(cameraIconFor({ heading_deg: 135 }), { icon: "vt-camera", rotate: 135, arrow: true });
   assert.deepEqual(cameraIconFor({ heading_deg: 0 }), { icon: "vt-camera", rotate: 0, arrow: true }, "due north is a real heading");
   assert.equal(cameraIconFor({ heading_deg: -90 }).rotate, 270);
-  assert.deepEqual(cameraIconFor({ heading_deg: null }), { icon: "vt-camera", rotate: 0, arrow: false });
+  assert.deepEqual(cameraIconFor({ heading_deg: null }), { icon: "vt-camera-round", rotate: 0, arrow: false });
   assert.equal(cameraIconFor({ heading_deg: NaN }).arrow, false);
 });
 

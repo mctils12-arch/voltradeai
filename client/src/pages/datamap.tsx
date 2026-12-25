@@ -325,7 +325,7 @@ import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
 import { openWallWindow } from "@/lib/cameraWall";
-import { allCamerasOn, setAllCameras, CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
+import { allCamerasOn, setAllCameras, CAMERA_COLOR, CAMERA_OUT_COLOR, CAMERA_ICON, CAMERA_ROUND_ICON, CAMERA_LAYER_PREFIX } from "@/lib/cameras";
 // when a live poll may ask again after a failure, a Retry-After or a partial answer
 import { createPollBackoff, mayAskForNewView, mayPollNow, nextPollDelayMs, outcomeOfAnswer, partialProgressNote, PollHttpError, retryAfterInForce, retryAfterMs, sinceForView, type PollOutcome } from "@/lib/pollBackoff";
 // worldview_globe.md Phase G2: shared NASA GIBS raster-layer factory. G2a
@@ -2226,11 +2226,12 @@ const LegendPanel = memo(function LegendPanel({
             <div className="vt-legend-sec" data-vt-legend-cameras>
               <div className="vt-legend-sec-head">Cameras</div>
               <div className="vt-legend-items">
-                <LegendIcon icon={CAMERA_ICON} color={CAMERA_COLOR} label="Camera (rotated to its published heading)" />
+                <LegendIcon icon={CAMERA_ICON} color={CAMERA_COLOR} label="Camera, turned to face where its owner says it points" />
+                <LegendIcon icon={CAMERA_ROUND_ICON} color={CAMERA_COLOR} label="Camera whose owner does not say which way it points" />
                 <LegendIcon icon={CAMERA_ICON} color={CAMERA_OUT_COLOR} label="Out of service (per source)" />
                 <LegendIcon icon="vt-camera-facing" color={CAMERA_COLOR} label="Facing arrow + faint cone, close zoom — only when the source publishes a heading; cone width is drawn, not published" />
               </div>
-              <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. No heading published = un-rotated icon, no arrow. Tap a camera for its latest still.</div>
+              <div className="vt-legend-note">Far out: counts per area · mid zoom: cameras · close: direction, cone and road. Round icon = direction not published. Tap a camera: live video where its owner shares it, else the newest photo.</div>
             </div>
           )}
           {(enabled.fires || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (

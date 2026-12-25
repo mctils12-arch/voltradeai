@@ -89,6 +89,8 @@ export function setAllCameras(enabled: Record<string, boolean>, ids: readonly st
 export const CAMERA_COLOR = "#38bdf8";
 export const CAMERA_OUT_COLOR = "#64748b";
 export const CAMERA_ICON = "vt-camera";
+/** direction not published: a round icon that points nowhere */
+export const CAMERA_ROUND_ICON = "vt-camera-round";
 export const CAMERA_ARROW_ICON = "vt-camera-arrow";
 
 // ── icon + features ────────────────────────────────────────────────────
@@ -99,7 +101,7 @@ export interface CameraIcon { icon: string; rotate: number; arrow: boolean }
  *  unknown heading -> un-rotated, no arrow. */
 export function cameraIconFor(c: Pick<Camera, "heading_deg">): CameraIcon {
   const h = c.heading_deg;
-  if (h == null || !Number.isFinite(h)) return { icon: CAMERA_ICON, rotate: 0, arrow: false };
+  if (h == null || !Number.isFinite(h)) return { icon: CAMERA_ROUND_ICON, rotate: 0, arrow: false };
   return { icon: CAMERA_ICON, rotate: ((h % 360) + 360) % 360, arrow: true };
 }
 
@@ -208,7 +210,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
       id: ids.clusters, type: "symbol", source: ids.src, minzoom: T.clusterMin - T.fade / 2, maxzoom: T.clusterMaxZoom + 1,
       filter: ["has", "point_count"],
       layout: {
-        "icon-image": CAMERA_ICON, "icon-size": 0.42, "icon-allow-overlap": false,
+        "icon-image": CAMERA_ROUND_ICON, "icon-size": 0.42, "icon-allow-overlap": false,
         "text-field": ["get", "point_count_abbreviated"], "text-size": 10, "text-offset": [0.9, -0.6], "text-anchor": "left",
         "text-allow-overlap": false, "text-optional": true,
       },
@@ -223,7 +225,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
       id: ids.icons, type: "symbol", source: ids.src, minzoom: T.clusterMin - T.fade / 2,
       filter: ["!", ["has", "point_count"]],
       layout: {
-        "icon-image": CAMERA_ICON,
+        "icon-image": ["case", ["==", ["get", "dir"], 1], CAMERA_ICON, CAMERA_ROUND_ICON],
         "icon-rotate": ["get", "rot"],
         "icon-rotation-alignment": "map",
         "icon-size": ["interpolate", ["linear"], ["zoom"], T.clusterMin, 0.35, T.individualMin, 0.6, T.detailMin, 0.85],
