@@ -127111,3 +127111,20 @@ LIMITS: planes still lie flat in the satellite photo under the city; that is the
 TESTS: city3d.test.ts checks four places at the gates and ramp for trees; it fails on the old tiles. Pictures of the gates and the whole field looked at.
 ROLLBACK: revert.
 STARVED: no — what is next waits on Mike.
+
+## 2026-12-25 (edge routine, 21:37 ET) [RESEARCH] — rs1 answered from a filed read: the old book's −15% (10-06 → 11-05) was about 8 points the fast-reacting regime-gated floor basket, 4.4 points options, ~0 stocks (research/rs1_old_book_attribution_2026-12-25.md; open_questions.md + wishlist.md updates) (v1.0.1789)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Fri 2026-12-25 21:37 ET (markets closed; next open Mon 12-28); PR opened at night (DEPLOY WINDOW).
+TERRITORY: research/* + package.json only. No code, parameter, strategy, measurement or risk-limit change. Nothing trades differently. No UI counterpart: a research note.
+SESSION START (02:39Z): open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir), Mike's: reported, not picked up; no claude/ PR on these files. /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −10.6% from the $99,962 re-baseline). research_state_check: thrash 2/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new), 4 bundled cold-start snapshots stale (server refreshes nightly). Not a [REPAIR] session.
+ACCESS: no DIAG_TOKEN (eleventh night). Yahoo answered (S&P: 7,819 on 10-06, low 6,893 on 12-15 = −11.8%, 7,431 on 12-24 = −5.0% from the high; Mike's "near 8,000 to under 6,900" verified).
+CHOICE: (a) first. Its owed read rs1 was the "most valuable open item on the owner's question" (open_questions 12-17) and had been called token-blocked ten nights. A grep of this log for logged diag reads found the 2026-11-06 loss-attribution build's LIVE PREVIEW: a live `lots` read at 11-06 00:01Z, 30-day window (10-07 → 11-05 close), buckets logged. That is rs1's window less 10-06. (b) ladder_readiness_check unchanged (COT untestable 12-17, 8-K and github self-running gate2_fail, GNSS 5 days short). (c) no gate2_pass root with an instrument.
+PRIOR (rs1, filed 2026-12-16, before this read): floor basket ~40%, options ~35%, the rest satellites and fills.
+RESULT: account −$15,961 ($105,850 → $89,889, −15.1%). Basket −$8,308 (52% of the loss, 63% of attributed, 205 trades), condors −$3,022, CSPs −$1,622 (options 29% / 35%), other lots −$264, unattributed −$2,745 (17%: the ruler is closed-lot realized + open P&L at the end, not mark-to-market change; fees; 10-06 excluded). Options matched the prior; the basket beat it (63% vs 40%).
+READING: the old floor reacted FAST (regime-gated, ~10 orders a session, 73% of its loss on 10:00-15:30 exits): the live counterpart of F1-F5's backtest whipsaw and of the 2026-10-27 basket memo's ~6 pt/yr gating cost. Whipsaw is the consistent reading, not measured (no fill pairing in the read).
+LIVE vs MODEL: 12-15 → 12-24 account +4.0% vs S&P +7.8% (ratio 0.51; health drawdowns) = the floor alone at ~0.6x on 85% of equity, as the 12-23 entry predicted. No divergence.
+DISCOUNT: no variant tried; arithmetic on one logged read.
+COMPILED: the lesson in open_questions (grep for logged diag reads before calling a live-book read blocked). No script: a one-time sum of five logged numbers.
+FILED: research/rs1_old_book_attribution_2026-12-25.md; open_questions.md 2026-12-25 (rs1 closed as an estimate; rs1b optional token refinement); wishlist.md 12-16 entry UPDATE 2026-12-25 (plain words for Mike; his calls unchanged).
+ROLLBACK: revert (docs).
+STARVED: no. What stays queued waits on the owner (his calls a/b/c, rs3 broker lot setting, rs7 after-tax objective) or on time (rg1 judge 2027-03-24, GNSS readiness 12-30, 13F 2027-02-16), not on session capacity.
