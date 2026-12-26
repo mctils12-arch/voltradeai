@@ -32,7 +32,7 @@ if (CLASS_AIRSPACE_STRIDE !== VOLUME_STRIDE) throw new Error("classAirspace: CLA
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
 const FADE_HALF_LIFE_MS = 160;
-const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0 } };
+const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0, E: 0 }, outlinedOnly: 0 };
 
 export class ClassAirspaceLayer implements CustomLayerInterface {
   readonly id = CLASS_AIRSPACE_LAYER_ID;

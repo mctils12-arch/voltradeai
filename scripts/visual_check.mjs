@@ -12721,8 +12721,8 @@ async function main() {
   // nothing drawn while off; switched on, ONE custom layer with exactly the three columns at the FAA's heights, both
   // outline layers on the map; tilted, a ceiling projects ABOVE its floor; the core's top picks the core, a point in
   // the ring's band picks the ring; the row counts the shelves and names the FAA date; tapping the core's top opens its
-  // card, inside the window at 1440 and 390; the legend shows the three classes; switched off, the column layer, both
-  // outline layers, the source and the seam go (Law IV). Phase 2, the committed real file: every shelf becomes a column
+  // card, inside the window at 1440 and 390; the legend shows the four classes; a Class E surface area (ceiling "to the overlying airspace") is outlined and never raised; switched off, the column layer, both
+  // outline layers, the source and the seam go (Law IV). Phase 2, the committed real file: every shelf with a published ceiling becomes a column (every Class E "overlying" area is outlined)
   // and the frame p95 with all of them on stays inside 2x + 20 ms of the map without them. `--page classairspace` runs
   // this battery alone.
   if (!only || only === "data" || only === "classairspace") {
@@ -12744,6 +12744,8 @@ async function main() {
         { c: "B", id: "BOS", icao: "KBOS", n: "BOSTON CLASS B", s: "AREA A", city: "BOSTON", st: "MA", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 7000 }, h: "H24", oid: 38, r: [sq(42.36, -71.0, 0.05)] },
         { c: "B", id: "BOS", icao: "KBOS", n: "BOSTON CLASS B", s: "AREA B", city: "BOSTON", st: "MA", lo: { ref: "MSL", ft: 2000 }, hi: { ref: "MSL", ft: 7000 }, h: "H24", oid: 39, r: [sq(42.36, -71.0, 0.15), sq(42.36, -71.0, 0.05)] },
         { c: "D", id: "BED", icao: "KBED", n: "BEDFORD CLASS D", city: "BEDFORD", st: "MA", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 2600, tni: true }, h: "NOTAM", oid: 40, r: [sq(42.47, -71.29, 0.04)] },
+        // Class E to the surface, ceiling "to the overlying airspace": outlined (dashed), never a column (2026-12-25)
+        { c: "E", et: "E2", id: "OWD", icao: "KOWD", n: "NORWOOD CLASS E2", city: "NORWOOD", st: "MA", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", oid: 41, r: [sq(42.19, -71.17, 0.04)] },
       ],
     };
     let useFixture = true;
@@ -12783,7 +12785,9 @@ async function main() {
       return { layer, seam: !!c, source, solid: has("class-airspace-line-bc"), dashed: has("class-airspace-line-d"),
                columns: cols.length, heights: cols.slice(0, 5).map((x) => [Math.round(x.floorM), Math.round(x.ceilM)]),
                top: c && cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null, floor: c && cols[0] ? c.screenPointAt(0, cols[0].floorM) : null,
-               alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null };
+               alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
+               outlined: c ? c.getResult().outlinedOnly : null,
+               eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })() };
     });
     const view = (lat = 42.1) => page.evaluate((la) => window.__vtMap.jumpTo({ center: [-71.0, la], zoom: 8.6, pitch: 60, bearing: 0 }), lat);
     const row = () => page.evaluate(() => (document.querySelector('[data-vt-layer="class_airspace"]')?.textContent || "").replace(/\s+/g, " "));
@@ -12830,7 +12834,10 @@ async function main() {
       for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await state(); if (st.layer && st.columns && st.top && st.alpha > 0.5) break; }
       caInfo.on = { layer: st?.layer, columns: st?.columns, heights: st?.heights, solid: st?.solid, dashed: st?.dashed, top: st?.top, floor: st?.floor };
       if (st?.layer !== "custom") fail(`the map holds ${JSON.stringify(st?.layer)} (one custom layer)`);
-      if (st?.columns !== 3) fail(`${st?.columns} columns from the fixture (want 3)`);
+      if (st?.columns !== 3) fail(`${st?.columns} columns from the fixture (want 3: the Class E area is outlined, not raised)`);
+      caInfo.on.outlined = st?.outlined; caInfo.on.eOutline = st?.eOutline;
+      if (st?.outlined !== 1) fail(`${st?.outlined} Class E areas outlined (want 1)`);
+      if (!(st?.eOutline > 0)) fail("the Class E surface area has no outline in the source");
       if (JSON.stringify(st?.heights) !== JSON.stringify([[0, 2134], [610, 2134], [0, 792]])) fail(`the columns stand at ${JSON.stringify(st?.heights)} m, not the FAA's published limits`);
       if (!st?.solid || !st?.dashed) fail("an outline layer is missing");
       if (!st?.top || !st?.floor) fail("the core's top or floor did not project on screen");
@@ -12852,9 +12859,10 @@ async function main() {
       if (!r1.includes("3 shelves at their FAA limits around 2 airports")) fail(`the row does not count the shelves: "${r1.slice(0, 300)}"`);
       if (!r1.includes("FAA data of 2026-12-23")) fail(`the row does not name the FAA date: "${r1.slice(0, 300)}"`);
       if (!r1.includes("5 exclusion areas not drawn as airspace")) fail(`the row does not count what was left out: "${r1.slice(0, 300)}"`);
+      if (!r1.includes("1 Class E surface area outlined, no column")) fail(`the row does not say the Class E area is outlined: "${r1.slice(0, 300)}"`);
       const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-class-airspace-legend]")).map((e) => e.getAttribute("data-vt-class-airspace-legend")));
       caInfo.legend = legend;
-      if (JSON.stringify(legend) !== JSON.stringify(["B", "C", "D"])) fail(`the legend shows ${JSON.stringify(legend)} (want B, C, D)`);
+      if (JSON.stringify(legend) !== JSON.stringify(["B", "C", "D", "E"])) fail(`the legend shows ${JSON.stringify(legend)} (want B, C, D, E)`);
       await page.screenshot({ path: path.join(OUT, "data-classairspace-1440.png") }).catch(() => {});
       await tapTop(1440);
       await page.setViewportSize({ width: 390, height: 844 });
@@ -12877,15 +12885,17 @@ async function main() {
       await page.evaluate(() => window.__vtMap.jumpTo({ center: [-74.0, 40.7], zoom: 7.2, pitch: 60, bearing: 20 }));
       const doc = JSON.parse(readFileSync(path.join(ROOT, "client", "public", "airspace", "class_airspace.json"), "utf8"));
       let rs = null;
-      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); rs = await state(); if (rs.columns === doc.rows.length && rs.alpha > 0.5) break; }
+      const ovl = doc.rows.filter((x) => x.hi?.ref === "OVL").length;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); rs = await state(); if (rs.columns === doc.rows.length - ovl && rs.alpha > 0.5) break; }
       const r2 = await row();
       await page.screenshot({ path: path.join(OUT, "data-classairspace-nyc-1440.png") }).catch(() => {});
       const on0 = await demandSample(page);
-      caInfo.real = { columns: rs?.columns, rows: doc.rows.length, corners: rs?.corners, renderErrors: rs?.renderErrors, row: r2.slice(-200) };
+      caInfo.real = { columns: rs?.columns, outlined: rs?.outlined, rows: doc.rows.length, corners: rs?.corners, renderErrors: rs?.renderErrors, row: r2.slice(-200) };
       caInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
-      if (rs?.columns !== doc.rows.length) fail(`real file: ${rs?.columns} columns for ${doc.rows.length} shelves`);
+      if (rs?.columns !== doc.rows.length - ovl) fail(`real file: ${rs?.columns} columns for ${doc.rows.length - ovl} shelves with a published ceiling`);
+      if (rs?.outlined !== ovl) fail(`real file: ${rs?.outlined} Class E areas outlined (want ${ovl})`);
       if (rs?.renderErrors) fail(`real file: ${rs.renderErrors} render failures`);
-      if (!r2.includes(`${doc.rows.length.toLocaleString("en-US")} shelves at their FAA limits`)) fail(`real file: the row reads "${r2.slice(0, 300)}"`);
+      if (!r2.includes(`${(doc.rows.length - ovl).toLocaleString("en-US")} shelves at their FAA limits`)) fail(`real file: the row reads "${r2.slice(0, 300)}"`);
       if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with every shelf vs ${off0.p95Ms} ms without`);
       if (!(await flip("class_airspace", false))) fail("real file: the layer would not switch off");
     } catch (e) {
