@@ -1,0 +1,1 @@
+[out:json][timeout:90];(way["aeroway"~"apron|runway|taxiway|helipad|terminal|hangar"](35.15,-80.975,35.275,-80.78);way["amenity"="parking"]["parking"="multi-storey"](35.15,-80.975,35.275,-80.78);relation["aeroway"="apron"](35.15,-80.975,35.275,-80.78););out geom tags;
