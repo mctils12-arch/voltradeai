@@ -17126,7 +17126,7 @@ export default function DataMapPage() {
           <span className="vt-map-settings-note" role="note" data-vt-city-note>
             {!terrainOn ? "Needs Terrain (3D relief)."
               : cityStatus?.state === "error" ? cityStatus.note
-              : `Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+              : `${cityStatus?.about || "Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>
         </div>
         {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The
