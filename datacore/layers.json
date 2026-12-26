@@ -3332,6 +3332,38 @@
    }
   },
   {
+   "id": "plate_readers",
+   "name": "License plate readers (Flock and others)",
+   "kind": "raw",
+   "status": "live",
+   "band": {
+    "id": "surface",
+    "floorM": 0,
+    "ceilM": 0,
+    "basis": "measured",
+    "note": "roadside positions as volunteers mapped them"
+   },
+   "group": "cameras",
+   "costTier": "light",
+   "source": "OpenStreetMap nodes tagged man_made=surveillance + surveillance:type=ALPR, most mapped through the DeFlock project (© OpenStreetMap contributors, DeFlock; ODbL), compiled by scripts/plate_readers_build.py into PMTiles",
+   "description": "162,957 automated license plate readers that volunteers have mapped in OpenStreetMap, worldwide (OSM data of 2026-12-25): 150,793 in or near the lower 48 US states, 118,345 made by Flock Safety. Locations only: no live view and no plate data. The icon is turned to the facing OSM gives (the middle of a mapped view arc); it is round when no facing is mapped, and has arrows all round when several are. Colour = maker. Each card gives the maker, model and operator where mapped, the facing, the date of the last OpenStreetMap edit and a link to the OSM object. Volunteers mapped these: some readers are missing, and some shown may be gone. A sample when zoomed out, every reader from zoom 10. RAW overlay, no predictive claim.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "static"
+   },
+   "renderKind": "point-symbol",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "OpenStreetMap ODbL 1.0 (attribution, share-alike; kept as its own dataset file)",
+    "commercialOk": true,
+    "coverage": "worldwide, as complete as volunteer mapping: strongest in the United States, sparse elsewhere; positions, facings and operators are the mappers' and were not checked by us",
+    "confidence": "estimated"
+   }
+  },
+  {
    "id": "cameras_ndbc_buoycam",
    "name": "NOAA buoy cameras (NDBC BuoyCAM)",
    "kind": "raw",
