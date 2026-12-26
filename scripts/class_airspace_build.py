@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-US Class B, C and D airspace (FAA Aeronautical Information Services, "Class Airspace" open data): the
+US Class B, C and D airspace, and the Class E areas that start at the surface (FAA Aeronautical Information
+Services, "Class Airspace" open data): the
 static file behind the /data `class_airspace` layer, which stands every shelf of the controlled airspace
 around US airports as a column from its published floor to its published ceiling (Map Master Prompt
 Part 19.5 step 5, the low-airspace family; open_questions.md tc4). RAW reference geography as the FAA
@@ -16,11 +17,20 @@ of the 2026-12-24 cycle). Licence: a US government work, not subject to copyrigh
 (17 U.S.C. 105), as for every other FAA aeronautical product the platform reads (datacore/LICENSING_AUDIT.md).
 
 WHAT IS KEPT (US classes only):
-  LOCAL_TYPE CLASS_B, CLASS_C or CLASS_D. The service also carries rows from other countries' agencies
+  LOCAL_TYPE CLASS_B, CLASS_C or CLASS_D, and CLASS_E2, CLASS_E3 or CLASS_E4 (kept as class "E" with its
+  type in `et`). The service also carries rows from other countries' agencies
   (Mexico, Canada, the Bahamas, Indonesia ...) whose CLASS letter means their own national rules and whose
   limits are written differently (a Canadian zone's ceiling is in feet above the SURFACE); those rows have
-  LOCAL_TYPE empty and are not kept. Class E (4,340 rows, mostly "surface to the overlying airspace" or
-  700/1,200 ft above the ground) is not kept: it needs a ground read under every shelf and is a later slice.
+  LOCAL_TYPE empty and are not kept.
+  CLASS E (added 2026-12-25, open_questions ca2, first half): E2 is the Class E surface area around an
+  airport without a full-time tower (or a tower's hours off), E3 and E4 are its extensions and the
+  extensions of a Class C/D surface area: all three start at the surface. Their ceiling is almost always
+  "to the overlying airspace" (UPPER_DESC AA, no number: usually up to the base of Class A at 18,000 ft
+  MSL, or of a Class B/C shelf above): kept as {"ref": "OVL"}, which is NOT a height. The client outlines
+  such an area on the surface and draws no column, because the FAA states no ceiling to stand it to; the
+  few E2 areas with a published ceiling in feet above sea level stand as columns like any other shelf.
+  E5 (700/1,200 ft above the GROUND transition areas, 3,300+ rows) and E6 (en-route domestic) are not
+  read: their floors are above the ground and need a ground read under every shelf (the later slice).
   Per shelf: the class, the airport identifier (IDENT, ICAO_ID), the airspace's name, its sector name
   (Class B "AREA A" ... ), city and state, the lower and upper limit exactly as the FAA writes them
   (value, unit, reference, and the "above/to, not including" qualifiers), the hours code (H24 =
@@ -58,7 +68,10 @@ OUT_REL = "client/public/airspace/class_airspace.json"
 OUT = os.path.join(ROOT, OUT_REL)
 SERVICE = "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Class_Airspace/FeatureServer/0"
 USER_AGENT = "VolTradeAI-datamap/1.0 (+class airspace build; one read per chart cycle)"
-KEEP_TYPES = {"CLASS_B": "B", "CLASS_C": "C", "CLASS_D": "D"}
+KEEP_TYPES = {"CLASS_B": "B", "CLASS_C": "C", "CLASS_D": "D", "CLASS_E2": "E", "CLASS_E3": "E", "CLASS_E4": "E"}
+# the Class E types kept; the ceiling "to the overlying airspace" is allowed for these only
+E_TYPES = {"CLASS_E2": "E2", "CLASS_E3": "E3", "CLASS_E4": "E4"}
+CLASS_ORDER = "BCDE"
 FIELDS = ["OBJECTID", "IDENT", "ICAO_ID", "NAME", "CLASS", "LOCAL_TYPE", "SECTOR", "CITY", "STATE", "EXCLUSION",
           "UPPER_VAL", "UPPER_UOM", "UPPER_CODE", "UPPER_DESC", "LOWER_VAL", "LOWER_UOM", "LOWER_CODE", "LOWER_DESC",
           "WKHR_CODE", "WKHR_RMK", "MIL_CODE"]
@@ -101,9 +114,13 @@ def lower_limit(a):
     return out
 
 
-def upper_limit(a):
-    """The upper limit as kept: {"ref": "MSL", "ft": n}, plus "tni" when the FAA writes "to, not including"."""
+def upper_limit(a, allow_overlying=False):
+    """The upper limit as kept: {"ref": "MSL", "ft": n}, plus "tni" when the FAA writes "to, not including".
+    With allow_overlying (Class E only): the FAA's "to the overlying airspace" (UPPER_DESC AA, no value) is
+    kept as {"ref": "OVL"}, a ceiling that is NOT a height."""
     code, uom, val = _txt(a.get("UPPER_CODE")), _txt(a.get("UPPER_UOM")), _num(a.get("UPPER_VAL"))
+    if allow_overlying and _txt(a.get("UPPER_DESC")) == "AA" and code is None and (val is None or val < 0):
+        return {"ref": "OVL"}
     if not (code == "MSL" and uom == "FT" and val is not None and val > 0):
         return None
     out = {"ref": "MSL", "ft": int(round(val))}
@@ -136,17 +153,18 @@ def clean_rings(geom):
 def record_from_feature(f):
     """One service feature -> (record, None) or (None, drop reason)."""
     a = (f or {}).get("attributes") or {}
-    cls = KEEP_TYPES.get(_txt(a.get("LOCAL_TYPE")) or "")
+    lt = _txt(a.get("LOCAL_TYPE")) or ""
+    cls = KEEP_TYPES.get(lt)
     if not cls:
-        return None, "not_us_class_bcd"
+        return None, "not_kept_class"
     if _txt(a.get("EXCLUSION")) == "1":
         return None, "exclusion_area"
-    lo, hi = lower_limit(a), upper_limit(a)
+    lo, hi = lower_limit(a), upper_limit(a, allow_overlying=lt in E_TYPES)
     if lo is None:
         return None, "lower_not_stated_exactly"
     if hi is None:
         return None, "upper_not_stated_exactly"
-    if lo.get("ft", 0) >= hi["ft"]:
+    if hi["ref"] == "MSL" and lo.get("ft", 0) >= hi["ft"]:
         return None, "ceiling_not_above_floor"
     rings = clean_rings(f.get("geometry"))
     if not rings:
@@ -155,6 +173,8 @@ def record_from_feature(f):
          "s": _txt(a.get("SECTOR"), 60), "city": _txt(a.get("CITY"), 60), "st": _txt(a.get("STATE"), 4),
          "lo": lo, "hi": hi, "h": _txt(a.get("WKHR_CODE"), 8), "hr": _txt(a.get("WKHR_RMK"), 200),
          "oid": int(a["OBJECTID"]) if _num(a.get("OBJECTID")) is not None else None, "r": rings}
+    if lt in E_TYPES:
+        r["et"] = E_TYPES[lt]
     if (_txt(a.get("MIL_CODE")) or "").upper().startswith("MIL"):
         r["mil"] = True
     return {k: v for k, v in r.items() if v is not None}, None
@@ -168,6 +188,7 @@ def summarize(recs, dropped, total):
         "count": len(recs), "read": total, "by_class": dict(sorted(by_class.items())),
         "raised_floor": sum(1 for r in recs if r["lo"]["ref"] == "MSL"),
         "part_time": sum(1 for r in recs if r.get("h") == "NOTAM"),
+        "to_overlying": sum(1 for r in recs if r["hi"]["ref"] == "OVL"),
         "with_hole": sum(1 for r in recs if len(r["r"]) > 1),
         "airports": len({(r["c"], r.get("id")) for r in recs}),
         "corners": sum(len(ring) - 1 for r in recs for ring in r["r"]),
@@ -183,16 +204,17 @@ def build_doc(features, source_edit_ms, built_at):
             dropped[why] = dropped.get(why, 0) + 1
             continue
         recs.append(r)
-    recs.sort(key=lambda r: ("BCD".index(r["c"]), r.get("id") or "", r.get("s") or "", r.get("oid") or 0))
+    recs.sort(key=lambda r: (CLASS_ORDER.index(r["c"]), r.get("id") or "", r.get("s") or "", r.get("oid") or 0))
     if len(recs) > MAX_FEATURES:
         dropped["over_cap"] = len(recs) - MAX_FEATURES
         recs = recs[:MAX_FEATURES]
     src = (datetime.fromtimestamp(source_edit_ms / 1000, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
            if source_edit_ms else None)
     return {
-        "_doc": "US Class B/C/D airspace shelves as the FAA publishes them (scripts/class_airspace_build.py). lo/hi = the "
-                "lower/upper limit: ref SFC (the surface) or MSL with ft = feet above mean sea level; ani = 'above, not "
-                "including', tni = 'to, not including'. h = hours code (H24 continuous, NOTAM part-time), hr = the FAA's "
+        "_doc": "US Class B/C/D airspace shelves and Class E surface areas (E2/E3/E4, type in et) as the FAA publishes "
+                "them (scripts/class_airspace_build.py). lo/hi = the lower/upper limit: ref SFC (the surface) or MSL with "
+                "ft = feet above mean sea level; hi ref OVL = 'to the overlying airspace' (Class E only; the FAA states no "
+                "height); ani = 'above, not including', tni = 'to, not including'. h = hours code (H24 continuous, NOTAM part-time), hr = the FAA's "
                 "hours remark. r = rings [lon, lat], closed; a second ring is a hole. Not for navigation.",
         # no build time in the file: the manifest records it, and identical FAA data must give identical bytes
         # (the scheduler's weekly rebuild then publishes nothing until the FAA edits the service)
@@ -212,7 +234,7 @@ def _get(url, timeout=120):
 
 
 def fetch_features():
-    where = "LOCAL_TYPE IN ('CLASS_B','CLASS_C','CLASS_D')"
+    where = "LOCAL_TYPE IN (" + ",".join(f"'{t}'" for t in KEEP_TYPES) + ")"
     feats, off = [], 0
     while True:
         q = urllib.parse.urlencode({"where": where, "outFields": ",".join(FIELDS), "outSR": 4326,
@@ -238,7 +260,7 @@ def manifest_inputs(doc):
                      "commercial_use": True, "share_alike": False, "feature_count": s["count"]}],
         "licence": doc["licence"], "attribution": doc["attribution"], "feature_count": s["count"],
         "coverage": {**{"by_class." + k: v for k, v in s["by_class"].items()}, "raised_floor": s["raised_floor"],
-                     "part_time": s["part_time"]},
+                     "part_time": s["part_time"], "to_overlying": s["to_overlying"]},
     }
 
 

@@ -9,7 +9,7 @@ import { VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
 import {
   buildColumnGeometry, classAirspaceCard, classAirspaceStatusNote, columnsOf, limitM, limitWords, hoursWords, outlineFeatures,
   outlineLayerDefs, pickColumn, removeClassAirspaceOutlines, rimHeightM, thinRing, worstCaseBytes, vramBudget, maxFeatures,
-  AIRSPACE_CLASS_COLOR, CLASS_AIRSPACE_BAND_CEIL_M, CLASS_AIRSPACE_BAND_FLOOR_M, CLASS_AIRSPACE_HEIGHT_NOTE,
+  AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_ORDER, isOverlyingCeiling, CLASS_AIRSPACE_BAND_CEIL_M, CLASS_AIRSPACE_BAND_FLOOR_M, CLASS_AIRSPACE_HEIGHT_NOTE,
   CLASS_AIRSPACE_LAYER_ID, CLASS_AIRSPACE_LINE_DASHED, CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_REGISTRY_ID,
   CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_STRIDE, CLASS_AIRSPACE_URL, MAX_TOTAL_CORNERS, MAX_WALL_CORNERS, type CaDoc, type CaRow,
 } from "./classAirspaceModel.ts";
@@ -51,7 +51,8 @@ test("limits: the surface is 0 m, feet above sea level are exact metres; nothing
 test("columns: one per shelf at its published limits, a hole kept as a second ring, counted by class", () => {
   const r = columnsOf(DOC);
   assert.equal(r.columns.length, 3);
-  assert.deepEqual(r.byClass, { B: 2, C: 0, D: 1 });
+  assert.deepEqual(r.byClass, { B: 2, C: 0, D: 1, E: 0 });
+  assert.equal(r.outlinedOnly, 0);
   assert.equal(r.skipped, 0);
   const [core, ring, dee] = r.columns;
   assert.deepEqual([core.floorM, Math.round(core.ceilM)], [0, 2134]);
@@ -118,7 +119,7 @@ test("pick: a tap inside a projected ceiling picks the shelf; inside the hole ->
   assert.equal(pickColumn(cols, () => null, 1000, 640), -1);
 });
 
-test("outlines: one polygon per shelf (holes kept), solid for B and C, dashed for D", () => {
+test("outlines: one polygon per shelf (holes kept), solid for B and C, dashed for D and E", () => {
   const fc = outlineFeatures(DOC);
   assert.equal(fc.features.length, 3);
   const f1 = fc.features[1] as { properties: { i: number; c: string }; geometry: { type: string; coordinates: unknown[] } };
@@ -130,7 +131,10 @@ test("outlines: one polygon per shelf (holes kept), solid for B and C, dashed fo
   assert.equal(dashed.id, CLASS_AIRSPACE_LINE_DASHED);
   assert.equal(solid.paint["line-dasharray"], undefined);
   assert.deepEqual(dashed.paint["line-dasharray"], [3, 2]);
-  assert.deepEqual(dashed.filter, ["==", ["get", "c"], "D"]);
+  assert.deepEqual(dashed.filter, ["in", ["get", "c"], ["literal", ["D", "E"]]]);
+  assert.deepEqual([...AIRSPACE_CLASS_DASHED], ["D", "E"]);
+  const color = solid.paint["line-color"] as unknown[];
+  assert.deepEqual(color.slice(0, 8), ["match", ["get", "c"], "B", AIRSPACE_CLASS_COLOR.B, "C", AIRSPACE_CLASS_COLOR.C, "E", AIRSPACE_CLASS_COLOR.E]);
 });
 
 test("outlines teardown: both line layers then the source go; idempotent; no map is a no-op", () => {
@@ -189,13 +193,71 @@ test("registry: the band is held equal and the note says what is drawn", () => {
 test("the committed file: every row draws, every height inside the band, the highest ceiling is the band's top", () => {
   const doc = JSON.parse(readFileSync(new URL("../../../public/airspace/class_airspace.json", import.meta.url), "utf8")) as CaDoc;
   const r = columnsOf(doc);
-  assert.equal(r.columns.length, doc.rows!.length);
+  const ovl = doc.rows!.filter((x) => isOverlyingCeiling(x)).length;
+  assert.ok(ovl > 0 && doc.rows!.every((x) => !isOverlyingCeiling(x) || x.c === "E"), "only Class E rises to the overlying airspace");
+  assert.equal(r.outlinedOnly, ovl);
+  assert.equal(r.columns.length + r.outlinedOnly, doc.rows!.length, "every row either stands as a column or is outlined");
   assert.equal(r.skipped, 0);
+  assert.equal(outlineFeatures(doc).features.length, doc.rows!.length, "every row, E included, has its surface outline");
   assert.equal(r.thinnedForBudget, false, "the real file fits the corner budget without thinning");
   let top = 0;
   for (const c of r.columns) { top = Math.max(top, c.ceilM); assert.ok(c.floorM >= 0 && c.ceilM > c.floorM); }
   assert.equal(Math.round(top), CLASS_AIRSPACE_BAND_CEIL_M);
   for (let i = 0; i < doc.rows!.length; i += 97) assert.ok(classAirspaceCard(i, doc, U), `row ${i} opens a card`);
+});
+
+// ── Class E to the surface (open_questions ca2, first half) ────────────────
+const E_OVL = row({ c: "E", et: "E2", id: "ACK", icao: "KACK", n: "NANTUCKET CLASS E2", s: undefined, city: "NANTUCKET", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", r: [box(41.25, -70.06, 0.06)] });
+const E_MSL = row({ c: "E", et: "E2", id: "MVY", icao: "KMVY", n: "MARTHAS VINEYARD CLASS E2", s: undefined, city: "VINEYARD HAVEN", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 2500 }, h: "NOTAM", r: [box(41.39, -70.61, 0.05)] });
+const E_EXT = row({ c: "E", et: "E4", id: "ACK", icao: "KACK", n: "NANTUCKET CLASS E4", s: undefined, city: "NANTUCKET", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", r: [box(41.2, -70.0, 0.02)] });
+
+test("class E: the 'overlying airspace' ceiling is never a height — outlined, no column; a published ceiling stands", () => {
+  assert.equal(limitM({ ref: "OVL" }), null);
+  assert.equal(isOverlyingCeiling(E_OVL), true);
+  assert.equal(isOverlyingCeiling(E_MSL), false);
+  assert.deepEqual(AIRSPACE_CLASS_ORDER, ["B", "C", "D", "E"]);
+  const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", summary: { airports: 3 }, rows: [CORE, E_OVL, E_MSL, E_EXT] };
+  const r = columnsOf(doc);
+  assert.equal(r.outlinedOnly, 2);
+  assert.equal(r.skipped, 0, "an outlined E area is not a failure to draw");
+  assert.deepEqual(r.columns.map((c) => c.i), [0, 2], "only the shelf and the E2 with a published ceiling stand");
+  assert.deepEqual(r.byClass, { B: 1, C: 0, D: 0, E: 1 });
+  assert.ok(Math.abs(r.columns[1].ceilM - 2500 * FT) < 1e-9);
+  // the OVL ceiling is allowed for Class E only: a B shelf "to the overlying airspace" is not drawable
+  const bad = columnsOf({ rows: [row({ hi: { ref: "OVL" } })] });
+  assert.equal(bad.skipped, 1);
+  assert.equal(bad.outlinedOnly, 0);
+  // geometry is built only for columns
+  const g = buildColumnGeometry(r.columns);
+  assert.equal(g.verts.length, buildColumnGeometry(columnsOf({ rows: [CORE, E_MSL] }).columns).verts.length);
+  // outlines carry every row, E dashed
+  const fc = outlineFeatures(doc);
+  assert.deepEqual(fc.features.map((f) => (f as { properties: { c: string } }).properties.c), ["B", "E", "E", "E"]);
+  // the row says how many are outlined and why
+  assert.equal(classAirspaceStatusNote(doc, r),
+    "2 shelves at their FAA limits around 3 airports · 2 Class E surface areas outlined, no column (ceiling \"to the overlying airspace\" is not a height) · 1 B · 0 C · 0 D · 3 E · FAA data of 2026-12-23");
+});
+
+test("class E card: the type, the surface floor, the overlying ceiling in words, and why no column is drawn", () => {
+  const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", rows: [E_OVL, E_MSL, E_EXT] };
+  const c = classAirspaceCard(0, doc, U)!;
+  assert.ok(c, "an outlined E area opens a card");
+  assert.equal(c.title, "Nantucket Class E2");
+  assert.equal(c.subtitle, "Class E airspace · Nantucket, MA");
+  const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
+  assert.equal(f.Class, "Class E to the surface (untowered airports) · surface area (E2)");
+  assert.equal(f.Floor, "the surface");
+  assert.match(f.Ceiling, /^up to the overlying airspace — the FAA states no height/);
+  assert.match(f["Drawn in 3D"], /^its outline on the surface only: the FAA publishes no ceiling height/);
+  assert.deepEqual(c.stats.map((s) => s.value), ["surface", "overlying airspace", "E"]);
+  const ext = Object.fromEntries(classAirspaceCard(2, doc, U)!.facts.map((x) => [x.label, x.value]));
+  assert.match(ext.Class, /extension to a Class D or E surface area \(E4\)$/);
+  const m = Object.fromEntries(classAirspaceCard(1, doc, U)!.facts.map((x) => [x.label, x.value]));
+  assert.equal(m.Ceiling, "2500 ft above sea level");
+  assert.match(m["Drawn in 3D"], /^a column from the surface to 2500 ft/);
+  assert.doesNotMatch(JSON.stringify([c, m, ext]), /NaN|undefined|null/);
+  // the legend colour for E is distinct from every other class's
+  assert.equal(new Set(Object.values(AIRSPACE_CLASS_COLOR)).size, 4);
 });
 
 // ── the layer, with a fake map and a manual frame loop ───────────────────────
