@@ -127102,3 +127102,12 @@ CHANGE: the city shows in the 3D view or with terrain on, on flat ground when te
 TESTS: city3d.test.ts holds the rule. HARNESS --page city at 1440 and 390: buildings drawn at zoom 13.9 with terrain off (his view), terrain on, terrain off again, gone in 2D. 768 not run. Frame rate not measured on a real phone.
 ROLLBACK: revert.
 STARVED: yes — clearing the false trees at the airport is next.
+
+## 2026-12-25 [REPAIR] CLT airport: parked jets of the 2016 scan are no longer drawn as trees (v1.0.1788)
+WHY: Mike, 2026-12-25, by voice: "Airplane side, you can. Strip it out." Clumps of trees still stood at concourse E and on the ramps.
+CAUSE: the mask took a terminal as large only by its north-south length, so concourse E, which runs east-west, was missed; paving between taxiways was not masked either.
+CHANGE: scripts/city3d/charlotte/prep.py measures both directions and closes gaps under 140 m in the airfield's paving. 15 tree tiles rebuilt; tree points 32,615,896 to 32,496,972. Buildings and roofs are unchanged. build.py writes the same file name when nothing in a tile changed.
+LIMITS: planes still lie flat in the satellite photo under the city; that is the base map's picture.
+TESTS: city3d.test.ts checks four places at the gates and ramp for trees; it fails on the old tiles. Pictures of the gates and the whole field looked at.
+ROLLBACK: revert.
+STARVED: no — what is next waits on Mike.
