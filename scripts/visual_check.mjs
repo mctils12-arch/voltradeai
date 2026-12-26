@@ -17528,6 +17528,14 @@ async function main() {
         await page.setViewportSize({ width: w, height: h });
         if (!(await page.locator('[data-vt-layer="terrain"]').count())) await page.click(".vt-map-fab", { timeout: 2000 });
         await page.waitForTimeout(400);
+        // the 3D view with the terrain layer off: the buildings stand on flat ground (Mike, 2026-12-25: 3D on, no buildings)
+        await page.waitForFunction(() => !!window.__vtCity, null, { timeout: 15000 }).catch(() => fail(`${w}: 3D view, terrain off: no city layer`));
+        await page.evaluate(() => window.__vtMap.jumpTo({ center: [-80.8425, 35.2245], zoom: 13.9, pitch: 60, bearing: -35 }));
+        await page.waitForFunction(() => window.__vtCity && window.__vtCity.count > 3 && window.__vtCity.loading === 0, null, { timeout: 60000 }).catch(() => fail(`${w}: 3D view, terrain off: no buildings drawn`));
+        await page.waitForTimeout(2500);
+        cInfo[`${w} flat`] = await page.evaluate(() => ({ tiles: window.__vtCity?.count, terrain: !!window.__vtMap.getTerrain(), projection: window.__vtMap.getProjection()?.type, zoom: window.__vtMap.getZoom() }));
+        await page.screenshot({ path: path.join(OUT, `city-flat-${w}.png`) });
+        if (!(await page.locator('[data-vt-layer="terrain"]').count())) await page.click(".vt-map-fab", { timeout: 20000 });
         if (!(await flip("terrain", true))) { fail(`${w}: could not turn terrain on`); continue; }
         for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtCity)); i++) await page.waitForTimeout(250);
         if (!(await page.evaluate(() => !!window.__vtCity))) { fail(`${w}: no city layer with terrain on`); continue; }
@@ -17550,11 +17558,15 @@ async function main() {
         if (st.tiles < 4) fail(`${w}: ${st.tiles} tiles`);
         if (st.drapedAbove.length) fail(`${w}: ground layers above the city: ${st.drapedAbove}`);
         if (px < 0.15) fail(`${w}: the city changed only ${(px * 100).toFixed(1)}% of the screen`);
-        // terrain off takes the city with it and frees it
+        // terrain off in the 3D view: the city stays
         await page.click(".vt-map-fab", { timeout: 20000 }).catch(() => fail(`${w}: no layers button over the city`)); // software GL draws the city at a few fps
         await page.waitForTimeout(400);
         await flip("terrain", false); await page.waitForTimeout(1500);
-        if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city3d"))) fail(`${w}: terrain off, city still on the map`);
+        if (!(await page.evaluate(() => !!window.__vtMap.getLayer("vt-city3d")))) fail(`${w}: terrain off in the 3D view, city gone`);
+        // the 2D view takes the city with it and frees it
+        await page.evaluate(() => document.querySelector("[data-vt-globe]")?.click()); await page.waitForTimeout(1500);
+        if (await page.evaluate(() => !!window.__vtCity || !!window.__vtMap.getLayer("vt-city3d"))) fail(`${w}: 2D view, city still on the map`);
+        await page.evaluate(() => document.querySelector("[data-vt-globe]")?.click()); await page.waitForTimeout(500);
       }
     } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
     for (const e of errs) fail("pageerror: " + e);

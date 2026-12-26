@@ -127072,3 +127072,10 @@ LIMITS: positions, facings and operators are the mappers' and were not checked a
 TESTS: test_plate_readers_build.py 32; plateReaders.test.ts 8. HARNESS: --page platereaders at 1440, 768 and 390. deviceTier.test.ts fails 1 in this container, on main too.
 ROLLBACK: revert.
 STARVED: no — the layer is complete; what stays queued waits on Mike.
+
+## 2026-12-25 [REPAIR] The 3D buildings show whenever the map is in 3D (v1.0.1785)
+WHY: Mike, 2026-12-25 19:30 ET, with a phone picture of Uptown in the 3D view and no buildings: "So where is it". The city was tied to the terrain layer, which is off by default, so the 3D switch alone showed nothing.
+CHANGE: the city shows in the 3D view or with terrain on, on flat ground when terrain is off. The 2D view with terrain off takes it away. The switch in Map settings follows the same rule.
+TESTS: city3d.test.ts holds the rule. HARNESS --page city at 1440 and 390: buildings drawn at zoom 13.9 with terrain off (his view), terrain on, terrain off again, gone in 2D. 768 not run. Frame rate not measured on a real phone.
+ROLLBACK: revert.
+STARVED: yes — the Netherlands (#2156, held for this) and false trees at the airport are next.

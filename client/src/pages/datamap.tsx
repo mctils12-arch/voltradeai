@@ -6977,14 +6977,15 @@ export default function DataMapPage() {
     };
   }, [mapReady, enabled.imagery, mapPreset]);
 
-  // ── 3D CITY (lib/city3d): part of the 3D terrain map, not a layer of its own to find. With terrain on, buildings
-  // and trees stand on the terrain as the camera comes near a built area; roads, lines and every other layer stay on
+  // ── 3D CITY (lib/city3d): part of the 3D view, not a layer of its own to find. In the 3D view, or with
+  // terrain on, buildings and trees stand on the ground (the terrain's, or flat) as the camera comes near a built area; roads, lines and every other layer stay on
   // the ground under them. Off in Map settings, and never fetched when the browser asks to save data. ──
   const [cityOn, setCityOn] = useState<boolean>(readCityPref);
   const [cityStatus, setCityStatus] = useState<CityStatus | null>(null);
+  const cityShown = cityOn && (globeOn || !!enabled.terrain);
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !mapReady || !enabled.terrain || !cityOn) return;
+    if (!map || !mapReady || !cityShown) return;
     const layer = new CityLayer({ map, phone: Math.min(window.innerWidth, window.innerHeight) < 700, memoryGB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory, onStatus: setCityStatus });
     (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = layer; // harness seam (prod-inert)
     try { map.addLayer(layer, firstUndrapedId(map as unknown as Parameters<typeof firstUndrapedId>[0])); } catch (err) { console.warn("[VT] 3D city layer not added:", err); }
@@ -6993,7 +6994,7 @@ export default function DataMapPage() {
       (window as unknown as { __vtCity?: CityLayer | null }).__vtCity = null;
       setCityStatus(null);
     };
-  }, [mapReady, enabled.terrain, cityOn]);
+  }, [mapReady, enabled.terrain, cityShown]); // terrain: the layer takes its place in the order again
 
   // ── terrain mesh + hillshade + drained-ocean mesh (RAW). ONE effect owns
   // map.setTerrain so the terrain and seafloor toggles can never race over
@@ -17163,18 +17164,18 @@ export default function DataMapPage() {
             </span>
           )}
         </div>
-        {/* 3D city (2026-12-25, Mike: "integrated in to the base 3d map ... It needs to be one"): part of the terrain
-            map, so on by default; the switch is here for a slow device or a metered connection */}
+        {/* 3D city (2026-12-25, Mike: "integrated in to the base 3d map ... It needs to be one"): part of the
+            3D view, so on by default; the switch is here for a slow device or a metered connection */}
         <div className="vt-map-settings-row vt-map-settings-row-stack" data-vt-setting="city">
           <div className="vt-map-settings-inline">
             <span className="vt-map-settings-label">3D city</span>
-            <button type="button" className={`vt-preset-pill${cityOn ? " vt-preset-pill-on" : ""}`} aria-pressed={cityOn} disabled={!terrainOn}
+            <button type="button" className={`vt-preset-pill${cityOn ? " vt-preset-pill-on" : ""}`} aria-pressed={cityOn} disabled={!terrainOn && !globeOn}
                     onClick={() => { const v = !cityOn; setCityOn(v); try { localStorage.setItem(CITY_PREF_KEY, v ? "on" : "off"); } catch (e) { console.warn("[VT] 3D city choice not saved:", e); } }}>
               {cityOn ? "On" : "Off"}
             </button>
           </div>
           <span className="vt-map-settings-note" role="note" data-vt-city-note>
-            {!terrainOn ? "Needs Terrain (3D relief)."
+            {!terrainOn && !globeOn ? "Needs the 3D view."
               : cityStatus?.state === "error" ? cityStatus.note
               : `Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>

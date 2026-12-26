@@ -124,3 +124,9 @@ test("the tiles on disk: content-named, whole, readable, and OpenStreetMap's par
   assert.ok(parts / Object.keys(index.tiles).length * 150 < maxFeatures);
   assert.deepEqual(verifyLayerContract("city3d", { maxFeatures, vramBudget, dispose: () => undefined }), []);
 });
+
+test("the 3D view alone shows the city: it does not wait for the terrain layer (Mike, 2026-12-25: 3D on, no buildings)", () => {
+  const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(page, /const cityShown = cityOn && \(globeOn \|\| !!enabled\.terrain\);/);
+  assert.match(page, /if \(!map \|\| !mapReady \|\| !cityShown\) return;/);
+});
