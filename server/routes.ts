@@ -27,6 +27,7 @@ import { unComtradeView } from "./unComtrade";
 import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
 import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
+import { cityTilesHandler } from "./cityTiles";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
@@ -481,6 +482,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (!/^[a-z0-9_]+\.pmtiles$/.test(name)) { res.status(400).json({ error: "bad tile name" }); return; }
     return r2TileHandler(req, res);
   });
+  // 3D city files of whole countries (server/cityTiles.ts): same bucket, only the names the builder writes.
+  app.get("/tiles-r2/city3d/:place/:name", cityTilesHandler({ base: R2_TILES_BASE }));
 
   // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
   // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over

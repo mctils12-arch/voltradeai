@@ -127072,3 +127072,13 @@ LIMITS: positions, facings and operators are the mappers' and were not checked a
 TESTS: test_plate_readers_build.py 32; plateReaders.test.ts 8. HARNESS: --page platereaders at 1440, 768 and 390. deviceTier.test.ts fails 1 in this container, on main too.
 ROLLBACK: revert.
 STARVED: no — the layer is complete; what stays queued waits on Mike.
+
+## 2026-12-25 [PRODUCT] The Netherlands in 3D: builder, storage address and viewer are ready for the whole country (v1.0.1785)
+WHY: Mike, 2026-12-25, by voice: "let's go work on the Netherlands and try to build out that entire" country; "figure out how I need to configure that server thing and how we can do it effectively, and then push to R2".
+BUILT: scripts/city3d/run_country.sh + nl_*.py (3DBAG v20261215 roof shapes, 2026 roof photos, AHN ground and trees; resumable, uploads as it goes, the list last); VTM1 tiles and lib/city3d/solidTile.ts; server/cityTiles.ts serves only the names the builder writes; lib/city3d/regions.ts reads a country's list in zoom-9 pieces, only inside its box, and treats a missing country as "not built yet". The 3D city now stops at a graphics memory limit (200 MB on a phone, 420 MB otherwise), because Amsterdam needs about 7 MB a tile against Charlotte's 2.
+MEASURED: central Amsterdam, 49 tiles, 54,004 buildings, 23 MB, about 200 processor seconds.
+ESTIMATED: the country is 11.0 million buildings, 6 to 7 GB, 5 to 8 hours on 8 cores.
+NOT DONE: nothing is in the bucket yet. The server and the key are Mike's to make. No upload to the real bucket and no run on a rented server has been tried. Frame rate not measured on a real phone. Wall colors and windows are invented.
+TESTS: regions.test.ts 5, solidTile.test.ts, cityTiles.test.ts 2. The real map page was viewed over Amsterdam at 1440 and 390 with the test tiles.
+ROLLBACK: revert; or delete city3d/nl/index_parts.json from the bucket and the country is gone from the map.
+STARVED: no — the next step waits on Mike's server and key.
