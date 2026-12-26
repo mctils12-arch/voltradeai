@@ -48,6 +48,11 @@ for e in json.load(open('aero.json'))['elements']:
     for g in ([e['geometry']] if 'geometry' in e else [m['geometry'] for m in e.get('members',[]) if m.get('role')=='outer' and 'geometry' in m]):
         L=[(q['lon'],q['lat']) for q in g]
         if k in('apron','helipad') and len(L)>3: Z.append(dict(p=L,w=0))
-        elif k=='terminal' and len(L)>3 and max(p[1] for p in L)-min(p[1] for p in L)>.0008: Z.append(dict(p=L,w=300))   # gates: 150 m around a big terminal
+        elif k=='terminal' and len(L)>3 and max(max(p[1] for p in L)-min(p[1] for p in L),(max(p[0] for p in L)-min(p[0] for p in L))*.82)>.0008: Z.append(dict(p=L,w=300))   # gates: 150 m around a big terminal
         elif k in('runway','taxiway') and len(L)>1: Z.append(dict(p=L,w=60 if k=='runway' else 30))
+# the paving between them is the same field: gaps under 140 m are closed
+import pyproj,shapely;from shapely.geometry import Polygon,LineString,MultiPolygon;from shapely.ops import transform,unary_union
+_f=pyproj.Transformer.from_crs(4326,32617,always_xy=True).transform;_b=pyproj.Transformer.from_crs(32617,4326,always_xy=True).transform
+U=unary_union([transform(_f,Polygon(z['p']).buffer(0)).buffer(z['w']/2) if z['p'][0]==z['p'][-1] and len(z['p'])>3 and z['w'] in(0,300) else transform(_f,LineString(z['p'])).buffer(z['w']/2) for z in Z]).buffer(70).buffer(-70)
+Z+=[dict(p=[(round(a,6),round(b,6)) for a,b in transform(_b,g).exterior.coords],w=0) for g in (U.geoms if U.geom_type=='MultiPolygon' else [U]) if g.area>40000]
 json.dump(Z,open('notrees.json','w'));print(len(Z),'aprons, runways and taxiways')

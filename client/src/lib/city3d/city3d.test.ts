@@ -130,3 +130,14 @@ test("the 3D view alone shows the city: it does not wait for the terrain layer (
   assert.match(page, /const cityShown = cityOn && \(globeOn \|\| !!enabled\.terrain\);/);
   assert.match(page, /if \(!map \|\| !mapReady \|\| !cityShown\) return;/);
 });
+
+test("no trees where jets park: around CLT's gates the 2016 scan's planes are not grown as trees (Mike: strip the planes out)", () => {
+  const index = JSON.parse(readFileSync(new URL("index.json", dir), "utf8")) as GridIndex;
+  for (const [name, lng, lat] of [["concourse E", -80.9365, 35.2213], ["concourse C", -80.9455, 35.2165], ["concourse B", -80.9395, 35.2165], ["ramp", -80.9345, 35.2175]] as const) {
+    const o = originAt(lng, lat), x = o.x * 2 ** 15, y = o.y * 2 ** 15, file = index.tiles[`${Math.floor(x)}/${Math.floor(y)}`]?.t;
+    if (!file) continue; // no trees at all in this tile
+    const t = parseTrees(ab(gunzipSync(readFileSync(new URL(file[0], dir))))), cx = Math.floor((x % 1) * t.cells), cy = Math.floor((1 - (y % 1)) * t.cells), r = Math.round((60 * o.unitsPerM * 2 ** 15) * t.cells);
+    let n = 0; for (let j = Math.max(0, cy - r); j <= Math.min(t.cells - 1, cy + r); j++) for (let i = Math.max(0, cx - r); i <= Math.min(t.cells - 1, cx + r); i++) if (t.height[j * t.cells + i]) n++;
+    assert.equal(n, 0, `${name}: ${n} tree cells`);
+  }
+});

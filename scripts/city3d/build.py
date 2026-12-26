@@ -132,7 +132,7 @@ def tile(tx,ty):
         gx=((x0+cc+.5-ox)/c).astype(int);gy=((y0+rr+.5-oy)/c).astype(int);w=(gx>=0)&(gy>=0)&(gx<TC)&(gy<TC);hz=np.zeros((TC,TC),'f4');np.maximum.at(hz,(gy[w],gx[w]),(T-G)[rr,cc][w])
         if A.get('thin_scan'): m=ndi.maximum_filter(hz,3);hz=np.where((hz==0)&(ndi.uniform_filter((hz>0).astype('f4'),3)>.25),m*.92,hz)
         lone=ndi.uniform_filter((hz>0).astype('f4'),3)<.12;hz[lone]=0;q=(np.clip(np.round(hz),0,51)*5).astype('u1');nt=int((q>0).sum())   # a single hit is a pole or a wire
-        if nt>20: tb=gzip.compress(struct.pack('<4sHHd',b'VTT1',NG,TC,K/(2*RR))+np.round(D*10).astype('<i2').tobytes()+q.tobytes(),9)
+        if nt>20: tb=gzip.compress(struct.pack('<4sHHd',b'VTT1',NG,TC,K/(2*RR))+np.round(D*10).astype('<i2').tobytes()+q.tobytes(),9,mtime=0)
         else: nt=0
     bb,nb=pack(rec['b'],D);ob,no=pack(rec['o'],D);rb=b''
     if nb+no:
