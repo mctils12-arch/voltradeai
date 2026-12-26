@@ -1318,6 +1318,11 @@
    "row": "dataset:comm_towers",
    "note": "client reads /tiles/comm_towers.pmtiles + comm_towers.meta.json (scripts/comm_towers_build.py; FCC ASR weekly r_tower.zip via data.fcc.gov)"
   },
+  "plate_readers": {
+   "source": "row",
+   "row": "dataset:plate_readers",
+   "note": "client reads /tiles/plate_readers.pmtiles + plate_readers.meta.json (scripts/plate_readers_build.py; OpenStreetMap ALPR nodes via Overpass)"
+  },
   "data_centers": {
    "source": "row",
    "row": "dataset:data_centers",

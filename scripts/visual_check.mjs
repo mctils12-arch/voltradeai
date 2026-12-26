@@ -13185,6 +13185,184 @@ async function main() {
                    tti: null, perf: {}, failures: ctFailures, warnings: [], info: { commTowers: ctInfo } });
   }
 
+  // ── LICENSE PLATE READERS battery ([PRODUCT] 2026-12-25; the /data map's plate_readers layer,
+  // client/public/tiles/plate_readers.pmtiles + .meta.json via lib/plateReaders.ts) ────────────────────────
+  // OpenStreetMap ALPR nodes, real committed archive: nothing fetched or drawn while off, and "All cameras" does not
+  // switch it on; switched on, one symbol layer whose icon turns to the mapped facing, drawn over the US at z4; the
+  // legend lists the three facings and four makers; around Charlotte a reader with a facing and one without open the
+  // one card, with maker, operator, facing, last edit, the OSM link and "no live view and no plate data", inside the
+  // window at 1440, 768 and 390. Switched off, layer and source go. `--page platereaders` runs this battery alone.
+  if (!only || only === "data" || only === "platereaders") {
+    const prFailures = [];
+    const prInfo = {};
+    const fail = (m) => prFailures.push("plate readers: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    const prErrors = [];
+    page.on("pageerror", (e) => prErrors.push(e.message));
+    const realLayers = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8")).layers
+      .filter((l) => ["plate_readers", "cameras_usgs_rivers", "cameras_nps_yellowstone"].includes(l.id));
+    await page.route("**/api/data/layers", (route) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify({ ...FIXTURES["/api/data/layers"],
+        layers: [...FIXTURES["/api/data/layers"].layers.filter((l) => !realLayers.some((x) => x.id === l.id)), ...realLayers] }) }));
+    await page.reload({ waitUntil: "load" });
+    for (let i = 0; i < 60; i++) {
+      if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
+      await page.waitForTimeout(250);
+    }
+    await page.waitForTimeout(2000);
+    const openPanel = async () => {
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      await page.waitForTimeout(300);
+      for (const sel of ['.vt-layer-group-head[aria-expanded="false"]', ".vt-layer-showmore:not([data-vt-open-wall])"]) {
+        for (let round = 0; round < 8; round++) {
+          const el = page.locator(sel).first();
+          if (!(await el.count())) break;
+          await el.click({ timeout: 2000 }).catch(() => {});
+          await page.waitForTimeout(120);
+        }
+      }
+    };
+    await openPanel();
+    const tileCalls = [];
+    page.on("request", (r) => { if (/\/tiles\/plate_readers\.(pmtiles|meta\.json)/.test(r.url())) tileCalls.push(r.url()); });
+    const ICONS = ["vt-plate-reader", "vt-plate-reader-several", "vt-plate-reader-round"];
+    const mapState = () => page.evaluate(() => {
+      const m = window.__vtMap;
+      const l = m.getLayer("plate-readers"), s = m.getSource("plate-readers");
+      return {
+        layer: l ? { type: l.type, icon: JSON.stringify(m.getLayoutProperty("plate-readers", "icon-image")),
+          rotate: JSON.stringify(m.getLayoutProperty("plate-readers", "icon-rotate")), color: JSON.stringify(m.getPaintProperty("plate-readers", "icon-color")) } : null,
+        src: s ? s.type : null,
+      };
+    });
+    const settle = async () => {
+      for (let i = 0; i < 30; i++) { await page.waitForTimeout(300); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.loaded())) break; }
+      await page.waitForTimeout(800);
+    };
+    const readCard = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]');
+      if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return {
+        title: c.getAttribute("aria-label"), text: c.textContent || "", open: !!c.querySelector(".vt-card-detbody"),
+        facts: Object.fromEntries(Array.from(c.querySelectorAll(".vt-card-fact")).map((el) => [el.querySelector(".vt-card-fact-l")?.textContent || "", el.querySelector(".vt-card-fact-v")?.textContent || ""])),
+        links: Array.from(c.querySelectorAll("a[href]")).map((a) => a.href),
+        left: Math.round(r.left), right: Math.round(r.right - window.innerWidth), top: Math.round(r.top), bottom: Math.round(r.bottom - window.innerHeight),
+        pageOver: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    // kind "facing" = one mapped facing, "round" = none mapped
+    const clickReader = async (w, kind) => {
+      await page.click('[aria-label="Close details"]', { timeout: 800 }).catch(() => {});
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 800 }).catch(() => {});
+      // a phone's open layers panel covers the map
+      if (w < 768 && (await page.locator(".vt-layer-panel").count())) await page.click('.vt-layer-panel-head [aria-label="Collapse layers panel"]', { timeout: 2000 }).catch(() => {});
+      let spot = null;
+      // Uptown Charlotte; readers without a mapped facing are rare there, so those are looked for in Matthews NC first
+      const views = [[[-80.8431, 35.2271], 13], [[-80.86, 35.16], 12], [[-80.8431, 35.2271], 11]];
+      for (const [center, zoom] of kind === "round" ? [[[-80.6968, 35.1162], 15], ...views] : views) {
+        if (spot) break;
+        await page.evaluate(([c, z]) => window.__vtMap.jumpTo({ center: c, zoom: z, pitch: 0, bearing: 0 }), [center, zoom]);
+        await settle();
+        spot = await page.evaluate((k) => {
+          const m = window.__vtMap;
+          const rect = m.getContainer().getBoundingClientRect();
+          const isKind = (p) => (k === "facing" ? p.d != null && p.ds == null : p.d == null && p.ds == null);
+          for (const f of m.queryRenderedFeatures({ layers: ["plate-readers"] })) {
+            if (!isKind(f.properties)) continue;
+            const px = m.project(f.geometry.coordinates);
+            if (px.x < 50 || px.y < 100 || px.x > rect.width - 50 || px.y > rect.height - 140) continue;
+            const el = document.elementFromPoint(rect.left + px.x, rect.top + px.y);
+            if (!el || el.tagName !== "CANVAS") continue;
+            const hit = m.queryRenderedFeatures([[px.x - 12, px.y - 12], [px.x + 12, px.y + 12]], { layers: ["plate-readers"] });
+            if (hit.length && hit.every((h) => h.properties.id === f.properties.id)) return { x: rect.left + px.x, y: rect.top + px.y, p: f.properties };
+          }
+          return null;
+        }, kind);
+      }
+      if (!spot) { fail(`${w}: no ${kind} reader to click around Charlotte`); return; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 10000 }).catch(() => null))) { fail(`${w}: clicking a ${kind} reader opened no card`); return; }
+      await page.waitForTimeout(700);
+      let c = await readCard();
+      // (a card folded to the desktop's title-only pill has no line to say it on)
+      const pill = await page.locator("[data-vt-selection-bar]:not(.vt-card-bar)").count();
+      if (!pill && !/location only/i.test(c?.text || "")) fail(`${w} ${kind}: the folded card does not say it is a location only`);
+      if (kind === "facing") await page.screenshot({ path: path.join(OUT, `data-platereaders-card-${w}.png`) }).catch(() => {});
+      // a phone opens the card folded to its one-line bar: a tap opens it
+      if (await page.locator("[data-vt-bar-open]").count()) {
+        await page.click("[data-vt-bar-open]", { timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(700);
+        c = await readCard();
+      }
+      if (c && !c.open) {
+        await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 2000 }).catch(() => {});
+        await page.waitForTimeout(300);
+        c = await readCard();
+      }
+      if (!/no live view and no plate data/.test(c?.text || "")) fail(`${w} ${kind}: the card does not say it is a location only`);
+      if (!/Volunteers mapped these/.test(c?.text || "")) fail(`${w} ${kind}: the card does not say volunteers mapped it`);
+      prInfo[`${kind}${w}`] = { title: c?.title, facts: c?.facts };
+      for (const k of ["Maker", "Operator", "Faces", "Last edited in OpenStreetMap", "Source"]) if (!c?.facts[k]) fail(`${w} ${kind}: the card has no "${k}" row`);
+      const faces = c?.facts.Faces || "";
+      if (kind === "facing" ? !faces.includes(`(${Math.round(Number(spot.p.d))}°)`) : faces !== "not mapped") fail(`${w} ${kind}: Faces reads "${faces}" for d=${spot.p.d}`);
+      if (!c?.links.includes(`https://www.openstreetmap.org/node/${spot.p.id}`)) fail(`${w} ${kind}: no link to OSM node ${spot.p.id}`);
+      if (/NaN|undefined|\bnull\b/.test(c?.text || "")) fail(`${w} ${kind}: filler on the card`);
+      if (c && (c.left < -1 || c.right > 1 || c.top < -1 || c.bottom > 1 || c.pageOver > 1)) fail(`${w} ${kind}: the card leaves the window`);
+      await page.screenshot({ path: path.join(OUT, `data-platereaders-${kind}-details-${w}.png`) }).catch(() => {});
+    };
+    try {
+      await page.click('[aria-label="Toggle all cameras"]', { timeout: 3000 }).catch(() => fail("no All cameras switch"));
+      await page.waitForTimeout(600);
+      const before = await mapState();
+      if (before.layer || before.src || tileCalls.length) fail(`drawn or fetched before it is switched on: ${JSON.stringify(before)} ${tileCalls.length}`);
+      await page.click('[aria-label="Toggle all cameras"]', { timeout: 3000 }).catch(() => {});
+      await openPanel();
+      if (!(await flip("plate_readers", true))) fail("the layer toggle never landed");
+      let st = null;
+      for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await mapState(); if (st.layer && st.src) break; }
+      if (st?.layer?.type !== "symbol" || st?.src !== "vector") fail(`layer ${JSON.stringify(st)} (one symbol layer on a vector source)`);
+      for (const icon of ICONS) if (!(st?.layer?.icon || "").includes(`"${icon}"`)) fail(`the icon expression does not draw ${icon}`);
+      if (!(st?.layer?.rotate || "").includes('"d"')) fail("the icon does not turn to the mapped facing");
+      await page.evaluate(() => window.__vtMap.jumpTo({ center: [-97, 38], zoom: 4, pitch: 0, bearing: 0 }));
+      await settle();
+      prInfo.renderedZ4 = await page.evaluate(() => window.__vtMap.queryRenderedFeatures({ layers: ["plate-readers"] }).length);
+      if (!(prInfo.renderedZ4 > 20)) fail(`${prInfo.renderedZ4} readers drawn over the US at z4`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const legend = await page.evaluate((icons) => ({
+        icons: icons.filter((i) => document.querySelector(`[data-vt-legend-platereaders] .vt-legend-item[data-vt-icon="${i}"]`)).length,
+        makers: Array.from(document.querySelectorAll("[data-vt-reader-maker]")).map((el) => getComputedStyle(el.querySelector("i")).backgroundColor),
+      }), ICONS);
+      if (legend.icons !== ICONS.length) fail(`the legend lists ${legend.icons} of the ${ICONS.length} icons`);
+      const hexToRgb = (h) => { const n = parseInt(h.slice(1), 16); return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`; };
+      const drawn = ((st?.layer?.color || "").match(/#[0-9a-f]{6}/gi) || []).map(hexToRgb);
+      if (legend.makers.length !== 4 || legend.makers.some((rgb) => !drawn.includes(rgb))) fail(`legend maker colours ${JSON.stringify(legend.makers)} are not what the map draws`);
+      await page.screenshot({ path: path.join(OUT, "data-platereaders-legend-1440.png") }).catch(() => {});
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844]]) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.waitForTimeout(1200);
+        await clickReader(w, "round");
+        await clickReader(w, "facing");
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.waitForTimeout(800);
+      await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});
+      await openPanel();
+      if (!(await flip("plate_readers", false))) fail("the layer would not switch off");
+      await page.waitForTimeout(800);
+      const off = await mapState();
+      if (off.layer || off.src) fail(`switched off, the map still holds ${JSON.stringify(off)}`);
+    } catch (e) {
+      fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
+    }
+    for (const e of prErrors) fail("pageerror: " + e);
+    console.log("\n[PLATE READERS] " + JSON.stringify(prInfo) + (prFailures.length ? "\n  ✗ " + prFailures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-platereaders", width: 1440, label: "plate-readers", screenshot: path.join(OUT, "data-platereaders-card-1440.png"),
+                   tti: null, perf: {}, failures: prFailures, warnings: [], info: { plateReaders: prInfo } });
+  }
+
   // ── PIPELINES battery ([PRODUCT] 2026-12-07; the /data map's pipelines layer, zoom-gated PMTiles
   // client/public/tiles/pipelines.pmtiles + pipelines.meta.json via lib/pipelines.ts) ──────────────────────
   // Owner 2026-12-07: "add ... pipe lines and the info on them". Driven through the real map with the real committed

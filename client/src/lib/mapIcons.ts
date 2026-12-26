@@ -105,6 +105,24 @@ function paintCameraArrow(ctx: CanvasRenderingContext2D, s: number): void {
   ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 5, 6); ctx.lineTo(m - 5, 6); ctx.closePath(); ctx.fill();
 }
 
+// ── license plate readers (2026-12-25, lib/plateReaders.ts): a plate with a line of characters cut out ──
+function paintPlate(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void {
+  ctx.fillRect(x, y, w, h);
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 3; i++) ctx.fillRect(x + w * (0.18 + i * 0.24), y + h * 0.3, w * 0.15, h * 0.42);
+  ctx.restore();
+}
+function paintPlateDisc(ctx: CanvasRenderingContext2D, s: number, r: number): void {
+  const m = s / 2;
+  ctx.beginPath(); ctx.arc(m, m, r, 0, Math.PI * 2); ctx.fill();
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillRect(m - r * 0.72, m - r * 0.42, r * 1.44, r * 0.84);
+  ctx.restore();
+  for (let i = -1; i <= 1; i++) ctx.fillRect(m + i * r * 0.42 - r * 0.13, m - r * 0.2, r * 0.26, r * 0.4);
+}
+
 const S = 40; // px canvas; rendered ~0.45 scale on map
 
 const shapes: Record<string, () => ImageData> = {
@@ -876,6 +894,26 @@ const shapes: Record<string, () => ImageData> = {
   // LEGEND glyph for "facing a published heading": the two map layers
   // (vt-camera + vt-camera-arrow) drawn as one
   "vt-camera-facing": () => draw(S, (ctx, s) => { paintCamera(ctx, s); paintCameraArrow(ctx, s); }),
+  // ── license plate readers (lib/plateReaders.ts) ──
+  // one mapped facing: a plate with an arrow ahead of it, POINTING UP
+  // (north) so icon-rotate turns it to the facing OpenStreetMap gives
+  "vt-plate-reader": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    ctx.beginPath(); ctx.moveTo(m, 0.5); ctx.lineTo(m + 6.5, 13); ctx.lineTo(m - 6.5, 13); ctx.closePath(); ctx.fill();
+    paintPlate(ctx, m - 16, 18, 32, 15);
+  }),
+  // several mapped facings or an arc: the round plate with an arrow on every side
+  "vt-plate-reader-several": () => draw(S, (ctx, s) => {
+    const m = s / 2;
+    paintPlateDisc(ctx, s, 11.5);
+    for (let i = 0; i < 4; i++) {
+      ctx.save(); ctx.translate(m, m); ctx.rotate((i * Math.PI) / 2);
+      ctx.beginPath(); ctx.moveTo(0, -19.5); ctx.lineTo(5, -13.5); ctx.lineTo(-5, -13.5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }),
+  // facing not mapped: the round plate alone, the same from every side
+  "vt-plate-reader-round": () => draw(S, (ctx, s) => paintPlateDisc(ctx, s, 15)),
   // volcano: mountain triangle with a crater notch at the peak + a filled
   // vent dot and two rising ash puffs — deliberately distinct from
   // vt-mineinfra's flat-roof shed and vt-nukefacility's building+trefoil

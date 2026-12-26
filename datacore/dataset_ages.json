@@ -190,6 +190,13 @@
    "source_date": null,
    "feature_count": 372788
   },
+  "plate_readers": {
+   "dataset_id": "plate_readers",
+   "version": "20261225T224506Z-7f303696",
+   "built_at": "2026-12-25T22:45:06Z",
+   "source_date": "2026-12-25T22:23:33Z",
+   "feature_count": 162957
+  },
   "port_anchorages": {
    "dataset_id": "port_anchorages",
    "version": "20261216T073042Z-1cbbf4cf",
