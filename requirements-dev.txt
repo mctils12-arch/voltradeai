@@ -26,3 +26,5 @@ boto3               # scripts/faa_charts/run.py (publish baked charts to the pub
 botocore            # scripts/faa_charts/run.py (boto3's transfer config; installed with boto3)
 laspy[lazrs]        # scripts/city3d/fetch.py (reads the laser scan)
 pyproj              # scripts/city3d (map coordinates)
+pyogrio             # scripts/city3d/nl_*.py (reads 3DBAG files; on the rented server scripts/city3d/requirements.txt installs it)
+orjson              # scripts/city3d/nl_*.py (fast JSON for the same files)

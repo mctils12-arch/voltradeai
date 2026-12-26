@@ -20,3 +20,11 @@ In an empty working folder with the area's `area.json` (needs numpy, scipy, pill
   share-alike), else a typical height for its size. Of 101,153 buildings about 26,500 have a typical height.
 - Wall colour and windows are estimated everywhere (27 towers have their real colour set by hand).
 - The county gives no reuse terms for its outlines beyond a no-warranty notice: ask before selling this.
+
+## A whole country: the Netherlands
+
+`run_country.sh nl` builds every map tile on a rented server and uploads it to the tiles bucket under `city3d/nl/`. Buildings
+keep their real roof shapes (`VTM1`, `solid_tile.py`, read by `solidTile.ts`). The site serves the files at
+`/tiles-r2/city3d/nl/` (`server/cityTiles.ts`) and reads the list in pieces (`regions.ts`). Until `index_parts.json` is in
+the bucket nothing shows, and nothing is broken. A trial writes `test_index_parts.json`, which the site never reads.
+Sources: 3DBAG (CC BY 4.0), Beeldmateriaal photos (CC BY 4.0), AHN heights (CC0). Wall colors and windows are estimated.
