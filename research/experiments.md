@@ -127095,3 +127095,10 @@ LIMITS: part-time E2 surface areas (hours by NOTAM) are outlined whether or not 
 ROLLBACK: revert (the data file returns to B/C/D only).
 NEXT: E5 transition areas (ca2 second half: 700/1,200 ft above the ground, 3,300+ rows; needs the ground under each shelf — a build-time read of the same terrarium DEM the map uses, z9, would keep the client free of 3,300 tile fetches; ceiling again "overlying": draw the FLOOR as a sheet, no walls), or mb3.
 STARVED: yes — ca2 second half, ca3, ca4, mb3 queued.
+
+## 2026-12-25 [REPAIR] The 3D buildings show whenever the map is in 3D (v1.0.1787)
+WHY: Mike, 2026-12-25 19:30 ET, with a phone picture of Uptown in the 3D view and no buildings: "So where is it". The city was tied to the terrain layer, which is off by default, so the 3D switch alone showed nothing.
+CHANGE: the city shows in the 3D view or with terrain on, on flat ground when terrain is off. The 2D view with terrain off takes it away. The switch in Map settings follows the same rule.
+TESTS: city3d.test.ts holds the rule. HARNESS --page city at 1440 and 390: buildings drawn at zoom 13.9 with terrain off (his view), terrain on, terrain off again, gone in 2D. 768 not run. Frame rate not measured on a real phone.
+ROLLBACK: revert.
+STARVED: yes — clearing the false trees at the airport is next.
