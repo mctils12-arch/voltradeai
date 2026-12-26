@@ -258,12 +258,12 @@
   "class_airspace": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "class_airspace",
-   "version": "20261225T010543Z-cf3666ec",
+   "version": "20261226T002810Z-5e3f54d5",
    "status": "published",
-   "built_at": "2026-12-25T01:05:43Z",
+   "built_at": "2026-12-26T00:28:10Z",
    "builder": {
     "script": "scripts/class_airspace_build.py",
-    "git_sha": "d712cce7fda26e81931d5b50721442b92140d07a",
+    "git_sha": "ed9b3f5c1862d77cd0b249410d8747e688123602",
     "git_dirty": true
    },
    "sources": [
@@ -275,35 +275,102 @@
      "url": "https://services6.arcgis.com/ssFJjBXIUyZDrSYZ/arcgis/rest/services/Class_Airspace/FeatureServer/0",
      "commercial_use": true,
      "share_alike": false,
-     "feature_count": 1281
+     "feature_count": 2128
     }
    ],
    "source_date": "2026-12-23T12:04:33Z",
    "licence": "US government work, not subject to copyright in the United States (17 U.S.C. 105)",
    "attribution": "FAA Aeronautical Information Services, Class Airspace (US government work)",
-   "feature_count": 1281,
+   "feature_count": 2128,
    "coverage": {
     "by_class.B": 365,
     "by_class.C": 340,
     "by_class.D": 576,
-    "part_time": 651,
-    "raised_floor": 559
+    "by_class.E": 847,
+    "part_time": 1135,
+    "raised_floor": 564,
+    "to_overlying": 807
    },
    "artifacts": [
     {
      "path": "client/public/airspace/class_airspace.json",
-     "bytes": 1150595,
-     "sha256": "1b633d9d90d8ba2d400e7b0777d7d9cdb96bb7c22a3023dc677f1386103fa6c5"
+     "bytes": 1739888,
+     "sha256": "e0c9da638850431971f816eb45614cd27059e2ea950462efb6c4742ffbb34101"
     }
    ],
-   "bytes": 1150595,
-   "content_hash": "sha256:cf3666ec4841958f1bae9df40502b6e0afad94ca3c504c97f86f427aa10ffdcb",
-   "previous_version": null,
+   "bytes": 1739888,
+   "content_hash": "sha256:5e3f54d5d816349932b6fd961053fea2e9d7258d3b6e68996a4cc44d1ffade55",
+   "previous_version": "20261225T010543Z-cf3666ec",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 1281,
+      "new": 2128,
+      "drop": -0.6612,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "by_class.B",
+      "previous": 365,
+      "new": 365,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_class.C",
+      "previous": 340,
+      "new": 340,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_class.D",
+      "previous": 576,
+      "new": 576,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "by_class.E",
+      "previous": null,
+      "new": 847,
+      "drop": null,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "part_time",
+      "previous": 651,
+      "new": 1135,
+      "drop": -0.7435,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "raised_floor",
+      "previous": 559,
+      "new": 564,
+      "drop": -0.0089,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "to_overlying",
+      "previous": null,
+      "new": 807,
+      "drop": null,
+      "limit": null,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   },
   "comm_towers": {

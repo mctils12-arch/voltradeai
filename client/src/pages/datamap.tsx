@@ -18,7 +18,7 @@ import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
 import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
-import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
+import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
@@ -2017,9 +2017,9 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.class_airspace && (
                   <>
                     {AIRSPACE_CLASS_ORDER.map((c) => (
-                      <span key={c} className="vt-legend-chip" data-vt-class-airspace-legend={c}><i style={{ borderRadius: 2, border: `1.5px ${c === "D" ? "dashed" : "solid"} ${AIRSPACE_CLASS_COLOR[c]}`, background: `${AIRSPACE_CLASS_COLOR[c]}22` }} /> {AIRSPACE_CLASS_LABEL[c]}</span>
+                      <span key={c} className="vt-legend-chip" data-vt-class-airspace-legend={c}><i style={{ borderRadius: 2, border: `1.5px ${AIRSPACE_CLASS_DASHED.has(c) ? "dashed" : "solid"} ${AIRSPACE_CLASS_COLOR[c]}`, background: `${AIRSPACE_CLASS_COLOR[c]}22` }} /> {AIRSPACE_CLASS_LABEL[c]}</span>
                     ))}
-                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
+                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
                   </>
                 )}
                 {enabled.gnss_cloud && (
@@ -17177,7 +17177,7 @@ export default function DataMapPage() {
           <span className="vt-map-settings-note" role="note" data-vt-city-note>
             {!terrainOn && !globeOn ? "Needs the 3D view."
               : cityStatus?.state === "error" ? cityStatus.note
-              : `Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device.${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
+              : `${cityStatus?.about || "Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>
         </div>
         {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The

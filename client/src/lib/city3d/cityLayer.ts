@@ -12,11 +12,13 @@ import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
 import { originAt } from "./camera.ts";
 import type { CityRender, Drawn } from "./cityRender.ts";
-import { buildMesh, gunzip } from "./meshTile.ts";
+import { gunzip } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
+import { RegionTiles } from "./regions.ts";
+import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
 import { growTrees, gzip, parseTrees } from "./treeTile.ts";
-import { MIN_ZOOM, STEPS, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
+import { MIN_ZOOM, STEPS, TILE_Z, wanted, type GridIndex, type RoofPx, type Want } from "./worldGrid.ts";
 
 export const CITY_LAYER_ID = "vt-city3d";
 /** hard cap on buildings' parts held (150 tiles at the average of the densest city measured) */
@@ -27,8 +29,11 @@ const PARALLEL = 4;
 const RETRY_MS = 30_000;
 const KEEP_AWAY_MS = 45_000;
 
-export interface CityStatus { state: "off" | "loading" | "on" | "error"; note: string; step: number }
-interface Held { want: Want; drawn: Drawn | null; trees: SplatMesh | null; treeExag: number; ctl: AbortController; busy: number; failedAt: number; seen: number; roofAsked: number; treesAsked: boolean; ready: boolean }
+/** the most graphics memory held, bytes: Law IV's phone budget is shared with the map, so the city takes less of it */
+export function memoryFor(phone: boolean): number { return (phone ? 200 : vramBudget) * 1e6; }
+
+export interface CityStatus { state: "off" | "loading" | "on" | "error"; note: string; step: number; about: string }
+interface Held { want: Want; files: GridIndex["tiles"][string]; drawn: Drawn | null; trees: SplatMesh | null; treeExag: number; ctl: AbortController; busy: number; failedAt: number; seen: number; roofAsked: number; treesAsked: boolean; ready: boolean }
 
 export class CityLayer implements CustomLayerInterface {
   readonly id = CITY_LAYER_ID;
@@ -37,10 +42,13 @@ export class CityLayer implements CustomLayerInterface {
   private readonly map: MapLibreMap;
   private readonly indexUrl: string;
   private readonly onStatus: (s: CityStatus) => void;
+  private readonly maxBytes: number;
   private readonly off: Array<() => void> = [];
   readonly governor: Governor;
   private index: GridIndex | null = null;
   private indexAt = 0;
+  private regions: RegionTiles | null = null;
+  private about = "";
   private asking = false;
   private gl: WebGL2RenderingContext | null = null;
   private draw: CityRender | null = null;
@@ -57,13 +65,14 @@ export class CityLayer implements CustomLayerInterface {
   private exag = 0;
   private disposed = false;
   private error = "";
-  status: CityStatus = { state: "off", note: "", step: 0 };
+  status: CityStatus = { state: "off", note: "", step: 0, about: "" };
 
   constructor(opts: { map: MapLibreMap; loop?: FrameLoop; phone: boolean; memoryGB?: number; indexUrl?: string; onStatus?: (s: CityStatus) => void }) {
     this.map = opts.map;
     this.indexUrl = opts.indexUrl ?? "/city3d/index.json";
     this.onStatus = opts.onStatus ?? (() => undefined);
     this.governor = new Governor(opts);
+    this.maxBytes = memoryFor(opts.phone);
     this.off.push(
       (opts.loop ?? frameCore()).register((dt) => this.look(dt), PRIORITY.STREAM, { label: "city3d.look" }),
       registerLayer({ id: CITY_LAYER_ID, maxFeatures, vramBudget, dispose: () => this.dispose() }),
@@ -77,8 +86,8 @@ export class CityLayer implements CustomLayerInterface {
   private say(): void {
     const loading = this.loading, count = this.count;
     const state = this.error && !count ? "error" : loading && !count ? "loading" : count ? "on" : "off", note = this.error;
-    if (state === this.status.state && note === this.status.note && this.governor.step === this.status.step) return;
-    this.status = { state, note, step: this.governor.step };
+    if (state === this.status.state && note === this.status.note && this.governor.step === this.status.step && this.about === this.status.about) return;
+    this.status = { state, note, step: this.governor.step, about: this.about };
     this.onStatus(this.status);
   }
 
@@ -95,25 +104,31 @@ export class CityLayer implements CustomLayerInterface {
     this.away = 0;
     if (!this.index) { void this.loadIndex(); return; }
     const c = this.map.getCenter(), at = originAt(c.lng, c.lat), q = STEPS[this.governor.step];
+    const tx = Math.floor(at.x * 2 ** TILE_Z), ty = Math.floor(at.y * 2 ** TILE_Z);
+    this.regions?.step(tx, ty, Math.ceil(q.radiusM * at.unitsPerM * 2 ** TILE_Z) + 1, this.clock).catch((e: unknown) => { this.error = `part of the 3D city list did not load (${e instanceof Error ? e.message : String(e)})`; this.say(); });
+    this.about = this.regions?.here(tx, ty)?.about ?? "";
     const list = wanted(this.index, { x: at.x, y: at.y, zoom, unitsPerM: at.unitsPerM, mercToClip: this.matrix ?? undefined }, q);
     if (!this.draw) { if (list.length) void this.startDraw(at); return; }
     this.exag = this.map.getTerrain()?.exaggeration ?? 0;
     for (const w of list) {
       let h = this.held.get(w.key);
-      if (!h) { h = { want: w, drawn: null, trees: null, treeExag: 0, ctl: new AbortController(), busy: 0, failedAt: 0, seen: 0, roofAsked: 0, treesAsked: false, ready: false }; this.held.set(w.key, h); }
+      if (!h) { h = { want: w, files: this.index.tiles[w.key], drawn: null, trees: null, treeExag: 0, ctl: new AbortController(), busy: 0, failedAt: 0, seen: 0, roofAsked: 0, treesAsked: false, ready: false }; this.held.set(w.key, h); }
       h.want = w; h.seen = this.clock;
     }
     // over the count: let go of what has been out of the picture longest; a tile still wanted always stays
-    if (this.held.size > q.tiles) {
+    // over the memory: the same, two at a time, and nothing more is fetched until there is room (the nearest came first)
+    const full = this.draw.bytes > this.maxBytes;
+    if (full || this.held.size > q.tiles) {
       const old = [...this.held].filter(([, h]) => h.seen !== this.clock).sort((a, b) => a[1].seen - b[1].seen);
-      for (const [k, h] of old.slice(0, this.held.size - q.tiles)) this.drop(k, h);
+      for (const [k, h] of old.slice(0, Math.max(full ? 2 : 0, this.held.size - q.tiles))) this.drop(k, h);
     }
     let busy = 0;
     for (const h of this.held.values()) busy += h.busy;
     for (const w of list) {
       if (busy >= PARALLEL) break;
-      const h = this.held.get(w.key)!, t = this.index.tiles[w.key];
+      const h = this.held.get(w.key)!, t = h.files;
       if (h.busy || (h.failedAt && this.clock - h.failedAt < RETRY_MS)) continue;
+      if (full && (!h.ready || h.roofAsked < w.roofPx)) continue;
       if (!h.ready) { busy++; void this.run(h, () => this.loadBuildings(h)); }
       else if (h.drawn && t.r && h.roofAsked < w.roofPx) { busy++; h.roofAsked = w.roofPx; void this.run(h, () => this.loadRoof(h, w.roofPx)); }
       else if (w.trees && (!h.treesAsked || (h.trees && Math.abs(h.treeExag - this.exag) > 0.01 && !this.map.isMoving()))) { busy++; h.treesAsked = true; void this.run(h, () => this.loadTrees(h)); }
@@ -131,7 +146,7 @@ export class CityLayer implements CustomLayerInterface {
   }
 
   private async read(name: string, signal: AbortSignal): Promise<Response> {
-    const r = await fetch(this.index!.base + name, { signal });
+    const r = await fetch(name.startsWith("/") ? name : this.index!.base + name, { signal });
     if (!r.ok) throw new Error(`${r.status}`);
     return r;
   }
@@ -143,6 +158,7 @@ export class CityLayer implements CustomLayerInterface {
       const r = await fetch(this.indexUrl);
       if (!r.ok) throw new Error(`${r.status}`);
       this.index = (await r.json()) as GridIndex;
+      this.regions ??= new RegionTiles(this.index.tiles);
       this.error = "";
     } catch (e) { this.error = `3D city did not load (${e instanceof Error ? e.message : String(e)})`; } finally { this.asking = false; if (!this.disposed) this.say(); }
   }
@@ -157,8 +173,8 @@ export class CityLayer implements CustomLayerInterface {
   }
 
   private async loadBuildings(h: Held): Promise<void> {
-    const t = this.index!.tiles[h.want.key], names = [t.b, t.o].flatMap((f) => (f ? [f[0]] : []));
-    const parts = await Promise.all(names.map(async (n) => buildMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()))));
+    const t = h.files, names = [t.b, t.o].flatMap((f) => (f ? [f[0]] : []));
+    const parts = await Promise.all(names.map(async (n) => buildAnyMesh(await gunzip(await (await this.read(n, h.ctl.signal)).arrayBuffer()))));
     if (h.ctl.signal.aborted || !this.draw) return;
     if (parts.length) h.drawn = this.draw.add(h.want.x, h.want.y, parts);
     h.ready = true;
@@ -166,7 +182,7 @@ export class CityLayer implements CustomLayerInterface {
   }
 
   private async loadRoof(h: Held, px: RoofPx): Promise<void> {
-    const blob = await (await this.read(this.index!.tiles[h.want.key].r![0], h.ctl.signal)).blob();
+    const blob = await (await this.read(h.files.r![0], h.ctl.signal)).blob();
     const img = await createImageBitmap(blob, { resizeWidth: px, resizeHeight: px, resizeQuality: "high" });
     if (h.ctl.signal.aborted || !h.drawn || !this.draw) { img.close(); return; }
     this.draw.roof(h.drawn, img);
@@ -181,7 +197,7 @@ export class CityLayer implements CustomLayerInterface {
       if (this.disposed || !this.draw) return;
       this.trees = new TreeRender(this.draw, STEPS[this.governor.step].treeSplats, () => this.repaint());
     }
-    const exag = this.exag, t = parseTrees(await gunzip(await (await this.read(this.index!.tiles[h.want.key].t![0], h.ctl.signal)).arrayBuffer()));
+    const exag = this.exag, t = parseTrees(await gunzip(await (await this.read(h.files.t![0], h.ctl.signal)).arrayBuffer()));
     const spz = await gzip(growTrees(t, exag));
     if (h.ctl.signal.aborted || !this.trees) return;
     const m = await this.trees.add(h.want.x, h.want.y, t.unitsPerM, spz);
@@ -230,6 +246,7 @@ export class CityLayer implements CustomLayerInterface {
     if (this.disposed) return;
     this.free();
     this.disposed = true;
+    this.regions?.dispose();
     for (const u of this.off.splice(0)) u();
     if (this.map.getLayer(CITY_LAYER_ID)) this.map.removeLayer(CITY_LAYER_ID);
   }
