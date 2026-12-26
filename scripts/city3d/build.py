@@ -68,7 +68,7 @@ def pack(rec,D):
     for i,(z0,z1,zr,g,rgb,gs,gt,st,sd,rr) in enumerate(rec):
         Z[:,i]=[round(z0*10),round(z1*10),round(zr*10),round(g*10)];U[i]=[*np.clip(rgb,0,255).astype(int),round(min(max(gs,0),1)*255),*np.clip(gt,0,255).astype(int),st,sd,len(rr)]
         for r in rr: L.append(len(r));Q.append(r)
-    Q=np.vstack(Q).astype('<i2');return gzip.compress(struct.pack('<4sHHdIII',b'VTB2',NG,0,K/(2*RR),n,len(L),len(Q))+np.round(D*10).astype('<i2').tobytes()+Z.tobytes()+U.T.tobytes()+np.array(L,'<u2').tobytes()+Q[:,0].tobytes()+Q[:,1].tobytes(),9),n
+    Q=np.vstack(Q).astype('<i2');return gzip.compress(struct.pack('<4sHHdIII',b'VTB2',NG,0,K/(2*RR),n,len(L),len(Q))+np.round(D*10).astype('<i2').tobytes()+Z.tobytes()+U.T.tobytes()+np.array(L,'<u2').tobytes()+Q[:,0].tobytes()+Q[:,1].tobytes(),9,mtime=0),n
 stat=dict(scan=0,osm=0,guess=0)
 def tile(tx,ty):
     ox=(-RR+tx*TW-X0)/K;oy=(RR-(ty+1)*TW-Y0)/K;ex=TW/K;MG=180;x0,y0=int(ox)-MG,int(oy)-MG;n=int(math.ceil((ex+2*MG+4)/16)*16);G=window(Gm,x0,y0,n,NONE);bad=G<=NONE+1
