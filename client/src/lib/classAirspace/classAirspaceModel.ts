@@ -21,9 +21,17 @@
 // "to, not including" qualifiers are kept and said on the card; they do not
 // move the drawn height.
 //
-// What it never draws: a height the FAA did not publish, an exclusion area as
-// airspace (the builder leaves them out and counts them), or Class E (a later
-// slice: its limits are mostly above the GROUND and need a ground read per
+// CLASS E (2026-12-25, open_questions ca2 first half): the Class E areas that
+// start at the SURFACE (E2 surface areas, E3/E4 extensions). Their ceiling is
+// almost always "to the overlying airspace" — the FAA states no number — so
+// such an area is OUTLINED on the surface (dashed, the chart convention) and
+// no column is raised; the card says why. The few E2 areas with a published
+// ceiling in feet above sea level stand as columns like any other shelf.
+//
+// What it never draws: a height the FAA did not publish (including the
+// "overlying airspace" ceiling), an exclusion area as airspace (the builder
+// leaves them out and counts them), or Class E whose floor is above the GROUND
+// (E5 700/1,200 ft transition areas: a later slice, it needs a ground read per
 // shelf).
 //
 // Sizes are world metres, built once per landed file (Law I); the camera only
@@ -46,7 +54,8 @@ export const CLASS_AIRSPACE_LINE_DASHED = "class-airspace-line-d";
 export const CLASS_AIRSPACE_LINE_LAYERS = [CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_LINE_DASHED] as const;
 
 /** The registry band (datacore/layers.json class_airspace.band; a test holds them equal):
- *  the highest published ceiling on the first build is 12,500 ft (3,810 m). */
+ *  the highest published ceiling on the first build is 12,500 ft (3,810 m); the highest
+ *  published Class E ceiling is 7,500 ft, under it. */
 export const CLASS_AIRSPACE_BAND_FLOOR_M = 0;
 export const CLASS_AIRSPACE_BAND_CEIL_M = 3810;
 
@@ -54,14 +63,24 @@ export const CLASS_AIRSPACE_BAND_CEIL_M = 3810;
 export const CLASS_AIRSPACE_STRIDE = 7;
 const MAX_MERC_LAT = 85.0511;
 
-export type AirspaceClass = "B" | "C" | "D";
-export const AIRSPACE_CLASS_ORDER: readonly AirspaceClass[] = ["B", "C", "D"];
-/** FAA chart colours, kept apart on satellite imagery: B blue, C magenta, D a lighter blue drawn dashed */
-export const AIRSPACE_CLASS_COLOR: Readonly<Record<AirspaceClass, string>> = { B: "#3b82f6", C: "#d946ef", D: "#38bdf8" };
+export type AirspaceClass = "B" | "C" | "D" | "E";
+export const AIRSPACE_CLASS_ORDER: readonly AirspaceClass[] = ["B", "C", "D", "E"];
+/** FAA chart colours, kept apart on satellite imagery: B blue, C magenta, D a lighter blue drawn dashed,
+ *  E (the chart's dashed magenta surface area) a pink kept apart from Class C's magenta, drawn dashed */
+export const AIRSPACE_CLASS_COLOR: Readonly<Record<AirspaceClass, string>> = { B: "#3b82f6", C: "#d946ef", D: "#38bdf8", E: "#fb7185" };
 export const AIRSPACE_CLASS_LABEL: Readonly<Record<AirspaceClass, string>> = {
   B: "Class B (the busiest airports)",
   C: "Class C",
   D: "Class D (towered airports)",
+  E: "Class E to the surface (untowered airports)",
+};
+/** the classes whose surface outline is dashed (the FAA chart convention) — the legend reads this too */
+export const AIRSPACE_CLASS_DASHED: ReadonlySet<AirspaceClass> = new Set<AirspaceClass>(["D", "E"]);
+/** the FAA's Class E types, as the card names them */
+export const CLASS_E_TYPE_LABEL: Readonly<Record<string, string>> = {
+  E2: "surface area (E2)",
+  E3: "extension to a Class C or D surface area (E3)",
+  E4: "extension to a Class D or E surface area (E4)",
 };
 
 /** Law IV: the most shelves drawn (equals the builder's MAX_FEATURES; test_class_airspace_build.py holds them equal). */
@@ -80,23 +99,25 @@ export function worstCaseBytes(corners: number = MAX_TOTAL_CORNERS): number {
  *  The FAA's file (2026-12-23: 1,281 shelves, 41,157 corners) needs ~16.8 MB. */
 export const vramBudget = 25;
 
-export interface CaLimit { ref: "SFC" | "MSL"; ft?: number; ani?: boolean; tni?: boolean }
+/** ref OVL (Class E ceilings only) = "to the overlying airspace": the FAA states no height */
+export interface CaLimit { ref: "SFC" | "MSL" | "OVL"; ft?: number; ani?: boolean; tni?: boolean }
 export interface CaRow {
-  c: AirspaceClass; id?: string; icao?: string; n?: string; s?: string; city?: string; st?: string;
+  c: AirspaceClass; et?: string; id?: string; icao?: string; n?: string; s?: string; city?: string; st?: string;
   lo: CaLimit; hi: CaLimit; h?: string; hr?: string; oid?: number; mil?: boolean;
   /** rings [lon, lat], closed; a second ring is a hole */
   r: number[][][];
 }
 export interface CaSummary {
   count?: number; read?: number; by_class?: Partial<Record<AirspaceClass, number>>; raised_floor?: number;
-  part_time?: number; with_hole?: number; airports?: number; corners?: number; dropped?: Record<string, number>;
+  part_time?: number; to_overlying?: number; with_hole?: number; airports?: number; corners?: number; dropped?: Record<string, number>;
 }
 export interface CaDoc {
   built_at?: string; source_date?: string | null; source?: string; attribution?: string; licence?: string;
   summary?: CaSummary; rows?: CaRow[];
 }
 
-/** One published limit -> metres above sea level. null = not a height this layer draws. */
+/** One published limit -> metres above sea level. null = not a height this layer draws
+ *  (an "overlying airspace" ceiling is never a height). */
 export function limitM(l: CaLimit | null | undefined): number | null {
   if (!l) return null;
   if (l.ref === "SFC") return 0;
@@ -124,6 +145,13 @@ export interface CaColumnsResult {
   corners: number;
   thinnedForBudget: boolean;
   byClass: Record<AirspaceClass, number>;
+  /** Class E areas whose ceiling is "to the overlying airspace": outlined on the surface, no column */
+  outlinedOnly: number;
+}
+
+/** a row's ceiling is the FAA's "to the overlying airspace" (no height: outline only) */
+export function isOverlyingCeiling(row: Pick<CaRow, "hi"> | null | undefined): boolean {
+  return row?.hi?.ref === "OVL";
 }
 
 /** Evenly thin a closed ring to at most `max` corners (+ the closing point). */
@@ -142,11 +170,12 @@ export function thinRing(ring: ReadonlyArray<ReadonlyArray<number>>, max = MAX_W
 /** The file's rows -> columns at the FAA's published limits. Pure. */
 export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
   const rows = doc?.rows ?? [];
-  const byClass: Record<AirspaceClass, number> = { B: 0, C: 0, D: 0 };
-  let skipped = 0;
+  const byClass: Record<AirspaceClass, number> = { B: 0, C: 0, D: 0, E: 0 };
+  let skipped = 0, outlinedOnly = 0;
   const kept: Array<{ i: number; row: CaRow; floorM: number; ceilM: number }> = [];
   rows.forEach((row, i) => {
     const lo = limitM(row?.lo), hi = limitM(row?.hi);
+    if (row && row.c === "E" && isOverlyingCeiling(row) && lo != null && Array.isArray(row.r) && row.r.length) { outlinedOnly++; return; }
     if (!row || !AIRSPACE_CLASS_ORDER.includes(row.c) || lo == null || hi == null || !(hi > lo) || !Array.isArray(row.r) || !row.r.length) { skipped++; return; }
     kept.push({ i, row, floorM: lo, ceilM: hi });
   });
@@ -166,7 +195,7 @@ export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
     byClass[k.row.c]++;
     columns.push({ i: k.i, cls: k.row.c, floorM: k.floorM, ceilM: k.ceilM, rings });
   }
-  return { columns, skipped, capped, corners, thinnedForBudget, byClass };
+  return { columns, skipped, capped, corners, thinnedForBudget, byClass, outlinedOnly };
 }
 
 function hexRgb(h: string): [number, number, number] {
@@ -279,15 +308,15 @@ export function outlineFeatures(doc: CaDoc | null | undefined): { type: "Feature
   return { type: "FeatureCollection", features };
 }
 
-/** the two outline layers (solid B/C, dashed D), coloured by class, heavier for the bigger class */
+/** the two outline layers (solid B/C, dashed D/E), coloured by class, heavier for the bigger class */
 export function outlineLayerDefs(): Array<Record<string, unknown>> {
-  const color = ["match", ["get", "c"], "B", AIRSPACE_CLASS_COLOR.B, "C", AIRSPACE_CLASS_COLOR.C, AIRSPACE_CLASS_COLOR.D];
+  const color = ["match", ["get", "c"], "B", AIRSPACE_CLASS_COLOR.B, "C", AIRSPACE_CLASS_COLOR.C, "E", AIRSPACE_CLASS_COLOR.E, AIRSPACE_CLASS_COLOR.D];
   const width = ["interpolate", ["linear"], ["zoom"], 3, ["match", ["get", "c"], "B", 1.0, "C", 0.8, 0.6], 8, ["match", ["get", "c"], "B", 1.8, "C", 1.5, 1.1], 12, ["match", ["get", "c"], "B", 2.6, "C", 2.2, 1.7]];
   const opacity = ["interpolate", ["linear"], ["zoom"], 3, 0.55, 7, 0.9];
   return [
     { id: CLASS_AIRSPACE_LINE_SOLID, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["in", ["get", "c"], ["literal", ["B", "C"]]],
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity } },
-    { id: CLASS_AIRSPACE_LINE_DASHED, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["==", ["get", "c"], "D"],
+    { id: CLASS_AIRSPACE_LINE_DASHED, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["in", ["get", "c"], ["literal", [...AIRSPACE_CLASS_DASHED]]],
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity, "line-dasharray": [3, 2] } },
   ];
 }
@@ -311,7 +340,7 @@ export function removeClassAirspaceOutlines(map: OutlineMap | null | undefined):
 
 /** the registry band note (datacore/layers.json class_airspace.band.note; a test holds them equal) */
 export const CLASS_AIRSPACE_HEIGHT_NOTE =
-  "every US Class B, C and D shelf drawn as a column from its published floor (the surface, or feet above sea level) to its published ceiling (feet above sea level); the highest ceiling is 12,500 ft";
+  "every US Class B, C and D shelf drawn as a column from its published floor (the surface, or feet above sea level) to its published ceiling (feet above sea level); the highest ceiling is 12,500 ft. Class E areas that start at the surface are outlined on it, with a column only where the FAA publishes a ceiling height (most rise 'to the overlying airspace', which is not a height)";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -319,7 +348,11 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 export function classAirspaceStatusNote(doc: CaDoc | null | undefined, r: CaColumnsResult): string {
   const s = doc?.summary ?? {};
   const parts = [`${plural(r.columns.length, "shelf", "shelves")} at their FAA limits${s.airports ? ` around ${plural(s.airports, "airport")}` : ""}`];
-  parts.push(AIRSPACE_CLASS_ORDER.map((c) => `${r.byClass[c].toLocaleString("en-US")} ${c}`).join(" · "));
+  if (r.outlinedOnly) parts.push(`${plural(r.outlinedOnly, "Class E surface area")} outlined, no column (ceiling "to the overlying airspace" is not a height)`);
+  // B, C and D always (a 0 says the class is absent); E only when the file has any, counting its outlined areas too
+  const eRows = r.byClass.E + r.outlinedOnly;
+  parts.push(AIRSPACE_CLASS_ORDER.filter((c) => c !== "E" || eRows > 0)
+    .map((c) => `${(c === "E" ? eRows : r.byClass[c]).toLocaleString("en-US")} ${c}`).join(" · "));
   const date = (doc?.source_date || "").slice(0, 10);
   parts.push(date ? `FAA data of ${date}` : "FAA data date not stated");
   const d = s.dropped ?? {};
@@ -337,11 +370,14 @@ export function classAirspaceStatusNote(doc: CaDoc | null | undefined, r: CaColu
 export interface CaUnits { meters: (m: number) => string }
 
 function titleCase(s: string): string {
-  return s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\bClass ([bcd])\b/gi, (_m, x: string) => `Class ${x.toUpperCase()}`);
+  return s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\bClass ([bcde])\b/gi, (_m, x: string) => `Class ${x.toUpperCase()}`);
 }
 
 /** one limit in words, through the unit formatter */
 export function limitWords(l: CaLimit, u: CaUnits, which: "floor" | "ceiling"): string {
+  if (l.ref === "OVL") return which === "ceiling"
+    ? "up to the overlying airspace — the FAA states no height (usually the base of Class A at 18,000 ft above sea level, or of a Class B or C shelf above)"
+    : "not stated";
   const m = limitM(l);
   if (l.ref === "SFC" || m === 0) return "the surface";
   const base = `${m == null ? "not stated" : u.meters(m)} above sea level`;
@@ -369,20 +405,23 @@ export function classAirspaceCard(i: number, doc: CaDoc | null | undefined, u: C
   const r = doc?.rows?.[i];
   if (!r || !AIRSPACE_CLASS_ORDER.includes(r.c)) return null;
   const lo = limitM(r.lo), hi = limitM(r.hi);
-  if (lo == null || hi == null) return null;
+  const overlying = r.c === "E" && isOverlyingCeiling(r);
+  if (lo == null || (hi == null && !overlying)) return null;
   const name = titleCase(r.n || `Class ${r.c} airspace`);
   const sector = r.s ? titleCase(r.s) : null;
   const place = [r.city ? titleCase(r.city) : null, r.st].filter(Boolean).join(", ");
   const date = (doc?.source_date || "").slice(0, 10) || "an unstated date";
   const facts: Array<{ label: string; value: string }> = [];
-  facts.push({ label: "Class", value: AIRSPACE_CLASS_LABEL[r.c] + (r.mil ? " · military airport" : "") });
+  facts.push({ label: "Class", value: AIRSPACE_CLASS_LABEL[r.c] + (r.et && CLASS_E_TYPE_LABEL[r.et] ? ` · ${CLASS_E_TYPE_LABEL[r.et]}` : "") + (r.mil ? " · military airport" : "") });
   if (sector) facts.push({ label: "Shelf", value: sector });
   facts.push({ label: "Floor", value: limitWords(r.lo, u, "floor") });
   facts.push({ label: "Ceiling", value: limitWords(r.hi, u, "ceiling") });
   facts.push({ label: "Hours", value: hoursWords(r) });
   const ids = [r.id, r.icao && r.icao !== r.id ? r.icao : null].filter(Boolean).join(" / ");
   if (ids) facts.push({ label: "Airport", value: ids + (place ? ` · ${place}` : "") });
-  facts.push({ label: "Drawn in 3D", value: `a column from ${lo === 0 ? "the surface" : u.meters(lo)} to ${u.meters(hi)}${r.r.length > 1 ? ", with the hole the FAA's outline leaves" : ""}${lo === 0 ? " (the surface is drawn at sea level, as every column on this map)" : ""}` });
+  facts.push({ label: "Drawn in 3D", value: hi == null
+    ? "its outline on the surface only: the FAA publishes no ceiling height for it, so no column is raised (a made-up height would read as a fact)"
+    : `a column from ${lo === 0 ? "the surface" : u.meters(lo)} to ${u.meters(hi)}${r.r.length > 1 ? ", with the hole the FAA's outline leaves" : ""}${lo === 0 ? " (the surface is drawn at sea level, as every column on this map)" : ""}` });
   facts.push({ label: "Source", value: `FAA Aeronautical Information Services, Class Airspace (US government work); data of ${date}${r.oid != null ? `; feature ${r.oid}` : ""}` });
   return {
     title: sector ? `${name} — ${sector}` : name,
@@ -390,7 +429,7 @@ export function classAirspaceCard(i: number, doc: CaDoc | null | undefined, u: C
     body: `RAW: a shelf of US controlled airspace exactly as the FAA's Class Airspace file publishes it for the chart cycle of ${date}. NOT FOR NAVIGATION: airspace changes every 56 days and part-time airspace is drawn whether or not it is active; use current FAA charts and notices.`,
     stats: [
       { label: "Floor", value: lo === 0 ? "surface" : u.meters(lo) },
-      { label: "Ceiling", value: u.meters(hi) },
+      { label: "Ceiling", value: hi == null ? "overlying airspace" : u.meters(hi) },
       { label: "Class", value: r.c },
     ],
     facts,
