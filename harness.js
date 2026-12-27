@@ -32,3 +32,12 @@ window.glWatch = () => {
     P[k] = function (...a) { const t = performance.now(), r = f.apply(this, a), dt = performance.now() - t; if (dt > 12) glSlow.push(`${Math.round(t - t0)} ${k} ${Math.round(dt)}` + (k.startsWith('tex') ? ' ' + a.filter(x => typeof x === 'number').slice(2, 8).join(',') : '')); return r; };
   }
 };
+window.sumWatch = () => {
+  let sums = {}, start = performance.now(); window.__big = []; const t0 = start;
+  const wrap = (o, k, name) => { const f = o[k]; if (typeof f !== 'function') return; o[k] = function (...a) { const t = performance.now(), r = f.apply(this, a), s = sums[name] ??= [0, 0]; s[0] += performance.now() - t; s[1]++; return r; }; };
+  for (const [P, n] of [[WebGL2RenderingContext.prototype, 'gl.'], [CanvasRenderingContext2D.prototype, '2d.']]) for (const k of Object.getOwnPropertyNames(P)) { const d = Object.getOwnPropertyDescriptor(P, k); if (typeof d.value === 'function' && k !== 'constructor') wrap(P, k, n + k); }
+  wrap(window, 'fetch', 'fetch'); wrap(window, 'createImageBitmap', 'cib');
+  const raf = window.requestAnimationFrame.bind(window), st = window.setTimeout.bind(window);
+  const cb = (f, n) => function (...a) { const t = performance.now(); const before = JSON.stringify(sums); sums = {}; f.apply(this, a); const dt = performance.now() - t; if (dt > 45) __big.push(`${Math.round(t - t0)} ${n} ${Math.round(dt)}: ` + Object.entries(sums).sort((x, y) => y[1][0] - x[1][0]).slice(0, 5).map(([k, v]) => `${k} ${Math.round(v[0])}/${v[1]}`).join(', ')); };
+  window.requestAnimationFrame = f => raf(cb(f, 'raf')); window.setTimeout = (f, ms) => st(cb(f, 'timer'), ms);
+};
