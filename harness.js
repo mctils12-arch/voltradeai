@@ -23,3 +23,12 @@ window.moonFly = async (site, ms, kind) => {
   const s = [...g].sort((a, b) => a - b), q = p => +s[Math.floor(s.length * p)].toFixed(1), st = fr.getState();
   return { kind, site, n: g.length, p50: q(.5), p95: q(.95), p99: q(.99), worst: g.map((x, i) => [Math.round(at[i]), Math.round(x)]).sort((a, b) => b[1] - a[1]).slice(0, 8).join(' | '), over50: g.filter(x => x > 50).length, lost: Math.round(g.reduce((a, x) => a + Math.max(0, x - 17), 0)), lt: lt.join(' | '), moon: JSON.stringify(st.moonGlobe), w: window.__w, vis: document.visibilityState, size: innerWidth + 'x' + innerHeight + '@' + devicePixelRatio };
 };
+window.glSlow = [];
+window.glWatch = () => {
+  const t0 = performance.now();
+  for (const P of [WebGL2RenderingContext.prototype, CanvasRenderingContext2D.prototype]) for (const k of Object.getOwnPropertyNames(P)) {
+    const d = Object.getOwnPropertyDescriptor(P, k); if (typeof d.value !== 'function' || k === 'constructor') continue;
+    const f = d.value;
+    P[k] = function (...a) { const t = performance.now(), r = f.apply(this, a), dt = performance.now() - t; if (dt > 12) glSlow.push(`${Math.round(t - t0)} ${k} ${Math.round(dt)}` + (k.startsWith('tex') ? ' ' + a.filter(x => typeof x === 'number').slice(2, 8).join(',') : '')); return r; };
+  }
+};
