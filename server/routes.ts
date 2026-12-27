@@ -213,7 +213,7 @@ import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, r
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
 import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
-import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
+import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached, publicInventory } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
@@ -1356,7 +1356,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const inv = getStreamsInventoryCached();
       if (!inv) { res.json({ warming_up: true, count: 0, streams: [] }); return; }
-      res.json(inv);
+      res.json(publicInventory(inv));
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
