@@ -127215,8 +127215,20 @@ DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a web
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
 
+## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
+ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
+FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
+CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
+ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
+AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
+CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-08 (after the close, deploy window open) [REPAIR] — T-CLIENT (client/src/render/motionResume.ts + test new, client/src/render/frameCore.ts, client/src/pages/datamap.tsx, client/src/pages/datamap.pollBackoff.test.ts, scripts/visual_check.mjs) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) + CLAUDE.md (own commit, human-directed) — MOVING LAYERS RESUME AT NOW: one resume path for every moving-object layer
-VERSION: v1.0.1798 (built 2026-12-08 as v1.0.1638 and never opened as a pull request; rebuilt on today's main 2026-12-27 at the owner's ask to finish the unfinished ones). The status line now uses the page's time setting.
+VERSION: v1.0.1804 (built 2026-12-08 as v1.0.1638 and never opened as a pull request; rebuilt on today's main 2026-12-27 at the owner's ask to finish the unfinished ones). The status line now uses the page's time setting.
 OWNER REPORT 2026-12-08 16:31 ET (as relayed): "the refresh rate: when you go off the site to a new tab then come back, it takes too long to get from where the plane was to its new location. This is not just a plane issue: it could be boats ... and sats ... There are other things that might have this issue. One thing to note for the future: watch for issues like this when adding things that have these attributes."
 INVENTORY (read this session):
 - aircraft, 2D icons and 3D silhouettes: one feed (datamap wireLivePoints, 15 s poll, 2 s with a card open). Dead reckoning from the payload's arrival, capped at 25 s (airGlide MAX_AIR_GLIDE_SEC), then held. Every payload re-anchors both renderers, so they already SNAP to a new payload (the 2026-12-06 finding). The poll is skipped while hidden; its own onTabResume listener asked at once on return.
@@ -127247,6 +127259,6 @@ TESTS: client/src/render/motionResume.test.ts, new, 15 (snap threshold = planeMo
 OTHER CHECKS: tsc 6 <= 6. Counter ratchet green (pins raised: tests 1048 -> 1049, assertions 48562 -> 48633). Client suite 2085 pass, 1 fail: deviceTier.test.ts "surfacePixelRatio: falls back to classifying the caller's own renderer" fails identically on main in this sandbox (not touched). All 53 tests in the server files that read datamap.tsx / the harness pass.
 OVERLAP: airGlide.ts, airLayer.ts, satLayer.ts and planeMotion.ts are NOT edited (the glide branches and #2002 own them). datamap.tsx is edited in wireLivePoints' poll scheduling and resume lines, the trains effect's poller, the satellite effect's cleanup and the fast-lane effect's cleanup.
 STANDING RULE: the wording proposed for CLAUDE.md on 2026-12-08 is not part of this change.
-REBUILD CHECKS (2026-12-27): client tests 2,714 of 2,714 (one source guard failed on the first run and passes with the retry line moved above the two it watches), type check at its pin, counters at or better than baseline. NOT re-run: the harness battery above and `npm run visual` (no browser on the build machine), so the 15.0 s -> 1.5 s figure is the December 8 measurement.
+REBUILD CHECKS (2026-12-27): client tests 2,714 of 2,714 (one source guard failed on the first run and passes with the retry line moved above the two it watches), type check at its pin, counters at or better than baseline. NOT re-run: the harness battery above and `npm run visual` (no browser on the build machine), so the 15.0 s -> 1.5 s figure is the December 8 measurement. The owner was asked whether to ship it without new test pictures and said "Put them live" (2026-12-27).
 ROLLBACK TRIGGER: more than 3 aircraft asks within 5 s of a return in production logs, or a return that redraws an older position than the one on screen.
 STARVED: no.
