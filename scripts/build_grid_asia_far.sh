@@ -9,10 +9,10 @@
 #   · the box 73.5-135.1 E, 18-53.6 N (China, Mongolia, Taiwan, the Koreas and the
 #     edges of their neighbours), 230 kV and up only: China's full file is in Git LFS
 # Russia north of 53.6 N, Iran, Iraq, the Gulf and Central Asia west of 73.5 E are in
-# neither. For zooms 0-4 their 310 kV-and-up backbone comes from the simplified world
+# neither. For zooms 0-3 their 310 kV-and-up backbone comes from the simplified world
 # picture on MapYourGrid's site (scripts/grid_asia_rough.mjs): open-energy-transition/
 # mapyourgrid (CC BY 4.0, drawn from OSM), commit f256298c, docs/data/power_lines_high.geojson.
-# At zooms 5-6 the map draws only the thinned file there.
+# At zooms 4-6 the map draws only the thinned file there.
 #
 #   scripts/build_grid_asia_far.sh <clone of global-power-lines> <clone of mapyourgrid>
 # writes client/public/tiles/grid_asia_far.pmtiles and .meta.json

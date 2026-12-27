@@ -127291,12 +127291,12 @@ STILL OPEN, DATA: Russia north of 53.6 N, Iran, Iraq, the Gulf and Central Asia 
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 18:10 ET) [PRODUCT] — Asia from far out: the biggest lines in Russia, Iran, Iraq, the Gulf and Central Asia are whole up to zoom 4 (scripts/grid_asia_rough.mjs, build_grid_asia_far.sh, grid_asia_far.pmtiles rebuilt, datamap.tsx one filter, attributions.json) (v1.0.1819)
+## 2026-12-27 (owner-asked, 18:10 ET) [PRODUCT] — Asia from far out: the biggest lines in Russia, Iran, Iraq, the Gulf and Central Asia are whole below zoom 4 (scripts/grid_asia_rough.mjs, build_grid_asia_far.sh, grid_asia_far.pmtiles rebuilt, datamap.tsx one filter, attributions.json) (v1.0.1819)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
 SOURCE: the simplified world picture of OSM's lines that MapYourGrid's site draws (open-energy-transition/mapyourgrid f256298c, docs/data/power_lines_high.geojson, CC BY 4.0, file added 2026-05-14). The file does not say it is OSM; the project maps only in OSM and the lines match OSM's, so that is inferred.
-MEASURED BEFORE USE, against OSM's own lines in India and Japan: 60-63% of its 310 kV-and-up length runs within about 1.5 km of a real line, 78-79% within 3 km, 91-93% within 6 km. A zoom-4 pixel is about 5 km, so it is used at zooms 0-4 only; at 5 it would sit beside the real lines.
+MEASURED BEFORE USE, against OSM's own lines in India and Japan: 60-63% of its 310 kV-and-up length runs within about 1.5 km of a real line, 78-79% within 3 km, 91-93% within 6 km. Tried on the live map in Chrome: at zoom 3.3 the lines join up, at 4.8 the simplified ones sat visibly beside the real ones, so the file holds them at zooms 0-3 only.
 RESULT: 118,000 km of backbone in 22 countries, outside the two boxes that already have full lines. File 2.7 -> 2.8 MB. The source gives a band (310-550, 550+), not a voltage, so none is written and the card says untagged.
-STILL OPEN, DATA: gaps at zooms 5-6 in those countries, and their 220-300 kV lines from far out.
+STILL OPEN, DATA: gaps from zoom 4 to 7 in those countries, and their 220-300 kV lines from far out.
 ROLLBACK: revert.
 STARVED: no.
 STARVED: yes: Asia overview.

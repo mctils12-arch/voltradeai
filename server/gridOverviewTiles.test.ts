@@ -146,9 +146,8 @@ test("the simplified backbone (Russia, Iran, the Gulf) is far-out only, marked, 
     assert.equal(f.props.voltage, undefined);
     rough.set(t.z, (rough.get(t.z) ?? 0) + 1);
   }
-  assert.ok((rough.get(3) ?? 0) > 500 && (rough.get(4) ?? 0) > 500);
-  assert.equal(rough.get(5), undefined);
-  assert.equal(rough.get(6), undefined);
+  assert.ok((rough.get(2) ?? 0) > 300 && (rough.get(3) ?? 0) > 500);
+  for (const z of [4, 5, 6]) assert.equal(rough.get(z), undefined);
   const world = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "datacore", "boundaries", "ne_110m_admin0.json"), "utf8")) as { features: Array<{ properties: { iso3: string } }> };
   const wanted = roughArea(world, (f: { properties: { iso3: string } }) => f.properties.iso3) as (p: Pt) => boolean;
   assert.deepEqual([[37.6, 55.75], [51.4, 35.7], [46.7, 24.7], [30.5, 50.45], [116.4, 39.9]].map((p) => wanted(p as Pt)), [true, true, true, false, false], "Moscow, Tehran, Riyadh; not Kyiv, not Beijing");

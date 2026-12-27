@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// The backbone of Russia, Iran, Iraq, the Gulf and Central Asia for zooms 0-4.
+// The backbone of Russia, Iran, Iraq, the Gulf and Central Asia for zooms 0-3.
 //
 // No OSM extract of these countries is within reach of the build (see
 // build_grid_asia_far.sh), but MapYourGrid's site publishes a simplified world
 // picture of OSM's lines. Its 310 kV-and-up set is drawn here, at the zooms where
 // its simplification does not show: measured against OSM's own lines in India and
-// Japan, 91-93% of it runs within about 6 km of a real one, a pixel or so at zoom
-// 4. From zoom 5 it would sit visibly beside them, so it is not in the file there.
+// Japan, 91-93% of it runs within about 6 km of a real one, a pixel or so below zoom 4.
+// On the map at zoom 4.8 it sat visibly beside them, so it is not in the file from 4.
 // The source gives a voltage band, not the line's voltage, so none is written: the
 // click card says the line has no voltage tag instead of naming a wrong one.
 //
@@ -19,7 +19,7 @@ import { Coverage, inRing, lengthKm, missingParts } from "./grid_overview_fill.m
 export const ROUGH_COUNTRIES = ["RUS", "IRN", "IRQ", "SAU", "ARE", "QAT", "KWT", "OMN", "YEM", "JOR", "SYR", "LBN", "ISR", "PSX", "KAZ", "UZB", "TKM", "KGZ", "TJK", "AFG", "ARM", "AZE"];
 /** where the full lines are drawn already: the China box and Pakistan's (w, s, e, n) */
 const FULL = [[73.5, 18, 135.1, 53.6], [60.8, 23.7, 77.8, 37.1]];
-export const ROUGH_MAXZOOM = 4;
+export const ROUGH_MAXZOOM = 3;
 
 export function roughArea(world, isoOf) {
   const rings = [];
