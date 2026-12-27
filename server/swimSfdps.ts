@@ -941,6 +941,8 @@ export interface SfdpsCounters {
   fullParses: number;
   lightParses: number;
   parseErrors: number;
+  /** messages the second reader (setSfdpsFlightTap) failed on; absent = none */
+  tapErrors?: number;
 }
 
 const counters: SfdpsCounters = {
@@ -953,6 +955,13 @@ function countFlightType(code: string | null) {
   if (!(k in counters.flightByType) && Object.keys(counters.flightByType).length >= 32) k = "OTHER";
   counters.flightByType[k] = (counters.flightByType[k] || 0) + 1;
 }
+
+/** A second reader of every flight message, called before the plan parse with
+ *  the message as text (server/usFlightReports.ts reads positions from it).
+ *  `chunk` is cut from the payload: copy what is kept (see detachString). */
+export type SfdpsFlightTap = (chunk: string, source: string | null, now: number) => void;
+let flightTap: SfdpsFlightTap | null = null;
+export function setSfdpsFlightTap(fn: SfdpsFlightTap | null): void { flightTap = fn; }
 
 /** Route one SFDPS payload: flights into the store, every other service
  *  counted and ignored. Returns flight messages applied. Never throws. */
@@ -968,6 +977,10 @@ export function handleSfdpsPayload(payload: string, store: SwimPlanStore, now = 
     try {
       const source = sourceOf(chunk, messageTag);
       countFlightType(source);
+      if (flightTap) {
+        // the second reader never costs a flight plan
+        try { flightTap(chunk, source, now); } catch { counters.tapErrors = (counters.tapErrors ?? 0) + 1; }
+      }
       let msgs: SwimFlightMessage[];
       if (needsFullParse(chunk, source)) {
         counters.fullParses++;
@@ -1017,7 +1030,7 @@ export function sfdpsStatus(store?: SwimPlanStore) {
 /** test seam */
 export function _resetSfdpsCountersForTests(): void {
   counters.byService = { FLIGHT: 0, AIRSPACE_AIXM: 0, GENERAL_MESSAGE: 0, STATUS: 0, UNKNOWN: 0 };
-  counters.flightByType = {}; counters.fullParses = 0; counters.lightParses = 0; counters.parseErrors = 0;
+  counters.flightByType = {}; counters.fullParses = 0; counters.lightParses = 0; counters.parseErrors = 0; delete counters.tapErrors;
   routeShapes.clear(); routeShapeCounters.placed = 0; routeShapeCounters.expandedNoPoints = 0; routeShapeCounters.noExpanded = 0; routeShapeCounters.airwayExpanded = 0; routeShapeCounters.directFixPlaced = 0; routeShapeCounters.radialPlaced = 0; routeShapeCounters.corridorPlaced = 0;
   for (const k of Object.keys(unplacedReasonCounters) as UnplacedReason[]) unplacedReasonCounters[k] = 0;
   unresolvedTokenCounts.clear(); unresolvedTexts.length = 0;

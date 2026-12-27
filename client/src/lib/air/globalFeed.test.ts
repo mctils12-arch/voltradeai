@@ -96,6 +96,9 @@ test('adaptGlobalPayload: exact viewport row shape, metric units, honest stalene
   assert.match(d.source, /OpenSky/);
   assert.match(d.coverage_note, /includes The OpenSky Network data/, 'attribution surfaces in the layer note');
   assert.doesNotMatch(adaptGlobalPayload({ ...payload(at), coverage: { opensky: { enabled: false } } }).coverage_note, /OpenSky/);
+  for (const [state, said] of [['silent', true], ['on', false], ['off', false], ['waiting', false]] as const) {
+    assert.equal(/US en-route position reports are interrupted/.test(adaptGlobalPayload({ ...payload(at), coverage: { us_reports: { state } } }).coverage_note), said, state);
+  }
   // decodes by the response's own field list, not assumed order
   const shuffled = adaptGlobalPayload({ at, fields: ['lat', 'lon', 'hex', 'seenAt'], rows: [[10, 20, 'zz', at]] });
   assert.equal(shuffled.aircraft[0].lat, 10);

@@ -32,3 +32,9 @@ test("wiring: every write of the live aircraft source updates its credit in the 
   assert.match(src, /applyFeedCredit\(map\.getSource\(srcId\) as [^,]+, dd\.aircraft\)/);
   assert.match(src, /hsrc\.setData\([^\n]*\n\s+drawnMark = heldMark;[^\n]*\n\s+if \(id === "aircraft"\) applyFeedCredit\(hsrc, lastPayload\.aircraft\);/);
 });
+
+test("the US en-route reports say what they are not for, only while one is drawn, and are not named after a government body", () => {
+  const line = feedCredit([{ provider: "adsbfi" }, { provider: "usreports" }])!;
+  assert.equal(line, "US en-route position reports: not for navigation or flight safety");
+  assert.doesNotMatch(CREDIT_SOURCES.find((s) => s.id === "us-en-route-reports")!.name, /FAA/);
+});

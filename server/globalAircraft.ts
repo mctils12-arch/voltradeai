@@ -68,6 +68,9 @@ import { startGlobalSweep, unrefTimer, type SweepHandle } from "./globalSweep";
 import { createSweepFailover, FAILOVER_DEMAND_WINDOW_MS, FAILOVER_ORIGIN, type SweepFailover } from "./sweepFailover";
 import { flyItalyConfigured } from "./flyItalyFeed";
 import { FLYITALY_ADSB } from "./providers/aircraft/flyitalyadsb";
+import { US_REPORTS } from "./providers/aircraft/usreports";
+import { createUsFlightReports, type UsFlightReports } from "./usFlightReports";
+import type { IndustryLadd } from "./industryLadd";
 import { laddRegistry, learnLaddFromRows, type LaddRegistry } from "./laddRegistry";
 import { startOpenSkyGlobal, type OpenSkyHandle } from "./openskyGlobal";
 import { complianceAuditTick } from "./providerCompliance";
@@ -170,6 +173,11 @@ export const GLOBAL_HONESTY =
 export const FLYITALY_HONESTY =
   " While the failover runs, Europe and the Middle East are asked of FlyItalyADSB (flyitalyadsb, CC BY-SA 4.0) instead of adsb.fi and airplanes.live.";
 
+/** added to the honesty line while the US en-route reports are switched on */
+export const US_REPORTS_HONESTY =
+  " Over the contiguous United States, flights on an instrument flight plan are also placed from en-route position reports (usreports) when no receiver " +
+  "has heard them for 30 s: not for navigation or flight safety; aircraft whose owners asked for privacy are left out, and so are flights whose registration is not known.";
+
 /** providers whose fixes never go into the shared aircraft archive: /api/v1
  *  sells from it, and FlyItalyADSB's terms forbid reselling its data as an API
  *  or feed without an agreement. They stay on the live map (and in the owner's
@@ -181,6 +189,7 @@ const SOURCE_META: Record<string, { label: string; license: string; commercial_o
   airplaneslive: { label: "airplanes.live (viewport fallback + sweep failover)", license: "non-commercial", commercial_ok: false },
   adsbfi: { label: "adsb.fi (viewport fallback + coverage gap-fill + sweep failover)", license: "non-commercial", commercial_ok: false },
   [FLYITALY_ADSB.key]: { label: "FlyItalyADSB (Europe and the Middle East in the sweep failover)", license: FLYITALY_ADSB.licence.name, commercial_ok: true },
+  [US_REPORTS.key]: { label: US_REPORTS.label, license: US_REPORTS.licence.name, commercial_ok: true },
   opensky: { label: "OpenSky Network states/all", license: "non-commercial (research/education; written agreement for operational use)", commercial_ok: false },
 };
 
@@ -204,6 +213,8 @@ export interface GlobalAircraftHandle {
   /** the other providers' disc sweep while adsb.lol's is failing */
   sweepFailover: SweepFailover;
   opensky: OpenSkyHandle;
+  /** US flights from the SWIM feed's position reports (off without the private list) */
+  usReports: UsFlightReports;
   /** per-aircraft intent/derived fields (AIRCRAFT INTENT A) */
   intent: IntentStore;
   /** the bus subscriber (exposed for tests) */
@@ -221,6 +232,8 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   readFree?: (dir: string) => number | null;
   /** the FAA LADD privacy registry the fix bus teaches (tests inject; default the process-wide one) */
   ladd?: LaddRegistry;
+  /** the monthly private-aircraft list (tests inject; default the process-wide one) */
+  industry?: IndustryLadd;
 } = {}): GlobalAircraftHandle {
   const env = deps.env ?? process.env;
   const now = deps.now ?? Date.now;
@@ -274,6 +287,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
     demand: worldFeedDemand, lastDemandAt: () => lastGlobalRequestAt,
   });
   const opensky = startOpenSkyGlobal({ env, fetchImpl: deps.fetchImpl });
+  const usReports = createUsFlightReports({ snapshot, now, env, industry: deps.industry, ladd: deps.ladd });
 
   // volume guard: statfs at most once a minute
   let freeAt = 0;
@@ -445,7 +459,9 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
     const sweepStatus = sweep.status();
     const osStatus = opensky.status();
     const summary = snapshot.summary(t);
-    const sources = Object.entries(SOURCE_META).filter(([k]) => k !== FLYITALY_ADSB.key || flyItalyOn).map(([k, m]) => ({
+    const usReportsStatus = usReports.status();
+    const usReportsOn = usReportsStatus.state !== "off";
+    const sources = Object.entries(SOURCE_META).filter(([k]) => (k !== FLYITALY_ADSB.key || flyItalyOn) && (k !== US_REPORTS.key || usReportsOn)).map(([k, m]) => ({
       key: k, ...m,
       active: k === "opensky" ? !!osStatus.enabled
         // the sweep counts only while the daily quota lets it ask adsb.lol
@@ -482,6 +498,8 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
         },
         sweep_failover: sweepFailover.status(t),
         opensky: osStatus,
+        // additive (2026-12-27): US flights from the SWIM feed; `state` off | waiting | on | silent, `note` in plain words
+        us_reports: usReportsStatus,
         sources,
         // THE LICENCE MODE and what it costs (provider registry, 2026-12-06):
         // which providers commercial mode does not ask, how many of the rows
@@ -525,7 +543,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
         internal_errors: { ...internalErrors },
         note: "remote oceans and polar regions may be uncovered (ground-receiver ADS-B only); aircraft without an ICAO type appear only where a disc (sweep or viewer) was fetched in the last 10 min",
       },
-      honesty,
+      honesty: usReportsOn ? honesty + US_REPORTS_HONESTY : honesty,
     };
     const body = JSON.stringify(payload);
     bodyCache.set(key, { at: t, body });
@@ -617,7 +635,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   });
 
   return {
-    snapshot, sweep, sweepFailover, opensky, intent, onBatch,
+    snapshot, sweep, sweepFailover, opensky, usReports, intent, onBatch,
     stop: () => {
       if (liveLookup === lookup) liveLookup = null;
       clearAircraftSourceReader(sourceReader);
@@ -628,6 +646,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       sweep.stop();
       sweepFailover.stop();
       opensky.stop();
+      usReports.stop();
     },
   };
 }

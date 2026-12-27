@@ -10,6 +10,8 @@ import { onScreenAttribution } from "../credits";
 /** provider key (the row's `provider`) → its line in datacore/attributions.json */
 const PROVIDER_CREDITS: Record<string, string> = {
   flyitalyadsb: "Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0",
+  // its agreement asks that people are told what it must not be used for
+  usreports: "US en-route position reports. Not for navigation or flight safety.",
 };
 
 /** The credit the rows of one payload ask for on the map; undefined = none. */
