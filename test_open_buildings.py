@@ -9,7 +9,7 @@ import pytest
 
 shapely = pytest.importorskip("shapely")
 pytest.importorskip("scipy")
-from shapely.geometry import box  # noqa: E402
+from shapely.geometry import box, mapping  # noqa: E402
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "city3d"))
 import open_buildings as B  # noqa: E402
@@ -18,7 +18,7 @@ D = 1e-4  # about 11 m
 
 
 def row(id, x0, y0, x1, y1, **k):
-    return {"id": id, "geometry": shapely.to_wkb(box(x0 * D, y0 * D, x1 * D, y1 * D)), **k}
+    return {"id": id, "geometry": mapping(box(x0 * D, y0 * D, x1 * D, y1 * D)), **k}
 
 
 def drawn(buildings, parts):

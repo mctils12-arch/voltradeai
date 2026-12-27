@@ -26,7 +26,7 @@ In an empty working folder with the area's `area.json` (needs numpy, scipy, pill
     python3 open_buildings.py new-york --cache FOLDER     # about 2 minutes; also: london
 
 One command, no laser scan and no rented server: Overture Maps buildings and building parts (mostly OpenStreetMap, ODbL,
-so `o` files only), read from its public bucket, on the ground of the AWS Terrain Tiles. To add a place, give it a box and
+so `o` files only), from Overture's own downloader (the script prints the two commands when the files are missing), on the ground of the AWS Terrain Tiles. To add a place, give it a box and
 wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/lib/city3d/regions.ts`.
 
 - New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 15% have a height, 38% a floor count

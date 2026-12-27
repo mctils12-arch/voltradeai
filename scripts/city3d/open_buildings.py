@@ -6,7 +6,7 @@
 Outlines, parts (setbacks, spires) and heights come from Overture's buildings theme, which is mostly OpenStreetMap
 (ODbL, share-alike), so every building goes into the "o" files, apart from other areas' own data. No roof photos and
 no trees: roofs are drawn plain. Ground: Terrain Tiles on AWS. Same file format as build.py (read by meshTile.ts).
-Needs numpy, scipy, pillow, shapely, pyarrow.
+Needs numpy, scipy, pillow, shapely, and the outlines from Overture's downloader (it prints the two commands).
 """
 import argparse
 import collections
@@ -24,10 +24,9 @@ import shapely
 import shapely.affinity
 from scipy import ndimage as ndi
 from scipy.spatial import cKDTree
-from shapely.geometry import Polygon
+from shapely.geometry import Polygon, shape
 
 RELEASE = "2026-12-16.0"
-BUCKET = "overturemaps-us-west-2"
 DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 RR, ZN, NG = 20037508.342789244, 2 ** 15, 33
 FLOOR_M, BURY_M, PODIUM_M = 3.3, 3.0, 20
@@ -172,23 +171,18 @@ def pack(rec, ground, units_per_m):
 
 
 def read_rows(place, cache):
-    """(buildings, parts) of the place's box, as lists of dicts; read once from Overture's public bucket, then from `cache`."""
-    import pyarrow.compute as pc
-    import pyarrow.dataset as ds
-    import pyarrow.parquet as pq
-    from pyarrow import fs
+    """(buildings, parts) of the place's box, as lists of dicts, from the files Overture's own downloader writes into `cache`."""
     west, south, east, north = PLACES[place]["box"]
-    out = []
+    out, get = [], []
     for kind in ("building", "building_part"):
-        path = os.path.join(cache, f"{place}_{kind}_{RELEASE}.parquet")
+        path = os.path.join(cache, f"{place}_{kind}_{RELEASE}.jsonl")
         if not os.path.exists(path):
-            d = ds.dataset(f"{BUCKET}/release/{RELEASE}/theme=buildings/type={kind}/", filesystem=fs.S3FileSystem(anonymous=True, region="us-west-2"), format="parquet")
-            f = (pc.field("bbox", "xmin") < east) & (pc.field("bbox", "xmax") > west) & (pc.field("bbox", "ymin") < north) & (pc.field("bbox", "ymax") > south)
-            want = ["id", "geometry", "height", "num_floors", "min_height", "min_floor", "is_underground", "facade_color", "facade_material", "roof_shape", "roof_height",
-                    "subtype", "class", "has_parts", "building_id", "sources"]
-            pq.write_table(d.to_table(columns=[c for c in want if c in d.schema.names], filter=f), path + ".part")
-            os.replace(path + ".part", path)
-        out.append(pq.read_table(path).to_pylist())
+            get.append(f"overturemaps download --bbox={west},{south},{east},{north} -f geojsonseq -t {kind} -r {RELEASE} -o {path}")
+            continue
+        with open(path, encoding="utf-8") as f:
+            out.append([{"id": r["id"], "geometry": r["geometry"], **r["properties"]} for r in map(json.loads, f)])
+    if get:
+        raise SystemExit("Get the outlines first (pip install overturemaps, in an environment of its own):\n  " + "\n  ".join(get))
     return out
 
 
@@ -222,7 +216,7 @@ def shapes(buildings, parts):
         if not p.get("is_underground"):
             by[p["building_id"]].append(p)
     rows = [b for b in buildings if not b.get("is_underground")]
-    geo = [shapely.make_valid(shapely.from_wkb(b["geometry"])) for b in rows]
+    geo = [shapely.make_valid(shape(b["geometry"])) for b in rows]
     to_m = lambda a: np.column_stack([RR * a[:, 0] / 180, RR / math.pi * np.log(np.tan(np.pi / 4 + np.radians(a[:, 1]) / 2))])  # noqa: E731
     out, how = [], collections.Counter()
     k = math.cos(math.radians(float(np.median([g.centroid.y for g in geo[:2000]]))))
@@ -240,7 +234,7 @@ def shapes(buildings, parts):
             top = height_of(p)[0] or h[i]
             z0 = p.get("min_height") or (p.get("min_floor") or 0) * FLOOR_M
             if top - z0 > .3:
-                g = shapely.transform(shapely.make_valid(shapely.from_wkb(p["geometry"])), to_m)
+                g = shapely.transform(shapely.make_valid(shape(p["geometry"])), to_m)
                 draw.append(({**b, **{q: v for q, v in p.items() if v is not None}}, g, z0, top))
                 if z0 < 1:
                     low.append((g, top))
