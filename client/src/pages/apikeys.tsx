@@ -119,7 +119,7 @@ export default function ApiKeysPage() {
 
   if (!me) {
     return (
-      <div className="vt-dev-page vt-h-doc">
+      <div className="vt-dev-page vt-h-acct">
         <Notice>Loading your account…</Notice>
       </div>
     );
@@ -127,8 +127,8 @@ export default function ApiKeysPage() {
 
   if (!me.authenticated) {
     return (
-      <div className="vt-dev-page vt-h-doc">
-        <header className="vt-h-doc-head">
+      <div className="vt-dev-page vt-h-acct">
+        <header className="vt-h-acct-head">
           <h1>My API keys</h1>
           <p>Log in to make preview API keys bound to your account. They are free during the preview, with no waitlist.</p>
           <Link href="/login?next=/apikeys" className="vt-h-btn" data-kind="primary">Log in</Link>
@@ -140,8 +140,8 @@ export default function ApiKeysPage() {
   const activeCount = data ? data.keys.filter((k) => !k.revokedAt).length : 0;
 
   return (
-    <div className="vt-dev-page vt-h-doc">
-      <header className="vt-h-doc-head">
+    <div className="vt-dev-page vt-h-acct">
+      <header className="vt-h-acct-head">
         <h1>My API keys</h1>
         <p>
           Preview keys for the /api/v1 data product. They are free, work right away, and are capped at{" "}
@@ -150,12 +150,12 @@ export default function ApiKeysPage() {
         </p>
       </header>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Generate a new key</h2><span>Preview, free</span></header>
         {data && activeCount >= data.max_keys ? (
           <Notice>You've reached the preview limit of {data.max_keys} active keys. Revoke one below to make room.</Notice>
         ) : (
-          <form className="vt-h-doc-form" onSubmit={createKey}>
+          <form className="vt-h-acct-form" onSubmit={createKey}>
             <label className="vt-h-field">
               Label
               <input
@@ -170,9 +170,9 @@ export default function ApiKeysPage() {
         {createErr && <Notice tone="bad">{createErr}</Notice>}
 
         {justCreated && (
-          <div className="vt-h-doc-reveal">
+          <div className="vt-h-acct-reveal">
             <p role="status">Save this key now. It will not be shown again.</p>
-            <div className="vt-h-doc-code">
+            <div className="vt-h-acct-code">
               <pre className="vt-dev-code">{justCreated.key}</pre>
               <Button onClick={() => copyKey(justCreated.key)}>{copied ? "Copied" : "Copy"}</Button>
             </div>
@@ -180,7 +180,7 @@ export default function ApiKeysPage() {
         )}
       </section>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Your keys</h2></header>
         {loadErr && <Notice tone="bad">{loadErr}</Notice>}
         {!data && !loadErr && <Notice>Loading your keys…</Notice>}
@@ -189,7 +189,7 @@ export default function ApiKeysPage() {
         )}
         {data && data.keys.length > 0 && (
           <div className="vt-h-scroll">
-            <table className="vt-h-table vt-h-doc-table">
+            <table className="vt-h-table vt-h-acct-table">
               <thead>
                 <tr>
                   <th>Label</th><th>Key</th><th>Created</th><th>Last used</th><th data-n>Requests today</th><th>Status</th><th aria-label="Actions" />
@@ -206,7 +206,7 @@ export default function ApiKeysPage() {
                       <td data-n>{k.usageToday.toLocaleString()}</td>
                       <td>{k.revokedAt ? <Figure tone="quiet">Revoked</Figure> : <Figure tone="good">Active</Figure>}</td>
                       <td>
-                        <span className="vt-h-doc-actions">
+                        <span className="vt-h-acct-actions">
                           <Button kind="bare" aria-expanded={openUsageId === k.id} onClick={() => toggleUsage(k.id)}>
                             {openUsageId === k.id ? "Hide usage" : "Usage"}
                           </Button>
@@ -219,7 +219,7 @@ export default function ApiKeysPage() {
                       </td>
                     </tr>
                     {openUsageId === k.id && (
-                      <tr className="vt-h-doc-usage">
+                      <tr className="vt-h-acct-usage">
                         <td colSpan={7}>
                           <div><UsageHistoryPanel state={usage[k.id]} /></div>
                         </td>
@@ -233,9 +233,9 @@ export default function ApiKeysPage() {
         )}
       </section>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Billing</h2></header>
-        <div className="vt-h-doc-text">
+        <div className="vt-h-acct-text">
           <p>
             API keys are free. There is no charge for the keys on this page, so
             there are no invoices to show here.
@@ -255,10 +255,10 @@ function UsageHistoryPanel({ state }: { state: UsageHistory | "loading" | "error
       <p className="vt-h-note">
         Last {state.days} days: {state.total.toLocaleString()} requests in total.
       </p>
-      <div className="vt-h-doc-bars">
+      <div className="vt-h-acct-bars">
         <div>
           {state.history.map((d) => (
-            <div key={d.date} className="vt-h-doc-bar" title={`${d.date}: ${d.count.toLocaleString()} requests`}>
+            <div key={d.date} className="vt-h-acct-bar" title={`${d.date}: ${d.count.toLocaleString()} requests`}>
               <b>{d.count.toLocaleString()}</b>
               <i><u style={{ height: `${Math.max(2, (d.count / max) * 100)}%` }} /></i>
               <span>{d.date.slice(5)}</span>

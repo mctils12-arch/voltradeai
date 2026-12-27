@@ -148,8 +148,8 @@ export default function DevelopersPage() {
   };
 
   return (
-    <div className="vt-dev-page vt-h-doc">
-      <header className="vt-h-doc-head">
+    <div className="vt-dev-page vt-h-acct">
+      <header className="vt-h-acct-head">
         <h1>The physical-economy archive, as an API</h1>
         <p>
           VolTradeAI records aircraft, vessel, and train positions, port dwell,
@@ -168,13 +168,13 @@ export default function DevelopersPage() {
         </p>
       </header>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Endpoint explorer</h2><span>Version 1, preview</span></header>
         {metaErr && <Notice tone="bad">{metaErr}</Notice>}
         {!meta && !metaErr && <Notice>Loading the live reference from /api/v1/meta…</Notice>}
         {meta && (
           <>
-            <div className="vt-h-doc-text">
+            <div className="vt-h-acct-text">
               <p>
                 Send your key in the x-api-key header. This reference is open to
                 everyone, and the data calls need a key.
@@ -188,23 +188,23 @@ export default function DevelopersPage() {
                 (Anthropic tool use / OpenAI functions / MCP).
               </p>
             </div>
-            <div className="vt-h-doc-endpoints">
+            <div className="vt-h-acct-endpoints">
               {meta.endpoints.map((e) => {
                 const run = runs[e.path] || { status: "idle" as const };
                 const queryable = hasEntityParam(e);
                 const query = graphQueries[e.path] ?? { entity: "", hops: DEFAULT_HOPS };
                 const curl = curlFor(e, queryable ? { entity: query.entity || DEFAULT_ENTITY, hops: query.hops } : undefined);
                 return (
-                  <article className="vt-h-doc-endpoint" key={e.path}>
+                  <article className="vt-h-acct-endpoint" key={e.path}>
                     <h3><span>GET</span><code>{e.path}</code></h3>
                     <p>{stripPictographs(e.desc)}</p>
                     {e.params !== "-" && <p className="vt-h-note">Parameters: <code>{e.params}</code></p>}
-                    <div className="vt-h-doc-code">
+                    <div className="vt-h-acct-code">
                       <pre className="vt-dev-code">{curl}</pre>
                       <Button onClick={() => copy(curl, e.path)}>{copied === e.path ? "Copied" : "Copy"}</Button>
                     </div>
                     {e.preview ? (
-                      <div className="vt-h-doc-run">
+                      <div className="vt-h-acct-run">
                         {queryable && (
                           <div className="vt-dev-query-row">
                             <label className="vt-h-field">
@@ -237,7 +237,7 @@ export default function DevelopersPage() {
                           </Button>
                           {run.status === "done" && <span>{freshnessLabel(run.data?.generated_at ?? run.data?.built_at ?? run.data?.time)}</span>}
                         </div>
-                        {run.status === "done" && <pre className="vt-dev-code vt-h-doc-sample">{JSON.stringify(run.data, null, 2).slice(0, 900)}</pre>}
+                        {run.status === "done" && <pre className="vt-dev-code vt-h-acct-sample">{JSON.stringify(run.data, null, 2).slice(0, 900)}</pre>}
                         {run.status === "error" && <Notice tone="bad">{run.err}</Notice>}
                       </div>
                     ) : (
@@ -257,7 +257,7 @@ export default function DevelopersPage() {
             </Group>
             <Group title="License marks travel with every response">
               <div className="vt-h-scroll">
-                <table className="vt-h-table vt-h-doc-table vt-h-doc-licenses">
+                <table className="vt-h-table vt-h-acct-table vt-h-acct-licenses">
                   <thead><tr><th>Data family</th><th>License</th><th>Redistribution</th></tr></thead>
                   <tbody>
                     {Object.entries(meta.license_marks).map(([k, v]) => (
@@ -276,16 +276,16 @@ export default function DevelopersPage() {
         )}
       </section>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Pricing</h2><span data-tone="warn">Preview, not for sale yet</span></header>
-        <div className="vt-h-doc-text">
+        <div className="vt-h-acct-text">
           <p>
             Only the free Developer level can be used today, and API access is not
             sold on this site. The limits below are read live from the API&apos;s
             own settings.
           </p>
         </div>
-        <div className="vt-h-doc-levels">
+        <div className="vt-h-acct-levels">
           {(["dev", "pro", "enterprise"] as const).map((tier) => {
             const lim = meta ? tierLimit(meta, tier) : null;
             return (
@@ -309,9 +309,9 @@ export default function DevelopersPage() {
         </div>
       </section>
 
-      <section className="vt-h-doc-sec" id="waitlist">
+      <section className="vt-h-acct-sec" id="waitlist">
         <header><h2>Get a free key, or leave your email</h2></header>
-        <div className="vt-h-doc-text">
+        <div className="vt-h-acct-text">
           <p>
             Log in or create a free account, then{" "}
             <Link href="/apikeys">make your own key</Link>. It works right away,
@@ -321,11 +321,11 @@ export default function DevelopersPage() {
           </p>
         </div>
         {wlState === "done" ? (
-          <p className="vt-h-doc-ok" role="status">Your email is on the list.</p>
+          <p className="vt-h-acct-ok" role="status">Your email is on the list.</p>
         ) : wlState === "dup" ? (
-          <p className="vt-h-doc-ok" role="status">Your email was already on the list.</p>
+          <p className="vt-h-acct-ok" role="status">Your email was already on the list.</p>
         ) : (
-          <form className="vt-h-doc-form" onSubmit={joinWaitlist}>
+          <form className="vt-h-acct-form" onSubmit={joinWaitlist}>
             <label className="vt-h-field">
               Email
               <input
@@ -342,7 +342,7 @@ export default function DevelopersPage() {
         {wlState === "error" && <Notice tone="bad">Couldn't save that. Try again in a moment.</Notice>}
       </section>
 
-      <footer className="vt-h-doc-foot">
+      <footer className="vt-h-acct-foot">
         <Link href="/app#/data">Explore the live map</Link>
       </footer>
     </div>

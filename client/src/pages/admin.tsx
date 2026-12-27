@@ -88,7 +88,7 @@ export default function AdminPage() {
 
   if (state.kind === "loading") {
     return (
-      <div className="vt-dev-page vt-h-doc">
+      <div className="vt-dev-page vt-h-acct">
         <Notice>Loading the signup report…</Notice>
       </div>
     );
@@ -101,8 +101,8 @@ export default function AdminPage() {
       error: "Couldn't load the report because the server didn't answer. Try again in a moment.",
     }[state.kind];
     return (
-      <div className="vt-dev-page vt-h-doc">
-        <header className="vt-h-doc-head">
+      <div className="vt-dev-page vt-h-acct">
+        <header className="vt-h-acct-head">
           <h1>Signups and visits</h1>
           <p>{copy}</p>
           {state.kind === "signed-out" && <Link href="/login?next=/admin" className="vt-h-btn" data-kind="primary">Log in</Link>}
@@ -120,17 +120,17 @@ export default function AdminPage() {
   const history = report.visits.source === "history";
 
   return (
-    <div className="vt-dev-page vt-h-doc vt-h-doc-wide">
-      <header className="vt-h-doc-head">
+    <div className="vt-dev-page vt-h-acct vt-h-acct-wide">
+      <header className="vt-h-acct-head">
         <h1>Signups and visits</h1>
         <p>Who has created an account or joined the API waitlist, and how many people are loading the site. Only you can see this page.</p>
-        <div className="vt-h-doc-meta">
+        <div className="vt-h-acct-meta">
           <span>Generated {fmtWhen(report.generatedAt)}</span>
           <Button onClick={load} disabled={refreshing}>{refreshing ? "Refreshing…" : "Refresh"}</Button>
         </div>
       </header>
 
-      <div className="vt-h-doc-stats">
+      <div className="vt-h-acct-stats">
         <Facts items={[
           { label: "Accounts", value: signups.length.toLocaleString(), sub: "Not counting yours" },
           { label: "API waitlist", value: report.waitlist.length.toLocaleString(), sub: "From /developers" },
@@ -144,13 +144,13 @@ export default function AdminPage() {
         ]} />
       </div>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Accounts</h2><span>{signups.length} signed up</span></header>
         {signups.length === 0 && (
           <Notice>No one else has created an account yet. The only account is yours.</Notice>
         )}
         <div className="vt-h-scroll">
-          <table className="vt-h-table vt-h-doc-table">
+          <table className="vt-h-table vt-h-acct-table">
             <thead>
               <tr><th>Email</th><th>Joined</th><th>Plan</th><th>API keys</th><th>Signed in (24h)</th></tr>
             </thead>
@@ -173,13 +173,13 @@ export default function AdminPage() {
         </div>
       </section>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>API waitlist</h2><span>{report.waitlist.length} joined</span></header>
         {report.waitlist.length === 0 ? (
           <Notice>No one has joined the /developers waitlist yet.</Notice>
         ) : (
           <div className="vt-h-scroll">
-            <table className="vt-h-table vt-h-doc-table">
+            <table className="vt-h-table vt-h-acct-table">
               <thead><tr><th>Email</th><th>Joined</th><th>Form</th></tr></thead>
               <tbody>
                 {report.waitlist.map((w) => (
@@ -191,9 +191,9 @@ export default function AdminPage() {
         )}
       </section>
 
-      <section className="vt-h-doc-sec">
+      <section className="vt-h-acct-sec">
         <header><h2>Visits</h2></header>
-        <div className="vt-h-doc-text">
+        <div className="vt-h-acct-text">
           <p>
             {history
               ? <>Recorded daily since {since}; nothing earlier exists. </>
@@ -210,11 +210,11 @@ export default function AdminPage() {
         ) : (
           <>
             <Group title="Unique visitors by day">
-              <div className="vt-h-doc-bars" role="img"
+              <div className="vt-h-acct-bars" role="img"
                 aria-label={days.map((d) => `${d}: ${report.visits.uniquesByDay[d]}`).join(", ")}>
                 <div>
                   {days.map((d) => (
-                    <div key={d} className="vt-h-doc-bar" title={`${d}: ${report.visits.uniquesByDay[d].toLocaleString()} visitors`}>
+                    <div key={d} className="vt-h-acct-bar" title={`${d}: ${report.visits.uniquesByDay[d].toLocaleString()} visitors`}>
                       <b>{report.visits.uniquesByDay[d].toLocaleString()}</b>
                       <i><u style={{ height: `${Math.max(2, (report.visits.uniquesByDay[d] / maxDay) * 100)}%` }} /></i>
                       <span>{d.slice(5)}</span>
@@ -244,7 +244,7 @@ export default function AdminPage() {
             )}
             <Group title="Most-loaded pages" meta={history ? "Last 7 days" : undefined}>
               <div className="vt-h-scroll">
-                <table className="vt-h-table vt-h-doc-table">
+                <table className="vt-h-table vt-h-acct-table">
                   <thead><tr><th>Page</th><th data-n>Loads</th></tr></thead>
                   <tbody>
                     {report.visits.topPages.map((p) => (
