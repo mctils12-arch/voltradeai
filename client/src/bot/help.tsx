@@ -108,7 +108,7 @@ export function Help({ k, title }: { k: GlossaryKey; title?: ReactNode }) {
         onFocus={() => show("focus")}
         onBlur={closeSoon}
         onClick={(e) => { e.stopPropagation(); if (open && openedBy.current === "click") hide(); else show("click"); }}
-      >?</button>
+      />
       {card}
     </>
   );
