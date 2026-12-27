@@ -60,7 +60,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   let origin = Date.now();
   const view = makeMap($("map"), () => (Date.now() - origin) / 1000), map = view.map;
   let plane: Plane | null = null, follow = false, snap: Snap = "peek", zonesOn = false, zonesAuto = "";
-  let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, seenPlane = false;
+  let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, shownPlan: { points: { lon: number; lat: number }[] } | null = null, seenPlane = false;
 
   // ── planes around the view, worked out in their own thread ──
   const fleet = makeFleet((f) => {
@@ -132,7 +132,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   };
   const setFollow = (on: boolean) => { follow = on; $("follow").setAttribute("aria-pressed", String(on)); set("follow", on ? "Following" : "Follow"); };
   function select(seed: PlaneSeed | null) {
-    plane?.stop(); plane = null; setFollow(false); shownFlight = null; notes = []; seenPlane = false;
+    plane?.stop(); plane = null; setFollow(false); shownFlight = null; shownPlan = null; view.setRoute([]); notes = []; seenPlane = false;
     if (zonesAuto) { zonesAuto = ""; setZones(false); }
     fleet.hide(seed?.hex.toLowerCase() ?? null); view.focus(!!seed);
     if (!seed) { setSnap("peek"); paintNotes(); return; }
@@ -196,10 +196,14 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       end(plan!.origin, "oC", "oN"); end(dest, "dC", "dN");
       const dep = departedAt(f, plan!.origin);
       set("oT", dep && plan!.origin ? `Left ${placeClock(dep, plan!.origin.lat, plan!.origin.lon)}` : "");
-      set("dT", e && dest ? `${placeClock(e.shownMs, dest.lat, dest.lon)}, ${nm(e.remainingKm)} to go` : "");
+      set("dT", e && dest ? `${nm(e.remainingKm)} to go` : "");
       const pr = progress(plan!.origin, p.live ? p.position : null, p.live ? p.remainingKm() : null);
       const bar = document.querySelector<HTMLElement>("#route .bar")!; bar.hidden = pr == null;
       if (pr != null) { (bar.children[0] as HTMLElement).style.width = `${pr * 100}%`; (bar.children[1] as unknown as HTMLElement).style.left = `${pr * 100}%`; }
+    }
+    if (shownPlan !== (has ? plan : null)) {
+      shownPlan = has ? plan : null; let last = NaN;
+      view.setRoute((shownPlan?.points ?? []).map((q: { lon: number; lat: number }): [number, number] => { last = Number.isNaN(last) ? q.lon : q.lon - Math.round((q.lon - last) / 360) * 360; return [last, q.lat]; }));
     }
     const filed = plan?.source === "FILED_FAA";
     set("why", p.past && !p.stale ? "" : st.status === "loading" ? "Looking for its route" : st.status === "error" ? "Couldn't load the route. Trying again."

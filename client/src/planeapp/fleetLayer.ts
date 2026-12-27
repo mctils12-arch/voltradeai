@@ -124,7 +124,7 @@ export class FleetLayer implements CustomLayerInterface {
 
   setFrame(f: FleetFrame): void { this.frame = f; this.dirty = true; this.failed = 0; this.map?.triggerRepaint(); }
   /** one plane is selected: the rest fade back, and their speed lines go */
-  stepBack(on: boolean): void { this.strength = this.strengthNow(); this.strengthTo = on ? 0.45 : 1; this.strengthAt = this.now(); this.lines = !on; this.map?.triggerRepaint(); }
+  stepBack(on: boolean): void { this.strength = this.strengthNow(); this.strengthTo = on ? 0.3 : 1; this.strengthAt = this.now(); this.lines = !on; this.map?.triggerRepaint(); }
   private strengthNow(): number { return this.strength + (this.strengthTo - this.strength) * Math.min(1, Math.max(0, (this.now() - this.strengthAt) / 0.3)); }
   get seq(): number { return this.frame?.seq ?? 0; }
   /** is a correction still being eased in (so every frame counts)? */
