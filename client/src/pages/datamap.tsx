@@ -18276,7 +18276,7 @@ export default function DataMapPage() {
                     </span>
                     <span className="vt-field-note">
                       The Sun's weather: eruptions and flares from NASA's Space Weather Database, sunspot regions, wind and Kp from NOAA. Each cloud grows from its listed
-                      direction, width and speed, slowed or sped by the solar wind; it shows where the eruption should be now, not a photograph of it. Arrival times are NASA's
+                      direction, width and speed, slowed or sped by the solar wind; it shows where the eruption should be now, not a photograph of it. Up to four are clouds, those that may touch Earth first; the others are thin shells. Arrival times are NASA's
                       where NASA ran a model and our estimate otherwise, and can be off by most of a day. The Sun's own picture is a fixed mosaic: only the ringed, numbered
                       spots are today's. Earth's magnetic shield is worked out from the wind measured now and drawn at its true size around Earth.
                     </span>

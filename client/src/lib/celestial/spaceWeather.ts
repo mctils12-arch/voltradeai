@@ -156,6 +156,9 @@ export const WIND_DEFAULT_KMS = 450;
 /** past this the front is faint and the straight-line picture stops meaning much */
 export const FRONT_MAX_AU = 2.6;
 export const MAX_FRONTS = 14;
+/** Drawn as clouds; the rest are thin shells. All 14 as clouds hid the planets and took 37 ms a frame on a laptop
+ *  (seen in a real browser, 2026-12-27). */
+export const MAX_CLOUDS = 4;
 /** specks of cloud drawn per front */
 export const PUFFS = 260;
 
@@ -185,6 +188,10 @@ export interface Front {
   /** Earth is inside NASA's width */
   towardEarth: boolean;
   earthAt: number | null; earthAtBy: "NASA" | "estimate" | null;
+}
+/** The eruptions worth a cloud: near Earth's distance or closer in, those that may touch Earth first, then the fastest. */
+export function cloudsOf(fronts: readonly Front[]): Front[] {
+  return fronts.filter((f) => f.rM < 1.3 * AU_M).slice(0, MAX_CLOUDS);
 }
 const axisCache = new Map<string, Vec3>();
 /** The eruption keeps the direction it left in; the Sun turns under it. */
@@ -327,7 +334,8 @@ export function puffs(id: string): Float32Array {
   return out;
 }
 
-export interface SpaceWeatherDrawn { fronts: number; labels: string[]; windArms: number; magnetosphere: boolean; regions: number; flares: number; radiationPath: boolean; ms: number }
+const MAX_STRIDE = 4;
+export interface SpaceWeatherDrawn { fronts: number; clouds: number; labels: string[]; windArms: number; magnetosphere: boolean; regions: number; flares: number; radiationPath: boolean; ms: number }
 
 export function createSpaceWeatherLayer(makeCanvas: () => HTMLCanvasElement) {
   let data: SpaceWeatherData | null = null;
@@ -335,10 +343,12 @@ export function createSpaceWeatherLayer(makeCanvas: () => HTMLCanvasElement) {
   const puffCache = new Map<string, Float32Array>();
   let cloud: HTMLCanvasElement | null = null;
   let drawn: SpaceWeatherDrawn = blank();
-  /** 1 = every speck; 2 or 3 = every second or third, for a device that is slow at them */
+  /** 1 = every speck; 2 = every second and so on, for a device that is slow at them */
   let stride = 1;
   let fronts: Front[] = [];
-  function blank(): SpaceWeatherDrawn { return { fronts: 0, labels: [], windArms: 0, magnetosphere: false, regions: 0, flares: 0, radiationPath: false, ms: 0 }; }
+  /** what the cloud canvas holds: while the view stands still it is only copied */
+  let held = "";
+  function blank(): SpaceWeatherDrawn { return { fronts: 0, clouds: 0, labels: [], windArms: 0, magnetosphere: false, regions: 0, flares: 0, radiationPath: false, ms: 0 }; }
 
   /** a soft round sprite in one colour; colours are quantised so the cache stays small */
   function sprite(c: RGB): HTMLCanvasElement {
@@ -438,26 +448,59 @@ export function createSpaceWeatherLayer(makeCanvas: () => HTMLCanvasElement) {
     drawn.radiationPath = true;
   }
 
-  /** The clouds are painted small and scaled up: softer, and a quarter of the pixels. */
+  const around = (axis: Vec3): [Vec3, Vec3] => { const e1 = unit(cross(axis, Math.abs(axis.z) < 0.9 ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 })); return [e1, cross(axis, e1)]; };
+
+  /** the edge of the shell and two lines over its top */
+  function drawShell(env: DrawEnv, f: Front): void {
+    const [e1, e2] = around(f.axis), half = f.cme.halfAngle * DEG;
+    const pt = (th: number, az: number): { x: number; y: number } | null => { const st = Math.sin(th); return at(env, mix(f.axis, Math.cos(th), e1, st * Math.cos(az), e2, st * Math.sin(az)), f.rM); };
+    const style = rgba(speedColor(f.cme.speedKms), 0.42 * Math.max(0.25, 1 - f.rM / (FRONT_MAX_AU * AU_M)));
+    line(env, Array.from({ length: 37 }, (_, i) => pt(half, (i * Math.PI) / 18)), style, 1);
+    for (const az of [0, Math.PI / 2]) line(env, Array.from({ length: 17 }, (_, i) => pt((half * (i - 8)) / 8, az)), style, 1);
+  }
+
   function drawFronts(env: DrawEnv): void {
-    if (!fronts.length) return;
+    const clouds = cloudsOf(fronts);
+    env.ctx.save();
+    env.ctx.globalCompositeOperation = "lighter";
+    for (const f of fronts) if (!clouds.includes(f)) drawShell(env, f);
+    env.ctx.restore();
+    drawn.fronts = fronts.length; drawn.clouds = clouds.length;
+    if (clouds.length) drawClouds(env, clouds);
+  }
+
+  /** The clouds are painted small and scaled up: softer, and a quarter of the pixels. */
+  function drawClouds(env: DrawEnv, clouds: readonly Front[]): void {
     cloud ??= makeCanvas();
-    const t0 = performance.now();
     // close to the Sun the camera sits inside most clouds: thin them, so the Sun reads
     const sunDepth = env.project({ x: 0, y: 0, z: 0 })?.depth ?? 0;
     const inside = 0.25 + 0.75 * Math.min(1, sunDepth / env.compress(0.3 * AU_M));
+    // three far points fix the view; the fronts move a pixel in minutes
+    const key = [env.w, env.h, stride, Math.floor(env.timeMs / 60_000), env.compress(AU_M), ...clouds.map((f) => f.cme.id),
+      ...[{ x: AU_M, y: 0, z: 0 }, { x: 0, y: AU_M, z: 0 }, { x: 0, y: 0, z: AU_M }].flatMap((p) => { const c = env.project(p); return c ? [Math.round(c.x * 4), Math.round(c.y * 4), c.depth.toPrecision(5)] : [0]; }), sunDepth.toPrecision(5)].join();
+    if (key !== held) paintClouds(env, clouds, inside);
+    held = key;
+    const { ctx } = env;
+    ctx.save();
+    ctx.globalCompositeOperation = "screen"; ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(cloud, 0, 0, env.w, env.h);
+    ctx.restore();
+  }
+
+  function paintClouds(env: DrawEnv, clouds: readonly Front[], inside: number): void {
+    const t0 = performance.now(), cloudCanvas = cloud!;
     const q = 0.4, cw = Math.max(1, Math.round(env.w * q)), ch = Math.max(1, Math.round(env.h * q));
-    if (cloud.width !== cw || cloud.height !== ch) { cloud.width = cw; cloud.height = ch; }
-    const g = cloud.getContext("2d")!;
+    if (cloudCanvas.width !== cw || cloudCanvas.height !== ch) { cloudCanvas.width = cw; cloudCanvas.height = ch; }
+    const g = cloudCanvas.getContext("2d")!;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
     g.clearRect(0, 0, cw, ch);
     // "screen", not "lighter": clouds that overlap get brighter without burning out to white
     g.globalCompositeOperation = "screen";
-    for (const f of fronts) {
+    for (const f of clouds) {
       let pf = puffCache.get(f.cme.id);
       if (!pf) { if (puffCache.size > 80) puffCache.clear(); pf = puffs(f.cme.id); puffCache.set(f.cme.id, pf); }
-      const e1 = unit(cross(f.axis, Math.abs(f.axis.z) < 0.9 ? { x: 0, y: 0, z: 1 } : { x: 1, y: 0, z: 0 })), e2 = cross(f.axis, e1);
+      const [e1, e2] = around(f.axis);
       const s = sprite(speedColor(f.cme.speedKms));
       // brighter when fast and when near the Sun: the cloud thins as it spreads
       const au = f.rM / AU_M;
@@ -476,15 +519,9 @@ export function createSpaceWeatherLayer(makeCanvas: () => HTMLCanvasElement) {
         g.drawImage(s, x - size, y - size, size * 2, size * 2);
       }
     }
-    const { ctx } = env;
-    ctx.save();
-    ctx.globalCompositeOperation = "screen"; ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(cloud, 0, 0, env.w, env.h);
-    ctx.restore();
-    drawn.fronts = fronts.length;
     const ms = performance.now() - t0;
-    if (ms > 9 && stride < 3) stride++;
-    else if (ms < 2.5 && stride > 1) stride--;
+    if (ms > 6 && stride < MAX_STRIDE) stride++;
+    else if (ms < 1.2 && stride > 1) stride--;
   }
 
   function drawMagnetosphere(env: DrawEnv): void {
@@ -620,7 +657,7 @@ export function createSpaceWeatherLayer(makeCanvas: () => HTMLCanvasElement) {
     },
     state: (): SpaceWeatherDrawn => drawn,
     dispose(): void {
-      glow.clear(); puffCache.clear(); fronts = []; data = null;
+      glow.clear(); puffCache.clear(); fronts = []; data = null; held = "";
       if (cloud) { cloud.width = cloud.height = 0; cloud = null; }
     },
   };

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  FRONT_MAX_AU, MAX_FRONTS, PUFFS, SUN_R_M, arrivalMs, asSpaceWeather, carringtonDir, createSpaceWeatherLayer, earthPos, frontRadiusM, frontsAt,
+  FRONT_MAX_AU, MAX_CLOUDS, MAX_FRONTS, cloudsOf, PUFFS, SUN_R_M, arrivalMs, asSpaceWeather, carringtonDir, createSpaceWeatherLayer, earthPos, frontRadiusM, frontsAt,
   gScale, getSpaceWeatherLayers, kpAt, magnetopause, parseSunPlace, puffs, regionsAt, setSpaceWeatherLayer, spaceWeatherLines, speedColor, spiralAngleDeg,
   stonyhurstAxes, stonyhurstDir, subscribeSpaceWeatherLayers, type Cme, type DrawEnv, type SunRegion, type Vec3,
 } from "./spaceWeather";
@@ -66,6 +66,8 @@ test("only an eruption whose width covers Earth may touch it, and NASA's own arr
 test("the words count every eruption, though only the first ones are drawn", () => {
   const many = Array.from({ length: MAX_FRONTS + 6 }, (_, i) => cme({ id: `c${i}`, lon: 180 }));
   assert.equal(frontsAt(many, T, 450).length, MAX_FRONTS);
+  const c = cloudsOf(frontsAt(many, T, 450));
+  assert.ok(c.length <= MAX_CLOUDS && c.length > 0, "a busy week must not hide the planets");
   const d = asSpaceWeather({ cmes: many, at: { cmes: T } }, null);
   assert.match(spaceWeatherLines(d, T, String).storms, new RegExp(`^${MAX_FRONTS + 6} eruptions on the way out, none aimed at Earth`));
 });

@@ -127254,5 +127254,6 @@ HONESTY: a cloud is where the eruption should be, not a picture of it, and the p
 COST: no loop. It draws only when the space view draws, all four off draws nothing, and the page reads the two answers only while the space view is open. Clouds are painted at 0.4 scale and thin themselves out on a slow device.
 TESTS: 8 server, 11 client, one panel ratchet.
 LIMITS: looked at through an offline renderer with the real NASA and NOAA records of Dec 27 (desktop 1400x850 and phone 390x780); `npm run visual` needs a browser this container does not have; frame rate on a real phone not measured.
+SEEN IN A REAL BROWSER (same day, before any release; this branch's build run on the live site's own address in Chrome on a laptop, 1280x585 and 390x780, NASA and NOAA records read that minute, 14 eruptions in flight): all 14 as clouds hid the planets and cost 37 ms of a 49 ms frame, which the offline renderer had not shown. So at most MAX_CLOUDS (4) are clouds, those that may touch Earth first, the rest thin shells, and the cloud picture is kept while the view stands still. After: 14 ms a frame while zooming, 7 ms still; 6.6 ms at phone size.
 ROLLBACK: revert; or turn the four switches off.
 STARVED: no (next on the list: state borders and time zone lines on a first visit).
