@@ -1,0 +1,25 @@
+{
+ "stream": "tide_gauges",
+ "storage": "volume JSON <archive>/tide_gauges/state.json (latest reading per gauge; overwritten during the sweep)",
+ "written_by": "server/coopsTides.ts saveState",
+ "source": "NOAA CO-OPS water levels and tide predictions (tidesandcurrents.noaa.gov), keyless",
+ "license": "US Government work, public domain.",
+ "attribution": "NOAA Center for Operational Oceanographic Products and Services (CO-OPS)",
+ "schema_version": 1,
+ "field_map": {
+  "v": "file format version",
+  "stations": "station list: id, name, lat, lon, state, tidal, greatlakes",
+  "stationsAt": "when the station list was read (ms epoch)",
+  "latest": "[station id, reading]: t observation time (ms epoch UTC), v water level m above datum (MLLW, or IGLD on the Great Lakes), q upstream quality flag, pred predicted level m (null where NOAA publishes none), resid v minus pred m, readAt when we read it, err the last failure for this station or null"
+ },
+ "confidence_model": "Preliminary observations as published. resid is arithmetic on two published numbers, not a surge forecast. A failed read keeps the last good value with its own time and records the error.",
+ "geo_fields": [
+  "lat",
+  "lon"
+ ],
+ "entity_key": "id",
+ "sentiment": null,
+ "started": "2026-12-27",
+ "cadence": "one station every 6 s in rotation; station list daily; predictions about daily",
+ "_note": "Universal archive envelope (approved 2026-07-04): dataset-level manifest. NOT append-only: one file holding the latest state, overwritten in place, so a deploy can serve the last good reading at once (Law V). No history is kept beyond what field_map says; do not read this directory as a time series."
+}
