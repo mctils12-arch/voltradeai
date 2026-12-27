@@ -3736,7 +3736,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const plate = (x: number, y: number, text: string): void => {
       if (!overMoon) return;
       const keep = ctx.fillStyle;
-      ctx.fillStyle = "rgba(5,10,19,0.6)";
+      ctx.fillStyle = "rgba(5,10,19,0.72)";
       ctx.fillRect(x - 4, y - 7, ctx.measureText(text).width + 8, 14);
       ctx.fillStyle = keep;
     };
@@ -3819,7 +3819,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
     capLines.forEach((line, i) => {
       plate(16, h - 16 - (capLines.length - 1 - i) * 14, line.text);
-      ctx.fillStyle = line.color;
+      ctx.fillStyle = overMoon ? line.color.replace(/[\d.]+\)$/, "1)") : line.color;
       ctx.fillText(line.text, 16, h - 16 - (capLines.length - 1 - i) * 14);
     });
 

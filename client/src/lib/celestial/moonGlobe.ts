@@ -75,7 +75,7 @@ uniform vec4 uProj;                         // 2k/w, 2k/h, centre offsets
 uniform vec2 uDepth; uniform float uRelief, uHLod;
 uniform sampler2D uHeight, uWac;
 uniform vec2 uUnder;                        // the ground under the eye, lon/lat
-out vec2 vD; out vec3 vN; out vec3 vPos; out float vDist; out float vExp;
+out vec2 vD; out vec3 vN; out vec3 vPos; out float vDist; out float vExp; out float vLoc;
 void main(){
   float dlon=aPos.x*uPatch.z, dlat=aPos.y*uPatch.z, lat=uPatch.y+dlat;
   float sh=sin(dlon*.5), sv=sin(dlat*.5), omc=2.*sh*sh;
@@ -87,15 +87,16 @@ void main(){
   vec3 c=uCam+uAxes*p;
   gl_Position=vec4(c.x*uProj.x+c.z*uProj.z, c.y*uProj.y+c.z*uProj.w, c.z*uDepth.x+uDepth.y, c.z);
   vD=vec2(dlon,dlat); vN=up; vPos=p; vDist=length(c);
-  // the eye adapts: half to the ground under it (one value for the frame), half to the wide surroundings of each point,
+  // the eye adapts: partly to the ground under it (one value for the frame), mostly to the surroundings of each point,
   // so a dark sea is not a black hole and the bright massifs beside it are not white paper
   float here=textureLod(uWac,vec2(uUnder.x*.15915494309+.5,.5-uUnder.y*.31830988618),7.).r;
-  vExp=clamp(.085/max(pow(here*textureLod(uWac,g,4.5).r,1.1),.008),.34,1.7);
+  vLoc=max(textureLod(uWac,g,3.5).r,.03);
+  vExp=clamp(.08/max(pow(here,.7)*pow(vLoc,1.7),.008),.22,1.7);
 }`;
 
 const FRAG = `#version 300 es
 precision highp float; precision highp sampler2D;
-in vec2 vD; in vec3 vN; in vec3 vPos; in float vDist; in float vExp;
+in vec2 vD; in vec3 vN; in vec3 vPos; in float vDist; in float vExp; in float vLoc;
 uniform vec4 uPatch; uniform vec3 uSun, uEye, uEarth;   // directions in patch axes
 uniform sampler2D uHeight, uSlope, uWac, uColor, uTone, uA, uB;
 uniform vec4 uUvA, uUvB; uniform vec2 uGain, uHas;      // per layer: gain (0 = match), weight
@@ -128,6 +129,9 @@ void main(){
     float g=.5; bool whole=uHas.x>=1.&&uGain.x>0.;      // the top image is opaque and carries its own tone
     if(!whole){ g=texture(uWac,q).r; if(uHas.y>0.) layer(g,uB,uUvB,uGain.y,uHas.y); }
     if(uHas.x>0.) layer(g,uA,uUvA,uGain.x,uHas.x);
+    // the mosaics are close to linear light: a sunlit massif reads 200 beside ground at 55. Shown as they are, every
+    // peak is white paper, so what stands above its surroundings is eased down and keeps its own texture
+    g=vLoc*pow(max(g,.004)/vLoc, g>vLoc?.48:.85);
     alb=g*texture(uTone,q).rgb*6.;
   }
   if(uNearFar.y>0.) alb=mix(texture(uColor,q).rgb,alb,nearW);
@@ -137,7 +141,7 @@ void main(){
   vec3 V=normalize(uEye-vPos);
   // map light: from the west at 40 degrees, the side the WAC mosaic itself was mostly lit from, flat ground = 1
   vec3 Lm=normalize(-E*.77+N*.64);
-  float mapL=mix(1.,clamp(dot(n,Lm)/.64,.3,1.5),.5);
+  float mapL=mix(1.,clamp(dot(n,Lm)/.64,.3,1.5),mix(.5,.22,nearW));   // close up the pictures carry their own sunlight: lighting them twice bleached the peaks
   float light=mapL; vec3 amb=vec3(0.);
   if(uReal>0. && uMap<1.){
     // the Moon's own reflection law (lunar-Lambert): a full Moon is a flat bright disc, not a shaded ball
