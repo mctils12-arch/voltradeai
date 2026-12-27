@@ -336,6 +336,13 @@
     }
    ]
   },
+  "rail_network": {
+   "dataset_id": "rail_network",
+   "version": "20261216T095758Z-408e71ad",
+   "built_at": "2026-12-16T09:57:58Z",
+   "source_date": "2026-12-16",
+   "feature_count": 296411
+  },
   "seafloor_gebco_mariana": {
    "dataset_id": "seafloor_gebco_mariana",
    "version": "20260716T035027Z-812fe0e8",

@@ -1468,6 +1468,11 @@
    "source": "row",
    "row": "dataset:critical_minerals",
    "note": "/minerals/critical_minerals.json (scripts/critical_minerals_build.py)"
+  },
+  "rail_network": {
+   "source": "row",
+   "row": "dataset:rail_network",
+   "note": "/tiles/rail_network.pmtiles (scripts/rail_network_build.py)"
   }
  }
 }
