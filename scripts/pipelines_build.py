@@ -23,8 +23,11 @@ SOURCES (licences read at the source 2026-12-07, datacore/LICENSING_AUDIT.md):
   * OpenStreetMap man_made=pipeline with an oil/gas-family `substance` tag
     (ODbL), everywhere else, and in the US/Norway only where it is NOT already
     drawn by EIA/Sodir.
-  NOT used: Global Energy Monitor (download form asks for a non-commercial
-  promise; pending the owner, research/wishlist.md), PHMSA NPMS (public GIS
+  * Global Energy Monitor pipeline trackers: owner and service status ONLY,
+    joined by name (scripts/pipelines_gem.py), no route. CC BY 4.0, but the
+    download form asks for a non-commercial promise: used while the site is not
+    commercial (owner, 2026-12-15), kept in its own file so it can be removed.
+  NOT used: PHMSA NPMS (public GIS
   export restricted to government/operators), anything paid.
 
 NO DOUBLE DRAWING: an OSM way inside the EIA or Sodir coverage is dropped when
@@ -663,7 +666,7 @@ def drop_duplicates(osm, index, dup_m=DUP_M, share=DUP_SHARE):
 
 
 # ── tiles ───────────────────────────────────────────────────────────────────
-PROP_KEYS = ("s", "c", "st", "n", "op", "ow", "fr", "to", "d", "us", "sub", "cap", "ty", "ph", "sm", "id", "el", "u")
+PROP_KEYS = ("s", "c", "st", "n", "op", "ow", "fr", "to", "d", "us", "sub", "cap", "ty", "ph", "sm", "id", "el", "u", "gs", "gk")
 
 
 def to_geojsonseq_line(r):
@@ -712,13 +715,17 @@ def summarize(recs):
 def registry_description(meta):
     s = meta["summary"]
     src = s["km_by_source"]
+    g = meta.get("gem")
+    gem = (f"Global Energy Monitor names the owner, the status or both for {g['pipelines']:,} pipelines drawn here "
+           f"(~{sum(k['matched'] for k in g['km'].values()):,} km); where no source states one, the card says so. " if g else "")
     return (
         f"{s['count']:,} oil and gas pipeline lines (~{s['total_km']:,} km mapped): US EIA's pipeline layers "
         f"(~{src.get('eia', 0):,} km; public domain), the Norwegian Offshore Directorate's transport pipelines "
         f"(~{src.get('sodir', 0):,} km; NLOD 2.0) and OpenStreetMap pipelines with an oil/gas substance tag "
         f"(~{src.get('osm', 0):,} km; ODbL), an OSM line dropped where it repeats an EIA/Sodir line. Colour = what "
         "the source says it carries; line style = status as the source states it (client/src/lib/assetStatus.ts: solid = "
-        "in service or not stated, dashed = not built, dash-dot / dotted = shut in / abandoned). Vector tiles: major lines from zoom 0, other "
+        "in service or not stated, dashed = not built, dash-dot / dotted = shut in / abandoned); the reader can colour by in service / out of service / planned / not stated instead. "
+        f"{gem}Vector tiles: major lines from zoom 0, other "
         f"trunk lines from z{MINZOOM_TRUNK}, local lines from z{MINZOOM_LOCAL}, distribution from z{MINZOOM_DISTRIBUTION}. Live flow is not public for "
         "almost every pipeline and is not shown. RAW overlay, no predictive claim, no ladder gating."
     )
@@ -739,7 +746,9 @@ def write_registry(meta, path=LAYERS_JSON):
 
 
 DATASET_ID = "pipelines"
-OUT_RELS = ["client/public/tiles/pipelines.pmtiles", "client/public/tiles/pipelines.meta.json"]
+GEM_AS_OF = "2025-11-01"   # the older of the two GEM releases held (gas: November 2025; oil and NGL: June 2026)
+OUT_RELS = ["client/public/tiles/pipelines.pmtiles", "client/public/tiles/pipelines.meta.json",
+            "client/public/tiles/pipelines_gem.json"]
 
 
 def manifest_inputs(meta):
@@ -764,7 +773,18 @@ def manifest_inputs(meta):
         {"id": "osm", "name": "OpenStreetMap (Overpass)", "as_of": as_of.get("osm"), "licence": "ODbL 1.0",
          "commercial_use": True, "share_alike": True, "feature_count": by_src.get("osm", 0)},
     ]
-    return {"sources": sources, "licence": "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap)",
+    licence = "US public domain (EIA); NLOD 2.0 (Sodir); ODbL 1.0 (OpenStreetMap)"
+    gem = meta.get("gem")
+    if gem:   # joined facts only (owner, status), never a route: scripts/pipelines_gem.py
+        sources.append({"id": "gem", "name": "Global Energy Monitor gas, oil and NGL pipeline trackers (owner and status only)",
+                        "url": "https://globalenergymonitor.org/", "as_of": GEM_AS_OF, "max_age_h": 24 * 800,
+                        "max_age_note": "GEM releases each tracker about twice a year and the files are downloaded by hand",
+                        "licence": "CC BY 4.0; the download form asks for a non-commercial promise (owner's decision pending)",
+                        "commercial_use": False, "share_alike": False, "feature_count": gem.get("lines_matched", 0)})
+        licence += "; CC BY 4.0 with a non-commercial download promise (Global Energy Monitor)"
+        for k, d in (gem.get("km") or {}).items():
+            coverage[f"gem_km.{k}"] = d.get("matched", 0)
+    return {"sources": sources, "licence": licence,
             "attribution": meta.get("attribution"), "feature_count": int(s.get("count") or 0), "coverage": coverage}
 
 
@@ -1000,6 +1020,12 @@ def main(argv=None):
         print(json.dumps({"contract_out": args.contract_out, "counts": counts, "nsta": n_meta, "ga": g_meta, "bc": b_meta,
                           "osm_dropped_repeating": {"eia": dup_eia, "sodir": dup_sodir, "nsta": dup_nsta, "ga": dup_ga, "bc": dup_bc}}, indent=1))
         return
+    # owner and service status from Global Energy Monitor, joined by name, country and commodity (scripts/pipelines_gem.py)
+    sys.path.insert(0, HERE)
+    import pipelines_gem as pg
+    gem_index = pg.load_index()
+    gem_table = pg.enrich_records(recs, gem_index)
+    tmp_side = pg.SIDE + ".candidate"
     seq = os.path.join(args.cache or "/tmp", "pipelines.geojsonseq")
     with open(seq, "w") as f:
         for r in recs:
@@ -1028,22 +1054,41 @@ def main(argv=None):
                     "dropped_repeats_sodir": dup_sodir, "kept": len(o_recs), "tiles": osm_meta["tiles"],
                     "mirrors": osm_meta["mirrors"]},
         },
+        "gem": gem_summary(recs, gem_table, gem_index),
         "tiles_bytes": os.path.getsize(tmp_tiles),
     }
+    with open(tmp_side, "w") as f:
+        json.dump(pg.side_doc(gem_table, gem_index, meta["gem"]["km"]), f, ensure_ascii=False, separators=(",", ":"))
     with open(tmp_meta, "w") as f:
         json.dump(meta, f, indent=1)
-    publish_build(meta, tmp_tiles, tmp_meta, args)
+    publish_build(meta, tmp_tiles, tmp_meta, args, side=tmp_side)
     if args.registry:
         write_registry(meta)
     print(json.dumps(meta, indent=1))
 
 
-def publish_build(meta, tmp_tiles, tmp_meta, args):
+def gem_summary(recs, table, index):
+    """meta.json's `gem` block: km matched and km per status class, by drawn source."""
+    km, n = {}, 0
+    for r in recs:
+        if r.get("gk") is None:
+            continue
+        n += 1
+        d = km.setdefault(r["s"], {"matched": 0.0})
+        length = line_km(r["coords"])
+        for k in ("matched", r.get("gs") or "no_status"):
+            d[k] = d.get(k, 0.0) + length
+    return {"lines_matched": n, "pipelines": len({r["n"] for r in table.rows}),
+            "km": {s: {k: round(v) for k, v in d.items()} for s, d in km.items()},
+            "releases": index.provenance, "joined": date.today().isoformat()}
+
+
+def publish_build(meta, tmp_tiles, tmp_meta, args, side=None):
     """Hand the written candidates to the dataset manifest's shrink guard (scripts/dataset_manifest.py).
     A refused build is kept (not published) and the script exits non-zero with the reason."""
     sys.path.insert(0, HERE)
     import dataset_manifest as dm
-    m = dm.publish_repo_build(DATASET_ID, [(OUT_RELS[0], tmp_tiles), (OUT_RELS[1], tmp_meta)], built_at=dm.utc_now_iso(),
+    m = dm.publish_repo_build(DATASET_ID, [(OUT_RELS[0], tmp_tiles), (OUT_RELS[1], tmp_meta), (OUT_RELS[2], side)], built_at=dm.utc_now_iso(),
                               builder_script="scripts/pipelines_build.py", reject_dir=args.cache or None,
                               override_reason=args.allow_shrink, **manifest_inputs(meta))
     if m["status"] == "rejected":
