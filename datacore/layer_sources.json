@@ -1412,6 +1412,11 @@
    "source": "server-live",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
+  },
+  "storm_reports": {
+   "source": "server-live",
+   "route": "/api/data/storm-reports",
+   "note": "server/spcReports.ts polls SPC: today's CSV every 10 min, yesterday's CSV + Day 1 outlook hourly; payload carries checked_at, per-day fetched_at, outlook_fetched_at"
   }
  }
 }
