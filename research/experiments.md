@@ -127215,10 +127215,22 @@ DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a web
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
 
-## 2026-12-06 (Sun, ~21:50Z, deploy window open) [REPAIR] — T-BILLING+EMAIL (server/billing.ts, owner-authorized FROZEN PATH, Workstream F only; new server/billingMountOrder.test.ts) + shared (ci/counter_baseline.txt, package.json, research/*) — BILLING'S SIGNED-IN ROUTES READ THEIR OWN COOKIE AND BODY; mounted before the app's parsers, they refused every signed-in user (v1.0.1797)
+## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
+ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
+FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
+CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
+ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
+AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
+CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-06 (Sun, ~21:50Z, deploy window open) [REPAIR] — T-BILLING+EMAIL (server/billing.ts, owner-authorized FROZEN PATH, Workstream F only; new server/billingMountOrder.test.ts) + shared (ci/counter_baseline.txt, package.json, research/*) — BILLING'S SIGNED-IN ROUTES READ THEIR OWN COOKIE AND BODY; mounted before the app's parsers, they refused every signed-in user (v1.0.1803)
 AUTHORIZATION: as the entry above (owner's 2026-12-06 directive, Workstream F; draft + `manual-review`; only the owner merges). auth.ts, index.ts and routes.ts are read, not edited.
 OWNER'S WORD TO SHIP (2026-12-27): asked about the unfinished pull requests, with this one recommended to finish, the owner answered "finish it and then close them or ship the pr off". MONETIZATION TRIPWIRE re-run the same day on today's code: airplanes.live and adsb.fi are still non-commercial providers in the chain, no Stripe key is set in production and this change sets none, so billing stays off (the routes answer 503).
-VERSION: v1.0.1797. STACKED on the database fix (v1.0.1598, branch claude/loving-gauss-fvz23c-billing-db): without that fix these routes fail on their first query, so this cannot be tested or merged ahead of it. Renumbered at rebase.
+VERSION: v1.0.1803. STACKED on the database fix (v1.0.1598, branch claude/loving-gauss-fvz23c-billing-db): without that fix these routes fail on their first query, so this cannot be tested or merged ahead of it. Renumbered at rebase.
 EVIDENCE:
 - server/index.ts line 62 registers billing before express.json() (line 65) and before registerRoutes() (line 120); `app.use(cookieParser())` is the first line of registerRoutes (server/routes.ts line 223). The order exists for the webhook, which verifies a signature over the raw body.
 - Express runs handlers in registration order, so checkout, portal, status and the owner's tier override ran with no `req.cookies` and no parsed `req.body`.
