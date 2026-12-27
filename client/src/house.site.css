@@ -13,9 +13,9 @@
 h1, h2, h3, .section-heading { color: var(--text-primary); text-transform: none; letter-spacing: -0.01em; font-family: var(--font-body); font-weight: 600; }
 body:not(:has(.hud-label-tl, [data-vt-map])) { letter-spacing: 0; }
 body:not(:has(.hud-label-tl))::after { content: none; }
-html, html * { scrollbar-width: auto; scrollbar-color: auto; }
-html *::-webkit-scrollbar-thumb { background: rgba(120, 165, 220, 0.18); }
-html *::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
+html, html *, html .om-sb { scrollbar-width: auto; scrollbar-color: auto; }
+html *::-webkit-scrollbar-thumb, html .om-sb::-webkit-scrollbar-thumb { background: rgba(120, 165, 220, 0.18); }
+html *::-webkit-scrollbar-thumb:hover, html .om-sb::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
 
 /* ── One typeface, sentence case, on every page but the map and the sign-in page.
    Doubled class so it outranks the one-class rules it replaces; code keeps its own face. ── */
@@ -218,3 +218,4 @@ html *::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
 .vt-ck :is(.vt-ds-chip, .vt-ds-status) { padding: 0; border: 0; border-radius: 0; font-size: 13px; text-transform: none; letter-spacing: 0; }
 .vt-ck .vt-ds-status { display: inline-block; }
 .vt-ck .vt-ds-status::first-letter { text-transform: capitalize; }
+@media (max-width: 639px) { .vt-filings-page .vt-f4-table .vt-f4-row td:is([data-l="Ticker"], [data-l="Insider"], [data-l="Traded"]) { text-align: left; } }
