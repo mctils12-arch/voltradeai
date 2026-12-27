@@ -127269,3 +127269,17 @@ NOT TRIED: a pinch on a real phone; the visual harness (no browser in this envir
 BUILT ON #2186 (satellite camera): its branch is this one's base. The rig stands down while a satellite is locked; a plane follow's lock is dropped there too.
 SHARED CODE: panelArbiter.ts is used by every map panel; only the scale line's rule changed.
 STARVED: no.
+
+## 2026-12-27 (Sun, market closed) [REPAIR] — T-CLIENT (client/src/lib/air/wholeFlight.ts new, leadInRoute.ts new, pages/datamap.tsx) + T-SERVER (server/aircraftDayTrace.ts, the plane page's file, unchanged) — A SELECTED PLANE'S TRAIL STARTS AT ITS DEPARTURE AIRPORT, NOT WHERE OUR OWN RECORD BEGINS (v1.0.1809)
+OWNER (Dec 27, on the plane page): "It should show where it came from not just from where I clicked". The map had the same fault.
+AUTHORIZATION: owner directive 2026-12-27. Draft with `manual-review`; only the owner merges.
+MEASURED ON PRODUCTION: a San Francisco to Washington flight, about 20 minutes from landing, returned 8 archived fixes covering 473 s, so the trail began over West Virginia. Our archive holds an ordinary plane only while its area is being asked for.
+FIX, two parts that never look alike:
+1. RECORDED: GET /api/data/aircraft/daytrace/:hex (adsb.lol, ODbL; one request per plane per 3 minutes, 20 a minute in all) fills only the stretches where our archive has nothing within 90 s. Real fixes, the ordinary coloured trail. Asked for once per selection, never for a replayed trip.
+2. NOT RECORDED: from the departure airport along the filed route to the first fix, gray and dashed, marked estimated. Not drawn when the recording shows the departure, or a take-off somewhere else.
+A silence of over 45 minutes inside one flight (an ocean) no longer cuts the flight, and nothing is drawn across it.
+SAME RULES as the plane page (client/src/planeapp/data.ts); when both are in, that file can import these functions.
+PRIOR: none was written down before the tests ran, so none is claimed.
+TESTS: wholeFlight.test.ts (7), aircraftDayTrace.test.ts (the plane page's).
+NOT TRIED: on a live plane. The day trace's address cannot be reached from this machine, and the route is not on production yet.
+STARVED: no.

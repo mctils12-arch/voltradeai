@@ -51,6 +51,7 @@ import { registerGlobalAircraftRoutes } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
+import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
@@ -986,6 +987,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
+  registerAircraftDayTraceRoute(app, { fetchImpl: fetch, headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" } });
 
   // Recent trail for one entity (serves the client's track-on-click).
   // PERF (session #2, user-reported freezes): was the sync recentTrack —

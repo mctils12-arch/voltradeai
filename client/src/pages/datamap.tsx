@@ -156,11 +156,13 @@ import { ArcLayer } from "@/lib/orbital/arcLayer";
 import { FlightTrackLayer, FT_MAX_FEATURES, TRACK_ESTIMATED_ALPHA, type TrackGeomInput } from "@/lib/air/flightTrackLayer";
 import { GroundHold, holdGroundZ, resolveGroundDisplayZ } from "@/lib/air/groundDatum";
 import {
-  buildTrackSamples, trimToCurrentFlight, trimToCurrentFlightWithAirborne, sampleAt as trackSampleAt, headingAt as trackHeadingAt,
+  buildTrackSamples, trimToCurrentFlight, sampleAt as trackSampleAt, headingAt as trackHeadingAt,
   CURTAIN_BELOW_TERRAIN_M, decimateForCap, distMeters, remapIndices, TRACK_ALT_DOMAIN_M, type TrackSample,
 } from "@/lib/air/trackModel";
 import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfilePanel";
 import { usePlannedRoute } from "@/components/PlannedRoute";
+import { breakSilences, currentFlight, fillFixes, loadDayTrace } from "@/lib/air/wholeFlight";
+import { startLeadIn, type LeadInHandle } from "@/lib/air/leadInRoute";
 import { usePlanChanges } from "@/components/PlanChanges";
 import { useAirportTraffic } from "@/components/AirportTraffic";
 import { useRunwayStatus } from "@/components/RunwayStatus";
@@ -4898,11 +4900,16 @@ export default function DataMapPage() {
   // layer, the profile chart, the marker/tag and the flight-card readouts
   // (terrain sampled once per point, the handoff's shared-samples contract).
   const flightTrackRef = useRef<FlightTrackLayer | null>(null);
+  // where it came from, before the first recorded fix (lib/air/leadInRoute, 2026-12-27)
+  const leadInRef = useRef<LeadInHandle | null>(null);
+  const flownHiddenRef = useRef(flownHidden);
+  flownHiddenRef.current = flownHidden;
   // "Flown track" half of the card's two-option route control (owner
   // 2026-12-15): hides only the archived/live track geometry — the plane's
   // marker, the selection and the filed-plan curtain stay. Per card.
   useEffect(() => {
     flightTrackRef.current?.setTrackHidden(flownHidden);
+    leadInRef.current?.update();
     mapRef.current?.triggerRepaint?.();
   }, [flownHidden]);
   const trackSamplesRef = useRef<{
@@ -5604,6 +5611,19 @@ export default function DataMapPage() {
       return { mercX: st.merc[li * 2], mercY: st.merc[li * 2 + 1], altM: st.altDisp[li], groundZ: st.groundZ[li] };
     },
   });
+  // the dashed part from the departure airport to the first recorded fix: same plan, same store, never on a replayed trip
+  const leadInFor = detail?.kind === "aircraft" && tripReplay == null ? String(detail.trailId || "").toLowerCase() : "";
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !leadInFor) return;
+    const h = leadInRef.current = startLeadIn({
+      map, store: plannedRoute.store,
+      registry: customLayerRegistryRef.current,
+      demGround: groundElevationSync,
+      getTrack: () => (flownHiddenRef.current || activeTrailRangeRef.current ? null : ownTrack(trackSamplesRef.current, leadInFor)?.samples ?? null),
+    });
+    return () => { h.stop(); if (leadInRef.current === h) leadInRef.current = null; };
+  }, [leadInFor, mapReady, plannedRoute.store]);
   // ── INSTRUMENT PROCEDURES (2026-09-30): filed DP/STAR + suggested
   // approaches for the selected flight, the FAA CIFP path on the map and the
   // georeferenced FAA plate under it — components/FlightProcedures.tsx.
@@ -5843,7 +5863,7 @@ export default function DataMapPage() {
         // requested window — never re-trim it; otherwise prefer the newest
         // block WITH airborne fixes so a parked plane still shows its last
         // flight (the taxi-sliver bug that read as "curtain disappeared").
-        const flight = activeTrailRangeRef.current ? raw : trimToCurrentFlightWithAirborne(raw);
+        const flight = activeTrailRangeRef.current ? raw : breakSilences(currentFlight(raw));
         const { samples, altMin, altMax } = buildTrackSamples(flight);
         const n = samples.length;
         // TIME-ZONE CROSSINGS (human 2026-08-11): where the local clock
@@ -6018,6 +6038,7 @@ export default function DataMapPage() {
           setEnabled((s) => (s.timezones ? s : { ...s, timezones: true }));
         }
         updateFlightTail();
+        leadInRef.current?.update();
       } catch (err) {
         // the click card still works without the 3D track — but a swallowed
         // failure here IS the human's "it didn't show the curtain" with no
@@ -6448,6 +6469,21 @@ export default function DataMapPage() {
    *  clobbered a clicked replay within <=30s, reverting the curtain to the
    *  trimmed recent read: trailLen 581->500 with zero user input) */
   const activeTrailRangeRef = useRef<{ from: number; to: number } | null>(null);
+  /** the selected plane's day trace: asked for once per selection, again while it came back empty */
+  const dayTraceRef = useRef<{ id: string; pts: TrackPoint[] } | null>(null);
+  const dayAskRef = useRef<string | null>(null);
+  const askDayTrace = (id: string, own: TrackPoint[]) => {
+    if (dayTraceRef.current?.id === id || dayAskRef.current === id) return;
+    dayAskRef.current = id;
+    loadDayTrace(id).then((pts) => {
+      if (pts.length) dayTraceRef.current = { id, pts: pts as TrackPoint[] };
+      const at = archivedTrackRef.current;
+      if (!pts.length || activeTrailRangeRef.current || at?.kind !== "aircraft" || at.id !== id) return;
+      at.raw = fillFixes(own, pts) as TrackPoint[];
+      if (airCrumbsRef.current.id === id) paintFollowedTrail(); else paintTrack("aircraft", at.raw);
+    }).catch((e: unknown) => bmark("daytrace-failed", { err: String(e).slice(0, 80) }))
+      .finally(() => { if (dayAskRef.current === id) dayAskRef.current = null; });
+  };
   const showTrail = async (kind: "aircraft" | "vessels" | "trains", id: string,
       range?: { from: number; to: number }):
       Promise<{ note: string; lastT?: number }> => {
@@ -6459,7 +6495,11 @@ export default function DataMapPage() {
       const qs = range ? `?from=${Math.floor(range.from)}&to=${Math.ceil(range.to)}` : "";
       const r = await fetch(`/api/data/track/${kind}/${encodeURIComponent(id)}${qs}`);
       const d = await r.json();
-      const raw = (d.points || []) as TrackPoint[];
+      const own = (d.points || []) as TrackPoint[];
+      // where it came from: the day as the whole receiver network recorded it, where our archive has nothing
+      const whole = kind === "aircraft" && !range;
+      const raw = whole && dayTraceRef.current?.id === id ? fillFixes(own, dayTraceRef.current.pts) as TrackPoint[] : own;
+      if (whole) askDayTrace(id, own);
       const others = kind === "vessels" ? otherTransmitterSegments(d) as TrackPoint[][] : [];
       bmark("track-loaded", { kind, pts: raw.length });
       if (kind === "aircraft") {
@@ -6488,7 +6528,8 @@ export default function DataMapPage() {
       const sanityNote = kind === "vessels" ? trackSanityCardNote(d) : null;
       return {
         note: (sanityNote ? sanityNote + " " : "") + (d.note || (merged.length
-          ? `${raw.length} archived positions (our own feed history, sampled ~1-5 min at cruise)` +
+          ? `${own.length} archived positions (our own feed history, sampled ~1-5 min at cruise)` +
+            (raw.length > own.length ? ` + ${raw.length - own.length} from adsb.lol's receivers today` : "") +
             (liveN > 0 ? ` + ${liveN} live fixes this session` : "")
           : "")),
         lastT,
