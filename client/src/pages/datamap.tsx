@@ -18,7 +18,7 @@ import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
 import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
-import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
+import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
@@ -2019,7 +2019,10 @@ const LegendPanel = memo(function LegendPanel({
                     {AIRSPACE_CLASS_ORDER.map((c) => (
                       <span key={c} className="vt-legend-chip" data-vt-class-airspace-legend={c}><i style={{ borderRadius: 2, border: `1.5px ${AIRSPACE_CLASS_DASHED.has(c) ? "dashed" : "solid"} ${AIRSPACE_CLASS_COLOR[c]}`, background: `${AIRSPACE_CLASS_COLOR[c]}22` }} /> {AIRSPACE_CLASS_LABEL[c]}</span>
                     ))}
-                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
+                    {SHEET_KIND_ORDER.map((k) => (
+                      <span key={k} className="vt-legend-chip" data-vt-class-airspace-sheet-legend={k}><i style={{ borderRadius: 1, height: 3, alignSelf: "center", background: SHEET_COLOR[k] }} /> {SHEET_LABEL[k]}</span>
+                    ))}
+                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. A transition area (Class E from 700 or 1,200 ft above the ground) is a thin level sheet at its floor, from the median ground under it; the real floor follows the ground, and the card gives the range. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
                   </>
                 )}
                 {enabled.gnss_cloud && (

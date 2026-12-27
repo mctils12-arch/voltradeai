@@ -45,10 +45,10 @@
   },
   "class_airspace": {
    "dataset_id": "class_airspace",
-   "version": "20261226T002810Z-5e3f54d5",
-   "built_at": "2026-12-26T00:28:10Z",
+   "version": "20261227T005553Z-4922dbe0",
+   "built_at": "2026-12-27T00:55:53Z",
    "source_date": "2026-12-23T12:04:33Z",
-   "feature_count": 2128
+   "feature_count": 5470
   },
   "comm_towers": {
    "dataset_id": "comm_towers",
