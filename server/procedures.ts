@@ -45,6 +45,7 @@ import { DtppStore, PlateCache, chartsForProcedure, type DtppAirport, type DtppC
 import { georeferencePlate, type GeorefResult } from "./plateGeoref";
 import { getFlightPlanContext } from "./flightPlans";
 import { laddRegistry } from "./laddRegistry";
+import { holdUnlistedPlan } from "./filedPlanPrivacy";
 import { sharedCifpStore } from "./cifpShared";
 import { nearestAirport } from "./airportsIndex";
 import { recentTrackCached } from "./datacoreArchive";
@@ -412,8 +413,8 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
         dp: withSummary(dep, m.dp),
         star: withSummary(arr, m.star),
         note: filed
-          ? (filed.routeText ? "DP/STAR matched from the FAA-filed route text (SWIM SFDPS)." : "The filed plan carried no route text — no DP/STAR to match.")
-          : "No FAA-filed plan for this callsign (SWIM) — DP/STAR cannot be known; airports come from the predicted route.",
+          ? (filed.routeText ? "DP/STAR matched from the filed route text." : "The filed plan carried no route text — no DP/STAR to match.")
+          : "No filed plan shown for this callsign — DP/STAR cannot be known; airports come from the predicted route.",
       },
       suggestedApproaches: suggestions,
       wind,
@@ -582,7 +583,7 @@ export function registerProcedureRoutes(app: Express, ctxIn?: Partial<Procedures
 function defaultFiledPlan(callsign: string): FiledPlanLite | null {
   return filedPlanUnlessLadd(callsign,
     (cs) => getFlightPlanContext().swim.lookup(cs, Date.now()),
-    (cs) => laddRegistry().isLadd(null, cs));
+    (cs) => laddRegistry().isLadd(null, cs) || holdUnlistedPlan(cs));
 }
 
 /** Pure: the filed plan for a callsign, or null for an FAA LADD aircraft

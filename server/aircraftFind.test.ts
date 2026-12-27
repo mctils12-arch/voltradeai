@@ -426,5 +426,5 @@ test("filed plan: none, cancelled, live answers and no feed are each said honest
 
 test("routes.ts wires the filed-plan reader with the LADD check", () => {
   const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
-  assert.match(src, /filedPlan: filedPlanFromSwim\(\(\) => getFlightPlanContext\(\)\.swim, \(h, c\) => laddRegistry\(\)\.isLadd\(h, c\)\)/);
+  assert.match(src, /filedPlan: filedPlanFromSwim\(\(\) => getFlightPlanContext\(\)\.swim, \(h, c\) => laddRegistry\(\)\.isLadd\(h, c\), Date\.now, holdUnlistedPlan\)/);
 });

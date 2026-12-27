@@ -154,7 +154,7 @@ export interface FindFiledPlan {
   updated_at: number;
   source: string;
 }
-export type FindFiled = "found" | "none" | "withheld_ladd" | "not_needed" | "unavailable";
+export type FindFiled = "found" | "none" | "withheld_ladd" | "held_private" | "not_needed" | "unavailable";
 
 export interface FindResult {
   kind: "raw";
@@ -206,7 +206,7 @@ export interface FindDeps {
   /** the FAA-filed plan for a callsign (injected: aircraftFindFiled.ts);
    *  "ladd" = an FAA LADD aircraft whose plan must not be shown; absent =
    *  no filed-plan feed */
-  filedPlan?: (callsign: string, hex: string | null) => FindFiledPlan | null | "ladd";
+  filedPlan?: (callsign: string, hex: string | null) => FindFiledPlan | null | "ladd" | "held";
 }
 
 export interface AircraftFinder {
@@ -280,14 +280,15 @@ export function createAircraftFinder(deps: FindDeps): AircraftFinder {
     /** a not-live answer carries the FAA-filed plan when one exists */
     const withPlan = (r: FindResult, callsigns: Array<string | null | undefined>): FindResult => {
       if (!deps.filedPlan) return { ...r, filed: "unavailable" };
-      let ladd = false;
+      let ladd = false, held = false;
       for (const cs of Array.from(new Set(callsigns.filter((c): c is string => !!c).map((c) => c.trim().toUpperCase())))) {
-        let p: FindFiledPlan | null | "ladd" = null;
+        let p: FindFiledPlan | null | "ladd" | "held" = null;
         try { p = deps.filedPlan(cs, r.hex); } catch (e) { lastError = errText(e); return { ...r, filed: "unavailable" }; }
         if (p === "ladd") { ladd = true; continue; }
+        if (p === "held") { held = true; continue; }
         if (p) return { ...r, filed_plan: p, filed: "found" };
       }
-      return { ...r, filed: ladd ? "withheld_ladd" : "none" };
+      return { ...r, filed: ladd ? "withheld_ladd" : held ? "held_private" : "none" };
     };
     const ageS = (ms: number) => Math.max(0, Math.round((now() - ms) / 100) / 10);
 

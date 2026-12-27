@@ -40,6 +40,7 @@ import { splitTrips, TRIP_GAP_SEC, type ArchivedFix, type Trip } from "./aircraf
 import { nearestAirport, airportByIdent } from "./airportsIndex";
 import { SwimPlanStore, startSfdps, sfdpsStatus, routePointsOf, SFDPS_ENV_PREFIX, type StoredSwimPlan } from "./swimSfdps";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { holdUnlistedPlan, PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
 import { swimEnvVarNames, swimProductsEnvStatus } from "./swimConnector";
 import { registerSwimCaptureRoutes, startSwimCapture, startSwimStoreKeep, runFlightRestrictionTextCheck } from "./swimCapture";
 import { bootFaaTfrList } from "./faaTfrList";
@@ -887,6 +888,9 @@ export interface PlanContext {
   /** FAA LADD privacy program membership (server/laddRegistry.ts): FAA-sourced
    *  plans are never served for these aircraft. Defaults to the shared registry. */
   isLadd?: (hex: string, callsign: string | null) => boolean;
+  /** flights whose filed plan is held back until the FAA's own private-aircraft list is in
+   *  place (server/filedPlanPrivacy.ts). Absent = none (production sets it). */
+  holdPlan?: PlanHold;
   /** FAA CIFP for SID/STAR expansion of filed route text; MUST NOT block
    *  (production: the shared store's peek()). Absent = procedures unresolved. */
   cifp?: (() => { idx: CifpIndex; cycle: { ident: string } } | null) | null;
@@ -1029,10 +1033,10 @@ export function filedCandidate(
   return {
     source: "FILED_FAA",
     label: pathEstimated
-      ? `FILED — FAA SWIM flight plan ${pair} (route text only; path drawn great-circle, estimated)`
+      ? `FILED — US flight plan ${pair} (route text only; path drawn great-circle, estimated)`
       : kind === "corridor"
-        ? `FILED — FAA SWIM flight plan ${pair} (route text names ${interior.length === 1 ? "1 fix" : `${interior.length} fixes`}; legs between them drawn direct)`
-        : `FILED — FAA SWIM flight plan ${pair}`,
+        ? `FILED — US flight plan ${pair} (route text names ${interior.length === 1 ? "1 fix" : `${interior.length} fixes`}; legs between them drawn direct)`
+        : `FILED — US flight plan ${pair}`,
     origin, destination,
     cruiseAltFt: cruise ?? typicalCruiseFt(len),
     cruiseAltEstimated: cruise == null,
@@ -1048,7 +1052,7 @@ export function filedCandidate(
         cifpCycle: cifp?.cycle.ident ?? null,
       },
     } : {}),
-    honesty: `Route FILED with the FAA (SWIM SFDPS${p.amendments ? `, amended ${p.amendments}×` : ""})` +
+    honesty: `Route as FILED for this flight${p.amendments ? ` (amended ${p.amendments}×)` : ""}` +
       (pathEstimated ? "; the message carried route text only, so the path between the filed airports is a great-circle estimate" : "") +
       (!pathEstimated && kind === "radial" ? "; some route points are INFERRED from fix-radial-distance tokens using the navaid's filed magnetic variation (typically within a few NM, not a surveyed fix)" : "") +
       (!pathEstimated && kind === "corridor" ? "; the route text names only one or two fixes, each placed at its FAA NASR position after checking it lies in the corridor between the filed airports (a same-named fix elsewhere is never used); the legs between them are drawn direct" : "") +
@@ -1147,15 +1151,17 @@ export async function resolveFlightPlan(qIn: PlanRequest, ctx: PlanContext): Pro
   // this aircraft's data, and the FAA's feed carries that obligation. Skip
   // the SWIM plan; non-FAA predictions (route DB, our own ADS-B history) stay.
   const ladd = (ctx.isLadd ?? ((h, c) => laddRegistry().isLadd(h, c)))(q.hex, cs);
+  const held = !ladd && !!cs && !!ctx.holdPlan?.(cs);
   const withLaddNote = (r: FlightPlanResponse): FlightPlanResponse =>
-    ladd ? { ...r, honesty: `${r.honesty} ${LADD_WITHHELD_NOTE}`, privacy: "LADD" } : r;
+    ladd ? { ...r, honesty: `${r.honesty} ${LADD_WITHHELD_NOTE}`, privacy: "LADD" }
+      : held ? { ...r, honesty: `${r.honesty} ${PLAN_HELD_NOTE}` } : r;
   if (!cs) return withLaddNote(noneResponse(q, "the aircraft broadcasts no callsign, so there is no route to look up", now));
   const pos: LatLon | null = q.lat != null && q.lon != null ? { lat: q.lat, lon: q.lon } : null;
   const obsAltM = q.altFt != null ? q.altFt / FT_PER_M : null;
 
   let cand: Candidate | null = null;
   let noneReason = "";
-  const filed = ladd ? null : ctx.swim.lookup(cs, now);
+  const filed = ladd || held ? null : ctx.swim.lookup(cs, now);
   if (filed) cand = filedCandidate(filed, airportRefFromIdent, ctx.cifp ? ctx.cifp() : null);
   if (!cand) {
     // route DB and the (bounded, cached) history scan run concurrently
@@ -1397,7 +1403,7 @@ export function getFlightPlanContext(): PlanContext {
     onAmended: (plan, detail) => {
       if (!plan.callsign) return;
       for (const t of tracker.forCallsign(plan.callsign)) {
-        if (laddRegistry().isLadd(t.hex, plan.callsign)) continue; // FAA data, LADD aircraft
+        if (laddRegistry().isLadd(t.hex, plan.callsign) || holdUnlistedPlan(plan.callsign)) continue; // its filed plan is not shown
         tracker.addEvent(t, "PLAN_AMENDED", detail, Date.now());
       }
     },
@@ -1412,6 +1418,7 @@ export function getFlightPlanContext(): PlanContext {
     recentFixes: (hex) => recentTrackCached("aircraft", hex),
     cifp: () => sharedCifpStore().peek(),
     versions,
+    holdPlan: holdUnlistedPlan,
   };
   return defaultCtx;
 }

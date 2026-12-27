@@ -21,6 +21,7 @@ import {
 import { SwimPlanStore, handleSfdpsPayload, lightFlight, type SwimFlightMessage } from "./swimSfdps";
 import { MIN_FREE_BYTES } from "./globalScopes";
 import { LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { PLAN_HELD_NOTE } from "./filedPlanPrivacy";
 import { readHeapGauges } from "./heapDiag";
 import { destinationPoint, haversineNm, initialBearingDeg, interpolateGC, type LatLon } from "../shared/flightPlanGeometry";
 
@@ -807,6 +808,15 @@ test("LADD: nothing FAA-sourced is served, and the answer is the same whether or
   const empty = wired();
   const none = await resolvePlanHistory(q(), ctxFor(empty, { recent: fixes, now: T0 + 19 * MIN, isLadd: () => true }));
   assert.deepEqual({ ...none, generatedAt: 0 }, { ...r, generatedAt: 0 });
+  // held back until the FAA's own list is in place: nothing served, the same answer with or without versions
+  const hold = { isLadd: () => false };
+  const held = await resolvePlanHistory(q(), { ...ctxFor(w, { recent: fixes, now: T0 + 19 * MIN, ...hold }), holdPlan: () => true }, { allGeometry: true, searchArchive: true });
+  const heldNone = await resolvePlanHistory(q(), { ...ctxFor(empty, { recent: fixes, now: T0 + 19 * MIN, ...hold }), holdPlan: () => true });
+  assert.equal(held.source, "NONE");
+  assert.ok(held.honesty.includes(PLAN_HELD_NOTE));
+  assert.equal(held.privacy, undefined, "the owner is not said to have asked");
+  for (const leak of ["SNS", "PXN", "KLAX", "KSFO", "24000"]) assert.ok(!JSON.stringify(held).includes(leak), `leaked ${leak}`);
+  assert.deepEqual({ ...heldNone, generatedAt: 0 }, { ...held, generatedAt: 0 });
   // not LADD: the same aircraft's versions are served, with no privacy field
   const open = await resolvePlanHistory(q(), ctxFor(w, { recent: fixes, now: T0 + 19 * MIN, isLadd: () => false }));
   assert.equal(open.source, "FILED_FAA");
@@ -822,7 +832,7 @@ test("no versions: said plainly, with the reason (no callsign, no FAA plan, reco
   const w = wired();
   const noPlan = await resolvePlanHistory(q(), ctxFor(w));
   assert.equal(noPlan.source, "NONE");
-  assert.match(noPlan.honesty, /no FAA SWIM flight plan is held for SKW5000/);
+  assert.match(noPlan.honesty, /no US flight plan is held for SKW5000/);
   assert.match(noPlan.honesty, /add archive=1/);
   const noCs = await resolvePlanHistory(parsePlanQuery(HEX, {}) as ReturnType<typeof q>, ctxFor(w));
   assert.match(noCs.honesty, /broadcasts no callsign/);

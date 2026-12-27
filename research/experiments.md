@@ -127544,3 +127544,14 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+## 2026-12-27 (asked for after the filed-route release, Sun) [REPAIR] — FILED PLANS FOLLOW THE FEED'S OWN AGREEMENT: airline flights only until the FAA's monthly private-aircraft list is in place, and no filed plan is presented as FAA data (server/filedPlanPrivacy.ts new; server/industryLadd.ts and the laddRegistry.ts hook taken unchanged from the open position-reports change, #2213; filed-plan texts on the server and the card) (v1.0.1820)
+READ: "SWIM Cloud Distribution Service, Service Access Agreement v1.0" (support.swim.faa.gov, read 2026-12-27). (a) Privacy Policies: nothing, history included, may be displayed or distributed for an aircraft on the LADD list; the list to use is the IndustryLADD download, applied within five business days of its monthly publication; it is for general aviation and on-demand aircraft, by registration, call sign or flight number. (b) Using our Services: redistributed information may not be characterized as FAA data. (c) SCDS Usage Standards: tell users of the acceptable use.
+BEFORE: listed aircraft were known only from what community receivers saw, so one they had not seen could have its plan shown; and the texts said "FAA SWIM flight plan", "filed with the FAA", "FAA FILED PLAN".
+CHANGE: (1) while the list is missing or out of date, a filed plan is shown only for a scheduled airline's flight number (117 codes; an operator not in the table is held back, never shown by mistake). Asked at every place a filed plan is served: Find, the filed route, the planned route, plan versions, procedures, and the amendment events. A held flight gets the same answer whether or not a plan exists, and is not told its owner asked for privacy. The route prediction for a live plane is unchanged. (2) When the list is in date it decides and this rule steps aside; no further change is needed. (3) Texts say "filed flight plan"; the card adds "Not for navigation or flight safety."
+KEPT: the wire value FILED_FAA, which older clients read. NOT IN THIS CHANGE: the traffic-management and notices texts, which come under the same agreement and still name the FAA.
+COST, said plainly: no filed route for private, charter and fractional flights (N-numbers, NetJets) until the list is there.
+NOT KNOWN: whether the FAA reads the airline-only rule as enough. It rests on the agreement's own words for who the list covers.
+TESTS: filedPlanPrivacy.test.ts 6 new, two more cases in the LADD tests of flightPlans and flightPlanVersions; expected wording updated in 8 assertions, none loosened.
+ROLLBACK: revert.
+STARVED: no.

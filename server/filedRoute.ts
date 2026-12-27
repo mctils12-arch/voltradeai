@@ -25,6 +25,7 @@ import {
   airportRefFromIdent, capPoints, filedCandidate, type AirportRef, type FlightPlanResponse,
 } from "./flightPlans";
 import { LADD_WITHHELD_NOTE } from "./laddRegistry";
+import { PLAN_HELD_NOTE, type PlanHold } from "./filedPlanPrivacy";
 import { estimateVerticalProfile, polylineLengthNm, typicalCruiseFt } from "../shared/flightPlanGeometry";
 
 export interface FiledTimes {
@@ -45,27 +46,30 @@ export type FiledRouteResponse = FlightPlanResponse & { filed: FiledTimes | null
 export interface FiledRouteDeps {
   store: () => FiledPlanStore;
   isLadd: LaddCheck;
+  /** flights held back until the FAA's own private-aircraft list is in place (filedPlanPrivacy.ts) */
+  hold?: PlanHold;
   /** the loaded CIFP index for SID/STAR expansion, null when none (never blocks) */
   cifp?: () => Parameters<typeof filedCandidate>[2];
   resolveAirport?: (id: string | null) => AirportRef | null;
   now?: () => number;
 }
 
-export const FILED_NOT_LIVE = "This is the route filed with the FAA, not a tracked position: no live signal from this aircraft is used.";
+export const FILED_NOT_LIVE = "This is the filed route, not a tracked position: no live signal from this aircraft is used. Not for navigation or flight safety.";
 
 export function filedRoute(ident: string, hex: string | null, deps: FiledRouteDeps): FiledRouteResponse {
   const now = (deps.now ?? Date.now)();
-  const none = (reason: string, ladd = false): FiledRouteResponse => ({
+  const none = (reason: string, ladd = false, held = false): FiledRouteResponse => ({
     hex: hex ?? "", callsign: ident, source: "NONE",
-    label: ladd ? "Filed plan not shown (FAA LADD privacy program)" : `No FAA flight plan on file for ${ident}`,
+    label: ladd ? "Filed plan not shown (FAA LADD privacy program)" : held ? "Filed plan not shown yet (airline flights only for now)" : `No US flight plan on file for ${ident}`,
     origin: null, destination: null, cruiseAltFt: null, cruiseAltEstimated: true,
     points: [], originalPoints: null, deviation: { state: "UNKNOWN", crossTrackNm: null, since: null },
     events: [], fetchedAt: now, ageSec: 0, honesty: reason, pathEstimated: false, routeKind: null,
     terminalVectoring: false, filed: null, ...(ladd ? { privacy: "LADD" as const } : {}),
   });
-  const p = lookupFiledPlan(deps.store(), deps.isLadd, ident, hex, now);
+  const p = lookupFiledPlan(deps.store(), deps.isLadd, ident, hex, now, deps.hold);
   if (p === "ladd") return none(`No route is drawn. ${LADD_WITHHELD_NOTE}`, true);
-  if (!p) return none(`No route is drawn: the FAA feed holds no flight plan for ${ident} right now. It covers flights in US-controlled airspace, usually from a few hours before departure.`);
+  if (p === "held") return none(`No route is drawn. ${PLAN_HELD_NOTE}`, false, true);
+  if (!p) return none(`No route is drawn: no US flight plan for ${ident} is held right now. Plans cover flights in US-controlled airspace, usually from a few hours before departure.`);
   const filed: FiledTimes = {
     callsign: p.callsign as string, departureMs: p.departureTime, arrivalMs: p.arrivalTime ?? null,
     arrivalActual: !!p.arrivalTimeActual, status: p.flightStatus, phase: filedPhase(p, now), updatedMs: p.updatedAt,
@@ -74,7 +78,7 @@ export function filedRoute(ident: string, hex: string | null, deps: FiledRouteDe
   const cand = filedCandidate(p, resolve, deps.cifp?.() ?? null);
   if (!cand) {
     // on file, but an airport we cannot place: the times are still real
-    return { ...none(`${p.departure ?? "?"} to ${p.arrival ?? "?"} is on file with the FAA, but its route could not be placed on the map.`),
+    return { ...none(`${p.departure ?? "?"} to ${p.arrival ?? "?"} is on file, but its route could not be placed on the map.`),
       label: `Filed ${p.departure ?? "?"} to ${p.arrival ?? "?"} · route not placed`, filed };
   }
   const cruiseFt = cand.cruiseAltFt ?? typicalCruiseFt(polylineLengthNm(cand.points));
