@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
-import { arc, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, profilePaths, trackGeometry, zoneCrossings } from "./data";
+import { ahead, arc, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_FRAME_MS } from "./quality";
@@ -86,10 +86,15 @@ test("a flight first heard in the air is drawn back to its departure airport, al
   for (let i = 1; i < line.length; i++) assert.ok(line[i][0] > line[i - 1][0], "never doubles back");
   assert.ok(line.some((p) => p[1] > 35.05), "follows the route, not a ruler");
 });
-test("a filed point past the plane or far to the side is skipped: the line never overshoots", () => {
-  const f = buildFlight(eastward(100, 160, () => 11000))!, first = f.samples[0].lon;
-  const line = leadIn(f, CLT, [CLT, { lat: 35.1, lon: -72 }, { lat: 35.2, lon: first + 1.5 }, { lat: 38, lon: first - 1 }, { lat: 33, lon: -50 }])!;
-  assert.ok(line.every((p) => p[0] <= first + 1e-6 && p[1] < 35.6)); assert.ok(line.some((p) => p[0] === -72));
+test("a plane cleared off its filed line gets one smooth line to where it was first heard, without a turn back", () => {
+  const f = buildFlight(eastward(100, 160, () => 11000))!, first = f.samples[0];
+  // the filed line runs 1.2 degrees north of what was flown
+  const route = Array.from({ length: 40 }, (_, i) => ({ lon: -80 + i, lat: 35 + Math.min(1.2, i * 0.3) })), line = leadIn(f, CLT, route)!;
+  const end = line[line.length - 1]; assert.ok(Math.abs(end[0] - first.lon) < 1e-6 && Math.abs(end[1] - first.lat) < 1e-6);
+  for (let i = 1; i < line.length; i++) { assert.ok(line[i][0] > line[i - 1][0]); assert.ok(Math.abs(line[i][1] - line[i - 1][1]) < 0.35, "no corner"); }
+  // from far out the filed route starts at the plane
+  const rest = ahead(route, { lon: -60.2, lat: 35.4 }); assert.equal(rest.points[0].lon, -60.2); assert.ok(rest.points.slice(1).every((p) => p.lon > -60.2));
+  assert.equal(ahead(route, null).points.length, 40);
 });
 test("no line is made up when the recording shows the departure, or a departure from somewhere else", () => {
   const climb = (i: number) => (i === 0 ? null : Math.min(11000, i * 600));

@@ -8,7 +8,7 @@ import { Plane, type PlaneSeed, type Trip, type TripPort } from "./plane";
 import type { FleetLink, FleetOut } from "./fleet";
 import { cleanQuery } from "./fleetCore";
 import {
-  KT_PER_MS, ago, departedAt, duration, feet, knots, nm, placeClock, placeClockDay, profilePaths, progress, readingAt, trackNotes,
+  KT_PER_MS, ago, ahead, departedAt, duration, feet, knots, nm, placeClock, placeClockDay, profilePaths, progress, readingAt, trackNotes,
   type Flight, type TrackNote,
 } from "./data";
 
@@ -67,7 +67,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   let origin = Date.now();
   const view = makeMap($("map"), () => (Date.now() - origin) / 1000), map = view.map;
   let plane: Plane | null = null, follow = false, snap: Snap = "peek", zonesOn = false, zonesAuto = "", detailsOn = kept(DETAILS) !== "off";
-  let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, shownPlan: { points: { lon: number; lat: number }[] } | null = null, seenPlane = false;
+  let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, shownPlan: { points: { lon: number; lat: number }[] } | null = null, shownRest = -1, seenPlane = false;
 
   // ── planes around the view, worked out in their own thread ──
   const fleet = makeFleet((f) => {
@@ -233,9 +233,11 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       const bar = document.querySelector<HTMLElement>("#route .bar")!; bar.hidden = pr == null;
       if (pr != null) { (bar.children[0] as HTMLElement).style.width = `${pr * 100}%`; (bar.children[1] as unknown as HTMLElement).style.left = `${pr * 100}%`; }
     }
-    if (shownPlan !== (has ? plan : null)) {
-      shownPlan = has ? plan : null; let last = NaN;
-      view.setRoute((shownPlan?.points ?? []).map((q: { lon: number; lat: number }): [number, number] => { last = Number.isNaN(last) ? q.lon : q.lon - Math.round((q.lon - last) / 360) * 360; return [last, q.lat]; }));
+    // from far out only what is still to fly: behind the plane is the track
+    const rest = ahead(has ? plan!.points : [], p.live && p.current ? p.position : null);
+    if (shownPlan !== (has ? plan : null) || shownRest !== rest.i) {
+      shownPlan = has ? plan : null; shownRest = rest.i; let last = NaN;
+      view.setRoute(rest.points.map((q): [number, number] => { last = Number.isNaN(last) ? q.lon : q.lon - Math.round((q.lon - last) / 360) * 360; return [last, q.lat]; }));
     }
     const filed = plan?.source === "FILED_FAA";
     set("why", p.past && !p.stale ? "" : st.status === "loading" ? "Looking for its route" : st.status === "error" ? "Couldn't load the route. Trying again."
@@ -268,7 +270,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   }
   /** what the line shows of the start: recorded, filed, or not known */
   const began = (p: Plane, f: Flight) => {
-    if (p.lead) return `The start wasn't recorded, so its ${p.planState.plan?.source === "FILED_FAA" ? "filed" : "usual"} route from ${p.from?.code || "the airport"} is dashed. `;
+    if (p.lead) return `The start wasn't recorded: the dashed line from ${p.from?.code || "the airport"} is an estimate along its ${p.planState.plan?.source === "FILED_FAA" ? "filed" : "usual"} route. `;
     return !f.samples[0].gap && f.samples[0].altM > 3000 && !p.from ? "It was already in the air when the recording starts, and no route is known. " : "";
   };
   const fact = (k: string, v: string | null | undefined) => (v ? `<div><dt>${esc(k)}</dt><dd class="num">${esc(v)}</dd></div>` : "");

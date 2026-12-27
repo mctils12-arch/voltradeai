@@ -198,6 +198,17 @@ export function arc(p: Spot, q: Spot): Line {
 /** Every stretch without signal as a line: the shortest way between its two ends. */
 export const gapLines = (f: Flight): Line[] => f.breaks.map((b) => arc(f.samples[b - 1], f.samples[b]));
 
+const nearestOn = (route: readonly Spot[], s: Spot): { i: number; d: number } => {
+  let i = -1, d = Infinity;
+  route.forEach((p, k) => { const m = distMeters(p.lat, p.lon, s.lat, s.lon); if (m < d) { d = m; i = k; } });
+  return { i, d };
+};
+/** the route still to fly, from the plane on */
+export function ahead(route: readonly Spot[], at: Spot | null): { i: number; points: readonly Spot[] } {
+  const { i } = at ? nearestOn(route, at) : { i: -1 };
+  return at && i >= 0 ? { i, points: [at, ...route.slice(i + 1)] } : { i: -1, points: route };
+}
+
 /** The part before the first recorded fix: from the departure airport along the filed route
  *  to where the recording begins. Null when the recording shows the departure itself, or
  *  shows the plane leaving from somewhere else (then the route belongs to another flight). */
@@ -208,16 +219,18 @@ export function leadIn(f: Flight | null, origin: Spot | null, route: readonly Sp
   if (far < 4000) return null;
   const later = f.samples.find((x) => x.t >= s.t + 180);
   if (far > 60_000 && s.altM < 1200 && later && !later.gap && later.altM > s.altM + 150) return null;
-  // the route's points on the way there: each one nearer the plane than the last, and none far
-  // to the side or past it, so the line never overshoots and doubles back
-  const via: Spot[] = [];
-  let left = far;
-  for (const p of route) {
-    const gone = distMeters(origin.lat, origin.lon, p.lat, p.lon), rest = distMeters(p.lat, p.lon, s.lat, s.lon);
-    if (gone < 2000 || rest < 2000 || rest >= left || gone + rest > far * 1.06 + 20_000) continue;
-    via.push(p); left = rest;
+  // the route as far as the point nearest the plane, moved over a little more at every step so
+  // that it ends at the plane: planes are cleared off their filed line, and a line that kept to
+  // it would turn back at the end
+  const at = nearestOn(route, s), via = at.d < 300_000 ? route.slice(0, at.i + 1).filter((p) => distMeters(origin.lat, origin.lon, p.lat, p.lon) > 2000) : [];
+  const stops: Spot[] = [origin], turnTo = (lon: number, ref: number) => lon - Math.round((lon - ref) / 360) * 360;
+  if (via.length > 1) {
+    const end = via[via.length - 1], dLat = s.lat - end.lat, dLon = turnTo(s.lon, end.lon) - end.lon;
+    const run = [0]; via.forEach((p, i) => { const q = i ? via[i - 1] : origin; run.push(run[i] + distMeters(q.lat, q.lon, p.lat, p.lon)); });
+    via.slice(0, -1).forEach((p, i) => { const u = run[i + 1] / run[run.length - 1]; stops.push({ lat: p.lat + dLat * u, lon: p.lon + dLon * u }); });
   }
-  const stops: Spot[] = [origin, ...via, s], out: Line = [];
+  stops.push(s);
+  const out: Line = [];
   for (let i = 1; i < stops.length; i++) {
     const part = arc(stops[i - 1], stops[i]), turn = out.length ? Math.round((part[0][0] - out[out.length - 1][0]) / 360) * 360 : 0;
     out.push(...part.slice(out.length ? 1 : 0).map(([lon, lat]): [number, number] => [lon - turn, lat]));
