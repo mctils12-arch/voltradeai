@@ -429,3 +429,16 @@ test("feedsWithSavedData counts the rows that hold data, and says nothing before
   assert.equal(feedsWithSavedData(null), null);
   assert.equal(feedsWithSavedData({ streams: [{ health: "live" }, { health: "recent" }, { health: "stale" }, { health: "no-data" }] }), 3);
 });
+
+test("our own operating records are listed but never shown (2026-12-27)", async () => {
+  const mdir = tmp(); const base = tmp();
+  for (const name of ["waitlist", "apiusage"]) {
+    fs.writeFileSync(path.join(mdir, `${name}.json`), JSON.stringify({ stream: name, source: "own", cadence: "event" }));
+    fs.mkdirSync(path.join(base, name));
+    fs.writeFileSync(path.join(base, name, "2026-07-04.jsonl"), JSON.stringify({ email: "someone@example.com" }) + "\n");
+  }
+  const inv = await buildStreamsInventory(base, mdir, Date.parse("2026-07-06T12:00:00Z"));
+  assert.equal(inv.streams.length, 2, "still listed");
+  for (const s of inv.streams) { assert.equal(s.latest_peek, null); assert.equal(s.records_newest_file, null); }
+  assert.ok(!JSON.stringify(inv).includes("someone@example.com"));
+});
