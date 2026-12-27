@@ -1447,6 +1447,11 @@
    "source": "server-live",
    "route": "/api/data/air-monitors",
    "note": "server/airNowMonitors.ts, AirNow HourlyAQObs polled hourly, 24 h in memory"
+  },
+  "snow_depth": {
+   "source": "server-live",
+   "route": "/api/data/snow-depth",
+   "note": "server/snotelStations.ts, NRCS AWDB hourly poll, 30 daily values in memory"
   }
  }
 }

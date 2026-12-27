@@ -120,6 +120,14 @@ export function fmtInches(inches: number | null | undefined, digits = 2, system:
     : `${(Number(inches) * 25.4).toFixed(0)} mm`;
 }
 
+/** Snow depth & similar lengths in centimetres → "81 cm" | "32 in" (2026-12-16, snow_depth layer). */
+export function fmtCentimeters(cm: number | null | undefined, digits = 0, system: UnitSystem = current): string {
+  if (bad(cm)) return "no data";
+  return system === "imperial"
+    ? `${(Number(cm) / 2.54).toFixed(digits)} in`
+    : `${Number(cm).toFixed(digits)} cm`;
+}
+
 /** Speed in m/s → "3.0 m/s" | "6.7 mph". */
 export function fmtMetersPerSec(ms: number | null | undefined, system: UnitSystem = current): string {
   if (bad(ms)) return "no data";
