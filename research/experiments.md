@@ -127544,3 +127544,17 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+## 2026-12-27 (follow-up to the filed-route change, Sun) [REPAIR] — FILED PLANS WERE THROWN AWAY BY THE MESSAGE THAT CONFIRMS THEM (server/swimSfdps.ts, server/aircraftFindFiled.ts, their tests) (v1.0.1819)
+FOUND: checking v1.0.1817 live. Of 8 airline flights read at about 23:31Z and again after, most answered with a route and NO times; DAL338 had departure 21:23Z and ETA 03:24Z at 23:31Z and neither at 23:37Z, in one server process (planStoreSize 4,9xx, no restart between). KLM628, heading out over the Atlantic, was on file at 23:34Z and gone two minutes later.
+CAUSE (1): SFDPS message type HX was read as a CANCELLATION. The FAA's SFDPS Data Consumer Reference Manual v2.1.4, section 2.1, calls it "Converted Route Information", re-sent with each FH (plan) and AH (amendment). So every plan was removed moments after it was stored and rebuilt from track and handoff messages without its times, tail number or requested altitude. 12,729 HX messages in the first 20 minutes read, against 2,312 FH and 9,632 AH. The reading dates from the reader's first version, written before a live message had been seen; its test pinned the wrong meaning.
+CAUSE (2): fdpsFlightStatus DROPPED was treated as a cancellation too. The FIXM US extension defines it as "data updates terminated before the flight landed"; whether it is still airborne is unknown. That is a flight leaving radar over an ocean, the very case the filed route exists for.
+CAUSE (3), smaller: DH (departure), which carries the actual departure and the ETA it gives, took the light path that reads no times.
+CHANGE: HX keeps the plan, refreshes it, takes the light path (its fixes are not stored: a route swap between the filed text and the converted fixes would count as an amendment each time) and is never an amendment. DROPPED keeps the plan until 90 min past its ETA, or 2 h after the last message with no ETA. DH gets the full parse. CANCELLED and COMPLETED still remove a plan.
+TEST THAT CHANGED MEANING, said plainly: two assertions expected HX to cancel. They now expect a CANCELLED status to, and HX not to; nothing was removed or loosened.
+DOWNSTREAM: the plan of a live plane also stops flickering back to a plan with no times; plan versions (flightPlanVersionStore) see one long-lived plan in place of a removed and rebuilt one, so "ended" counts fall and per-flight version counts can rise; full parses fall by the HX count (about 12,700 of 26,000 in 20 min).
+PRIOR: 85% that within 30 minutes of the deploy at least 8 of 10 airline flights read from /api/data/aircraft/filed/ carry both times (before: 1 to 2 of 6).
+TESTS: 4 new, 266 of 266 in the plan, find, procedures and SWIM files; tsc ratchet 5 <= 5.
+NOT DONE: the plan store is still empty after a restart and refills from the feed, so a flight already out of radar at a deploy has no plan until it is heard of again.
+ROLLBACK: revert.
+STARVED: no.

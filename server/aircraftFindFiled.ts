@@ -41,7 +41,7 @@ const RANK: Record<FiledPhase, number> = { underway: 0, upcoming: 1, undated: 2,
 
 /** The one plan to show for an aircraft with no signal, or null. */
 export function pickFiledPlan(plans: readonly StoredSwimPlan[], now: number): StoredSwimPlan | null {
-  const open = plans.filter((p) => p.callsign && !/CANCEL|DROPPED|COMPLETED/i.test(p.flightStatus || ""));
+  const open = plans.filter((p) => p.callsign && !/CANCEL|COMPLETED/i.test(p.flightStatus || ""));
   const key = (p: StoredSwimPlan): [number, number] => {
     const ph = filedPhase(p, now);
     // under way: the latest departure; upcoming: the soonest; ended: the latest

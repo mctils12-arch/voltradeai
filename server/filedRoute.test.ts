@@ -89,6 +89,7 @@ test("phases come from the filed times and status, with grace at both ends", () 
 
 test("cancelled plans are never offered", () => {
   assert.equal(filedRoute("N843S", null, deps(store({ flightStatus: "CANCELLED" }))).source, "NONE");
+  assert.equal(filedRoute("N843S", null, deps(store({ flightStatus: "DROPPED" }))).source, "FILED_FAA", "radar updates stopping is the no-signal case itself");
 });
 
 // ── by tail number ──────────────────────────────────────────────────────────
