@@ -57,8 +57,10 @@ export type LineFamily = "power" | "pipeline" | "cable" | "road" | "rail" | "air
 
 /** How a line's importance (0..1) is read from its own catalogued fields. */
 export type ImportanceRule =
-  /** a number field (`scale` multiplies it first, e.g. kV→V); `stops` map value → importance; missing/≤0 → 0 */
-  | { kind: "numeric"; field: string; stops: ReadonlyArray<readonly [number, number]>; scale?: number }
+  /** a number field (`scale` multiplies it first, e.g. kV→V); `stops` map value → importance; missing/≤0 → 0.
+   *  `list`: the field may hold several numbers ("345000;138000", OSM's tag for towers carrying two circuits);
+   *  the highest is read */
+  | { kind: "numeric"; field: string; stops: ReadonlyArray<readonly [number, number]>; scale?: number; list?: boolean }
   /** a categorical field; values not listed (and a missing field) → `fallback` */
   | { kind: "match"; field: string; values: Readonly<Record<string, number>>; fallback: number }
   /** the first rule whose field is present on the feature wins; none present → 0 */
@@ -92,6 +94,36 @@ function fieldNumber(field: string, scale = 1): unknown[] {
   return scale === 1 ? n : ["*", scale, n];
 }
 
+/** most values one tag is read for; OSM voltage lists run to four on a handful of corridors */
+const LIST_MAX = 4;
+
+/** The highest number in a ";"-separated tag, -1 when there is none ("345000;138000" → 345000, "yes" → -1). */
+export function highestOfTag(v: unknown): number {
+  if (v === undefined || v === null) return -1;
+  let best = -1;
+  for (const part of String(v).split(";").slice(0, LIST_MAX)) {
+    const n = Number(part.trim());
+    if (part.trim() !== "" && Number.isFinite(n)) best = Math.max(best, n);
+  }
+  return best;
+}
+
+/**
+ * highestOfTag as a MapLibre expression. Before 2026-12-27 the grid read the
+ * tag with a bare to-number, so every line tagged with two voltages came out
+ * "untagged": hidden below z8, thin and dashed above it, in the middle of a
+ * solid 345 kV corridor (a third of the ≥230 kV length around Dallas).
+ */
+export function highestOfTagExpression(field: string): unknown[] {
+  const at = (i: number): unknown[] => {
+    const s = `s${i}`, cut = ["index-of", ";", ["var", s]], num = (x: unknown) => ["to-number", x, -1];
+    if (i === LIST_MAX - 1) return ["case", ["<", cut, 0], num(["var", s]), num(["slice", ["var", s], 0, cut])];
+    return ["case", ["<", cut, 0], num(["var", s]),
+      ["let", `s${i + 1}`, ["slice", ["var", s], ["+", cut, 1]], ["max", num(["slice", ["var", s], 0, cut]), at(i + 1)]]];
+  };
+  return ["case", ["has", field], ["let", "s0", ["to-string", ["get", field]], at(0)], -1];
+}
+
 /** MapLibre expression → importance in [0, 1]. Never uses ["zoom"] (safe inside a zoom stop). */
 export function importanceExpression(rule: ImportanceRule): unknown {
   switch (rule.kind) {
@@ -99,7 +131,7 @@ export function importanceExpression(rule: ImportanceRule): unknown {
       return clamp01(rule.value);
     case "numeric": {
       const stops = [...rule.stops].sort((a, b) => a[0] - b[0]);
-      const v = fieldNumber(rule.field, rule.scale ?? 1);
+      const v = rule.list ? highestOfTagExpression(rule.field) : fieldNumber(rule.field, rule.scale ?? 1);
       // ≤ 0 (missing, unparseable, "0") is untagged → the lowest tier, never guessed
       return ["case", ["<=", v, 0], 0,
         ["interpolate", ["linear"], v, ...stops.flatMap(([x, y]) => [x, clamp01(y)])]];
@@ -133,7 +165,7 @@ export function importanceOf(rule: ImportanceRule, props: Record<string, unknown
     case "const":
       return clamp01(rule.value);
     case "numeric": {
-      const raw = Number(p[rule.field]);
+      const raw = rule.list ? highestOfTag(p[rule.field]) : Number(p[rule.field]);
       const v = Number.isFinite(raw) ? raw * (rule.scale ?? 1) : -1;
       if (v <= 0) return 0;
       const stops = [...rule.stops].sort((a, b) => a[0] - b[0]);
@@ -329,7 +361,7 @@ export function registeredLineStyles(): ReadonlyArray<{ pattern: string; spec: L
 
 /** Part 15.1 conventions, stated once (the Legend and new layers read these words). */
 export const LINE_FAMILY_CONVENTIONS: Readonly<Record<string, string>> = {
-  power: "Power lines: yellow ≥230 kV, sky 100–230 kV, slate <100 kV; voltage untagged = violet dashed; width grows with voltage.",
+  power: "Power lines: yellow ≥230 kV, sky 100–230 kV, light grey <100 kV; voltage untagged = violet dashed; a line tagged with two voltages is drawn at the higher; width grows with voltage.",
   pipeline: "Pipelines: colour = what it carries (crude near-black and oil dark brown, drawn slightly heavier with a light halo; gas orange); dashed/dotted = not operating, in the type's own colour; width grows with diameter / trunk class.",
   cable: "Submarine cables: cyan fibre, violet telephone, magenta telecom, amber power; dashed = disused, dotted = planned; thinner than pipelines and never solid-black.",
   boundary: "Borders: grey; time zones: violet; both stay thin reference lines under the infrastructure.",
@@ -337,7 +369,7 @@ export const LINE_FAMILY_CONVENTIONS: Readonly<Record<string, string>> = {
 
 const POWER_BASE: LineStyleSpec = {
   family: "power", label: "Power line",
-  importance: { kind: "numeric", field: "voltage", stops: [[33000, 0.1], [69000, 0.25], [138000, 0.45], [230000, 0.62], [345000, 0.8], [500000, 0.95], [765000, 1]] },
+  importance: { kind: "numeric", field: "voltage", stops: [[33000, 0.1], [69000, 0.25], [138000, 0.45], [230000, 0.62], [345000, 0.8], [500000, 0.95], [765000, 1]], list: true },
   width: { zooms: [3, 7, 12], minor: [0.5, 0.7, 1.0], major: [1.4, 2.4, 3.8] },
   lod: { from: 6, full: 9, minorOpacity: 0.35 },
   trace: { keys: ["name", "ref"] },

@@ -2,11 +2,11 @@
 //   NODE_OPTIONS="--import ./scripts/testDataDir.mjs" npx tsx --test client/src/lib/lineHierarchy.test.ts
 import test from "node:test";
 import assert from "node:assert/strict";
-import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { validateStyleMin, createExpression } from "@maplibre/maplibre-gl-style-spec";
 import {
   importanceOf, importanceExpression, lineWidthExpression, lineOpacityExpression, scaleOpacity, haloLayerDef, lineLabelLayerDef,
   registerLineStyle, lineSpecFor, registeredLineStyles, POWER_LINE_STYLE, HIFLD_LINE_STYLE, PIPELINE_LINE_STYLE, CABLE_LINE_STYLE,
-  LINE_FAMILY_CONVENTIONS, type LineStyleSpec,
+  LINE_FAMILY_CONVENTIONS, highestOfTag, highestOfTagExpression, type LineStyleSpec,
 } from "./lineHierarchy.ts";
 import { pipelineLayerDef, pipelineHaloLayerDef, pipelineLabelLayerDef, PIPE_SUBSTANCE_COLOR } from "./pipelines.ts";
 import { cableLayerDefs, CABLE_TYPE_COLOR } from "./submarineCables.ts";
@@ -26,7 +26,10 @@ test("importance comes from the catalogued field only; untagged is the lowest ti
   const r = POWER_LINE_STYLE.importance;
   assert.equal(importanceOf(r, {}), 0);
   assert.equal(importanceOf(r, { voltage: "" }), 0);
-  assert.equal(importanceOf(r, { voltage: "138000;69000" }), 0, "multi-value tag is unparseable → untagged, not averaged");
+  // 2026-12-27: a tag listing two circuits is ranked by its highest listed one (still a tagged value, never an
+  // average or a guess). Reading it as untagged cut holes in solid 345 kV corridors.
+  assert.equal(importanceOf(r, { voltage: "138000;69000" }), importanceOf(r, { voltage: 138000 }));
+  assert.equal(importanceOf(r, { voltage: "yes" }), 0, "a tag with no number in it stays untagged");
   assert.ok(importanceOf(r, { voltage: 765000 }) > importanceOf(r, { voltage: 345000 }));
   assert.ok(importanceOf(r, { voltage: 345000 }) > importanceOf(r, { voltage: 138000 }));
   assert.ok(importanceOf(r, { voltage: 138000 }) > importanceOf(r, { voltage: 69000 }));
@@ -155,4 +158,19 @@ test("tier widths (class-split layers): zoom-only, ordered hv > mv > low > untag
     assert.ok((w("hv")[i] as number) > (w("mv")[i] as number) && (w("mv")[i] as number) > (w("low")[i] as number) && (w("low")[i] as number) > (w("unknown")[i] as number) - 1e-9);
   }
   assert.deepEqual(w("unknown"), ["interpolate", ["linear"], ["zoom"], 3, 0.5, 7, 0.7, 12, 1]);
+});
+
+test("the grid reads a two-voltage tag at its highest circuit, in the map expression and in JS alike", () => {
+  const made = createExpression(highestOfTagExpression("voltage") as never) as { result: string; value: { evaluate(g: object, f: object): unknown } };
+  assert.equal(made.result, "success", JSON.stringify(made.value));
+  const cases: Array<[unknown, number]> = [
+    ["345000;138000", 345000], ["138000;345000", 345000], ["138000; 69000", 138000], ["500000;230000;115000", 500000],
+    ["138000;0", 138000], ["138000;", 138000], ["69000;yes;230000", 230000], [230000, 230000], ["765000", 765000],
+    ["12470;7200;4160;2400", 12470], ["yes", -1], [undefined, -1],
+  ];
+  for (const [tag, want] of cases) {
+    const properties = tag === undefined ? {} : { voltage: tag };
+    assert.equal(highestOfTag(tag), want, `js ${tag}`);
+    assert.equal(made.value.evaluate({ zoom: 5 }, { type: 2, properties }), want, `map ${tag}`);
+  }
 });

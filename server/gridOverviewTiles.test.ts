@@ -1,0 +1,94 @@
+// THE CONTINENT-WIDE GRID FILES HOLD WHOLE LINES AT EVERY ZOOM (2026-12-27).
+//
+// power_us.pmtiles and power_europe.pmtiles were cut with tippecanoe's
+// --drop-densest-as-needed: features were thrown away until each tile fitted
+// 500 KB, so about two thirds of the >=230 kV length was missing at every zoom
+// and the rest drew as loose pieces. This reads the committed files back and
+// fails if any part of a big line is not drawn at a zoom level (against the
+// file's own deepest zoom), or if a file's zoom range and the client's hand-off table disagree.
+import assert from "node:assert/strict";
+import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import { GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
+import { clipLine, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
+import { oneLinePerCorridor } from "../scripts/grid_overview_trunk.mjs";
+
+const TILES = path.join(import.meta.dirname, "..", "client", "public", "tiles");
+const committed = Object.values(GRID_FAMILIES).map((f) => f.file as string).filter((f) => f.startsWith("grid_"));
+
+type Pt = [number, number];
+/** drawn pieces of one zoom: >=230 kV and 100-230 kV, as projected (0..1) points, each clipped to its own tile */
+function pieces(file: string, zoom: number): { hv: Pt[][]; mv: Pt[][] } {
+  const out = { hv: [] as Pt[][], mv: [] as Pt[][] };
+  for (const t of tilesAtMaxZoom(file, (z: number) => z === zoom) as Iterable<{ z: number; x: number; y: number; bytes: Buffer }>) {
+    const n = 2 ** t.z;
+    for (const f of tileFeatures(t.bytes) as Iterable<{ type: number; props: { voltage?: unknown }; parts: number[][][]; ext: number }>) {
+      const v = f.type === 2 ? maxVolts(f.props.voltage) : -1;
+      if (v < 100000) continue;
+      for (const part of f.parts) for (const c of clipLine(part, f.ext) as Pt[][]) out[v >= 230000 ? "hv" : "mv"].push(c.map((p) => [(t.x + p[0] / f.ext) / n, (t.y + p[1] / f.ext) / n]));
+    }
+  }
+  return out;
+}
+/** walk each piece in steps of at most `step` */
+function eachPoint(lines: Pt[][], step: number, cb: (x: number, y: number) => void): void {
+  for (const l of lines) for (let i = 1; i < l.length; i++) {
+    const dx = l[i][0] - l[i - 1][0], dy = l[i][1] - l[i - 1][1], n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / step));
+    for (let k = 0; k < n; k++) cb(l[i - 1][0] + (dx * k) / n, l[i - 1][1] + (dy * k) / n);
+  }
+}
+/** share of `truth` that has a line of `drawn` within about two screen pixels at `zoom` */
+function covered(truth: Pt[][], drawn: Pt[][], zoom: number): number {
+  const cells = 2 ** zoom * 512, on = new Set<number>(); let all = 0, hit = 0;
+  eachPoint(drawn, 0.5 / cells, (x, y) => { const cx = Math.floor(x * cells), cy = Math.floor(y * cells); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) on.add((cy + j) * cells + cx + i); });
+  eachPoint(truth, 1 / cells, (x, y) => { all++; if (on.has(Math.floor(y * cells) * cells + Math.floor(x * cells))) hit++; });
+  return hit / all;
+}
+
+test("the four rebuilt overviews are the files the map asks for, with the zoom range the hand-off uses", () => {
+  assert.deepEqual([...committed].sort(), ["grid_canada.pmtiles", "grid_europe.pmtiles", "grid_southamerica.pmtiles", "grid_us.pmtiles"]);
+  for (const f of Object.values(GRID_FAMILIES)) {
+    if (!f.file.startsWith("grid_")) continue;
+    const fd = fs.openSync(path.join(TILES, f.file), "r"), h = Buffer.alloc(127); fs.readSync(fd, h, 0, 127, 0); fs.closeSync(fd);
+    assert.equal(h[101], f.masterMaxzoom, `${f.file} max zoom`);
+  }
+});
+
+for (const file of committed) {
+  test(`${file}: at every zoom, the big lines are drawn end to end`, () => {
+    const max = Object.values(GRID_FAMILIES).find((f) => f.file === file)!.masterMaxzoom;
+    const full = pieces(path.join(TILES, file), max);
+    assert.ok(full.hv.length > 500 && full.mv.length > 500, "the file holds both classes");
+    for (const z of [3, 5, 6, 7]) {
+      const at = pieces(path.join(TILES, file), z), any = [...at.hv, ...at.mv];
+      const hv = covered(full.hv, at.hv, z); // the 2026-07 files: about 0.2 to 0.5
+      assert.ok(hv > 0.995, `z${z}: ${(hv * 100).toFixed(1)}% of the >=230 kV network is drawn`);
+      // the 100-230 kV class joins at zoom 5; where it runs beside a bigger line, the bigger line stands for it
+      if (z >= 5) { const mv = covered(full.mv, any, z); assert.ok(mv > 0.995, `z${z}: ${(mv * 100).toFixed(1)}% of the 100-230 kV network is drawn`); }
+    }
+  });
+}
+
+test("one line per corridor: a parallel circuit is left out, a line with any part of its own stays whole", () => {
+  const row = (v: number, coords: Pt[]) => ({ v, coords, raw: "" });
+  const long = row(345000, [[-97, 32], [-96, 32]]), twin = row(345000, [[-96.9, 32.0003], [-96.2, 32.0003]]);
+  const branch = row(230000, [[-96.5, 32], [-96.5, 32.3]]), under = row(138000, [[-96.8, 32], [-96.4, 32]]), overBig = row(500000, [[-96.8, 32], [-96.4, 32]]);
+  assert.deepEqual(oneLinePerCorridor([twin, long]).map((r: object) => r), [long]);
+  assert.equal(oneLinePerCorridor([long, branch]).length, 2);
+  assert.deepEqual(oneLinePerCorridor([under, long]), [long], "a smaller line under a bigger one");
+  assert.ok(oneLinePerCorridor([under, overBig]).includes(overBig), "a big line is never left out for a smaller one");
+});
+
+test("joinLines joins ends that are the same point and never bridges a gap", () => {
+  assert.deepEqual(joinLines([[[0, 0], [10, 0]], [[20, 0], [11, 0]]]).map((l: number[][]) => [l[0], l[l.length - 1]]), [[[0, 0], [20, 0]]], "one grid unit of rounding");
+  assert.equal(joinLines([[[0, 0], [10, 0]], [[14, 0], [20, 0]]]).length, 2, "a real gap stays a gap");
+  assert.equal(joinLines([[[0, 0], [10, 0]], [[10, 0], [20, 0]], [[10, 0], [10, 9]]]).length, 2, "a tee keeps its branch");
+});
+
+test("a tag listing two circuits is read at the higher one; no number is untagged", () => {
+  assert.equal(maxVolts("345000;138000"), 345000);
+  assert.equal(maxVolts("138000;345000"), 345000);
+  assert.equal(maxVolts("yes"), -1);
+  assert.equal(maxVolts(undefined), -1);
+});

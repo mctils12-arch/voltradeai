@@ -1,0 +1,31 @@
+{
+ "file": "grid_southamerica.pmtiles",
+ "bytes": 6684622,
+ "maxzoom": 10,
+ "source": "© OpenStreetMap contributors, ODbL",
+ "built_from": [
+  "power_sa_ar.pmtiles",
+  "power_sa_bo.pmtiles",
+  "power_sa_br.pmtiles",
+  "power_sa_cl.pmtiles",
+  "power_sa_co.pmtiles",
+  "power_sa_ec.pmtiles",
+  "power_sa_gf.pmtiles",
+  "power_sa_gy.pmtiles",
+  "power_sa_pe.pmtiles",
+  "power_sa_py.pmtiles",
+  "power_sa_sr.pmtiles",
+  "power_sa_uy.pmtiles",
+  "power_sa_ve.pmtiles"
+ ],
+ "built_by": "scripts/build_grid_overview.sh",
+ "built": "2026-12-27",
+ "lines": 26355,
+ "line_km_by_class": {
+  "unknown": 22692,
+  "mv": 175981,
+  "low": 90472,
+  "hv": 223719
+ },
+ "note": "Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."
+}

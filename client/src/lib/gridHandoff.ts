@@ -13,8 +13,13 @@
 // The data makes most of that redundant. Each continent's MASTER file
 // covers all of its regions from z0 up to its own max zoom (read from the
 // PMTiles headers on R2, 2026-12-14):
-//   US power_us z0-7 · Canada power_canada z0-9 · South America
-//   power_southamerica z0-10 · Europe power_europe z0-8 · Asia power_asia z0-8
+//   US grid_us z0-9 · Canada grid_canada z0-9 · South America
+//   grid_southamerica z0-10 · Europe grid_europe z0-9 · Asia power_asia z0-8
+// (2026-12-27: the first four are scripts/build_grid_overview.sh files with
+// every mapped line in them; the power_us / power_europe files they replace had
+// about two thirds of their line length thrown away to fit a tile size, which
+// drew as loose pieces at every zoom. Asia still draws its old file: whole at
+// z7-8, thinned below, because its region files were out of the build's reach.)
 // Each REGION file covers its own area from z0 up to z10-13, with the detail.
 //
 // The rule, per continent (MapLibre: a layer shows at minzoom <= zoom <
@@ -36,17 +41,19 @@ export interface GridFamily {
   master: string;
   /** map source id the master draws from */
   masterSource: string;
-  /** max zoom stored in the master's PMTiles file */
+  /** the master's PMTiles file */
+  file: string;
+  /** max zoom stored in that file */
   masterMaxzoom: number;
 }
 
 /** keyed by the region-code prefix scheme the registry uses */
 export const GRID_FAMILIES = {
-  us: { master: "powergrid", masterSource: "powergrid_us", masterMaxzoom: 7 },
-  ca: { master: "powergrid_canada", masterSource: "powergrid_canada_src", masterMaxzoom: 9 },
-  sa: { master: "powergrid_southamerica", masterSource: "powergrid_southamerica_src", masterMaxzoom: 10 },
-  eu: { master: "powergrid_europe", masterSource: "powergrid_europe_src", masterMaxzoom: 8 },
-  as: { master: "powergrid_asia", masterSource: "powergrid_asia_src", masterMaxzoom: 8 },
+  us: { master: "powergrid", masterSource: "powergrid_us", file: "grid_us.pmtiles", masterMaxzoom: 9 },
+  ca: { master: "powergrid_canada", masterSource: "powergrid_canada_src", file: "grid_canada.pmtiles", masterMaxzoom: 9 },
+  sa: { master: "powergrid_southamerica", masterSource: "powergrid_southamerica_src", file: "grid_southamerica.pmtiles", masterMaxzoom: 10 },
+  eu: { master: "powergrid_europe", masterSource: "powergrid_europe_src", file: "grid_europe.pmtiles", masterMaxzoom: 9 },
+  as: { master: "powergrid_asia", masterSource: "powergrid_asia_src", file: "power_asia.pmtiles", masterMaxzoom: 8 },
 } as const satisfies Record<string, GridFamily>;
 
 export type GridFamilyKey = keyof typeof GRID_FAMILIES;

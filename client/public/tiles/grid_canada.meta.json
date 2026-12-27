@@ -1,0 +1,31 @@
+{
+ "file": "grid_canada.pmtiles",
+ "bytes": 3429460,
+ "maxzoom": 9,
+ "source": "© OpenStreetMap contributors, ODbL",
+ "built_from": [
+  "power_ca_ab.pmtiles",
+  "power_ca_bc.pmtiles",
+  "power_ca_mb.pmtiles",
+  "power_ca_nb.pmtiles",
+  "power_ca_nl.pmtiles",
+  "power_ca_ns.pmtiles",
+  "power_ca_nt.pmtiles",
+  "power_ca_nu.pmtiles",
+  "power_ca_on.pmtiles",
+  "power_ca_pe.pmtiles",
+  "power_ca_qc.pmtiles",
+  "power_ca_sk.pmtiles",
+  "power_ca_yt.pmtiles"
+ ],
+ "built_by": "scripts/build_grid_overview.sh",
+ "built": "2026-12-27",
+ "lines": 73535,
+ "line_km_by_class": {
+  "hv": 81756,
+  "low": 54638,
+  "unknown": 15088,
+  "mv": 54133
+ },
+ "note": "Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."
+}
