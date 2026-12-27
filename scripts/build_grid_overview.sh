@@ -38,7 +38,7 @@ while read -r FILL FILL_OPTS; do
   node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$FILL" "$W/fill/$FNAME"
   # shellcheck disable=SC2086 # the options are separate words on purpose
   node --max-old-space-size=8000 "$ROOT/scripts/grid_overview_fill.mjs" "$W" "$W/fill/$FNAME" $FILL_OPTS
-done <<< "${GRID_FILL//;/$'\n'}"
+done < <(printf '%s\n' "${GRID_FILL:-}" | tr ';' '\n')
 # a line that crosses a border is in both regions' files: identical rows go once
 ( cat "$W"/*.trunk.ndjson | LC_ALL=C sort -u -T "$W" > "$W/trunk_all.nd" ) & A=$!
 ( cat "$W"/*.detail.ndjson | LC_ALL=C sort -u -T "$W" > "$W/detail.nd" ) & B=$!
