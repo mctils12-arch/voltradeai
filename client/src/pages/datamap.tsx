@@ -357,14 +357,15 @@ import { addReaderLayer, removeReaderLayer, readerDetail, readerStatusNote, PLAT
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
-import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
+import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, applyPipelineColorMode, PIPELINE_GEM_FILE, type PipeGemDoc, type PipeProps } from "@/lib/pipelines";
+import { serviceLegendRows, readLineColorModes, LINE_COLOR_KEY, LINE_COLOR_MODES, type LineColorLayer, type LineColorMode } from "@/lib/serviceState";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
-import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, type CableDoc, type CableProps } from "@/lib/submarineCables";
+import { cableExtraStatusNote, curveCableLines, CABLE_GC_NOTE, addCableLayers, addCableApproxLayer, addCableExtraLayers, withoutSuperseded, landingDetail, CABLE_EXTRA_LAYER_IDS, CABLE_LANDING_LAYER_ID, CABLE_LANDING_ICON, CABLE_LANDING_COLOR, CABLE_LANDING_PLANNED_COLOR, CABLE_LANDING_LABEL, CABLE_LANDING_PLANNED_LABEL, CABLE_SCHEMATIC_LABEL, type CableExtraDoc, CABLE_APPROX_LAYER_ID, CABLE_APPROX_LABEL, removeCableLayers, cableDetail, cableStatusNote, CABLE_LAYER_IDS, CABLE_END_LAYER_ID, CABLE_END_ICON, CABLE_END_COLOR, CABLE_END_LABEL, CABLE_TYPE_ORDER, CABLE_TYPE_COLOR, CABLE_TYPE_LABEL, CABLE_COVERAGE_NOTE, applyCableColorMode, stampCableService, type CableStatusUpdate, type CableDoc, type CableProps } from "@/lib/submarineCables";
 import { withDatasetAge } from "@/lib/datasetAge";
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, getUnits, setUnits, subscribeUnits, splitUnit, type UnitSystem } from "@/lib/units";
@@ -1695,6 +1696,17 @@ function TrackedPlanesPanel({ onOpen }: {
   );
 }
 
+/** The four service colours, for whichever line layer is coloured by service (lib/serviceState.ts). */
+function ServiceLegend({ layer }: { layer: LineColorLayer }) {
+  return (
+    <>
+      {serviceLegendRows().map((r) => (
+        <span key={r.state} className="vt-legend-chip" data-vt-service={`${layer}:${r.state}`}><img src={r.swatch} width={26} height={8} alt="" aria-hidden /> {r.label}</span>
+      ))}
+    </>
+  );
+}
+
 function LegendIcon({ icon, color, label }: { icon: string; color: string; label: string }) {
   return (
     <span className="vt-legend-item" data-vt-icon={icon}>
@@ -1768,6 +1780,8 @@ interface LegendPanelProps {
    *  fetches): the "By height" section groups the ON layers by their
    *  declared height band (Map Master Prompt Part 19.2 / 19.5 step 2) */
   layers: LayerMeta[];
+  /** what colours the cable and pipeline lines (lib/serviceState.ts) */
+  lineColorBy: Record<LineColorLayer, LineColorMode>;
 }
 
 const LegendPanel = memo(function LegendPanel({
@@ -1780,7 +1794,7 @@ const LegendPanel = memo(function LegendPanel({
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
-  wlTick, onFindPlane, onOpenWatched, onFleetFly, setEnabled, layers,
+  wlTick, onFindPlane, onOpenWatched, onFleetFly, setEnabled, layers, lineColorBy,
 }: LegendPanelProps) {
   // Part 19: the ON layers grouped by height band, top to bottom; [] (no
   // section) while everything drawn sits on the surface
@@ -2057,7 +2071,7 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.submarine_cables && (
                   <>
-                    {CABLE_TYPE_ORDER.map((t) => (
+                    {lineColorBy.submarine_cables === "service" ? <ServiceLegend layer="submarine_cables" /> : CABLE_TYPE_ORDER.map((t) => (
                       <span key={t} className="vt-legend-chip" data-vt-cable-type={t}><i style={{ background: CABLE_TYPE_COLOR[t] }} /> {CABLE_TYPE_LABEL[t]}</span>
                     ))}
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> Dashed: disused cable</span>
@@ -2094,13 +2108,13 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.pipelines && (
                   <>
-                    {pipeSubstanceLegendRows(PIPELINE_TILES_ARE_CONTRACT).map((r) => (
+                    {lineColorBy.pipelines === "service" ? <ServiceLegend layer="pipelines" /> : pipeSubstanceLegendRows(PIPELINE_TILES_ARE_CONTRACT).map((r) => (
                       <span key={r.c} className="vt-legend-chip" data-vt-pipe-substance={r.c}><i style={{ background: r.color }} /> {r.label}</span>
                     ))}
                     {pipeStatusLegendRows().map((r) => (
                       <span key={r.status} className="vt-legend-chip" data-vt-pipe-status={r.status}><img src={r.swatch} width={26} height={8} alt="" aria-hidden /> {r.label}</span>
                     ))}
-                    <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = what the source says it carries; line style = status as the source states it. Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
+                    <span className="vt-legend-note">Oil and gas pipelines: US EIA (public domain), Norwegian Offshore Directorate (NLOD), OpenStreetMap (ODbL). Colour = {lineColorBy.pipelines === "service" ? "whether it is in service" : "what the source says it carries"}; line style = status as the source states it. Owner and most statuses: Global Energy Monitor (CC BY 4.0). Trunk lines at every zoom, local lines when zoomed in. Live flow is not public for almost every pipeline and is not shown.</span>
                     <span className="vt-legend-note" data-vt-line-hierarchy>{LINE_HIERARCHY_LEGEND_NOTE}</span>
                   </>
                 )}
@@ -4732,6 +4746,20 @@ export default function DataMapPage() {
   const tracerRef = useRef<LineTracer | null>(null);
   const TRACE_CARD_KINDS = useMemo(() => new Set<Detail["kind"]>(["transmission", "pipeline", "cable", "line", "boundary", "timezone"]), []);
   const cableExtraRef = useRef<CableExtraDoc | null>(null);
+  // what colours the cable and pipeline lines: their type, or whether each is in service (lib/serviceState.ts). A lasting
+  // choice per layer; the ref lets a layer that finishes loading later start in the chosen colours.
+  const [lineColorBy, setLineColorBy] = useState<Record<LineColorLayer, LineColorMode>>(() => {
+    try { return readLineColorModes(window.localStorage.getItem(LINE_COLOR_KEY)); } catch { return readLineColorModes(null); }
+  });
+  const lineColorByRef = useRef(lineColorBy);
+  useEffect(() => {
+    lineColorByRef.current = lineColorBy;
+    try { window.localStorage.setItem(LINE_COLOR_KEY, JSON.stringify(lineColorBy)); } catch { /* private window: the choice lasts this visit */ }
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    applyCableColorMode(map, lineColorBy.submarine_cables);
+    applyPipelineColorMode(map, lineColorBy.pipelines, PIPELINE_TILES_ARE_CONTRACT);
+  }, [lineColorBy, mapReady]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -9848,31 +9876,43 @@ export default function DataMapPage() {
         // EMODnet charted routes + TeleGeography 2022 attributes, schematic gaps and landing
         // stations (scripts/submarine_cables_merge.py): fetched with the OSM file so a way an
         // EMODnet route replaces is never drawn twice; the layer works without it
-        const [r, rx] = await Promise.all([
+        const [r, rx, ru] = await Promise.all([
           fetch("/cables/submarine_cables.json", { signal }),
           fetch("/cables/submarine_cables_extra.json", { signal }).catch(() => null),
+          fetch("/cables/cable_status_updates.json", { signal }).catch(() => null),
         ]);
         if (!r.ok) throw new Error(String(r.status));
         const dRaw = await r.json();
         const x: CableExtraDoc | null = rx && rx.ok ? await rx.json().catch(() => null) : null;
+        const u: { updates?: CableStatusUpdate[] } | null = ru && ru.ok ? await ru.json().catch(() => null) : null;
+        const updates = Object.fromEntries((u?.updates || []).map((row) => [row.id, row]));
         if (signal.aborted) return;
         cableExtraRef.current = x; // the tap-to-trace cable resolver reads the merge's join table
         // long straight gaps between charted vertices curve along the great circle, ONCE per load (lib/submarineCables.ts curveCableLines)
         const d = curveCableLines(withoutSuperseded(dRaw, x?.superseded?.osm)).doc;
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
+        const osmDoc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: d?.wikidata, extra: x || undefined, updates };
+        const xc = x ? curveCableLines(x).doc || x : null;
+        stampCableService(d, osmDoc);
+        stampCableService(xc, osmDoc);
         addCableLayers(map, d, firstMarker?.id);
-        if (x) addCableExtraLayers(map, curveCableLines(x).doc || x, firstMarker?.id);
+        if (xc) addCableExtraLayers(map, xc, firstMarker?.id);
+        applyCableColorMode(map, lineColorByRef.current.submarine_cables);
         // cables our OSM source lacks, drawn as approximate dashed paths (their own file; the layer works without it)
         const ra = await fetch("/cables/submarine_cables_approx.json", { signal }).catch(() => null);
         const a = curveCableLines(withoutSuperseded(ra && ra.ok ? await ra.json().catch(() => null) : null, x?.superseded?.approx)).doc;
         if (signal.aborted) return;
-        if (a) addCableApproxLayer(map, a, firstMarker?.id);
+        if (a) {
+          stampCableService(a, { wikidata: a.wikidata, extra: x || undefined, updates });
+          addCableApproxLayer(map, a, firstMarker?.id);
+          applyCableColorMode(map, lineColorByRef.current.submarine_cables);
+        }
         // publicly reported faults (lib/cableFaults.ts): markers where the source names a place, rows on cable cards
         const rf = await fetch("/cables/cable_faults.json", { signal }).catch(() => null);
         const faults: FaultDoc | null = rf && rf.ok ? await rf.json().catch(() => null) : null;
         if (signal.aborted) return;
         if (faults) addFaultLayer(map, faults);
-        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) }, country_iso: d?.country_iso, faults: faults?.faults, extra: x || undefined };
+        const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) }, country_iso: d?.country_iso, faults: faults?.faults, extra: x || undefined, updates };
         // a section-end symbol carries only its way id: the card reads that way's own properties
         const byId = new Map<number, Record<string, unknown>>((d?.features || []).map((f: { properties: Record<string, unknown> }) => [Number(f.properties.id), f.properties]));
         cableDetach.push(attachLayerInteractions(map, [...Object.values(CABLE_LAYER_IDS), ...(a ? [CABLE_APPROX_LAYER_ID] : []), ...(x ? [...Object.values(CABLE_EXTRA_LAYER_IDS), CABLE_LANDING_LAYER_ID] : []), ...(faults ? [FAULT_LAYER_ID] : []), CABLE_END_LAYER_ID], (e: any) => {
@@ -10011,14 +10051,20 @@ export default function DataMapPage() {
     const detach: Array<() => void> = [];
     const cleanup = runResilientLoad(
       async (signal) => {
-        const r = await fetch(tilePath("pipelines.meta.json"), { signal });
+        // owner and status facts the tiles index into (scripts/pipelines_gem.py); the layer works without them
+        const [r, rg] = await Promise.all([
+          fetch(tilePath("pipelines.meta.json"), { signal }),
+          fetch(tilePath(PIPELINE_GEM_FILE), { signal }).catch(() => null),
+        ]);
         if (!r.ok) throw new Error(String(r.status));
         const meta = await r.json();
+        const gem: PipeGemDoc | null = rg && rg.ok ? await rg.json().catch(() => null) : null;
         if (signal.aborted) return;
         addPipelineLayer(map, `${window.location.origin}${tilePath(PIPELINE_TILES)}`, PIPELINE_TILES_ARE_CONTRACT);
+        applyPipelineColorMode(map, lineColorByRef.current.pipelines, PIPELINE_TILES_ARE_CONTRACT);
         detach.push(attachLayerInteractions(map, PIPELINE_LAYER_ID, (e: { features?: Array<{ properties: PipeProps }> }) => {
           const f = e.features?.[0]; if (!f) return;
-          setDetail({ kind: "pipeline", ...pipelineDetail(f.properties) });
+          setDetail({ kind: "pipeline", ...pipelineDetail(f.properties, getUnits(), gem) });
         }));
         setStatus("pipelines", "active", meta?.summary?.count, withDatasetAge(pipelineStatusNote(meta), "pipelines"));
       },
@@ -16297,6 +16343,21 @@ export default function DataMapPage() {
         {l.id === "aircraft" && on && (
           <TrackedPlanesPanel onOpen={openWatchedCb} />
         )}
+        {(l.id === "submarine_cables" || l.id === "pipelines") && on && (
+          <div className="vt-line-colorby" data-vt-colorby={l.id}>
+            <span className="vt-field-note">Color by</span>
+            <div className="vt-preset-pills" role="group" aria-label={`Color ${l.name} by`}>
+              {LINE_COLOR_MODES.map((m) => {
+                const id = l.id as LineColorLayer;
+                const sel = lineColorBy[id] === m.id;
+                return (
+                  <button key={m.id} type="button" className={`vt-preset-pill${sel ? " vt-preset-pill-on" : ""}`} aria-pressed={sel}
+                          onClick={() => setLineColorBy((s) => ({ ...s, [id]: m.id }))}>{m.label}</button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {l.id === "flight_restrictions" && on && <RestrictionHistoryPanel />}
         {l.id === "aircraft" && on && (
           // GNSS integrity anomaly — a SIGNAL derived from this RAW layer's
@@ -18625,7 +18686,7 @@ export default function DataMapPage() {
             applySatGroup={applySatGroup} setSatGroupOrbits={setSatGroupOrbits}
             onFindSat={findSat} seafloorConfShares={seafloorConfShares}
             wlTick={wlTick} onFindPlane={findPlaneCb} onOpenWatched={openWatchedCb}
-            onFleetFly={fleetFlyCb} layers={layers}
+            onFleetFly={fleetFlyCb} layers={layers} lineColorBy={lineColorBy}
           />
         </div>
       )}

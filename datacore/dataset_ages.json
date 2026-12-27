@@ -178,10 +178,17 @@
   },
   "pipelines": {
    "dataset_id": "pipelines",
-   "version": "20261208-bcda3c5c",
-   "built_at": "2026-12-08",
+   "version": "20261227T194409Z-851c710e",
+   "built_at": "2026-12-27T19:44:09Z",
    "source_date": "2026-12-08",
-   "feature_count": 145793
+   "feature_count": 145793,
+   "source_limits": [
+    {
+     "id": "gem",
+     "as_of": "2025-11-01",
+     "max_age_h": 19200
+    }
+   ]
   },
   "places": {
    "dataset_id": "places",

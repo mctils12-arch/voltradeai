@@ -25,6 +25,7 @@ import {
   ASSET_STATUS_DASH, ASSET_STATUS_LABEL, ASSET_STATUS_LEGEND_BORDER, ASSET_STATUS_LINE_OPACITY, ASSET_STATUS_ORDER, APPROXIMATE_DASH,
   isAssetStatus, sodirPhaseExpression, sodirPhaseStatus, dashSwatch, type AssetStatus,
 } from "./assetStatus.ts";
+import { SERVICE_COLOR, type LineColorMode, type ServiceState } from "./serviceState.ts";
 import { PIPELINE_LINE_STYLE, DARK_PIPE_CLASSES, lineWidthExpression, lineOpacityExpression, haloLayerDef, lineLabelLayerDef } from "./lineHierarchy.ts";
 
 export type PipeSubstance = "crude" | "oil" | "products" | "gas" | "ngl" | "oil_gas" | "co2" | "hydrogen";
@@ -123,7 +124,7 @@ export const PIPELINE_TILES = "pipelines.pmtiles";
 /** Whether the file the page serves is the contract tileset. The legacy file is served today: false. The commit that
  *  switches the source to tilesetSource("pipelines") sets this true, which flips the map expression AND the Legend. */
 export const PIPELINE_TILES_ARE_CONTRACT = false;
-export const PIPELINE_ATTRIBUTION = "US EIA · Norwegian Offshore Directorate (NLOD) · Contains information provided by the OGA (NSTA) · Geoscience Australia (CC BY 4.0) · © OpenStreetMap contributors (ODbL)";
+export const PIPELINE_ATTRIBUTION = "US EIA · Norwegian Offshore Directorate (NLOD) · Contains information provided by the OGA (NSTA) · Geoscience Australia (CC BY 4.0) · © OpenStreetMap contributors (ODbL) · Global Energy Monitor (CC BY 4.0)";
 export const NOT_IN_SOURCES = "not in our sources";
 export const PIPELINE_FLOW_NOTE =
   "Not public for this pipeline in our sources. Live flows are published for very few pipelines in the world (mainly EU gas border points); none are shown here.";
@@ -162,17 +163,29 @@ export function pipeColorExpression(contractTiles = false): unknown[] {
  *  phase `ph`. Mirrors pipeStatusClass(). */
 export function pipeStatusClassExpression(): unknown[] {
   return ["case",
-    ["has", "status"], ["get", "status"],
+    ["has", "status"], ["case", ["has", "gs"], ["get", "gs"], ["get", "status"]],
+    ["has", "gs"], ["get", "gs"],
     ["==", ["get", "s"], "sodir"], sodirPhaseExpression("ph"),
     ["==", ["get", "st"], "inactive"], PIPE_LEGACY_STATUS_CLASS.inactive,
     ["==", ["get", "st"], "planned"], PIPE_LEGACY_STATUS_CLASS.planned,
     PIPE_LEGACY_STATUS_CLASS.operating];
 }
 export function pipeStatusClass(p: Record<string, unknown>): PipeStatusClass {
+  // `gs`: Global Energy Monitor's status, written by scripts/pipelines_gem.py only where the drawn source states none
+  if (isAssetStatus(p.gs)) return p.gs;
   if (p.status !== undefined && p.status !== null) return isAssetStatus(p.status) ? p.status : "unknown";
   if (p.s === "sodir") return sodirPhaseStatus(p.ph);
   return isStatus(p.st) ? PIPE_LEGACY_STATUS_CLASS[p.st] : "unknown";
 }
+/** The four-way service state of a drawn status class (lib/serviceState.ts). */
+export const PIPE_SERVICE_OF: Readonly<Record<PipeStatusClass, ServiceState>> = {
+  operating: "in", construction: "planned", proposed: "planned", planned_unsplit: "planned",
+  shut_in: "out", abandoned: "out", inactive_unsplit: "out", unknown: "unstated",
+};
+export function pipeServiceColorExpression(): unknown[] {
+  return classMatch(PIPE_SERVICE_OF, (v) => SERVICE_COLOR[v]);
+}
+
 function classMatch<T>(table: Readonly<Record<PipeStatusClass, T>>, wrap: (v: T) => unknown): unknown[] {
   return ["match", pipeStatusClassExpression(),
     ...PIPE_STATUS_CLASS_ORDER.filter((s) => s !== "unknown").flatMap((s) => [s, wrap(table[s])]), wrap(table.unknown)];
@@ -258,15 +271,44 @@ export function removePipelineLayer(map: PipelineMap): boolean {
   }
 }
 
+/** Recolour the drawn pipelines in place. The pale halo belongs to the dark commodity colours, so it goes with them. */
+export function applyPipelineColorMode(map: { getLayer(id: string): unknown; setPaintProperty(id: string, k: string, v: unknown): void; setLayoutProperty(id: string, k: string, v: unknown): void }, mode: LineColorMode, contractTiles = false): void {
+  if (map.getLayer(PIPELINE_LAYER_ID)) map.setPaintProperty(PIPELINE_LAYER_ID, "line-color", mode === "service" ? pipeServiceColorExpression() : pipeColorExpression(contractTiles));
+  if (map.getLayer(PIPELINE_HALO_LAYER_ID)) map.setLayoutProperty(PIPELINE_HALO_LAYER_ID, "visibility", mode === "service" ? "none" : "visible");
+}
+
+// ── owner and status from Global Energy Monitor (client/public/tiles/pipelines_gem.json) ──
+export const PIPELINE_GEM_FILE = "pipelines_gem.json";
+/** One row of the side file, reached from a tile line's `gk`. n name in GEM, st class or "mixed", words GEM's own status
+ *  words, ow owners, pa parents, upd last updated ([oldest, newest] when rows differ), w wiki page, by "name" | "table". */
+export interface PipeGemFact { n: string; st?: string; words?: string[]; ow?: string[]; pa?: string[]; upd?: string | [string, string]; w?: string; by?: string }
+export interface PipeGemDoc { facts?: PipeGemFact[] }
+const GEM = "Global Energy Monitor";
+const OWNER_VARIANTS_MAX = 3;
+
+export function pipeGemFact(p: PipeProps, doc: PipeGemDoc | null | undefined): PipeGemFact | null {
+  const i = p.gk == null ? NaN : Number(p.gk);
+  return Number.isInteger(i) ? doc?.facts?.[i] ?? null : null;
+}
+/** One owner list, or the lists its sections carry when they differ (which section this is, GEM does not say). */
+function bySection(xs: string[] | undefined): string | null {
+  if (!xs?.length) return null;
+  if (xs.length === 1) return xs[0];
+  const more = xs.length - OWNER_VARIANTS_MAX;
+  return `differs by section: ${xs.slice(0, OWNER_VARIANTS_MAX).join(" / ")}${more > 0 ? ` / and ${more} more` : ""}`;
+}
+
 // ── card ────────────────────────────────────────────────────────────────────
 export type PipeProps = Record<string, string | number | boolean | null | undefined>;
 const str = (v: unknown): string | null => (v == null || v === "" ? null : String(v));
 
 export interface PipeCard {
   title: string; subtitle: string; body: string; facts: { label: string; value: string }[]; sourceTag: string; sourceUrl: string;
+  links?: { label: string; href: string }[];
 }
 
-export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): PipeCard {
+export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits(), gemDoc?: PipeGemDoc | null): PipeCard {
+  const gem = pipeGemFact(p, gemDoc);
   const unstated = p.c === PIPE_SUBSTANCE_UNSTATED;
   const c: PipeSubstance = isSubstance(p.c) ? p.c : "oil_gas";
   const cLabel = unstated ? PIPE_SUBSTANCE_UNSTATED_LABEL : PIPE_SUBSTANCE_LABEL[c];
@@ -285,7 +327,10 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
   add("What it carries", `${cLabel} (${from})`);
   add("Operator", str(p.op) ? `${str(p.op)} (${srcWord[src]})` : NOT_IN_SOURCES);
   add("Permit holder", str(p.holder) ? `${str(p.holder)} (BC Energy Regulator)` : null);
-  add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : NOT_IN_SOURCES);
+  const gemOwners = bySection(gem?.ow);
+  add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : gemOwners ? `${gemOwners} (${GEM})` : NOT_IN_SOURCES);
+  const parents = bySection(gem?.pa);
+  add("Parent companies", parents ? `${parents} (${GEM})` : null);
   const fr = str(p.fr), to = str(p.to);
   add("Runs from / to", fr && to ? `${fr} to ${to}` : fr ? `from ${fr}` : to ? `to ${to}` : NOT_IN_SOURCES);
   const d = Number(p.d);
@@ -300,7 +345,13 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
     : p.status != null ? `${PIPE_STATUS_CLASS_LABEL[cls]} (OSM lifecycle tag)`
     : st === "operating" ? `${PIPE_STATUS_CLASS_LABEL[cls]}: mapped in OSM with no lifecycle tag`
     : `${PIPE_STATUS_CLASS_LABEL[cls]} (OSM tag)`;
-  add("Status", statusWords);
+  const upd = gem?.upd ? (Array.isArray(gem.upd) ? `rows updated ${gem.upd[0]} to ${gem.upd[1]}` : `row updated ${gem.upd}`) : null;
+  const gemStatus = gem?.words?.length
+    ? `${gem.st === "mixed" ? `sections listed as ${gem.words.join(" and ")}; which one this is, the source does not say` : gem.words.join(" or ")} (${GEM}${upd ? `, ${upd}` : ""})`
+    : null;
+  add("Status", p.gs != null && gemStatus ? gemStatus[0].toUpperCase() + gemStatus.slice(1) : statusWords);
+  if (gemStatus && p.gs == null) add(`Status in ${GEM}`, gemStatus);
+  if (gem) add("Matched to", `${gem.n} in ${GEM}, by ${gem.by === "table" ? "a hand-checked name table" : "name"}, country and commodity`);
   add("Status since", str(p.since) ? `${str(p.since)} (as the source states)` : null);
   add("Start date", str(p.start) ? `${str(p.start)} (${src === "nsta" ? "NSTA" : "OSM start_date tag"})` : null);
   if (p.confidence === "approximate") add("Route", "Approximate (drawn fine-dashed): the source does not give this route exactly");
@@ -326,13 +377,15 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits()): Pi
     src === "nsta" ? "Contains information provided by the OGA (North Sea Transition Authority)." : null,
     src === "ga" ? "© Commonwealth of Australia (Geoscience Australia), CC BY 4.0; data by Petrosys GPinfo." : null,
     src === "bc" ? "Contains information licensed under the Open Government Licence - British Columbia." : null,
+    gem ? `Facts marked ${GEM} are from its pipeline trackers (CC BY 4.0). They describe the whole named pipeline, not this stretch alone.` : null,
     "Routes are drawn only where a source gives them; a line repeated by two sources is drawn once.",
   ].filter(Boolean).join("\n\n");
-  return { title, subtitle, body, facts, sourceTag: src.toUpperCase(), sourceUrl };
+  const links = gem?.w ? [{ label: `${GEM} page`, href: gem.w }] : undefined;
+  return { title, subtitle, body, facts, links, sourceTag: gem ? `${src.toUpperCase()} · GEM` : src.toUpperCase(), sourceUrl };
 }
 
 /** Status line from pipelines.meta.json: counts by source, km, and data age (Law V). */
-export function pipelineStatusNote(meta: { summary?: { count?: number; total_km?: number; by_source?: Record<string, number> }; as_of?: Record<string, string | null> } | null, units: UnitSystem = getUnits()): string {
+export function pipelineStatusNote(meta: { summary?: { count?: number; total_km?: number; by_source?: Record<string, number> }; gem?: { km?: Record<string, Record<string, number>> }; as_of?: Record<string, string | null> } | null, units: UnitSystem = getUnits()): string {
   const s = meta?.summary;
   const bs = s?.by_source || {};
   const parts = [bs.eia ? `EIA ${bs.eia.toLocaleString("en-US")}` : null, bs.sodir ? `Sodir ${bs.sodir.toLocaleString("en-US")}` : null,
@@ -340,5 +393,7 @@ export function pipelineStatusNote(meta: { summary?: { count?: number; total_km?
   const osmAsOf = (meta?.as_of?.osm || "").slice(0, 10);
   const builtAsOf = (meta?.as_of?.eia || "").slice(0, 10);
   const km = s?.total_km ? `, ${fmtKm(s.total_km, 0, units)} mapped` : "";
-  return `Oil and gas pipelines (${parts}${km}); EIA/Sodir read ${builtAsOf || "n/a"}, OSM as of ${osmAsOf || "n/a"}. Colour = what it carries, line style = status; major lines at every zoom, other trunk from z${PIPELINE_ZOOMS.trunk}, local from z${PIPELINE_ZOOMS.local}. No live flow shown.`;
+  const gemKm = Object.values(meta?.gem?.km || {}).reduce((t, d) => t + (d.matched || 0), 0);
+  const gem = gemKm > 0 ? ` Owner and status known for ${fmtKm(gemKm, 0, units)} of them (Global Energy Monitor); the rest read "not in our sources".` : "";
+  return `Oil and gas pipelines (${parts}${km}); EIA/Sodir read ${builtAsOf || "n/a"}, OSM as of ${osmAsOf || "n/a"}. Colour = what it carries, line style = status; major lines at every zoom, other trunk from z${PIPELINE_ZOOMS.trunk}, local from z${PIPELINE_ZOOMS.local}. No live flow shown.${gem}`;
 }

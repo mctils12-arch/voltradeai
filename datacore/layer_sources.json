@@ -1007,12 +1007,12 @@
   "submarine_cables": {
    "source": "row",
    "row": "dataset:submarine_cables",
-   "note": "client fetches /cables/submarine_cables.json; also submarine_cables_approx.json and cable_faults.json (rows dataset:submarine_cables_approx, dataset:cable_faults); EMODnet + TeleGeography merge in submarine_cables_extra.json (row dataset:submarine_cables_extra)"
+   "note": "client fetches /cables/submarine_cables.json; also submarine_cables_approx.json and cable_faults.json (rows dataset:submarine_cables_approx, dataset:cable_faults); EMODnet + TeleGeography merge in submarine_cables_extra.json (row dataset:submarine_cables_extra); later news on cables planned in 2022 in cable_status_updates.json (row dataset:cable_status_updates)"
   },
   "pipelines": {
    "source": "row",
    "row": "dataset:pipelines",
-   "note": "/tiles/pipelines.pmtiles + pipelines.meta.json"
+   "note": "/tiles/pipelines.pmtiles + pipelines.meta.json + pipelines_gem.json (owner and status facts the tiles index into)"
   },
   "offshore_platforms": {
    "source": "row",
