@@ -18,7 +18,8 @@ Median ms a frame while moving, all 291 layers on:
 |---|---|---|---|
 | computer, US | 107 / 97 | 50 / 50 | 20 |
 | computer, tilted Gulf coast | 130 / 132 | 57 / 55 | 18 |
-@@PHONE@@
+| phone size, US (one pair, right after the resize) | 96 | 78 | 13 |
+| phone size, tilted Gulf coast (same) | 98 | 87 | 11 |
 
 The slowest tenth of frames: US 176 / 135 -> 76 / 75, Gulf 205 / 227 -> 94 / 92 ms.
 
@@ -37,6 +38,8 @@ US view with a stormy day's lightning (12,000 flashes loaded): **765 and 988 ms 
 ## Is the picture the same?
 
 Three still views (US; the Gulf coast tilted; New York at zoom 10, tilted and turned) were read back pixel by pixel with `loadedMap.ts` on, off and on again on one page. Pixels that differ by more than 2 of 255: Gulf 0.002%, New York 0.003%. The US view has moving planes: 1.2-1.4% differ between any two readings, on or off alike. The lightning fade and the sort keys were the same in both states of this check.
+
+With terrain on, ground pictures are kept by number from frame to frame, so the painter is always given the same number of them (`layersToDraw`); paint fades of layers out of view are evaluated to their end so the map still comes to rest.
 
 In the tests MapLibre's own classes run beside the patched ones: the tile order through 3,000 random steps, and the written label tiles through 40 rounds of fades, come out identical.
 
