@@ -120,6 +120,9 @@ import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
+import { registerStormReportRoutes } from "./spcReports";
+import { registerHurricaneRoutes } from "./nhcStorms";
+import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -143,6 +146,7 @@ import { bootEuLoadPoll, latestLoad, euLoadEnabled } from "./euLoad";
 import { bootEuGenerationMixPoll, latestGenMix, euGenerationMixEnabled } from "./euGenerationMix";
 import { bootEuDayAheadPricesPoll, latestPrices as latestEuPrices, euDayAheadPricesEnabled } from "./euDayAheadPrices";
 import { bootAirQualityPoll, latestAirQuality, airQualityEnabled } from "./airQuality";
+import { registerAirNowRoutes } from "./airNowMonitors";
 import { bootSatellitesPoll, satellitesResponse } from "./satellites";
 import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookupCropConditionHistory, readConditionsAggregateHistory } from "./cropConditions";
 import { bootOccPoll, latestOcc } from "./occVolume";
@@ -156,6 +160,7 @@ import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
 import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
+import { registerFirePerimeterRoutes } from "./firePerimeters";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup, servedOwners } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
@@ -203,8 +208,9 @@ import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
 import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, readGithubActivityAggregateHistory } from "./githubOrgActivity";
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
+import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
-import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
+import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
@@ -222,6 +228,9 @@ import { bootEuMacroPoll, latestEuMacro } from "./euMacro";
 import { bootQuakesPoll, latestQuakes } from "./usgsQuakes";
 import { bootVolcanoesPoll, latestVolcanoAlerts } from "./usgsVolcanoes";
 import { bootBuoysPoll, latestBuoys } from "./ndbcBuoys";
+import { registerAirportWxRoutes } from "./airportWx";
+import { registerTideRoutes } from "./coopsTides";
+import { registerSnotelRoutes } from "./snotelStations";
 import { bootMidasPoll, latestMidas } from "./secMidas";
 import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
@@ -1443,8 +1452,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const s = await platformStats(applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env));
       // 2026-11-05: an answer without a count (the first count still running)
       // is never cached — the hero retries within seconds.
-      res.set("Cache-Control", s.observations === null ? "no-store" : "public, max-age=300");
-      res.json(s);
+      const feeds_saved = feedsWithSavedData();
+      res.set("Cache-Control", s.observations === null || feeds_saved === null ? "no-store" : "public, max-age=300");
+      res.json({ ...s, feeds_saved });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
@@ -1836,6 +1846,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
     res.json(buildFiresResponse(hit.detections, req.query.bbox, hit.at));
   });
+  // NIFC WFIGS current fire perimeters (keyless), paired with FIRMS above
+  registerFirePerimeterRoutes(app);
 
   // USGS real-time earthquakes (RAW, M2.5+, global, rolling 24h) — free-data
   // pipeline build (EDGE DOCTRINE #1: build data, don't buy it). US
@@ -1890,6 +1902,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // government public domain, keyless, single global file — boots eagerly,
   // no key gate needed (see server/ndbcBuoys.ts). Map layer shipped
   // 2026-07-11 — see datamap.tsx's "buoys" layer effect + datacore/layers.json.
+  // NRCS SNOTEL snow-depth map layer (snow_depth; RAW, provisional; hourly poll, server/snotelStations.ts)
+  registerSnotelRoutes(app);
   bootBuoysPoll();
   app.get("/api/data/buoys", (_req, res) => {
     const hit = latestBuoys();
@@ -1908,6 +1922,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
+
+  // AWC METAR/TAF for every reporting airport (RAW; server/airportWx.ts — bulk cache, one poll per server per 5 min).
+  registerAirportWxRoutes(app);
+
+  // NOAA CO-OPS water-level gauges: observed vs predicted tide (RAW; server/coopsTides.ts — slow per-server sweep).
+  registerTideRoutes(app);
 
   // SEC 8-K Item 2.02 earnings-language (RAW as-filed exhibit display —
   // NEW DATA ROOTS #1 in research/open_questions.md: EDGAR is
@@ -2072,6 +2092,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (registry + icons + legend) ships as its own [PRODUCT] PR per the
   // legend same-PR rule. Boots eagerly.
   bootUsgsPoll();
+  // Nationwide extension (every USGS real-time gage; the corridor above is its filter).
+  registerRiverGaugesNational(app);
   app.get("/api/data/rivergauges", (_req, res) => {
     const hit = latestGauges();
     if (!hit) {
@@ -2093,7 +2115,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // official warnings displayed as-is with attribution, no predictive
   // claim. Zone-only alerts (no polygon) are COUNTED in the payload —
   // a visible cap, never silent. Boots eagerly.
+  registerStormReportRoutes(app); // SPC storm reports + Day 1 outlook: GET /api/data/storm-reports (server/spcReports.ts, one SPC poll per server)
+  registerHurricaneRoutes(app); // NHC/CPHC tropical cyclones: GET /api/data/hurricanes (server/nhcStorms.ts, one 15-min NHC poll per server)
   bootAlertsPoll();
+  // NOAA GOES GLM lightning flashes (keyless; polls only while in use)
+  registerLightningRoutes(app);
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
     if (!hit) {
@@ -2749,6 +2775,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // on GOOGLE_MAPS_API_KEY, activates on API-enable). Serves the poller's
   // cache only (event-loop rule); never fetches on request. Free-tier budget
   // guard in the module keeps polling under 150 calls/day.
+  // EPA AirNow monitors map layer (air_monitors; RAW, preliminary; hourly poll, server/airNowMonitors.ts)
+  registerAirNowRoutes(app);
   bootAirQualityPoll();
   app.get("/api/data/air-quality", (_req, res) => {
     if (!airQualityEnabled()) {

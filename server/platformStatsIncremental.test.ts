@@ -165,7 +165,7 @@ test("wiring: the route never lets a browser or proxy keep an answer that has no
   const i = routes.indexOf('app.get("/api/data/platform/stats"');
   assert.ok(i > 0, "route registered");
   const handler = routes.slice(i, routes.indexOf("});", i));
-  assert.ok(handler.includes('s.observations === null ? "no-store" : "public, max-age=300"'),
+  assert.ok(handler.includes('s.observations === null || feeds_saved === null ? "no-store" : "public, max-age=300"'),
     "a pending answer cached for 5 minutes would pin the hero on 'counting…' through every retry");
   assert.ok(handler.indexOf("await platformStats(") < handler.indexOf('res.set("Cache-Control"'),
     "the header is chosen from the answer, after it exists");

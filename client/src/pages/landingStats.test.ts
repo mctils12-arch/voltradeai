@@ -12,7 +12,7 @@ import { statViews, LOADING_VIEW, STAT_FETCH_TIMEOUT_MS, STAT_RETRY_MS, STAT_MAX
 const here = path.dirname(fileURLToPath(import.meta.url));
 
 test("a full answer: every counter is a number, no retry", () => {
-  const v = statViews({ layers_live: 18, streams_recording: 20, observations: 1284550, observations_pending: false });
+  const v = statViews({ layers_live: 18, feeds_saved: 20, observations: 1284550, observations_pending: false });
   assert.equal(v.layers.state, "ready");
   assert.equal(v.layers.text, (18).toLocaleString());
   assert.equal(v.streams.text, (20).toLocaleString());
@@ -22,10 +22,16 @@ test("a full answer: every counter is a number, no retry", () => {
 });
 
 test("the server's first count still running: layers and streams show, observations say counting… and retry", () => {
-  const v = statViews({ layers_live: 18, streams_recording: 20, observations: null, observations_pending: true });
+  const v = statViews({ layers_live: 18, feeds_saved: 20, observations: null, observations_pending: true });
   assert.equal(v.layers.state, "ready");
   assert.equal(v.observations.state, "pending");
   assert.equal(v.observations.text, "counting…");
+  assert.equal(v.retry, true);
+});
+
+test("a server that has just started says counting… for saved feeds too, and the page asks again", () => {
+  const v = statViews({ layers_live: 18, feeds_saved: null, observations: 5, observations_pending: false });
+  assert.equal(v.streams.text, "counting…");
   assert.equal(v.retry, true);
 });
 
@@ -45,13 +51,13 @@ test("a failed or timed-out request says retrying… while attempts remain, then
 });
 
 test("a count still running after the last attempt stays counting… (still true) and schedules nothing", () => {
-  const v = statViews({ layers_live: 18, streams_recording: 20, observations: null, observations_pending: true }, false);
+  const v = statViews({ layers_live: 18, feeds_saved: 20, observations: null, observations_pending: true }, false);
   assert.equal(v.observations.text, "counting…");
   assert.equal(v.retry, false);
 });
 
 test("zero, negative, NaN or missing counts are never shown as a number", () => {
-  const v = statViews({ layers_live: 0, streams_recording: Number.NaN, observations: -5 });
+  const v = statViews({ layers_live: 0, feeds_saved: Number.NaN, observations: -5 });
   assert.equal(v.layers.state, "unavailable");
   assert.equal(v.streams.state, "unavailable");
   assert.equal(v.observations.state, "unavailable", "not pending: the server did not say a count is running");
