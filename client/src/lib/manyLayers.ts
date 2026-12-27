@@ -51,8 +51,10 @@
 //     Fine at 60 frames a second with a few layers. With 279 layers on a busy
 //     laptop a frame took 200-300 ms, and not one round of placement finished
 //     in 8 s: labels stayed behind and the map never came to rest.
-//     installPlacementPace() sizes the slice to the frame (a quarter of it
-//     while the camera moves, half at rest): 1-2 rounds in the same 8 s.
+//     installPlacementPace() lets placement use half a frame once the camera is
+//     at rest: 11-16 rounds in 12 s, and the map goes idle again. While the
+//     camera moves the 2 ms stay (a quarter and a tenth of the frame were
+//     tried: placement then took 40-110 ms of each frame).
 //
 // NOTHING IS THINNED: every layer, feature and label is still there. What
 // changes is when work happens. A label can appear a few frames later than
@@ -394,29 +396,26 @@ export function installLabelUpdateFilter(map: unknown): { stats(): { done: numbe
   };
 }
 
-// ── 6. label placement: a slice that fits the frame ─────────────────────────
+// ── 6. label placement: catch up when the camera rests ──────────────────────
 
-/** share of a frame that label placement may take: camera moving, camera still */
-export const PLACEMENT_SHARE_MOVING = 0.25;
+/** share of a frame that label placement may take with the camera at rest */
 export const PLACEMENT_SHARE_STILL = 0.5;
 /** and never longer than this at once, ms */
-export const PLACEMENT_SLICE_MAX_MOVING_MS = 60;
-export const PLACEMENT_SLICE_MAX_STILL_MS = 120;
+export const PLACEMENT_SLICE_MAX_MS = 120;
 const FRAME_CAP_MS = 400; // a hidden tab's pause is not a frame
 
+/** time for placement in one frame; 0 = MapLibre's own 2 ms and no more */
 export function placementSliceMs(frameMs: number, moving: boolean): number {
-  const f = Math.min(FRAME_CAP_MS, Math.max(0, frameMs));
-  return moving ? Math.min(PLACEMENT_SLICE_MAX_MOVING_MS, f * PLACEMENT_SHARE_MOVING)
-    : Math.min(PLACEMENT_SLICE_MAX_STILL_MS, f * PLACEMENT_SHARE_STILL);
+  if (moving) return 0;
+  return Math.min(PLACEMENT_SLICE_MAX_MS, Math.min(FRAME_CAP_MS, Math.max(0, frameMs)) * PLACEMENT_SHARE_STILL);
 }
 
 interface Pauseable { isDone(): boolean; continuePlacement(...args: unknown[]): void }
 
 /**
  * MapLibre pauses a round of placement after 2 ms and resumes it on the next
- * frame. Here it is resumed at once, within the same frame, until
- * placementSliceMs() is used up. The first 2 ms always run, so with short
- * frames nothing changes. Returns the undo.
+ * frame. With the camera at rest it is resumed at once, within the same frame,
+ * until placementSliceMs() is used up. Returns the undo.
  */
 export function installPlacementPace(map: unknown, now: () => number = () => performance.now()): () => void {
   const style = (map as { style?: { _updatePlacement?: (...args: unknown[]) => unknown; pauseablePlacement?: Pauseable } } | null)?.style;

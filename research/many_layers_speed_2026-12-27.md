@@ -10,7 +10,7 @@ Ask (owner, 2026-12-27): turn every map layer on and find which ones slow it dow
 - **"After"**: the code of `client/src/lib/manyLayers.ts`, bundled as built, installed into the production page at the same points `datamap.tsx` installs it. The branch itself was not deployed.
 - **Sharpness**: full in every run. The page's own governor, which lowers the drawing resolution when frames are slow, was switched off (`vt-gov-off`), so no number here comes from a softer picture.
 - **Limits**: the laptop was shared with other work; the same view moved by up to 3x between runs. Pairs were run one after the other. Counts and script time are steadier than frame time.
-- **Not measured**: a real phone, other computers, the Moon and space views, camera video playback, six camera layers that wait for keys (ohgo, ga511, az511, nv511, id511, udot511), tank_fill (planned), single layers with terrain on. The last fix (6, below) was tried on the live page as an on/off switch, not in a full before/after run.
+- **Not measured**: a real phone, other computers, the Moon and space views, camera video playback, six camera layers that wait for keys (ohgo, ga511, az511, nv511, id511, udot511), tank_fill (planned), single layers with terrain on. The table's "after" runs have fixes 1-5; fix 6 acts only on a still map and was measured on its own.
 
 ## Result: opening the map with all 279 layers on while moving it
 
@@ -36,7 +36,7 @@ Once everything has loaded and the map has been still, before and after are abou
 3. **One changed label tile rewrote every layer's labels.** 74-88% of those calls had nothing new. Placement while loading 45-70 -> 5-7 ms. Fix: `installLabelUpdateFilter`.
 4. **Every source works out its visible tiles on every frame.** 12-55 ms with 264 sources. Fix: `installSourceUpdateBudget` (4 ms a frame while the camera moves) and `installFastTileZoom`.
 5. **One background worker.** Jump to all sharp 3.1 -> 2.1 s with three (2 runs each; 75 layers). First load unchanged. Fix: `mapWorkerCount`.
-6. **Labels placed in 2 ms slices, one per frame**, however long the frame. On a busy laptop at 200-300 ms per frame, 0 rounds finished in 8 s (twice); with slices sized to the frame 2 and 1. Fix: `installPlacementPace`.
+6. **Labels placed in 2 ms slices, one per frame**, however long the frame. On a busy laptop at 200-300 ms per frame, 0 rounds finished in 8 s (twice), so labels stayed behind after a move and the map did not come to rest. Fix: `installPlacementPace` uses half a frame once the camera is still: 11 and 16 rounds in 12 s, idle 4 and 7 times.
 
 ## Slowest layers
 
@@ -52,6 +52,7 @@ Groups, ms per frame while moving, US / Gulf (imagery only: 14-19): 11 camera la
 
 - Picture-layer mesh 32 -> 8 -> 4: vertices 6.8M -> 0.6M, frame time unchanged. Vertices are not the limit on this GPU, unlike in software GL.
 - Coarser sort steps for comm_towers: parts 3,034 -> 153, placement 80 -> 258 ms.
+- Longer label slices while the camera moves (a quarter, then a tenth of the frame): placement took 40-110 ms of each frame instead of 5-13. Kept for a still map only.
 - The source budget at rest as well (first version): live layers asked again before the walk was over, so the map kept drawing and did not go idle. It now holds only while the camera moves.
 
 ## Left, in order of expected gain

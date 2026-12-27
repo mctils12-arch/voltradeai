@@ -363,14 +363,14 @@ test("contract: when MapLibre rewrites label visibility, and from what", () => {
 
 // ── 6. placement pace ───────────────────────────────────────────────────────
 
-test("placementSliceMs: a share of the frame, more at rest, capped", () => {
-  assert.equal(placementSliceMs(16, true), 4);
+test("placementSliceMs: nothing extra while moving, half a frame at rest, capped", () => {
+  assert.equal(placementSliceMs(16, true), 0);
+  assert.equal(placementSliceMs(300, true), 0);
   assert.equal(placementSliceMs(16, false), 8);
-  assert.equal(placementSliceMs(100, true), 25);
-  assert.equal(placementSliceMs(300, true), 60);
+  assert.equal(placementSliceMs(100, false), 50);
   assert.equal(placementSliceMs(300, false), 120);
   assert.equal(placementSliceMs(60_000, false), 120, "a sleeping tab");
-  assert.equal(placementSliceMs(-5, true), 0);
+  assert.equal(placementSliceMs(-5, false), 0);
 });
 
 // a round of placement of `parts` 2 ms slices, on frames of `frameMs`
@@ -384,22 +384,22 @@ function pacingRig(parts: number, frameMs: number) {
   };
   const cam = { center: { lng: 0, lat: 0 }, zoom: 4 };
   const frame = (move: boolean) => { if (move) cam.zoom += 0.01; const t = clock; const more = style._updatePlacement(cam); clock = Math.max(clock, t + frameMs); return more; };
-  return { style, n, frame, Pauseable, again: () => { left = parts; } };
+  return { style, n, frame, now: () => clock, again: () => { left = parts; } };
 }
 const framesToDone = (r: ReturnType<typeof pacingRig>, move: boolean) => { let f = 1; while (r.frame(move)) assert.ok(++f < 1000); return f; };
 
-test("pace: long frames finish a round in a few of them, not in one per 2 ms", () => {
+test("pace: at rest long frames finish a round in a few of them; moving frames are left as they were", () => {
   const stock = pacingRig(100, 200);
   assert.equal(framesToDone(stock, true), 100, "today: 100 frames of 200 ms, 20 s");
   const r = pacingRig(100, 200);
-  const undo = installPlacementPace({ style: r.style });
+  const undo = installPlacementPace({ style: r.style }, r.now);
   framesToDone(r, true); // the first round also learns how long a frame is
   r.again();
   const moving = framesToDone(r, true);
   r.again();
   const still = framesToDone(r, false);
-  assert.ok(moving <= 6, `moving ${moving}`);
-  assert.ok(still <= moving, `still ${still}`);
+  assert.equal(moving, 100);
+  assert.ok(still <= 3, `still ${still}`);
   undo();
   r.again();
   assert.equal(framesToDone(r, true), 100, "undone");
@@ -407,11 +407,11 @@ test("pace: long frames finish a round in a few of them, not in one per 2 ms", (
 
 test("pace: the time between two rests is not taken for a frame", () => {
   const r = pacingRig(1, 5000); // done in one slice, then 5 s of nothing, over and over
-  installPlacementPace({ style: r.style });
+  installPlacementPace({ style: r.style }, r.now);
   for (let i = 0; i < 20; i++) { r.again(); r.frame(false); }
   const before = r.n.slices;
   r.again();
-  r.frame(true);
+  r.frame(false);
   assert.equal(r.n.slices, before + 1);
   installPlacementPace(null)();
   installPlacementPace({ style: {} })();
