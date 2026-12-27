@@ -75,7 +75,8 @@ import { registerArgoRoutes } from "./argoFloat";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
-import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed } from "./vesselStream";
+import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
+import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
 import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
@@ -513,7 +514,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       vessels: () => {
         const vh = vesselFeedHealth(vesselSocket?.readyState ?? null, vesselLastMsgAt, Date.now(), undefined, vesselSocketUp);
         const never = vesselNeverFramed(vesselFrames, vesselFirstConnectAt, Date.now());
-        return vesselLayerStatus(vesselStreamEnabled(), vh, never);
+        return withRegionalSources(vesselLayerStatus(vesselStreamEnabled(), vh, never), regionalVesselSources());
       },
       // [REPAIR 2026-07-05, audit defect #2] trains health override: the
       // registry statically claimed "live" through the entire trains
@@ -662,6 +663,45 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       aisFiSource = { status: "error", count: 0, at: Date.now(), error: e?.message };
     }
   }
+  // THIRD AIS SOURCE (2026-12-27, server/aisNorway.ts): Kystverket's open live
+  // stream, Norwegian waters, no key, NLOD 2.0. Same maps, same guard as above.
+  const norwayAis = startNorwayAis({
+    onFix: (f) => {
+      if (!newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) return;
+      vesselPositions.set(f.mmsi, {
+        lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
+        name: vesselStatics.get(f.mmsi)?.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
+      });
+      boundVesselMaps();
+    },
+    onStatic: (s) => {
+      // names, types and destinations come in separate messages: keep what is held
+      const held = vesselStatics.get(s.mmsi);
+      vesselStatics.set(s.mmsi, {
+        shiptype: s.shiptype ?? held?.shiptype ?? null,
+        destination: s.destination ?? held?.destination ?? null,
+        name: s.name ?? held?.name ?? null,
+      });
+      boundVesselMaps();
+    },
+  });
+  // bound memory: prune stale (>20min) when large, then cap hard
+  function boundVesselMaps() {
+    if (vesselStatics.size > 30_000) vesselStatics.clear();
+    if (vesselPositions.size <= 20_000) return;
+    const cutoff = Date.now() - 20 * 60_000;
+    vesselPositions.forEach((v, k) => { if (v.at < cutoff) vesselPositions.delete(k); });
+    while (vesselPositions.size > 20_000) {
+      const first = vesselPositions.keys().next().value;
+      if (first === undefined) break;
+      vesselPositions.delete(first);
+    }
+  }
+  const regionalVesselSources = () => [
+    { coverage: "Finnish waters", ok: aisFiSource.status === "ok" && Date.now() - aisFiSource.at < 10 * 60_000 },
+    { coverage: KYSTVERKET_AIS_COVERAGE, ok: norwayAis.status().status === "ok" },
+  ];
+  let vesselLastDialAt = 0;
   // last frame of ANY type from aisstream — the liveness signal the health
   // verdict + reconnect watchdog run on (repair 2026-08-06)
   let vesselLastMsgAt = 0;
@@ -671,6 +711,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (!key) return false;
     if (vesselSocket && vesselSocket.readyState === 1) return true;   // OPEN
     if (vesselSocket && vesselSocket.readyState === 0) return true;   // CONNECTING
+    if (!aisstreamDialDue(Date.now(), vesselLastDialAt)) return false; // past its announced end: hourly
+    vesselLastDialAt = Date.now();
     try { vesselSocket?.terminate(); } catch {}
     try {
       const ws = new WSClient("wss://stream.aisstream.io/v0/stream");
@@ -705,7 +747,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
               destination: (s.Destination || "").trim() || null,
               name: (s.Name || meta.ShipName || "").trim() || null,
             });
-            if (vesselStatics.size > 30_000) vesselStatics.clear();
+            boundVesselMaps();
             return;
           }
           if (m.MessageType !== "PositionReport") {
@@ -724,18 +766,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             name: String(meta.ShipName || "").trim() || mmsi,
             at: Date.now(), ns: pos.NavigationalStatus ?? null,
           });
-          // bound memory: prune stale (>20min) when large, then cap hard
-          if (vesselPositions.size > 20_000) {
-            const cutoff = Date.now() - 20 * 60_000;
-            vesselPositions.forEach((v, k) => {
-              if (v.at < cutoff) vesselPositions.delete(k);
-            });
-            while (vesselPositions.size > 20_000) {
-              const first = vesselPositions.keys().next().value;
-              if (first === undefined) break;
-              vesselPositions.delete(first);
-            }
-          }
+          boundVesselMaps();
         } catch {}
       });
       ws.on("error", (e: any) => console.error("[datacore] aisstream:", e?.message || e));
@@ -800,19 +831,25 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     // aging positions stamped with a current time — the payload carries the
     // health verdict and the NEWEST DATA time so stale is visibly stale.
     const vh = vesselFeedHealth(vesselSocket?.readyState ?? null, vesselLastMsgAt, now, undefined, vesselSocketUp);
+    const regional = regionalVesselSources();
+    const no = norwayAis.status();
     res.json({
       enabled: true,
-      source: "aisstream.io (AIS, terrestrial receivers — mid-ocean coverage gaps are inherent)",
+      source: "AIS from land receivers: aisstream.io, Fintraffic (Finland), Kystverket (Norway). Mid-ocean gaps are inherent.",
       kind: "raw",
       warming_up: hit.data.count === 0 && now - vesselSocketUp < 30_000,
-      feed_down: vh.down || undefined,
+      // down only when nothing delivers; the worldwide source alone is `sources[0]`
+      feed_down: (vh.down && !regional.some((r) => r.ok)) || undefined,
+      coverage_limited: (vh.down && regional.some((r) => r.ok)) || undefined,
       feed_silent_s: vh.silentMs != null ? Math.round(vh.silentMs / 1000) : undefined,
       last_message_at: vesselLastMsgAt || undefined,
       sources: [
-        { key: "aisstream", coverage: "global (terrestrial)", status: vesselFrames > 0 ? "ok" : "down",
-          note: vesselFrames > 0 ? undefined : "provider-side outage since 2026-08-05 (affects aisstream's entire user base)" },
+        { key: "aisstream", coverage: "global (terrestrial)", status: vesselFrames > 0 && !vh.down ? "ok" : "down",
+          note: aisstreamNote(vesselFrames, vh.down, now) },
         { key: "digitraffic-ais", coverage: "Finnish waters", status: aisFiSource.status,
           count: aisFiSource.count, attribution: DIGITRAFFIC_AIS_ATTRIBUTION, error: aisFiSource.error },
+        { key: "kystverket-ais", coverage: KYSTVERKET_AIS_COVERAGE, status: no.status,
+          count: no.count, attribution: KYSTVERKET_AIS_ATTRIBUTION, error: no.error, last_message_at: no.last_message_at, counters: no.counters },
       ],
       feed_frames: vesselFrames,
       feed_never_framed: vesselNeverFramed(vesselFrames, vesselFirstConnectAt, now) || undefined,
