@@ -373,6 +373,7 @@ import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLa
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
+import { addRefineryLayer, removeRefineryLayer, refineryDetail, refineryStatusNote, REFINERY_LAYER_ID, REFINERY_DATA_URL, REFINERY_KIND_ORDER, REFINERY_KIND_ICON, REFINERY_KIND_LABEL, REFINERY_CAP_ORDER, REFINERY_CAP_COLOR, REFINERY_CAP_LABEL, REFINERY_NOT_SHOWN_NOTE, type RefineryProps } from "@/lib/refineries";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
 import { addFaultLayer, faultDetail, faultStatusNote, FAULT_LAYER_ID, FAULT_ICON, FAULT_COLOR_OPEN, FAULT_COLOR_CLOSED, FAULT_LEGEND_OPEN, FAULT_LEGEND_CLOSED, FAULT_DETECTION_NOTE, type FaultDoc } from "@/lib/cableFaults";
@@ -642,7 +643,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
   title: string;
   subtitle: string;
   body: string;
@@ -1160,6 +1161,7 @@ const LAYER_GROUP: Record<string, string> = {
   roads: "base",
   offshore_platforms: "facilities",
   data_centers: "facilities",
+  refineries: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
   powergrid_ct: "grid", powergrid_de: "grid", powergrid_dc: "grid", powergrid_fl: "grid", powergrid_ga: "grid", powergrid_hi: "grid",
   powergrid_id: "grid", powergrid_il: "grid", powergrid_in: "grid", powergrid_ia: "grid", powergrid_ks: "grid", powergrid_ky: "grid",
@@ -2060,7 +2062,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.data_centers || enabled.pipelines || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -2114,6 +2116,17 @@ const LegendPanel = memo(function LegendPanel({
                       <LegendIcon key={c} icon={DC_ICON} color={DC_COLOR[c]} label={DC_LABEL[c]} />
                     ))}
                     <span className="vt-legend-note">Data centers: OpenStreetMap (ODbL), elements tagged telecom= or building=data_center. Colour = whether OSM names an operator. The card names the nearest mapped high-voltage substation and the nearest of any kind ({DC_SUBSTATION_NOTE}). {DC_COVERAGE_NOTE}</span>
+                  </>
+                )}
+                {enabled.refineries && (
+                  <>
+                    {REFINERY_KIND_ORDER.map((k) => (
+                      <LegendIcon key={k} icon={REFINERY_KIND_ICON[k]} color="#e2e8f0" label={REFINERY_KIND_LABEL[k]} />
+                    ))}
+                    {REFINERY_CAP_ORDER.map((c) => (
+                      <span key={c} className="vt-legend-item" data-vt-refinery-cap={c}><img src={iconDataURL(REFINERY_KIND_ICON.simple, REFINERY_CAP_COLOR[c])} width={15} height={15} alt="" aria-hidden /> {REFINERY_CAP_LABEL[c]}</span>
+                    ))}
+                    <span className="vt-legend-note">US refineries: EIA Refinery Capacity Report (Form EIA-820, public domain). Symbol = which units EIA lists, colour = published crude distillation capacity. {REFINERY_NOT_SHOWN_NOTE}</span>
                   </>
                 )}
                 {enabled.pipelines && (
@@ -10186,6 +10199,41 @@ export default function DataMapPage() {
     );
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.data_centers, mapReady, setStatus]);
+
+  // ── US petroleum refineries (RAW; EIA Refinery Capacity Report, Form EIA-820,
+  // located from EIA's Energy Atlas / EPA GHGRP; scripts/refineries_build.py).
+  // Static committed GeoJSON fetched only when the layer is on; one symbol layer
+  // (kind) tinted by capacity class; layer def, legend tables and card in
+  // lib/refineries.ts. The card's one action turns on the SO2 layer (context only). ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.refineries) {
+      removeRefineryLayer(map);
+      setStatus("refineries", "off");
+      return;
+    }
+    setStatus("refineries", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(REFINERY_DATA_URL, { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d = await r.json();
+        if (signal.aborted) return;
+        addRefineryLayer(map, d);
+        detach.push(attachLayerInteractions(map, REFINERY_LAYER_ID, (e: { features?: Array<{ properties: RefineryProps }> }) => {
+          const f = e.features?.[0]; if (!f) return;
+          setDetail({ kind: "refinery", ...refineryDetail(f.properties, d?.meta?.as_of ?? null),
+            actions: [{ label: "View SO\u2082 here", run: () => setEnabled((s) => (s.so2 ? s : { ...s, so2: true })) }] });
+        }));
+        setStatus("refineries", "active", d?.features?.length, withDatasetAge(refineryStatusNote(d), "refineries"));
+      },
+      (failures) => setStatus("refineries", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.refineries, mapReady, setStatus]);
 
   // ── oil and gas pipelines (RAW; US EIA pipeline layers, Norwegian Offshore
   // Directorate transport pipelines (NLOD), OpenStreetMap (ODbL), compiled by

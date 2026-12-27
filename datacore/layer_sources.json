@@ -1458,6 +1458,11 @@
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440,
    "note": "GHRSST MUR L4 daily, ~2-day lag"
+  },
+  "refineries": {
+   "source": "row",
+   "row": "dataset:refineries",
+   "note": "/refineries/refineries.json (scripts/refineries_build.py)"
   }
  }
 }
