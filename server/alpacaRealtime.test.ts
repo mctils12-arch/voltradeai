@@ -93,7 +93,7 @@ test("the watchlist route reads the IEX tape alongside the delayed one and merge
   const start = src.indexOf('app.get("/api/market/snapshots"');
   const end = src.indexOf("app.get(", start + 10);
   const route = src.slice(start, end);
-  assert.match(route, /ALPACA_DATA_FEED === "delayed_sip" \? fetch\(snapUrl\(REALTIME_FEED\)/);
+  assert.match(route, /ALPACA_DATA_FEED === "delayed_sip" \? readFeed\(REALTIME_FEED\)/);
   assert.match(route, /res\.json\(rtBody \? mergeRealtimeTrades\(body, rtBody\) : body\)/);
   assert.match(route, /\.catch\(\(\) => null\)/, "an IEX failure never fails the route");
   const others = src.slice(0, start) + src.slice(end);

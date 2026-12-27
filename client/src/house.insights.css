@@ -1,0 +1,22 @@
+/* Smart money, Structure and Research (2026-12-27): the few shapes the house
+   pieces do not have. Colours and spacing are the house tokens. */
+
+/* Parts side by side when there is room, stacked when there is not. Every part
+   carries the hairline; the clip takes it off whichever parts are on the first line. */
+.vt-h-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px 40px; align-items: start; margin-top: -12px; clip-path: inset(1px -24px -24px -24px); }
+.vt-h-parts > .vt-h-group, .vt-h-parts > .vt-h-group:first-child { margin-top: 0; padding-top: 16px; border-top: 1px solid var(--h-rule); }
+
+/* A value between -100 and +100, filled from the middle */
+.vt-h-diverge { display: grid; gap: 6px; padding: 4px 0 8px; }
+.vt-h-diverge-track { position: relative; height: 3px; border-radius: 2px; background: var(--h-rule); }
+.vt-h-diverge-track::after { content: ""; position: absolute; left: 50%; top: -3px; width: 1px; height: 9px; background: var(--h-quiet); }
+.vt-h-diverge-track > i { position: absolute; top: 0; bottom: 0; background: var(--text-secondary); }
+.vt-h-diverge-track > i[data-tone="up"] { background: var(--accent-green); }
+.vt-h-diverge-track > i[data-tone="down"] { background: var(--accent-red); }
+.vt-h-diverge-scale { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--h-quiet); font-variant-numeric: tabular-nums; }
+
+/* A short label beside a paragraph; the paragraph drops under it when narrow */
+.vt-h-read { display: flex; flex-wrap: wrap; gap: 2px 16px; padding: 8px 0; border-top: 1px solid rgba(120, 165, 220, 0.07); font-size: 13px; line-height: 1.55; }
+.vt-h-head + .vt-h-read { border-top: 0; }
+.vt-h-read > span { flex: 0 0 120px; color: var(--h-quiet); }
+.vt-h-read > div { flex: 1 1 220px; min-width: 0; max-width: 68ch; color: var(--text-secondary); overflow-wrap: anywhere; }

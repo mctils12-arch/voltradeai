@@ -71,6 +71,32 @@ Layout constants: desktop top nav is fixed, ~56px tall. Mobile
 full-viewport pages must end above it. Prefer `100dvh` over `100vh` on
 mobile so browser chrome doesn't cause overflow.
 
+## House style (proposed 2026-12-27; in force when the owner approves the PR that adds it)
+
+The owner, 2026-12-27: "get rid of stuff like that everything need to feel
+premium on the site". The pieces are in `client/src/components/house.tsx`,
+the look in `client/src/house.css`, and `client/src/lib/houseStyle.test.ts`
+holds redrawn pages to it. The Trade page is the reference.
+
+1. **Icons.** lucide-react only, one stroke weight (1.75), 14 to 16 px, and
+   only where the icon does a job: search, refresh, sort, close, open. No
+   emoji, dingbat or typed arrow, in the page or in text the server sends.
+   No icon beside a heading.
+2. **Colour is direction or state.** Green up or good, red down or bad,
+   orange a warning, blue what can be pressed or is selected. Never
+   decoration or category. Never colour alone: a verdict is an arrow, a word
+   and a colour.
+3. **Type.** Geist for words and figures, figures with tabular numerals.
+   Sentence case, no letter-spaced capitals, nothing under 12 px on a panel
+   (11 px for chart ticks). Weight 600 for a title and for the one large
+   line; 400 or 500 for the rest.
+4. **Space, not boxes.** One surface per panel. Its parts are told apart by a
+   hairline and space, never by a box in a box, a tint, a glow or a pill.
+5. **Words.** Short, plain and exact. No hype, no exclamation marks, no
+   paragraph under a number a regular reader knows: the definition is one tap
+   away. A number, a signal, advice logic and legal text never change in a
+   design pass.
+
 ## Map-specific rules (the /data product surface)
 
 - Layer controls live top-right (standard map UX), as a compact button

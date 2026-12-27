@@ -1,0 +1,37 @@
+/* The ETF panel's own shapes (pages/ETFBuilderView.tsx); everything else it draws is in house.css. */
+
+/* rows whose value can be a sentence: the label keeps its width and the value wraps */
+.vt-h-etf-rows { min-width: 0; }
+.vt-h-etf-rows > .vt-h-row { grid-template-columns: auto minmax(0, 1fr); }
+.vt-h-etf-rows > .vt-h-row > .vt-h-k { max-width: 150px; }
+.vt-h-etf-rows > .vt-h-row > .vt-h-v { overflow-wrap: anywhere; }
+.vt-h-etf-sub { margin: 12px 0 2px; font-size: 13px; font-weight: 500; line-height: 1.4; color: var(--text-primary); }
+
+.vt-h-etf-top { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; }
+.vt-h-etf-top > h2 { margin: 0; font-family: var(--font-body); }
+.vt-h-etf-top > span { font-weight: 400; font-variant-numeric: tabular-nums; }
+
+/* six periods have to fit a 268px column */
+.vt-h-etf .vt-h-seg > button { flex: 1 1 auto; padding: 0 9px; }
+
+.vt-h-etf-slider { display: block; width: 100%; height: 34px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.vt-h-etf-scale { display: flex; justify-content: space-between; font-size: 12px; line-height: 1.35; color: var(--h-quiet); font-variant-numeric: tabular-nums; }
+.vt-h-etf-check { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 12px 0; font-size: 13px; line-height: 1.4; color: var(--text-secondary); cursor: pointer; }
+.vt-h-etf-check > input { flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--accent); }
+.vt-bot-page[data-touch="true"] .vt-h-etf-slider, .vt-bot-page[data-touch="true"] .vt-h-etf-check { min-height: 44px; }
+
+.vt-h-table .vt-h-etf-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; text-align: left; color: var(--text-secondary); }
+.vt-h-table th.vt-h-etf-name { color: var(--h-quiet); }
+
+/* one holding: a line to press, its detail under it */
+.vt-h-etf-item + .vt-h-etf-item { border-top: 1px solid rgba(120, 165, 220, 0.07); }
+.vt-h-etf-item > button { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto minmax(72px, auto); align-items: center; gap: 0 12px; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: none; text-align: left; font-family: var(--font-body); font-size: 13px; line-height: 1.4; letter-spacing: 0; color: var(--text-primary); cursor: pointer; }
+.vt-h-etf-item > button:hover { background: var(--h-inset); }
+.vt-h-etf-item > button > svg { color: var(--h-quiet); }
+.vt-h-etf-item > button > span { min-width: 0; font-variant-numeric: tabular-nums; }
+.vt-h-etf-item > button > span + span { text-align: right; }
+.vt-h-etf-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--h-quiet); }
+.vt-h-etf-item b { margin-right: 8px; font-weight: 500; }
+.vt-h-etf-detail { padding: 0 0 16px; letter-spacing: 0; }
+.vt-h-etf-detail .vt-h-link { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.vt-bot-page[data-touch="true"] .vt-h-etf-detail .vt-h-link { min-height: 44px; }

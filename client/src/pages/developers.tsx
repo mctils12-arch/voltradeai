@@ -12,7 +12,9 @@ import { Link } from "wouter";
  *
  * MONETIZATION TRIPWIRE: nothing here bills, prices, or gates payment —
  * tiers render as a live preview of /api/v1/meta's own limits for human
- * review; keys are invite-only. DESIGN.md applies: theme tokens, three
+ * review; anyone logged in makes free "dev" keys on /apikeys
+ * (server/apiKeyAccounts.ts), the higher tiers are set by hand
+ * (API_PRODUCT_KEYS). DESIGN.md applies: theme tokens, three
  * widths, designed empty/error states, no bare spinners.
  */
 
@@ -152,8 +154,8 @@ export default function DevelopersPage() {
           VolTradeAI records aircraft, vessel, and train positions, port dwell,
           SEC filings, fire detections, and satellite readings — continuously,
           from day one. The archive nobody can back-buy is opening as a data
-          API. <strong>Access is invite-only during the preview</strong> — join
-          the waitlist below.
+          API. <strong>Anyone with a free account can make a key</strong> on
+          the <Link href="/apikeys">API keys page</Link>. The key works right away.
         </p>
         <p className="vt-dev-positioning">
           We are not a basemap competitor: the atlas layers rest on the same
@@ -171,7 +173,10 @@ export default function DevelopersPage() {
         {!meta && !metaErr && <p className="vt-dev-caption">loading the live reference from /api/v1/meta…</p>}
         {meta && (
           <>
-            <p className="vt-dev-caption">{meta.auth}</p>
+            <p className="vt-dev-caption">
+              Send your key in the x-api-key header. This reference is open to
+              everyone, and the data calls need a key.
+            </p>
             <p className="vt-dev-caption">
               Machine-readable specs — both render straight off this same live
               reference, never a hand-maintained copy:{" "}
@@ -232,7 +237,7 @@ export default function DevelopersPage() {
                         </button>
                         {run.status === "done" && (
                           <>
-                            <span className="vt-dev-freshness">{freshnessLabel(run.data?.generated_at ?? run.data?.built_at)}</span>
+                            <span className="vt-dev-freshness">{freshnessLabel(run.data?.generated_at ?? run.data?.built_at ?? run.data?.time)}</span>
                             <pre className="vt-dev-code vt-dev-sample">{JSON.stringify(run.data, null, 2).slice(0, 900)}</pre>
                           </>
                         )}
@@ -275,10 +280,9 @@ export default function DevelopersPage() {
       <section className="vt-dev-section">
         <h2>Pricing <span className="vt-dev-badge vt-dev-badge-soon">preview — not for sale yet</span></h2>
         <p className="vt-dev-caption">
-          Drafted for review. Nothing is purchasable today; no billing exists on
-          this site for API access. Limits below are read live from the API's
-          own configuration — not hardcoded copy — so this table can&apos;t drift
-          from what the API actually enforces.
+          Only the free Developer level can be used today, and API access is not
+          sold on this site. The limits below are read live from the API&apos;s
+          own settings.
         </p>
         <div className="vt-dev-tiers">
           {(["dev", "pro", "enterprise"] as const).map((tier) => {
@@ -307,18 +311,18 @@ export default function DevelopersPage() {
       </section>
 
       <section className="vt-dev-section" id="waitlist">
-        <h2>Join the waitlist — or get a preview key now</h2>
+        <h2>Get a free key, or leave your email</h2>
         <p className="vt-dev-caption">
-          Already have an account? Skip the wait —{" "}
-          <Link href="/apikeys">generate a free preview key instantly</Link>{" "}
-          at the same limits shown above. No account yet? Leave an email below
-          and we'll write when broader access opens. Nothing else is
-          collected; no payment details exist here.
+          Log in or create a free account, then{" "}
+          <Link href="/apikeys">make your own key</Link>. It works right away,
+          at the Developer limits shown above. If you would rather hear from us
+          about the API, leave an email below. We collect nothing else here,
+          and no payment details.
         </p>
         {wlState === "done" ? (
-          <p className="vt-dev-wl-ok">You're on the list — we'll write when preview keys open up.</p>
+          <p className="vt-dev-wl-ok">Your email is on the list.</p>
         ) : wlState === "dup" ? (
-          <p className="vt-dev-wl-ok">Already on the list — nothing more to do.</p>
+          <p className="vt-dev-wl-ok">Your email was already on the list.</p>
         ) : (
           <form className="vt-dev-wl" onSubmit={joinWaitlist}>
             <input

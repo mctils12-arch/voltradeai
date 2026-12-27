@@ -24,8 +24,8 @@ export type TradePanelId =
 export const TRADE_PANEL_IDS: readonly TradePanelId[] = ["kpi", "options", "stock", "smart", "structure", "screener", "watchlist", "news", "plan", "etf"];
 
 export const TRADE_TITLES: Record<TradePanelId, string> = {
-  kpi: "Symbol", options: "Options & Volatility", stock: "Stock", smart: "Smart Money", structure: "Structure",
-  screener: "Screener", watchlist: "Watchlist", news: "News", plan: "Plan", etf: "ETF Builder",
+  kpi: "Symbol", options: "Options and volatility", stock: "Stock", smart: "Smart money", structure: "Structure",
+  screener: "Screener", watchlist: "Watchlist", news: "News", plan: "Plan", etf: "ETF builder",
 };
 
 /** grid-template-* per tier. Areas: kpi / left (screener, watchlist, news) /

@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, type CSSProperties, type ReactNode } from "react";
 import { apiRequest } from "@/lib/queryClient";
 import { sectorChangePct } from "@/lib/sectorHeatmapGuards";
+import { Button, Group, Notice } from "@/components/house";
+import "@/house.market.css";
 
 interface SectorData {
   name: string;
@@ -13,34 +15,24 @@ const SECTOR_ETFS: { name: string; etf: string; weight: number }[] = [
   { name: "Technology", etf: "XLK", weight: 30 },
   { name: "Healthcare", etf: "XLV", weight: 13 },
   { name: "Financials", etf: "XLF", weight: 13 },
-  { name: "Consumer Disc.", etf: "XLY", weight: 10 },
+  { name: "Consumer discretionary", etf: "XLY", weight: 10 },
   { name: "Industrials", etf: "XLI", weight: 8 },
   { name: "Communications", etf: "XLC", weight: 9 },
-  { name: "Consumer Stap.", etf: "XLP", weight: 6 },
+  { name: "Consumer staples", etf: "XLP", weight: 6 },
   { name: "Energy", etf: "XLE", weight: 4 },
   { name: "Utilities", etf: "XLU", weight: 3 },
-  { name: "Real Estate", etf: "XLRE", weight: 2 },
+  { name: "Real estate", etf: "XLRE", weight: 2 },
   { name: "Materials", etf: "XLB", weight: 2 },
 ];
 
-function getHeatColor(change: number): string {
-  if (change >= 3) return "rgba(48, 209, 88, 0.8)";
-  if (change >= 2) return "rgba(48, 209, 88, 0.6)";
-  if (change >= 1) return "rgba(48, 209, 88, 0.4)";
-  if (change >= 0.5) return "rgba(48, 209, 88, 0.25)";
-  if (change >= 0) return "rgba(48, 209, 88, 0.1)";
-  if (change >= -0.5) return "rgba(255, 69, 58, 0.1)";
-  if (change >= -1) return "rgba(255, 69, 58, 0.25)";
-  if (change >= -2) return "rgba(255, 69, 58, 0.4)";
-  if (change >= -3) return "rgba(255, 69, 58, 0.6)";
-  return "rgba(255, 69, 58, 0.8)";
+/** Strength of a cell's fill; the side (up or down) picks the colour. Same steps as before, muted. */
+function heatStrength(change: number): string {
+  const a = Math.abs(change);
+  if (change >= 0) return a >= 3 ? "38%" : a >= 2 ? "29%" : a >= 1 ? "21%" : a >= 0.5 ? "13%" : "6%";
+  return a <= 0.5 ? "6%" : a <= 1 ? "13%" : a <= 2 ? "21%" : a <= 3 ? "29%" : "38%";
 }
 
-function getTextColor(change: number): string {
-  if (change >= 0.5) return "#30d158";
-  if (change <= -0.5) return "#ff453a";
-  return "#7a8ba0";
-}
+const frame = (body: ReactNode) => <Group title="Sector heatmap" meta="S&P 500 sectors">{body}</Group>;
 
 export default function SectorHeatmap() {
   const [sectors, setSectors] = useState<SectorData[]>([]);
@@ -71,7 +63,7 @@ export default function SectorHeatmap() {
       setSectors(results);
     } catch (e) {
       console.error("[SectorHeatmap] Fetch error:", e);
-      setError("Failed to load sector data");
+      setError("The sector data could not be loaded");
     }
     setLoading(false);
   };
@@ -80,150 +72,48 @@ export default function SectorHeatmap() {
     fetchSectors();
   }, []);
 
-  if (loading) {
-    return (
-      <div style={{ padding: "2rem", textAlign: "center", color: "#4a5c70", fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-        LOADING SECTOR DATA...
-      </div>
-    );
-  }
+  const retry = <Button onClick={fetchSectors}>Try again</Button>;
 
-  if (error) {
-    return (
-      <div style={{ padding: "2rem", textAlign: "center" }}>
-        <p style={{ color: "#ff453a", fontSize: "0.88rem", marginBottom: "0.75rem", fontFamily: "'JetBrains Mono', monospace" }}>
-          {error}
-        </p>
-        <button
-          onClick={fetchSectors}
-          style={{
-            padding: "0.4rem 1rem",
-            background: "rgba(0, 8, 20, 0.8)",
-            border: "1px solid rgba(77, 159, 255, 0.2)",
-            borderRadius: "6px",
-            color: "#4d9fff",
-            fontSize: "0.82rem",
-            fontFamily: "'JetBrains Mono', monospace",
-            cursor: "pointer",
-          }}
-        >
-          Retry
-        </button>
-      </div>
-    );
-  }
+  if (loading) return frame(<div role="status"><Notice>Loading sector data</Notice></div>);
+
+  if (error) return frame(<Notice tone="bad" title={error} action={retry} />);
 
   // Zero rows without an error means the snapshots came back with no usable
   // bars (e.g. before the session's first bars) — a designed state, never a
   // silent empty box (2026-07-20 audit finding).
   if (sectors.length === 0) {
-    return (
-      <div style={{ padding: "2rem", textAlign: "center" }}>
-        <p style={{ color: "#4a5c70", fontSize: 12, marginBottom: "0.75rem", fontFamily: "'JetBrains Mono', monospace" }}>
-          NO SECTOR BARS YET — USUAL BEFORE THE SESSION'S FIRST SNAPSHOTS
-        </p>
-        <button
-          onClick={fetchSectors}
-          style={{
-            padding: "0.4rem 1rem",
-            background: "rgba(0, 8, 20, 0.8)",
-            border: "1px solid rgba(77, 159, 255, 0.2)",
-            borderRadius: "6px",
-            color: "#4d9fff",
-            fontSize: "0.82rem",
-            fontFamily: "'JetBrains Mono', monospace",
-            cursor: "pointer",
-          }}
-        >
-          Retry
-        </button>
-      </div>
-    );
+    return frame(<Notice title="No sector prices yet" action={retry}>This is usual before the first prices of the session.</Notice>);
   }
 
-  // Treemap layout: simple row-based packing
+  // Treemap layout: the sectors above a tenth of the total in one row, the
+  // rest in a second; a cell's width follows its weight (house.market.css
+  // turns both rows into one grid of equal cells when the panel is narrow).
   const totalWeight = sectors.reduce((s, d) => s + d.marketCap, 0);
+  const isLarge = (d: SectorData) => (d.marketCap / totalWeight) * 100 > 10;
+  const rows = [
+    { size: "large", cells: sectors.filter(isLarge) },
+    { size: "small", cells: sectors.filter((d) => !isLarge(d)) },
+  ].filter((r) => r.cells.length > 0);
 
-  return (
-    <div style={{ width: "100%" }}>
-      <div style={{
-        display: "flex", justifyContent: "space-between", alignItems: "center",
-        marginBottom: "0.75rem",
-      }}>
-        <h3 style={{
-          fontSize: 13, fontWeight: 700, color: "#c8d6e5", margin: 0,
-          fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.1em",
-          textTransform: "uppercase",
-        }}>
-          SECTOR HEATMAP
-        </h3>
-        <span style={{ fontSize: 10, color: "#4a5c70", fontFamily: "'JetBrains Mono', monospace" }}>
-          S&amp;P 500 SECTORS
-        </span>
-      </div>
-
-      <div style={{
-        display: "flex", flexWrap: "wrap", gap: 2,
-        borderRadius: 6, overflow: "hidden",
-        border: "1px solid rgba(77, 159, 255, 0.08)",
-      }}>
-        {sectors.map(sector => {
-          const widthPct = (sector.marketCap / totalWeight) * 100;
-          return (
-            <div
-              key={sector.etf}
-              style={{
-                flex: `0 0 calc(${Math.max(widthPct, 8)}% - 2px)`,
-                minWidth: "80px",
-                height: widthPct > 10 ? "90px" : "70px",
-                background: getHeatColor(sector.change),
-                border: "1px solid rgba(77, 159, 255, 0.06)",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                padding: "6px 4px",
-                cursor: "default",
-                transition: "transform 150ms ease, box-shadow 150ms ease",
-                position: "relative",
-              }}
-              onMouseOver={e => {
-                (e.currentTarget as HTMLElement).style.transform = "scale(1.02)";
-                (e.currentTarget as HTMLElement).style.boxShadow = "0 0 12px rgba(77, 159, 255, 0.15)";
-                (e.currentTarget as HTMLElement).style.zIndex = "10";
-              }}
-              onMouseOut={e => {
-                (e.currentTarget as HTMLElement).style.transform = "scale(1)";
-                (e.currentTarget as HTMLElement).style.boxShadow = "none";
-                (e.currentTarget as HTMLElement).style.zIndex = "1";
-              }}
-            >
-              <div style={{
-                fontSize: 10, fontWeight: 600, color: "#c8d6e5",
-                fontFamily: "'JetBrains Mono', monospace",
-                textAlign: "center", lineHeight: 1.2,
-                letterSpacing: "0.05em",
-              }}>
-                {sector.name}
+  return frame(
+    <div className="vt-h-sectors">
+      <div>
+        {rows.map((row) => (
+          <div key={row.size} className="vt-h-heatrow" data-size={row.size}>
+            {row.cells.map((sector) => (
+              <div
+                key={sector.etf}
+                className="vt-h-heat"
+                data-side={sector.change >= 0 ? "up" : "down"}
+                style={{ "--heat": heatStrength(sector.change), "--weight": sector.marketCap } as CSSProperties}
+              >
+                <b>{sector.name}</b>
+                <span>{sector.etf}</span>
+                <span className="fig">{sector.change >= 0 ? "+" : ""}{sector.change.toFixed(2)}%</span>
               </div>
-              <div style={{
-                fontSize: 9, color: "#7a8ba0",
-                fontFamily: "'JetBrains Mono', monospace",
-                marginTop: 2,
-              }}>
-                {sector.etf}
-              </div>
-              <div style={{
-                fontSize: 14, fontWeight: 700,
-                color: getTextColor(sector.change),
-                fontFamily: "'JetBrains Mono', monospace",
-                marginTop: 4,
-              }}>
-                {sector.change >= 0 ? "+" : ""}{sector.change.toFixed(2)}%
-              </div>
-            </div>
-          );
-        })}
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   );

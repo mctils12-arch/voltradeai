@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (session asked for by the owner) [PRODUCT] — Trade page: one restrained house style, no emoji, no hype wording (client/src/components/house.tsx, house*.css, lib/tradeWords.ts, lib/insightWords.ts, lib/houseStyle.test.ts, new; the Trade page and its panel bodies; DESIGN.md "House style") (v1.0.1825; the numbers before it are taken by open drafts)
+TERRITORY: client only, plus shared last-and-minimal (package.json, research/*, ci/counter_baseline.txt, DESIGN.md). Built on #2196 (Trade page figures). No bot, strategy, order, server or measurement code.
+WHY: the owner, 2026-12-27, on the Trade page's verdict card: "One thing I dont like is the skull and cross it seem out of place cheap get rid of stuff like that everything need to feel premium on the site".
+CHANGED: (1) every emoji, dingbat and typed arrow is out of the Trade panels. (2) A verdict is an arrow, a word and a colour. (3) Parts of a panel are told apart by a hairline, not by boxes in boxes; one typeface with tabular figures, sentence case. (4) Paragraphs of definitions sit one tap away. (5) DESIGN.md gains a "House style" section, proposed: it is in force only when the owner approves this PR.
+KEPT ON PURPOSE: analyze.py's emoji and wording. server/bot.ts reads the pictograph in `rec.signal` for its confidence figure, and bot_engine.py matches "Squeeze Watch", so changing the text there would change the bot. The page translates instead (lib/tradeWords.ts); its test reads analyze.py and fails when a sentence there has no page wording.
+CORRECTED WORDING (figures unchanged): earnings "options edge" is past move minus implied move, so above zero options are CHEAPER than past moves (the page said the opposite); options flow colours matched two names the server never sends; the money flow line no longer claims insiders are selling; a call spread's gain is stated as capped.
+SEEN, NOT CHANGED: see the PR text.
+TESTS: houseStyle.test.ts (no pictograph, no shouting, verdict said three ways, no raw server text), tradeWords and insightWords tests. hardcoded_palette_hex 352 -> 237, pin lowered.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".
@@ -127488,3 +127499,12 @@ TESTS: client suite passes; new tests for each logic change; pinned wording upda
 NOT CHECKED: `npm run visual` (no browser in this container); phones.
 ROLLBACK: revert.
 STARVED: yes — developer wording inside server `note` fields; `/api/v1` contracts route still sends the first 500.
+
+## 2026-12-27 (owner-asked site review, 17:10 ET) [REPAIR] — Trade page: figures that were wrong or mislabelled, buttons that did nothing, and a title for every page (analyze.tsx, InsightsView, ETFBuilderView, news, watchlist, planner, taxes, scanner; analyze.py page read, insights.py, alphadesk) (v1.0.1820)
+TERRITORY: T-CLIENT Trade panels and the display-only Python behind them. `analyze.py --mode=scan`, which the bot reads, returns what it did before (pinned by test_sentiment_sources.py).
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FIXED: 1 sentiment said "Bullish" (60) when no source answered; now it counts only sources that answered. 2 insider activity was shares shown as dollars. 3 "IV rank" is the stock's own price-swing rank and says so. 4 AVOID and BUY PUTS were green. 5 tax: 2026 brackets and deduction (Rev. Proc. 2025-32), losses in one term come off gains in the other, net-loss note. 6 a plan's target on the losing side is refused; the live price is read again each time. 7 screener names the real trading day. 8 institutional panel showed fixed holder names and text-search counts as holdings. 9 missing float and short figures are n/a, not 0. 10 ETF alternative button works; signs. 11 news tone matches whole words; outages say so. 12 watchlist: BRK-B, failed saves, missing prices. 13 plain errors. 14 a thank-you after paying. 15 each page has its own browser title. 16 contact, developers, API key and newsletter wording matches what happens.
+TESTS: client suite, 5 new test files there, 2 server, 3 Python; ratchets lowered (empty_ts_catch 469, hardcoded_palette_hex 352). tsc ratchet 5 <= 5.
+NOT CHECKED: `npm run visual` (no browser in this container); live Alpaca refusal text for an unknown symbol.
+ROLLBACK: revert.
+STARVED: yes — Analyze and Insights still refuse a dash in a symbol (BRK-B).

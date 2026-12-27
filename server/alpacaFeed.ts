@@ -104,3 +104,15 @@ export function mergeRealtimeTrades(delayed: Record<string, Snap>, realtime: Rec
   }
   return out;
 }
+
+/** The trading day the newest daily bar belongs to (YYYY-MM-DD, New York), or
+ *  null. The screener used today's UTC date, so on a Sunday, and every evening
+ *  after 7 PM in New York, Friday's prices carried the wrong day. */
+export function newestTradingDay(barTimes: readonly unknown[]): string | null {
+  let newest = 0;
+  for (const t of barTimes) {
+    const ms = typeof t === "string" ? Date.parse(t) : NaN;
+    if (ms > newest) newest = ms;
+  }
+  return newest ? new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(newest)) : null;
+}
