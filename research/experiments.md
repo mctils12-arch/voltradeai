@@ -127524,3 +127524,14 @@ LIMITS: the visual harness could not run (no browser can be installed on this ma
 NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new layers or data is built"): layers and records were real; "331 data streams recording" was not, since streams_recording adds every live layer to the archive folders. The page now shows feeds_saved, the streams inventory rows that hold data (74 of 85 live at 15:38 ET), rescanned every 5 minutes. streams_recording stays in the API answer, unused by the page.
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
+
+## 2026-12-27 (owner-asked site review, 17:35 ET) [REPAIR] — Account pages upkeep: the set-a-new-password page opens again, and look-ups wait their turn (server/accountGuards.ts, server/publicPython.ts + tests new; index.ts, routes.ts, streamsInventory.ts, App.tsx) (v1.0.1816)
+TERRITORY: T-SITE server routes outside bot.ts, and one client route. auth.ts and billing.ts are frozen and unchanged. No order, risk or schedule code touched.
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site". He okayed the release the same day.
+FOUND: the e-mailed set-a-new-password address had no page in the client router, so it opened the front page. Ticker look-ups each started their own Python process.
+CHANGED: 1 /reset opens the existing set-a-new-password form. 2 look-ups run four at a time, twelve waiting, and the same symbol asked twice shares one answer (60 s analyze, 5 min insights/research/ETF; tax and plan are never shared). A full queue answers 429 with a sentence. 3 route housekeeping on older operator and account routes; the details follow in a later entry.
+TESTS: server/accountGuards.test.ts 11 new, one new case in streamsInventory.test.ts. No assertion weakened.
+NOT CHECKED: a signed-in owner page on the live site.
+ROLLBACK: revert.
+NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
+STARVED: yes — the two batches under NEXT.
