@@ -222,3 +222,14 @@ test("routes.ts boots the App Store poll and registers /api/data/appstore-rankin
   assert.ok(String(manifest.field_map.rank).includes("never fabricated"), "rank:null honesty must be stated");
   assert.ok(String(manifest.confidence_model).includes("MOST arbitraged"), "sober prior must be stated in the manifest");
 });
+
+test("fetchAppStoreSnapshot: a chart that answers with no entries was not read, so no app is recorded as unranked on it", async () => {
+  const impl = async (url: string) => {
+    const body = url.includes("top-grossing") ? { feed: { results: [] } } : url.includes("lookup") ? LOOKUP_JSON : CHART_JSON;
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const rows = await fetchAppStoreSnapshot(impl, Date.parse("2026-12-27T12:00:00Z"));
+  const charts = rows.flatMap((r) => (r.t === "rank" ? [r.chart] : []));
+  assert.equal(charts.filter((c) => c === "top-free").length, 3 * WATCHLIST.length);
+  assert.equal(charts.filter((c) => c === "top-grossing").length, 0, "rank:null would claim that each app was looked for");
+});

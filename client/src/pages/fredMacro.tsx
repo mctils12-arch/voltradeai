@@ -16,8 +16,10 @@
 // picker is the eu-macro/ATS-OTC leaderboard tab precedent. Reuses
 // vt-filings-*/vt-gridstress-tile*/vt-quality-section* CSS only — no new
 // styles needed.
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Percent } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { spreadDateNote } from "@/lib/pageFigures";
 
 interface FredObsPoint { d: string; v: number }
 interface FredSeriesSnapshot {
@@ -44,15 +46,15 @@ interface FredMacroPayload {
 // Category grouping mirrors server/fredMacro.ts's FRED_SERIES section
 // comments — display-only, no ladder or licensing logic lives here.
 const CATEGORY: Record<string, string> = {
-  DGS3MO: "Rates & curve", DGS2: "Rates & curve", DGS10: "Rates & curve", DGS30: "Rates & curve",
-  T10Y2Y: "Rates & curve", T10Y3M: "Rates & curve", FEDFUNDS: "Rates & curve", SOFR: "Rates & curve",
-  T5YIE: "Rates & curve", T10YIE: "Rates & curve",
+  DGS3MO: "Interest rates", DGS2: "Interest rates", DGS10: "Interest rates", DGS30: "Interest rates",
+  T10Y2Y: "Interest rates", T10Y3M: "Interest rates", FEDFUNDS: "Interest rates", SOFR: "Interest rates",
+  T5YIE: "Interest rates", T10YIE: "Interest rates",
   STLFSI4: "Financial stress", NFCI: "Financial stress",
-  ICSA: "Labor", CCSA: "Labor", UNRATE: "Labor", PAYEMS: "Labor",
+  ICSA: "Jobs", CCSA: "Jobs", UNRATE: "Jobs", PAYEMS: "Jobs",
   CPIAUCSL: "Inflation", CPILFESL: "Inflation", PCEPILFE: "Inflation",
   INDPRO: "Activity", HOUST: "Activity", PERMIT: "Activity", RSAFS: "Activity",
-  M2SL: "Money & liquidity", WALCL: "Money & liquidity", RRPONTSYD: "Money & liquidity",
-  DCOILWTICO: "Commodities & dollar", DTWEXBGS: "Commodities & dollar",
+  M2SL: "Money", WALCL: "Money", RRPONTSYD: "Money",
+  DCOILWTICO: "Oil and the dollar", DTWEXBGS: "Oil and the dollar",
 };
 
 function fmtBillions(b: number, forceSign: boolean): string {
@@ -86,7 +88,7 @@ function fmtDelta(latest: FredObsPoint | null, prev: FredObsPoint | null, unit: 
   const d = latest.v - prev.v;
   const sign = d >= 0 ? "+" : "";
   switch (unit) {
-    case "%": return `${sign}${d.toFixed(2)}pp`;
+    case "%": return `${sign}${d.toFixed(2)} points`;
     case "index": return `${sign}${d.toFixed(2)}`;
     case "claims": return `${sign}${(d / 1000).toFixed(0)}K`;
     case "thousands": return `${sign}${(d / 1000).toFixed(2)}M`;
@@ -98,23 +100,9 @@ function fmtDelta(latest: FredObsPoint | null, prev: FredObsPoint | null, unit: 
 }
 
 export default function FredMacroView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<FredMacroPayload | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<FredMacroPayload>("/api/data/macro");
+  const data = feed.data;
   const [selected, setSelected] = useState<string | null>(null);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/macro");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
 
   const series = data?.series ?? [];
   const active = useMemo(
@@ -135,33 +123,26 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
   }, [series]);
 
   return (
-    <div className="vt-filings-page" role="region" aria-label="US macro regime cluster">
+    <div className="vt-filings-page" role="region" aria-label="US economy key figures">
       <div className="vt-filings-head">
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Percent size={16} />
         <div>
-          <div className="vt-filings-title">US macro regime cluster — FRED</div>
+          <div className="vt-filings-title">US economy: key figures (FRED)</div>
           <div className="vt-filings-sub">
-            28 series — rates/curve, financial stress, labor, inflation, activity, money &amp; liquidity, commodities
-            &amp; dollar — RAW regime input, never a standalone signal ·{" "}
-            {series.some((s) => s.latest) ? "live" : data?.warming_up ? "warming up…" : data?.enabled === false ? "not configured" : "loading…"} ·{" "}
-            <a href="https://fred.stlouisfed.org" target="_blank" rel="noreferrer">FRED — St. Louis Fed <ExternalLink size={11} /></a>
+            Interest rates, jobs, inflation, activity, money and oil, from the Federal Reserve Bank of St. Louis.{" "}
+            <a href="https://fred.stlouisfed.org" target="_blank" rel="noreferrer">Source: FRED, St. Louis Fed <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.enabled === false && (
-        <div className="vt-filings-state">{data.reason || "FRED_API_KEY not set server-side."}</div>
-      )}
-      {!error && data?.enabled !== false && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a few minutes on a cold start.</div>
-      )}
-      {!error && data?.enabled !== false && !data?.warming_up && data && series.length === 0 && (
-        <div className="vt-filings-state">No series archived yet.</div>
+      <FeedBody feed={feed}>
+      {data?.enabled === false && <div className="vt-filings-state">This feed isn't switched on yet.</div>}
+      {data && data.enabled !== false && series.length === 0 && (
+        <div className="vt-filings-state">No figures have been saved yet.</div>
       )}
 
-      {!error && series.length > 0 && (
+      {series.length > 0 && (
         <div className="vt-shortvol-body">
           {groups.map((g) => (
             <section className="vt-quality-section" key={g.category}>
@@ -174,8 +155,9 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
                     <div className="vt-gridstress-tile-label">{s.label}</div>
                     <div className="vt-gridstress-tile-value">{s.latest ? fmtVal(s.latest.v, s.unit) : "—"}</div>
                     <div className="vt-gridstress-tile-sub">
-                      {s.cadence} · Δ {fmtDelta(s.latest, s.prev, s.unit)}
-                      {s.latest ? ` · as of ${s.latest.d}` : ""}
+                      {s.cadence.charAt(0).toUpperCase() + s.cadence.slice(1)}. {s.latest ? `Figure for ${s.latest.d}.` : ""}{" "}
+                      {s.latest && s.prev ? `Change from the figure before: ${fmtDelta(s.latest, s.prev, s.unit)}.` : ""}{" "}
+                      {spreadDateNote(s.id, series)}
                     </div>
                   </div>
                 ))}
@@ -184,7 +166,8 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
           ))}
 
           <div className="vt-filings-sub">
-            {data?.note || "REGIME INPUT feed (never a direct signal). Values revise in place — our archive keeps every vintage as-seen."}
+            Each figure is the newest one FRED has published, with its own date. Monthly figures come out weeks after the month
+            ends, and FRED can revise older ones. These are background figures for the economy. They are not a forecast.
           </div>
 
           <div className="vt-filings-filters" role="group" aria-label="Series history">
@@ -224,15 +207,16 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
             </div>
           )}
           {active && history.length === 0 && (
-            <div className="vt-filings-state">No history archived yet for {active.label}.</div>
+            <div className="vt-filings-state">We have no earlier figures for {active.label} yet.</div>
           )}
 
           <div className="vt-filings-sub vt-streams-foot">
-            {data?.attribution || "Source: FRED, Federal Reserve Bank of St. Louis"} · public-domain US government/Fed
-            series only — third-party copyrighted series (VIX, HY OAS, UMich sentiment) stay internal, never surfaced here
+            {data?.attribution || "Source: FRED, Federal Reserve Bank of St. Louis"}. Only figures produced by the US government
+            or the Federal Reserve are shown.
           </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

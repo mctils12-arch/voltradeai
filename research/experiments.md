@@ -127479,3 +127479,12 @@ CHECKS: server tests 5,209 (two failures on the first run, an unclassified temp-
 NOT CHECKED: `npm run visual` could not run (no browser on the build machine). The owner was asked on 2026-12-27 whether to ship these layers without new test pictures and said "Put them live". The builders' own screenshots at 390, 768 and 1440 are from Dec 16, before this merge.
 ROLLBACK: revert the release; no archive or table changes shape.
 STARVED: no (next: wells and pipeline incidents, once their files are published).
+## 2026-12-27 (owner-asked site review, 17:10 ET) [PRODUCT] — Data pages: an outage no longer reads as "nothing found", and 55 pages say what they show in plain words (client/src/lib/feed.tsx + 55 pages, server/warmupNoStore.ts) (v1.0.1821)
+TERRITORY: T-CLIENT data overlays (`#/data/*`), plus small server fields. Map layers, feeds and trading code untouched.
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FOUND: about 35 pages read a feed's body without its status, so a 500 looked like an empty result; a "warming up" reply could sit in a browser for 24 h; several figures were mislabelled; most pages carried our own notes (gates, version numbers, file paths, environment names).
+CHANGED: 1 one loader (`useFeed`/`FeedBody`): loading, error with Try again, warm-up that refreshes itself, data. 2 any `warming_up` reply is sent no-store. 3 figures: EU day-ahead shows the price in force now; FDA lists upcoming meetings first; OCC says why groups add up to twice the total; contracts are the 500 largest; grid demand withholds strain by the grid stress page's own rule; plant output is MWh; battery fuel codes have names; fleet owner counts exclude single-aircraft owners. 4 plain wording; every source, licence line, date, lag and failed test kept. 5 menu names: Data sources, Service status. 6 seen wrong live the same day: ports said 0 ships in port when no position had been heard (now "not available"), app store charts that were never read showed as "outside top 100", grid generation called the poll time the data time, a 2009 oil stock figure ranked with this year's, inflation-protected notes looked like ordinary ones.
+TESTS: client suite passes; new tests for each logic change; pinned wording updated, no check removed. tsc ratchet 5 <= 5.
+NOT CHECKED: `npm run visual` (no browser in this container); phones.
+ROLLBACK: revert.
+STARVED: yes — developer wording inside server `note` fields; `/api/v1` contracts route still sends the first 500.

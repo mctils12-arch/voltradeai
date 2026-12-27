@@ -1,19 +1,12 @@
-// GraphView — the Everything Graph panel (#/data/graph).
-// DESIGN.md-governed: readable at 390/768/1440, designed empty/loading/error
-// states, theme tokens only, reuses the .vt-filings-* shell (same pattern as
-// filings.tsx/shortvol.tsx). Data: /api/data/graph (counts-only summary) and
-// /api/data/graph?entity=<ticker|MMSI|CIK|facility id>&hops=1..3 (BFS
-// neighborhood). RAW join over the Form4/entity_map/AIS-derived archives
-// (datacore/EVERYTHING_GRAPH.md) — every edge carries
-// {source, confidence, first_seen, last_seen}; no predictive claim.
-//
-// Scope note: the connections list below always shows DIRECT edges touching
-// the searched entity (1 hop), regardless of the hops selector — showing
-// edges further out as if they were direct would misrepresent the join.
-// The hops selector instead controls how many entities/edges the reachable-
-// network count includes, stated explicitly so it's never misleading.
-import { useEffect, useState } from "react";
+// Everything Graph (#/data/graph): how companies, insiders, facilities and
+// ships are joined (server/entityGraph.ts). The list always shows the direct
+// connections of the opened entity; the steps control only widens the count
+// under its name. Searching is in lib/graphSearch.ts (tested).
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Search, Share2, Building2, User, Factory, Ship, Landmark } from "lucide-react";
+import { useFeed } from "@/lib/feed";
+import { lookupEntity, searchTerm, type GraphAnswer, type GraphRequest } from "@/lib/graphSearch";
+import { scrollToDetails } from "@/lib/scrollToDetails";
 
 type NodeType = "company" | "person" | "facility" | "vessel" | "institution";
 type EdgeType = "insider_of" | "operates" | "calls_at" | "owns";
@@ -38,9 +31,9 @@ interface Neighborhood {
 const TYPE_ICON: Record<NodeType, any> = { company: Building2, person: User, facility: Factory, vessel: Ship, institution: Landmark };
 const TYPE_LABEL: Record<NodeType, string> = { company: "Company", person: "Person", facility: "Facility", vessel: "Vessel", institution: "Institution" };
 const REL_LABEL: Record<EdgeType, { fwd: string; rev: string }> = {
-  insider_of: { fwd: "insider of", rev: "has insider" },
+  insider_of: { fwd: "insider at", rev: "has as insider" },
   operates: { fwd: "operates", rev: "operated by" },
-  calls_at: { fwd: "calls at", rev: "visited by" },
+  calls_at: { fwd: "visits", rev: "visited by" },
   owns: { fwd: "owns", rev: "owned by" },
 };
 const CONF_COLOR: Record<string, string> = {
@@ -51,51 +44,54 @@ const CONF_COLOR: Record<string, string> = {
 function facilitySub(attrs: Record<string, any>): string {
   const bits = [attrs.kind, attrs.category, attrs.fuel].filter(Boolean);
   const op = attrs.operator || attrs.owner;
-  if (op) bits.push(`operator: ${op}`);
+  if (op) bits.push(`run by ${op}`);
   return bits.join(" · ");
 }
 
+const REBUILD_RETRY_MS = 15_000;
+
 export default function GraphView({ onBack }: { onBack: () => void }) {
-  const [summary, setSummary] = useState<Summary | null>(null);
-  const [summaryError, setSummaryError] = useState(false);
+  const summaryFeed = useFeed<Summary>("/api/data/graph");
+  const summary = summaryFeed.data;
   const [query, setQuery] = useState("");
   const [hops, setHops] = useState(1);
-  const [result, setResult] = useState<Neighborhood | null>(null);
-  const [searched, setSearched] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [request, setRequest] = useState<GraphRequest | null>(null);
+  const [answer, setAnswer] = useState<GraphAnswer<Neighborhood> | null>(null);
+  const [tick, setTick] = useState(0);
+  const [opened, setOpened] = useState<{ id: string; label: string } | null>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
+  const reveal = useRef(false);
 
+  // One request at a time decides the page: a slower, older answer is dropped.
+  // While the graph is being built the same search runs again by itself.
   useEffect(() => {
+    if (!request) return;
     let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/graph");
-        const d = await r.json();
-        if (!stop) setSummary(d);
-      } catch {
-        if (!stop) setSummaryError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    setAnswer((a) => (a?.state === "warming" ? a : null));
+    void lookupEntity<Neighborhood>(request).then((a) => {
+      if (stop) return;
+      setAnswer(a);
+      if (a.state === "warming") timer = setTimeout(() => setTick((t) => t + 1), REBUILD_RETRY_MS);
+    });
+    return () => { stop = true; if (timer) clearTimeout(timer); };
+  }, [request, tick]);
 
-  const runSearch = async (entity: string, h = hops) => {
-    const term = entity.trim();
-    if (!term) return;
-    setLoading(true);
-    setSearched(true);
-    try {
-      const r = await fetch(`/api/data/graph?entity=${encodeURIComponent(term)}&hops=${h}`);
-      const d = await r.json();
-      setResult(d);
-    } catch {
-      setResult({ kind: "raw", error: "lookup failed — try again" });
-    } finally {
-      setLoading(false);
-    }
+  const result = answer?.state === "found" ? answer.result : null;
+  // a pressed connection can be far down the list; the new entity opens at the top
+  useEffect(() => {
+    if (result && reveal.current) { reveal.current = false; scrollToDetails(resultRef.current); }
+  }, [result]);
+
+  const open = (entity: string, h = hops) => { if (entity.trim()) setRequest({ entity: entity.trim(), hops: h }); };
+  const submit = (e: React.FormEvent) => { e.preventDefault(); open(searchTerm(query, opened)); };
+  const jumpTo = (nodeId: string, label: string) => {
+    setQuery(label);
+    setOpened({ id: nodeId, label });
+    reveal.current = true;
+    open(nodeId);
   };
-
-  const submit = (e?: React.FormEvent) => { e?.preventDefault(); runSearch(query); };
-  const jumpTo = (nodeId: string, label: string) => { setQuery(label); runSearch(nodeId); };
+  const loading = !!request && !answer;
 
   const nodesById = new Map((result?.nodes || []).map((n) => [n.id, n]));
   const centerId = result?.entity;
@@ -117,11 +113,11 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
         <div>
           <div className="vt-filings-title">Everything Graph</div>
           <div className="vt-filings-sub">
-            RAW joins across insiders, facilities &amp; vessels — every edge carries source + confidence, no predictive claim ·{" "}
+            How companies, their insiders, power plants, ports and ships are connected.{" "}
             {summary?.counts
-              ? `${summary.counts.nodes.toLocaleString()} entities, ${summary.counts.edges.toLocaleString()} connections`
-              : summary?.warming_up ? "first build in progress — retry shortly"
-              : summaryError ? "summary unavailable" : "loading…"}
+              ? `${summary.counts.nodes.toLocaleString()} names and ${summary.counts.edges.toLocaleString()} connections.`
+              : summaryFeed.warming ? "The server is building the graph after a restart. This takes a few minutes."
+              : summaryFeed.error ? "The totals didn't load. You can still search." : ""}
           </div>
         </div>
       </div>
@@ -133,22 +129,22 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
             <span><User size={12} /> {summary.counts.person.toLocaleString()} people</span>
             <span><Factory size={12} /> {summary.counts.facility.toLocaleString()} facilities</span>
             <span><Ship size={12} /> {summary.counts.vessel.toLocaleString()} vessels</span>
-            <span><Landmark size={12} /> {summary.counts.institution.toLocaleString()} institutions</span>
+            <span><Landmark size={12} /> {(summary.counts.institution ?? 0).toLocaleString()} institutions</span>
           </div>
         )}
 
         <form className="vt-filings-filters" onSubmit={submit}>
           <input
             type="search" className="vt-earnings-search"
-            placeholder="Search a ticker, MMSI, CIK, or facility id (e.g. STLD)…"
+            placeholder="Ticker, ship number (MMSI) or SEC number (CIK)"
             aria-label="Search the Everything Graph"
             value={query} onChange={(e) => setQuery(e.target.value)}
           />
           {[1, 2, 3].map((h) => (
             <button key={h} type="button" role="tab" aria-selected={hops === h}
                     className={`vt-filings-filter${hops === h ? " active" : ""}`}
-                    onClick={() => { setHops(h); if (result?.entity) runSearch(result.entity, h); }}>
-              {h} hop{h > 1 ? "s" : ""}
+                    onClick={() => { setHops(h); if (request) open(result?.entity ?? request.entity, h); }}>
+              {h} step{h > 1 ? "s" : ""}
             </button>
           ))}
           <button type="submit" className="vt-filings-filter" disabled={loading || !query.trim()}>
@@ -156,21 +152,34 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
           </button>
         </form>
 
-        {!searched && (
+        {!request && (
           <div className="vt-filings-state">
-            Search a company ticker, insider CIK, vessel MMSI, or facility id to see everything the
-            platform has joined about it. Try{" "}
-            <button type="button" className="vt-graph-example" onClick={() => { setQuery("STLD"); runSearch("STLD"); }}>
+            Search a company's ticker, an insider's SEC number (CIK) or a ship's number (MMSI) to see everything we have
+            joined to it. Try{" "}
+            <button type="button" className="vt-graph-example" onClick={() => { setQuery("STLD"); open("STLD"); }}>
               STLD
             </button>.
           </div>
         )}
-        {searched && loading && <div className="vt-filings-state">Searching…</div>}
-        {searched && !loading && result?.error && (
-          <div className="vt-filings-state">{result.error} — try a company ticker, MMSI, CIK, or facility id.</div>
+        {loading && <div className="vt-filings-state" role="status">Searching…</div>}
+        {answer?.state === "warming" && (
+          <div className="vt-filings-state" role="status">
+            The server is building the graph after a restart. Your search runs by itself as soon as it's ready.
+          </div>
         )}
-        {searched && !loading && !result?.error && center && (
-          <div className="vt-graph-result">
+        {(answer?.state === "missing" || (result && !center)) && (
+          <div className="vt-filings-state">
+            We have nothing under "{request?.entity}". Try a company's ticker, an SEC number (CIK) or a ship's number (MMSI).
+          </div>
+        )}
+        {answer?.state === "error" && (
+          <div className="vt-filings-state" role="alert">
+            The search didn't load. It may be a short outage.{" "}
+            <button type="button" className="vt-feed-retry" onClick={() => { setAnswer(null); setTick((t) => t + 1); }}>Try again</button>
+          </div>
+        )}
+        {result && center && (
+          <div className="vt-graph-result" ref={resultRef}>
             <div className="vt-graph-center">
               <span className="vt-graph-typebadge" data-type={center.type}>{TYPE_LABEL[center.type]}</span>
               <span className="vt-graph-centerlabel">{center.label}</span>
@@ -178,22 +187,22 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
               {center.type === "vessel" && <span className="vt-filings-sub">MMSI {center.attrs?.mmsi}</span>}
               {center.type === "person" && <span className="vt-filings-sub">CIK {center.attrs?.cik}</span>}
               {center.type === "company" && center.attrs?.parent && (
-                <span className="vt-filings-sub">parent: {center.attrs.parent}</span>
+                <span className="vt-filings-sub">Owned by {center.attrs.parent}</span>
               )}
               {center.type === "institution" && (
                 <span className="vt-filings-sub">
                   {center.attrs?.gem_entity_type}
                   {center.attrs?.headquarters_country ? ` · ${center.attrs.headquarters_country}` : ""}
-                  {" · not a US SEC-reporting company"}
+                  {" · does not report to the SEC"}
                 </span>
               )}
             </div>
             <div className="vt-filings-sub">
-              {(result!.nodes || []).length.toLocaleString()} entities, {(result!.edges || []).length.toLocaleString()} connections
-              reachable within {hops} hop{hops > 1 ? "s" : ""} — direct connections shown below.
+              {(result.nodes || []).length.toLocaleString()} names and {(result.edges || []).length.toLocaleString()} connections
+              within {hops} step{hops > 1 ? "s" : ""}. The list shows the direct connections. Choose one to open it.
             </div>
             {direct.length === 0 && (
-              <div className="vt-filings-state">No direct connections in the archive yet.</div>
+              <div className="vt-filings-state">We have no direct connections for this name yet.</div>
             )}
             {direct.length > 0 && (
               <div className="vt-graph-connections">
@@ -211,7 +220,7 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
                       <span className="vt-graph-conn-meta">
                         <span className="vt-graph-conf" style={{ color: CONF_COLOR[edge.confidence] }}>{edge.confidence}</span>
                         {edge.attrs?.filing_count != null && <span>{edge.attrs.filing_count} filings</span>}
-                        {edge.attrs?.visit_count != null && <span>{edge.attrs.visit_count} calls</span>}
+                        {edge.attrs?.visit_count != null && <span>{edge.attrs.visit_count} visits</span>}
                         {edge.attrs?.share_pct != null && <span>{edge.attrs.share_pct}% owned</span>}
                         {Array.isArray(edge.attrs?.roles) && edge.attrs.roles.length > 0 && (
                           <span>{edge.attrs.roles.join(", ")}</span>
@@ -224,7 +233,13 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
             )}
           </div>
         )}
-        {summary?.caveat && <div className="vt-filings-sub vt-graph-caveat">{summary.caveat}</div>}
+        <div className="vt-filings-sub vt-graph-caveat">
+          The coloured word on each connection says how sure we are of it. Insiders come from SEC Form 4 filings of the last
+          30 days. Who runs a plant comes from our own table, checked against company filings; where we could not tell, there
+          is no connection. Ship visits come from position signals our receivers heard, so the real number is higher.
+          Ownership comes from the Global Energy Monitor Global Energy Ownership Tracker (CC BY 4.0), where at least one side
+          reports to the SEC. This shows recorded facts. It is not a forecast.
+        </div>
       </div>
     </div>
   );

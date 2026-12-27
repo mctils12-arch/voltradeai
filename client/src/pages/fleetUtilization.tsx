@@ -7,8 +7,9 @@
 // utilization-x-earnings NOT attempted — nothing here is a signal, per the
 // server module's own docstring). Reuses the generic .vt-filings-* CSS
 // (atsSummary.tsx precedent) — no new styles.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Plane } from "lucide-react";
+import { FeedBody, type Feed } from "@/lib/feed";
 import { classifyFleetAnswer, fleetWarmingLine } from "@/lib/fleetWarming";
 import { breakLine, hoursSince, type FleetCoveragePayload } from "@/lib/fleetCoverage";
 
@@ -53,11 +54,11 @@ function totals(o: OwnerRow): { weeks: number; flights: number; hours: number } 
 }
 
 const basisLabel = (o: OwnerRow) => {
-  if (o.registrant_type === "historical-archive-only") return "historical archive only";
+  if (o.registrant_type === "historical-archive-only") return "Earlier weeks only";
   const { callsign, registrant } = o.resolution;
-  if (callsign && registrant) return `${callsign} callsign / ${registrant} registrant`;
-  if (callsign) return "callsign-resolved";
-  return "FAA registrant";
+  if (callsign && registrant) return `${callsign} by call sign, ${registrant} by registration`;
+  if (callsign) return "Call sign";
+  return "FAA registration";
 };
 
 export default function FleetUtilizationView({ onBack }: { onBack: () => void }) {
@@ -65,10 +66,12 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
   const [error, setError] = useState(false);
   const [warming, setWarming] = useState<{ retryS: number; dueAt: string | null; askedAt: number } | null>(null);
   const [ask, setAsk] = useState(0);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let stop = false;
     let again: ReturnType<typeof setTimeout> | null = null;
+    setLoading(true);
     (async () => {
       try {
         const r = await fetch("/api/data/fleet-utilization");
@@ -78,19 +81,27 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
         // said in words (lib/fleetWarming.ts), asked again after that long
         const a = classifyFleetAnswer(r.status, r.headers.get("Retry-After"), d);
         if (a.kind === "warming") {
+          setError(false);
           setWarming({ retryS: a.retryS, dueAt: a.dueAt, askedAt: Date.now() });
           again = setTimeout(() => setAsk((n) => n + 1), a.retryS * 1000);
           return;
         }
         if (a.kind === "error") { setError(true); return; }
         setWarming(null);
+        setError(false);
         setData(d);
       } catch {
         if (!stop) setError(true);
+      } finally {
+        if (!stop) setLoading(false);
       }
     })();
     return () => { stop = true; if (again) clearTimeout(again); };
   }, [ask]);
+
+  // the warming answer is a 503 with its own line and wait, so it stays outside FeedBody
+  const feed = useMemo<Feed<FleetResponse>>(
+    () => ({ data, error, loading, warming: false, retry: () => setAsk((n) => n + 1) }), [data, error, loading]);
 
   const owners = data?.owners ?? [];
   // Rank by total airborne hours (the utilization the page is about), not
@@ -110,37 +121,37 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Plane size={16} />
         <div>
-          <div className="vt-filings-title">Corporate/LLC aircraft fleet utilization</div>
+          <div className="vt-filings-title">How much company aircraft fly</div>
           <div className="vt-filings-sub">
-            weekly flight sessions per registered owner, ADS-B archive × FAA entity spine — RAW, no predictive claim ·{" "}
-            {data?.as_of ? `as of ${data.as_of}` : error ? "" : warming ? "building…" : "loading…"} ·{" "}
-            <a href="https://registry.faa.gov/aircraftinquiry/" target="_blank" rel="noreferrer">FAA Aircraft Registry <ExternalLink size={11} /></a>
+            Flights and hours in the air for company fleets, from our own saved aircraft positions and the FAA registry.
+            {data?.as_of ? ` Updated ${data.as_of.slice(0, 10)}.` : ""}{" "}
+            <a href="https://registry.faa.gov/aircraftinquiry/" target="_blank" rel="noreferrer">Owners: FAA Aircraft Registry <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
       {!error && !data && warming && (
         <div className="vt-filings-state" role="status" data-fleet-warming>
           {fleetWarmingLine(warming, warming.askedAt)}
         </div>
       )}
-      {!error && !data && !warming && <div className="vt-filings-state">Loading…</div>}
-
-      {!error && data && (
+      {(error || data || !warming) && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            {data.owners_total != null ? `${num(data.owners_total)} registered owners with 2+ tracked airframes · showing top ${num(data.count ?? ranked.length)} by airborne hours` : ""}
+            {data.owners_total != null ? `We have seen aircraft from ${num(data.owners_total)} companies. The table shows the ${num(data.count ?? ranked.length)} largest fleets (two or more aircraft seen in the last week or so), the one with the most hours first.` : ""}
           </div>
           {cov && (
             <div className={`vt-filings-sub vt-fleet-cov${cov.kind === "none" ? "" : " vt-fleet-cov-warn"}`} role="note" data-fleet-coverage={cov.kind}>
               {cov.text}
             </div>
           )}
-          {data.note && <div className="vt-filings-sub">{data.note}</div>}
           <div className="vt-filings-sub">
-            GATE 1 (spine-join accuracy) PASSED — 20/20 exact N-number matches vs. independent registrations. GATE 2
-            (utilization × earnings timing) NOT attempted: nothing on this page is a validated signal.
+            The hours are a minimum, because we do not see every position of every flight, and one long flight can count as
+            two. Weeks in which we saw no flight are left out, not counted as zero. The name is the operator from the call
+            sign, or else the registered owner, which can be a leasing company or trustee and not the company that flies the
+            aircraft. This shows what we recorded. It is not a forecast.
           </div>
 
           {ranked.length > 0 ? (
@@ -148,24 +159,24 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
               <table className="vt-filings-table">
                 <thead>
                   <tr>
-                    <th>Registrant / operator</th><th>Basis</th><th className="num">Airframes</th>
-                    <th className="num">Weeks tracked</th><th className="num">Flights</th><th className="num">Airborne hours (lower bound)</th>
+                    <th>Operator or owner</th><th>Named by</th><th className="num">Aircraft seen</th>
+                    <th className="num">Weeks with flights</th><th className="num">Flights</th><th className="num">Hours in the air (at least)</th>
                     {since && <th className="num">Hours since {since}</th>}
                   </tr>
                 </thead>
                 <tbody>
                   {ranked.map(({ o, t }) => (
                     <tr key={o.owner}>
-                      <td data-l="Registrant / operator">
+                      <td data-l="Operator or owner">
                         <span className="vt-filings-ticker">{o.owner}</span>
                         {o.group !== o.owner && <span> ({o.group})</span>}
-                        {o.trustee_airframes > 0 && <span title="FAA registrant is a trustee/leasing shell for at least one airframe"> · trustee-registered</span>}
+                        {o.trustee_airframes > 0 && <span title="At least one aircraft is registered to a trustee or leasing company"> · held by a trustee</span>}
                       </td>
-                      <td data-l="Basis">{basisLabel(o)}</td>
-                      <td data-l="Airframes" className="num">{num(o.n_airframes)}</td>
-                      <td data-l="Weeks tracked" className="num">{num(t.weeks)}</td>
+                      <td data-l="Named by">{basisLabel(o)}</td>
+                      <td data-l="Aircraft seen" className="num">{num(o.n_airframes)}</td>
+                      <td data-l="Weeks with flights" className="num">{num(t.weeks)}</td>
                       <td data-l="Flights" className="num">{num(t.flights)}</td>
-                      <td data-l="Airborne hours (lower bound)" className="num">{num(t.hours)}</td>
+                      <td data-l="Hours in the air (at least)" className="num">{num(t.hours)}</td>
                       {since && <td data-l={`Hours since ${since}`} className="num" data-fleet-since>{num(hoursSince(o.weekly, since) ?? 0)}</td>}
                     </tr>
                   ))}
@@ -173,9 +184,11 @@ export default function FleetUtilizationView({ onBack }: { onBack: () => void })
               </table>
             </div>
           ) : (
-            <div className="vt-filings-state">No owners with 2+ tracked airframes in the current archive window.</div>
+            <div className="vt-filings-state">We have not seen a company fly two or more aircraft in the last week or so.</div>
           )}
         </div>
+      )}
+      </FeedBody>
       )}
     </div>
   );

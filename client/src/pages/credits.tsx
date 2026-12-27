@@ -4,6 +4,7 @@
 // compact attribution control links here; credits whose terms require them
 // on the map stay there too and are marked "Also shown on the map".
 import MarketingPage from "./_MarketingPage";
+import { plainLicence, plainSourceName, plainWhere } from "@/lib/creditText";
 import { CREDIT_SOURCES, SITE_PAGE_CREDITS, CREDITS_UPDATED, type CreditSource, type SitePageCredit } from "@/lib/credits";
 
 const sectionTitle: React.CSSProperties = {
@@ -26,16 +27,18 @@ const chip = (on: boolean): React.CSSProperties => ({
 });
 
 function SourceCard({ s }: { s: CreditSource }) {
+  const { name, off } = plainSourceName(s.name);
   return (
     <div style={card} data-testid={`credit-${s.id}`}>
       <div style={nameStyle}>
-        {s.name}
-        {s.on_screen === "required" && <span style={chip(true)} title={s.reason}>Also shown on the map</span>}
+        {name}
+        {s.on_screen === "required" && <span style={chip(true)} title="This source's credit also stays on the map while its data is showing.">Also shown on the map</span>}
       </div>
       <div style={creditLine}>{s.credit}</div>
       <div style={meta}>
-        Licence: {s.license}
-        {s.url && <> · <a style={link} href={s.url} target="_blank" rel="noopener noreferrer">source terms</a></>}
+        {off && <>This feed isn't switched on yet. </>}
+        Licence: {plainLicence(s.license)}
+        {s.url && <> · <a style={link} href={s.url} target="_blank" rel="noopener noreferrer">Source terms</a></>}
       </div>
     </div>
   );
@@ -44,10 +47,10 @@ function SourceCard({ s }: { s: CreditSource }) {
 function PageCard({ s }: { s: SitePageCredit }) {
   return (
     <div style={card} data-testid={`credit-${s.id}`}>
-      <div style={nameStyle}>{s.name}</div>
+      <div style={nameStyle}>{plainSourceName(s.name).name}</div>
       <div style={meta}>
-        Shown on: {s.where} · Licence: {s.license}
-        {s.url && <> · <a style={link} href={s.url} target="_blank" rel="noopener noreferrer">source terms</a></>}
+        Shown on: {plainWhere(s.where)} · Licence: {plainLicence(s.license)}
+        {s.url && <> · <a style={link} href={s.url} target="_blank" rel="noopener noreferrer">Source terms</a></>}
       </div>
     </div>
   );
