@@ -319,6 +319,11 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   $("north").onclick = () => map.easeTo({ bearing: 0, duration: 400 });
   map.on("rotate", () => { const b = map.getBearing(); $("north").hidden = Math.abs(b) < 2; ($("north").firstElementChild as unknown as HTMLElement).style.transform = `rotate(${-b}deg)`; });
   map.on("pitch", () => $("tilt").setAttribute("aria-pressed", String(map.getPitch() >= 20)));
+  // Moving the camera ends any gesture that is just starting, so while a finger is on the map
+  // the camera isn't moved to keep up with the plane.
+  const fingers = new Set<number>();
+  $("map").addEventListener("pointerdown", (e) => { fingers.add(e.pointerId); }, true);
+  for (const k of ["pointerup", "pointercancel"] as const) window.addEventListener(k, (e) => { fingers.delete(e.pointerId); }, true);
   // one finger moves away from the plane; two fingers only turn, tilt or zoom around it
   map.on("dragstart", (e) => { if (((e.originalEvent as TouchEvent | undefined)?.touches?.length ?? 1) < 2) setFollow(false); });
   view.onPick(async (at) => { const a = at && (await fleet.row(at.seq, at.kind, at.i)); if (a?.icao24) { if (a.icao24 !== plane?.hex) select({ hex: a.icao24, reg: a.registration, callsign: a.callsign, type: a.type, row: a }); } else if (plane && snap !== "peek") setSnap("peek"); });
@@ -417,7 +422,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     if (now - lastPlane < (plane.live ? stepMs(plane.row?.velocity_ms ?? 0, mpp) : 1000)) return;
     lastPlane = now; plane.frame(now);
     const p = plane.position;
-    if (!follow || moving || !p) return;
+    if (!follow || moving || fingers.size || !p) return;
     // close the distance smoothly, so joining it after a pinch or a turn is no jump
     const c = map.getCenter(), k = 1 - Math.exp(-Math.min(dt, 100) / 140); let dLon = p.lon - c.lng; dLon -= Math.round(dLon / 360) * 360;
     const near = Math.abs(dLon) + Math.abs(p.lat - c.lat) < (mpp * 0.5) / 111_320;
