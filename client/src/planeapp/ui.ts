@@ -157,7 +157,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     for (const p of pts) { let d = p.lon - lon; d -= Math.round(d / 360) * 360; lon += d; w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, p.lat); n = Math.max(n, p.lat); }
     if (snap === "full") setSnap("half", false);
     map.setPadding(pad()); // fitBounds adds its own padding to the map's
-    map.fitBounds([[w, s], [e, n]], { padding: { top: 40, bottom: 24, left: 34, right: 64 }, pitch: 40, maxZoom: 11, duration: 1400 });
+    map.fitBounds([[w, s], [e, n]], { padding: { top: 40, bottom: 24, left: 66, right: 66 }, pitch: 40, maxZoom: 11, duration: 1400 });
     $("tilt").setAttribute("aria-pressed", "true");
   };
   const setZones = (on: boolean) => { zonesOn = on; view.showZones(on); $("tz").setAttribute("aria-pressed", String(on)); };
