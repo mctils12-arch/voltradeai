@@ -108,7 +108,8 @@ export function wellAggLayerDefs(): Record<string, unknown>[] {
     layout: {
       "icon-image": WELL_AGG_ICON,
       "icon-size": ["interpolate", ["linear"], ["get", "point_count"], 1, 0.45, 100, 0.7, 5000, 1.1],
-      "icon-allow-overlap": true, "text-allow-overlap": true,
+      // far out the cells crowd onto a globe a few hundred pixels wide: the biggest counts win
+      "icon-allow-overlap": zl >= 2, "text-allow-overlap": zl >= 2, "symbol-sort-key": ["-", 0, ["get", "point_count"]],
       "text-field": ["case", [">=", ["get", "point_count"], 1000],
         ["concat", ["to-string", ["/", ["round", ["/", ["get", "point_count"], 100]], 10]], "k"], ["to-string", ["get", "point_count"]]],
       "text-font": ["Open Sans Semibold"], "text-size": 11,

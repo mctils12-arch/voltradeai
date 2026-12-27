@@ -127261,6 +127261,7 @@ WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown, b
 DATA: read again 2026-12-27. 79,581 wells: BOEM 56,510, Sodir 9,675, NSTA 13,396. 12.2 MB, read one tile at a time, only while the layer is on.
 CHANGE IN SOURCE: BOEM's register zip could not be read from the build session, so its map service was used (`--boem gis`). It has no operator NAMES (company numbers only), leases, status dates or drilled depths; its positions are WGS84, converted by BOEM. A later build from the register brings the names back.
 PAGE: one effect, a legend block, a facilities row. Counts per area below zoom 6. The archived page wiring (tag archive/claude/loving-gauss-fvz23c-wells-wiring) read the bucket's pointer; this one reads the committed meta file.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, the live site's address, this branch's build): symbols, legend and counts draw; median frame with the layer on 25 to 34 ms, off 28 to 29 ms, so no cost above the noise. On a small globe the counts crowded each other; now the biggest win.
 CHECKED: every feature through scripts/tileset_bake.py (declared fields, sizes: largest tile 0.29 MB); builder and client tests. NOT checked: a real phone.
 FALSIFIED BY: a well whose status differs from its register's on the same day, or a layer frame cost that shows with every layer on.
 STARVED: operator names for US wells (needs the register zip or BOEM's company table); onshore wells.
