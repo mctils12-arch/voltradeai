@@ -3,7 +3,7 @@
 //
 // Before: billing.ts opened its own file, `voltradeai.db` in the working
 // directory. The users and sessions tables live in auth's database
-// (/data/voltrade.db on Railway), so every billing query met a file with no
+// (voltrade.db on the Railway volume), so every billing query met a file with no
 // such tables: checkout, portal and status answered 500, and a Stripe webhook
 // could never flip a user's tier. The file was also inside the container
 // image, wiped on every deploy.
