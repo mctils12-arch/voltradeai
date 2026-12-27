@@ -325,18 +325,6 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits(), gem
     : src === "ga" ? "Geoscience Australia layer"
     : src === "bc" ? "the BC Energy Regulator publishes no commodity for its pipeline segments" : `OSM substance=${str(p.sub) || ""}`;
   add("What it carries", `${cLabel} (${from})`);
-  add("Operator", str(p.op) ? `${str(p.op)} (${srcWord[src]})` : NOT_IN_SOURCES);
-  add("Permit holder", str(p.holder) ? `${str(p.holder)} (BC Energy Regulator)` : null);
-  const gemOwners = bySection(gem?.ow);
-  add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : gemOwners ? `${gemOwners} (${GEM})` : NOT_IN_SOURCES);
-  const parents = bySection(gem?.pa);
-  add("Parent companies", parents ? `${parents} (${GEM})` : null);
-  const fr = str(p.fr), to = str(p.to);
-  add("Runs from / to", fr && to ? `${fr} to ${to}` : fr ? `from ${fr}` : to ? `to ${to}` : NOT_IN_SOURCES);
-  const d = Number(p.d);
-  add("Diameter", Number.isFinite(d) && d > 0 ? `${fmtMillimeters(d, units)}${src === "sodir" ? " (Sodir, published in inches)" : ""}` : NOT_IN_SOURCES);
-  add("Design capacity", str(p.cap) ? `${str(p.cap)} (as tagged in OSM; design, not flow)` : NOT_IN_SOURCES);
-  add("Flow", PIPELINE_FLOW_NOTE);
   const cls = pipeStatusClass(p);
   const statusWords = src === "bc" && str(p.ph)
     ? `BC Energy Regulator status: ${str(p.ph)}${cls === "unknown" ? " (the register does not define it)" : ""}`
@@ -351,6 +339,18 @@ export function pipelineDetail(p: PipeProps, units: UnitSystem = getUnits(), gem
     : null;
   add("Status", p.gs != null && gemStatus ? gemStatus[0].toUpperCase() + gemStatus.slice(1) : statusWords);
   if (gemStatus && p.gs == null) add(`Status in ${GEM}`, gemStatus);
+  add("Operator", str(p.op) ? `${str(p.op)} (${srcWord[src]})` : NOT_IN_SOURCES);
+  add("Permit holder", str(p.holder) ? `${str(p.holder)} (BC Energy Regulator)` : null);
+  const gemOwners = bySection(gem?.ow);
+  add("Owners", str(p.ow) ? `${str(p.ow)} (OSM)` : gemOwners ? `${gemOwners} (${GEM})` : NOT_IN_SOURCES);
+  const parents = bySection(gem?.pa);
+  add("Parent companies", parents ? `${parents} (${GEM})` : null);
+  const fr = str(p.fr), to = str(p.to);
+  add("Runs from / to", fr && to ? `${fr} to ${to}` : fr ? `from ${fr}` : to ? `to ${to}` : NOT_IN_SOURCES);
+  const d = Number(p.d);
+  add("Diameter", Number.isFinite(d) && d > 0 ? `${fmtMillimeters(d, units)}${src === "sodir" ? " (Sodir, published in inches)" : ""}` : NOT_IN_SOURCES);
+  add("Design capacity", str(p.cap) ? `${str(p.cap)} (as tagged in OSM; design, not flow)` : NOT_IN_SOURCES);
+  add("Flow", PIPELINE_FLOW_NOTE);
   if (gem) add("Matched to", `${gem.n} in ${GEM}, by ${gem.by === "table" ? "a hand-checked name table" : "name"}, country and commodity`);
   add("Status since", str(p.since) ? `${str(p.since)} (as the source states)` : null);
   add("Start date", str(p.start) ? `${str(p.start)} (${src === "nsta" ? "NSTA" : "OSM start_date tag"})` : null);

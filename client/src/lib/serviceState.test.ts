@@ -156,3 +156,8 @@ test("pipeline card: owner, parent and status name Global Energy Monitor, its da
   // without the side file the card still opens, saying what it does not know
   assert.equal(facts(pipelineDetail({ s: "eia", c: "crude", st: "operating", el: 2, gk: 0, gs: "operating" }, "metric", null)).Owners, "not in our sources");
 });
+
+test("a pipeline card says what it carries, then its status, then who runs and owns it", () => {
+  const labels = pipelineDetail({ s: "osm", c: "gas", st: "operating", n: "X", km: 10 } as PipeProps).facts.map((f) => f.label);
+  assert.deepEqual(labels.slice(0, 4), ["What it carries", "Status", "Operator", "Owners"]);
+});
