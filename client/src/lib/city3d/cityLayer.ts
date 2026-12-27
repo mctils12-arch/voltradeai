@@ -248,6 +248,10 @@ export class CityLayer implements CustomLayerInterface {
     this.disposed = true;
     this.regions?.dispose();
     for (const u of this.off.splice(0)) u();
-    if (this.map.getLayer(CITY_LAYER_ID)) this.map.removeLayer(CITY_LAYER_ID);
+    // leaving the map page removes the map before this runs, and a removed map has no style: getLayer throws there.
+    // Uncaught, that took the whole site to "Something went wrong" (2026-12-27).
+    try {
+      if (this.map.getLayer(CITY_LAYER_ID)) this.map.removeLayer(CITY_LAYER_ID);
+    } catch (err) { console.debug("[VT] 3D city layer already gone with the map:", err); }
   }
 }
