@@ -6,13 +6,14 @@
 #   e.g. scripts/build_grid_overview.sh us 9 $(ls tiles/power_??.pmtiles | grep -v power_us)
 #   (power_us is the old thinned national file, not a state: as a region it would
 #   draw every line it still has a second time, slightly off)
-#   GRID_FILL="<file.pmtiles> [options]; <file.pmtiles> [options]" adds the lines
-#   other files have where the regions have none, in that order
-#   (scripts/grid_overview_fill.mjs). Tennessee's own file was thinned when it was
-#   cut, so the US build uses, with TN=scripts/grid_fill_tennessee.json,
-#     GRID_FILL="power_us.pmtiles; power_hifld.pmtiles --min-kv=all --within=$TN"
-#   and grid_tn.pmtiles is the same for that state alone: name tn, power_tn.pmtiles,
-#     GRID_FILL="power_us.pmtiles --within=$TN; power_hifld.pmtiles --min-kv=all --within=$TN"
+#   GRID_FILL="<file> [options]; <file> [options]" adds the lines other files have
+#   where the regions have none, in that order (scripts/grid_overview_fill.mjs).
+#   power_tn.pmtiles was thinned when it was cut, so its lost lines come back from
+#   the July 2026 OSM extracts at github.com/lyralai/global-power-lines (ODbL, commit
+#   4d13792f, geojson/US/regions): power_lines_ and power_minor_lines_ of southeast,
+#   midwest_s and mid_atlantic, each with
+#     --min-kv=all --tol=40 --min-km=0.1 --within=scripts/grid_fill_tennessee.json
+#   Use the same list for "us" and for "tn" (grid_tn.pmtiles, from power_tn.pmtiles alone).
 # writes client/public/tiles/grid_<name>.pmtiles and .meta.json
 #
 # Needs: node, tippecanoe (pip install tippecanoe).
@@ -33,8 +34,8 @@ printf '%s\n' "$@" | xargs -P 4 -I{} bash -c 'node --max-old-space-size=3500 "$R
 mkdir "$W/fill"
 while read -r FILL FILL_OPTS; do
   [ -n "$FILL" ] || continue
-  FNAME="$(basename "$FILL" .pmtiles)"; case "$FNAME" in *hifld*) KIND=--hifld ;; *) KIND= ;; esac
-  node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$FILL" "$W/fill/$FNAME" $KIND
+  FNAME="$(basename "${FILL%.*}")"
+  node --max-old-space-size=3500 "$ROOT/scripts/grid_overview_lines.mjs" "$FILL" "$W/fill/$FNAME"
   # shellcheck disable=SC2086 # the options are separate words on purpose
   node --max-old-space-size=8000 "$ROOT/scripts/grid_overview_fill.mjs" "$W" "$W/fill/$FNAME" $FILL_OPTS
 done <<< "${GRID_FILL//;/$'\n'}"
@@ -51,6 +52,6 @@ tippecanoe -o "$OUT/grid_$NAME.pmtiles" -l power -r1 -pf -pk -P -q --force \
 node -e '
 const fs=require("fs"),path=require("path"),d=process.argv[1],out=process.argv[2],name=process.argv[3],z=+process.argv[4];
 const km={},regions=[];let lines=0;for(const f of fs.readdirSync(d).filter(f=>f.endsWith(".stats.json")).sort()){const s=JSON.parse(fs.readFileSync(path.join(d,f)));regions.push(path.basename(s.file));lines+=s.joined;for(const k in s.km)km[k]=(km[k]||0)+s.km[k];}
-fs.writeFileSync(path.join(out,`grid_${name}.meta.json`),JSON.stringify({file:`grid_${name}.pmtiles`,bytes:fs.statSync(path.join(out,`grid_${name}.pmtiles`)).size,maxzoom:z,source:"© OpenStreetMap contributors, ODbL"+(regions.some(r=>/hifld/.test(r))?"; lines tagged source=HIFLD: U.S. DHS / Oak Ridge National Laboratory (public domain)":""),built_from:regions,built_by:"scripts/build_grid_overview.sh",built:new Date().toISOString().slice(0,10),lines,line_km_by_class:km,note:"Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."},null,1)+"\n");
+fs.writeFileSync(path.join(out,`grid_${name}.meta.json`),JSON.stringify({file:`grid_${name}.pmtiles`,bytes:fs.statSync(path.join(out,`grid_${name}.pmtiles`)).size,maxzoom:z,source:"© OpenStreetMap contributors, ODbL",built_from:regions,built_by:"scripts/build_grid_overview.sh",built:new Date().toISOString().slice(0,10),lines,line_km_by_class:km,note:"Every mapped line in the region files at their max zoom; nothing dropped to fit a size. Lengths count each circuit way as mapped, border ways once per region."},null,1)+"\n");
 ' "$W" "$OUT" "$NAME" "$MAXZ"
 ls -la "$OUT/grid_$NAME".*

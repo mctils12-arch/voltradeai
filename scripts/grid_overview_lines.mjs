@@ -11,11 +11,11 @@
 // never draws. NOTHING is bridged: two pieces are joined only where their ends
 // are the same point (within the tile grid's own rounding).
 //
-//   node scripts/grid_overview_lines.mjs <region.pmtiles> <out-prefix> [--hifld]
+//   node scripts/grid_overview_lines.mjs <region.pmtiles | overpass.geojson> <out-prefix>
 // writes <out>.detail.ndjson (lines + substation/plant outlines, with tags)
 //        <out>.trunk.ndjson  (>=100 kV only: voltage, name, operator)
 //        <out>.stats.json
-import { openSync, readSync, closeSync, writeFileSync, createWriteStream } from "node:fs";
+import { openSync, readSync, closeSync, readFileSync, writeFileSync, createWriteStream } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { pathToFileURL } from "node:url";
 
@@ -171,30 +171,32 @@ export function joinLines(lines, tol = 2) {
 }
 
 // every tag the line's click card and tap-to-trace read (client/src/lib/linePick.ts, lineTrace.ts)
-const KEEP = ["name", "voltage", "ref", "operator", "owner", "circuits", "cables", "frequency", "location", "line", "wires", "start_date", "source"];
-/** a HIFLD line (volts as a number, -1 = not known, no `power` tag) in the tags the map's grid layers read.
- *  `source` says which map it came from, and the click card prints it. */
-export function hifldProps(p) {
-  const out = { power: "line", source: "HIFLD" };
-  if (Number(p.voltage) > 0) out.voltage = String(p.voltage);
-  if (p.owner && p.owner !== "NOT AVAILABLE") out.owner = p.owner;
-  return out;
+const KEEP = ["name", "voltage", "ref", "operator", "owner", "circuits", "cables", "frequency", "location", "line", "wires", "start_date"];
+/** an Overpass extract as GeoJSON (ways with `power_type` and the usual tags) as one tile of the same shape the
+ *  archives give, on the zoom-9 grid the region files are cut to, so both sources round to the same points */
+function* geojsonTile(file) {
+  const Z = 9, ext = 4096, w = 2 ** Z * ext;
+  const X = ([lng, lat]) => [Math.round(((lng + 180) / 360) * w), Math.round((0.5 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / (2 * Math.PI)) * w)];
+  for (const f of JSON.parse(readFileSync(file, "utf8")).features) {
+    if (f.geometry?.type !== "LineString" || f.geometry.coordinates.length < 2) continue;
+    yield { type: 2, props: { ...f.properties, power: f.properties.power_type }, parts: [f.geometry.coordinates.map(X)], ext };
+  }
 }
 const round6 = (n) => Math.round(n * 1e6) / 1e6;
 
-function main([file, out, flag]) {
+function main([file, out]) {
   const lines = new Map(), polys = []; let n = 1, stats = { file, pieces: 0, joined: 0, trunk: 0, km: {}, polys: 0 };
   const seenPoly = new Set();
-  for (const t of tilesAtMaxZoom(file)) {
+  const geojson = file.endsWith(".geojson");
+  for (const t of geojson ? [{ z: 9, x: 0, y: 0 }] : tilesAtMaxZoom(file)) {
     n = 2 ** t.z;
-    for (const f of tileFeatures(t.bytes)) {
-      if (flag === "--hifld") f.props = hifldProps(f.props); else delete f.props.source; // OSM's own `source` tag is a mapper's note
+    for (const f of geojson ? geojsonTile(file) : tileFeatures(t.bytes)) {
       const kind = f.props.power;
       const X = (p) => [p[0] + t.x * f.ext, p[1] + t.y * f.ext];
       if (f.type === 2 && (kind === "line" || kind === "minor_line" || kind === "cable")) {
         const props = { power: kind }; for (const k of KEEP) if (f.props[k] !== undefined && f.props[k] !== "") props[k] = f.props[k];
         const gk = JSON.stringify(props); let g = lines.get(gk); if (!g) lines.set(gk, (g = { props, ext: f.ext, parts: [] }));
-        for (const part of f.parts) for (const c of clipLine(part, f.ext)) { g.parts.push(c.map(X)); stats.pieces++; }
+        for (const part of f.parts) for (const c of geojson ? [part] : clipLine(part, f.ext)) { g.parts.push(c.map(X)); stats.pieces++; }
       } else if (f.type === 3 && (kind === "substation" || kind === "plant")) {
         const props = { power: kind }; for (const k of ["name", "voltage", "operator"]) if (f.props[k]) props[k] = f.props[k];
         // a polygon crossing a tile edge is stored once per tile, clipped to its buffer: keep each piece once
@@ -211,7 +213,7 @@ function main([file, out, flag]) {
     for (const l of joinLines(g.parts)) {
       const c = l.map((p) => lonlat(p, g.ext)); stats.joined++; stats.km[cls] = (stats.km[cls] || 0) + km(c);
       det.write(JSON.stringify({ type: "Feature", properties: { ...g.props, v }, geometry: { type: "LineString", coordinates: c } }) + "\n");
-      if (v >= 100000) { const { name, operator, voltage, source } = g.props, k = JSON.stringify([v, g.ext, name, operator, voltage, source]); let b = byV.get(k); if (!b) byV.set(k, (b = { props: { power: "line", name, operator, voltage, source, v, t: 1 }, ext: g.ext, parts: [] })); b.parts.push(l); }
+      if (v >= 100000) { const { name, operator, voltage } = g.props, k = JSON.stringify([v, g.ext, name, operator, voltage]); let b = byV.get(k); if (!b) byV.set(k, (b = { props: { power: "line", name, operator, voltage, v, t: 1 }, ext: g.ext, parts: [] })); b.parts.push(l); }
     }
   }
   for (const b of byV.values()) for (const l of joinLines(b.parts)) {

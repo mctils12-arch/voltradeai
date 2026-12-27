@@ -135,7 +135,6 @@ function osmPowerCard(p: Record<string, unknown>, tier: string): LineCard {
   const volts = formatOsmVoltage(p.voltage);
   const name = str(p.name) || str(p.ref);
   const operator = str(p.operator);
-  const hifld = p.source === "HIFLD"; // set by scripts/grid_overview_lines.mjs --hifld, never by an OSM tag
   const tierLabel: Record<string, string> = { hv: "transmission (≥230 kV)", mv: "sub-transmission (100–230 kV)", low: "distribution (<100 kV)", unknown: "voltage untagged" };
   const facts: Array<{ label: string; value: string }> = [];
   const add = (label: string, v: unknown) => { const s = str(v); if (s) facts.push({ label, value: s }); };
@@ -153,12 +152,10 @@ function osmPowerCard(p: Record<string, unknown>, tier: string): LineCard {
       { label: "Class", value: (tierLabel[tier] || "—").split(" ")[0] },
     ],
     facts,
-    sourceTag: hifld ? "HIFLD" : "OSM",
-    body: `Drawn in the ${tierLabel[tier] || "grid"} class.\n` + (hifld
-      ? "From HIFLD, the U.S. government's transmission line map (about 2022), where the OpenStreetMap file for Tennessee has a gap. A blank field is not recorded there, not zero.\n\n" +
-        "HIFLD — U.S. DHS / Oak Ridge National Laboratory (public domain)."
-      : "Fields are OpenStreetMap tags exactly as mapped — a blank field is untagged in OSM, not zero.\n\n" +
-      "© OpenStreetMap contributors, ODbL (community grid mapping)."),
+    sourceTag: "OSM",
+    body: `Drawn in the ${tierLabel[tier] || "grid"} class.\n` +
+      "Fields are OpenStreetMap tags exactly as mapped — a blank field is untagged in OSM, not zero.\n\n" +
+      "© OpenStreetMap contributors, ODbL (community grid mapping).",
   };
 }
 

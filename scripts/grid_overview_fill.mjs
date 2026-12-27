@@ -87,10 +87,10 @@ async function main(argv) {
   const cover = new Coverage(Number(opt.tol ?? 150)), name = path.basename(prefix);
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".detail.ndjson") && f !== `zz_fill_${name}.detail.ndjson`)) for await (const l of rows(path.join(dir, f))) {
     const o = JSON.parse(l), { v, power } = o.properties;
-    // a street-side line with no voltage tag says nothing about a transmission line beside it
-    if (o.geometry.type !== "LineString" || (v >= 0 && v < minV) || (v < 0 && power === "minor_line")) continue;
+    if (o.geometry.type !== "LineString" || (v >= 0 && v < minV)) continue;
     if (!o.geometry.coordinates.some(near)) continue;
-    cover.add(o.geometry.coordinates, v);
+    // a street-side line with no voltage tag says nothing about a transmission line beside it
+    cover.add(o.geometry.coordinates, v < 0 && power === "minor_line" ? 0 : v);
   }
   const base = path.join(dir, `zz_fill_${name}`), det = createWriteStream(`${base}.detail.ndjson`), tr = createWriteStream(`${base}.trunk.ndjson`), km = {};
   let joined = 0;
@@ -98,13 +98,13 @@ async function main(argv) {
     const o = JSON.parse(l), v = o.properties.v; if (o.geometry.type !== "LineString" || v < minV) continue;
     for (const coordinates of missingParts(o.geometry.coordinates, v, cover, { minKm, ring })) {
       joined++; const cls = ["low", "mv", "hv"][tier(v)]; km[cls] = (km[cls] || 0) + lengthKm(coordinates);
-      const { power, name: n, operator, voltage, source } = o.properties, geometry = { type: "LineString", coordinates };
+      const { power, name: n, operator, voltage } = o.properties, geometry = { type: "LineString", coordinates };
       det.write(JSON.stringify({ type: "Feature", properties: o.properties, geometry }) + "\n");
-      if (v >= 100000) tr.write(JSON.stringify({ type: "Feature", properties: { power, name: n, operator, voltage, source, v, t: 1 }, geometry }) + "\n");
+      if (v >= 100000) tr.write(JSON.stringify({ type: "Feature", properties: { power, name: n, operator, voltage, v, t: 1 }, geometry }) + "\n");
     }
   }
   det.end(); tr.end(); for (const k in km) km[k] = Math.round(km[k]);
-  writeFileSync(`${base}.stats.json`, JSON.stringify({ file: `${name}.pmtiles (only where the region files have no line)`, joined, km }));
+  writeFileSync(`${base}.stats.json`, JSON.stringify({ file: `${name} (only where the region files have no line)`, joined, km }));
   console.log(`filled from ${name}: ${joined} stretches, km ${JSON.stringify(km)}`);
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

@@ -90,14 +90,6 @@ test("OSM power line card: real tags shown, untagged stays untagged", () => {
   assert.match(bare.body, /OpenStreetMap/);
 });
 
-test("a line filled in from the government map says so, and does not credit OpenStreetMap", () => {
-  const card = describeLine("powergrid_us-mv", [{ properties: { power: "line", voltage: "161000", owner: "TENNESSEE VALLEY AUTHORITY", source: "HIFLD" } }])!;
-  assert.match(card.subtitle, /161 kV/);
-  assert.equal(card.sourceTag, "HIFLD");
-  assert.match(card.body, /public domain/);
-  assert.doesNotMatch(card.body, /©/);
-});
-
 test("state line card names its country", () => {
   const card = describeLine("ne-admin1", [{ properties: { adm0: "Brazil", iso3: "BRA" } }])!;
   assert.equal(card.title, "State / province boundary");

@@ -11,7 +11,7 @@ import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
-import { clipLine, hifldProps, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
+import { clipLine, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
 import { oneLinePerCorridor } from "../scripts/grid_overview_trunk.mjs";
 import { Coverage, inRing, lengthKm, missingParts } from "../scripts/grid_overview_fill.mjs";
 
@@ -113,20 +113,15 @@ test("the US file is built from the states, with the old national file only as a
   assert.ok(!m.built_from.includes("power_us.pmtiles"), "as a region it draws its lines a second time");
 });
 
-test("lines from the government map are marked, and only inside Tennessee", () => {
-  assert.deepEqual(hifldProps({ voltage: 161000, volt_class: "100-161", owner: "NOT AVAILABLE" }), { power: "line", source: "HIFLD", voltage: "161000" });
-  assert.deepEqual(hifldProps({ voltage: -1, owner: "TENNESSEE VALLEY AUTHORITY" }), { power: "line", source: "HIFLD", owner: "TENNESSEE VALLEY AUTHORITY" });
+test("Tennessee's lost lines are back in the US file and in its own", () => {
+  // power_tn.pmtiles was thinned when it was cut. Inside the outline it held 1,650 km of >=230 kV and 5,389 km of 100-230 kV
   const { ring } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "scripts", "grid_fill_tennessee.json"), "utf8")) as { ring: Pt[] };
   assert.ok(inRing([-86.78, 36.16], ring) && !inRing([-84.39, 33.75], ring), "Nashville is in the outline, Atlanta is not");
+  const lngLat = (p: Pt): Pt => [p[0] * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * p[1]))) * 180) / Math.PI];
   for (const file of ["grid_us.pmtiles", "grid_tn.pmtiles"]) {
-    let filled = 0, osm = 0;
-    for (const t of tilesAtMaxZoom(path.join(TILES, file)) as Iterable<{ z: number; x: number; y: number; bytes: Buffer }>) for (const f of tileFeatures(t.bytes) as Iterable<{ type: number; props: { source?: string }; parts: number[][][]; ext: number }>) {
-      if (f.type !== 2) continue;
-      if (f.props.source === undefined) { osm++; continue; }
-      assert.equal(f.props.source, "HIFLD"); filled++;
-      const lng = ((t.x + f.parts[0][0][0] / f.ext) / 2 ** t.z) * 360 - 180;
-      assert.ok(lng > -90.5 && lng < -81.5, `${file}: a filled line at ${lng}`);
-    }
-    assert.ok(filled > 1000 && osm > filled, `${file}: ${filled} filled, ${osm} mapped`);
+    const { hv, mv } = pieces(path.join(TILES, file), 9);
+    const km = (l: Pt[][]) => l.map((c) => c.map(lngLat)).filter((c) => inRing(c[0], ring)).reduce((s, c) => s + lengthKm(c), 0);
+    const got = [km(hv), km(mv)];
+    assert.ok(got[0] > 2500 && got[1] > 9500, `${file}: ${got.map(Math.round)} km`);
   }
 });
