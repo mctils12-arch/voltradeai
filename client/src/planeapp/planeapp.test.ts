@@ -86,6 +86,11 @@ test("a flight first heard in the air is drawn back to its departure airport, al
   for (let i = 1; i < line.length; i++) assert.ok(line[i][0] > line[i - 1][0], "never doubles back");
   assert.ok(line.some((p) => p[1] > 35.05), "follows the route, not a ruler");
 });
+test("a filed point past the plane or far to the side is skipped: the line never overshoots", () => {
+  const f = buildFlight(eastward(100, 160, () => 11000))!, first = f.samples[0].lon;
+  const line = leadIn(f, CLT, [CLT, { lat: 35.1, lon: -72 }, { lat: 35.2, lon: first + 1.5 }, { lat: 38, lon: first - 1 }, { lat: 33, lon: -50 }])!;
+  assert.ok(line.every((p) => p[0] <= first + 1e-6 && p[1] < 35.6)); assert.ok(line.some((p) => p[0] === -72));
+});
 test("no line is made up when the recording shows the departure, or a departure from somewhere else", () => {
   const climb = (i: number) => (i === 0 ? null : Math.min(11000, i * 600));
   assert.equal(leadIn(buildFlight(eastward(0, 60, climb)), CLT, []), null);

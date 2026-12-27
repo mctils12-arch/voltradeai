@@ -13,6 +13,8 @@ const HALO = "rgba(3,7,13,0.95)";
 type Expr = unknown[];
 const shown: Expr = ["<=", ["to-number", ["get", "r"], 9], ["zoom"]];
 const kind = (...k: string[]): Expr => ["match", ["get", "kind"], k, true, false];
+/** small river islands wait two zooms longer than towns, and islands that are no more are left out */
+const standing: Expr = ["any", kind("city"), ["all", ["<=", ["+", 2, ["to-number", ["get", "r"], 9]], ["zoom"]], ["!", ["in", "(historical)", ["to-string", ["get", "name"]]]]]];
 const text = (color: string) => ({ "text-color": color, "text-halo-color": HALO, "text-halo-width": 1.3 });
 const place = { source: "places", "source-layer": "places" };
 const name = {
@@ -31,7 +33,7 @@ export function detailLayers(water: PlacesWaterData | null = null): LayerSpecifi
     // the map gives the first claim to a spot to the topmost layer: airports and countries before towns and roads
     ...roads.filter((d) => d.type === "symbol"),
     { id: "places-water", type: "symbol", ...place, layout: { ...name, "text-offset": [0, 0] }, filter: waterLabelFilter(shown, water), paint: text("rgba(125,211,252,0.95)") },
-    { id: "places-city", type: "symbol", ...place, layout: name, filter: ["all", shown, kind("city", "island")], paint: text("rgba(226,232,240,0.98)") },
+    { id: "places-city", type: "symbol", ...place, layout: name, filter: ["all", shown, kind("city", "island"), standing], paint: text("rgba(226,232,240,0.98)") },
     { id: "airports-dot", type: "circle", source: AIRPORTS, minzoom: 5, filter: ["any", ["==", ["get", "big"], 1], [">=", ["zoom"], 7.5]], paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2, 10, 4], "circle-color": "rgba(3,7,13,0.8)", "circle-stroke-color": tokenColor("--accent-bright"), "circle-stroke-width": 1.4 } },
     { id: "airports-name", type: "symbol", source: AIRPORTS, minzoom: 5.5, filter: ["any", ["==", ["get", "big"], 1], [">=", ["zoom"], 8]],
       layout: { "text-field": ["step", ["zoom"], ["get", "code"], 9, ["concat", ["get", "code"], "\n", ["get", "name"]]], "text-font": LABEL_FONT, "text-size": 11, "text-anchor": "top", "text-offset": [0, 0.5], "text-max-width": 11, "symbol-sort-key": ["-", 1, ["get", "big"]] }, paint: text(tokenColor("--accent-bright")) },

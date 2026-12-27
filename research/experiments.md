@@ -127238,7 +127238,7 @@ SECOND PASS, same day (owner: "It should show where it came from not just from w
 (2) Card: a hard pull down used to read as "close" and drop the plane. It now settles as an 82 px strip (route, altitude, speed) with the plane selected; it can be pulled from its body too; a cancelled touch no longer throws it to the top. A button by the card stays with the plane or lets go; moving the map lets go.
 (3) Details: place names, state lines, roads and airport names from the site's own sources (client/src/planeapp/details.ts), one button hides them. airports.json is written at build time from datacore/aircraft/airports_min.json. The site's 3D terrain is not in it.
 CORRECTED: the first pass left the counter ratchet red (seven counters) and read devicePixelRatio directly against deviceTier's rule; both fixed in code, no pin moved.
-TESTS: client/src/planeapp/planeapp.test.ts, 14; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
+TESTS: client/src/planeapp/planeapp.test.ts, 15; server/aircraftDayTrace.test.ts, 5. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
 LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
 ROLLBACK: revert.
 STARVED: no.

@@ -208,10 +208,15 @@ export function leadIn(f: Flight | null, origin: Spot | null, route: readonly Sp
   if (far < 4000) return null;
   const later = f.samples.find((x) => x.t >= s.t + 180);
   if (far > 60_000 && s.altM < 1200 && later && !later.gap && later.altM > s.altM + 150) return null;
-  let near = -1, best = 300_000;
-  route.forEach((p, i) => { const d = distMeters(p.lat, p.lon, s.lat, s.lon); if (d < best) { best = d; near = i; } });
-  // the route's nearest point can lie past the plane: it is left out, so the line never doubles back
-  const via = route.slice(0, Math.max(0, near)).filter((p) => distMeters(p.lat, p.lon, origin.lat, origin.lon) > 2000 && distMeters(p.lat, p.lon, origin.lat, origin.lon) < far);
+  // the route's points on the way there: each one nearer the plane than the last, and none far
+  // to the side or past it, so the line never overshoots and doubles back
+  const via: Spot[] = [];
+  let left = far;
+  for (const p of route) {
+    const gone = distMeters(origin.lat, origin.lon, p.lat, p.lon), rest = distMeters(p.lat, p.lon, s.lat, s.lon);
+    if (gone < 2000 || rest < 2000 || rest >= left || gone + rest > far * 1.06 + 20_000) continue;
+    via.push(p); left = rest;
+  }
   const stops: Spot[] = [origin, ...via, s], out: Line = [];
   for (let i = 1; i < stops.length; i++) {
     const part = arc(stops[i - 1], stops[i]), turn = out.length ? Math.round((part[0][0] - out[out.length - 1][0]) / 360) * 360 : 0;
