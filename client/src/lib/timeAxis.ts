@@ -16,6 +16,7 @@
 // follower to its own default.
 
 import { gibsDefaultDate } from "./gibs.js";
+import { fmtUtcStamp } from "./timeDisplay.js";
 
 export type TimeAxisState =
   | { mode: "live" }
@@ -52,7 +53,7 @@ export function subscribeTimeAxis(fn: () => void): () => void {
  *  on mobile, so the world needs a persistent reminder that dated layers
  *  are showing the past, not now). */
 export function formatAxisInstant(atMs: number): string {
-  return new Date(atMs).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  return fmtUtcStamp(atMs);
 }
 
 export interface GibsAxisDate {

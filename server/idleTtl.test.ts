@@ -442,7 +442,7 @@ test("GEM datasets: cold → warm (same reference) → after idle release → re
 test("source: the dashboard caches and lazy datasets the audit named are wired through idleTtl.ts (and the A0 gauge lines are untouched)", () => {
   const src = (f: string) => fs.readFileSync(path.join(HERE, f), "utf8");
   const expect: Array<[string, RegExp]> = [
-    ["routes.ts", /const aircraftCache = idleTtlMap<[^\n]*\("routes\.aircraftCache"\)/],
+    ["aircraftViewportRoute.ts", /const aircraftCache = idleTtlMap<[^\n]*\("routes\.aircraftCache"\)/], // moved with the aircraft viewport route (2026-12-06)
     ["routes.ts", /const vesselSnapCache = idleTtlMap<[^\n]*\("routes\.vesselSnapCache"\)/],
     ["routes.ts", /const windowCache = idleTtlMap<[^\n]*\("routes\.windowCache"\)/],
     ["routes.ts", /trackMap\("routes\.windowCache", windowCache, 32\); \/\/ memory audit 2026-11-03 A0/],

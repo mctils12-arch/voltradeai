@@ -20,8 +20,7 @@
 // so center frequencies are "nearest transmitters", never "the sector".
 
 import fs from "fs";
-import path from "path";
-import { repoDataPath } from "./repoFiles";
+import { nasrTablePath } from "./nasrTables";
 
 export type AtcKind = "T" | "G" | "C" | "A" | "AD" | "AP" | "DP" | "CT" | "UN";
 export type AtcStrata = "L" | "H" | "LH" | "U";
@@ -363,7 +362,7 @@ let cache: AtcData | null = null;
  *  file degrades to an empty table and is logged — never thrown at callers. */
 export function loadAtcData(jsonPath?: string): AtcData {
   if (cache) return cache;
-  const p = jsonPath || repoDataPath(path.join("datacore", "aircraft", "nasr_atc.json"));
+  const p = jsonPath || nasrTablePath("nasr_atc.json");
   try {
     const d = JSON.parse(fs.readFileSync(p, "utf-8"));
     cache = { cycle: d.cycle ?? null, airports: d.airports || [], rcag: d.rcag || [], artcc: d.artcc || {} };

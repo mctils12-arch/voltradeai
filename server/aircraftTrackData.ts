@@ -186,7 +186,7 @@ export function bestAltitude(f: TrackFix): { alt_m: number | null; alt_kind: Alt
   return { alt_m: null, alt_kind: null };
 }
 
-const fixScore = (f: TrackFix): number =>
+export const fixScore = (f: TrackFix): number =>
   (f.al != null || f.alt_geom_m != null ? 4 : 0) + (f.t_src === "fix" ? 2 : f.t_src === "receive_minus_age" ? 1 : 0) + (f.vr != null ? 1 : 0);
 const lightScore = (f: ArchivedFix): number => (f.al != null ? 1 : 0);
 

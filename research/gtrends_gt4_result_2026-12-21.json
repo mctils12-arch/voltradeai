@@ -1,0 +1,43 @@
+{
+ "n_events": 243,
+ "firms": 19,
+ "S1_rank_r": {
+  "r": -0.0643151692113967,
+  "p": 0.9259074092590741,
+  "n_perm": 10000,
+  "null_p95": 0.1320000845319132,
+  "verdict": "FAIL"
+ },
+ "S2_tercile_spread": {
+  "gross": -0.025653369139101993,
+  "net_of_3pct": -0.05565336913910199,
+  "quarters": 14,
+  "p": 0.8116188381161884,
+  "verdict": "FAIL"
+ },
+ "alpha": 0.0125,
+ "gate2_return_half": "FAIL",
+ "dropped": {
+  "no_price_series": 0,
+  "window_incomplete": 11,
+  "spy_missing": 0
+ },
+ "reported_not_judged": {
+  "pre_2025": {
+   "n": 104,
+   "r": -0.035922425910791145,
+   "spread_gross": -0.004927513760999711
+  },
+  "from_2025": {
+   "n": 139,
+   "r": -0.09317097693705435,
+   "spread_gross": -0.041197760672678704
+  },
+  "events_per_year": {
+   "2023": 35,
+   "2024": 69,
+   "2025": 71,
+   "2026": 68
+  }
+ }
+}

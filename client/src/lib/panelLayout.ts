@@ -137,6 +137,16 @@ export function getPanelPrefs(id: string): PanelPrefs {
   return loadLayout()[id] ?? {};
 }
 
+/** The /data layers panel at first paint (target layout, 2026-12-11: "Layers
+ *  button, top right: opens the layers sheet … Closed by default."). Closed at
+ *  every width for a visitor with no saved choice; a saved choice wins both
+ *  ways (`min: false` = the person left it open, `min: true` = closed). Before
+ *  2026-12-11 a desktop visitor with nothing saved got it open, and under
+ *  768 px it was closed whatever was saved. */
+export function layersPanelInitiallyOpen(prefs: PanelPrefs): boolean {
+  return prefs.min === false;
+}
+
 export function savePanelPrefs(id: string, patch: Partial<PanelPrefs>): void {
   try {
     const next = mergePrefs(loadLayout(), id, patch);
@@ -254,6 +264,10 @@ export function nestedScrollConsumes(
   return scrollTop > 0;
 }
 
+/** a panel is being dragged by hand right now (the panel arbiter waits) */
+let draggingNow = false;
+export function isPanelDragging(): boolean { return draggingNow; }
+
 export function panelDragProps(
   id: string,
   getEl: () => HTMLElement | null,
@@ -272,6 +286,7 @@ export function panelDragProps(
       opts?.onMoved?.();
     }
     drag = null;
+    draggingNow = false;
   };
   return {
     onPointerDown(e) {
@@ -282,6 +297,7 @@ export function panelDragProps(
       if (!el) return;
       const r = el.getBoundingClientRect();
       drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false };
+      draggingNow = true;
       (e.target as Element | null)?.setPointerCapture?.(e.pointerId);
       e.preventDefault();
     },

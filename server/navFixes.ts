@@ -4,8 +4,7 @@
 // FIX_BASE + NAV_BASE (public domain), built by scripts/build_nasr_fixes.py.
 // Unknown idents return null — a fix we cannot resolve is never guessed.
 import fs from "fs";
-import path from "path";
-import { repoDataPath } from "./repoFiles";
+import { nasrTablePath } from "./nasrTables";
 
 let table: Map<string, [number, number]> | null = null;
 let cycle: string | null = null;
@@ -13,7 +12,7 @@ let magVar: Map<string, [number, number]> = new Map();
 
 export function loadNavFixes(jsonPath?: string): number {
   if (table) return table.size;
-  const p = jsonPath || repoDataPath(path.join("datacore", "aircraft", "nasr_fixes.json"));
+  const p = jsonPath || nasrTablePath("nasr_fixes.json");
   try {
     const d = JSON.parse(fs.readFileSync(p, "utf-8"));
     table = new Map(Object.entries(d.fixes || {}) as [string, [number, number]][]);

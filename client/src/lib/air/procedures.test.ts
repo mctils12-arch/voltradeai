@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cropPixelRect, cycleBadge, fetchFlightProcedures, fetchProcedurePath, filedLabel, fixSymbol, flightProceduresUrl,
+  cropPixelRect, cycleBadge, fetchFlightProcedures, fetchProcedurePath, filedLabel, fixSymbol, flightProceduresUrl, plateCycleText,
   overlayScale, pathToLayers, plateCornersUsable, plateGeorefUrl, procedurePathUrl, windText,
   type FiledProc, type PlateGeoref, type ProcedurePath,
 } from "./procedures.js";
@@ -98,6 +98,11 @@ test("crop math: PDF points (origin bottom-left) -> canvas pixels (origin top-le
 test("display strings: cycle badge, filed label with transition/version, wind", () => {
   assert.equal(cycleBadge({ ident: "2609", expires: "2026-10-01T09:01:00.000Z" }), "CIFP 2609 · valid to Oct 1");
   assert.equal(cycleBadge(null), "cycle unknown");
+  // the plate's own cycle beside the plate (2026-12-09), from the d-TPP metafile's edition dates
+  assert.equal(plateCycleText({ ident: "2609", from: "0901Z  09/03/26", to: "0901Z  10/01/26" }), "d-TPP 2609 · effective Sep 3 – Oct 1");
+  assert.equal(plateCycleText({ ident: "2609", from: null, to: null }), "d-TPP 2609", "no dates: the ident alone, never invented dates");
+  assert.equal(plateCycleText({ ident: "2609", from: "garbage", to: "0901Z  10/01/26" }), "d-TPP 2609");
+  assert.equal(plateCycleText(null), "d-TPP cycle unknown");
   const f = { id: "BLEWE5", name: "BLEWE FIVE", transition: "ACT", filedAs: "BLEWE4", versionMismatch: true } as FiledProc;
   assert.equal(filedLabel("STAR", f), "STAR BLEWE FIVE · ACT transition (filed BLEWE4)");
   assert.equal(windText({ dirDeg: 160, speedKt: 9, gustKt: null, obsTime: null, raw: null }), "wind 160@9 kt");

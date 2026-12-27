@@ -1,0 +1,87 @@
+{
+ "built": "2026-12-16T06:16:16Z",
+ "source_date": "2026-12-13",
+ "source_url": "https://data.fcc.gov/download/pub/uls/complete/r_tower.zip",
+ "source_page": "https://www.fcc.gov/wireless/data/public-access-files-database-downloads",
+ "download_errors": [],
+ "attribution": "FCC Antenna Structure Registration (public domain)",
+ "class_order": [
+  "tower",
+  "guyed",
+  "mono",
+  "building",
+  "array",
+  "tank",
+  "other"
+ ],
+ "height_classes_m": [
+  0.0,
+  60.96,
+  152.4,
+  304.8
+ ],
+ "zoom_gates_m": [
+  [
+   304.8,
+   0
+  ],
+  [
+   152.4,
+   3
+  ],
+  [
+   60.96,
+   6
+  ],
+  [
+   0.0,
+   9
+  ]
+ ],
+ "max_zoom": 9,
+ "full_zoom": 9,
+ "max_features": 250000,
+ "over_cap_dropped": 0,
+ "summary": {
+  "count": 160607,
+  "by_class": {
+   "tower": 90635,
+   "guyed": 19573,
+   "mono": 37729,
+   "building": 3517,
+   "array": 3947,
+   "tank": 1017,
+   "other": 4189
+  },
+  "by_status": {
+   "constructed": 142081,
+   "granted": 18526
+  },
+  "by_height_class": {
+   "0": 77228,
+   "1": 79493,
+   "2": 2979,
+   "3": 907
+  },
+  "tallest_m": 627.8
+ },
+ "parse": {
+  "rows_ra": 198306,
+  "archived": 37442,
+  "dropped_status": {
+   "dismantled": 19,
+   "cancelled": 90,
+   "terminated": 131,
+   "status not stated": 13
+  },
+  "no_position": 4,
+  "kept": 160607,
+  "owner": {
+   "org": 155828,
+   "individual": 1169,
+   "withheld": 3610,
+   "none": 0
+  }
+ },
+ "tiles_bytes": 13563962
+}

@@ -1,0 +1,1412 @@
+{
+ "_doc": "Every BUILT map dataset (a file a /data layer loads that a script produced), declared once. storage \"repo\": the artifacts are committed and their served manifest is in datacore/dataset_manifests.json (scripts/dataset_manifest.py check-repo verifies the bytes). storage \"r2\": a baked tileset; its served manifest is the bucket pointer tiles/<id>.current.json (tileset contract v1). Manifest schema: voltrade.dataset_manifest/1, scripts/dataset_manifest.py. `shrink`: the most each metric (feature_count or a manifest coverage key; \"*\" = every coverage key not named) may fall against the served version before scripts/dataset_manifest.py guard() refuses the rebuild; a real upstream shrink is published with the build script's --allow-shrink \"<what happened upstream>\", which the manifest records. `rebuild_every_h`: how often the dataset should be rebuilt (the cadence scheduler's input); `max_age_h`: the most its data may age, measured from the manifest's source_date (the oldest source's as_of), before the freshness table and the layer's status line call it stale (degraded on /api/health, never a deploy gate; the layer is still drawn). `budget_s`: the longest one rebuild may run before scripts/dataset_scheduler.py kills it; `builder_args`: the flags the scheduler adds (--registry keeps the layers.json description's counts in step with the file). `builder: null` + `builder_note`: no build script in the repo (the dataset cannot be rebuilt until one exists; research/open_questions.md lists them). `rebuild_every_h: null`: the scheduler never runs it. `max_age_h: null` + `max_age_note`: not aged (a closed historical catalogue, a hand-curated list, a rarely-released reference): shown, not judged. `manifest`: how scripts/dataset_manifest.py READS the counts, dates and sources from the committed files (record-committed); a date the file states only in prose is copied with `from`. storage \"bucket\": the bytes live only in the R2 bucket (tiles/<file>, served through /tiles-r2/) and the manifest in datacore/dataset_manifests.json, written by scripts/grid_archive_manifest.py from ranged reads of the bucket (\"header\" verification: size, ETag, upload time, zooms, tilestats feature counts) and then a streaming sha256 pass (\"sha256\" verification).",
+ "datasets": [
+  {
+   "id": "submarine_cables",
+   "label": "Submarine cables",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_build.py",
+   "artifacts": [
+    "client/public/cables/submarine_cables.json"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 5400,
+   "builder_args": [
+    "--registry"
+   ],
+   "shrink": {
+    "feature_count": 0.05,
+    "approx_total_km": 0.05,
+    "systems": 0.1
+   }
+  },
+  {
+   "id": "submarine_cables_approx",
+   "label": "Submarine cables our map source lacks (approximate paths)",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_approx_build.py",
+   "artifacts": [
+    "client/public/cables/submarine_cables_approx.json"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 720,
+   "budget_s": 3600,
+   "rebuild_note": "Wikidata and Wikipedia landing points change slowly: weekly (Wikimedia throttles to about one request a second, hence the hour), and again after every submarine_cables rebuild (a cable OpenStreetMap gains leaves this file).",
+   "shrink": {
+    "feature_count": 0.2,
+    "approx_total_km": 0.25,
+    "reference_items": 0.1
+   }
+  },
+  {
+   "id": "submarine_cables_extra",
+   "label": "Submarine cables from EMODnet actual routes and TeleGeography's 2022 open release (schematic), deduped against OpenStreetMap",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/submarine_cables_merge.py",
+   "artifacts": ["client/public/cables/submarine_cables_extra.json"],
+   "rebuild_every_h": 8760,
+   "max_age_h": 17520,
+   "budget_s": 600,
+   "rebuild_note": "EMODnet updates its cable layers about once a year; the TeleGeography input is a frozen 2022 release. Rebuild yearly, and after every submarine_cables or submarine_cables_approx rebuild (the dedupe reads both).",
+   "shrink": {"feature_count": 0.2, "km_after": 0.25, "landing_stations": 0.1}
+  },
+  {
+   "id": "ocean_sensors",
+   "label": "Underwater and sea-floor sensors (Argo floats, gliders, DART, CTBTO hydroacoustic, cabled observatories, moorings, historical SOSUS shore stations)",
+   "layer": "ocean_sensors",
+   "storage": "repo",
+   "builder": "scripts/ocean_sensors_build.py",
+   "artifacts": ["client/public/ocean/ocean_sensors.json"],
+   "rebuild_every_h": 24,
+   "max_age_h": 240,
+   "budget_s": 900,
+   "rebuild_note": "Argo floats surface about every 10 days and gliders report hourly: daily keeps the positions honest; past 10 days the snapshot no longer shows where the floats are (the card says 'last surfaced', always).",
+   "shrink": {"feature_count": 0.25, "floats": 0.25, "fixed": 0.2}
+  },
+  {
+   "id": "cable_faults",
+   "label": "Reported submarine cable faults (reported by the named source; not detected by us)",
+   "layer": "submarine_cables",
+   "storage": "repo",
+   "builder": "scripts/cable_faults_build.py",
+   "artifacts": [
+    "client/public/cables/cable_faults.json"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 720,
+   "budget_s": 60,
+   "rebuild_note": "No upstream to poll: the list changes only when a session adds a reported fault to datacore/cable_faults_2026.json and runs the builder, so a weekly rebuild is a cheap no-op from the committed record. max_age_h is measured from the record's `compiled` date: a fault list nobody has reviewed for 30 days is called stale, which is true. `open` is recorded, not judged: a repaired fault closes.",
+   "shrink": {
+    "feature_count": 0.1,
+    "faults": 0.1,
+    "with_marker": 0.1
+   }
+  },
+  {
+   "id": "offshore_platforms",
+   "label": "Offshore oil and gas platforms",
+   "layer": "offshore_platforms",
+   "storage": "repo",
+   "builder": "scripts/offshore_platforms_build.py",
+   "artifacts": [
+    "client/public/platforms/offshore_platforms.json"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 1800,
+   "builder_args": [
+    "--registry"
+   ],
+   "shrink": {
+    "feature_count": 0.05,
+    "by_source.boem": 0.05,
+    "by_source.sodir": 0.05,
+    "by_source.osm": 0.1
+   }
+  },
+  {
+   "id": "data_centers",
+   "label": "Data centers (OpenStreetMap telecom= / building= data_center, nearest mapped substation)",
+   "layer": "data_centers",
+   "storage": "repo",
+   "builder": "scripts/data_centers_build.py",
+   "artifacts": [
+    "client/public/datacenters/data_centers.json"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 1800,
+   "rebuild_note": "OSM data-center mapping changes slowly (new halls, operator renames): monthly keeps it current; past 90 days the snapshot is called stale.",
+   "shrink": {
+    "feature_count": 0.1,
+    "outlines": 0.1,
+    "points": 0.15
+   }
+  },
+  {
+   "id": "class_airspace",
+   "label": "US Class B/C/D airspace shelves and Class E surface and transition areas (FAA Aeronautical Information Services, Class Airspace; the ground under transition areas from the map's terrain model)",
+   "layer": "class_airspace",
+   "storage": "repo",
+   "builder": "scripts/class_airspace_build.py",
+   "artifacts": [
+    "client/public/airspace/class_airspace.json"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 1512,
+   "budget_s": 900,
+   "rebuild_note": "The FAA revises Class airspace on the 56-day aeronautical chart cycle (1,344 h). A weekly rebuild (two service reads plus about 3,800 terrain tiles for the ground under the E5 transition areas: 2 min 17 s cold on 2026-12-26, seconds with --cache; identical bytes publish nothing) picks a new cycle up within 7 days; FAA data older than one cycle plus that week is called stale, because a shelf may have changed.",
+   "shrink": {
+    "feature_count": 0.05
+   }
+  },
+  {
+   "id": "cable_ships",
+   "label": "Cable ships (Wikidata cable layers with an MMSI)",
+   "layer": "cable_ships",
+   "storage": "repo",
+   "builder": "scripts/cable_ships_build.py",
+   "artifacts": ["datacore/cable_ships.json"],
+   "rebuild_every_h": 168,
+   "max_age_h": 720,
+   "budget_s": 1800,
+   "rebuild_note": "Wikidata's cable-layer items (ships, MMSIs, retirements) change slowly: weekly.",
+   "shrink": {"feature_count": 0.2, "items": 0.1}
+  },
+  {
+   "id": "port_anchorages",
+   "label": "Charted anchorage areas around the port-dwell ports (NOAA ENC ACHARE)",
+   "layer": "portdwell",
+   "storage": "repo",
+   "builder": "scripts/portdwell_anchorages_build.py",
+   "artifacts": ["datacore/sites/port_anchorages.json"],
+   "rebuild_every_h": 2160,
+   "max_age_h": 8760,
+   "budget_s": 300,
+   "rebuild_note": "Anchorage areas change by Coast Guard rulemaking (33 CFR 110) and reach ENC cells within weeks: quarterly is ample.",
+   "shrink": {"feature_count": 0.2, "areas": 0.2}
+  },
+  {
+   "id": "pipelines",
+   "label": "Oil and gas pipelines",
+   "layer": "pipelines",
+   "storage": "repo",
+   "builder": "scripts/pipelines_build.py",
+   "artifacts": [
+    "client/public/tiles/pipelines.meta.json",
+    "client/public/tiles/pipelines.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 3600,
+   "builder_args": [
+    "--registry"
+   ],
+   "shrink": {
+    "feature_count": 0.05,
+    "total_km": 0.05,
+    "by_source.eia": 0.05,
+    "by_source.sodir": 0.05,
+    "by_source.osm": 0.1
+   }
+  },
+  {
+   "id": "comm_towers",
+   "label": "Communication towers (FCC Antenna Structure Registration)",
+   "layer": "comm_towers",
+   "storage": "repo",
+   "builder": "scripts/comm_towers_build.py",
+   "artifacts": [
+    "client/public/tiles/comm_towers.meta.json",
+    "client/public/tiles/comm_towers.pmtiles"
+   ],
+   "rebuild_every_h": 168,
+   "max_age_h": 720,
+   "budget_s": 1800,
+   "builder_args": [
+    "--registry"
+   ],
+   "rebuild_note": "The FCC republishes the complete ASR file weekly (Sunday); a weekly rebuild tracks it, and past 30 days new and dismantled structures are missing.",
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   }
+  },
+  {
+   "id": "plate_readers",
+   "label": "License plate readers (OpenStreetMap surveillance:type=ALPR, mapped through DeFlock)",
+   "layer": "plate_readers",
+   "storage": "repo",
+   "builder": "scripts/plate_readers_build.py",
+   "artifacts": [
+    "client/public/tiles/plate_readers.meta.json",
+    "client/public/tiles/plate_readers.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 5400,
+   "builder_args": [
+    "--registry"
+   ],
+   "rebuild_note": "Volunteers add and correct readers every day; monthly keeps the map close to that. The public Overpass servers often answer 504, so the build waits and retries (17 minutes on 2026-12-25). Past 90 days the snapshot is called stale.",
+   "shrink": {
+    "feature_count": 0.1,
+    "us48_box": 0.1,
+    "by_maker.flock": 0.15
+   }
+  },
+  {
+   "id": "dams",
+   "label": "US dams (USACE National Inventory of Dams)",
+   "layer": "dams",
+   "storage": "repo",
+   "builder": "scripts/dams_build.py",
+   "artifacts": [
+    "client/public/tiles/dams.meta.json",
+    "client/public/tiles/dams.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 1800,
+   "rebuild_note": "The NID is regenerated as agencies submit updates (records carry their own 'data last updated' date, often years old): monthly keeps the national file current without churning a 90k-record tileset.",
+   "shrink": {
+    "feature_count": 0.05,
+    "by_hazard.H": 0.05,
+    "by_hazard.S": 0.05,
+    "by_hazard.L": 0.05
+   }
+  },
+  {
+   "id": "wind_turbines",
+   "label": "US wind turbines (U.S. Wind Turbine Database, USGS / LBNL / ACP)",
+   "layer": "wind_turbines",
+   "storage": "repo",
+   "builder": "scripts/wind_turbines_build.py",
+   "artifacts": [
+    "client/public/tiles/wind_turbines.meta.json",
+    "client/public/tiles/wind_turbines.pmtiles"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2880,
+   "budget_s": 600,
+   "rebuild_note": "USWTDB is updated as often as quarterly and lags installations by about a quarter (USGS data page): monthly picks up a new release within weeks; past 120 days a newer release has probably shipped.",
+   "shrink": {"feature_count": 0.05, "by_kind.onshore": 0.05, "states": 0.05}
+  },
+  {
+   "id": "roads_us",
+   "label": "Major roads (US, FHWA HPMS)",
+   "layer": "roads",
+   "storage": "repo",
+   "builder": "scripts/roads_build.py",
+   "artifacts": [
+    "client/public/tiles/roads_us.meta.json",
+    "client/public/tiles/roads_us.pmtiles"
+   ],
+   "rebuild_every_h": 8760,
+   "max_age_h": 13140,
+   "budget_s": 3600,
+   "rebuild_note": "HPMS is submitted once a year per state (data year N published late in year N+1): yearly.",
+   "shrink": {
+    "feature_count": 0.05,
+    "km": 0.05
+   }
+  },
+  {
+   "id": "places",
+   "label": "Places and labels",
+   "layer": "places",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "GeoNames extract tiled with tippecanoe 2.49.0; the build script was never committed. A rebuild from the archive's own deepest zoom (scripts/places_rebake.py) is on the lead's branch and becomes the builder when it lands",
+   "artifacts": [
+    "client/public/tiles/places.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "pmtiles:layer.places",
+    "coverage": {
+     "addressed_tiles": "pmtiles:addressed_tiles"
+    },
+    "built_at": "commit",
+    "licence": "CC BY 4.0 (GeoNames)",
+    "attribution": "GeoNames (CC BY 4.0)",
+    "sources": [
+     {
+      "id": "geonames",
+      "name": "GeoNames",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "seafloor_gebco_mariana",
+   "label": "Seafloor (GEBCO, Mariana region) and its confidence grid",
+   "layer": "seafloor",
+   "storage": "repo",
+   "builder": "scripts/gebco_seafloor_tiles.py",
+   "artifacts": [
+    "client/public/tiles/seafloor_gebco_mariana.pmtiles",
+    "client/public/tiles/seafloor_tid_mariana.pmtiles",
+    "client/public/tiles/seafloor_gebco_mariana.provenance.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05,
+    "tid_addressed_tiles": 0.05
+   },
+   "manifest": {
+    "count": "pmtiles:addressed_tiles",
+    "count_unit": "raster tiles (bathymetry archive)",
+    "coverage": {
+     "tid_addressed_tiles": "@1:pmtiles:addressed_tiles"
+    },
+    "built_at": "@2:value:generated",
+    "licence": "GEBCO Grid terms (public domain, attribution required)",
+    "attribution": "@2:value:attribution",
+    "sources": [
+     {
+      "id": "gebco",
+      "name": "GEBCO_2026 Grid (bathymetry + TID), download.gebco.net subset",
+      "as_of": "@2:value:generated",
+      "licence": "public domain (GEBCO terms of use)",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   },
+   "builder_note": "its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders"
+  },
+  {
+   "id": "timezones",
+   "label": "Time zone lines",
+   "layer": "timezones",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "no build script in the repo and no source or date in the file (a bare FeatureCollection of 129 lines)",
+   "artifacts": [
+    "client/public/tz/timezone_lines.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:features",
+    "built_at": "commit",
+    "licence": "unknown (not stated in the file)",
+    "attribution": null,
+    "sources": [
+     {
+      "name": "unknown: the file names no source",
+      "as_of": null,
+      "licence": null
+     }
+    ]
+   }
+  },
+  {
+   "id": "powerplants",
+   "label": "US power plants",
+   "layer": "powerplants",
+   "storage": "repo",
+   "builder": "scripts/powerplants_refresh.py",
+   "artifacts": [
+    "datacore/powerplants/us_power_plants.json"
+   ],
+   "rebuild_every_h": 720,
+   "max_age_h": 2160,
+   "budget_s": 1200,
+   "rebuild_note": "EIA publishes a new EIA-860M month about four weeks after it ends; a monthly rebuild tracks it.",
+   "shrink": {
+    "feature_count": 0.05
+   }
+  },
+  {
+   "id": "military_installations",
+   "label": "Military installations",
+   "layer": "military_installations",
+   "storage": "repo",
+   "builder": "scripts/military_installations_build.py",
+   "artifacts": [
+    "datacore/military_installations.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:installations",
+    "built_at": "value:provenance.retrieved_date",
+    "licence": "ODbL 1.0 (OpenStreetMap); public domain (US DoD)",
+    "attribution": "value:provenance.attribution",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap + US DoD open data",
+      "as_of": "value:provenance.retrieved_date",
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   },
+   "builder_note": "its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders"
+  },
+  {
+   "id": "quakehistory",
+   "label": "Historical earthquakes M6+ since 1900",
+   "layer": "quakehistory",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session (USGS ComCat query + the data-quality gate); no build script in the repo",
+   "artifacts": [
+    "datacore/quake_history.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "a historical catalogue to its compile date; the live earthquakes layer covers the present",
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:quakes",
+    "built_at": "commit",
+    "licence": "public domain (USGS)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "usgs",
+      "name": "USGS ANSS ComCat",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "nucleartests",
+   "label": "Nuclear explosions 1945-1998",
+   "layer": "nucleartests",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from the SIPRI/Johnston catalogue (tidytuesday mirror); no build script in the repo (scripts/nuclear_tests_site_check.py only checks it)",
+   "artifacts": [
+    "datacore/nuclear_tests.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "a closed historical catalogue (1945-1998)",
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:tests",
+    "built_at": "commit",
+    "licence": "public factual data",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "sipri",
+      "name": "SIPRI / Johnston archive nuclear explosions catalogue",
+      "as_of": {
+       "value": "2026-07-11",
+       "from": "_doc text"
+      },
+      "licence": "public factual data"
+     }
+    ]
+   }
+  },
+  {
+   "id": "nukefacilities",
+   "label": "Nuclear fuel-cycle facilities",
+   "layer": "nukefacilities",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from a Wikidata query; no build script in the repo",
+   "artifacts": [
+    "datacore/nuclear_facilities.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:facilities",
+    "built_at": "commit",
+    "licence": "CC0 1.0 (Wikidata)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "wikidata",
+      "name": "Wikidata",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "CC0 1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "nukeaccidents",
+   "label": "Nuclear accidents",
+   "layer": "nukeaccidents",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from a Wikidata query; no build script in the repo",
+   "artifacts": [
+    "datacore/nuclear_accidents.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:events",
+    "built_at": "commit",
+    "licence": "CC0 1.0 (Wikidata)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "wikidata",
+      "name": "Wikidata",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "CC0 1.0"
+     }
+    ]
+   }
+  },
+  {
+   "id": "radnet_stations",
+   "label": "EPA RadNet monitor locations (city centroids)",
+   "layer": "radiation",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session (RadNet city list joined to Census Gazetteer centroids); no build script in the repo",
+   "artifacts": [
+    "datacore/radnet_stations.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:stations",
+    "built_at": "commit",
+    "licence": "public domain (EPA, US Census)",
+    "attribution": "value:source",
+    "sources": [
+     {
+      "id": "radnet",
+      "name": "EPA RadNet city list",
+      "as_of": {
+       "value": "2026-07-12",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     },
+     {
+      "id": "gazetteer",
+      "name": "US Census 2023 Places Gazetteer",
+      "as_of": null,
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "boundaries",
+   "label": "Country borders (Natural Earth 1:110m)",
+   "layer": "boundaries",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "compiled in a session from nvkelso/natural-earth-vector; no build script in the repo",
+   "artifacts": [
+    "datacore/boundaries/ne_110m_admin0.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "Natural Earth releases rarely; borders are judged by release, not by age",
+   "shrink": {
+    "feature_count": 0.02
+   },
+   "manifest": {
+    "count": "len:features",
+    "built_at": "commit",
+    "licence": "public domain (Natural Earth)",
+    "attribution": "Natural Earth",
+    "sources": [
+     {
+      "id": "ne",
+      "name": "Natural Earth 1:110m admin-0",
+      "as_of": {
+       "value": "2026-07-04",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "boundaries_admin1",
+   "label": "State and province lines (Natural Earth 1:50m)",
+   "layer": "boundaries_admin1",
+   "storage": "repo",
+   "builder": "scripts/boundaries_admin1_build.py",
+   "artifacts": [
+    "datacore/boundaries/ne_50m_admin1_lines.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "Natural Earth releases rarely; borders are judged by release, not by age",
+   "shrink": {
+    "feature_count": 0.02
+   },
+   "manifest": {
+    "count": "len:features",
+    "built_at": "commit",
+    "licence": "public domain (Natural Earth)",
+    "attribution": "Natural Earth",
+    "sources": [
+     {
+      "id": "ne",
+      "name": "Natural Earth 1:50m admin-1 lines",
+      "as_of": {
+       "value": "2026-07-18",
+       "from": "_doc text"
+      },
+      "licence": "public domain"
+     }
+    ]
+   },
+   "builder_note": "Natural Earth releases rarely; rebuilt by hand on a new release, not on a cadence"
+  },
+  {
+   "id": "pfas",
+   "label": "PFAS detections (EPA UCMR 5)",
+   "layer": "pfas",
+   "storage": "repo",
+   "builder": "scripts/pfas_ucmr5.py",
+   "artifacts": [
+    "datacore/pfas/ucmr5_detections.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 4320,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:systems",
+    "coverage": {
+     "detection_rows": "value:totals.detection_rows"
+    },
+    "built_at": "value:built_at",
+    "licence": "public domain (US EPA)",
+    "attribution": "value:attribution",
+    "sources": [
+     {
+      "id": "ucmr5",
+      "name": "EPA UCMR 5 occurrence data",
+      "as_of": "value:built_at",
+      "licence": "public domain"
+     }
+    ]
+   },
+   "builder_note": "its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders"
+  },
+  {
+   "id": "cancerrates",
+   "label": "County cancer rates (NCI State Cancer Profiles)",
+   "layer": "cancerrates",
+   "storage": "repo",
+   "builder": "scripts/cdc_cancer_rates.py",
+   "builder_note": "the county geometry (counties-10m.topo.json, US Census via us-atlas) is not written by any script in the repo; its builder writes the output directly, outside the shrink guard; it is scheduled once it publishes through scripts/dataset_manifest.py publish_repo_build like the cables, platforms and pipelines builders",
+   "artifacts": [
+    "datacore/cdc_cancer/county_rates.json",
+    "datacore/cdc_cancer/counties-10m.topo.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 17520,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:counties",
+    "built_at": "value:built_at",
+    "licence": "public domain (NCI / US Census)",
+    "attribution": "value:attribution",
+    "sources": [
+     {
+      "id": "nci",
+      "name": "NCI State Cancer Profiles",
+      "as_of": "value:built_at",
+      "licence": "public domain"
+     },
+     {
+      "id": "census",
+      "name": "US Census county boundaries (us-atlas counties-10m)",
+      "as_of": null,
+      "licence": "public domain"
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_coal_terminals",
+   "label": "Coal terminals (GEM)",
+   "layer": "coal_terminals",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/coal_terminals.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:terminals",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_iron_ore_mines",
+   "label": "Iron ore mines (GEM)",
+   "layer": "iron_ore_mines",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/iron_ore_mines.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:mines",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_iron_steel_plants",
+   "label": "Iron and steel plants (GEM)",
+   "layer": "iron_steel_plants",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/iron_steel_plants.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:plants",
+    "coverage": {
+     "capacities": "len:capacities",
+     "production": "len:production"
+    },
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_chemicals",
+   "label": "Chemical plants (GEM)",
+   "layer": "chemicals",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/chemicals.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:plants",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_steel_raw_materials",
+   "label": "Steel raw-material balances (GEM)",
+   "layer": "steel_raw_materials",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/steel_raw_materials.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:country_balance",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_lng_carriers",
+   "label": "LNG carriers and shipyards (GEM)",
+   "layer": "lng_shipyards",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/lng_carriers.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:carriers",
+    "coverage": {},
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_methane_emitters",
+   "label": "Methane emitters and plumes (GEM GMET)",
+   "layer": "methane_plumes",
+   "storage": "repo",
+   "builder": "scripts/gem_suite_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/methane_emitters.json.gz"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "sumlen:pipelines,lng_terminals,coal_mines,plumes,extraction_areas,reserves",
+    "coverage": {
+     "plumes": "len:plumes",
+     "coal_mines": "len:coal_mines",
+     "extraction_areas": "len:extraction_areas"
+    },
+    "built_at": "value:provenance.built_at",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, release: see the file's provenance.release",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "gem_coal_mine_features",
+   "label": "Coal mine boundaries and methane sources (GEM)",
+   "layer": "coal_mine_features",
+   "storage": "repo",
+   "builder": "scripts/gem_ingest.py",
+   "builder_note": "raw input is gem-data.zip on the owner's Drive, outside the repo (the release file each output names); research/wishlist.md carries an open licence question on GEM's download form (search \"GEM\")",
+   "artifacts": [
+    "datacore/gem/coal_mine_features.geojson.gz"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05
+   },
+   "manifest": {
+    "count": "len:features",
+    "coverage": {},
+    "built_at": "commit",
+    "licence": "CC BY 4.0 (Global Energy Monitor, per-release Copyright sheets)",
+    "attribution": "Global Energy Monitor",
+    "sources": [
+     {
+      "id": "gem",
+      "name": "Global Energy Monitor, Coal Mine Boundaries and Methane Sources v1.0.2",
+      "as_of": null,
+      "licence": "CC BY 4.0",
+      "commercial_use": true,
+      "share_alike": false
+     }
+    ]
+   }
+  },
+  {
+   "id": "strategic_sites",
+   "label": "Strategic sites",
+   "layer": "sites",
+   "storage": "repo",
+   "builder": null,
+   "builder_note": "hand-curated reference list (16 sites, coordinates imagery-checked); several scripts read it, none writes it",
+   "artifacts": [
+    "datacore/sites/strategic_sites.json"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "hand-curated: changed by a reviewed edit, not by a rebuild",
+   "shrink": {
+    "feature_count": 0.01
+   },
+   "manifest": {
+    "count": "len:sites",
+    "built_at": "commit",
+    "licence": "our own compilation",
+    "attribution": null,
+    "sources": [
+     {
+      "name": "hand-curated (see the file's _doc)",
+      "as_of": null,
+      "licence": "our own compilation"
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_us",
+   "label": "US power grid (all states + national roll-up)",
+   "layer": "powergrid",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_ak.pmtiles",
+    "power_al.pmtiles",
+    "power_ar.pmtiles",
+    "power_az.pmtiles",
+    "power_ca.pmtiles",
+    "power_co.pmtiles",
+    "power_ct.pmtiles",
+    "power_dc.pmtiles",
+    "power_de.pmtiles",
+    "power_fl.pmtiles",
+    "power_ga.pmtiles",
+    "power_hi.pmtiles",
+    "power_ia.pmtiles",
+    "power_id.pmtiles",
+    "power_il.pmtiles",
+    "power_in.pmtiles",
+    "power_ks.pmtiles",
+    "power_ky.pmtiles",
+    "power_la.pmtiles",
+    "power_ma.pmtiles",
+    "power_md.pmtiles",
+    "power_me.pmtiles",
+    "power_mi.pmtiles",
+    "power_mn.pmtiles",
+    "power_mo.pmtiles",
+    "power_ms.pmtiles",
+    "power_mt.pmtiles",
+    "power_nc.pmtiles",
+    "power_nd.pmtiles",
+    "power_ne.pmtiles",
+    "power_nh.pmtiles",
+    "power_nj.pmtiles",
+    "power_nm.pmtiles",
+    "power_nv.pmtiles",
+    "power_ny.pmtiles",
+    "power_oh.pmtiles",
+    "power_ok.pmtiles",
+    "power_or.pmtiles",
+    "power_pa.pmtiles",
+    "power_ri.pmtiles",
+    "power_sc.pmtiles",
+    "power_sd.pmtiles",
+    "power_tn.pmtiles",
+    "power_tx.pmtiles",
+    "power_us.pmtiles",
+    "power_ut.pmtiles",
+    "power_va.pmtiles",
+    "power_vt.pmtiles",
+    "power_wa.pmtiles",
+    "power_wi.pmtiles",
+    "power_wv.pmtiles",
+    "power_wy.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_canada",
+   "label": "Canada power grid",
+   "layer": "powergrid_canada",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_ca_ab.pmtiles",
+    "power_ca_bc.pmtiles",
+    "power_ca_mb.pmtiles",
+    "power_ca_nb.pmtiles",
+    "power_ca_nl.pmtiles",
+    "power_ca_ns.pmtiles",
+    "power_ca_nt.pmtiles",
+    "power_ca_nu.pmtiles",
+    "power_ca_on.pmtiles",
+    "power_ca_pe.pmtiles",
+    "power_ca_qc.pmtiles",
+    "power_ca_sk.pmtiles",
+    "power_ca_yt.pmtiles",
+    "power_canada.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_southamerica",
+   "label": "South America power grid",
+   "layer": "powergrid_southamerica",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_sa_ar.pmtiles",
+    "power_sa_bo.pmtiles",
+    "power_sa_br.pmtiles",
+    "power_sa_cl.pmtiles",
+    "power_sa_co.pmtiles",
+    "power_sa_ec.pmtiles",
+    "power_sa_gf.pmtiles",
+    "power_sa_gy.pmtiles",
+    "power_sa_pe.pmtiles",
+    "power_sa_py.pmtiles",
+    "power_sa_sr.pmtiles",
+    "power_sa_uy.pmtiles",
+    "power_sa_ve.pmtiles",
+    "power_southamerica.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_europe",
+   "label": "Europe power grid",
+   "layer": "powergrid_europe",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_eu_ad.pmtiles",
+    "power_eu_al.pmtiles",
+    "power_eu_at.pmtiles",
+    "power_eu_ba.pmtiles",
+    "power_eu_be.pmtiles",
+    "power_eu_bg.pmtiles",
+    "power_eu_by.pmtiles",
+    "power_eu_ch.pmtiles",
+    "power_eu_cy.pmtiles",
+    "power_eu_cz.pmtiles",
+    "power_eu_de.pmtiles",
+    "power_eu_dk.pmtiles",
+    "power_eu_ee.pmtiles",
+    "power_eu_es.pmtiles",
+    "power_eu_fi.pmtiles",
+    "power_eu_fo.pmtiles",
+    "power_eu_fr.pmtiles",
+    "power_eu_gb.pmtiles",
+    "power_eu_ge.pmtiles",
+    "power_eu_gg.pmtiles",
+    "power_eu_gr.pmtiles",
+    "power_eu_hr.pmtiles",
+    "power_eu_hu.pmtiles",
+    "power_eu_ie.pmtiles",
+    "power_eu_im.pmtiles",
+    "power_eu_is.pmtiles",
+    "power_eu_it.pmtiles",
+    "power_eu_li.pmtiles",
+    "power_eu_lt.pmtiles",
+    "power_eu_lu.pmtiles",
+    "power_eu_lv.pmtiles",
+    "power_eu_mc.pmtiles",
+    "power_eu_md.pmtiles",
+    "power_eu_me.pmtiles",
+    "power_eu_mk.pmtiles",
+    "power_eu_mt.pmtiles",
+    "power_eu_nl.pmtiles",
+    "power_eu_no.pmtiles",
+    "power_eu_pl.pmtiles",
+    "power_eu_pt.pmtiles",
+    "power_eu_ro.pmtiles",
+    "power_eu_rs.pmtiles",
+    "power_eu_se.pmtiles",
+    "power_eu_si.pmtiles",
+    "power_eu_sk.pmtiles",
+    "power_eu_tr.pmtiles",
+    "power_eu_ua.pmtiles",
+    "power_eu_xk.pmtiles",
+    "power_europe.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_asia",
+   "label": "Asia power grid",
+   "layer": "powergrid_asia",
+   "storage": "bucket",
+   "builder": "scripts/build_power_tiles.sh",
+   "builder_note": "the builder tiles one Geofabrik extract per run and does not upload or record a manifest; the archives were uploaded to the bucket by hand. Scheduled once it publishes through the guard",
+   "artifacts": [
+    "power_as_af.pmtiles",
+    "power_as_am.pmtiles",
+    "power_as_az.pmtiles",
+    "power_as_bd.pmtiles",
+    "power_as_bt.pmtiles",
+    "power_as_cn.pmtiles",
+    "power_as_gcc.pmtiles",
+    "power_as_id.pmtiles",
+    "power_as_il.pmtiles",
+    "power_as_in.pmtiles",
+    "power_as_iq.pmtiles",
+    "power_as_ir.pmtiles",
+    "power_as_jo.pmtiles",
+    "power_as_jp.pmtiles",
+    "power_as_kg.pmtiles",
+    "power_as_kh.pmtiles",
+    "power_as_kp.pmtiles",
+    "power_as_kr.pmtiles",
+    "power_as_kz.pmtiles",
+    "power_as_la.pmtiles",
+    "power_as_lb.pmtiles",
+    "power_as_lk.pmtiles",
+    "power_as_mm.pmtiles",
+    "power_as_mn.pmtiles",
+    "power_as_mv.pmtiles",
+    "power_as_my.pmtiles",
+    "power_as_np.pmtiles",
+    "power_as_ph.pmtiles",
+    "power_as_pk.pmtiles",
+    "power_as_ru.pmtiles",
+    "power_as_sy.pmtiles",
+    "power_as_th.pmtiles",
+    "power_as_tj.pmtiles",
+    "power_as_tm.pmtiles",
+    "power_as_tw.pmtiles",
+    "power_as_uz.pmtiles",
+    "power_as_vn.pmtiles",
+    "power_as_ye.pmtiles",
+    "power_asia.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "ODbL 1.0 (produced work; the archive itself is never offered for download)",
+    "attribution": "© OpenStreetMap contributors",
+    "sources": [
+     {
+      "id": "osm",
+      "name": "OpenStreetMap power features (Geofabrik extracts)",
+      "as_of": null,
+      "licence": "ODbL 1.0",
+      "commercial_use": true,
+      "share_alike": true
+     }
+    ]
+   }
+  },
+  {
+   "id": "powergrid_hifld",
+   "label": "HIFLD transmission lines, substations and plants",
+   "layer": "powergrid_hifld",
+   "storage": "bucket",
+   "builder": null,
+   "builder_note": "no build script in the repo for the HIFLD archives (US DHS / ORNL HIFLD Open layers via ArcGIS)",
+   "artifacts": [
+    "power_hifld.pmtiles",
+    "power_hifld_sub.pmtiles",
+    "power_hifld_plants.pmtiles"
+   ],
+   "rebuild_every_h": null,
+   "max_age_h": 8760,
+   "shrink": {
+    "feature_count": 0.05,
+    "*": 0.1
+   },
+   "manifest": {
+    "licence": "public domain (US DHS / ORNL HIFLD Open)",
+    "attribution": "HIFLD (US DHS / ORNL)",
+    "sources": [
+     {
+      "id": "hifld",
+      "name": "HIFLD Open: Electric Power Transmission Lines, Electric Substations, Power Plants",
+      "as_of": null,
+      "licence": "public domain"
+     }
+    ]
+   }
+  }
+ ]
+}

@@ -1364,6 +1364,21 @@ Every body: real position or absent — never decorative placement.
   the lead's plan is a persisted per-strait hourly gate-crossing record
   with receiver coverage and cited gate lines, after the diag bbox fix.
 
+- 2026-12-06 WORLD REPLAY step 2, layer 3 SHIPPED (v1.0.1608,
+  T-DATACORE; chokepoints PR 2 of 2, on the record from PR 1 #1965):
+  STRAIT CROSSINGS ON THE CLOCK. GET /api/data/replay/chokepoints?at
+  (server/replayChokepoints.ts) reads only the crossings record through
+  its one reader (last line wins), 7 days up to T's hour, never later:
+  per IHO S-23 gate the hour's crossings by sea and class, vessels seen,
+  the 24 h sum (a floor when an hour is missing or the cross-hour join
+  failed), 7-day receiver coverage, age at the playhead. A thin strait is
+  not a traffic reading: "no receiver coverage", its count only as
+  "vessels seen", dashed grey on the map. Attribution on every answer and
+  in the panel: IHO S-23 (1953); digitized by Sieger 2012,
+  doi:10.1594/PANGAEA.777975, CC BY 3.0. Manifest row "chokepoints";
+  Time Machine "Straits" chip. NEXT: B3 disruption events (rule design to
+  the lead first), then the grid forecast-archive repair (bf1).
+
 ## TIME MACHINE v2 (human directive 2026-08-11 — A3 time-axis deepening; design filed, first slice next)
 
 DIRECTIVE (verbatim intent): the Time Machine "just shows dots — it

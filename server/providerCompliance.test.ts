@@ -50,7 +50,8 @@ test("complianceAuditTick throttles and writes through the injected audit writer
 });
 
 test("non-commercial provider list matches the live chain in routes.ts", () => {
-  const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
   for (const key of NON_COMMERCIAL_AIRCRAFT_PROVIDERS) {
     assert.ok(src.includes(`"${key}"`), `${key} listed as non-commercial but absent from the chain — update NON_COMMERCIAL_AIRCRAFT_PROVIDERS`);
   }

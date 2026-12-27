@@ -1,5 +1,24 @@
 # Data / Access Wishlist — human reviews weekly
 
+## ⚠ 2026-12-16 — your question "how fast should it react vs stay in": the answer, and three calls that are yours (NOT A SPEND REQUEST)
+
+WHAT WAS MEASURED (research/reaction_speed_study_2026-12-15.md, pre-registered before it ran): every 10%+ S&P fall since 1993, the live floor rule against four faster designs, before and after tax, 1993-2015 and 2016-2026 separately.
+HOW FAST IT REACTED THIS TIME: the floor cut from 1.5x-equivalent to 0.80x after the 11-05 drop (S&P −5.9% from its high), to 0.50x by 11-23. Historically it cuts a median 27 sessions into a fall, at about −8%. But most of the account's loss since 10-06 (about 15 of 19 points) came under the OLD book, before the new floor existed, while the S&P was down less than 5%. Since 11-05 the account fell about 0.7x as much as the S&P.
+WOULD FASTER HAVE BEEN BETTER: not on the evidence. All four faster designs cut drawdowns in 1993-2015 and none beat the live rule in 2016-2026 once false exits and tax are counted; "walk away after a big drawdown" was the worst of all. Nothing was changed.
+YOUR CALLS (each a risk limit or a risk-appetite trade, so not a session's to make):
+(a) "floor: trend halving" — halve the floor while the S&P is under its 200-day average. 2016-2026: worst drawdown −16.6% instead of −19.5%, about 0.4-1.3 points a year less after tax; 24 of its 27 cuts were bought back higher. Say it and a session shadow-logs it for 60 sessions first (no orders).
+(b) "floor: lower cap" — the 1.5x cap is what makes a sudden fall from a calm market hurt more than the S&P (2015, Jan 2018, this October in simulation). A 1.25x cap trades some growth for that. Exposure caps are yours (RULE REVIEW).
+(c) the −20% kill switch is a "walk away" rule: the study's version of it sold near lows and came back late. The 2026-11-19 BASE v3 coupling note (open_questions.md) already asks whether the kill should apply to the satellites only. Still open.
+SAY NOTHING and the floor stays as it is; every safety line is untouched.
+UPDATE 2026-12-17 (edge routine): a fifth design was tried, cutting on the VIX (the market's own forward volatility) instead of waiting for 20 days of moves. In this fall it rang two weeks earlier (1.0x on 10-16 vs 1.5x until 10-29) and still lost the same (−11.7% vs −11.1%), because it bought back into every bounce; over 2017-2026 it cost about 1.5 points a year after tax and did not lower the worst drawdown. Dead; no change. Nothing new for you to decide from it.
+ROUTINE ACCESS (your call, not a spend): this routine's environment has had NO DIAG_TOKEN on 12-16 and 12-17, so it cannot read the live Book, regime log or loss attribution, and the split of the old book's −15% by sleeve (open_questions rs1) is still unread. It also has no Alpaca keys and Yahoo refuses it, so its only price source is FRED (S&P 500 price, last 10 years only). Say "add DIAG_TOKEN to the edge routine" (and, if you want price-based research here, the Alpaca paper keys) and the next run does rs1 first.
+UPDATE 2026-12-19 (edge routine): still no DIAG_TOKEN (fourth night), and FRED now refuses repeat requests within minutes and serves only 3 years of the high-yield credit spread, so the one queued reaction-speed test left (rs5, add-back conditioned on credit) cannot be run over ten years on free data either. The reaction-speed question has no further work this routine can do without the token. Tonight went to the prompt's option (d): a nightly Google Trends archive (see open_questions.md 2026-12-19).
+UPDATE 2026-12-20 (edge routine): no DIAG_TOKEN (sixth night), and now NO PRICE SOURCE AT ALL: FRED answered 403 "Access Denied" on every series tonight, Yahoo 429, stooq shows a bot wall, and the Financial Datasets connector attached to this run has a $0 balance (adding credit is a spend, yours; nothing was bought). So rs1 (the old book's loss by sleeve), the cap test behind your call (b) (what a 1.25x or 1.0x cap would have cost and saved, measured), and the Google Trends return test are all waiting on access. ONE LINE FROM YOU UNBLOCKS ALL THREE: "add DIAG_TOKEN to the edge routine". The Alpaca paper keys would also give it prices. Tonight's work was the half of the Trends test that must not see prices: the signal is frozen in git with a hash, so whoever runs the return side cannot adjust it after seeing returns.
+UPDATE 2026-12-21 (edge routine): Yahoo answered tonight, so call (b) now has MEASURED NUMBERS (research/floor_cap_study_2026-12-21.md, pre-registered). Lowering the cap does not change the floor's worst drawdown of the last decade (2022, a slow slide where the floor was already under 1x), so it is not a drawdown fix in general; it only softens sudden falls from a calm market. The price list, 2016-2026: a 1.25x cap gives up about 1.1 points a year before tax (about 0.6 after tax if sales pick the highest-cost shares first; under first-in-first-out it comes out 0.6 AHEAD, because it trades a third less), keeps the same risk-adjusted return, and loses 1-2 points less in sudden falls (this one: −10.7% vs −11.5%). A 1.0x cap gives up about 2.4 points a year before tax (about 1.2 after tax with highest-cost-first; 0.5 ahead under first-in-first-out) and never loses more than the S&P in a sudden fall (this one: −9.2%). Neither clears the study's "clearly better" bar. Say "floor cap 1.25" (or 1.0), or nothing to keep 1.5x. Still no DIAG_TOKEN (seventh night), so rs1 is still unread. The tax finding behind all of this sits in "TAX" two lines down.
+TAX (no decision yet, a fact for you): every floor design trails simply holding the S&P after tax, about 4 points a year if shares are sold first-in-first-out, and about 0.7-2 points with highest-cost-first selling. Paper pays no tax, so the bot's line never shows it. Which lot method a real account would use decides how big that gap is (open_questions rs3: measurement work for its own session).
+UPDATE 2026-12-22 (edge routine): the TAX gap was tested (research/floor_tax_band_study_2026-12-22.md, pre-registered). A rule that waits longer before trimming when a trim would realize a short-term gain (a 0.40 band on those trims instead of 0.10) was worth about +1.3 points a year after tax over 2016-2026 (+0.8 over 1993-2015) with about the same worst drawdown (−20.0% vs −19.5%) and fewer trades (14 a year vs 23). It closes about 30% of the gap to holding the S&P. It did NOT clear the pre-set bar (the gain could still be luck once nine variants are counted), and it lost more than the live rule in 10 of 13 sell-offs, including this one (−12.6% vs −11.5%), because it skips the small early trims. Nothing changed. Your call: say "after tax is the live objective" and a session shadow-logs it beside the live floor for 60 sessions (no orders); say nothing and it stays filed. Still no DIAG_TOKEN (eighth night), so rs1 (the old book's loss by sleeve) is still unread.
+UPDATE 2026-12-25 (edge routine): rs1 is ANSWERED without the token, from a live read an 11-06 session had already logged (research/rs1_old_book_attribution_2026-12-25.md). Of the account's −15% from 10-06 to 11-05: the OLD floor basket (QQQ/SMH/KWEB/VXUS + GLD, switched on and off by the old regime gate, about ten orders a day) about 8 points, options (condors and puts) about 4.4 points, stocks almost nothing, about 2.6 points not attributed. So the old floor reacted FAST and churned, the live version of what every faster design did in the backtests. The new floor reacts slowly on purpose: about 0.7x the S&P's fall into the 12-15 low, about 0.5x its rebound since (12-15 → 12-24: account +4.0%, S&P +7.8%). Your three calls above (trend halving, lower cap, kill-switch scope) and the after-tax question are unchanged; nothing new needs you. DIAG_TOKEN would now only refine the split, not change it.
+
 ## ⚠ 2026-11-27 — again 10 sessions in a row ended with work still queued (HEALTH OF THE LOOP rule 6; the 2026-11-22 entry below stands; your call; a possible spend)
 
 WHAT: the ten newest session entries each end "STARVED: yes" (2026-11-25 to 11-27). This is the second time in a week the count reached 10; the first flag is the 2026-11-22 entry below and has no answer yet.
@@ -5116,6 +5135,722 @@ OPTIONS (the human picks; none is built):
 RECOMMENDATION: (A). It is the same mechanism that already runs the human's other routines, costs no build, and fixes the actual gap (nothing runs it). Revisit (B) only if the v3.1 composite-window gate needs a gap-free daily series.
 SPEND: $0 (CDSE free tier).
 
+## 2026-12-06 — IMF PORTWATCH: TERMS NEED THE HUMAN BEFORE ANY USE IN THE PRODUCT (MONETIZATION TRIPWIRE; no spend)
+WHY IT CAME UP: the strait crossings record (server/chokepointTransits.ts) needs a way to tell "no ships" from "no receiver". IMF PortWatch publishes per-chokepoint average daily transits (2019-2024) and DAILY transit calls since 2019 for 28 chokepoints.
+
+WHAT THE TERMS SAY (read 2026-12-06; quoted):
+- PortWatch's datasets carry "Custom License" and link to the IMF's Copyright and Usage page.
+- That page's "Use of IMF Data" terms allow "download, extract, copy, create derivative works, publish, distribute, and use Data obtained from IMF Sites", with attribution and integrity conditions. However, "For any potential commercial reuse of IMF Data, please email copyright@imf.org to request permission".
+- PortWatch's own FAQ: "For questions about commercial redistribution of the datasets, please contact copyright@imf.org".
+- The IMF also prohibits "bulk download of information by automated technology without explicit permission".
+- The underlying AIS is third-party (PortWatch cites "Kpler; UN Global Platform").
+
+WHAT WAS DONE MEANWHILE: no PortWatch number is in our code, any API answer or the UI.
+- The coverage class is self-contained: the share of hours in a rolling 7 days with at least 2 distinct vessels in the gate box. It is calibrated against the gates where we visibly have receivers (Gibraltar, Dover, Singapore). Thresholds are filed in research/experiments.md.
+- PortWatch averages were read once, by hand, to state the problem (Hormuz ~89 transits/day against our ~2 vessels/day in the box). They are not stored.
+
+THE HUMAN DECIDES:
+- (1) Email copyright@imf.org asking whether (a) a per-strait average as an internal calibration constant and (b) showing PortWatch daily counts beside ours on /data are allowed for a commercial product.
+- (2) A RESEARCH USE TO PROPOSE, not to ship: GATE-1 validation of our gate crossings against PortWatch's daily transit calls for Gibraltar, Dover and Singapore.
+  - Testable form: for 30 days, our merchant crossings (cargo + tanker) per day against PortWatch transit calls. Correlation r > 0.8 and a stable ratio is gate-1 PASS for those three gates.
+  - It needs the API pull permission (the "bulk download" clause) or a manual download.
+  - Until then the record stays a RAW derived count with no ladder claim.
+
+SPEND: $0.
+
+## 2026-12-06 — AIRCRAFT PROVIDER COMPLIANCE REGISTER (feeds agent, GridVision overhaul Workstream D; the MONETIZATION TRIPWIRE's record, one row per provider)
+
+WHAT THIS IS: the licence class of every aircraft-position provider this server calls or has declared, read from each provider's own pages on 2026-12-06. The code copy is `server/providers/aircraft/*.ts` (the provider registry, shipped with this entry); `server/aircraftProviderRegistry.test.ts` fails if a key or a class here and there disagree. Classes: **commercial** = the terms permit commercial use; **non-commercial** = they forbid it without a separate agreement (must be OFF whenever billing signals are present); **licensed** = usable only under a written or paid licence we do not hold (OFF in both modes). No provider is wired before its row is here. The 2026-07-03 tripwire entry above stays as written; this register is its current, per-provider form.
+
+| Provider key | Class | Licence / terms, as read | Published rate ceiling | Max radius | In the registry | Called today by code that predates the registry | Read from (2026-12-06) |
+|---|---|---|---|---|---|---|---|
+| `adsblol` | commercial | ODbL 1.0: reuse allowed, commercial included, with attribution and share-alike on derived databases. "free keys: no commercial guarantees. best-effort." | 500/day per IP with no key (what production is on); 1,000/day free "adhoc" key; 7,200/day feeder key; paid plans below | 250 nm | ENABLED (the only one) | governed by adsbGovernor.ts | adsb.lol/docs/open-data/api (updated 2026-12-04), api.adsb.lol, adsb.lol/sponsor, adsb.lol/request |
+| `airplaneslive` | non-commercial | API guide: "No SLA, No Uptime Guarantee, Non-Commercial Use". Commercial access by arrangement. | 1 request/s (API guide). No daily figure published. | 250 nm | declared, DISABLED | yes: viewport chain (2nd), sweep failover (2nd). Production's request was REFUSED 403 on 2026-12-06. | airplanes.live/api-guide |
+| `adsbfi` | non-commercial | "for personal, non-commercial use only. You may not license, sell, rent, or lease any part of the data or the service." Must cite adsb.fi with a link. | 1 request/s public; feeders: /v2/snapshot (whole world) once per 30 s. No daily figure published. | 250 nm | declared, DISABLED | yes: viewport chain (3rd), gap-fill, sweep failover (1st), tracked-planes backup. It carried every non-scope row of the world snapshot on 2026-12-06. | github.com/adsbfi/opendata README |
+| `opensky` | licensed | Non-profit research and education only. ANY operational REST use in a live product or automated system, and any use by a commercial entity, needs a written licence. Several accounts to get more requests: forbidden. | credits/day: 400 anonymous, 4,000 account, 8,000 active feeder; 14,400/hour licensed. A world query costs 4 credits. | n/a (box or world) | declared, DISABLED | only while OPENSKY_CLIENT_ID + OPENSKY_CLIENT_SECRET are set; production reported them NOT set on 2026-12-06 | openskynetwork.github.io/opensky-api/rest.html, opensky-network.org/about/terms-of-use |
+| `flyitalyadsb` | commercial | The provider's own statement: commercial use "allowed on every plan, Free included", one attribution line, CC BY-SA 4.0. Reselling the data as an API or feed is "agreed case by case". | free key: 30/min and 300,000/month; Pro EUR 49/month + VAT: 300/min, 10 million/month, whole world in one request | 500 km (free) | declared, DISABLED | no | flyitalyadsb.com/en/dati/confronto (its comparison page) |
+| `adsbexchange` | licensed | Community API: personal, non-commercial only. Its terms forbid use "as an input to ... any algorithmic trading system ... or investment decision platform" and inside any product offered to third parties. Commercial use = Enterprise, annual contract. | Community: 10,000 requests/month for USD 10, USD 0.0015 per extra request. Enterprise: by quote. | 250 nm | declared, DISABLED | no | rapidapi.com/adsbx/api/adsbexchange-com1 (+ /pricing), adsbexchange.com/data |
+
+NOT VERIFIED (kept out of the table's claims; each is also in the provider's file under `verified.unverified`):
+- airplanes.live: the terms-of-use page sits behind a bot check and was not read. "Internal business use is allowed" and "the API answers feeder addresses only since August 2026" come from third parties and a forum post by the provider's account, not from its documentation. The 403 to production is measured.
+- FlyItalyADSB: the commercial-use statement is its marketing page; no terms-of-service text was read, nor its request paths. The registry therefore marks it `termsRead: false`, and the licence rule keeps such a provider off while billing signals are present.
+- adsb.lol feeder key: the sponsor page equates it with the paid "tower" plan (72,000 requests a MONTH, about 2,400 a day sustained), while the API page lists 7,200/day and says "there is no weekly or monthly quota". Which holds for a feeder is not established. Its data cap is stated as 2 GB/day on one page and 20 GB/month on another.
+- OpenSky and ADS-B Exchange Enterprise licence prices: not published.
+
+WHAT THE REGISTRY ENFORCES (tests in server/aircraftProviderRegistry.test.ts): a non-commercial provider cannot be enabled while BILLING_ENABLED=true or a Stripe key is present, whatever AIRCRAFT_MODE says; a licensed provider cannot be enabled until `licence.held` is set by a human; AIRCRAFT_MODE=commercial does the same without billing. WHAT IT DOES NOT DO YET: the three legacy paths above are not switched by it. Under billing the existing tripwire (providerCompliance.ts) degrades /api/health for them exactly as before, and the new `aircraft_providers` health block says in words that commercial mode does not yet switch them off. Moving each legacy path under the registry is the next work in Workstream D, one provider per change.
+
+TWO THINGS THE HUMAN SHOULD KNOW FROM THE READ:
+1. ADS-B Exchange's cheap API is closed to this platform by its own terms (the trading-system clause), not only by price. Only an Enterprise contract could apply.
+2. OpenSky's terms require a written licence for operational use even with nothing sold. The legacy OpenSky path is credential-gated and the credentials are not set in production, so nothing is in breach today; do not set them before the research agreement the human asked for on 2026-07-03 exists.
+
+## 2026-12-06 — DECISION + SMALL SPEND: one ADS-B receiver feeding adsb.lol (and adsb.fi, OpenSky) for the feeder keys; and adsb.lol's paid plans, priced (feeds agent, Workstream D)
+
+WHY NOW (measured on production 2026-12-06, GET /api/data/aircraft/global, coverage.sweep.governor.quota):
+- adsb.lol gives this server 500 requests a day: no key is configured, and the limit is counted per IP.
+- The server's design wants about 29,520 a day (type lane 11,520, disc lane 12,960, tracked poller 2,880, mil/ladd/pia scopes 2,160), plus viewers. It is granted about 300 (261 used by 20:39Z): the watched tails (200 a day) and the LADD list (96 a day). The world sweep, the military/PIA scopes, the viewport discs and the selected-plane lane ask adsb.lol nothing, all 24 hours.
+- The quota itself is not being run out any more (0 exhaustions in the 19.4 hours that process had been up). The lanes are held off by rule since 2026-11-17, and the map is carried by adsb.fi, a non-commercial provider. So the day billing is on, the live map has 500 requests a day and nothing else.
+
+OPTION A — the free "adhoc" key (USD 0, a form only the human can send): adsb.lol/request asks who you are, what you are building, the organisation's revenue and how the ODbL terms are met; the key arrives by email after the address is verified. 500 -> 1,000 a day. It doubles the watched-tail budget and nothing more: the governor opens the world sweep only from 5,000 a day. Worth doing today because it is free; set it in Railway as ADSBLOL_API_KEY (the lead does that step; the value never goes in chat or a file).
+
+OPTION B — one receiver (about USD 200-250 once; RECOMMENDED):
+- WHAT TO BUY (prices read 2026-12-06 on flightaware.store, list price / sale price shown that day):
+  - ready-to-run FlightFeeder Pro, 1090 MHz (Raspberry Pi 3B+, Pro Stick Plus radio, power supply, flashed SD card, indoor antenna): USD 199.99 / 149.99;
+  - 1090 MHz outdoor antenna, 66 cm: USD 49.99 / 37.49, plus a coax jumper (not priced here);
+  - or build it: Pro Stick Plus USD 45.99 / 34.49, the antenna above, any Raspberry Pi (Zero 2 W lists at USD 15, Pi 4 "from USD 35" on raspberrypi.com; one reseller's 2 GB Pi 4 was about USD 93 in November per a third party), official power supply and an SD card. A third party's estimate for a whole build is USD 167-236 indoor and USD 304-451 with an outdoor mast (radar.dataero.eu/shop; its figures, not ours).
+  - It also needs a place: power, internet and a view of the sky, the higher the better. Running cost is a few watts. That place is the human's to choose.
+- WHAT IT UNLOCKS, per provider (each provider's own pages, read 2026-12-06):
+  - adsb.lol (ODbL, the commercially cleared one): the feeder key, 7,200 requests a day, after the station "has been feeding for a couple of weeks"; and the raw re-api, where the whole world may be asked twice a minute, but ONLY from the receiver's own IP address (their page: "if you want to access it from another location, you will need to use a VPN, or a proxy"). So the receiver's computer would fetch the world snapshot and hand it to our server, the same shape as the CelesTrak catalog mirror. UNVERIFIED: whether a feeder's month is capped at 72,000 requests (the sponsor page says feeder = "tower"), and whether the 2 GB/day or 20 GB/month data cap covers the re-api.
+  - adsb.fi: /v2/snapshot, every aircraft it sees, once per 30 s, again by the feeder's IP. Non-commercial: off the day billing is on.
+  - OpenSky: 8,000 credits a day instead of 4,000 (2,000 world queries) at 30% uptime. Unusable without the written licence either way (register above).
+  - airplanes.live: third parties say its API now answers feeder addresses only; feeding would probably end the 403. Non-commercial.
+  - It also adds real coverage where the receiver sits, to every network it feeds, and its own line-of-sight traffic is ours with no licence at all.
+- WHAT IT DOES NOT DO: 7,200 a day is still a quarter of what the present design asks for. With the feeder key the governor's "full" mode would run the sweep at 4,320 requests a day (60% share): the type lane alone needs 11,520 for a one-minute world refresh, so the world would refresh about every 2.7 minutes, or the re-api relay carries the world feed and the key is kept for viewers and watched tails. And if the month really is capped at 72,000, a governor that knows only the daily window would spend the month in ten days. The governor has to learn the monthly window before a feeder key is set (filed as work, not as a risk to accept).
+
+OPTION C — adsb.lol's paid plans (adsb.lol/sponsor, read 2026-12-06; billed through GitHub Sponsors in USD at EUR 1 = USD 1.20; "the monthly request and data allowances are the total you can use in a month"):
+
+| Plan | EUR / month (USD billed) | per minute | per day | per MONTH (= sustained per day) | data / month | Notes |
+|---|---|---|---|---|---|---|
+| clearance | 20 (24) | 72 | 6,000 | 24,000 (800) | 10 GB | |
+| tower | 50 (60) | 144 | 7,200 | 72,000 (2,400) | 20 GB | "included with feeder" |
+| approach | 99 (119) | 360 | 18,000 | 180,000 (6,000) | 200 GB | |
+| center | 499 (599), or 4,990 a year | 720 | 96,000 | 960,000 (32,000) | 1 TB | whole world in one request, 60 a minute, counted apart |
+| oceanic | 999 (1,199), or 9,990 a year | 1,440 | 360,000 | 3,600,000 (120,000) | 5 TB | 120 world requests a minute, real-time stream |
+
+Reading it against our numbers: no plan under "center" sustains even the type lane (11,520 a day = 345,600 a month). "center" covers the whole present design and makes most of it unnecessary (the world in one request). "tower" buys exactly what a receiver gets free, so a receiver pays for itself against it in about four months.
+
+BUILD-FIRST ANALYSIS (the rule's four questions):
+1. Raw material: yes for what one antenna hears. ADS-B is broadcast in the clear on 1090 MHz; our receiver's traffic costs nothing and carries no licence. The WORLD is thousands of other people's receivers; what the networks sell is that aggregation, which we cannot build.
+2. Accumulation: no. A live position cannot be recorded in advance. (The archive of past flights keeps growing either way.)
+3. Inference: built and labelled (the position estimate for a plane that stopped reporting); it fills seconds to minutes, not a missing world feed.
+4. So the worldwide live feed is the paid part, and the feeder route pays for it in data instead of money. The waste cut comes first and is free: measured 2026-12-06 on 5,535 aircraft the discs returned, 93.0% had a type in the type lane's seed list and 97.7% would be covered at its 400-type cap, so the disc lane (12,960 requests a day wanted) adds 2.3-7% of aircraft, and only 1.2% (no type at all) can be found by a disc alone.
+HONESTY CLAUSE: one receiver does not make the map worldwide by itself, and a paid "center" plan would do in a day what the free route does in several changes. At USD 599 a month against about USD 250 once, the free route is recommended while nothing is sold; if the map product gets a launch date, price "center" against that revenue then.
+
+THE ASK: (1) send the adhoc key form (Option A), today, free; (2) say yes or no to one receiver and where it will sit (Option B); (3) nothing to buy from Option C now. A second receiver adds a second region and a spare for the feeder keys; decide after the first has run a month.
+SPEND PROPOSED: about USD 200-250 once (Option B). USD 0 recurring.
+
+## 2026-12-07 — SUBMARINE CABLES: landing stations, owners and capacity for most cables are only in TeleGeography's paid data (map agent, owner's ask "the type and the color of the cables … the info on them")
+
+WHAT WE BUILT FREE (PR on branch claude/loving-gauss-fvz23c-cable-types): every OSM submarine cable segment now carries a cable TYPE decoded from its own tags (fibre-optic / telephone-telegraph / telecom medium-not-tagged / power / mooring-ferry / type not tagged), power interconnectors are back as their own class, segments inherit their OSM system relation's name, ends (from/to), voltage and rating, and Wikidata (CC0) adds length, in-service year, owners and connected ends wherever an OSM way or relation carries an explicit `wikidata` / `wikipedia` tag. Counts are in research/experiments.md 2026-12-07.
+
+WHAT IS STILL MISSING, AND WHERE IT EXISTS:
+- Landing stations, owners, ready-for-service date and length for MOST telecom systems (most OSM cable segments carry no name and no wikidata tag), plus capacity.
+- TeleGeography's Submarine Cable Map data has all of it (system name, country, planning status, RFS date, length, ownership, landing points). Read at the source 2026-12-07 (www2.telegeography.com/submarine-cable-faqs-frequently-asked-questions, /license-geocoded-map-data): "We no longer maintain or update a GitHub repository for our data … The raw, geocoded data underlying TeleGeography's interactive maps is available via an annual license"; delivered as a JSON API over S3; PRICE: by request (form / sales@telegeography.com), not published. The old public mirror was CC BY-NC-SA 3.0, non-commercial, so it cannot be used free on a site that will sell data.
+
+BUILD-FIRST ANALYSIS:
+1. Raw material: partly. OSM carries cable geometry (skewed to Europe/NE Atlantic) and, for some systems, names and Wikidata links; Wikidata carries facts for the better-known systems. Done in this PR.
+2. Accumulation: no. Ownership and landing points are not something we observe; time does not record them for us.
+3. Inference: rejected. Joining TeleGeography-style facts by matching cable NAMES to Wikidata items, or guessing a cable's type from its name, would make up data; the layer joins by explicit identifier only.
+4. A further FREE step exists and is filed, not built: EMODnet Human Activities "Cables, Telecommunication / Power, Actual Routes" (record-level CC BY 4.0; read 2026-12-07) for European waters. It is a second geometry source over OSM (needs a dedupe rule) and its telecom record names a commercial originator ("France - SIGCables - Orange ©") whose own terms EMODnet tells users to check, so it is CONDITIONAL in datacore/LICENSING_AUDIT.md. Its "schematic routes" telecom set is TeleGeography's property: NO.
+HONESTY CLAUSE: the free layer will stay thin on landing points and owners outside Europe and outside the systems famous enough to have a Wikidata item. If the owner wants those for every cable, the TeleGeography annual licence is the only lawful complete source we found.
+THE ASK: none required. Optional: request a TeleGeography map-data quote if landing stations/owners for every cable are wanted (price unknown until asked).
+## 2026-12-06 — LAZY PRICES GATE 2 HAS NEVER READ: the "whole plan" rule waits on a tail the backfill can never close in time [MEASUREMENT DECISION — the human's; nothing changed]
+
+WHAT IS HAPPENING, IN PLAIN WORDS:
+- The weekly Lazy Prices test (job `lazy_prices_weekly`, Sundays 16:00-18:00 ET) is a pre-registered ONE-LOOK test. Since 2026-11-15 it may read only when the nightly backfill has scored its "whole plan" (`lazy_prices_backfill.coverage()`).
+- The backfill scores 10-Ks day by day. It may finish ("close") a day only once the plan was listed at least 2 days after it (`CLOSE_LAG_DAYS` = 2), so the plan is not missing late filings for that day.
+- So the last 2-3 days of every plan stay open. The backfill stops at the first of them, and every 10-K filed on a LATER day inside that window counts as "not scored yet". The test then skips.
+- The plan is re-listed about every 8 days: after 7 full days, at the next nightly slice. Each new listing brings its own fresh open tail.
+- A Sunday can therefore read only when the latest listing happened to land Saturday-Monday (UTC). Only then does no business-day filing sit after the open day.
+
+EVIDENCE:
+- `/api/diag/lazy_prices` (2026-12-06 20:34Z): `latest: null` and `last_run: null`. The test has never produced a verdict.
+- 2026-11-15: skipped, 10,054 of 71,747 unscored. That was the first pass still in progress, legitimate.
+- 2026-11-29: skipped, "11 of 65,630 plan filings not scored yet (from 2026-11-25; plan runs to 2026-11-25)". All 11 were on the plan's last day.
+- 2026-12-06 (today), prediction stated before the run (20:33Z): skip with "1 of 71,861 … (from 2026-12-03; plan runs to 2026-12-03)", P ≈ 0.9.
+  - The plan was listed 2026-12-04T03:07Z, so the close limit is before 12-02.
+  - The backfill stopped "waiting for a plan listed after 2026-12-02 before closing it", 1 filing left.
+- OUTCOME: the run started 2026-12-06T21:17:40Z and ended "skipped: backfill incomplete: 1 of 65645 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03) — the pre-registered verdict is read only on the whole plan".
+  - The prediction held in shape: a skip on one pending filing dated 12-03, the plan's last day.
+  - The count in the prediction was the wrong field. 71,861 is `backfill.plan.filings` in /api/diag/lazy_prices: every 10-K the listing holds, back to 2015. 65,645 is what `coverage()` counts and the runner prints: plan filings dated on or after the backfill's start date (the plan meta's `since`). The test's denominator is 65,645.
+- 2026-11-22: NOT RECORDED. Only the latest heartbeat is kept and no session logged that Sunday. `latest: null` shows it did not read.
+- HOW MANY SUNDAYS WOULD SKIP UNDER THE CURRENT RULE cannot be counted exactly from the record. Only the current plan's `completed_at` is kept, not the history of listings.
+  - What the record does show: in 4 Sundays since the gate went live, 0 reads.
+  - The mechanism says a read happens only in weeks when the listing's UTC weekday is Saturday-Monday. With the roughly 8-day relisting cycle the weekday moves about one day per cycle, so expect roughly 2-3 reads in 7 cycles. They come at irregular Sundays, not "every Sunday".
+- WHY THE 2026-11-15 DESIGN MISSED IT: its downstream note expected "the week's new 10-Ks are scored the same night, so pending is normally 0 again by Sunday". The close lag keeps the newest days open until the NEXT listing, so the tail is pending by design.
+
+WHAT THE PRE-REGISTRATION SAYS (sec_filings_gate2.py header, registered before any return was computed; quoted):
+- "out of sample : cohorts from 2015-01 onward; the in-sample period is shown as context and never decides the verdict."
+- "significance : Newey-West (lag 2, overlapping 63d windows on monthly cohorts), t >= the Bonferroni-style critical value for the number of variants tried, over >= 24 OOS cohorts."
+- The registration names NO end date and does not say "whole plan". The "whole plan" rule is the 2026-11-15 runner gate (lazy_prices_run.py: "the test is pre-registered as ONE look, and rows that stop at the backfill's cursor are a sample cut by our own progress, not the registered one").
+- The related open question (open_questions.md 2026-11-15, "after the first complete read, every weekly re-run is ANOTHER look"): pin the first complete read as the verdict of record. Not built yet.
+
+OPTIONS (each is a [RULE-REVIEW] PR under MEASUREMENT INTEGRITY; the harness constants are untouched in both):
+- (A) COMPLETE OVER THE CLOSEABLE WINDOW.
+  - `coverage()` counts as pending only plan filings dated before the plan's close limit (listing day − 2 days). The excluded tail is recorded in the coverage block: count, first and last day.
+  - What it does to the single look: the sample ends at a stated boundary (2-3 days before the listing) instead of at our progress. The first Sunday after this ships reads.
+  - Bias direction: none toward PASS or FAIL. The excluded filings are the newest 2-3 days, whose 63-trading-day forward windows are not complete anyway; their monthly cohort is the open month. The gate still never sees returns.
+  - Cost: small, and the test reads within a week.
+  - Drawback: the boundary moves each week. Together with the unbuilt verdict-of-record pin, later Sundays would re-read a grown sample (optional stopping).
+- (B) FREEZE A PRE-REGISTERED END DATE.
+  - Before any read, register the test sample's last filing day: for example the close limit of the first listing at which (A)'s condition holds, or a fixed calendar date such as 2026-11-30.
+  - `coverage()` then requires every plan filing up to that date to be scored. Later listings extend the backfill but never the test's sample.
+  - What it does to the single look: exactly one look, on one fixed sample. It also settles the 2026-11-15 "read of record" question by construction: the verdict of record is the read on that frozen sample, and later Sundays add nothing.
+  - Bias direction: none, provided the date is fixed before any read. Choosing it after seeing a result would be the bias this rule exists to prevent.
+  - Cost: small (a constant plus the coverage cut). One registration record in experiments.md before the next Sunday.
+
+RECOMMENDATION: (B), with the end date fixed now, before any read. Suggested: the last filing day of a closed month, 2026-11-30. Its 63-day forward windows complete in late February 2027; until then the harness's own cohort rules decide what counts.
+- (B) is the only option that keeps the registered single look single, and it closes the separate verdict-of-record question at the same time.
+- (A) is acceptable only together with the verdict-of-record pin (first complete read immutable).
+- Either one: one [RULE-REVIEW] PR, its MEASUREMENT INTEGRITY statement saying the harness output is unchanged on identical complete inputs and only WHICH filings form "complete" changes, plus a regression test at production's shape (open cursor 12-02, 1 filing on 12-03).
+
+DECISION NEEDED: "(B) with end date 2026-11-30", "(B) with another date", "(A) plus the verdict-of-record pin", or "leave as is" (the test reads on its own in the occasional week whose listing lands Saturday-Monday UTC).
+SPEND: $0. NOTHING CHANGED by this entry: no code or constant was touched.
+
+## 2026-12-06 — EVERY DEPLOY MAKES THE SITE UNREACHABLE FOR ABOUT 15 s; a polling client sees up to about 30 s of failed requests [OWNER'S DECISION — nothing changed]
+
+WHAT HAPPENS (measured, Railway HTTP log + the server's own audit log, 2026-12-05 switchovers at 16:58, 17:16 and 17:34Z):
+- On each deploy, Railway sends SIGTERM to the running container. The server's shutdown (server/bot.ts gracefulShutdown) cancels all open orders and exits in about 20-70 ms; the audit log's SHUTDOWN rows show "Received SIGTERM" and "Graceful shutdown" within that span.
+- SIGTERM times were 16:58:27.4, 17:16:19.6 and 17:33:49.0. The first request the new container answered started 16:58:43, 17:16:34 and 17:34:04. So for 14-16 s per deploy nothing answers.
+- A request sent in that gap is routed to the stopped container. Railway's proxy tries it three times, 5 s each ("connection dial timeout" against the OUTGOING instance id), and returns 502 after 15 s.
+- So a client polling every few seconds sees up to about 30 s of hung, then failed, requests per deploy.
+- At the current pace there are several deploys a day (five between 16:41 and 18:12Z on 12-05), each one also restarting the bot and cancelling its open orders.
+- Railway's HTTP log is the only record. The serving row being built for /api/health (GridVision overhaul G.3 follow-up) will show it as a brief, labelled blip.
+
+WHAT RAILWAY'S OWN DOCUMENTATION SAYS (read 2026-12-06):
+- Volumes reference, Caveats (https://docs.railway.com/volumes/reference): "Replicas cannot be used with volumes." Also: "To prevent data corruption, we prevent multiple deployments from being active and mounted to the same service. This means that there will be a small amount of downtime when re-deploying a service that has a volume attached, even if there is a healthcheck endpoint configured." The healthchecks page carries the same paragraph.
+- Deployments reference, Singleton deploys (https://docs.railway.com/deployments/reference): "Once the new deployment is online, the old deployment is sent a SIGTERM signal. By default, it is given 0 seconds to gracefully shutdown before being forcefully stopped with a SIGKILL." The grace is RAILWAY_DEPLOYMENT_DRAINING_SECONDS.
+- Deployment teardown (https://docs.railway.com/deployments/deployment-teardown): overlap (RAILWAY_DEPLOYMENT_OVERLAP_SECONDS) keeps the previous deployment active for a set time after the new one is active.
+- Our service has a volume (/data/voltrade).
+
+THE OPTIONS AND THEIR RISKS, PLAINLY:
+1. OVERLAP (RAILWAY_DEPLOYMENT_OVERLAP_SECONDS).
+   - Railway's volume caveat says it does not run two deployments mounted on one volume, so on this service an overlap should not happen at all.
+   - I have not tested whether Railway ignores the setting, refuses it, or does something else on a volume service. Testing that means trying it on production.
+   - IF it did run two instances, everything doubles for the overlap seconds:
+     - two trading loops with their own order paths: Tier-1 stop monitoring, Tier-2 entries and the floor rebalance could each submit the same order twice;
+     - two kill-switch evaluators;
+     - every archive writer appending to the same volume files (aircraft, vessels, trains hour files, heartbeats, audit log, the offload manifest), which risks interleaved or torn lines and two offload runs deleting local files;
+     - two R2 offloaders.
+   - That is exactly the corruption Railway's rule exists to prevent.
+   - Expected effect: none on the gap (not allowed); unknown if it were.
+2. A DRAIN (RAILWAY_DEPLOYMENT_DRAINING_SECONDS, plus a server change so the old process keeps answering HTTP before it exits).
+   - What it could buy: while draining, the old process would answer requests instead of refusing connections.
+   - But under the volume rule the new deployment cannot mount the volume until the old one has stopped. So a longer drain most likely moves the gap rather than removing it: the new container's ~15 s boot still starts only after the old one exits. This is an inference from the documentation, not measured.
+   - What the bot does during a drain if only the exit is delayed: the open orders are already cancelled, and then everything keeps running:
+     - Tier-1 stop monitoring (~30 s cadence) can submit exit orders;
+     - Tier-2 scans can submit new entries;
+     - the floor rebalance can trade;
+     - Python daemon calls continue;
+     - every archive writer keeps writing to the volume until SIGKILL, which can then cut a write mid-file.
+     Any order submitted after the cancel-all stays open at the broker with no process managing it until the new one boots.
+   - A safe drain therefore means first stopping every trading timer and writer (an exit-only drain is not safe), and that is a change to the shutdown path in server/bot.ts (T-BOT, the owner's).
+3. CLIENT RETRY (assigned to agent 3): the map treats a failed poll as transient and retries after a short backoff. It removes the visible errors without touching the server or the trading loop. It does not remove the ~15 s with no fresh data, which is honest and short.
+
+SEPARATE T-BOT RISK, FOR THE OWNER (independent of the options above): THE CANCEL-ALL ON SHUTDOWN IS NOT GUARANTEED TO RUN.
+- Railway's documented default is 0 seconds between SIGTERM and SIGKILL (Deployments reference, Singleton deploys).
+- server/bot.ts gracefulShutdown cancels every open order on SIGTERM. That call has completed on every recorded shutdown (about 20 ms in the audit log's SHUTDOWN rows), but only because it is fast.
+- With a 0 s grace, nothing guarantees it finishes before the SIGKILL. If it does not, open orders stay at the broker across the deploy with no process managing them until the new one boots.
+- Whether to set a few seconds of RAILWAY_DEPLOYMENT_DRAINING_SECONDS so the cancel-all is guaranteed time, or to accept the race, is the owner's call. It touches the shutdown path (T-BOT).
+RECOMMENDATION: option 3 now (assigned). Leave 1 off: the volume caveat says it cannot help here, and the doubling risk is unacceptable if it ever did run. Consider 2 only as a deliberate T-BOT change: stop timers and writers first, then cancel orders, then serve read-only until exit, with a few seconds of draining configured. Expect it to shorten the visible gap little or not at all while the volume rule holds. The remaining lever is a faster boot to a passing /api/health (about 15 s today), which is measurable by the deploy-gate smoke (scripts/deploy_gate_smoke.mjs).
+DECISION NEEDED: the owner's, on 1 and 2. Nothing changes until then.
+SPEND: $0.
+
+## 2026-12-07 — LICENCE FLAG: Global Energy Monitor data carries a non-commercial promise at download (map agent; MONETIZATION TRIPWIRE item, needs the owner)
+
+Found while re-reading GEM's terms at the source for the offshore platforms layer (the lead asked for it). GEM's tracker pages say the data is "freely available under a Creative Commons Attribution 4.0 International Public License unless otherwise noted". The download form for the extraction tracker (globalenergymonitor.org/projects/global-oil-gas-extraction-tracker/download-data, read 2026-12-07) also requires ticking "I will not use this data for commercial purposes — I Agree", and links "If you need to request a commercial exemption to Global Energy Monitor's Creative Commons Public license, please visit this page" (globalenergymonitor.org/commercial-exemption).
+- WHY IT MATTERS: CC BY 4.0 alone allows commercial use. A promise made at download is a separate contract term binding whoever downloaded. Our copy is `gem-data.zip` from the owner's Drive; if it was downloaded through that form, the downloader agreed not to use it commercially. Many live layers and the API's LICENSE_MARKS rows treat GEM as freely resellable (CC BY).
+- WHAT I DID: the offshore platforms layer does NOT use GEM. Nothing existing was changed (that is the owner's call).
+- THE ASK (human): (1) say how gem-data.zip was obtained; (2) if through the form, either request GEM's commercial exemption (free/paid unknown until asked) before billing goes on, or mark GEM-derived API endpoints "conditional" in LICENSE_MARKS and keep them display-only. The aircraft-provider tripwire in providerCompliance.ts is the model for a runtime guard.
+
+## 2026-12-07 — OFFSHORE PLATFORMS: what is not in our free sources (BUILD-FIRST)
+- WHAT WE BUILT FREE: 5,381 offshore oil and gas installations from BOEM (US Gulf, public information), Sodir (Norway, NLOD) and OSM (ODbL), with structure type, status, operator, installed year, water depth, field and the source link.
+- STILL MISSING: owners/equity partners outside OSM tags, production per platform, and mobile drilling rig positions.
+  1. Raw material: BOEM publishes production by platform and lease ownership for the US Gulf, free (data.boem.gov "Production by Platform", lease owner files); Sodir publishes field production and licensees for Norway, free (NLOD). Building those joins is free work, filed in research/open_questions.md (op-1), not paid.
+  2. Accumulation: rig positions could be recorded from our own AIS archive (rigs under tow and drillships broadcast AIS), where receivers see them; filed as op-2.
+  3. Inference: no.
+  4. Paid: global per-platform ownership/production and rig tracking are sold by Rystad Energy, S&P Global (IHS Petrodata rig data) and Wood Mackenzie, price by quote. Not proposed: the free national registers cover the two densest basins we show.
+THE ASK: none.
+## 2026-12-08 — PIPELINES, after the gap-filling pass: what stays thin, and what a paid source would add (BUILD-FIRST; Map Master Prompt Agent C)
+- ADDED FREE, with commercial-use licences quoted in the build's spec:
+  - UK NSTA offshore pipelines: 1,957 hydrocarbon pipelines, 3,056 parts; status, diameter and operator on almost all.
+  - Geoscience Australia: 1,811 lines, every one with a status and most with an operator. Fields and counts are in research/experiments.md.
+- ASSESSED AND NOT USED:
+  - Canada Energy Regulator interactive map data: "The pipeline data contained in this map is subject to licensing terms and may not be reproduced, published, distributed or transferred in whole or in part."
+  - Next free candidate for Canada, not yet read field by field: BC Energy Regulator pipeline segment permits (Open Government Licence – British Columbia, nightly).
+  - Alberta's AER pipeline data is sold.
+- STILL THIN (OSM only):
+  - Middle East: operator on 1% of lines; 14% name a specific commodity.
+  - Africa, Asia and Latin America: operator 23-67%, diameter 10-41%.
+  - Status is stated on under 2% of lines in every OSM region.
+  - No national regulator in these regions publishes pipeline routes under a reuse licence that we found.
+- PAID would add, for those regions: route, operator and owners, diameter, design capacity and status per line, worldwide. Sold by Rystad Energy, S&P Global and Wood Mackenzie; price by quote. GEM's trackers would give most of it free if the owner clears the non-commercial download promise (2026-12-07 flag). That decision is the cheapest unlock.
+THE ASK: the owner's GEM decision first; a paid dataset only if GEM stays closed and the thin regions matter to a customer.
+- UPDATE 2026-12-08 (BC added, lead's ruling): the BC Energy Regulator's pipeline segment permits are added under the Open Government Licence - British Columbia: 6,195 segments, 21,133 km.
+  - DATA GAP: the register publishes no commodity, no diameter and no operator. It names the permit holder; the cards call it that.
+  - The map draws these segments as "Commodity not stated by the source". BCER STATUS "New" (1,041 segments) is not defined by the register and stays "unknown".
+  - What would close the gap: BCER's pipeline application records (substance, outside diameter, maximum operating pressure per segment) are published only inside its application portal, not as open GIS. Alberta's AER pipeline data, which has substance and diameter, is sold. GEM's North American trackers would add commodity for the large lines, pending the owner's GEM decision.
+## 2026-12-08 — RIGS AND WELLS: what is not in our free sources (BUILD-FIRST; Map Master Prompt Agent C)
+- WHAT WE BUILT FREE: the `wells` tileset (scripts/wells_build.py) holds 79,568 offshore wells from three registers, each with status, purpose, operator, dates, depths and the source link:
+  - BOEM US OCS boreholes: public information, 56,502.
+  - Norwegian Offshore Directorate wellbores: NLOD 2.0, 9,671.
+  - NSTA UKCS top holes: NSTA Open User Licence, 13,395.
+- RIGS, FREE VERSION: "active drilling per the regulator's well register", NOT live rig positions. It is the wells the registers list as being drilled now, at the well's position, with the rig where the register names it:
+  - BOEM DRL: 24 boreholes, rig not named.
+  - Sodir DRILLING: 2 wellbores; PREDRILLED: 19. The rig is named (wlbDrillingFacility, fixed/moveable).
+  - NSTA Constructing: 15 wellbores. Rig named where FACILITY is given (FIXMOBILE: Semi / Jackup / Drill ship / Platform).
+  - These registers update daily to weekly, so a rig that moved yesterday shows at its last registered well.
+- PAID (the live feed): daily positions and contract status of the world's mobile offshore drilling units (jack-ups, semisubs, drillships). Sold by S&P Global (IHS Petrodata RigPoint), Esgian (Rig Analytics), Westwood (RigLogix) and Rystad; price by quote, typically five figures a year.
+  1. Raw material: rigs under tow and drillships broadcast AIS. Our own AIS archive could record their positions where receivers see them, but coverage offshore is thin (filed earlier as op-2).
+  2. Accumulation: archive the three registers' active-drilling rows daily. The archive becomes a rig-by-well history in time.
+  3. Inference: none attempted. No rig is placed at a well the register does not name.
+  4. Paid adds worldwide coverage (West Africa, Brazil, Middle East, Asia: none of our registers), contract status and day rates.
+- WELLS STILL MISSING:
+  - Onshore wells: US states each publish their own; licences vary by state and are unread.
+  - Other countries' offshore registers: Netherlands NLOG, Denmark GEUS, Australia NOPIMS, Canada C-NLOPB/CNSOPB; each licence is to be read before use.
+  - GEM is not used, pending the owner (2026-12-07 licence flag).
+THE ASK: none now. Revisit the paid rig feed only if the free active-drilling view proves useful and worldwide coverage is wanted.
+
+## 2026-12-07 — PIPELINES: what is not in our free sources (BUILD-FIRST; map agent)
+- WHAT WE BUILT FREE: the pipelines layer (US EIA public domain, Norwegian Offshore Directorate NLOD, OpenStreetMap ODbL), zoom-gated vector tiles; counts in research/experiments.md.
+- MISSING: owners/consortia and design capacity for most lines, diameters for EIA lines, routes for countries OSM maps thinly, and live flows.
+  1. Raw material: GEM's Global Gas/Oil Infrastructure Trackers hold routes, owners, capacity and status worldwide — but GEM's download form asks for a non-commercial promise (flag filed 2026-12-07 with PR #1983's licence entry); not used until the owner decides. PHMSA's NPMS holds US diameters but restricts GIS export to government/operators.
+  2. Accumulation: not applicable to routes; flows could be archived from ENTSOG daily (pl-1, licence conditional).
+  3. Inference: none attempted (no capacity from diameter, no route from endpoints).
+  4. Paid: Rystad, Wood Mackenzie, S&P Global (pipeline databases), Kpler/ICIS for flows; price by quote. Not proposed.
+THE ASK: the owner's GEM decision (PR #1983 entry) unlocks most of the missing owner/capacity fields for free.
+## 2026-12-06 — BEFORE BILLING IS TURNED ON: commercial mode now binds, and today it removes most of the live aircraft map (feeds agent, Workstream D; an owner decision, no spend proposed here)
+
+WHAT CHANGED (the change that ships with this entry; it updates the "WHAT IT DOES NOT DO YET" line of the register above): `AIRCRAFT_MODE=commercial`, or any billing signal (BILLING_ENABLED=true, or a Stripe key present), now stops every aircraft request path from asking a provider that is not cleared for commercial use. Before it, the sweep failover and the tracked-planes backup already stopped under billing, but the viewport chain (the map's own requests) and the gap-fill (which also answers the selected plane) kept asking airplanes.live and adsb.fi. That was the licence violation that blocked billing. It is closed: tests hold that in commercial mode none of the five paths can send those providers, or OpenSky, a request. OpenSky is stricter still (lead's ruling): its terms require a written agreement for operational use even when nothing is sold, so it is not asked in either mode until a human marks the licence held in the registry. Its credentials are not set in production, so nothing changes there today.
+
+WHAT IT COSTS, MEASURED (production, 2026-12-06, GET /api/data/aircraft/global):
+- 20:39Z: 9,764 aircraft in the worldwide snapshot, 9,764 of them (100%) from adsb.fi.
+- 20:42Z: 5,535 aircraft, 5,012 from adsb.fi (90.6%) and 523 from adsb.lol's LADD list.
+- adsb.lol, the one cleared provider, gives this server 500 requests a day (no key). At that limit the server's own rule keeps it for the watched tails and the LADD list: the world sweep, the map's viewport requests and the selected-plane lookups do not ask it at all.
+SO, IN PLAIN WORDS: the day billing is switched on with things as they are, the live aircraft layer shows the watched tails, the LADD list (about 500 aircraft) and nothing else. Roughly nine aircraft in ten disappear from the map, in every region, and a viewport request answers "aircraft feed unavailable". Nothing is estimated or back-filled to hide it. /api/health (`checks.aircraft_providers.commercial_mode`) and the worldwide endpoint (`coverage.licence`) state the same count live, before and after the switch, with the number of requests not sent.
+
+WHAT RESTORES IT (each is in the two entries above, with prices and the BUILD-FIRST analysis):
+1. the free adsb.lol "adhoc" key: 1,000 a day. Still under the 5,000 a day at which the world sweep runs, so it does not bring the map back by itself;
+2. one receiver and the adsb.lol feeder key (about USD 200-250 once): 7,200 a day, and the whole-world snapshot from the receiver's address. The first step that makes a commercial map worldwide again, at a slower refresh than today's;
+3. adsb.lol's "center" plan (EUR 499 a month): the whole world in one request, the full present design;
+4. a commercial arrangement with adsb.fi or airplanes.live (no price published; "contact us"), or an OpenSky licence (no price published).
+Until one of these exists, turning billing on trades the live map for the right to charge. That is the owner's call to make with this number in view; nothing in the code makes it for them.
+
+THE TRIPWIRE STAYS AS IT IS (lead's ruling, 2026-12-06): under billing the `licensing` health check (providerCompliance.ts) still reads "violation" and degrades /api/health, because it counts the providers NAMED in the chain, not the ones that can be asked. It is a second, independent check and it is not changed. Whether it should read the gate or outcomes instead is the owner's decision, filed in the next entry with the exact before and after.
+
+## 2026-12-06 — TWO OWNER DECISIONS ON LICENCES: (1) should the MONETIZATION TRIPWIRE read the licence gate? (2) the replay archive holds positions from a non-commercial provider (feeds agent; rule change proposed, none applied; no spend)
+
+### (1) The tripwire and the gate: exact before and after
+
+NOTHING IS CHANGED: providerCompliance.ts and its tests are as the human approved them on 2026-07-03. This is the proposal, for a yes or a no.
+
+- WHAT THE TRIPWIRE REPORTS UNDER BILLING TODAY (BILLING_ENABLED=true, or a Stripe key present): `aircraftProviderCompliance()` answers `violation`, "billing is active but non-commercial-licensed aircraft provider(s) remain in the chain: airplaneslive, adsbfi (plus opensky when its credentials are set)". /api/health then shows `checks.licensing: warning` and top-level `status: degraded` (never the HTTP code), and a COMPLIANCE-WARNING row goes to the audit log every 6 hours. It reports this because those providers are NAMED in the chain. It does not look at whether a request can reach them.
+- WHAT IS TRUE SINCE THE BINDING CHANGE: under billing no request can reach them (the licence gate; tests on all five paths). So with the gate working, billing on means a permanent `degraded` for a violation that is not happening.
+- WHAT IT WOULD REPORT IF IT READ THE GATE: `ok` under billing whenever the gate refuses every named non-commercial provider; `violation` only when the gate would let one through (for example a provider wrongly marked cleared in the registry).
+- WHAT PROTECTION IS LOST BY THAT: today the tripwire is INDEPENDENT of the gate. If the gate has a bug, or a new code path asks a non-commercial provider without calling the gate, today's tripwire still alarms, because it only reads the list of names. A tripwire that reads the gate is silent in exactly that case: the same wrong answer feeds both. What would remain is the test that every module naming those hosts is one of the five gated ones.
+- A THIRD FORM, which keeps the independence: the tripwire reads OUTCOMES, not the gate. Violation when, under billing, any non-commercial provider actually answered a request or holds a row in the live snapshot (both are already counted: the snapshot's rows by provider, each path's request counters). A gate bug then still alarms, within one request, and a working gate reads `ok`.
+OPTIONS: (A) leave it (loud forever under billing; the owner reads `degraded` as "names still in the chain", and the `aircraft_providers` block for what is really asked); (B) read the gate (clean health, protection above lost); (C) read outcomes (clean health when nothing non-commercial answers, independent of the gate; a few hours of work plus new tests, and the old tests' meaning changes, so it needs the owner's yes). RECOMMENDATION: (C) before billing is turned on, (A) until then.
+
+### (2) The replay archive: which provider each archived aircraft position came from
+
+WHY IT MATTERS: commercial mode stops NEW requests to non-commercial providers. It does not touch positions already archived, and the track and replay routes serve them. adsb.fi's terms: "personal, non-commercial use only. You may not license, sell, rent, or lease any part of the data or the service." Whether archived adsb.fi positions may be shown or sold in a paid product is a licence question for the owner (and for adsb.fi, if asked). Nothing is filtered or gated by this entry.
+
+MEASURED (read-only, production, 2026-12-06 ~21:50-21:57Z, GET /api/diag/archive?stream=aircraft&day=D&limit=5000, one request per 12 s). Every archived aircraft line carries its provider (`pv`). THE SAMPLE IS THE FIRST 5,000 LINES OF EACH UTC DAY, the minutes shown after 00:00 UTC, not the whole day: the probe reads a day in time order and stops at its limit. So these are shares of each day's first hour or so, not of the day.
+
+| UTC day | lines read | they span | adsb.fi | adsb.lol | other / no tag |
+|---|---|---|---|---|---|
+| 2026-12-06 | 5,000 | 77 min | 2,417 (48.3%) | 2,583 (51.7%) | 0 |
+| 2026-12-05 | 5,000 | 97 min | 3,176 (63.5%) | 1,824 (36.5%) | 0 |
+| 2026-12-04 | 5,000 | 80 min | 3,098 (62.0%) | 1,902 (38.0%) | 0 |
+| 2026-12-03 | 5,000 | 80 min | 3,106 (62.1%) | 1,894 (37.9%) | 0 |
+| 2026-12-02 | 5,000 | 92 min | 3,045 (60.9%) | 1,955 (39.1%) | 0 |
+| 2026-12-01 | 5,000 | 92 min | 3,328 (66.6%) | 1,672 (33.4%) | 0 |
+| 2026-11-30 | 5,000 | 76 min | 3,104 (62.1%) | 1,896 (37.9%) | 0 |
+| 2026-11-29 | 5,000 | 100 min | 3,372 (67.4%) | 1,628 (32.6%) | 0 |
+| 2026-11-28 | 5,000 | 120 min | 3,770 (75.4%) | 1,230 (24.6%) | 0 |
+| 2026-11-27 | 5,000 | 289 min | 2,870 (57.4%) | 2,130 (42.6%) | 0 |
+| 2026-11-26 | 5,000 | 70 min | 2,532 (50.6%) | 2,468 (49.4%) | 0 |
+| 2026-11-25 | 5,000 | 61 min | 2,575 (51.5%) | 2,425 (48.5%) | 0 |
+| 2026-11-24 | 5,000 | 66 min | 2,908 (58.2%) | 2,092 (41.8%) | 0 |
+| 2026-11-23 | 5,000 | 74 min | 2,607 (52.1%) | 2,393 (47.9%) | 0 |
+| 2026-11-22 | 5,000 | 101 min | 2,865 (57.3%) | 2,135 (42.7%) | 0 |
+| 2026-11-21 | 5,000 | 52 min | 3,211 (64.2%) | 1,789 (35.8%) | 0 |
+| 2026-11-20 | 5,000 | 43 min | 1,727 (34.5%) | 3,273 (65.5%) | 0 |
+| 2026-11-19 | 5,000 | 54 min | 2,583 (51.7%) | 2,417 (48.3%) | 0 |
+| 2026-11-18 | 5,000 | 61 min | 2,509 (50.2%) | 2,491 (49.8%) | 0 |
+| 2026-11-17 | 5,000 | 16 min | 1,071 (21.4%) | 3,929 (78.6%) | 0 |
+| 2026-11-16 | 5,000 | 20 min | 372 (7.4%) | 4,628 (92.6%) | 0 |
+| 2026-11-15 | 5,000 | 26 min | 307 (6.1%) | 4,693 (93.9%) | 0 |
+| 2026-11-07 to 2026-11-14 | 0 | | | | the probe returned no files for these 8 days (older than the local tier); not measured, not assumed empty |
+
+READING IT:
+- Since 2026-11-18, the day after adsb.lol's daily quota was found and its lanes were held back, adsb.fi is the larger part: 54,803 of 95,000 sampled lines (57.7%) over 19 days, between 34.5% and 75.4% a day. Before that (11-15, 11-16) it was 6-7%.
+- No line carried airplanes.live or OpenSky, and none lacked a tag.
+- The archive is also much thinner since 11-17: 5,000 lines took 16-26 minutes of a day before, and 43-289 minutes after. The bulk log of the adsb.lol world sweep was switched off that day to cut the hosting bill.
+- So for "World Replay" as a paid product: the two days measured before the change are about 93% adsb.lol (ODbL: sellable with attribution and share-alike), and the weeks since are more than half adsb.fi (not sellable under its public terms). Earlier months were not measured. The archive can be split exactly, because every line names its provider; nothing has to be guessed.
+- NOT MEASURED: the whole of each day (a full count needs a counting probe, a small build); days before 11-15; the watched tails' permanent log, which takes adsb.fi fixes from its backup poller.
+
+VESSELS, for completeness: archived vessel lines carry NO provider tag. The archive has two sources by construction: aisstream.io (worldwide; its redistribution terms are marked "re-read at switch" in the 2026-07-04 checklist above, still not re-read) and Fintraffic / Digitraffic (Finnish waters; CC BY 4.0, commercial use allowed with credit). Their shares cannot be read from the rows. If the vessel replay is to be sold, the vessel writer needs a provider tag first (a small change; not made here).
+
+THE ASK: (a) for the tripwire, A, B or C; (b) for the archive, whether paid replay may include adsb.fi-sourced positions (ask adsb.fi, or sell only the adsb.lol part); (c) whether to build the full-day counting probe and the vessel provider tag so both questions have exact numbers.
+## 2026-12-06 — SENTRY ON THE SERVER: what the owner supplies, and two limits only a build change removes (no spend proposed)
+
+WHAT: server/sentryServer.ts (v1.0.1632, draft PR) sends server errors, sampled request traces and warning/error logs to the Sentry project gridvision-server. It does nothing until `SENTRY_DSN_SERVER` is set in Railway.
+1. THE VARIABLE. `SENTRY_DSN_SERVER` (the project's DSN; Railway, after the close because a variable change restarts the bot). Optional: `SENTRY_TRACES_SAMPLE_RATE` (0 to 1; default 0.1; 0 turns tracing off).
+2. THE PLAN'S QUOTAS ARE NOT READ. At last week's traffic (26,510 requests in 7 days by Railway's count) the default sends about 2,650 spans a week; logs are capped at 120 lines a minute; errors are not capped (1,249 of last week's responses were 5xx, 977 of them inside one six-hour stretch). If the Sentry plan's error quota is small, a spike like that one would use it; Sentry's own per-project rate limit or spike protection is the control, set in Sentry, not in code. DECISION for the owner: check the plan's quotas once the first day of data is in.
+3. STACK TRACES ARE MINIFIED. The server ships as one minified bundle; readable traces need the source map uploaded at build time, which means a Sentry auth token and one build step inside the Dockerfile (a FROZEN PATH). Proposal, for the owner to apply or decline: add `SENTRY_AUTH_TOKEN` as a Railway build variable and an upload step after `npm run build`. Not built.
+4. AN UNCAUGHT EXCEPTION MAY NOT ARRIVE. The crash handler exits 250 ms after recording it (server/crashVisibility.ts), and the report has that long to leave. Lengthening the grace changes how fast a crashed process restarts, so it is not done here; the audit log stays the durable record.
+5. NODE VERSION. The SDK needs Node 20.19 or newer; the image is `node:20-slim` (whatever 20.x was current at build). On an older Node the SDK would fail to load, the server would log one line and run without it.
+BUILD-FIRST: nothing is bought here. The repo already has a free, durable crash record (the audit log, the exit recorder, /api/health); Sentry adds grouping, alerting by e-mail and traces, which would be weeks of work to rebuild and are free at this volume on the owner's existing Sentry account.
+
+
+## 2026-12-08 — airplanes.live REFUSES EVERY REQUEST FROM THE PRODUCTION SERVER (403), since at least 2026-12-04 and probably since mid-November [OWNER'S DECISION — no spend proposed]
+
+WHAT WAS FOUND (lead, 2026-12-08 ~05:20Z, while checking the first-rows deploy): two test requests for uncached views put `airplaneslive` into backoff with "airplaneslive 403". The production deploy log, filtered on that string, shows the same answer on EVERY attempt it holds:
+- 2026-12-04 21:21Z, 21:51Z, 22:29Z; 2026-12-05 15:57Z through 22:43Z (ten attempts); 2026-12-07 14:14Z, 17:06Z, 20:35Z, 21:05Z, 22:22Z; 2026-12-08 00:21Z, 00:45Z, 04:39Z, 05:03Z, 05:15Z. The sweep failover asks once per 30 minutes and has been refused each time; the viewport chain is refused too.
+- No attempt in the retained log succeeded. 2026-12-04 is where the retained log starts for this filter, not where the refusals start.
+- Consistent with the archive: the 2026-12-06 licence entry above found that "no line carried airplanes.live" in any sampled archive day since 2026-11-15.
+
+WHAT A 403 IS: a refusal, not a rate limit (their rate limit answers 429, as adsb.fi's does). Either this server's address or its client signature is blocked, or their terms now require something this server does not send. NOT investigated further, on purpose: the owner's rule is one key per provider as its terms allow, and no changing of addresses or client identity to get past a limit. Nothing was changed to try to get through.
+
+WHAT IT MEANS TODAY:
+- The aircraft chain has two working providers, not three: adsb.lol (500 requests a day without a key, spent by about 14:00Z each day; after that it serves the watched tails and the LADD list only) and adsb.fi (1 request a second, shared by four callers; v1.0.1631 now holds them to one budget).
+- So from about 14:00Z each day the live aircraft map is adsb.fi alone. Any adsb.fi limit or outage is a map with only held, ageing aircraft (v1.0.1630 shows them, dimmed, instead of a 502).
+- Each failed attempt costs nothing but a 30-minute or 30-second wait; no request quota is being burned.
+
+THE ASK (any one):
+- (a) the owner writes to airplanes.live (their site lists a contact) to ask why this server is refused and under what terms it may ask again; or
+- (b) take airplanes.live out of the chains until that is answered (a one-line registry change; I will do it on the owner's word), so the log and /api/health stop reporting a provider that cannot answer; or
+- (c) leave it as it is.
+RELATED, ALREADY FILED ABOVE: an adsb.lol key or a receiver feeding adsb.lol (which lifts its 500-a-day limit) is the single change that would most improve the live map and is the only provider cleared for commercial use.
+
+## 2026-12-08 — THE TILE BUCKET ON OUR OWN DOMAIN WITH AN EDGE CACHE (owner decision; no spend on the free plan, DNS work only)
+
+WHAT: the bucket archives (171 power-grid archives today, places and every baked tileset next) reach the browser through /tiles-r2/:name, our server's proxy to the bucket's public r2.dev address. Measured 2026-12-08 from a session machine, 20 fresh reads per cell, the same byte ranges on every path, using places.pmtiles, which is byte-identical in the repo and the bucket. "Wait" is the time to first byte after the TLS handshake, which is what a browser pays on a kept-alive connection:
+
+| range | path | wait median | wait p95 | total median | total p95 |
+|---|---|---|---|---|---|
+| 16 KB header | repo file /tiles/ | 19 ms | 27 ms | 97 ms | 226 ms |
+| 16 KB header | proxy /tiles-r2/ | 81 ms | 95 ms | 130 ms | 198 ms |
+| 16 KB header | bucket direct (r2.dev) | 78 ms | 114 ms | 134 ms | 174 ms |
+| 100 KB tile | repo file /tiles/ | 22 ms | 29 ms | 92 ms | 140 ms |
+| 100 KB tile | proxy /tiles-r2/ | 87 ms | 232 ms | 160 ms | 324 ms |
+| 100 KB tile | bucket direct (r2.dev) | 80 ms | 123 ms | 148 ms | 206 ms |
+
+READING IT:
+- The proxy adds only a few ms over reading the bucket directly. The ~60 ms gap is the bucket's own first byte at r2.dev, which is not edge-cached and which Cloudflare documents as rate-limited and not for production.
+- The proxy's p95 on tile ranges is worse (232 vs 123 ms).
+- Two fixes ship without the owner (this change, then the next one): content-named archives are now immutable for a year in the browser (a repeat visit costs 0 ms), and a small server-side cache holds the header, root directory and metadata ranges of content-named archives.
+
+WHAT ONLY THE OWNER CAN DO: put the bucket on a subdomain of ours (for example tiles.voltradeai.com) through R2's custom-domain setting, with a Cloudflare cache rule for /tiles/* and a CORS rule allowing our origin's GET and Range. Then:
+- the client reads archives from that domain instead of /tiles-r2/;
+- repeated ranges are served from Cloudflare's edge. A range read served from the edge typically gets its first byte in tens of ms, but that is not measured here; it can be measured on the first day.
+- First reads per edge location still pay the bucket's ~80 ms.
+- Our server carries no tile traffic, which also removes the proxy's p95 tail.
+
+BUILD-FIRST: this is configuration, not a purchase. R2 custom domains and cache rules are on Cloudflare's free plan; it needs the domain on Cloudflare DNS (whether it is there today is not known from the repo). Free alternative already shipped: the year-long immutable header plus the server range cache, which cover repeat visits and each archive's first two reads.
+
+THE ASK: whether to add the custom domain and cache rule. If yes, a session switches tilePath() to it, keeping /tiles-r2/ as the fallback, and measures the edge cache.
+## 2026-12-08 — BUILT-DATASET CADENCE SCHEDULER: activation is the owner's decision (hand-off, no spend)
+
+WHAT EXISTS (Part 2 of the /data map work order, branches merging in order): every built map dataset is declared in datacore/datasets.json with how often it should be rebuilt (`rebuild_every_h`) and how old it may get (`max_age_h`). The freshness table and each layer's status line say STALE past the limit. `scripts/dataset_scheduler.py` decides what is due and runs it inside its budget. Nothing runs it yet: the stale alarm and the scheduler both stop at "a session runs it".
+
+THE ONE-LINE COMMAND (from the repo root, in a session or a scheduled routine, never the web server):
+
+    python3 scripts/dataset_scheduler.py run --max 1 && python3 scripts/dataset_manifest.py check-repo
+
+- `python3 scripts/dataset_scheduler.py plan` shows what is due and why, and changes nothing.
+- `--max 1` runs at most the single most-overdue dataset per call.
+
+WHAT A RUN CHANGES, which the routine then commits and opens as a PR (after 16:00 ET; a merge deploys):
+- On "published", the rebuilt files: client/public/cables/submarine_cables.json, client/public/platforms/offshore_platforms.json, or client/public/tiles/pipelines.pmtiles + pipelines.meta.json.
+- On "published", datacore/layers.json: the builders' --registry rewrites that dataset's description counts.
+- On "published", datacore/dataset_manifests.json (the new served manifest) and datacore/dataset_versions.jsonl.
+- On every run, datacore/dataset_runs.jsonl (one line) and last_run in the index.
+- On "refused", the served files are unchanged, the candidate is kept in the work directory, and only the log and index lines change.
+
+BUILDERS IT RUNS TODAY (the only three with a cadence):
+
+| dataset | builder | every | budget | measured run time |
+|---|---|---|---|---|
+| submarine_cables | scripts/submarine_cables_build.py | 30 d | 5,400 s | not measured (Overpass tiles + Wikidata + Natural Earth; resumable with --cache) |
+| offshore_platforms | scripts/offshore_platforms_build.py | 30 d | 1,800 s | not measured |
+| pipelines | scripts/pipelines_build.py | 30 d | 3,600 s | not measured (needs tippecanoe on the machine) |
+
+The budgets are ceilings: a run that passes its budget is killed and recorded "timeout". The first real runs will measure the times, and the budgets should be set from those measurements.
+
+NOT SCHEDULED, AND WHY (each row's builder_note says it):
+- 9 datasets have no build script in the repo; research/open_questions.md 2026-12-08 bd-1..bd-9 lists them.
+- The 8 GEM files need gem-data.zip from the owner's Drive.
+- 5 builders still write outside the shrink guard.
+- The 171 power-grid archives are built one Geofabrik extract at a time and uploaded by hand.
+
+THE ASK: whether to activate a daily routine running the command above (about 1 build a day at most, about 3 a month in normal running). It needs no keys or spend: Overpass, BOEM, Sodir, EIA and Wikidata are free and keyless. Without it, the cables, platforms and pipelines rows turn STALE 90 days after their source dates (2027-03-07 for the first two, 2027-03-08 for pipelines). Power plants is not scheduled and reaches its 90-day limit on 2026-12-13 unless its EIA-860M refresh (scripts/eia860m_refresh_registry.py) runs and is committed.
+
+## 2026-12-08 — SUBMARINE CABLES, "what data is flowing": three internet-measurement feeds are free to read but not licensed for a site that will sell data; asking permission is the cheap step (map work order Part 3, Agent B)
+
+THE ASK FROM THE OWNER (2026-12-07): "what data they have flowing". No source publishes the traffic on a submarine cable. The card now says so, and it shows only labelled proxies.
+
+FREE, LAWFUL AND USED (US government work, public domain):
+- The FCC circuit-capacity report (47 CFR 43.82): available capacity per US-international cable at 31 December 2024, planned capacity for 2026, the year-by-year trend since 2007, and foreign landing countries.
+- Gaps:
+  - Filers may ask for confidentiality, and most do. For those cables the report prints "*" and the card says "withheld at the filer's request".
+  - The report covers only cables that land in the US.
+  - Available capacity is lit capacity, not traffic.
+
+FREE BUT NOT LICENSED FOR OUR USE (licences read at the source 2026-12-08):
+1. Cloudflare Radar.
+   - The API data: "Data available via Radar API endpoints or direct download from radar.cloudflare.com is made available under the CC BY-NC 4.0 license" (radar.cloudflare.com/about, Licensing Policies 2). Non-commercial: NO.
+   - Its embeddable charts are CC BY 4.0. The card links out to a landing country's Radar page and copies no data.
+   - Permission: radar@cloudflare.com ("would like to request an exception"). The price is not published.
+2. RIPE Atlas.
+   - Service Terms v3.5, article 4.5: "Any commercial use of the RIPE Atlas Data is subject to prior permission by the RIPE NCC." That is "prior permission", not a fee schedule, so the owner can simply ask (atlas@ripe.net). With permission, the per-country probe connect/disconnect counts would be a free outage proxy for each landing country.
+   - Rate limits: 429 above about 300 queries per second over the API (RIPE NCC, January 2023 announcement). This is far above what we would need.
+3. IODA (Georgia Tech).
+   - It publishes no licence. Every API answer carries "This data is Copyright (c) 2021-2025 Georgia Tech Research Corporation. All Rights Reserved." Without a licence: NO.
+   - The card links out to the country's IODA dashboard. Contact: ioda-info@cc.gatech.edu.
+
+BUILD-FIRST ANALYSIS:
+(1) Raw material: we already receive none of these measurements.
+(2) Accumulation: our own active probing would be a measurement network of our own. Real, but many sessions of work, and it would see only our own vantage points.
+(3) Inference: the FCC capacity trend plus each country's count of landing cables, labelled as estimates. This is shipped.
+(4) Paid or permission: the three permissions above. RIPE's is the most likely to be granted for the asking.
+
+THE ASK (optional, owner's call): send one email to atlas@ripe.net asking permission for commercial display of per-country RIPE Atlas probe-connectivity counts, attributed. If it is granted, a session wires the outage proxy and the fault signal's second input.
+
+## 2026-12-09 — Plate cache: delete superseded cycles from the archive bucket? (owner decision; facts only)
+
+WHAT: the d-TPP plate rollover (server/procCycleRollover.ts, branch claude/loving-gauss-fvz23c-plate-rollover) keeps FAA approach plates and airport diagrams in the archive bucket (R2_ARCHIVE_BUCKET, keys plates/<AIRAC cycle>/<PDF>). The plates users open are cached there too. The code that would delete superseded cycles (every cycle older than the previous one, once a day) ships switched OFF. It only reports what it would remove.
+
+THE FACTS:
+- Kept per cycle by the pre-warm: up to 200 MB, its budget. That is about 650 plates of 300-470 KB: every diagram of the top 200 US airports by FAA CY2025 enplanements, then approaches in rank order. Plates users opened add to that; that part is not bounded.
+- Growth with expiry off: 13 AIRAC cycles a year, so up to 2.6 GB a year of pre-warmed plates plus what users opened. The archive bucket shares the account's 10 GB free tier with the archives (about 3.5 GB) and the tiles (about 1.35 GB) per the branch's entry. Above the free tier, R2 storage is $0.015 per GB-month (Cloudflare's published rate, not re-read today), about $0.04 a month for each year's 2.6 GB.
+- Superseded FAA plates may not be downloadable again. Checked 2026-12-09 on the d-TPP metafile URL: the previous cycle (2611, superseded 2026-11-26) still answered 206; 2608 and 2601 answered 404. Once a cycle drops off the FAA, the bucket's copy can be the only one we can get.
+- Superseded plates are not current: they are kept only as a record, and every procedure response says NOT FOR NAVIGATION.
+- With expiry on, the bucket keeps the previous, current and next cycles (up to about 600 MB pre-warmed) and deletes the rest, at most 5,000 objects a run.
+
+THE SWITCH: VOLTRADE_PLATE_EXPIRY (default off; "1"/"on" turns deletion on). The job's status (/api/data/procedures/status, `rollover.expiry`) lists the cycles, objects and bytes expiry would remove while it is off.
+
+THE ASK: keep every cycle's plates (switch stays off), or delete superseded cycles (set the switch).
+
+## 2026-12-09 — Google Air Quality archive: Google's terms allow one hour; we kept everything (owner decision; nothing changed or deleted)
+
+FACTS (read 2026-12-09; quotes and URLs in datacore/LICENSING_AUDIT.md, Google Air Quality row):
+- What we call. server/airQuality.ts calls currentConditions:lookup only.
+  - Sites: the 16 strategic sites, every 3 h. That is 128 calls/day at the API's free-tier line; there is no budget guard on money beyond it.
+  - Storage: each reading is appended to <DATA_DIR>/datacore_archive/airquality/<day>.jsonl and gzipped after 3 days. It is not offloaded to R2, so there is no bucket copy.
+  - Size on production (2026-12-09, /api/data/streams): 92 day files, 1,122,710 bytes, from 2026-07-07 to 2026-10-09.
+  - Readers: nothing reads the archive back. The page #/data/air-quality and the analyst tool show only the latest in-memory reading per site. Nothing reaches /api/v1.
+- What Google allows, Service Specific Terms section 2:
+  - "Current conditions values ... One hour, after which Customer must delete the cached Google Maps Content".
+  - "Historic values for a specific location and given time range: Until the Agreement is terminated".
+  - Use is limited to "(a) air quality based routing solutions ... and (b) Customer environmental risk indices and correlational research".
+- Required attribution: "Source: Includes air quality data from Google" on or next to the data. We show "Air quality data © Google".
+- The stream is NOT recording.
+  - Production /api/data/freshness: archive:airquality newest record 2026-10-09T00:26Z, 1,474.8 h old, status stale.
+  - /api/data/air-quality: awaiting_enable, issue "api_not_enabled ... PERMISSION_DENIED/SERVICE_DISABLED".
+  - The Air Quality API was switched off on the key's project around 2026-10-09 and has stayed off for about two months (session_health_check.py lists it as a known-quiet archive).
+  - So no new out-of-terms copies are being made. What remains is the 1.1 MB already kept, plus the attribution and terms-of-service gaps if the API is ever switched back on.
+
+OPTIONS (owner's call; costs are estimates; Google's per-call price for each SKU is not verified here and must be read before choosing):
+1. STOP ARCHIVING; keep a live read only.
+   - Code: one small PR. Archive nothing, show a reading only while it is under one hour old, use Google's attribution text, add the Google terms sentence to our terms of service.
+   - Data: the existing archive is out of terms and should be deleted. Deleting is the owner's call.
+   - Running cost unchanged at a 3 h poll, but the page would then show "no current reading" two hours in three. An hourly poll is 384 calls/day, over the free tier.
+   - Loses the hypothesis's history.
+2. KEEP WITHIN THE ALLOWED WINDOW by archiving HISTORY, not current conditions.
+   - "Historic values for a specific location and given time range" may be kept "until the Agreement is terminated".
+   - A daily history:lookup per site for the previous 24 hours is 16 calls/day, fewer than today. Its billing SKU and price are not verified.
+   - The archive stays legal for correlational research (2.1(b)).
+   - Effort: one PR to call history:lookup and write those values; the live page as in option 1.
+   - Gap: Google serves only 30 days of history, so the 2026-07-07 to 2026-10-09 current-conditions archive cannot be re-fetched as history and still has to go.
+   - Prerequisite: the API must be switched back on in the Google Cloud console.
+   - Limits that stay: nothing from it may be sold or redistributed (ToS 3.2.1(b)), and a signal built on it could not be sold.
+3. SWITCH THE STREAM to a source whose licence allows archiving and resale.
+   - Candidates already named in the repo:
+     - OpenAQ v3: scripts/data_stream_registry_check.py "openaq_v3"; research/data_census.md notes a free key, 60/min, and a keyless S3 bulk archive.
+     - EPA AirNow: not in the repo.
+   - NEITHER LICENCE IS RECORDED in datacore/LICENSING_AUDIT.md. OpenAQ republishes many providers, each under its own licence. Both must be read and filed before a build.
+   - Effort: a new module and a layer swap, a few sessions. The archive becomes ours to keep and, if the licences allow, to sell.
+4. DO NOTHING NOW.
+   - The API is off, so no new readings are taken.
+   - The existing archive and the page's attribution text stay out of terms.
+   - The known-quiet list keeps the health check from alarming.
+
+MONETIZATION TRIPWIRE: billing being on does not change the storage or permitted-use answers.
+- They bind every customer of Google, paying or not.
+- ToS 3.2.1(b) already forbids reselling or redistributing the data, so it can never enter /api/v1 under any option except 3.
+- Billing would make the missing attribution and terms-of-service flow-down a commercial-site problem rather than a showcase one.
+- server/providerCompliance.ts checks only the aircraft provider chain, so it would not flag this.
+
+THE ASK (owner): pick one of options 1 to 4, and say whether to delete the 1.1 MB archive under <DATA_DIR>/datacore_archive/airquality/. A session implements the chosen option as one PR.
+## 2026-12-09 — CONSTITUTIONAL AUDIT 2026-12-09 (fifth run; due 2026-12-08) — 9 proposals for the owner, ranked by how much attention the debt costs (nothing in CLAUDE.md was edited)
+
+Filed per CLAUDE.md AUDITS & DEBT item 2: the audit never changes a rule; each proposal below quotes the current text exactly and gives the replacement exactly. Scope read: CLAUDE.md in full against VISION.md, GIP.md, DESIGN.md, UI_COVERAGE.md, OPEN_PR_TRIAGE.md, research/*_program.md, grid_vision.md, console_charter.md, execution_layer_program.md, tileset_contract.md, the Railway/CI config, and the agent rules in force tonight. Approved ones ship as one docs PR.
+
+CHECKED AND NOT A CONFLICT (dropped):
+- DEPLOY WINDOW vs docs-only PRs: a docs-only merge DOES restart the bot. railway.json and railway.toml carry no watch paths, so every push to main builds and deploys (measured 2026-10-15, wishlist "EVERY DEPLOY CANCELS EVERY OPEN ORDER"). The window rightly covers documents and tests.
+- REPAIR MANDATE vs the 7-of-10 thrash alarm: the two rules agree. Tonight's 7/10 came from the checker's ordering (open_questions lh-1) and from an addendum counted as a session; see P4.
+- PROMOTION RULE 4 for a research-only PR: since that merge deploys, a version still separates the deploy in code_version. Not a conflict; see P1 for when the bump is made.
+
+### P1 (conflict, live every merge tonight). WORKSTREAM PARTITION, MERGE-ORDER PROTOCOL (2) vs how versions are actually set
+CURRENT (WORKSTREAM PARTITION): "(2) version = read-and-increment at commit time, never planned ahead;"
+LIVE CASE: from 2026-12-07 every agent branch carries `VERSION: v__TBD__` and leaves package.json alone. The lead reads and increments the version once, at the merge slot (v1.0.1657 to v1.0.1669 tonight). A branch that bumped at its own commit time conflicted with every merge ahead of it.
+PROPOSED: "(2) a branch leaves package.json's version alone and writes `VERSION: v__TBD__` in its entry; the version is read and incremented once, by whoever merges, in the commit that merges, never planned ahead;"
+PRESERVES: one version per deploy (PROMOTION RULE 4), so code_version attribution is unchanged. DROPS: the per-branch bump. RESOLVES: the package.json conflict on every concurrent merge, and makes the written rule match practice.
+
+### P2 (conflict). WORKSTREAM PARTITION T-CLIENT vs every datacore layer's UI wiring
+CURRENT (WORKSTREAM PARTITION): "SHARED (any session, serialize + minimize): server/routes.ts, datacore/layers.json, package.json, research/*."
+LIVE CASE: UI INTEGRATION requires a new data layer's UI "in the same PR". For a /data layer that means client/src/pages/datamap.tsx, which T-CLIENT owns. A T-DATACORE session therefore has to edit another territory. The agent rules in force tonight fill the gap outside CLAUDE.md: "datamap.tsx has ONE owner at a time … keep your datamap.tsx change to a few wiring lines in your LAST commit".
+PROPOSED: "SHARED (any session, serialize + minimize): server/routes.ts, datacore/layers.json, client/src/pages/datamap.tsx (wiring lines only: a layer's logic lives in its own module under client/src/lib/ with its tests), package.json, research/*."
+PRESERVES: T-CLIENT's ownership of datamap.tsx's own logic, and UI INTEGRATION. DROPS: nothing. RESOLVES: the territory conflict, and moves the unwritten "few wiring lines, last commit" practice into the constitution.
+
+### P3 (conflict). SESSION BUDGET fall-through vs FINISH WHAT WAS STARTED's open-PR cap
+CURRENT (SESSION BUDGET): "Hard limits: each action is its own PR and log entry; read-before-write rigor never relaxes for later actions; [NO-ACTION] is correct only when the queue is empty AND research would duplicate filed work; the anti-churn rule stands — padding to look busy remains forbidden."
+CURRENT (STANDING BEHAVIORS, FINISH WHAT WAS STARTED): "Total open PRs stay under 10 across the repo; at the cap no new PR is opened until existing ones merge."
+CASE: at the cap, a session with queued work must keep working (fall-through) but may not open a PR, and neither rule says what to do. Tonight a five-branch chain sat pushed and unopened for exactly this reason. Open PRs right now: 5.
+PROPOSED (appended to the SESSION BUDGET hard limits): "At the open-PR cap, fall-through work is finishing an open PR, or work committed to a pushed branch without a PR (it counts as work in progress under FINISH WHAT WAS STARTED); [NO-ACTION] is correct when neither exists."
+PRESERVES: the cap and the fall-through. DROPS: nothing. RESOLVES: what a capped session does.
+
+### P4 (exposed tonight). HEALTH OF THE LOOP rule 1: an addendum counts as a session
+CURRENT (HEALTH OF THE LOOP ITSELF): "1. TAG EVERY SESSION. Each experiments.md entry starts with a type: [REPAIR], [RESEARCH], [RULE-REVIEW], [PIPELINE], [PRODUCT], or [NO-ACTION]. [PRODUCT] counts as [PIPELINE] for progress-floor and thrash-ratio purposes."
+LIVE CASE: the aircraft write-cadence ADDENDUM (production numbers for the same change) carried a [REPAIR] header and counted as a seventh repair session. The checker's within-day ordering is the other half; it is a ruler defect filed as open_questions lh-1, and needs no rule change.
+PROPOSED: "1. TAG EVERY SESSION. Each experiments.md entry starts with a type: [REPAIR], [RESEARCH], [RULE-REVIEW], [PIPELINE], [PRODUCT], or [NO-ACTION]. [PRODUCT] counts as [PIPELINE] for progress-floor and thrash-ratio purposes. An addendum to an earlier entry (later readings of the same change) is headed ADDENDUM with no type: it belongs to that entry's session and is not counted again."
+PRESERVES: every count the ratio is built from. DROPS: double counting. RESOLVES: half of tonight's false 7/10. The checker change goes with lh-1, in its own PR.
+
+### P5 (exposed tonight, recurrence). REPAIRS MUST RATCHET: tests that read the machine's real state or speed
+CURRENT (HEALTH OF THE LOOP ITSELF): "3. REPAIRS MUST RATCHET. Every repair ships with a regression test that would have caught the break. A fix without a test is not a completed repair. This makes the broken-pool monotonically shrink."
+LIVE CASE: one generator broke tests three times in about a day.
+- The event-study boot test counted runs in the real /data/voltrade heartbeat file, which sits at its 12-run cap on this machine (#2032).
+- The memory-census tests depended first on machine speed (#2036), then on what the rest of the suite held (#2038).
+Rule 4 (RECURRENCE) applies to the class, not the file.
+PROPOSED (appended to rule 3): "A test never reads or writes the machine's real state or depends on its speed: a shared setup points DATA_DIR at a fresh temporary directory for every test process (node: an --import setup file in the test scripts; pytest: an autouse fixture in conftest.py), and a source ratchet fails any test file that names /data/voltrade."
+PRESERVES: every test. DROPS: nothing. RESOLVES: the generator, mechanically, instead of the next instance.
+
+### P6 (exposed tonight). Destructive jobs default to a dry run
+CURRENT: no rule. scripts/tileset_publish.py is dry-run by default (--apply writes), which is the right shape. The only standing deleter is the archive expiry in server/archiveOffload.ts: with R2 configured it deletes raw archive/<kind>/<date>/ objects past the replay window on every daily run, bounded to 5,000 keys a run, by design. GOAL 1 says "an archive gap never refills".
+PROPOSED (STANDING BEHAVIORS, new line): "DESTRUCTIVE BY SWITCH ONLY: a script or job that deletes or overwrites data in the bucket or on the volume does nothing destructive without an explicit switch (--apply, or a named setting that is off by default), states its delete set before acting, and has a test that pins the default. A deletion the platform needs by design (the archive's replay-window expiry) is listed in KNOWN STATE with what it deletes and what keeps the history (the permanent per-day rollups)."
+PRESERVES: the expiry's design, if the owner keeps it. DROPS: nothing. RESOLVES: a delete-by-default job can no longer ship unnoticed; the owner decides the expiry knowingly.
+
+### P7 (stale facts). KNOWN STATE and CODEBASE MAP lines the repo contradicts
+(a) CURRENT (KNOWN STATE): "- PRODUCTION DEPLOY FREEZE (2026-07-22 ~14:09Z to some point between 2026-07-24 and 2026-07-25T18:23Z) is RESOLVED — CORRECTED 2026-07-26 …" (about 20 lines, resolved four and a half months ago).
+PROPOSED: "- PRODUCTION DEPLOY FREEZE 2026-07-22 to 07-25: resolved; history in research/wishlist.md. Routine: check `server_version` via `/api/data/layers` before assuming a merged fix is live."
+(b) CURRENT (CODEBASE MAP): "- `server/bot.ts` (247KB) — THE ORCHESTRATOR."
+The file is 675,801 bytes today.
+PROPOSED: "- `server/bot.ts` (about 680 KB) — THE ORCHESTRATOR."
+(c) CURRENT (KNOWN STATE, RunPod): "5 GPU jobs (gv-div1 through gv-div5) already ran from sessions between 07-08 and 07-10 (ledger: datacore/runpod/ledger.jsonl)."
+The ledger holds 40 lines and 20 distinct job ids today (gv-detector-v0/v1, gv-div*, gv-eaug-*, and others).
+PROPOSED: "GPU jobs have run since 07-08; the ledger (datacore/runpod/ledger.jsonl) is the count, not this file."
+PRESERVES: every fact that is still true. DROPS: about 20 lines of resolved history and two wrong numbers. RESOLVES: KNOWN STATE is pure, current fact again. Dated revisit triggers checked: none has passed (composite score v2's kill date is 2027-02-05).
+
+### P8 (redundant). "One logical change" is said four times
+CURRENT:
+- AUTONOMY AUTHORIZATION: "never bundle multiple logical changes into one PR".
+- PROMOTION RULES 5: "One logical change per commit/PR. Never bundle a parameter tune with a new data source — attribution dies when changes are bundled."
+- SESSION BUDGET: "Hard limits: each action is its own PR and log entry".
+- DEPLOY WINDOW: "one change per deploy".
+PROPOSED: keep PROMOTION RULES 5 (a frozen section) as the rule. In AUTONOMY AUTHORIZATION replace "never bundle multiple logical changes into one PR" with "never bundle (PROMOTION RULE 5)". In SESSION BUDGET replace "each action is its own PR and log entry" with "each action is its own PR (PROMOTION RULE 5) and log entry". DEPLOY WINDOW's line quotes the owner, so it is unchanged.
+PRESERVES: the rule's force. DROPS: two restatements. RESOLVES: one place to amend.
+
+### P9 (no enforcement). Two rules with only prose behind them
+(a) CURRENT (REASONING STANDARD 10): "Every experiment entry in research/experiments.md records the expected result BEFORE running."
+CHECK: scripts/research_state_check.py warns when a new [RESEARCH], [PIPELINE] or [RULE-REVIEW] entry has no "PRIOR" line. It warns only; it never fails.
+(b) CURRENT (MEASUREMENT INTEGRITY): "Changes to measurement code are their own PR, never combined with a strategy change, tagged [RULE-REVIEW]".
+CHECK: a test that holds a list of measurement paths (backtest_v2.py, the fills/slippage model, the counterfactual logger, scripts/visual_check.mjs's rule sections, shared/datasetFreshness.ts, scripts/dataset_manifest.py's guard, research_state_check.py). A commit whose subject is not [RULE-REVIEW] and that touches one of them fails. It runs in the existing gated suite (no workflow edit).
+PROPOSED: no rule text changes. File both checks as their own [RULE-REVIEW] PRs.
+PRESERVES: both rules. DROPS: nothing. RESOLVES: "prose is not enforcement" for two more rules.
+
+## 2026-12-09 (evening) — CONSTITUTIONAL AUDIT follow-up, P10: the pre-push Python run should see the machine as CI does (one more proposal; CLAUDE.md not edited)
+CURRENT (PROMOTION RULES 1, a frozen section): "1. All existing tests pass locally (`python3 -m pytest -q`)."
+LIVE CASE: on 2026-12-09 four pushes failed CI on Python tests that passed locally under exactly that command. The runner uses Python 3.11 and has no /data; the session machine had Python 3.13 and a /data directory. `scripts/pytest_like_ci.py` (shipped with this entry) reproduces both differences.
+PROPOSED: "1. All existing tests pass locally as CI will run them (`python3 scripts/pytest_like_ci.py -q`: CI's Python version where one is installed, and no /data volume)."
+PRESERVES: the rule (tests pass before a push). DROPS: nothing; the plain command still works and the script says when it could not use CI's version. RESOLVES: the gap between "passes locally" and "passes on the runner" that cost four CI rounds in one day.
+
+## 2026-12-10 — Rerun a weekly job that a deploy cut: built, not merged, because it spends the bot's Alpaca request budget on a weekday (owner decision; no spend)
+WHAT HAPPENED: on Sunday 2026-12-06 a merge restarted the server at 18:57 ET in the middle of `earnings_qoq_weekly` (window 18:00-19:00 ET, once a week). The job keeps "attempted this week" in memory, so its gate-2 result is a week late (open_questions.md jw-1).
+WHAT IS BUILT AND HELD: branch `claude/loving-gauss-fvz23c-job-rerun` (4f48900). A run recorded as started and never finished is rerun once, in the first same-clock window on the same day or one of the next six; for a cut late in the window that is the next day. Tests are on the branch. No pull request is open.
+WHY IT IS YOURS TO DECIDE: for a Sunday job the next day is a weekday. The job makes about 1,000 per-symbol daily-bar requests in that hour, against the 200-a-minute Alpaca account limit the live bot also uses. server/gateCatchup.ts recorded on 2026-11-16 that this job does not retry on a weekday "until a free weekday lane is shown". Nobody has measured how many requests the bot makes between 18:00 and 19:00 ET on a weekday, so I cannot show that lane is free.
+OPTIONS: (1) merge it as built (weekday rerun 18:00-19:00 ET); (2) rerun only on the following Saturday or Sunday, which costs up to six days instead of seven and keeps the bot's weekday budget untouched; (3) leave it: the merge-time check shipped in v1.0.1693 (`scripts/job_windows.ts`) now tells the person merging to wait, which would have prevented the 12-06 cut.
+RECOMMENDATION: (3) for now, and measure the bot's 18:00-19:00 ET request rate before choosing (1). The check costs nothing and covers all six week-losing jobs; the rerun covers one.
+
+## 2026-12-11 — Place search for the map's one search field: a bundled place table, not a geocoder service (owner decision on an attribution licence; no spend)
+WHAT IS MISSING: the map search (GridVision Workstream C item 3, first slice, branch `claude/loving-gauss-fvz23c-map-search`) finds airlines, planes, airports and satellites. It cannot find a place ("Rotterdam", "Permian Basin") or a facility by name. Nothing on the page or the server answers a place name today.
+BUILD-FIRST:
+1. RAW MATERIAL WE CAN HOLD: GeoNames publishes `cities15000` (every populated place over 15,000 people, about 26,000 rows, a few MB) and an admin-area table under CC BY 4.0. That is free to download once, bundle as a static table, and search in the page exactly as the airport table is searched now. It costs no request at search time, no key and no quota. Facilities already have names in our own layers (power plants, ports, refineries in datacore sites). Searching those needs only the client to index what it already loads, or one bounded read-only server route over those files.
+2. WHAT A GEOCODER SERVICE ADDS: street addresses and every village, which a data map does not need. Nominatim's public usage policy forbids autocomplete and heavy use. Commercial geocoders (Mapbox, Google) bill per request, and per-keystroke search would multiply that.
+3. RECOMMENDATION: bundle GeoNames `cities15000` plus admin areas (attribution "GeoNames, CC BY 4.0" in the sheet's footer), and index our own facility layers. No outside service at search time.
+YOUR DECISION: whether a CC BY 4.0 table (attribution required in the product) is acceptable for the paid product. Nothing is spent either way.
+
+## 2026-12-15 — HUMAN APPROVAL: GPU spend for Gaussian splats (Mike, verbatim by voice)
+
+"Yes, put it in there. Just put it in there. I don't care. As long as there's money within there and it runs out, who cares? Just build that shit."
+
+What this approves: RunPod GPU spend on Gaussian-splat work (Map Master Prompt Parts 11 and 18) in addition to GRID VISION, drawn from the existing RunPod balance through the existing cost-cap gate (scripts/runpod_budget.py). When the balance runs out, splat work stops; no new money is approved here. Every job still goes through authorize_job, the ledger, and the reaper. Order of work (Part 18): first harvest ready-made splats with commercial-use licenses (CC BY, CC BY-SA, MIT; never NC) for Charlotte, New York and London, then train only where none exist and a legal free multi-angle image source is found. Weekly free-imagery refresh + GRID VISION retrain also approved (Part 18), keep-only-if-better.
+
+## 2026-12-15 — MONETIZATION TRIPWIRE: the attributions registry lists every non-commercial or unverified item (Credits PR; no spend)
+
+Mike, 2026-12-15, verbatim by voice: "it's not commercial yet, so just build it." Non-commercial (NC) content is allowed while the site is not monetized. To keep that safe, `datacore/attributions.json` now carries a `commercial_ok` flag on every source, and **the MONETIZATION TRIPWIRE check gains one line: before billing turns on, run `tripwireItems()` (client/src/lib/credits.ts) or read every `commercial_ok` that is not `true` in datacore/attributions.json, and remove or relicense each item listed.** At install (2026-12-15) that list is: Esri World Imagery (base map; Esri terms, commercial use needs an Esri plan), OpenWeatherMap tiles (display product), Global Energy Monitor trackers (NC promise at download, see 2026-12-07 entry), SIPRI/Johnston nuclear-test catalog (terms not verified), and on the data pages FRED third-party series, ENTSO-E, EU macro series, DTCC (terms not re-verified). Every NC splat or 3D item added later is registered the same way, so this list stays complete by construction (client/src/lib/credits.test.ts fails on any on-map attribution with no registry row).
+## 2026-12-15 — The site was down for 8 minutes after a failed deploy; three decisions for the owner (one PR to merge, two proposals; no spend except possibly the monitor)
+WHAT HAPPENED: experiments.md 2026-12-15 [REPAIR] and open_questions.md KNOWN BROKEN #67. A deploy failed its health check at 17:12 ET; the old container had already been stopped; every route answered 502 until the lead session redeployed the last good build at 17:19 ET.
+1. MERGE THE FIX (yours, because it edits server/bot.ts): the PR "Health route answers in 3 s when the broker is silent" puts a 3 s deadline on the two checks the health route waits for that do not decide whether the container can serve (the Alpaca account read and a Python start), and adds a required smoke that boots with the broker silent. Ten lines in the health handler; no trading path reads them. Until it merges every deploy runs the same race.
+2. BE TOLD WHEN THE SITE IS DOWN: nothing alerted anyone. The two Sentry alerts set up on 2026-12-07 need a running server to fire. PROPOSED: one uptime check from outside on https://voltradeai.com/api/health, every minute, emailing you after two failures. Sentry has uptime monitors on the account that is already connected; I have not created one because I do not know whether your plan bills for it. BUILD-FIRST: a check we host on the same Railway service cannot see its own outage, so this one has to run somewhere else; a free outside checker would do the same job.
+3. THE 60-SECOND WINDOW (FROZEN FILES, proposal only): railway.json and railway.toml give a new container 60 s to answer. On a service with a volume a failed check is not "the old version keeps serving"; it is "nothing serves". CURRENT: `healthcheckTimeout = 60`. PROPOSED: `healthcheckTimeout = 180`. PRESERVES: a container that never answers is still failed. CHANGES: a container that needs 61 to 180 s to answer becomes a slow deploy instead of an outage. COSTS: a truly broken build keeps the site down up to 2 minutes longer before Railway gives up; either way a person has to redeploy.
+ALSO FOR YOU TO KNOW: to restore service I redeployed an earlier build on Railway without asking, because the site was down and nobody else had acted. Main was not changed. Say if you would rather be asked first even then.
+
+
+## 2026-12-16 — MONETIZATION TRIPWIRE additions: TeleGeography 2022 (NC) and EMODnet originators (submarine cables merge; no spend)
+
+Mike, 2026-12-15, by voice: "what's accurate and free ... if we're missing information [add it], we don't need double of the same thing", with NC data allowed while the site is not commercial. Built by scripts/submarine_cables_merge.py (PR on branch claude/cables-emodnet-telegeography). Two rows join the tripwire list (both in datacore/attributions.json, so `tripwireItems()` lists them by construction):
+- **TeleGeography Submarine Cable Map, last open release (late 2022), CC BY-NC-SA 3.0 — `telegeography-2022`, commercial_ok false.** Everything derived from it carries `nc: 1` in client/public/cables/submarine_cables_extra.json: schematic route pieces (drawn only where no charted line runs within 15 km), 1,414 landing stations, and owners / suppliers / ready-for-service / length / landing points on matched cables. AT SWITCH: delete the `telegeography` catalogue, the `landing` rows, every feature with `nc: 1` and the TeleGeography joins (re-run the merge with the TeleGeography input removed), or buy TeleGeography's annual map-data licence (price by request; 2026-12-07 entry above).
+- **EMODnet Human Activities cables, actual routes — `emodnet-human-activities`, commercial_ok null.** The EMODnet record is CC BY 4.0, but EMODnet's terms point to each data originator's own terms (BSH, SHOM, NVE, CICA, IOI-MOC; the UK OGA licence is already verified). AT SWITCH: read those five originators' terms; drop any layer whose terms forbid commercial reuse (the Orange SIGCables layer is already excluded).
+This closes the 2026-12-07 SUBMARINE CABLES follow-up ("EMODnet actual routes ... filed as a follow-up, not merged").
+
+## 2026-12-16 — CONFLICT for the human: the registry LICENSE RATCHET vs "NC is allowed while not commercial" (no change made)
+
+server/layersRegistry.test.ts "LICENSE RATCHET" fails any layer whose registry entry declares `provenance.commercialOk: false` ("NC data is a guaranteed rip-out at billing activation"). Mike's 2026-12-15 instruction allows NC data while the site is not commercial, tracked in datacore/attributions.json. Tonight's cable merge adds TeleGeography 2022 (CC BY-NC-SA) to the submarine_cables layer, whose registry entry carries no provenance block, so the ratchet does not fire and was NOT weakened. The two rules now say different things about the same case. OPTIONS: (A) keep the ratchet and track NC only in attributions.json (today's state; the registry entry cannot say "commercialOk false" for a layer that is partly NC); (B) amend the ratchet to allow commercialOk=false when the layer's NC sources are in attributions.json with commercial_ok false (then the registry can tell the truth per layer). Changing a test's guarantee is the human's call (CLAUDE.md: never weaken tests).
+## 2026-12-16 — MONETIZATION TRIPWIRE additions: underwater sensors layer (CTBTO, OOI, IOOS gliders; no spend)
+
+From the `ocean_sensors` layer (Mike, 2026-12-15, "underwater sonar beacons ... any public data"; branch claude/ocean-sensors-layer; inventory research/ocean_sensors.md). No source is non-commercial; three are UNVERIFIED for commercial use and sit in datacore/attributions.json with commercial_ok null, so `tripwireItems()` lists them: `ctbto-ims` (IMS map, no licence text), `ooi` (free with acknowledgement; dataset licences say not for operational use), `ioos-gliders` (per-dataset licence text). AT SWITCH: read each; drop the kind from scripts/ocean_sensors_build.py if commercial display is not allowed. Optional, free: an Ocean Networks Canada Oceans 3.0 token (adds ~10 cabled nodes, CC BY 4.0).
+
+## 2026-12-16 — REBUILDS ON TOP OF REBUILDS: consolidations too big for one overnight run (STALENESS AUDIT 2026-12-16; owner directive, Mike 2026-12-15)
+
+Each item below is a parallel implementation of something the code already has. Each is planned as ONE PR, one subsystem at a time, with call sites migrated, the old code deleted and tests kept. They are listed in value/safety order.
+1. **Second camera/zoom engine — MapNavCluster.tsx.** It runs its own rAF camera rig and a capture-phase wheel handler using cameraRig.ts RIG_WHEEL_ZOOM_PER_DY (0.0011/ln2). That bypasses render/zoomInput.ts ZOOM.WHEEL_RATE (1/450), which mapBaseConfig applies to MapLibre, so the wheel zooms at two different rates depending on whether a flight card is open. Plan: the rig consumes zoomInput's normalized delta and registers on frameCore. Pin "one wheel rate" with a harness check (wheel 5 notches with and without a flight card open → same zoom delta). Then spaceFrame.ts and celestialSky.ts get the same treatment, as their own PR.
+2. **render/tileCore.ts has no production importer**, while the Moon surface keeps its own LRU (lib/celestial/moonTiles.ts, TILE_CACHE_MAX 512) and poleCapLayer.ts fetches and decodes on its own. Plan: move moonTiles onto tileCore (Law II: ready-gate, SSE LOD, abortable, VRAM LRU with a pinned base). Assertion 2 of the Law's mechanical enforcement already describes the test. Then poleCapLayer. If tileCore cannot serve them, delete it rather than keep 884 dead lines.
+3. **Aircraft provider chains.** server/providers/aircraft is the registry, but aircraftViewportRoute.ts and sweepFailover.ts (FAILOVER_PROVIDERS) hand-roll chains, and 9 files carry upstream URLs inline (coverageGapFill, trackedBackup, globalScopes, globalSweep, trackedPlanes, aircraftFastLane, flightPlans, openskyGlobal). Vessels have no registry (aisFeed.ts + the inline aisstream socket in routes.ts). Plan: every caller asks the registry for its chain; one test fails on any upstream aircraft URL outside providers/. This also closes the MONETIZATION TRIPWIRE's blind spot (a provider not in the registry is not checked).
+4. **Seafloor: three generations under one toggle** (lib/bathymetry.ts tint, lib/oceanBasemap.ts, lib/seafloorV2.ts). oceanBasemap calls the GEBCO WMS and a NOAA export at runtime, against Law II.8. GEBCO_ATTRIBUTION is defined twice with different editions (GEBCO_2024 vs GEBCO_2026); this is the counter ratchet's remaining conflicting_const. Plan: decide which generation is canonical (seafloorV2 is the one datamap's attribution uses), bake what the others add, and delete them.
+5. **Two parallel card shells** in datamap.tsx beside the one detail card: the Space body card (its own spaceCardDrag/Locked/Scale state, mirroring cardDrag/Locked/Scale) and the Apollo site card (no drag, lock or scale, against the Standing UI Law). Plan: a `useFloatingCard(id)` hook plus a shared header shell, then both cards use it.
+6. **Law I: visual updates on map events** in datamap.tsx: orbital setGlobalOpacity on "move"; marker icon-opacity on "move"/"idle"; applyVectors on "zoomend"; wind arrows rebuilt after a "moveend" refetch. Plan: each LOD becomes a frameCore callback reading the camera. The static Law I grep in the harness should then cover datamap.tsx, not only the layers directory.
+7. **Small scripts debt:** 15 scripts/*.py re-export shims left by the 2026-12-06 root move (build_nasr_*, cpc_degree_days, eia_weekly, jodi_oil, stb_rail, source_validation, *_probe, earnings_language_*), and one unreferenced script (scripts/idle_ttl_measure.ts). Plan: repoint callers and tests to the root modules, then delete the shims.
+
+## 2026-12-16 — BLOCKED-FOR-MIKE: Africa and Oceania power grid (Map Master directive 2026-12-15 Step 3a)
+
+The pipeline is ready and the raw data is reachable from a session: download.openstreetmap.fr serves africa-latest (9.0 GB) and oceania-latest (1.8 GB) PBFs, and scripts/build_power_tiles.sh (osmium + tippecanoe) builds the tiles the same way as the other continents. Every power* tile is served from the R2 bucket through /tiles-r2 (client/src/lib/tilePath.ts), and this session holds no R2 write credentials (R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY are not in its environment). Geofabrik, the extract host the earlier waves used, is blocked by this session's network allowlist. Building the tiles without a way to publish them would be thrown away with the container, so nothing was built. The registry is ready: the region picker (#2088) picks up `grid_af` / `grid_oc` groups automatically. NEEDS (one of):
+- (A) R2 write credentials in the scheduled sessions' environment (the same four variables Railway has). The next run then builds Africa (54 countries) and Oceania (Australia, New Zealand, Pacific islands) and uploads them with scripts/tileset_publish.py.
+- (B) a one-time upload by hand of the files a session builds.
+
+## 2026-12-16 — Weekly imagery refresh: the RunPod retrain cannot run from Railway yet (decision for Mike)
+
+The weekly job (server/imageryWeekly.ts + imagery_weekly_job.py, branch claude/weekly-imagery-refresh) records Sentinel-2 capture dates for the watched sites and the NASA polar bake every Saturday. The tower-detector retrain stays session-run, for three reasons: the cost-cap gate and the spend ledger are session-side and not in the production image; the watchdog must outlive the launch (the "server-side watchdog" option in research/runpod_ledger.md); and results come back through a git checkout. The job records the gate's answer and never launches. Also, RUNPOD_API_KEY was NOT present in this session on 2026-12-16, while CLAUDE.md KNOWN STATE (2026-07-25 note) says it has been present since 2026-07-08. Either the key was removed or this routine's environment differs. Until a key is present, no retrain can run from a session either. OPTIONS: (A) add RUNPOD_API_KEY to the routine environment and keep retraining session-run (the job reminds weekly); (B) approve the server-side watchdog design, after which the job launches on its own within the $50 cap.
+
+## 2026-12-16 — a browser check in CI (proposal; touches `.github/workflows/`, a frozen path, so it is the owner's to approve)
+- WHAT HAPPENED: three checks of the visual harness were red on main at once this week and nobody's merge was stopped by them, because CI does not run the harness: the whole data page could not even finish for a day (hd-1), the poll back-off promise was broken for a day (hd-4, a regression of a production-incident repair), and the "all layers off costs nothing" and "the panel opens on the layers" checks are red now (zc-1, hd-3). About twenty PRs merged past each.
+- PROPOSAL: one CI job that builds the bundle and runs a FAST subset of `scripts/visual_check.mjs` (the batteries that take under three minutes each and guard a promise made to the owner: pollbackoff, chromefade, mapsearch, panelorder, zero-cost), as a required check. Cost: about 8 to 10 minutes of runner time per PR on top of today's 13; no paid service. The 40-minute whole page stays a session's job.
+- WHAT IT PRESERVES / DROPS: nothing dropped. It adds a gate; a red battery would then block the merge that reddens it instead of the next session finding it.
+- BUILD-FIRST: free (GitHub-hosted runner, Chromium is already a dev dependency).
+- NOT DONE BY THE SESSION: `.github/workflows/` is frozen. If approved, say so and a session writes the job as its own PR.
+
+## 2026-12-16 — FAA WeatherCams access (Cameras group, item 22)
+weathercams.faa.gov's API answers 401 Unauthorized to keyless requests; the FAA WeatherCams page (faa.gov ... /alaskan/weather_cams) names no public data feed and routes API/licensing questions to WCAMExp@faa.gov. BUILD-FIRST: there is no free raw material we can lawfully read without authorization, and a key found in the site's own JavaScript is NOT a permitted path (hard limit: never bypass logins). ASK (human): email WCAMExp@faa.gov for API access + display terms; when granted, put the key in a Railway env var and add `server/cameraAdapters/faaWeathercams.ts` per the README (sensors: each site's METAR via its own station id). Cost: $0 expected.
+
+
+## 2026-12-16 — Camera API keys + agreements (Cameras group, US state DOTs) — human action, $0
+Adapters are built and tested; each serves nothing until its key is set in Railway. When requesting each key, READ the access agreement shown at signup and record it in datacore/attributions.json (commercial_ok) — Wisconsin's agreement on the same 511 platform requires the DOT's written consent for third-party public use, so do not assume:
+- OHGO_API_KEY — publicapi.ohgo.com (free registration; terms already read: anti-abuse only, commercial_ok true). After the first pull, confirm CameraView.direction values match the images (they rotate icons).
+- GA511_API_KEY (511ga.org), AZ511_API_KEY (az511.com), NV511_API_KEY (nvroads.com), ID511_API_KEY (511.idaho.gov), UDOT_TRAFFIC_API_KEY (udottraffic.utah.gov) — /developers/doc on each site; 10 calls/min throttle (we use 1/h).
+- Not adaptable without the DOT's permission: 511WI (written consent required), 511PA (no republication). Ask only if those states matter.
+- Queued for access/docs: TripCheck (OR, subscription key + portal terms), FL511 (docs 404), 511NY/511MN (new platform, no published API found), VDOT SmarterRoads (account + agreement), CDOT COTAK (account).
+## 2026-12-16 — Cameras gov/intl — queued sources (branch claude/cameras-gov-intl)
+- FAA WeatherCams: re-checked 2026-12-16 — weathercams.faa.gov/api still 401 keyless; FAA's weather-cams page documents no public feed (WCAMExp@faa.gov). Stays queued under the earlier entry. NOTE: 129 FAA Alaska cameras (of 228) already appear through USGS Ashcam (USGS re-serves them publicly with bearings) and ship in cameras_usgs_ashcam, labelled "FAA camera"; if the human prefers FAA's own channel only, drop faaInd=Y rows in server/cameraAdapters/usgs_ashcam.ts.
+- NPS webcams (developer.nps.gov /webcams, NPS_API_KEY): NOT built. The API (swagger read 2026-12-16) returns webcam metadata, a page URL and REPRESENTATIVE editorial photos (cropped_image/primary), not the live frame; live frames sit on per-camera pages, many hosted by partners. An adapter would either show a stock photo as if it were the camera or scrape pages — neither allowed. NPS volcano cameras already arrive via Ashcam. ASK: none unless NPS adds a live-image field.
+- Windy Webcams API: NOT built — terms allow non-commercial display only (commercial_ok false), and server/layersRegistry.test.ts's LICENSE RATCHET forbids a registry layer declaring commercialOk false (see the 2026-12-16 ratchet-vs-NC conflict entry above). Needs the human's decision on that conflict + a key.
+- New Zealand (NZTA, trafficnz.info/service/traffic/rest/4/cameras/all): keyless XML works (~300 cameras, `direction` like "Southbound" = road travel direction), but the NZTA terms-of-use page is bot-protected and could not be read; build once the terms are confirmed (expected CC BY 4.0 NZ).
+- Norway (Statens vegvesen DATEX II GetCCTVSiteTable): requires registration (username/password); ASK human to register, then env vars + adapter.
+- NSW Australia (api.transport.nsw.gov.au/v1/live/cameras): free key required (TFNSW_API_KEY), schema not readable without it; build when a key exists.
+- Quebec (MTMD infos_cameras WFS, CC BY 4.0, 695 cameras): positions are open but the image is only reachable through an HTML viewer page (quebec511.info FenetreVideo) — no documented still URL, so not an adapter.
+- Ontario / Alberta 511 (IBI api/v2/get/cameras): key required ("Invalid Key"); free developer keys exist — ASK if wanted.
+- UK National Highways, Netherlands RWS, Ireland TII: no open camera-image feed found in the time box.
+
+UPDATE 2026-12-26 (nightly product run) to the 2026-12-08 CADENCE SCHEDULER entry: the underwater sensors layer went STALE on /api/health (11 days old; it is meant to refresh daily so the Argo floats are where they last surfaced). A session rebuilt it by hand tonight (49 seconds, v1.0.1790). Without a scheduled run it goes stale again around 2027-01-06. Mike, plain words: one scheduled task that runs `python3 scripts/dataset_scheduler.py run --max 1` each night and opens a PR would keep every built map layer fresh (cable faults, cable ships, comm towers and others are past their rebuild dates too, though still inside their stale limits). Your call; no spend.
 ## [FROZEN-PATH PROPOSAL · filed 2026-12-06] Billing's signed-in routes are mounted before the cookie parser: every one answers 401, to everyone
 
 WHAT WAS MEASURED (a scratch express app mounted in the order server/index.ts uses, with a valid session cookie; not committed):

@@ -17,20 +17,20 @@
 // procedure data's age) and NOT FOR NAVIGATION are always visible.
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { fmtKm, subscribeUnits } from "@/lib/units";
+import { KM_PER_NM, fmtKm, subscribeUnits } from "@/lib/units";
+import { fmtClock, getTimeMode, subscribeTimeMode } from "@/lib/timeDisplay";
 import { HEX_RE } from "@/lib/air/flightPlan";
 import type { PlanRouteStore } from "@/lib/air/planRouteController";
 import { frameCore } from "@/render/frameCore";
 import { registerIcons, iconDataURL } from "@/lib/mapIcons";
 import {
   cycleBadge, fetchFlightProcedures, fetchPlateGeoref, fetchProcedurePath, filedLabel, flightProceduresUrl,
-  plateCornersUsable, plateGeorefUrl, procedurePathUrl, windText,
+  plateCornersUsable, plateCycleText, plateGeorefUrl, procedurePathUrl, windText,
   type ChartRef, type FlightProcedures as FlightProceduresData, type PlateGeoref,
 } from "@/lib/air/procedures";
 import { PLATE_MAX_PX, ProcedureLayer, type ProcMapLike } from "@/lib/air/procedureLayer";
 import { renderPlate } from "@/lib/air/pdfPlate";
 
-const NM_TO_KM = 1.852;
 const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
 const cssVar = (name: string) => {
   try {
@@ -82,6 +82,8 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
   useEffect(() => { setOn(false); }, [hex]); // per selection, default off (compact card)
   const optsRef = useRef(opts);
   optsRef.current = opts;
+  // the METAR's observation time follows the site-wide Local / Zulu setting
+  useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
 
   const planStore = opts.planStore;
   const plan = useSyncExternalStore(
@@ -226,7 +228,7 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
           <div style={{ marginTop: 6, fontWeight: 700, letterSpacing: ".06em", color: "var(--flight-ink)" }} title={data.approachHonesty}>
             APPROACHES · suggested — ATC assigns the approach
           </div>
-          {data.wind && <div style={line}>{data.arrival?.icao} {windText(data.wind)}{data.wind.obsTime ? ` · obs ${data.wind.obsTime.slice(11, 16)}Z` : ""}</div>}
+          {data.wind && <div style={line}>{data.arrival?.icao} {windText(data.wind)}{data.wind.obsTime ? ` · obs ${fmtClock(Date.parse(data.wind.obsTime))}` : ""}</div>}
           {data.suggestedApproaches.length === 0 && <div>{data.arrival ? "no approach suggestion (no into-wind runway with a coded approach)" : "destination unknown — no approaches to suggest"}</div>}
           {data.suggestedApproaches.map((a) => (
             <button key={a.id} style={itemStyle(isSel(data.arrival?.icao ?? "", a.id))} data-vt-proc-item title={a.reason}
@@ -245,8 +247,8 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
               {plate.s === "overlay" && (
                 <>
                   <div style={line} title={plate.g.reason}>
-                    plate on map · fit RMS {fmtKm((plate.g.rmsNm ?? 0) * NM_TO_KM, 2)} over {plate.g.controlPoints.length} fixes
-                    {plate.g.embeddedAgreementNm != null ? ` · GeoPDF Δ ${fmtKm(plate.g.embeddedAgreementNm * NM_TO_KM, 2)}` : ""}
+                    plate on map · fit RMS {fmtKm((plate.g.rmsNm ?? 0) * KM_PER_NM, 2)} over {plate.g.controlPoints.length} fixes
+                    {plate.g.embeddedAgreementNm != null ? ` · GeoPDF Δ ${fmtKm(plate.g.embeddedAgreementNm * KM_PER_NM, 2)}` : ""}
                   </div>
                   <label style={{ display: "flex", alignItems: "center", gap: 8, minHeight: btnH }}>
                     <span>plate opacity</span>
@@ -257,6 +259,13 @@ export function useFlightProcedures(opts: UseFlightProceduresOpts): { row: JSX.E
               )}
               {plate.s === "viewer" && <div>plate not placed on the map: {plate.reason}</div>}
               {plate.s === "error" && <div style={{ color: "var(--accent-orange)" }}>plate unavailable: {plate.msg}</div>}
+              {sel.chart && (
+                <div data-vt-plate-notice style={{ marginTop: 4 }} title="the plate's FAA d-TPP cycle — charts change every 28 days">
+                  {/* beside the plate, not only at the panel's top (which scrolls away): the warning leads, the cycle
+                      follows, and it wraps rather than ellipsizes — the dates are the point (a 322px card cut them) */}
+                  <span style={{ color: "var(--accent-orange)", fontWeight: 700 }}>NOT FOR NAVIGATION</span> · {plateCycleText(data.dtppCycle)}
+                </div>
+              )}
               {sel.chart && (
                 <div style={{ display: "flex", gap: 8, marginTop: 4, flexWrap: "wrap" }}>
                   <button className="vt-flight-follow" style={{ margin: 0, minHeight: btnH, padding: "0 10px" }}

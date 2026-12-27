@@ -40,6 +40,9 @@ export interface AisFix {
   name: string | null;
   shiptype: number | null;
   destination: string | null;
+  /** AIS navigational status (Digitraffic `navStat`), 0-14; null for 15
+   *  ("not defined") or absent */
+  navStatus: number | null;
   /** epoch SECONDS of the fix (Digitraffic sends ms) */
   at: number;
 }
@@ -115,6 +118,7 @@ export function mapDigitrafficAis(
       name: m?.name ?? null,
       shiptype: m?.shiptype ?? null,
       destination: m?.destination ?? null,
+      navStatus: typeof p.navStat === "number" && Number.isInteger(p.navStat) && p.navStat >= 0 && p.navStat <= 14 ? p.navStat : null,
       at: tMs != null ? Math.floor(tMs / 1000) : nowSec,
     });
   }

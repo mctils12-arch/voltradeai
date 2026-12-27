@@ -18,11 +18,19 @@ import {
 } from "./eventStudy";
 import { WALKFORWARD_ENV_CAPS, WF_WINDOW_START_MIN, type WalkforwardExec } from "./walkforward";
 import { WINDOW_START_MIN as PANEL_BUILD_START_MIN } from "./pricePanel";
-import { JOB_REGISTRY, heartbeatStore, type HeartbeatFile } from "./jobHeartbeat";
+import { JOB_REGISTRY, heartbeatStore, MAX_RUNS_PER_JOB, type HeartbeatFile } from "./jobHeartbeat";
 import { sanitizeDiag, DIAG_PROBES } from "./diag";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "..");
+// 2026-12-08 REPAIR (test isolation): the process-wide heartbeat store writes under DATA_DIR, chosen
+// when it is first asked for. On a machine that has /data the boot test below appended a run to the
+// REAL heartbeat file on every test run, and once that file held MAX_RUNS_PER_JOB runs the count the
+// test watches could no longer rise ("expected 13, actual 12") although the code was right. This run
+// gets a store of its own, set before anything asks for one.
+const HB_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "es-hb-"));
+process.env.DATA_DIR = HB_DIR;
+process.on("exit", () => fs.rmSync(HB_DIR, { recursive: true, force: true }));
 // 2026-11-07 is a Saturday; EST (UTC-5) after the Nov 1 fall-back: 12:00Z = 07:00 ET
 const SAT_09_ET = Date.parse("2026-11-07T14:00:00Z");
 const DAY = 86_400_000;
@@ -374,7 +382,10 @@ test("boot: the first tick lands FIRST_TICK_MS after boot, not one 30-min interv
   assert.ok(EVENT_STUDY_FIRST_TICK_MS >= 60_000 && EVENT_STUDY_FIRST_TICK_MS <= 5 * 60_000 && EVENT_STUDY_FIRST_TICK_MS < EVENT_STUDY_TICK_MS);
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: SAT_09_ET });
   try {
+    // the store this test counts in is this run's own, and has room for the run it expects
+    assert.ok(heartbeatStore().file.startsWith(HB_DIR + path.sep), `the heartbeat store is ${heartbeatStore().file}, not this run's own`);
     const before = runs();
+    assert.ok(before < MAX_RUNS_PER_JOB, "a full run list could not show one more run");
     bootEventStudy({ DATA_DIR: tmp, PATH: "/usr/bin" });
     assert.equal(runs(), before, "never ticks synchronously on boot");
     mock.timers.tick(EVENT_STUDY_FIRST_TICK_MS - 1);

@@ -1,0 +1,42 @@
+{
+ "_fixture_note": "documented JSON sample from the site's /help/endpoint/cameras page, read 2026-12-16 (no developer key in the session, so NOT a live pull)",
+ "cameras": [
+  {
+   "Id": 15157,
+   "Source": "ADX",
+   "SourceId": "79854",
+   "Roadway": "River Rd",
+   "Direction": "North",
+   "Latitude": 37.09616,
+   "Longitude": -113.55726,
+   "Location": "River Rd @ 700 S / Foremaster Dr, STG",
+   "SortOrder": 0,
+   "Views": [
+    {
+     "Id": 15160,
+     "Url": "https://www.udottraffic.utah.gov/map/Cctv/15160",
+     "Status": "Enabled",
+     "Description": ""
+    }
+   ]
+  },
+  {
+   "Id": 15158,
+   "Source": "ADX",
+   "SourceId": "79855",
+   "Roadway": "700 S",
+   "Direction": "East",
+   "Latitude": 37.09622,
+   "Longitude": -113.57484,
+   "Location": "700 S @ Flood St / 400 E, STG ",
+   "Views": [
+    {
+     "Id": 15161,
+     "Url": "https://www.udottraffic.utah.gov/map/Cctv/15161",
+     "Status": "Enabled",
+     "Description": "Looking East"
+    }
+   ]
+  }
+ ]
+}

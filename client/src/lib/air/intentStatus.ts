@@ -14,7 +14,7 @@
 //     levels, knots and hPa are fixed aviation conventions (UNITS
 //     PREFERENCE domain list).
 
-import { fmtCelsius, fmtMeters, getUnits, type UnitSystem } from "../units.js";
+import { M_PER_FT, fmtCelsius, fmtMeters, getUnits, type UnitSystem } from "../units.js";
 
 export type NavMode = "autopilot" | "vnav" | "althold" | "approach" | "lnav" | "tcas";
 
@@ -59,7 +59,6 @@ export interface StatusPart {
 /** FL for selected altitudes at/above 18,000 ft (the US transition level);
  *  below, the altitude in the user's units. */
 export const FL_FROM_FT = 18_000;
-const FT_M = 0.3048;
 /** within this of the selected altitude = level at it */
 export const LEVEL_BAND_FT = 200;
 /** vertical rate magnitude that counts as climbing/descending */
@@ -79,7 +78,7 @@ export function levelOffMinutes(alt: number, target: number, rateFpm: number): n
 }
 
 export function fmtSelectedAlt(ft: number, system: UnitSystem = getUnits()): string {
-  return ft >= FL_FROM_FT ? `FL${String(Math.round(ft / 100)).padStart(3, "0")}` : fmtMeters(Math.round(ft / 100) * 100 * FT_M, 0, system);
+  return ft >= FL_FROM_FT ? `FL${String(Math.round(ft / 100)).padStart(3, "0")}` : fmtMeters(Math.round(ft / 100) * 100 * M_PER_FT, 0, system);
 }
 
 const MODE_LABEL: Record<NavMode, string> = {

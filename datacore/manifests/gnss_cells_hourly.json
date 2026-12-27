@@ -1,0 +1,23 @@
+{
+ "stream": "gnss_cells_hourly",
+ "storage": "append-only JSONL day-files under <archive>/gnss_cells_hourly/ by the UTC day of the summarized hour (gz after 3 days); one line per closed aircraft hour. A line can repeat after a crash between writing and the next pass; readers (server/disruptionEvents.ts readGnssSummaries) keep the LAST line per hour",
+ "written_by": "server/disruptionEvents.ts runGnssSummaryPass (every 10 min: up to 6 closed aircraft hours a pass, 1 during the US session, newest first, back 16 days on first boot)",
+ "source": "DERIVED from our own aircraft archive (the `aircraft` stream: hour files on the volume or the R2 cold tier), with the GPS-integrity row rules of server/replayGnss.ts / gnssIntegrityQuery.ts: airborne, broadcast-origin positions (ADS-B / ADS-R; mlat and TIS-B excluded) that carry a numeric NIC",
+ "license": "Derived from the aircraft stream: adsb.lol (ODbL 1.0) primary, with the non-commercial fallbacks' terms where their rows are present (see the aircraft manifest); MONETIZATION TRIPWIRE applies as it does to the aircraft stream",
+ "attribution": "adsb.lol + airplanes.live + adsb.fi (via our aircraft archive)",
+ "schema_version": 1,
+ "field_map": {
+  "t": "the hour's start, unix seconds UTC",
+  "state": "ok = summarized; missing = no aircraft file for the hour 3+ h after it closed (local or R2); expired = past the raw replay retention",
+  "src": "local | r2: where the hour file was read",
+  "total": "distinct airborne aircraft broadcasting an integrity reading anywhere in the world in that hour (the feed-health input)",
+  "cells": "[south, west, aircraft, aircraft_nic0] per 2-degree cell, only cells with >= 10 such aircraft: distinct aircraft (icao24) and how many of them broadcast NIC 0 at least once in the hour"
+ },
+ "confidence_model": "RAW DERIVED counts, the input of the disruption rule 'gnss_onset' (server/disruptionEvents.ts). Counts describe what our receivers and providers recorded: archive density is ~1k-5k such aircraft an hour, mostly over the US and Europe, and its volume moves with provider changes (2026-11-12 surge), which is why the rule checks feed health before reading a cell.",
+ "geo_fields": ["cells[*][0..1]: the south-west corner of a 2-degree cell"],
+ "entity_key": "t",
+ "sentiment": null,
+ "started": "2026-12-06",
+ "cadence": "one line per closed hour, written within ~25 min of the hour's end; first boot backfills 16 days at 6 hours a pass outside US market hours",
+ "_note": "Built 2026-12-06 (World Replay Part B step 3, B3 PR 1). Only cells with >= 10 aircraft are kept, so a share is never read from fewer. Measured on 184 sampled hours of the live archive: median 41 such cells and 0.8 KB a line (max 572 cells, 10 KB, in the 2026-11-12 surge): about 20 KB a day."
+}

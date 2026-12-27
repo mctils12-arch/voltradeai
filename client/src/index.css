@@ -2300,9 +2300,32 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    Left unfixed deliberately per READ-BEFORE-WRITE: a fix with no failing
    test to justify it is a guess, not a repair. The combo check stays as
    a permanent ratchet in case content growth or a layout change ever
-   makes this reproduce. */
+   makes this reproduce.
+   2026-12-17: on a phone the two round buttons now leave the sheet for the
+   strip of map beside it (the end of this file), so at rest nothing covers
+   a row. The room is kept: with the search's own sheet open over that
+   strip the pair still rests here, on the layers sheet's last rows. */
 @media (max-width: 639px) {
   .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
+}
+/* 2026-12-06: the analyst-pane case above DID reproduce once the panel grew
+   one more block at its bottom (the "Dashboards & data" group head, 44px):
+   at 768 the last layer row's switch moved up into the FAB's footprint and
+   the self-see x analyst combo check failed, the ratchet doing its job. Same
+   repair as the phone rule, scoped to where that FAB is shown beside an open
+   panel (the analyst pane open, 640-1279px). */
+@media (min-width: 640px) and (max-width: 1279px) {
+  .vt-map-page[data-vt-analyst-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
+}
+/* 2026-12-16: the 2D / 3D switch stands under that button (bottom 44-88px),
+   so the pair reaches the sheet's last rows wherever it is shown beside an
+   open sheet. The same room is kept in the two cases that had none: the
+   Time Machine open (640-867px) and the search sheet open (640-1279px). */
+@media (min-width: 640px) and (max-width: 867px) {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
+}
+@media (min-width: 640px) and (max-width: 1279px) {
+  .vt-map-page[data-vt-search-open="true"][data-vt-panel-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
 }
 .vt-layer-panel-head {
   display: flex; align-items: center; justify-content: space-between;
@@ -2357,20 +2380,19 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   font-size: 10.5px; color: var(--text-tertiary); font-family: var(--font-mono);
 }
 .vt-layer-status i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
-/* Phase 5 per-layer freshness chip (2026-07-23): honesty machinery for
-   the layer panel — how old is this layer's underlying archived data,
-   right where a user decides whether to trust it. Colors mirror the
-   ADS-B data-state badge (.vt-flight-badge-*) so "live/recent/stale"
-   reads consistently across the site. */
-.vt-layer-freshness {
+/* Per-layer freshness contract (server/layerContract.ts, 2026-12-15): a
+   layer whose source is late, stale or has no record says so on its own row
+   and its name dims, so nothing reads as live when it is not. */
+.vt-layer-contract {
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 10px; font-family: var(--font-mono); color: var(--text-tertiary);
 }
-.vt-layer-freshness i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; background: currentColor; }
-.vt-layer-freshness-live { color: var(--accent-green); }
-.vt-layer-freshness-recent { color: var(--accent); }
-.vt-layer-freshness-stale { color: #f5a524; }
-.vt-layer-freshness-no-data { color: var(--text-tertiary); }
+.vt-layer-contract i { width: 5px; height: 5px; border-radius: 50%; display: inline-block; background: currentColor; }
+.vt-layer-contract-ok { color: var(--accent-green); }
+.vt-layer-contract-warn { color: var(--accent-orange); }
+.vt-layer-contract-alarm { color: var(--accent-red); font-weight: 600; }
+.vt-layer-contract-quiet { color: var(--text-tertiary); }
+.vt-layer-row-stale .vt-layer-namebtn { opacity: 0.62; }
 
 /* Toggle switch (44px hit area on touch) */
 .vt-switch {
@@ -2423,6 +2445,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   border-radius: 10px; backdrop-filter: blur(6px);
   display: flex; flex-direction: column; max-height: 46vh;
 }
+/* a panel the arbiter stepped aside (lib/panelArbiter.ts): no room that
+   covers nothing, so it is not drawn until there is */
+.vt-map-page [data-vt-crowded="true"] { visibility: hidden !important; pointer-events: none !important; }
 .vt-legend-float-bar {
   display: flex; align-items: center; justify-content: center;
   padding: 3px 0 1px; cursor: grab; touch-action: none; flex: none;
@@ -2488,7 +2513,26 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .vt-legend-body { padding: 0 14px 10px; }
+/* Part 17 (2026-12-15): whole-map environmental overlays named at a glance —
+   on the legend head (even collapsed) and first in the body with an Off */
+.vt-legend-fullcov-head {
+  margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-transform: none; letter-spacing: 0.01em; font-size: 10.5px; color: var(--accent-orange);
+}
+.vt-legend-fullcov-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%;
+  font-size: 11px; color: var(--text-secondary);
+}
+.vt-legend-fullcov-row .vt-legend-note { display: block; }
 .vt-legend-sec { margin-bottom: 8px; }
+/* Legend "By height" (Map Master Prompt Part 19.2): one block per height
+   band, top to bottom; listed layers indented under their band */
+.vt-legend-band { margin: 0 0 6px; font-size: 11px; color: var(--text-secondary); }
+.vt-legend-band-head b { color: var(--text-primary); font-weight: 600; }
+.vt-legend-band-range, .vt-legend-band-count { color: var(--text-tertiary); }
+.vt-legend-band-layer { margin: 2px 0 0 10px; padding-left: 8px; border-left: 1px solid var(--border-subtle); }
+.vt-legend-band-layer .vt-legend-note { display: block; }
+.vt-legend-basis { min-width: 0 !important; font-size: 10px; padding: 0 5px; }
 .vt-legend-sec-head {
   font-size: 10px; letter-spacing: 0.07em; text-transform: uppercase;
   color: var(--text-tertiary); margin: 6px 0 4px;
@@ -2511,7 +2555,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   display: flex; align-items: center; gap: 4px;
   padding: 4px 6px; border-radius: 10px;
   background: var(--surface-1, rgba(10, 16, 28, 0.86));
-  border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+  border: 1px solid var(--border-subtle);
   backdrop-filter: blur(6px);
   cursor: grab; touch-action: none; user-select: none;
 }
@@ -2591,7 +2635,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-satfinder-input, .vt-filter-input {
   width: 100%; padding: 5px 8px; font-size: 11px;
   background: var(--surface-2, rgba(255,255,255,0.05));
-  border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+  border: 1px solid var(--border-subtle);
   border-radius: 7px; color: var(--text-primary); outline: none;
 }
 .vt-satfinder-input:focus, .vt-filter-input:focus { border-color: var(--accent, #4d9fff); }
@@ -2609,9 +2653,19 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   padding: 3px 9px; font-size: 10.5px; border-radius: 999px; cursor: pointer;
   color: var(--text-secondary);
   background: var(--surface-2, rgba(255,255,255,0.05));
-  border: 1px solid var(--border-subtle, rgba(255,255,255,0.12));
+  border: 1px solid var(--border-subtle);
 }
 .vt-satfinder-chip:hover { color: var(--text-primary); }
+/* "Replay this flight" on the plane card: a disabled chip says why, and on a
+   phone the control is a full 44px tap target */
+.vt-satfinder-chip:disabled { cursor: default; opacity: 0.7; }
+@media (max-width: 767px) { .vt-replay-flight-chip { min-height: 44px; } }
+/* "Take me there" on an airline: the cluster readout and its Next control
+   under the airline chips (AirlineGroupNav.tsx); 44px tap target on a phone */
+.vt-fleet-nav { width: 100%; display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.vt-fleet-nav-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vt-fleet-nav-count { color: var(--text-primary); font-size: 11px; font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) { .vt-legend-float .vt-satfinder-chip.vt-fleet-nav-next, .vt-fleet-nav-next { min-height: 44px; } }
 .vt-satfinder-chip-on {
   color: #0b1220; background: var(--accent, #4d9fff); border-color: var(--accent, #4d9fff);
   font-weight: 600;
@@ -2622,8 +2676,9 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    (research/directives/satellite_ui_design_2026-07-18.dc.html screens
    1a/1b/1c/1d/1f/1g): header + one stat-chip row + action buttons always
    visible; EVERYTHING else behind DETAILS ▾ scrolling INSIDE the card.
-   Anchored LEFT of the map, clear of the top-left control column (buttons
-   at left:12 width 44 → card starts at 68px) — provably never overlaps the
+   Anchored LEFT of the map at 68px, the inset the top-left control column
+   needed (buttons at left:12 width 44; the column left the page 2026-12-16
+   and the card keeps its place) — provably never overlaps the
    LAYERS panel (right edge), zoom controls (bottom-left), or the style
    switcher (bottom-center) at ≥1280px. */
 .vt-site-card {
@@ -2656,6 +2711,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    list scrolls inside and the block clips — while the watch button + a
    one-line note are rigid and always take their own line. */
 .vt-card-trips { flex: 0 0 auto; display: flex; flex-direction: column; gap: 4px; }
+.vt-card-trips-actions { display: flex; gap: 4px; }
+.vt-card-trips-actions > .vt-satfinder-chip { flex: 1 1 0; min-width: 0; }
 .vt-card-trips.vt-card-trips-list { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 .vt-card-trips-note {
   display: block; padding: 0 14px; font-size: 9.5px; line-height: 1.35; color: var(--text-tertiary);
@@ -2895,6 +2952,17 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   font-size: 10px; color: var(--accent-orange); line-height: 1.4;
   font-family: var(--font-mono); margin-top: 1px;
 }
+/* A layer's status note (components/LayerNote.tsx): its first three lines, the
+   rest behind a marker. The full text stays in the page; only the box is
+   clamped. A note that fits has no marker and is not a button. */
+.vt-layer-note {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.vt-layer-note.vt-note-long, .vt-layer-note.vt-note-open { cursor: pointer; }
+.vt-layer-note.vt-note-long::before { content: "\25B8\00A0"; color: var(--accent, #4d9fff); }
+.vt-layer-note.vt-note-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.vt-layer-note.vt-note-open::before { content: "\25BE\00A0"; color: var(--accent, #4d9fff); }
+.vt-layer-note:focus-visible { outline: 1px solid var(--accent, #4d9fff); outline-offset: 2px; border-radius: 2px; }
 .vt-site-card-trail {
   font-size: 11px; color: var(--text-tertiary); font-family: var(--font-mono);
   margin: 8px 0 0; padding-top: 8px; border-top: 1px solid rgba(77, 159, 255, 0.12);
@@ -2931,6 +2999,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-filings-title { font-size: 15px; font-weight: 600; }
 .vt-filings-sub { font-size: 11.5px; color: var(--text-tertiary); font-family: var(--font-mono); }
 .vt-filings-sub a { color: var(--accent); text-decoration: none; }
+.vt-fleet-cov { line-height: 1.45; padding: 6px 0 6px 10px; border-left: 2px solid rgba(77, 159, 255, 0.2); }
+.vt-fleet-cov-warn { color: var(--text-secondary); border-left-color: var(--accent-orange); }
 .vt-filings-filters {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding: 10px 16px;
@@ -3070,6 +3140,22 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-group-chev { transition: transform 0.15s; display: inline-block; }
 .vt-layer-group-chev.closed { transform: rotate(-90deg); }
 .vt-layer-group-count { margin-left: auto; font-size: 10px; }
+/* Part 17 (2026-12-15): the panel's count line and the On now section above
+   the groups — active layers first, each with its own toggle */
+.vt-layer-countline {
+  padding: 6px 14px 2px; font-family: var(--font-mono); font-size: 11px;
+  color: var(--text-secondary); letter-spacing: 0.02em;
+}
+.vt-layer-onnow { border-bottom: 1px solid rgba(77, 159, 255, 0.08); }
+.vt-layer-alloff {
+  display: block; width: calc(100% - 28px); margin: 2px 14px 8px; min-height: 44px; padding: 6px 12px; text-align: left;
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--accent-bright); font-size: 13px; cursor: pointer;
+}
+.vt-layer-onnow-head {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  min-height: 36px; padding: 0 14px; color: var(--accent-bright); font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--font-mono);
+}
 .vt-layer-namebtn {
   background: none; border: 0; padding: 0; color: inherit; font: inherit;
   cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
@@ -3088,6 +3174,155 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-showmore:hover { color: var(--text-primary); }
 .vt-layer-desc-src { display: block; margin-top: 3px; font-family: var(--font-mono); font-size: 10.5px; }
 
+/* REGION FAMILY row + REGION PICKER (2026-12-15, Mike: one row per
+   region-split family, "Choose regions" opens a picker with a small map) */
+.vt-rp-open {
+  min-height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+  background: rgba(77, 159, 255, 0.1); border: 1px solid rgba(77, 159, 255, 0.35);
+  color: var(--accent-bright); font-size: 11.5px; font-family: var(--font-body); white-space: nowrap;
+}
+.vt-rp-open:hover { background: rgba(77, 159, 255, 0.2); color: var(--text-primary); }
+.vt-rp-open:active { transform: scale(0.97); }
+@media (max-width: 639px) { .vt-rp-open { min-height: 44px; padding: 0 12px; } }
+.vt-region-family-home { padding: 6px 14px 10px 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  font-size: 11.5px; color: var(--text-tertiary); }
+
+.vt-region-picker {
+  /* above the floating Legend (18) and the nav FAB (12), under the rail
+     menu (20) and help cards (60) */
+  position: absolute; z-index: 19;
+  display: flex; flex-direction: column; min-width: 0;
+  background: rgba(8, 16, 30, 0.96); color: var(--text-primary);
+  border: 1px solid rgba(77, 159, 255, 0.28); border-radius: 12px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+  font-family: var(--font-body); overflow: hidden; outline: none;
+}
+.vt-region-picker:not(.vt-rp-sheet):not([style]) { left: 16px; top: 64px; width: 560px; height: 520px; }
+.vt-rp-sheet {
+  left: 0; right: 0; bottom: 0; height: min(68%, 600px);
+  border-radius: 14px 14px 0 0; border-bottom: none;
+}
+.vt-rp-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 6px 6px 14px; cursor: grab; user-select: none; touch-action: none;
+  border-bottom: 1px solid rgba(77, 159, 255, 0.12);
+}
+.vt-rp-sheet .vt-rp-head { cursor: default; }
+.vt-rp-head:active { cursor: grabbing; }
+.vt-rp-title { font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-secondary); }
+.vt-rp-fam { margin-left: 6px; color: var(--accent-bright); }
+.vt-rp-tools { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 4px; }
+.vt-rp-search {
+  display: flex; align-items: center; gap: 6px; padding: 0 10px; min-height: 36px;
+  border: 1px solid rgba(77, 159, 255, 0.22); border-radius: 8px; background: rgba(5, 10, 19, 0.6);
+  color: var(--text-tertiary);
+}
+.vt-rp-search:focus-within { border-color: var(--accent); }
+.vt-rp-search input {
+  flex: 1; min-width: 0; background: transparent; border: 0; outline: none;
+  color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.vt-rp-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.vt-rp-btn {
+  min-height: 32px; padding: 0 10px; border-radius: 8px; cursor: pointer;
+  background: rgba(15, 29, 51, 0.8); border: 1px solid rgba(102, 128, 160, 0.35);
+  color: var(--text-secondary); font-size: 12px; font-family: var(--font-body);
+}
+.vt-rp-btn:hover { border-color: var(--accent); color: var(--text-primary); }
+.vt-rp-btn:active { transform: scale(0.97); }
+.vt-rp-btn:disabled { opacity: 0.5; cursor: progress; }
+.vt-rp-btn-accent { border-color: rgba(77, 159, 255, 0.5); color: var(--accent-bright); }
+.vt-rp-crumbs {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 2px 10px 4px;
+  color: var(--text-tertiary); font-size: 12px;
+}
+.vt-rp-crumbs button {
+  min-height: 32px; padding: 0 6px; background: none; border: 0; border-radius: 6px; cursor: pointer;
+  color: var(--accent-bright); font: inherit;
+}
+.vt-rp-crumbs button:hover { background: rgba(77, 159, 255, 0.1); }
+.vt-rp-crumbs button.on { color: var(--text-primary); font-weight: 600; cursor: default; }
+.vt-rp-scope { margin-left: auto; font-family: var(--font-mono); font-size: 11px; }
+.vt-rp-body { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 12px 6px; }
+.vt-rp-map {
+  position: relative; flex: 1.35; min-width: 0; min-height: 0;
+  border-radius: 8px; background: rgba(5, 10, 19, 0.65); border: 1px solid rgba(77, 159, 255, 0.1);
+}
+.vt-rp-map svg { position: absolute; inset: 4px; width: calc(100% - 8px); height: calc(100% - 8px); }
+.vt-rp-ctx { fill: rgba(102, 128, 160, 0.1); stroke: rgba(102, 128, 160, 0.25); stroke-width: 0.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.vt-rp-shape { cursor: pointer; }
+.vt-rp-shape path { fill: rgba(102, 128, 160, 0.3); stroke: rgba(179, 194, 216, 0.55); stroke-width: 0.7; vector-effect: non-scaling-stroke; transition: fill 0.12s; }
+.vt-rp-shape:hover path { fill: rgba(77, 159, 255, 0.35); }
+.vt-rp-shape.vt-rp-all path { fill: var(--accent); stroke: var(--accent-bright); }
+.vt-rp-shape.vt-rp-some path { fill: rgba(77, 159, 255, 0.5); stroke: var(--accent-bright); }
+.vt-rp-dot { fill: rgba(179, 194, 216, 0.75); stroke: rgba(5, 10, 19, 0.9); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.vt-rp-shape.vt-rp-all .vt-rp-dot, .vt-rp-shape.vt-rp-some .vt-rp-dot { fill: var(--accent-bright); }
+.vt-rp-hit { fill: transparent; stroke: none; }
+.vt-rp-shape.vt-rp-all .vt-rp-hit { fill: rgba(77, 159, 255, 0.25); }
+.vt-rp-mapwait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); font-size: 12px; font-family: var(--font-mono); padding: 12px; text-align: center; }
+.vt-rp-inset { position: absolute; left: 8px; bottom: 6px; font-size: 10px; color: var(--text-tertiary); font-family: var(--font-mono); pointer-events: none; }
+.vt-rp-list {
+  flex: 1; min-width: 0; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto;
+  border-radius: 8px; border: 1px solid rgba(77, 159, 255, 0.1); background: rgba(5, 10, 19, 0.35);
+}
+.vt-rp-row { display: flex; align-items: stretch; border-bottom: 1px solid rgba(77, 159, 255, 0.06); }
+.vt-rp-check {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 4px 10px;
+  background: none; border: 0; cursor: pointer; text-align: left; color: var(--text-primary); font: inherit; font-size: 13px;
+}
+.vt-rp-check:hover { background: rgba(77, 159, 255, 0.07); }
+.vt-rp-box {
+  position: relative; width: 16px; height: 16px; min-width: 16px; border-radius: 4px;
+  border: 1.5px solid rgba(179, 194, 216, 0.6); background: transparent;
+}
+.vt-rp-all .vt-rp-box { background: var(--accent); border-color: var(--accent); }
+.vt-rp-all .vt-rp-box i { position: absolute; left: 4px; top: 1px; width: 5px; height: 9px; border: solid #061018; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.vt-rp-some .vt-rp-box { border-color: var(--accent); }
+.vt-rp-some .vt-rp-box i { position: absolute; left: 3px; top: 5.5px; width: 7px; height: 2px; background: var(--accent-bright); }
+.vt-rp-label { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; text-overflow: ellipsis; }
+.vt-rp-sub { font-size: 10.5px; color: var(--text-tertiary); }
+.vt-rp-count { font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary); }
+.vt-rp-drill {
+  width: 40px; min-width: 40px; display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; border-left: 1px solid rgba(77, 159, 255, 0.08); cursor: pointer; color: var(--accent-bright);
+}
+.vt-rp-drill:hover { background: rgba(77, 159, 255, 0.1); }
+.vt-rp-empty { padding: 12px; color: var(--text-tertiary); font-size: 12px; }
+.vt-rp-foot {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 6px 14px 8px; border-top: 1px solid rgba(77, 159, 255, 0.1);
+  font-size: 11.5px; color: var(--text-secondary); font-family: var(--font-mono);
+}
+.vt-rp-note { color: var(--accent-bright); }
+.vt-rp-heavy { color: var(--accent-red); }
+.vt-rp-resize {
+  position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 55%, rgba(124, 196, 255, 0.55) 56%, transparent 64%, rgba(124, 196, 255, 0.55) 72%, transparent 80%);
+}
+/* a narrow float (a tablet beside the layers panel): map over the list */
+.vt-rp-narrow .vt-rp-body { flex-direction: column; }
+.vt-rp-narrow .vt-rp-map { flex: 0 0 auto; height: clamp(120px, 34%, 220px); }
+/* phone sheet: map on top, the checklist under it; every target ≥44px */
+.vt-rp-sheet .vt-rp-body { flex-direction: column; }
+.vt-rp-sheet .vt-rp-map { flex: 0 0 auto; height: clamp(110px, 21dvh, 180px); }
+.vt-rp-sheet .vt-rp-head { padding: 0 4px 0 4px; }
+.vt-rp-sheet .vt-rp-head .vt-rp-crumbs { flex: 1; min-width: 0; padding: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.vt-rp-sheet .vt-rp-head .vt-rp-crumbs button { flex: 0 0 auto; }
+.vt-rp-sheet .vt-rp-search input { min-height: 44px; }
+.vt-rp-sheet .vt-rp-check { min-height: 44px; }
+.vt-rp-sheet .vt-rp-drill { width: 48px; min-width: 48px; }
+.vt-rp-sheet .vt-rp-btn, .vt-rp-sheet .vt-rp-crumbs button, .vt-rp-sheet .vt-rp-search { min-height: 44px; }
+.vt-rp-sheet .vt-rp-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.vt-rp-sheet .vt-rp-btn { flex: 0 0 auto; }
+@media (max-width: 639px) { .vt-rp-sheet .vt-icon-btn { width: 44px; height: 44px; } }
+/* a phone's picker sheet owns the bottom of the map while it is open: the
+   floating Legend and the nav buttons (north lock, 2D / 3D) step aside
+   instead of sitting under it; closing the picker brings them back */
+@media (max-width: 767px) {
+  .vt-map-page[data-vt-region-picker-open="true"] .vt-legend-float,
+  .vt-map-page[data-vt-region-picker-open="true"] .vt-nav-fab { display: none !important; }
+}
+
 /* v2.3 fullscreen map mode: hide site nav for a full-viewport map */
 body.vt-map-fullscreen .desktop-nav,
 body.vt-map-fullscreen .mobile-top-bar,
@@ -3096,76 +3331,75 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 @media (max-width: 639px) {
   body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
-.vt-map-fs-btn {
-  position: absolute; top: 12px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-fs-btn:hover { color: var(--accent-bright); }
+/* (THE LEFT RAIL is gone, 2026-12-16. Its fullscreen button and style menu
+   went to the Map settings popover below; its last button, the globe/flat
+   projection toggle, is the 2D / 3D view switch in the navigation cluster:
+   .vt-nav-view, beside the .vt-nav-cluster rules. The search field has the
+   top-left corner.) */
 
-/* W1 globe/flat projection toggle — stacked directly under the fullscreen
-   button (top-left column; the layers panel owns the right edge, the
-   zoom/scale controls own bottom-left, so this column collides with
-   nothing). Same 44px control family as the fullscreen button. */
-.vt-map-globe-btn {
-  position: absolute; top: 62px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+/* MAP SETTINGS (components/MapSettings + lib/mapSettings; owner's layout
+   2026-12-16) — the gear in the layers sheet's header and the one popover
+   behind it: units, time, map style, terrain exaggeration, fullscreen,
+   credits. The popover is a sibling of the sheet inside the layers column
+   (.vt-map-controls); MapSettings writes left/top/max-width/max-height from
+   layout (below the gear, inside the page, clear of the controls drawn above
+   the sheet); the values below are only the pre-measure fallback. It reuses
+   the sheet's own surface and the .vt-preset-pill / .vt-units-toggle /
+   .vt-field-slider controls that stood elsewhere: no new visual family. */
+.vt-map-settings-btn[aria-expanded="true"] { color: var(--accent); background: rgba(77, 159, 255, 0.12); }
+.vt-map-settings-pop {
+  position: absolute; top: 52px; right: 8px; z-index: 2;
+  width: 304px; max-width: calc(100% - 16px);
+  display: flex; flex-direction: column;
+  padding: 10px 12px 5px;
+  background: var(--bg-secondary); color: var(--text-primary);
+  border: 1px solid rgba(77, 159, 255, 0.25); border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5);
+  font-family: var(--font-body);
+  overflow: hidden auto; overscroll-behavior: contain;
 }
-.vt-map-globe-btn:hover:not(:disabled) { color: var(--accent-bright); }
-.vt-map-globe-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-.vt-map-globe-btn:active:not(:disabled) { transform: scale(0.96); }
-.vt-map-globe-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-/* RAIL MENU (components/RailMenu + lib/railFlyout) — the one layout for a
-   menu opened from the top-left icon rail. Owner report 2026-11-19: "when
-   you click on the mountain, it covers the other icon and moves down. Why
-   does it move? It's where I have my mouse" — the style menu was an in-flow
-   sibling of its button inside a centring inline-flex row, so the taller
-   menu re-centred the 44px button 23px lower, over the button beneath it.
-   Now the SLOT is a fixed 44px box and the menu is absolutely positioned out
-   of flow: opening it cannot move or cover a rail button. RailMenu writes
-   left/top/max-width/max-height (right of the rail, inside the page, clear
-   of other controls); the values below are only the pre-measure fallback. */
-.vt-rail-menu {
-  position: absolute; left: 12px; z-index: 10;
-  display: flex; width: 44px; height: 44px;
+/* a row keeps its own height: a popover shorter than its rows scrolls, it
+   never squeezes them into each other */
+.vt-map-settings-pop > * { flex: 0 0 auto; }
+.vt-map-settings-title {
+  padding-bottom: 2px;
+  font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
+  color: var(--text-secondary);
 }
-/* open: above the panels beside the rail, so a menu that found no free spot
-   is still usable rather than hidden under one */
-.vt-rail-menu-open { z-index: 20; }
-.vt-rail-flyout {
-  position: absolute; left: calc(100% + 6px); top: 0;
-  width: max-content; max-width: calc(100vw - 70px);
+/* label, then its control on the same line; a control too wide for the line
+   (a long time-zone name) drops under its label instead of overflowing */
+.vt-map-settings-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 32px; padding: 5px 0; }
+.vt-map-settings-row + .vt-map-settings-row { border-top: 1px solid rgba(77, 159, 255, 0.1); }
+/* label above its controls (map style's two groups, the slider and its note) */
+.vt-map-settings-row-stack { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
+.vt-map-settings-foot { justify-content: space-between; }
+.vt-map-settings-inline { display: inline-flex; align-items: center; gap: 10px; }
+.vt-map-settings-label { flex: 0 0 auto; min-width: 44px; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+.vt-map-settings-note { font-size: 11px; line-height: 1.4; color: var(--text-tertiary); }
+.vt-map-settings-pop .vt-units-toggle { margin: 0; }
+.vt-map-settings-pop .vt-preset-pills { flex-wrap: wrap; align-self: flex-start; box-shadow: none; }
+.vt-map-settings-pop .vt-preset-pill { padding: 6px 10px; font-size: 0.75rem; }
+.vt-map-settings-pop .vt-field-slider { flex: 1 1 auto; }
+.vt-map-settings-pop .vt-credits-link { margin: 0; }
+.vt-map-settings-pop .vt-preset-pill.vt-map-settings-fs { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(77, 159, 255, 0.25); }
+.vt-map-settings-pop .vt-preset-pill:disabled, .vt-map-settings-pop input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
+/* below 768px every control in the popover is a 44px touch target (DESIGN.md) */
+@media (max-width: 767px) {
+  .vt-map-settings-pop .vt-preset-pill { min-height: 44px; min-width: 44px; }
+  .vt-map-settings-pop .vt-credits-link { min-height: 44px; min-width: 44px; justify-content: center; }
+  .vt-map-settings-pop .vt-field-slider input[type="range"] { min-height: 44px; }
 }
-/* a page shorter than the menu: it scrolls inside its max-height (only then —
-   an always-on overflow would clip the pill rows' drop shadows) */
-.vt-rail-flyout[data-vt-rail-scroll="true"] { overflow-y: auto; overscroll-behavior: contain; }
-/* Style presets (worldview-globe G1) — FOURTH button in the top-left
-   control column (2026-07-22: human "should look the same as those other
-   icons and not be placed behind them" — was overlapping the fullscreen
-   button at the same 12/12 slot). Collapsed = a 44px icon button matching
-   fullscreen/globe/analyst; hover/click opens the base-style pills to the
-   RIGHT as a rail menu; mouse-leave closes. */
-.vt-preset-switch { top: 162px; }
-.vt-preset-chip {
-  appearance: none; flex: 0 0 auto;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-  transition: color 0.15s;
+/* phone: the search field lies over the open sheet's header row. It stops
+   short of the header's three buttons (about data labels, the gear, close)
+   so none of them sits under it; while the search itself is in use (its
+   sheet open) it takes its full width back. Was: the field covered the
+   "about data labels" button whenever the sheet was open below 580px.
+   (The field starts at 12px since the rail left, 2026-12-16; it was 68px
+   and 220px. Its right edge is where it was: 152px short of the page's.) */
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { width: min(360px, calc(100% - 164px)); }
 }
-.vt-preset-chip:hover { color: var(--accent-bright); }
-.vt-preset-open .vt-preset-chip { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-/* the pop-out row of base-style pills, to the right of the icon */
+/* a row of base-style pills (Map settings: the map style and chart view groups) */
 .vt-preset-pills {
   display: inline-flex; align-items: center; gap: 2px; padding: 3px;
   background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.2);
@@ -3186,18 +3420,6 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 @media (max-width: 480px) {
   .vt-preset-pills { padding: 2px; }
   .vt-preset-pill { padding: 6px 10px; font-size: 0.72rem; }
-}
-/* FAA chart base views (lib/aeroCharts) — the preset popout becomes two
-   stacked pill rows (base style, then chart view). Wraps instead of running
-   off-screen at 390px. */
-.vt-preset-pop {
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
-}
-.vt-preset-pop .vt-preset-pills { flex-wrap: wrap; }
-/* phone: every option in the menu is a 44px touch target (DESIGN.md) — the
-   base-style row was shorter than the 44px chart row */
-@media (max-width: 480px) {
-  .vt-preset-pop .vt-preset-pill { min-height: 44px; min-width: 44px; }
 }
 /* chart freshness card: top-centre, clear of the left control column and
    the top-right layers button; honesty tone on the left rule */
@@ -3257,15 +3479,22 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-aero-card-op { min-height: 32px; }
   .vt-aero-card-cov { display: none; }
 }
-/* Units toggle in the layers panel — reuses the .vt-preset-pill visuals but
-   its own container (decoupled 2026-07-22 when the map preset switch became
-   a top-left icon button): a static boxed inline row, never positioned. */
+/* Units and time toggles (Map settings) — reuse the .vt-preset-pill visuals
+   in their own container (decoupled 2026-07-22 from the map preset switch):
+   a static boxed inline row, never positioned. */
 .vt-units-toggle {
   display: inline-flex; align-items: center; gap: 2px;
   margin: 6px 10px 2px; padding: 3px;
   background: rgba(8, 16, 30, 0.6); border: 1px solid rgba(77, 159, 255, 0.16);
   border-radius: 12px;
 }
+/* Credits link (2026-12-15; the last row of Map settings): every source's
+   credit and licence lives on /credits. */
+.vt-credits-link {
+  margin-left: 8px; padding: 4px 6px; font-size: 11px; color: #8fa3c0;
+  text-decoration: none; border-radius: 8px; min-height: 24px; display: inline-flex; align-items: center;
+}
+.vt-credits-link:hover, .vt-credits-link:focus-visible { color: #d9e8ff; text-decoration: underline; }
 
 /* Nuclear-tests time machine bar — sits above the style presets, same dark
    family. The range input is the "Lucy" scrub; thumb sized for touch (S24). */
@@ -3284,8 +3513,19 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   font-family: var(--font-mono, monospace); font-size: 0.9rem; font-weight: 600;
   color: #fde047; min-width: 3.2em; text-align: center;
 }
-@media (max-width: 480px) {
-  .vt-nuke-timebar { bottom: 74px; }  /* clear the phone bottom nav (presets moved top-left) */
+/* phone (2026-12-17, Standing UI Law; first run in a browser that day): the
+   bar stood 74px up "to clear the phone bottom nav", but the map page already
+   ends above that nav, so at 390 it ran under the Legend pill (which covered
+   its play button and the left of its handle) and under the north-lock
+   button. It sits right above the status line now (bottom 12px, 26px tall),
+   and the Legend pill stands above it at the north-lock button's height; the
+   north-lock button (bottom 96px) and the 2D / 3D switch (above that button
+   while the bar is up) keep their places. The same below 640px, where the
+   bar otherwise lay on the status line. An open Time Machine or analyst
+   sheet places the Legend itself (their rules come later and win). */
+@media (max-width: 639px) {
+  .vt-nuke-timebar { bottom: 44px; }
+  .vt-map-page:has(.vt-nuke-timebar) .vt-legend-float { bottom: 96px; }
 }
 
 /* Compass + zoom nav (worldview-globe G0b) — themed into the dark control
@@ -3300,24 +3540,12 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon { filter: invert(0.88) hue-rotate(180deg) brightness(1.05); }
 
 /* ── W6 ANALYST pane (console charter) ──────────────────────────────────
-   Toggle: third 44px control in the top-left column (fullscreen 12px,
-   globe 62px, analyst 112px). Panel: desktop/tablet side panel anchored
-   RIGHT of the control column (left 64px) so it can never cover the
-   column, the bottom-left zoom/scale cluster, or the top-right layers
+   No rail button since 2026-12-16 (it opens from the search sheet's "Ask
+   the analyst" entry). Panel: desktop/tablet side panel at left 64px
+   (right of where the control column stood until 2026-12-16; the panel
+   keeps its place), clear of the bottom-left scale line and the top-right layers
    panel (width capped to clear an open 320px panel at 768px). Phone:
    bottom sheet, same pattern as the detail card (.vt-site-card). */
-.vt-map-analyst-btn {
-  position: absolute; top: 112px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-analyst-btn:hover { color: var(--accent-bright); }
-.vt-map-analyst-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-.vt-map-analyst-btn:active { transform: scale(0.96); }
-
 .vt-analyst-panel {
   position: absolute; z-index: 12;
   left: 64px; top: 12px;
@@ -3506,28 +3734,14 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-filings-table td { word-break: break-word; overflow-wrap: anywhere; }
 
 /* ── W3 TIME SCRUBBER panel (console charter) ─────────────────────────────
-   Toggle: fourth 44px control in the top-left column (fullscreen 12px,
-   globe 62px, analyst 112px, time machine 162px) — same family, same
-   anchor rule as the analyst button above it. Panel: compact side panel
-   anchored right of the control column at desktop/tablet, bottom sheet at
-   phone widths — identical layout family to the analyst panel, just a
-   fixed short height (no scrolling message list to size around). */
-.vt-map-timescrub-btn {
-  /* moved 162 → 212 (2026-07-22): the always-visible preset icon button
-     now owns the 4th slot (162); the conditional time-scrubber tacks on
-     below it so the always-on column stays contiguous and nothing
-     overlaps (was colliding with the preset button). */
-  position: absolute; top: 212px; left: 12px; z-index: 10;
-  width: 44px; height: 44px; border-radius: 10px;
-  display: inline-flex; align-items: center; justify-content: center;
-  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary);
-  border: 1px solid rgba(77, 159, 255, 0.2); cursor: pointer;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
-}
-.vt-map-timescrub-btn:hover { color: var(--accent-bright); }
-.vt-map-timescrub-btn[aria-pressed="true"] { color: var(--accent); border-color: rgba(77, 159, 255, 0.45); }
-.vt-map-timescrub-btn:active { transform: scale(0.96); }
-
+   No rail button since 2026-12-16 (it opens from the search sheet's "Replay
+   this view" entry and from a plane's or ship's card). Panel: compact side
+   panel at desktop/tablet (left 64px, right of where the control column
+   stood until 2026-12-16;
+   top 162px: under the search field and the HISTORICAL badge's row, where it
+   has always been), bottom sheet at phone widths — identical layout family
+   to the analyst panel, just a fixed short height (no scrolling message
+   list to size around). */
 .vt-timescrub-panel {
   position: absolute; z-index: 12;
   left: 64px; top: 162px;
@@ -3705,7 +3919,10 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    - phone: the Legend pill docks at the top between the button columns
      (left 64 px, like the tablet dock; its open body capped to the space
      above the sheet), and the north-lock button moves up under the layers
-     button, so neither sits on the sheet. */
+     button, so neither sits on the sheet. (2026-12-17: under the HISTORICAL
+     badge the pill docks at 68 px, in the row of the two round buttons; it
+     was 56 px. A phone's badge is 44 px tall now, 12-56 px, see "ON A PHONE
+     NO MAP CONTROL COVERS ANOTHER" at the end of this file.) */
 .vt-timescrub-panel > * { flex-shrink: 0; }
 @media (min-width: 640px) {
   .vt-timescrub-panel { max-height: calc(100% - 214px); }
@@ -3714,8 +3931,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   .vt-timescrub-panel { bottom: 46px; }
   .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }
   .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 82px); }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px; }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 126px); }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 68px; }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 138px); }
   .vt-map-page[data-vt-timescrub-open="true"] .vt-nav-fab { top: 68px; bottom: auto; }
 }
 .vt-timescrub-ca {
@@ -4133,6 +4350,24 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   min-height: 36px;
 }
 .vt-streams-launch:hover { border-color: rgba(77, 159, 255, 0.35); }
+.vt-streams-launch:active { background: var(--bg-card-hover); }
+.vt-streams-launch:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* "Dashboards & data" (GridVision Workstream C item 2, 2026-12-06): the page
+   launchers' list inside the layers panel's last group. Inset like the layer
+   rows instead of running edge to edge, one 6px rhythm, and every launcher a
+   44px target at every width (they were 36px: under the phone minimum). A
+   label that wraps stays left-aligned with the ones that do not. */
+.vt-dash-list { display: flex; flex-direction: column; gap: 6px; padding: 2px 10px 10px; }
+.vt-dash-list .vt-streams-launch {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; row-gap: 2px;
+  align-items: center; align-content: center;
+  margin: 0; min-height: 44px; text-align: left;
+}
+/* icon | label on the first line, the one-line description under the label
+   (it used to share the label's row, so both wrapped into a cramped two-column
+   block and the icon was squeezed to a few px): two readable lines at the
+   panel's 320px, and a long label wraps beside its icon, not under it. */
+.vt-dash-list .vt-streams-launch-sub { grid-column: 2; margin-left: 0; text-align: left; }
 .vt-streams-launch-sub { margin-left: auto; color: var(--text-tertiary); font-size: 10.5px; text-align: right; }
 @media (max-width: 480px) {
   .vt-streams-launch-sub { display: none; }
@@ -4543,11 +4778,45 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-nav-ctr { background: transparent; border: 1px dashed rgba(130, 170, 230, 0.25); cursor: default; }
 .vt-nav-ctr:hover { background: transparent; border-color: rgba(130, 170, 230, 0.25); }
-/* short viewports: compact variant (handoff @media max-height 640) */
-@media (max-height: 640px) {
+/* THE 2D / 3D VIEW SWITCH (lib/viewSwitch, drawn by MapNavCluster; owner's
+   layout 2026-12-16: the switch is "folded into" the navigation cluster. It
+   was the left rail's last button). Both views are written on it and the one
+   the map is drawn in is lit. One family, three forms: the wide pill above
+   RESET VIEW, a button in the minimized chip, and (further down, with the
+   .vt-nav-fab rules) a round button under the north-lock button wherever
+   the cluster folds to that button. */
+.vt-nav-view { gap: 4px; padding: 0 5px; }
+.vt-nav-btn.vt-nav-view-chip { width: auto; min-width: 60px; }
+.vt-nav-view-opt {
+  flex: 1 1 0; padding: 5px 0; border: 1px solid transparent; border-radius: 7px; text-align: center;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.6px; line-height: 1;
+  color: var(--flight-ink-dim); pointer-events: none;
+}
+.vt-nav-view-opt[data-on] {
+  color: var(--flight-ink); background: var(--flight-accent-soft); border-color: var(--flight-accent);
+}
+.vt-nav-view:disabled, .vt-nav-viewfab:disabled { opacity: 0.45; cursor: not-allowed; }
+.vt-nav-btn.vt-nav-view:disabled { background: transparent; border-color: transparent; }
+/* short viewports: compact variant (handoff @media max-height 640).
+   2026-12-16: the 2D / 3D pill makes the cluster 48px taller (54px on a touch
+   screen), so the compact variant starts 15px sooner with a mouse and 63px
+   sooner on a touch screen, and a tighter one follows it, so that the whole
+   cluster is still drawn at every height at which it was drawn whole before
+   the pill joined it. Measured in the built page (desktop nav, cluster box =
+   viewport - 88px): with a mouse the full cluster is 567px (was 519), the
+   compact one 487px (was 443), the tight one 433px; on a touch screen 615px
+   (was 561), 535px (was 485) and 481px. The tight variant changes spacing
+   and the dial's size only: every button keeps its size. */
+@media (max-height: 655px), (pointer: coarse) and (max-height: 703px) {
   .vt-nav-cluster { gap: 6px; }
   .vt-nav-cluster .vt-nav-lbl { display: none; }
   .vt-nav-compass { width: 72px; height: 72px; }
+}
+@media (max-height: 574px), (pointer: coarse) and (max-height: 622px) {
+  .vt-nav-cluster { gap: 4px; }
+  .vt-nav-compass { width: 52px; height: 52px; }
+  .vt-nav-btncol { gap: 4px; padding: 4px; }
+  .vt-nav-dpad { gap: 2px; padding: 4px; }
 }
 /* touch: 44px targets (DESIGN.md floor; handoff 38px stays on fine pointers) */
 @media (pointer: coarse) {
@@ -4570,6 +4839,46 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   width: auto; padding: 0 16px; border-radius: 22px;
   font-family: var(--font-mono); font-size: 11px; letter-spacing: 1px;
   font-weight: 600;
+}
+/* the 2D / 3D view switch in its round form: the same button, in the same
+   column, UNDER the north-lock button (bottom 44 = 96 - 44 - 8), so the two
+   share the footprint the layers sheet already keeps clear for that button
+   (.vt-layer-panel's 152px scroll room) and neither enters the band the
+   open phone Legend uses (64px in from each edge). It is a .vt-nav-fab:
+   wherever that button is shown or hidden, so is this one, and it lifts
+   with it over the selection bar (.vt-card-bar). */
+.vt-nav-fab.vt-nav-viewfab { bottom: 44px; flex-direction: column; gap: 1px; padding: 0; }
+.vt-nav-viewfab .vt-nav-view-opt { flex: none; width: 28px; padding: 0; line-height: 13px; border-radius: 5px; }
+.vt-nav-viewfab:hover:not(:disabled) { border-color: var(--flight-accent); }
+.vt-nav-viewfab:active:not(:disabled) { transform: scale(0.96); }
+/* …and where something else stands in that spot it goes elsewhere, so it
+   covers nothing (Standing UI Law):
+   - a phone's analyst sheet (bottom 10px, up to 72% of the page; its send
+     button is in that corner): the switch takes the top-left corner, which
+     the search field has left for the sheet;
+   - a phone's Time Machine sheet (the north-lock button moves up under the
+     layers button; a second button under it would squeeze the Map settings
+     popover and, on a short phone, reach the sheet): the switch takes the
+     top-left column, under the HISTORICAL badge's row, opposite the
+     north-lock button (the search field is away there too);
+   - the year bar of the nuclear-test and earthquake-history layers on a
+     phone (bottom 44px since 2026-12-17, it was 74px; the page's width):
+     the switch stands above the north-lock button instead of under it;
+   - a phone's layers sheet (lead's review, 2026-12-16): under the
+     north-lock button the switch stood on the sheet's right column, where
+     every row's on/off switch is, so two rows' switches could be covered at
+     once. With the sheet open it takes the top-left column (12,68), on the
+     strip of map the sheet leaves, under the search field. Not while the
+     search's own sheet is open: that sheet covers the column. (The
+     north-lock button joined it there on 2026-12-17, right under it at
+     12,120: see "ON A PHONE NO MAP CONTROL COVERS ANOTHER" at the end of
+     this file.) The analyst's and the Time Machine's rules follow this one
+     and win. */
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-viewfab { top: 68px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page[data-vt-analyst-open="true"] .vt-nav-viewfab { top: 12px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-nav-viewfab { top: 68px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page:has(.vt-nuke-timebar) .vt-nav-viewfab { bottom: 148px; }
 }
 /* phone: the cluster is TOO MUCH (human 2026-07-20) — no expandable
    controls at all; the FAB *is* the control (north lock: tap = face
@@ -5944,6 +6253,340 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 /* the chart's designed empty / error state sits in the middle of the room the chart will take (no blank panel with a line at the top) */
 .vt-perf.vt-bot-empty[data-state="empty"], .vt-perf.vt-bot-empty[data-state="error"] { justify-content: center; align-items: center; text-align: center; min-height: 120px; }
 
+/* ── ONE DETAIL CARD, FULL-SCREEN ON A PHONE (owner 2026-12-15, by voice on
+   his Galaxy S24; lib/detailCard.ts). "The details UI needs to be one full
+   card with all the information that you just scroll up and down, instead of
+   the dropdowns ... mobile takes up the entire screen anyway ... have a
+   show-the-map button" and "if you're using your finger on a smartphone ...
+   it needs to be resized". Every /data feature opens this one card, so every
+   layer moves at once. The card's LOOK is unchanged (same surface, chips,
+   facts, type families); what changes is layout and the size of what a
+   finger touches:
+   - below 768 px the card fills the map area as ONE page that scrolls by
+     itself (overscroll contained — it never chains to the map), its header
+     sticky with the name, "Show on map" and close; every section is open;
+   - nothing inside it scrolls on its own (the flight log, the details body):
+     one scroll, one finger gesture;
+   - every control is at least 44 × 44 px with 8 px between neighbours
+     (DESIGN.md requirement 4; the detailcard harness battery measures it);
+   - ✕ and "Show on map" fold the card to the SELECTION BAR along the bottom
+     (name + live numbers; tap reopens) — the selection is never dropped.
+   Desktop keeps its side card; it gets the same flight-log and route rows. */
+.vt-route-row {
+  padding: 10px 14px 0; flex: 0 0 auto;
+  display: flex; flex-direction: column; gap: 8px;
+}
+/* the two route toggles are equal grid halves with a fixed gap: they cannot
+   overlap each other at any width */
+.vt-route-seg {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px;
+}
+.vt-route-opt {
+  display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0;
+  min-height: 40px; padding: 6px 10px; border-radius: 9px;
+  border: 1px solid var(--flight-panel-border); background: transparent;
+  color: var(--flight-ink-dim); text-align: left; cursor: pointer;
+  font-family: var(--font-body);
+}
+.vt-route-opt:hover { border-color: var(--flight-accent); color: var(--flight-ink); }
+.vt-route-opt svg { flex: 0 0 auto; }
+/* each toggle wears the colour of what it draws: the gray planned curtain,
+   the teal end of the flown track's altitude ramp */
+.vt-route-opt-plan.on { background: rgba(200, 212, 228, 0.1); border-color: #aab6c6; color: #e3e9f1; }
+.vt-route-opt-flown.on { background: rgba(56, 209, 193, 0.1); border-color: #38d1c1; color: #8ee9df; }
+.vt-route-opt-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.vt-route-opt-l, .vt-route-opt-s { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-route-opt-l { font-size: 12px; font-weight: 600; }
+.vt-route-opt-s { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
+.vt-route-prov {
+  min-width: 0; font-family: var(--font-mono); font-size: 10.5px; line-height: 1.4;
+  color: var(--flight-ink-dim);
+}
+/* balanced margins: the replay row and the flight log sit on the same 14 px
+   side margins as every other row of the card (they ran edge to edge) */
+.vt-card-trips { padding: 8px 14px 0; }
+.vt-card-trips > .vt-card-trips-note { padding: 0; }
+/* flight log: a titled section of full-width rows (when · from → to · how long) */
+.vt-flight-log { gap: 6px; }
+.vt-card-section-h {
+  margin: 6px 0 2px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px;
+  font-family: var(--font-body); font-size: 12px; font-weight: 600; color: var(--text-primary);
+}
+.vt-card-section-sub { font-family: var(--font-mono); font-size: 10px; font-weight: 400; color: var(--text-tertiary); }
+.vt-trip-row {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: 100%; min-height: 36px; padding: 6px 10px; border-radius: 8px;
+  background: rgba(120, 168, 255, 0.06); border: 1px solid rgba(120, 168, 255, 0.13);
+  color: #c4d6f7; text-align: left; cursor: pointer;
+  font-family: var(--font-mono); font-size: 11.5px;
+}
+.vt-trip-row:hover { background: rgba(120, 168, 255, 0.12); }
+.vt-trip-row:active { background: rgba(120, 168, 255, 0.18); }
+.vt-trip-row.on { border-color: var(--accent, #4d9fff); background: rgba(77, 159, 255, 0.16); color: #fff; }
+.vt-trip-when { color: var(--text-secondary); white-space: nowrap; }
+.vt-trip-route { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #dbe7ff; }
+.vt-trip-dur { color: var(--text-tertiary); white-space: nowrap; }
+.vt-trip-more {
+  min-height: 36px; border-radius: 8px; border: 1px dashed rgba(120, 168, 255, 0.28);
+  background: transparent; color: var(--accent-bright, #7cc4ff); cursor: pointer;
+  font-family: var(--font-body); font-size: 12px; font-weight: 600;
+}
+.vt-trip-more:hover { background: rgba(120, 168, 255, 0.08); }
+/* the folded card is a ROW (its base rule comes before .vt-site-card's
+   column, which used to win and stack the pill's buttons vertically) */
+.vt-site-card.vt-site-card-min { flex-direction: row; max-height: none; }
+/* the selection bar's text (desktop pill: the name alone) */
+.vt-site-card-restore .vt-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.vt-card-showmap {
+  display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  min-height: 44px; padding: 0 14px; border-radius: 10px; border: none; cursor: pointer;
+  background: #2563eb; color: #fff; white-space: nowrap;
+  font-family: var(--font-body); font-size: 13.5px; font-weight: 600;
+}
+.vt-card-showmap:hover { background: #3b76f0; }
+.vt-card-showmap:active { background: #1d4fc4; }
+@media (max-width: 767px) {
+  /* THREE ZONES (2026-12-16): the page itself no longer scrolls. Its header,
+     and a plane's Watch / Follow row under it, are fixed; .vt-card-scroll below
+     them is the one scroll region (rules after the side-card block). */
+  .vt-map-page .vt-site-card.vt-card-full {
+    left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; max-height: none;
+    overflow: hidden; touch-action: pan-y;
+    border: none; border-radius: 0; box-shadow: none; z-index: 45;
+    background: #0b1322;
+  }
+  /* THE DOCK UNDER THE PAGE (2026-12-17, dc-1). The altitude/time dock is
+     drawn beneath this page (z-index 10 against 45) and "Show on map" folds
+     the page to show it. While the page is up the dock is not on screen, so
+     it is not laid out as if it were: hidden, it is no obstacle for the panel
+     arbiter (which had cut 55px off the page's foot to clear it) and no
+     "panel under a card" for the page's own checks. It returns with the map. */
+  .vt-map-page:has(.vt-site-card.vt-card-full:not(.vt-site-card-min)) .vt-flight-profile { visibility: hidden; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-scroll {
+    overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+  }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head {
+    flex-wrap: nowrap; align-items: center; gap: 8px;
+    padding: 8px 8px 8px 14px; border-bottom: 1px solid rgba(120, 168, 255, 0.12);
+  }
+  /* a plane's action row is part of the header: the rule under the header moves below the row */
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head:has(+ .vt-card-actionrow) { border-bottom: none; padding-bottom: 6px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head > div:first-of-type { min-width: 0 !important; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-head-actions { gap: 4px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-title { font-size: 16px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-cat { font-size: 12px; overflow-wrap: anywhere; }
+  /* rows keep their natural height: the scroll region scrolls, no row is squeezed */
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-scroll > * { flex-shrink: 0; }
+  /* one scroll: nothing inside the page scrolls on its own */
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-detbody,
+  .vt-map-page .vt-site-card.vt-card-full .vt-trips-list,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips.vt-card-trips-list {
+    max-height: none; overflow: visible;
+  }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-detbody { padding: 14px 14px 8px; }
+  /* finger-sized: every control in the card */
+  .vt-map-page .vt-site-card.vt-card-full :is(button, a[href], [role="button"], select, input) { min-height: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full a[href] { display: inline-flex; align-items: center; min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips-actions,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-actions,
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-links { gap: 8px; flex-wrap: wrap; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips { gap: 8px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips-note { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-satfinder-chip { font-size: 13px; padding: 6px 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-actbtn { font-size: 13.5px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-flight-follow { min-height: 44px; font-size: 13px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-trips-retry { min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-opt { min-height: 52px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-opt-l { font-size: 13px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-opt-s { font-size: 11px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-route-prov { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-trip-row { min-height: 48px; padding: 8px 12px; font-size: 13px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-trip-more { min-height: 48px; font-size: 13.5px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-section-h { font-size: 14px; margin-top: 10px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-section-sub { font-size: 11px; }
+  /* readable type at DESIGN.md's phone sizes (labels never under 11 px) */
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-fact-l,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-l { font-size: 11px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-fact-v,
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-stat-v { font-size: 14px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-body { font-size: 14px; line-height: 1.6; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-trail,
+  .vt-map-page .vt-site-card.vt-card-full .vt-legend-note { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-fresh { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-srctag { font-size: 11px; }
+  /* the full card covers the map (z 45, above the search at 13); the
+     satellite follow tools step aside. Focusing the search ("/", Ctrl-K)
+     folds the card to its bar instead (datamap.tsx), so it is never typed
+     into behind the page. */
+  .vt-map-page:has(.vt-card-full) .vt-sat-tools { display: none; }
+
+  /* SELECTION BAR — the folded card along the bottom of the map. The map's
+     own bottom chrome (the docked flight profile, the Legend, the nav button,
+     MapLibre's corner controls) steps up by the bar's height while it is
+     there, so nothing covers anything (Standing UI Law). */
+  .vt-map-page:has(.vt-card-bar) .vt-flight-profile { bottom: 76px; }
+  .vt-map-page:has(.vt-card-bar) .vt-legend-float { bottom: 132px; }
+  .vt-map-page:has(.vt-card-bar) .vt-nav-fab { bottom: 172px; }
+  .vt-map-page:has(.vt-card-bar) .vt-nav-viewfab { bottom: 120px; }
+  .vt-map-page:has(.vt-card-bar) .maplibregl-ctrl-bottom-left,
+  .vt-map-page:has(.vt-card-bar) .maplibregl-ctrl-bottom-right { bottom: 76px; }
+  .vt-map-page .vt-site-card.vt-site-card-min.vt-card-bar {
+    left: 8px; right: 8px; top: auto; bottom: 8px; width: auto; max-width: none;
+    min-height: 60px; padding: 4px 4px 4px 6px; gap: 4px; border-radius: 14px; z-index: 16;
+    background: #0b1322;
+  }
+  .vt-map-page:has(.vt-card-bar) .vt-map-statusbar { bottom: 88px; }
+  .vt-card-bar .vt-site-card-restore {
+    flex: 1 1 auto; min-width: 0; min-height: 52px; padding: 4px 10px;
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+    text-align: left;
+  }
+  .vt-card-bar .vt-bar-title { font-size: 14.5px; font-weight: 700; }
+  .vt-card-bar .vt-bar-stats {
+    display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-family: var(--font-mono); font-size: 12.5px; font-weight: 500; color: var(--text-secondary);
+  }
+  .vt-card-bar .vt-bar-stats small { font-size: 11px; color: var(--text-tertiary); }
+  .vt-card-bar .vt-icon-btn { width: 48px; height: 48px; min-width: 48px; }
+}
+/* SPACE VIEW CARDS ON A PHONE (owner 2026-12-15: "anything that has that same
+   little card format"): the body card and the landing-site card stay a sheet
+   over the space frame (a full page would hide the body they describe) — they
+   have no dropdowns — but every control is finger-sized, the drag-only chrome
+   (scale, lock: dragging is desktop-only) steps aside, and type is readable. */
+@media (max-width: 767px) {
+  .vt-map-page .vt-site-card.vt-space-card { max-height: 60dvh; overflow-y: auto; overscroll-behavior: contain; }
+  .vt-map-page .vt-site-card.vt-space-card .vt-icon-btn { width: 44px; height: 44px; min-width: 44px; }
+  .vt-map-page .vt-site-card.vt-space-card [data-vt-scale-down],
+  .vt-map-page .vt-site-card.vt-space-card [data-vt-scale-up],
+  .vt-map-page .vt-site-card.vt-space-card .vt-lock-btn,
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-grip { display: none; }
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-detbody { overflow: visible; }
+  .vt-map-page .vt-site-card.vt-space-card a[href] {
+    display: inline-flex !important; align-items: center; min-height: 44px; font-size: 13px !important;
+  }
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-fact-l { font-size: 11px; }
+  .vt-map-page .vt-site-card.vt-space-card .vt-card-fact-v { font-size: 14px; }
+  .vt-map-page .vt-site-card.vt-space-card p { font-size: 12px !important; }
+}
+
+/* DESKTOP / TABLET SIDE CARD — ONE SCROLL (owner 2026-12-15: "one full card
+   with all the information that you just scroll up and down"; "desktop keeps
+   its side card but gets the same content changes"). The card keeps its
+   place, size caps and compact-first DETAILS expander, but it is now the ONE
+   scroller: rows keep their natural height and the card scrolls, instead of
+   flex-squeezing the flight log to nothing (measured at 1440: 0 px tall with
+   DETAILS open) or the details body to a sliver. Nothing paints outside the
+   rounded box (overflow-x hidden, overflow-y scrolls inside it), the header
+   is sticky so close / fold are always in reach, and it opens BELOW the map
+   search instead of under it (the search sat on the card's title since
+   2026-12-10).
+   THREE ZONES (2026-12-16): the one scroller is now .vt-card-scroll, the
+   region under the header (and under a plane's Watch / Follow row), so the
+   header is fixed by being outside it instead of sticky inside it. The card
+   box clips and never scrolls. */
+@media (min-width: 768px) {
+  .vt-map-page .vt-site-card:not(.vt-space-card) { top: 64px; }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) {
+    overflow: hidden;
+  }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-scroll > * { flex-shrink: 0; }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) > .vt-site-card-head {
+    padding-bottom: 8px;
+  }
+  /* THE CARD ENDS ABOVE THE ALTITUDE/TIME PANEL (owner brief 2026-12-16;
+     Standing UI law: a card never covers other UI). While the docked panel is
+     on screen the card is no taller than the room above it, and scrolls
+     inside. --vt-card-room is that room in px, written on the card by
+     datamap.tsx from a ResizeObserver on the panel (lib/planeCardActions.ts
+     cardRoomAbove); the stylesheet's own caps still apply. */
+  .vt-map-page.vt-profile-open .vt-site-card.vt-card-closed:not(.vt-site-card-min):not(.vt-space-card) {
+    max-height: min(60vh, var(--vt-card-room, 60vh));
+  }
+  .vt-map-page.vt-profile-open .vt-site-card:not(.vt-card-closed):not(.vt-site-card-min):not(.vt-space-card) {
+    max-height: min(85vh, var(--vt-card-room, 85vh));
+  }
+  /* the floating Legend (bottom-left) covered the card's lower half and its
+     controls: while a card sits in its default spot the Legend steps to the
+     right of it (a dragged card or Legend keeps the user's placement) */
+  .vt-map-page:has(.vt-site-card:not(.vt-site-card-min):not(.vt-space-card):not([style*="left:"])) .vt-legend-float:not([style*="left:"]) {
+    left: 432px;
+  }
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-detbody,
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-trips-list,
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-space-card) .vt-card-trips.vt-card-trips-list {
+    max-height: none; overflow: visible; min-height: 0; flex: 0 0 auto;
+  }
+}
+
+/* THE CARD'S ONE SCROLL REGION (owner brief "The aircraft card: Watch vs
+   Follow", 2026-12-16: "Fixed header (identity + Watch + Follow), one scroll
+   region for details ... No nested scroll areas"). Everything under the
+   header (and under a plane's action row) is inside it; it takes the height
+   the card has left and scrolls by itself, never chaining to the map. */
+.vt-card-scroll {
+  flex: 1 1 auto; min-height: 0;
+  display: flex; flex-direction: column;
+  overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+}
+/* THE PLANE'S ACTION ROW: Watch and Follow, two equal halves on one row,
+   outside the scroll region so they never scroll away. Off is an outline,
+   on is filled; a toggle that cannot be offered is dashed and dimmed and its
+   title says why. 44 px on a phone and on any touch screen. */
+.vt-card-actionrow {
+  flex: 0 0 auto;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;
+  padding: 2px 14px 10px;
+  border-bottom: 1px solid rgba(120, 168, 255, 0.12);
+}
+.vt-card-toggle {
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  min-width: 0; min-height: 36px; margin: 0; padding: 6px 10px;
+  border-radius: 9px; border: 1px solid rgba(120, 168, 255, 0.3);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+  font-family: var(--font-body); font-size: 12.5px; font-weight: 600; white-space: nowrap;
+}
+.vt-card-toggle svg { flex: 0 0 auto; }
+.vt-card-toggle > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vt-card-toggle:hover:not(:disabled) { border-color: var(--accent); color: var(--text-primary); }
+.vt-card-toggle:active:not(:disabled) { background: rgba(120, 168, 255, 0.16); }
+.vt-card-toggle:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+.vt-card-toggle.on { background: var(--accent); border-color: var(--accent); color: var(--bg-primary); }
+.vt-card-toggle.on:hover:not(:disabled) { background: var(--accent-bright); border-color: var(--accent-bright); color: var(--bg-primary); }
+.vt-card-toggle.on:active:not(:disabled) { background: var(--accent); }
+.vt-card-toggle:disabled { cursor: default; opacity: 0.6; border-style: dashed; }
+@media (max-width: 767px), (pointer: coarse) {
+  .vt-card-toggle { min-height: 44px; font-size: 13.5px; }
+}
+@media (max-width: 767px) {
+  .vt-map-page .vt-site-card.vt-card-full .vt-card-actionrow { padding: 0 14px 10px; }
+}
+
+/* EDGE ARROW to an off-screen selection (owner 2026-12-15: "you can be in
+   China, but it's still there"; lib/selectionCamera.ts). The frame loop
+   places it on the map's inner edge (clear of the rail, search, nav cluster
+   and bottom bars), turns its head toward the craft and writes its name +
+   distance; a tap flies back and resumes FOLLOW. Finger-sized, one line. */
+.vt-sel-arrow {
+  position: absolute; left: 0; top: 0; z-index: 14;
+  display: inline-flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 0 14px 0 6px; border-radius: 22px;
+  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(77, 159, 255, 0.55);
+  color: var(--text-primary); cursor: pointer; white-space: nowrap;
+  font-family: var(--font-body); font-size: 12.5px; font-weight: 600;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.vt-sel-arrow:hover { border-color: var(--accent, #4d9fff); }
+.vt-sel-arrow:active { background: rgba(20, 37, 67, 0.96); }
+.vt-sel-arrow-head {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 32px; height: 32px; border-radius: 50%;
+  background: var(--accent, #4d9fff); color: #06101f;
+}
+.vt-sel-arrow-text { font-variant-numeric: tabular-nums; }
+
 /* ── Signals PRODUCT hub (#/data/validated-signals, PLATFORM INTEGRATION
    PROGRAM) — reuses the vt-filings/vt-quality/vt-ladder shell; adds only
    the product-card grid, the live/freshness line, the license chips and
@@ -6085,4 +6728,191 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-dev-method, .vt-dev-badge,
   .sentiment-badge,
   .vt-map-statusbar { font-size: 11px; }
+}
+
+/* AUTO-HIDING MAP CONTROLS (GridVision Workstream C item 1, 2026-12-10;
+   rule + DOM: lib/chromeAutoHide.ts, lib/chromeAutoHideDom.ts). The page root
+   carries data-vt-chrome="shown" | "hidden"; the selector list below is
+   CHROME_FADE_SELECTOR (a test keeps them equal). Hidden = transparent and
+   not hit-testable (the elements are also `inert`, so not focusable). The
+   nav cluster and the layers button are not in the list: they never fade.
+   (2026-12-16: the left rail's buttons led this list; the rail is gone and
+   its last button, the 2D / 3D switch, lives in the nav cluster, which the
+   owner keeps at rest. What fades: the Legend and the status line.) */
+.vt-map-page :is(.vt-legend-float, .vt-map-statusbar) {
+  transition: opacity 250ms ease;
+}
+.vt-map-page[data-vt-chrome="hidden"] :is(.vt-legend-float, .vt-map-statusbar) {
+  opacity: 0; pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* no animated fade: they still hide, at once */
+  .vt-map-page :is(.vt-legend-float, .vt-map-statusbar) { transition: none; }
+}
+
+/* ── the map's one search field (GridVision Workstream C item 3, first slice,
+   2026-12-10; components/MapSearch.tsx). The top-left corner (12px in, where
+   the button rail stood until 2026-12-16; the field was at 68px beside it),
+   left of the layers button; its sheet opens under it. While the sheet is
+   open the floating Legend steps aside (its "?" brings it back), and below
+   1280px the nav cluster folds to its north-lock button, as it does for the
+   analyst pane, so the sheet never sits on it. Targets are 44px. */
+.vt-map-search {
+  position: absolute; top: 12px; left: 12px; z-index: 13;
+  width: min(360px, calc(100% - 80px));
+  font-family: var(--font-body);
+}
+.vt-map-search-field {
+  display: flex; align-items: center; gap: 6px; height: 44px; padding: 0 4px 0 12px;
+  background: rgba(8, 16, 30, 0.94); border: 1px solid rgba(77, 159, 255, 0.25); border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+.vt-map-search-field:focus-within { border-color: var(--accent); }
+.vt-map-search-glass { color: var(--text-tertiary); flex: none; }
+.vt-map-search-field input {
+  flex: 1 1 auto; min-width: 0; height: 40px; background: transparent; border: none; outline: none;
+  color: var(--text-primary); font-size: 14px; font-family: var(--font-body);
+}
+.vt-map-search-field input::-webkit-search-cancel-button { display: none; }
+.vt-map-search-clear, .vt-map-search-close, .vt-map-search-key {
+  flex: none; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center;
+  background: transparent; border: none; color: var(--text-secondary); cursor: pointer; border-radius: 8px;
+}
+.vt-map-search-clear:hover, .vt-map-search-close:hover, .vt-map-search-key:hover { color: var(--text-primary); }
+.vt-map-search-key { font-family: var(--font-mono); font-size: 15px; font-weight: 700; border: 1px solid rgba(77, 159, 255, 0.25); width: 36px; height: 36px; border-radius: 50%; }
+.vt-map-search-sheet {
+  margin-top: 8px; max-height: min(60vh, 520px); overflow-y: auto; overscroll-behavior: contain;
+  background: rgba(8, 16, 30, 0.97); border: 1px solid rgba(77, 159, 255, 0.2); border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); padding: 4px 8px 8px;
+}
+.vt-map-search-head {
+  display: flex; align-items: center; gap: 4px; padding: 0 0 0 6px;
+  color: var(--text-tertiary); font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.5px; text-transform: uppercase;
+}
+.vt-map-search-head > span { flex: 1 1 auto; }
+.vt-map-search-sheet .vt-fleet-nav { padding: 0 6px 6px; }
+.vt-map-search-list, .vt-map-search-list ul { list-style: none; margin: 0; padding: 0; }
+.vt-map-search-group { margin-top: 6px; }
+.vt-map-search-group-head {
+  display: flex; align-items: center; gap: 8px; padding: 4px 6px;
+  color: var(--text-secondary); font-size: 12px; font-weight: 600;
+}
+.vt-map-search-group-head > span:nth-child(2) { flex: 1 1 auto; }
+.vt-map-search-count {
+  font-family: var(--font-mono); font-size: 11px; color: var(--text-tertiary);
+  border: 1px solid rgba(77, 159, 255, 0.2); border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums;
+}
+.vt-map-search-noicon { width: 16px; text-align: center; color: var(--text-tertiary); }
+.vt-map-search-note { padding: 0 6px 4px; color: var(--text-tertiary); font-size: 11px; line-height: 1.4; }
+.vt-map-search-unavailable { margin-top: 6px; border-top: 1px solid rgba(77, 159, 255, 0.12); padding-top: 6px; }
+.vt-map-search-opt {
+  display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 4px 8px;
+  border-radius: 8px; cursor: pointer;
+}
+.vt-map-search-opt-on { background: rgba(77, 159, 255, 0.14); }
+.vt-map-search-opt-title { color: var(--text-primary); font-size: 13px; }
+.vt-map-search-opt-sub { color: var(--text-tertiary); font-size: 11px; }
+.vt-map-search-status {
+  margin-top: 6px; padding: 6px 10px; border-radius: 8px; font-size: 12px; line-height: 1.4;
+  background: rgba(8, 16, 30, 0.94); color: var(--text-secondary); border: 1px solid rgba(77, 159, 255, 0.15);
+}
+.vt-map-page[data-vt-search-open="true"] .vt-legend-float { display: none; }
+@media (max-width: 1279px) {
+  .vt-map-page[data-vt-search-open="true"] .vt-nav-fab { display: flex; }
+  .vt-map-page[data-vt-search-open="true"] .vt-nav-cluster { display: none; }
+}
+/* phone: the sheet stops above the north-lock button and the scale bar; field
+   and sheet end 68px short of the page's right edge, clear of the layers
+   button and of the column the north-lock and 2D / 3D buttons stand in */
+@media (max-width: 767px) {
+  .vt-map-search { width: calc(100% - 80px); }
+  .vt-map-search-sheet { position: absolute; left: 0; width: calc(100vw - 80px); max-height: calc(100vh - 380px); }
+  .vt-map-search-opt-title { font-size: 14px; }
+}
+/* the analyst pane docks in the same top-left slot: the search steps aside while it is open */
+.vt-map-page[data-vt-analyst-open="true"] .vt-map-search { display: none; }
+/* map search, second slice (2026-12-11): the Replay entry and per-result ship symbols */
+.vt-map-search-replay { margin: 4px 6px 2px; min-height: 36px; padding: 6px 14px; font-size: 12px; }
+@media (max-width: 767px) { .vt-map-search-replay { min-height: 44px; } }
+.vt-map-search-opt-icon { vertical-align: -2px; margin-right: 6px; }
+/* the Time Machine's "historical" banner sits across the top of the map: below 1280px the search steps aside
+   while the Time Machine is open, as it does for the analyst pane (the 2026-12-11 harness caught the field over
+   the banner's "Back to live" at 390 and 768) */
+@media (max-width: 1279px) {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-map-search { display: none; }
+}
+/* the sheet's standing entries (2026-12-16: "Replay this view" and "Ask the analyst", the way into the two panels
+   that left the rail): one wrapping row of the Replay entry's own chips */
+.vt-map-search-entries { display: flex; flex-wrap: wrap; align-items: center; }
+/* when the analyst or the Time Machine closes, focus parks on the field's frame (MapSearch: data-vt-map-search-park)
+   instead of falling to the page: a keyboard user sees the frame lit and the next Tab is the field; after a mouse or
+   touch close the frame looks as it does at rest */
+.vt-map-search-field:focus { outline: none; }
+.vt-map-search-field:focus:not(:focus-visible) { border-color: rgba(77, 159, 255, 0.25); }
+
+/* ── ON A PHONE NO MAP CONTROL COVERS ANOTHER (2026-12-17; Standing UI Law:
+   "Cards are compact and expandable, stay draggable, never cover other UI and
+   never go off-screen"). Three states, each measured covered at 390x844 and
+   412x915 in the harness's `phoneoverlap` battery before these rules. All of
+   it is below 640px (the phone layout: the cluster folded to its two round
+   buttons, the panels as bottom sheets); nothing here applies at 640px or
+   wider. The fourth state, the year bar, is settled at .vt-nuke-timebar.
+
+   1 THE TIME MACHINE. The HISTORICAL badge was centred on the page's top
+     edge and as wide as its text: 313px at 390, so its "Back to live" lay on
+     the layers button, the button was 25px tall, and the replayed hour was
+     cut off. While the Time Machine is open the badge takes the box the
+     search field has left (the field is away below 1280px): 12px in, 44px
+     tall, ending 68px short of the page's right edge, 12px clear of the
+     layers button. Its text wraps onto two lines ("HISTORICAL —", then the
+     instant, whole) instead of being cut, and "Back to live" is the bar's
+     right end, 44px tall. The simulation-clock chip, when both are up,
+     stands under the row of round buttons.
+   2 THE ANALYST. The north-lock button stood on the sheet's answers and the
+     Legend pill on its input. Both stay in reach, as they do for the Time
+     Machine: the pill docks at the top between the two button columns (its
+     open body ends above the sheet) and the north-lock button moves up
+     under the layers button. Not put away: the analyst's answers name
+     things on the map, and the Legend and the compass are how a person
+     reads them there.
+   3 THE LAYERS SHEET. The north-lock button stood on the sheet's right
+     column, on a row's on/off switch. It takes the strip of map the sheet
+     leaves, under the 2D / 3D switch (12,68): 12,120. The sheet is 320px
+     wide and leaves that strip from 388px up; on a narrower phone it gives
+     up the difference, so the strip is 68px at every width (at 360 the two
+     buttons stood 16px into the sheet). In space the same button is the
+     FLY HOME pill, too wide for that strip: there it is a round button
+     with its two words on two lines. Not while the search's own sheet is
+     open (that sheet covers the strip): the pair then rests on the layers
+     sheet's own 152px of scroll room, as before. This rule outranks the
+     Time Machine's and the analyst's, so with one of them open beside the
+     layers sheet the button still leaves the sheet's switches. */
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) {
+    left: 12px; right: 68px; transform: none; max-width: none;
+    height: 44px; padding: 0 0 0 8px; gap: 6px; font-size: 11px; line-height: 1.25;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) svg { flex: none; }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) > span {
+    flex: 1 1 auto; min-width: 0; max-width: none; white-space: normal;
+  }
+  /* the replayed instant moves to the second line as one piece (it is never broken inside the date) */
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) .vt-time-axis-at {
+    display: inline-block; overflow: visible; max-width: none;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-time-axis-badge:not(.vt-sim-clock-chip) .vt-time-axis-badge-live {
+    align-self: stretch; min-width: 44px; margin: -1px -1px -1px 0; padding: 0 10px;
+    border-radius: 0 7px 7px 0; font-size: 11px;
+  }
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-sim-clock-chip-stacked { top: 120px; }
+
+  .vt-map-page[data-vt-analyst-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }
+  .vt-map-page[data-vt-analyst-open="true"] .vt-legend-float:has(.vt-legend-body) { max-height: calc(100% - min(72%, 480px) - 46px); }
+  .vt-map-page[data-vt-analyst-open="true"] [data-vt-nav-fab] { top: 68px; bottom: auto; }
+
+  .vt-layer-panel { width: min(320px, calc(100vw - 68px)); }
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) [data-vt-nav-fab] { top: 120px; right: auto; bottom: auto; left: 12px; }
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-flyhome {
+    width: 44px; padding: 0; border-radius: 50%; white-space: normal; text-align: center; line-height: 1.15; letter-spacing: 0.5px;
+  }
 }

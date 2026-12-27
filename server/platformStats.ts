@@ -14,11 +14,11 @@
  */
 import fs from "fs";
 import path from "path";
-import zlib from "zlib";
 import readline from "readline";
 import { archiveBaseDir, coldDayFilesHeldInR2, PRIVATE_ARCHIVE_DIRS } from "./datacoreArchive";
 import { repoDataPath } from "./repoFiles";
 import { registerHeapGauge } from "./heapDiag";
+import { openFileStream } from "./gunzipStream";
 
 /** Archive dir -> registry layer id, where the names differ. */
 export const DIR_LAYER_MAP: Record<string, string> = {
@@ -78,8 +78,8 @@ export function listArchiveDirs(base = archiveBaseDir()): string[] {
 export function countFileLines(fp: string): Promise<number> {
   return new Promise((resolve) => {
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(fp);
-      if (fp.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(fp);
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       let n = 0;
       rl.on("line", (l) => { if (l.trim()) n++; });

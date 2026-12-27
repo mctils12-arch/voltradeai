@@ -290,3 +290,36 @@ test("CifpStore: total failure throws an honest error and backs off", async () =
   assert.ok(store.status().lastError);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("CifpStore.stage (G.2b, 2026-12-06): the next cycle is downloaded to disk without touching the served index, is not fetched twice, and survives the prune", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cifp-stage-"));
+  const now = Date.UTC(2026, 8, 30);
+  const cur = cycleAt(now);
+  const next = cycleAt(now, 1);
+  const urls: string[] = [];
+  const fetchImpl = (async (u: string | URL | Request) => {
+    urls.push(String(u));
+    return new Response(makeZip("FAACIFP18", FIXTURE), { status: 200 });
+  }) as typeof fetch;
+  const store = new CifpStore({ fetchImpl, now: () => now, dir, external: () => null });
+  const s = await store.stage(next);
+  assert.equal(s.ok, true);
+  assert.equal(s.bytes, FIXTURE.length);
+  assert.equal(store.isLoaded(), false, "staging builds no index");
+  assert.deepEqual(await store.stage(next), { ok: true, already: true });
+  assert.deepEqual(urls, [cifpZipUrl(next)]);
+  // loading the cycle in force prunes old cycles but keeps the staged next one
+  fs.mkdirSync(path.join(dir, "2601"));
+  const { cycle } = await store.get();
+  assert.equal(cycle.ident, cur.ident);
+  assert.ok(!fs.existsSync(path.join(dir, "2601")), "stale cycle pruned");
+  assert.ok(fs.existsSync(path.join(dir, next.ident, "FAACIFP18")), "the staged next cycle is kept");
+  assert.deepEqual(store.stagedIdents(), [cur.ident, next.ident]);
+  // a failed stage reports, leaves nothing behind, never throws
+  const bad = new CifpStore({ fetchImpl: (async () => new Response("x", { status: 503 })) as typeof fetch, now: () => now, dir: path.join(dir, "bad") });
+  const b = await bad.stage(next);
+  assert.equal(b.ok, false);
+  assert.match(String(b.error), /HTTP 503/);
+  assert.deepEqual(bad.stagedIdents(), []);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

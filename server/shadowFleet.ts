@@ -28,6 +28,7 @@ import {
   PartialCacheRegistry, FoldStatsTracker, StringInterner, histAdd, histMergeInto, histMedian,
   type CachedPartial, type FoldMode, type FoldStats, type SpeedHist,
 } from "./vesselArchiveFold";
+import { openFileStream } from "./gunzipStream";
 
 export interface ShadowZone { id: string; name: string; lat: number; lon: number; radius_km: number }
 
@@ -364,8 +365,8 @@ export function readVesselTracksAsync(windowHours: number, baseDir?: string, now
   });
   const readOne = (f: string) => new Promise<void>((resolve) => {
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(path.join(dir, f));
-      if (f.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(path.join(dir, f));
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (line) => {
         if (!line) return;

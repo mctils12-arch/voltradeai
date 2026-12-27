@@ -60,6 +60,8 @@ async function buildAll() {
   console.log("copying runtime datacore files into dist/ ...");
   await cp("datacore/manifests", "dist/datacore/manifests", { recursive: true });
   await cp("datacore/sentinel2/readings.jsonl", "dist/datacore/sentinel2/readings.jsonl");
+  // [PIPELINE 2026-12-16] imagery_weekly_job.py (repo root) reads the watched-site list
+  await cp("datacore/sites/strategic_sites.json", "dist/datacore/sites/strategic_sites.json");
   // QC-2 (2026-08-11): airportsIndex reads the OurAirports catalog at runtime
   await cp("datacore/aircraft/airports_min.json", "dist/datacore/aircraft/airports_min.json");
   await cp("datacore/aircraft/nasr_fixes.json", "dist/datacore/aircraft/nasr_fixes.json");
@@ -71,6 +73,8 @@ async function buildAll() {
   await cp("datacore/aircraft/nasr_airways.json", "dist/datacore/aircraft/nasr_airways.json");
   // [PRODUCT 2026-10-14] server/atcFrequencies.ts reads the NASR frequency table at runtime
   await cp("datacore/aircraft/nasr_atc.json", "dist/datacore/aircraft/nasr_atc.json");
+  // [REPAIR 2026-12-06] server/procCycleRollover.ts orders the plate pre-warm by FAA enplanement rank
+  await cp("datacore/aircraft/airport_rank_faa_cy2025.json", "dist/datacore/aircraft/airport_rank_faa_cy2025.json");
   // [PRODUCT 2026-10-19] server/clinicalTrialsTicker.ts loadSponsorIndex reads this via repoDataPath
   await cp("datacore/clinical_trials_sponsor_map.json", "dist/datacore/clinical_trials_sponsor_map.json");
   await cp("datacore/gem/ownership.json.gz", "dist/datacore/gem/ownership.json.gz");
@@ -103,6 +107,7 @@ async function buildAll() {
   // runtime (new /api/data/iron-steel-plants route) — added in the same PR,
   // same R14/2026-07-20 lesson, caught by the ratchet test below.
   await cp("datacore/gem/iron_steel_plants.json", "dist/datacore/gem/iron_steel_plants.json");
+  await cp("datacore/gem/position_fixes.json", "dist/datacore/gem/position_fixes.json");
   // [PRODUCT] server/gemChemicals.ts reads this via repoDataPath at runtime
   // (new /api/data/chemicals route) — added in the same PR, same
   // R14/2026-07-20 lesson, caught by the ratchet test below.

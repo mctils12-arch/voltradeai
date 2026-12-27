@@ -23,7 +23,7 @@ import type {
   Map as MapLibreMap,
 } from 'maplibre-gl';
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
-import { VT_PROJ_ELEV_GLSL } from '../glElev.js';
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -39,6 +39,7 @@ export const MODEL_VERT_SRC = (prelude: string, define: string): string => `#ver
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec3 a_pos;             // model space, ~[-1.2, 1.2]
 in vec3 a_normal;
 in vec3 a_color;
@@ -70,7 +71,7 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = projectTileFor3D(u_anchor.xy, vtProjElev(u_anchor.z, u_anchor.y));
+  vec4 anchor = vtProject3D(u_anchor.xy, u_anchor.z);
   vec3 p = u_rot * a_pos;
   // constant-pixel-size: clip-space offset scaled by w cancels perspective
   gl_Position = anchor + vec4(p.x * u_scaleClip / u_aspect, p.y * u_scaleClip, 0.0, 0.0) * anchor.w;
@@ -330,7 +331,8 @@ export class SatModelLayer implements CustomLayerInterface {
       gl.uniform4f(this.uProjClip,
         pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
     }
-    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, pd.projectionTransition);
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, customLayerTransition(this.map, pd));
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
 
     const h = gl.drawingBufferHeight || 1;

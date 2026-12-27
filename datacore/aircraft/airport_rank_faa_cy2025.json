@@ -1,0 +1,1409 @@
+{
+ "source": "FAA, Final CY2025 Enplanements at All Commercial Service Airports (by Rank), ACAIS, published 2026-09-24",
+ "url": "https://www.faa.gov/airports/planning_capacity/passenger_allcargo_stats/passenger/arp-cy2025-commercial-service-enplanements.xlsx",
+ "license": "US federal government work (public domain)",
+ "retrieved": "2026-12-06",
+ "note": "The first 200 rows by rank, as published. locid is the FAA location identifier, which is also the d-TPP metafile's apt_ident. Used only to order the plate cache pre-warm (server/procCycleRollover.ts). Refresh when FAA publishes final CY2026 (late August 2027).",
+ "airports": [
+  {
+   "rank": 1,
+   "locid": "ATL",
+   "st": "GA",
+   "name": "Hartsfield/Jackson Atlanta International",
+   "enplanements": 51459786
+  },
+  {
+   "rank": 2,
+   "locid": "DFW",
+   "st": "TX",
+   "name": "Dallas-Fort Worth International",
+   "enplanements": 41297009
+  },
+  {
+   "rank": 3,
+   "locid": "ORD",
+   "st": "IL",
+   "name": "Chicago O'Hare International",
+   "enplanements": 40680735
+  },
+  {
+   "rank": 4,
+   "locid": "DEN",
+   "st": "CO",
+   "name": "Denver International",
+   "enplanements": 39976695
+  },
+  {
+   "rank": 5,
+   "locid": "LAX",
+   "st": "CA",
+   "name": "Los Angeles International",
+   "enplanements": 36497303
+  },
+  {
+   "rank": 6,
+   "locid": "JFK",
+   "st": "NY",
+   "name": "John F Kennedy International",
+   "enplanements": 30792806
+  },
+  {
+   "rank": 7,
+   "locid": "MCO",
+   "st": "FL",
+   "name": "Orlando International",
+   "enplanements": 27999709
+  },
+  {
+   "rank": 8,
+   "locid": "LAS",
+   "st": "NV",
+   "name": "Harry Reid International",
+   "enplanements": 26531765
+  },
+  {
+   "rank": 9,
+   "locid": "MIA",
+   "st": "FL",
+   "name": "Miami International",
+   "enplanements": 26450972
+  },
+  {
+   "rank": 10,
+   "locid": "SFO",
+   "st": "CA",
+   "name": "San Francisco International",
+   "enplanements": 26251850
+  },
+  {
+   "rank": 11,
+   "locid": "CLT",
+   "st": "NC",
+   "name": "Charlotte/Douglas International",
+   "enplanements": 25873555
+  },
+  {
+   "rank": 12,
+   "locid": "SEA",
+   "st": "WA",
+   "name": "Seattle-Tacoma International",
+   "enplanements": 25417071
+  },
+  {
+   "rank": 13,
+   "locid": "PHX",
+   "st": "AZ",
+   "name": "Phoenix Sky Harbor International",
+   "enplanements": 25094817
+  },
+  {
+   "rank": 14,
+   "locid": "EWR",
+   "st": "NJ",
+   "name": "Newark Liberty International",
+   "enplanements": 23464492
+  },
+  {
+   "rank": 15,
+   "locid": "IAH",
+   "st": "TX",
+   "name": "George Bush Intcntl/Houston",
+   "enplanements": 23265028
+  },
+  {
+   "rank": 16,
+   "locid": "BOS",
+   "st": "MA",
+   "name": "General Edward Lawrence Logan International",
+   "enplanements": 21021153
+  },
+  {
+   "rank": 17,
+   "locid": "MSP",
+   "st": "MN",
+   "name": "Minneapolis-St Paul International/Wold-Chamberlain",
+   "enplanements": 17488261
+  },
+  {
+   "rank": 18,
+   "locid": "DTW",
+   "st": "MI",
+   "name": "Detroit Metro Wayne County",
+   "enplanements": 16294768
+  },
+  {
+   "rank": 19,
+   "locid": "LGA",
+   "st": "NY",
+   "name": "Laguardia",
+   "enplanements": 16278532
+  },
+  {
+   "rank": 20,
+   "locid": "FLL",
+   "st": "FL",
+   "name": "Fort Lauderdale/Hollywood International",
+   "enplanements": 15646752
+  },
+  {
+   "rank": 21,
+   "locid": "PHL",
+   "st": "PA",
+   "name": "Philadelphia International",
+   "enplanements": 14779849
+  },
+  {
+   "rank": 22,
+   "locid": "IAD",
+   "st": "VA",
+   "name": "Washington Dulles International",
+   "enplanements": 13859569
+  },
+  {
+   "rank": 23,
+   "locid": "SLC",
+   "st": "UT",
+   "name": "Salt Lake City International",
+   "enplanements": 13429128
+  },
+  {
+   "rank": 24,
+   "locid": "SAN",
+   "st": "CA",
+   "name": "San Diego International",
+   "enplanements": 12675684
+  },
+  {
+   "rank": 25,
+   "locid": "BNA",
+   "st": "TN",
+   "name": "Nashville International",
+   "enplanements": 12549304
+  },
+  {
+   "rank": 26,
+   "locid": "BWI",
+   "st": "MD",
+   "name": "Baltimore/Washington International Thurgood Marshall",
+   "enplanements": 12274134
+  },
+  {
+   "rank": 27,
+   "locid": "TPA",
+   "st": "FL",
+   "name": "Tampa International",
+   "enplanements": 12110427
+  },
+  {
+   "rank": 28,
+   "locid": "DCA",
+   "st": "VA",
+   "name": "Ronald Reagan Washington Ntl",
+   "enplanements": 12003594
+  },
+  {
+   "rank": 29,
+   "locid": "AUS",
+   "st": "TX",
+   "name": "Austin-Bergstrom International",
+   "enplanements": 10651727
+  },
+  {
+   "rank": 30,
+   "locid": "HNL",
+   "st": "HI",
+   "name": "Daniel K Inouye International",
+   "enplanements": 10430353
+  },
+  {
+   "rank": 31,
+   "locid": "MDW",
+   "st": "IL",
+   "name": "Chicago Midway International",
+   "enplanements": 9367712
+  },
+  {
+   "rank": 32,
+   "locid": "PDX",
+   "st": "OR",
+   "name": "Portland International",
+   "enplanements": 9054394
+  },
+  {
+   "rank": 33,
+   "locid": "DAL",
+   "st": "TX",
+   "name": "Dallas Love Field",
+   "enplanements": 8151354
+  },
+  {
+   "rank": 34,
+   "locid": "RDU",
+   "st": "NC",
+   "name": "Raleigh-Durham International",
+   "enplanements": 7670956
+  },
+  {
+   "rank": 35,
+   "locid": "STL",
+   "st": "MO",
+   "name": "St Louis Lambert International",
+   "enplanements": 7483526
+  },
+  {
+   "rank": 36,
+   "locid": "SMF",
+   "st": "CA",
+   "name": "Sacramento International",
+   "enplanements": 6805910
+  },
+  {
+   "rank": 37,
+   "locid": "HOU",
+   "st": "TX",
+   "name": "William P Hobby",
+   "enplanements": 6790274
+  },
+  {
+   "rank": 38,
+   "locid": "SJU",
+   "st": "PR",
+   "name": "Luis Munoz Marin International",
+   "enplanements": 6658037
+  },
+  {
+   "rank": 39,
+   "locid": "MSY",
+   "st": "LA",
+   "name": "Louis Armstrong New Orleans International",
+   "enplanements": 6221146
+  },
+  {
+   "rank": 40,
+   "locid": "MCI",
+   "st": "MO",
+   "name": "Kansas City International",
+   "enplanements": 5613974
+  },
+  {
+   "rank": 41,
+   "locid": "SNA",
+   "st": "CA",
+   "name": "John Wayne/Orange County",
+   "enplanements": 5521729
+  },
+  {
+   "rank": 42,
+   "locid": "RSW",
+   "st": "FL",
+   "name": "Southwest Florida International",
+   "enplanements": 5504420
+  },
+  {
+   "rank": 43,
+   "locid": "SJC",
+   "st": "CA",
+   "name": "Mineta San Jose International",
+   "enplanements": 5257421
+  },
+  {
+   "rank": 44,
+   "locid": "SAT",
+   "st": "TX",
+   "name": "San Antonio International",
+   "enplanements": 5237816
+  },
+  {
+   "rank": 45,
+   "locid": "IND",
+   "st": "IN",
+   "name": "Indianapolis International",
+   "enplanements": 5221447
+  },
+  {
+   "rank": 46,
+   "locid": "CLE",
+   "st": "OH",
+   "name": "Cleveland-Hopkins International",
+   "enplanements": 4855943
+  },
+  {
+   "rank": 47,
+   "locid": "PIT",
+   "st": "PA",
+   "name": "Pittsburgh International",
+   "enplanements": 4792035
+  },
+  {
+   "rank": 48,
+   "locid": "OAK",
+   "st": "CA",
+   "name": "Oakland San Francisco Bay",
+   "enplanements": 4532494
+  },
+  {
+   "rank": 49,
+   "locid": "CMH",
+   "st": "OH",
+   "name": "John Glenn Columbus International",
+   "enplanements": 4396625
+  },
+  {
+   "rank": 50,
+   "locid": "CVG",
+   "st": "KY",
+   "name": "Cincinnati/Northern Kentucky International",
+   "enplanements": 4366865
+  },
+  {
+   "rank": 51,
+   "locid": "DJT",
+   "st": "FL",
+   "name": "President Donald J Trump International",
+   "enplanements": 4257185
+  },
+  {
+   "rank": 52,
+   "locid": "JAX",
+   "st": "FL",
+   "name": "Jacksonville International",
+   "enplanements": 3719723
+  },
+  {
+   "rank": 53,
+   "locid": "ONT",
+   "st": "CA",
+   "name": "Ontario International",
+   "enplanements": 3473874
+  },
+  {
+   "rank": 54,
+   "locid": "OGG",
+   "st": "HI",
+   "name": "Kahului",
+   "enplanements": 3450472
+  },
+  {
+   "rank": 55,
+   "locid": "BDL",
+   "st": "CT",
+   "name": "Bradley International",
+   "enplanements": 3283397
+  },
+  {
+   "rank": 56,
+   "locid": "BUR",
+   "st": "CA",
+   "name": "Hollywood Burbank",
+   "enplanements": 3218222
+  },
+  {
+   "rank": 57,
+   "locid": "CHS",
+   "st": "SC",
+   "name": "Charleston AFB/International",
+   "enplanements": 3142402
+  },
+  {
+   "rank": 58,
+   "locid": "MKE",
+   "st": "WI",
+   "name": "General Mitchell International",
+   "enplanements": 2889040
+  },
+  {
+   "rank": 59,
+   "locid": "ANC",
+   "st": "AK",
+   "name": "Ted Stevens Anchorage International",
+   "enplanements": 2729285
+  },
+  {
+   "rank": 60,
+   "locid": "BOI",
+   "st": "ID",
+   "name": "Boise Air Trml/Gowen Field",
+   "enplanements": 2579647
+  },
+  {
+   "rank": 61,
+   "locid": "OMA",
+   "st": "NE",
+   "name": "Eppley Airfield",
+   "enplanements": 2565135
+  },
+  {
+   "rank": 62,
+   "locid": "ABQ",
+   "st": "NM",
+   "name": "Albuquerque International Sunport",
+   "enplanements": 2562028
+  },
+  {
+   "rank": 63,
+   "locid": "BUF",
+   "st": "NY",
+   "name": "Buffalo Niagara International",
+   "enplanements": 2533180
+  },
+  {
+   "rank": 64,
+   "locid": "RIC",
+   "st": "VA",
+   "name": "Richmond International",
+   "enplanements": 2481863
+  },
+  {
+   "rank": 65,
+   "locid": "ORF",
+   "st": "VA",
+   "name": "Norfolk International",
+   "enplanements": 2466474
+  },
+  {
+   "rank": 66,
+   "locid": "RNO",
+   "st": "NV",
+   "name": "Reno/Tahoe International",
+   "enplanements": 2420373
+  },
+  {
+   "rank": 67,
+   "locid": "MEM",
+   "st": "TN",
+   "name": "Frederick W Smith International/Memphis",
+   "enplanements": 2368014
+  },
+  {
+   "rank": 68,
+   "locid": "OKC",
+   "st": "OK",
+   "name": "Okc Will Rogers International",
+   "enplanements": 2242888
+  },
+  {
+   "rank": 69,
+   "locid": "SRQ",
+   "st": "FL",
+   "name": "Sarasota/Bradenton International",
+   "enplanements": 2242138
+  },
+  {
+   "rank": 70,
+   "locid": "SDF",
+   "st": "KY",
+   "name": "Louisville Muhammad Ali International",
+   "enplanements": 2237842
+  },
+  {
+   "rank": 71,
+   "locid": "GRR",
+   "st": "MI",
+   "name": "Gerald R Ford International",
+   "enplanements": 2127668
+  },
+  {
+   "rank": 72,
+   "locid": "PVD",
+   "st": "RI",
+   "name": "Rhode Island Tf Green International",
+   "enplanements": 2117401
+  },
+  {
+   "rank": 73,
+   "locid": "GEG",
+   "st": "WA",
+   "name": "Spokane International",
+   "enplanements": 2106307
+  },
+  {
+   "rank": 74,
+   "locid": "SAV",
+   "st": "GA",
+   "name": "Savannah/Hilton Head International",
+   "enplanements": 2064691
+  },
+  {
+   "rank": 75,
+   "locid": "KOA",
+   "st": "HI",
+   "name": "Ellison Onizuka Kona International at Keahole",
+   "enplanements": 2034749
+  },
+  {
+   "rank": 76,
+   "locid": "ELP",
+   "st": "TX",
+   "name": "El Paso International",
+   "enplanements": 1940314
+  },
+  {
+   "rank": 77,
+   "locid": "TUS",
+   "st": "AZ",
+   "name": "Tucson International",
+   "enplanements": 1891548
+  },
+  {
+   "rank": 78,
+   "locid": "LGB",
+   "st": "CA",
+   "name": "Long Beach (Daugherty Field)",
+   "enplanements": 1867498
+  },
+  {
+   "rank": 79,
+   "locid": "LIH",
+   "st": "HI",
+   "name": "Lihue",
+   "enplanements": 1822008
+  },
+  {
+   "rank": 80,
+   "locid": "TYS",
+   "st": "TN",
+   "name": "McGhee Tyson",
+   "enplanements": 1786752
+  },
+  {
+   "rank": 81,
+   "locid": "MYR",
+   "st": "SC",
+   "name": "Myrtle Beach International",
+   "enplanements": 1743132
+  },
+  {
+   "rank": 82,
+   "locid": "PSP",
+   "st": "CA",
+   "name": "Palm Springs International",
+   "enplanements": 1654109
+  },
+  {
+   "rank": 83,
+   "locid": "BHM",
+   "st": "AL",
+   "name": "Birmingham-Shuttlesworth International",
+   "enplanements": 1615940
+  },
+  {
+   "rank": 84,
+   "locid": "TUL",
+   "st": "OK",
+   "name": "Tulsa International",
+   "enplanements": 1597865
+  },
+  {
+   "rank": 85,
+   "locid": "DSM",
+   "st": "IA",
+   "name": "Des Moines International",
+   "enplanements": 1596784
+  },
+  {
+   "rank": 86,
+   "locid": "ALB",
+   "st": "NY",
+   "name": "Albany International",
+   "enplanements": 1573771
+  },
+  {
+   "rank": 87,
+   "locid": "SFB",
+   "st": "FL",
+   "name": "Orlando Sanford International",
+   "enplanements": 1553711
+  },
+  {
+   "rank": 88,
+   "locid": "PNS",
+   "st": "FL",
+   "name": "Pensacola International",
+   "enplanements": 1519799
+  },
+  {
+   "rank": 89,
+   "locid": "GSP",
+   "st": "SC",
+   "name": "Greenville Spartanburg International",
+   "enplanements": 1499920
+  },
+  {
+   "rank": 90,
+   "locid": "SYR",
+   "st": "NY",
+   "name": "Syracuse Hancock International",
+   "enplanements": 1415346
+  },
+  {
+   "rank": 91,
+   "locid": "BZN",
+   "st": "MT",
+   "name": "Bozeman Yellowstone International",
+   "enplanements": 1406833
+  },
+  {
+   "rank": 92,
+   "locid": "PIE",
+   "st": "FL",
+   "name": "St Pete-Clearwater International",
+   "enplanements": 1398845
+  },
+  {
+   "rank": 93,
+   "locid": "FAT",
+   "st": "CA",
+   "name": "Fresno Yosemite International",
+   "enplanements": 1394397
+  },
+  {
+   "rank": 94,
+   "locid": "ROC",
+   "st": "NY",
+   "name": "Frederick Douglass/Greater Rochester International",
+   "enplanements": 1385078
+  },
+  {
+   "rank": 95,
+   "locid": "PWM",
+   "st": "ME",
+   "name": "Portland International Jetport",
+   "enplanements": 1287041
+  },
+  {
+   "rank": 96,
+   "locid": "XNA",
+   "st": "AR",
+   "name": "Northwest Arkansas Ntl",
+   "enplanements": 1234923
+  },
+  {
+   "rank": 97,
+   "locid": "COS",
+   "st": "CO",
+   "name": "City of Colorado Springs Municipal",
+   "enplanements": 1230941
+  },
+  {
+   "rank": 98,
+   "locid": "MSN",
+   "st": "WI",
+   "name": "Dane County Regional/Truax Field",
+   "enplanements": 1226462
+  },
+  {
+   "rank": 99,
+   "locid": "VPS",
+   "st": "FL",
+   "name": "Eglin AFB/Destin-Ft Walton Beach",
+   "enplanements": 1221553
+  },
+  {
+   "rank": 100,
+   "locid": "HPN",
+   "st": "NY",
+   "name": "Westchester County",
+   "enplanements": 1198585
+  },
+  {
+   "rank": 101,
+   "locid": "PGD",
+   "st": "FL",
+   "name": "Punta Gorda",
+   "enplanements": 1140842
+  },
+  {
+   "rank": 102,
+   "locid": "LIT",
+   "st": "AR",
+   "name": "Bill and Hillary Clinton Ntl/Adams Field",
+   "enplanements": 1126047
+  },
+  {
+   "rank": 103,
+   "locid": "AVL",
+   "st": "NC",
+   "name": "Asheville Regional",
+   "enplanements": 1114820
+  },
+  {
+   "rank": 104,
+   "locid": "IWA",
+   "st": "AZ",
+   "name": "Mesa Gateway",
+   "enplanements": 1032493
+  },
+  {
+   "rank": 105,
+   "locid": "GSO",
+   "st": "NC",
+   "name": "Piedmont Triad International",
+   "enplanements": 1020112
+  },
+  {
+   "rank": 106,
+   "locid": "GUM",
+   "st": "GU",
+   "name": "Guam International",
+   "enplanements": 966278
+  },
+  {
+   "rank": 107,
+   "locid": "ECP",
+   "st": "FL",
+   "name": "Northwest Florida Beaches International",
+   "enplanements": 947007
+  },
+  {
+   "rank": 108,
+   "locid": "ILM",
+   "st": "NC",
+   "name": "Wilmington International",
+   "enplanements": 912516
+  },
+  {
+   "rank": 109,
+   "locid": "ICT",
+   "st": "KS",
+   "name": "Wichita Dwight D Eisenhower Ntl",
+   "enplanements": 909224
+  },
+  {
+   "rank": 110,
+   "locid": "HSV",
+   "st": "AL",
+   "name": "Huntsville International-Carl T Jones Field",
+   "enplanements": 843482
+  },
+  {
+   "rank": 111,
+   "locid": "EUG",
+   "st": "OR",
+   "name": "Mahlon Sweet Field",
+   "enplanements": 838572
+  },
+  {
+   "rank": 112,
+   "locid": "MDT",
+   "st": "PA",
+   "name": "Harrisburg International",
+   "enplanements": 810498
+  },
+  {
+   "rank": 113,
+   "locid": "STT",
+   "st": "VI",
+   "name": "Cyril E King",
+   "enplanements": 802734
+  },
+  {
+   "rank": 114,
+   "locid": "CID",
+   "st": "IA",
+   "name": "The Eastern Iowa",
+   "enplanements": 801353
+  },
+  {
+   "rank": 115,
+   "locid": "LEX",
+   "st": "KY",
+   "name": "Blue Grass",
+   "enplanements": 796256
+  },
+  {
+   "rank": 116,
+   "locid": "ISP",
+   "st": "NY",
+   "name": "Long Island MacArthur",
+   "enplanements": 790218
+  },
+  {
+   "rank": 117,
+   "locid": "SGF",
+   "st": "MO",
+   "name": "Springfield-Branson Ntl",
+   "enplanements": 766308
+  },
+  {
+   "rank": 118,
+   "locid": "EYW",
+   "st": "FL",
+   "name": "Key West International",
+   "enplanements": 760753
+  },
+  {
+   "rank": 119,
+   "locid": "MAF",
+   "st": "TX",
+   "name": "Midland International Air And Space Port",
+   "enplanements": 760636
+  },
+  {
+   "rank": 120,
+   "locid": "FSD",
+   "st": "SD",
+   "name": "Joe Foss Field",
+   "enplanements": 741643
+  },
+  {
+   "rank": 121,
+   "locid": "SBA",
+   "st": "CA",
+   "name": "Santa Barbara Municipal",
+   "enplanements": 740028
+  },
+  {
+   "rank": 122,
+   "locid": "HVN",
+   "st": "CT",
+   "name": "Tweed/New Haven",
+   "enplanements": 737789
+  },
+  {
+   "rank": 123,
+   "locid": "BTV",
+   "st": "VT",
+   "name": "Patrick Leahy Burlington International",
+   "enplanements": 709881
+  },
+  {
+   "rank": 124,
+   "locid": "ITO",
+   "st": "HI",
+   "name": "Hilo International",
+   "enplanements": 703669
+  },
+  {
+   "rank": 125,
+   "locid": "MHT",
+   "st": "NH",
+   "name": "Manchester Boston Regional",
+   "enplanements": 685594
+  },
+  {
+   "rank": 126,
+   "locid": "CAE",
+   "st": "SC",
+   "name": "Columbia Metro",
+   "enplanements": 662756
+  },
+  {
+   "rank": 127,
+   "locid": "RDM",
+   "st": "OR",
+   "name": "Roberts Field/Redmond Municipal",
+   "enplanements": 645569
+  },
+  {
+   "rank": 128,
+   "locid": "DAY",
+   "st": "OH",
+   "name": "James M Cox Dayton International",
+   "enplanements": 637571
+  },
+  {
+   "rank": 129,
+   "locid": "CHA",
+   "st": "TN",
+   "name": "Lovell Field",
+   "enplanements": 631853
+  },
+  {
+   "rank": 130,
+   "locid": "ATW",
+   "st": "WI",
+   "name": "Appleton International",
+   "enplanements": 628853
+  },
+  {
+   "rank": 131,
+   "locid": "JAN",
+   "st": "MS",
+   "name": "Jackson-Medgar Wiley Evers International",
+   "enplanements": 600350
+  },
+  {
+   "rank": 132,
+   "locid": "FAR",
+   "st": "ND",
+   "name": "Hector International",
+   "enplanements": 598611
+  },
+  {
+   "rank": 133,
+   "locid": "HRL",
+   "st": "TX",
+   "name": "Valley International",
+   "enplanements": 597403
+  },
+  {
+   "rank": 134,
+   "locid": "JAC",
+   "st": "WY",
+   "name": "Jackson Hole",
+   "enplanements": 572151
+  },
+  {
+   "rank": 135,
+   "locid": "LBB",
+   "st": "TX",
+   "name": "Lubbock Preston Smith International",
+   "enplanements": 570308
+  },
+  {
+   "rank": 136,
+   "locid": "MFE",
+   "st": "TX",
+   "name": "McAllen International",
+   "enplanements": 568312
+  },
+  {
+   "rank": 137,
+   "locid": "FAI",
+   "st": "AK",
+   "name": "Fairbanks International",
+   "enplanements": 563672
+  },
+  {
+   "rank": 138,
+   "locid": "GPI",
+   "st": "MT",
+   "name": "Glacier Park International",
+   "enplanements": 560572
+  },
+  {
+   "rank": 139,
+   "locid": "SBN",
+   "st": "IN",
+   "name": "South Bend International",
+   "enplanements": 551719
+  },
+  {
+   "rank": 140,
+   "locid": "MFR",
+   "st": "OR",
+   "name": "Rogue Valley International/Medford",
+   "enplanements": 536021
+  },
+  {
+   "rank": 141,
+   "locid": "PVU",
+   "st": "UT",
+   "name": "Provo Municipal",
+   "enplanements": 531126
+  },
+  {
+   "rank": 142,
+   "locid": "PSC",
+   "st": "WA",
+   "name": "Tri-Cities",
+   "enplanements": 525838
+  },
+  {
+   "rank": 143,
+   "locid": "MSO",
+   "st": "MT",
+   "name": "Missoula Montana",
+   "enplanements": 525225
+  },
+  {
+   "rank": 144,
+   "locid": "BIL",
+   "st": "MT",
+   "name": "Billings Logan International",
+   "enplanements": 503097
+  },
+  {
+   "rank": 145,
+   "locid": "FWA",
+   "st": "IN",
+   "name": "Fort Wayne International",
+   "enplanements": 486022
+  },
+  {
+   "rank": 146,
+   "locid": "CAK",
+   "st": "OH",
+   "name": "Akron-Canton Regional",
+   "enplanements": 470991
+  },
+  {
+   "rank": 147,
+   "locid": "ABE",
+   "st": "PA",
+   "name": "Lehigh Valley International",
+   "enplanements": 470198
+  },
+  {
+   "rank": 148,
+   "locid": "TVC",
+   "st": "MI",
+   "name": "Cherry Capital",
+   "enplanements": 462251
+  },
+  {
+   "rank": 149,
+   "locid": "RAP",
+   "st": "SD",
+   "name": "Rapid City Regional",
+   "enplanements": 443125
+  },
+  {
+   "rank": 150,
+   "locid": "TLH",
+   "st": "FL",
+   "name": "Tallahassee International",
+   "enplanements": 442104
+  },
+  {
+   "rank": 151,
+   "locid": "BGR",
+   "st": "ME",
+   "name": "Bangor International",
+   "enplanements": 437108
+  },
+  {
+   "rank": 152,
+   "locid": "GPT",
+   "st": "MS",
+   "name": "Gulfport-Biloxi International",
+   "enplanements": 435199
+  },
+  {
+   "rank": 153,
+   "locid": "BTR",
+   "st": "LA",
+   "name": "Baton Rouge Metro, Ryan Field",
+   "enplanements": 420519
+  },
+  {
+   "rank": 154,
+   "locid": "ROA",
+   "st": "VA",
+   "name": "Roanoke/Blacksburg Regional (Woodrum Field)",
+   "enplanements": 417158
+  },
+  {
+   "rank": 155,
+   "locid": "AMA",
+   "st": "TX",
+   "name": "Rick Husband Amarillo International",
+   "enplanements": 401948
+  },
+  {
+   "rank": 156,
+   "locid": "PIA",
+   "st": "IL",
+   "name": "General Downing - Peoria International",
+   "enplanements": 400503
+  },
+  {
+   "rank": 157,
+   "locid": "SBP",
+   "st": "CA",
+   "name": "San Luis Obispo County Regional",
+   "enplanements": 399302
+  },
+  {
+   "rank": 158,
+   "locid": "ACY",
+   "st": "NJ",
+   "name": "Atlantic City International",
+   "enplanements": 389051
+  },
+  {
+   "rank": 159,
+   "locid": "STS",
+   "st": "CA",
+   "name": "Charles M Schulz/Sonoma County",
+   "enplanements": 386629
+  },
+  {
+   "rank": 160,
+   "locid": "SHV",
+   "st": "LA",
+   "name": "Shreveport Regional",
+   "enplanements": 386509
+  },
+  {
+   "rank": 161,
+   "locid": "DAB",
+   "st": "FL",
+   "name": "Daytona Beach International",
+   "enplanements": 375353
+  },
+  {
+   "rank": 162,
+   "locid": "CRP",
+   "st": "TX",
+   "name": "Corpus Christi International",
+   "enplanements": 372988
+  },
+  {
+   "rank": 163,
+   "locid": "JNU",
+   "st": "AK",
+   "name": "Juneau International",
+   "enplanements": 369999
+  },
+  {
+   "rank": 164,
+   "locid": "ASE",
+   "st": "CO",
+   "name": "Aspen-Pitkin County/Sardy Field",
+   "enplanements": 360020
+  },
+  {
+   "rank": 165,
+   "locid": "GRB",
+   "st": "WI",
+   "name": "Green Bay/Austin Straubel International",
+   "enplanements": 357163
+  },
+  {
+   "rank": 166,
+   "locid": "CHO",
+   "st": "VA",
+   "name": "Charlottesville-Albemarle",
+   "enplanements": 355240
+  },
+  {
+   "rank": 167,
+   "locid": "IDA",
+   "st": "ID",
+   "name": "Idaho Falls Regional",
+   "enplanements": 350457
+  },
+  {
+   "rank": 168,
+   "locid": "FNT",
+   "st": "MI",
+   "name": "Bishop International",
+   "enplanements": 344343
+  },
+  {
+   "rank": 169,
+   "locid": "MLI",
+   "st": "IL",
+   "name": "Quad Cities International",
+   "enplanements": 342129
+  },
+  {
+   "rank": 170,
+   "locid": "MOB",
+   "st": "AL",
+   "name": "Mobile Regional",
+   "enplanements": 335385
+  },
+  {
+   "rank": 171,
+   "locid": "BQN",
+   "st": "PR",
+   "name": "Rafael Hernandez",
+   "enplanements": 335014
+  },
+  {
+   "rank": 172,
+   "locid": "MRY",
+   "st": "CA",
+   "name": "Monterey Regional",
+   "enplanements": 326154
+  },
+  {
+   "rank": 173,
+   "locid": "EGE",
+   "st": "CO",
+   "name": "Eagle County Regional",
+   "enplanements": 321903
+  },
+  {
+   "rank": 174,
+   "locid": "AGS",
+   "st": "GA",
+   "name": "Augusta Regional at Bush Field",
+   "enplanements": 319015
+  },
+  {
+   "rank": 175,
+   "locid": "MLB",
+   "st": "FL",
+   "name": "Melbourne Orlando International",
+   "enplanements": 313198
+  },
+  {
+   "rank": 176,
+   "locid": "BIS",
+   "st": "ND",
+   "name": "Bismarck Municipal",
+   "enplanements": 309651
+  },
+  {
+   "rank": 177,
+   "locid": "GJT",
+   "st": "CO",
+   "name": "Grand Junction Regional",
+   "enplanements": 309536
+  },
+  {
+   "rank": 178,
+   "locid": "PAE",
+   "st": "WA",
+   "name": "Seattle Paine Field International",
+   "enplanements": 305739
+  },
+  {
+   "rank": 179,
+   "locid": "LFT",
+   "st": "LA",
+   "name": "Lafayette Regional/Paul Fournet Field",
+   "enplanements": 293609
+  },
+  {
+   "rank": 180,
+   "locid": "GNV",
+   "st": "FL",
+   "name": "Gainesville Regional",
+   "enplanements": 288515
+  },
+  {
+   "rank": 181,
+   "locid": "DRO",
+   "st": "CO",
+   "name": "Durango-La Plata County",
+   "enplanements": 282549
+  },
+  {
+   "rank": 182,
+   "locid": "AEX",
+   "st": "LA",
+   "name": "Alexandria International",
+   "enplanements": 271793
+  },
+  {
+   "rank": 183,
+   "locid": "STX",
+   "st": "VI",
+   "name": "Henry E Rohlsen",
+   "enplanements": 264630
+  },
+  {
+   "rank": 184,
+   "locid": "MTJ",
+   "st": "CO",
+   "name": "Montrose Regional",
+   "enplanements": 254763
+  },
+  {
+   "rank": 185,
+   "locid": "TRI",
+   "st": "TN",
+   "name": "Tri-Cities",
+   "enplanements": 251070
+  },
+  {
+   "rank": 186,
+   "locid": "HDN",
+   "st": "CO",
+   "name": "Yampa Valley",
+   "enplanements": 229989
+  },
+  {
+   "rank": 187,
+   "locid": "EVV",
+   "st": "IN",
+   "name": "Evansville Regional",
+   "enplanements": 227895
+  },
+  {
+   "rank": 188,
+   "locid": "BLI",
+   "st": "WA",
+   "name": "Bellingham International",
+   "enplanements": 226185
+  },
+  {
+   "rank": 189,
+   "locid": "AVP",
+   "st": "PA",
+   "name": "Wilkes-Barre/Scranton International",
+   "enplanements": 221878
+  },
+  {
+   "rank": 190,
+   "locid": "CRW",
+   "st": "WV",
+   "name": "West Virginia International Yeager",
+   "enplanements": 220015
+  },
+  {
+   "rank": 191,
+   "locid": "SGU",
+   "st": "UT",
+   "name": "St George Regional",
+   "enplanements": 219286
+  },
+  {
+   "rank": 192,
+   "locid": "BFL",
+   "st": "CA",
+   "name": "Meadows Field",
+   "enplanements": 218742
+  },
+  {
+   "rank": 193,
+   "locid": "SAF",
+   "st": "NM",
+   "name": "Santa Fe Regional",
+   "enplanements": 204161
+  },
+  {
+   "rank": 194,
+   "locid": "MGM",
+   "st": "AL",
+   "name": "Montgomery Regional (Dannelly Field)",
+   "enplanements": 201158
+  },
+  {
+   "rank": 195,
+   "locid": "JQF",
+   "st": "NC",
+   "name": "Concord-Padgett Regional",
+   "enplanements": 195791
+  },
+  {
+   "rank": 196,
+   "locid": "BLV",
+   "st": "IL",
+   "name": "Scott AFB/Midamerica St Louis",
+   "enplanements": 192593
+  },
+  {
+   "rank": 197,
+   "locid": "GTF",
+   "st": "MT",
+   "name": "Great Falls International",
+   "enplanements": 186341
+  },
+  {
+   "rank": 198,
+   "locid": "MOT",
+   "st": "ND",
+   "name": "Minot International",
+   "enplanements": 179412
+  },
+  {
+   "rank": 199,
+   "locid": "LCK",
+   "st": "OH",
+   "name": "Rickenbacker International",
+   "enplanements": 170808
+  },
+  {
+   "rank": 200,
+   "locid": "BET",
+   "st": "AK",
+   "name": "Bethel",
+   "enplanements": 169624
+  }
+ ]
+}

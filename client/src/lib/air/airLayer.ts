@@ -36,7 +36,7 @@ import type {
 import { lonLatToMercator } from '../orbital/satBuffer.js';
 import { mercatorToSphere, mercatorZFromAltitude } from '../orbital/occlusion.js';
 import { MAX_AIR_GLIDE_SEC, airGlideDtSec, mercVelPerSec, shouldGlidePerFrame } from './airGlide.js';
-import { VT_PROJ_ELEV_GLSL } from '../glElev.js';
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameClip } from '../glElev.js';
 import { applyFeatureCap } from '../../render/layerContract.js';
 import { isOverloaded } from '../deviceTier.js';
 import { WEB_MERCATOR_CIRCUMFERENCE_M } from '../lod.js';
@@ -276,8 +276,8 @@ vec4 airWorldVertex(vec4 anchor, vec2 xy, float altM, float headingDeg, float cl
   float mPerMerc = ${WEB_MERCATOR_CIRCUMFERENCE_M.toFixed(3)} / cosh(3.14159265 * (1.0 - 2.0 * xy.y));
   float stepM = max(mppSeed * 20.0, 1.0);
   float stepMerc = stepM / mPerMerc;
-  vec4 e = projectTileFor3D(xy + vec2(stepMerc, 0.0), vtProjElev(altM, xy.y));
-  vec4 n = projectTileFor3D(xy - vec2(0.0, stepMerc), vtProjElev(altM, xy.y - stepMerc));
+  vec4 e = vtProject3D(xy + vec2(stepMerc, 0.0), altM);
+  vec4 n = vtProject3D(xy - vec2(0.0, stepMerc), altM);
   float pxPerM = 0.0;
   if (anchor.w > 0.0) {
     vec2 an = anchor.xy / anchor.w;
@@ -292,7 +292,7 @@ vec4 airWorldVertex(vec4 anchor, vec2 xy, float altM, float headingDeg, float cl
   vec3 upW = vec3(-sin(h) * sin(g), -cos(h) * sin(g), cos(g));
   vec3 o = (local.x * rightW + local.y * fwdW + local.z * upW) * unitM; // east, north, up (m)
   vec2 vxy = xy + vec2(o.x, -o.y) / mPerMerc;                            // mercator y grows south
-  return projectTileFor3D(vxy, vtProjElev(altM + o.z, vxy.y));
+  return vtProject3D(vxy, altM + o.z);
 }
 `;
 
@@ -513,7 +513,7 @@ export function pickNearestAircraftScreen(
  */
 export function pickNearestAircraftScreenMercator(
   inst: Float32Array | null,
-  matrix: ArrayLike<number>,
+  matrix: ArrayLike<number> | FrameProjection,
   altScale: number,
   clickX: number,
   clickY: number,
@@ -532,11 +532,21 @@ export function pickNearestAircraftScreenMercator(
     const py = glidedY(inst, base, dtSec);
     // pd.mainMatrix consumes MERCATOR-unit z, never meters (see
     // mercatorZFromAltitude — meters produced w ≈ −10⁹ garbage)
-    const pz = mercatorZFromAltitude(inst[base + 2] * altScale, py);
-    const w = matrix[3] * px + matrix[7] * py + matrix[11] * pz + matrix[15];
-    if (!(w > 0)) continue;
-    const cx = (matrix[0] * px + matrix[4] * py + matrix[8] * pz + matrix[12]) / w;
-    const cy = (matrix[1] * px + matrix[5] * py + matrix[9] * pz + matrix[13]) / w;
+    let w: number, cx: number, cy: number;
+    if (matrix instanceof FrameProjection) {
+      // the globe→mercator band: the shader's own blend (vtProject3D)
+      const c = projectFrameClip(matrix, px, py, inst[base + 2] * altScale, _pickClip);
+      w = c[2];
+      if (!(w > 0)) continue;
+      cx = c[0] / w;
+      cy = c[1] / w;
+    } else {
+      const pz = mercatorZFromAltitude(inst[base + 2] * altScale, py);
+      w = matrix[3] * px + matrix[7] * py + matrix[11] * pz + matrix[15];
+      if (!(w > 0)) continue;
+      cx = (matrix[0] * px + matrix[4] * py + matrix[8] * pz + matrix[12]) / w;
+      cy = (matrix[1] * px + matrix[5] * py + matrix[9] * pz + matrix[13]) / w;
+    }
     const dx = ((cx + 1) / 2) * width - clickX;
     const dy = ((1 - cy) / 2) * height - clickY;
     const d2 = dx * dx + dy * dy;
@@ -544,6 +554,8 @@ export function pickNearestAircraftScreenMercator(
   }
   return best;
 }
+
+const _pickClip = new Float64Array(3);
 
 /** Silhouette length on screen in px (the focused-traffic size at z8+). */
 export const AIR_PIXELS = 30;
@@ -554,6 +566,7 @@ export const AIR_VERT_SRC = (prelude: string, define: string): string => `#versi
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 ${AIR_WORLD_GLSL}
 in vec4 a_local;           // mesh vertex: x right wing, y nose, z up (local units), w face shade
 in float a_altFrac;        // per-vertex altitude fraction: 1 for meshes;
@@ -599,7 +612,7 @@ void main() {
     }
   }
 #endif
-  vec4 anchor = projectTileFor3D(g_xy, vtProjElev(a_inst.z * u_altScale * a_altFrac, g_xy.y));
+  vec4 anchor = vtProject3D(g_xy, a_inst.z * u_altScale * a_altFrac);
   // WORLD-SPACE ATTITUDE (2026-10-14, owner report: "the nose ... changes as
   // I move around ... show a nose up or nose down"). v1.0.1062 pointed a flat,
   // screen-facing cutout along the projected path: right for the direction,
@@ -683,6 +696,8 @@ export class AirLayer implements CustomLayerInterface {
   private overloadParity = false; // alternate-tick skip while deviceTier reports overload
   private static readonly MAX_FAIL_STREAK = 5;
   private lastMainMatrix: Float32Array | null = null;
+  /** this frame's projection as drawn (band-blended), for CPU picks */
+  private readonly frame = new FrameProjection();
   private lastTransition = 0;
   // GLIDE anchor: clock reading (this.now domain, ms) at which the current
   // instance buffer's positions were received — set by the parent via
@@ -837,9 +852,17 @@ export class AirLayer implements CustomLayerInterface {
    *  tilt a cruising plane renders displaced from its ground point by its
    *  altitude, so ground-mercator picking missed it (2026-07-20 report:
    *  "you cant click on planes, they only work overhead"). */
-  getMercatorProjection(): Float32Array | null {
+  getMercatorProjection(): Float32Array | FrameProjection | null {
     if (!this.lastMainMatrix || this.lastTransition > 0.999) return null;
-    return this.lastMainMatrix;
+    // inside the globe→mercator band the drawn position is the BLEND of the
+    // two projections (glElev vtProject3D): hand the pick the whole frame
+    return this.lastTransition > 0 ? this.frame : this.lastMainMatrix;
+  }
+
+  /** The projection transition the shader drew with last frame: MapLibre's
+   *  globeness through the globe→mercator band (B1), 0 flat (harness seam) */
+  getDrawTransition(): number {
+    return this.lastTransition;
   }
 
   /** The altitude scale the shader is currently drawing with (terrain
@@ -882,7 +905,11 @@ export class AirLayer implements CustomLayerInterface {
     // instances EXACTLY like the shader (altitude included)
     if (!this.lastMainMatrix) this.lastMainMatrix = new Float32Array(16);
     this.lastMainMatrix.set(pd.mainMatrix as ArrayLike<number>);
-    this.lastTransition = pd.projectionTransition;
+    // B1: MapLibre's own globeness, not the 1 it hands custom layers for the
+    // whole band — the silhouettes blend with the terrain under them
+    const trans = customLayerTransition(this.map, pd);
+    this.lastTransition = trans;
+    this.frame.capture(pd, trans);
     if (this.uProjMatrix) gl.uniformMatrix4fv(this.uProjMatrix, false, pd.mainMatrix);
     if (this.uProjTile) {
       gl.uniform4f(this.uProjTile,
@@ -893,7 +920,7 @@ export class AirLayer implements CustomLayerInterface {
       gl.uniform4f(this.uProjClip,
         pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
     }
-    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, pd.projectionTransition);
+    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, trans);
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
 
     if (this.uAltScale) gl.uniform1f(this.uAltScale, this.altScale);

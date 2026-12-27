@@ -1,0 +1,104 @@
+{
+ "built": "2026-12-08",
+ "as_of": {
+  "eia": "2026-12-08",
+  "sodir": "2026-12-08",
+  "osm": "2026-12-08T00:12:06Z"
+ },
+ "attribution": "US EIA (public domain); Norwegian Offshore Directorate (NLOD 2.0); \u00a9 OpenStreetMap contributors (ODbL)",
+ "substance_order": [
+  "crude",
+  "oil",
+  "products",
+  "gas",
+  "ngl",
+  "oil_gas",
+  "co2",
+  "hydrogen"
+ ],
+ "status_order": [
+  "operating",
+  "inactive",
+  "planned"
+ ],
+ "zoom": {
+  "major": 0,
+  "trunk": 4,
+  "local": 7,
+  "distribution": 9,
+  "max": 9
+ },
+ "summary": {
+  "count": 145793,
+  "by_source": {
+   "eia": 12490,
+   "sodir": 84,
+   "osm": 133219
+  },
+  "by_substance": {
+   "crude": 226,
+   "oil": 29035,
+   "products": 3662,
+   "gas": 110551,
+   "ngl": 1171,
+   "oil_gas": 820,
+   "co2": 105,
+   "hydrogen": 223
+  },
+  "by_status": {
+   "operating": 145620,
+   "inactive": 109,
+   "planned": 64
+  },
+  "km_by_source": {
+   "eia": 566652,
+   "sodir": 12898,
+   "osm": 980324
+  },
+  "km_by_substance": {
+   "crude": 73140,
+   "oil": 215101,
+   "products": 118770,
+   "gas": 1056884,
+   "ngl": 85529,
+   "oil_gas": 5320,
+   "co2": 3268,
+   "hydrogen": 1863
+  },
+  "trunk": 44756,
+  "major": 10976,
+  "total_km": 1559874,
+  "vertices": 3284589
+ },
+ "sources": {
+  "eia": {
+   "layers": {
+    "Hydrocarbon Gas Liquids (HGL) Pipelines": 133,
+    "Petroleum Products Pipelines": 329,
+    "Crude Oil Trunk Pipelines": 236,
+    "Natural Gas Interstate and Intrastate Pipelines": 32961
+   },
+   "pieces": 33753,
+   "lines_after_joining_touching_pieces": 12490,
+   "server": "https://arcgis.netl.doe.gov/server/rest/services/Hosted/EIA_pipeline_data/FeatureServer"
+  },
+  "sodir": {
+   "features": 83,
+   "server": "https://factmaps.sodir.no/api/rest/services/DataService/Data/FeatureServer/6100"
+  },
+  "osm": {
+   "ways_fetched": 144567,
+   "substance_not_decoded": 1,
+   "no_geometry": 0,
+   "decoded": 144566,
+   "dropped_repeats_eia": 11252,
+   "dropped_repeats_sodir": 95,
+   "kept": 133219,
+   "tiles": 162,
+   "mirrors": [
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+   ]
+  }
+ },
+ "tiles_bytes": 20719181
+}

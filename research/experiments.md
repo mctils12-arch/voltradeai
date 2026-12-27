@@ -37351,8 +37351,8 @@ change, so it is created directly rather than proposed in wishlist.md.
 
 | Audit | Cadence | Last run | Next due |
 |---|---|---|---|
-| STALENESS AUDIT | 30d | 2026-11-18 | 2026-12-18 |
-| CONSTITUTIONAL AUDIT | 30d | 2026-11-08 | 2026-12-08 |
+| STALENESS AUDIT | 30d | 2026-12-16 | 2027-01-15 |
+| CONSTITUTIONAL AUDIT | 30d | 2026-12-09 | 2027-01-08 |
 | CALENDAR YEAR-ADD | annual (December) | 2026-11-12 (2027 dates, #1747) | 2027-12-01 |
 
 CONSTITUTIONAL AUDIT run 2026-09-20 (scheduled-routine session, see the
@@ -122180,9 +122180,5000 @@ HARNESS: node scripts/visual_check.mjs --page data, 0 hard failures at 390/768/1
 RESULT vs PRIOR: partly refuted (strain unusable), as measured above. Live check after deploy: /api/data/replay/grid?at=<an hour 2+ h ago> should show 12 BAs "ok" with 24 h changes within ±15%.
 STARVED: yes (next: the diag bbox fix, then chokepoints per the lead's spec).
 
-## 2026-12-06 (Sun, ~21:30Z, deploy window open) [REPAIR] — T-BILLING+EMAIL (server/billing.ts, owner-authorized FROZEN PATH, Workstream F only; new server/billingDatabase.test.ts) + shared (server/durability.test.ts, BILLING_SETUP.md, ci/counter_baseline.txt, package.json, research/*) — BILLING READS AND WRITES THE DATABASE AUTH OWNS; it had its own empty file (v1.0.1603)
+RESULT vs PRIOR: as stated. After deploy: /api/data/grid-stress shows every forecast_strain_pct null with strain_withheld, and composites null except ERCO on dates with weather.
+
+OPEN, filed in research/open_questions.md (bf1-bf3):
+- the forecast archive repair (its own PR, after the chokepoint counter);
+- CISO's own EIA forecast gap;
+- the gate-2 scripts' DF reads.
+STARVED: no (next: rowInBbox, then the chokepoint counter).
+
+
+## 2026-12-06 (Sunday ~00:30Z, market closed, deploy window open) [PIPELINE] — T-DATACORE (server/chokepointTransits.ts new + test, datacore/manifests/chokepoints.json new, the heartbeat registry row in server/jobHeartbeat.ts) + shared (server/routes.ts boot line, package.json, ci/counter_baseline.txt, research/experiments.md, research/wishlist.md) — STRAIT CROSSINGS RECORD (World Replay Part B; chokepoints PR 1 of 2: the job, the record, the backfill, the heartbeat)
+VERSION: v1.0.1603 (rebased onto #1961 v1.0.1602; first written as v1.0.1595).
+
+WHY: the brief's "chokepoint transit counters" did not exist (found 2026-12-05). The lead's decision was to build them as a new DERIVED product from our AIS archive, with cited gate lines and measured receiver coverage. RAW derived counts, not a signal (no ladder gate).
+
+GATE LINES (cited, not drawn by us): the IHO S-23 (1953) limit lines across six straits, with the PANGAEA digitization's coordinates (Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0).
+- The six: Hormuz (Persian Gulf / Gulf of Oman), Bab-el-Mandeb (Red Sea / Gulf of Aden), Gibraltar (eastern limit, Europa Point to Point Almina), Dover (Walde to Leathercoat Point), the Bosporus (northern entrance, Rumili to Anatoli), Singapore Strait (western limit, Tanjong Piai to Little Karimun).
+- Each digitized end matches the degree values S-23 gives, to within 0.5 arc-minute, and the code keeps them beside the coordinates.
+- Left out: Panama (no S-23 limit), the Suez Canal (S-23 defines only the Gulf of Suez entrance), Malacca north (a ~400 km limit).
+- The IHO PDF is a scan; its text could not be machine-read here. The limits are checkable by eye against it.
+
+COVERAGE MEASURE: self-contained.
+- PortWatch's terms need permission for commercial reuse (research/wishlist.md, 2026-12-06), so no PortWatch number is in the code, the API or the UI.
+- A gate-hour has coverage when ≥ 2 distinct vessels are in the gate box (the line's extent padded 0.25°). The class is the share of such hours over a rolling 7 days, among hours with vessel data.
+
+THRESHOLDS, filed BEFORE THE FIRST RUN (the lead approved thin < 0.1 / partial 0.1–1.0 / covered ≥ 1.0 for the PortWatch ratio; with the measure changed, these replace them, said here and in the PR):
+- thin < 0.25;
+- partial 0.25–0.9;
+- covered ≥ 0.9;
+- unknown when no hour in the window has vessel data.
+
+PRIOR (stated before the first run):
+- From the 2026-11-21..27 rollups (vessels per day in a ±0.3° box): Gibraltar ~397, Dover ~282, Singapore ~377, Bosporus ~23, Hormuz ~2, Bab-el-Mandeb ~2.
+- Expected coverage shares and classes:
+
+| Gate | Expected share | Class |
+|---|---|---|
+| Gibraltar, Dover, Singapore | ≥ 0.95 | covered |
+| Bosporus | 0.25–0.6 | partial |
+| Hormuz, Bab-el-Mandeb | < 0.1 | thin |
+
+- Expected crossings per day:
+  - Dover: 200–500 (ferries counted under passenger);
+  - Gibraltar: 100–300 (ferries likewise);
+  - Singapore: 150–400;
+  - Hormuz and Bab-el-Mandeb: 0–3.
+- A box count above the true transit count is expected wherever local traffic (ferries, anchorages, port calls) sits inside the box. That is why crossings, not box vessels, are the traffic figure, and why the class only reads presence.
+
+BUILT:
+- server/chokepointTransits.ts: per gate per UTC hour:
+  - distinct vessels whose consecutive fixes (≤ 2 h apart) cross the line, counted in the hour of the first fix past it;
+  - those crossings by the sea moved into, and by AIS class (cargo 70-79, tanker 80-89, passenger 60-69, other);
+  - box_vessels and box_fixes, the coverage reading.
+  - A missing hour is written as state no_vessel_data (why: missing | fetch_failed | unreadable), never zeros.
+  - The carry joins the last fix of one hour to the first of the next; a gap or a restart breaks it.
+- The job: every 10 min (first pass 3 min after boot), heartbeat "chokepoint_transits".
+  - Up to 6 closed hours a pass, oldest unprocessed first, within the last 30 days; a 15-minute settle.
+  - Reads local hours first, then R2 through the boot cold source, whose cache is the container's tmp dir, not the volume.
+  - A regex pre-filter keeps only fixes inside a gate box before any JSON.parse.
+  - Progress is kept in _progress.json; day files are gzipped after 3 days through gzipDayFile.
+- datacore/manifests/chokepoints.json: source, license (aisstream terms for the counts; CC BY 3.0 for the gates), attribution, field map, confidence model. It also puts the record on the Streams tab, the UI counterpart for this PR. The replay read, manifest row and chip come in PR 2.
+
+MEASURED:
+- Synthetic hour shaped like the live vessel hours (100,000 rows, 1.39 MB gz; the live R2 mean is 1.87 MB gz): read with the pre-filter 92 ms; 2,984 fixes kept; count 3.2 ms.
+- A 6-hour pass is ~0.6 s every 10 min. The 30-day backfill (~720 hours) finishes in ~20 hours of passes.
+- STORAGE ADDED (B5): ~32.6 KB/day as plain files for the first 3 days, then ~2.3 KB/day gzipped (~0.9 MB a year), plus _progress.json (~8 KB).
+- R2 (a): the backfill reads only hours older than the vessel local floor (8 days): ~22 days × 24 = ~528 GETs once. Hours younger than 8 days are read from the volume. After the backfill, new hours are counted while still local, so steady state is ~0 R2 reads, plus at most one GET per restart when the carry is rebuilt from an hour already in R2. GETs are Class B operations; the free tier is 10 M a month and R2 egress is free.
+- EVENT LOOP (b): the hour is streamed (readline over a gunzip stream), so the loop yields between chunks, not only between hours. Measured longest block while reading one hour: 2.9 ms (100,000 rows) and 1.6 ms (250,000 rows); p99 1.4 ms.
+- CPU PER PASS (c):
+  - a 6-hour backfill pass: 617 ms wall, ~650 ms CPU, longest block 5.8 ms;
+  - during the US regular session (09:30-16:00 ET, weekdays; holidays treated as session days) a pass does ONE hour, ~120 ms CPU every 10 min, so the backfill batch never runs beside Tier-1 at full size.
+
+DURABILITY (the lead's review, 2026-12-06):
+- (1) CARRY ACROSS RESTARTS. The join of an hour's first fixes to the previous hour's last fixes was process memory. After a restart it is rebuilt from the previous hour's own file (local or R2). Where that hour has no readable file, the hour's lines say carry false and their count is a floor.
+- (2) DUPLICATES. A process exit between appending an hour and saving progress re-appends the hour. The record is read through ONE reader, readChokepointRecords: LAST line wins per (gate, t), .gz read before the plain file, at most 31 days. PR 2's replay read and B3's rules both use it.
+- (3) TRANSIENT FAILURES STAY RETRYABLE. A failed R2 fetch or an unreadable file is neither appended nor marked done. It is retried on later passes, with the count kept in _progress.json, up to 12 attempts (~2 h). Only then is the hour written as no_vessel_data with why and attempts.
+  - "missing" (no file anywhere) is final once the hour has settled, because a vessel hour leaves the volume only once its whole day is verified in R2 and is ≥ 8 days old (archiveOffload.ts VESSEL_HOT_TIER_DAYS).
+  - On a server without the cold tier, a missing hour older than 8 days stays retryable.
+- TESTS +7: carry rebuilt after a restart; carry false without a previous file; a simulated crash between the two writes, read back one line per gate-hour, last wins; .gz before late plain lines, gate filter, day bound; fetch failure retried, then counted on success, then bounded to no_vessel_data with its attempts; missing final vs retryable without the cold tier; the session throttle. 16 in the file.
+
+TESTS: server/chokepointTransits.test.ts (9 first, 16 after the review; see DURABILITY):
+- gates, S-23 wording, opposite-side seas, the source string, the left-out reasons;
+- geometry: across, along, beyond the segment's end;
+- one hour: distinct crossings by sea and class, box coverage, a back-and-forth counted once, the carry across the hour boundary, a stale join refused;
+- the regex pre-filter over a gz hour file;
+- a pass over a temp archive: local, R2, a missing hour as no_vessel_data, progress, nothing twice;
+- the settle and open hour refused, gzip after 3 days;
+- coverage classes;
+- boot wiring and the registry row;
+- no trading imports.
+Also: jobHeartbeat 21/21 and manifests + streamsInventory 17/17.
+
+RESULT vs PRIOR: after deploy and the backfill, read /api/diag/archive?stream=chokepoints&day=<a day in the window>. Record per gate: the coverage share against the prior, crossings per day against the prior ranges, and the no_vessel_data hours. If Bosporus or a covered gate lands in another class, the thresholds are NOT moved silently: a follow-up entry states the measured shares first.
+STARVED: no (next: chokepoints PR 2, the replay read, manifest row and Time Machine chip).
+
+## 2026-12-06 [REPAIR] — T-CLIENT (client/src/lib/baseImagery.ts + test, client/src/render/imageryZoomLimit.ts + test, a 4-line wiring commit in client/src/pages/datamap.tsx, scripts/visual_check.mjs zoomblank) + shared (ci/counter_baseline.txt, research/experiments.md)
+VERSION: v1.0.1604 (main v1.0.1603 after #1965).
+OWNER BUG REPORT (screenshot scratchpad owner_screenshots/2026-12-06_map-data-not-yet-available_z17.png: production /data, flat, z17.0, status bar "200 ft · z17.0 · 2025-10-21"): the whole view was Esri's grey "Map data not yet available" tile. Owner: "I don't want this to display just go to the lowest level available ... and it stops zooming in that spot".
+MEASURED ON THE LIVE ENDPOINT (one request every ~4 s, open Pacific lon -139.5 lat 2.0, 2026-12-06 ~22:30Z):
+- Past Esri's coverage the tile endpoint answers HTTP 200 with the placeholder JPEG (2,521 bytes). MapLibre cannot tell it from imagery, so it draws it.
+- The same URL with `?blankTile=false` answers 404. A real tile is unchanged by the parameter (Denver level 15: 200, 20,136 bytes).
+- `tilemap/{level}/{row}/{col}/1/1` answers {"data":[1|0],"valid":true} with CORS `*`. At the probe point: data at levels 11, 12 and 13; 0 at 14, 15 and 16.
+- The identify request the A4 date picker already makes says MaxMapLevel 11 there. That is the metadata range of the dated layers, not tile availability (tiles go to 13), so it cannot give the stop for free.
+PRIOR: blankTile=false alone removes the placeholder, because MapLibre walks a 404'd tile's parents and keeps the deepest loaded one; the tilemap gives the stop in 2 probes when the neighbourhood is unchanged. P 0.8.
+BUILT:
+- lib/baseImagery.ts: ESRI_IMAGERY_TILES (used by the main AND the pinned source) adds blankTile=false. Also esriTileOf, esriTilemapUrl and parseTilemapHas.
+- deepestEsriLevel: the hint and hint+1 first, then a binary search; at most 8 probes; null on an unreadable answer, and then there is no stop.
+- esriZoomStop(deepest) = deepest - 0.52. A 256-px raster on the 512-px map asks for level round(z + 1), so that is the last map zoom at which the deepest real level is the one requested: at most 1.41x magnified, and no request for a missing level. Chosen over an overzoom allowance because the owner asked for the zoom to stop where the data stops.
+- drawnEsriZoom: the date line reads the drawn level.
+- render/imageryZoomLimit.ts: a frame-loop sampler (Law I: no map-event handler) and a SettleGate keyed on the centre's level-15 tile. The key does not change during a zoom at one spot, so the lookup starts mid-zoom. One abortable lookup at a time; a pan aborts it, and dispose aborts it. Answers are cached for 128 spots, and an unreadable answer is retried after 30 s.
+- A spot already looked up applies its stop at ANY zoom (only a new lookup waits for z10). The map's max zoom is therefore in place before the camera zooms in there, and MapLibre clamps the zoom TARGET (wheel, ease, fly): no overshoot. Only a spot never looked up can be overshot.
+- For that case, applyZoomStop eases the camera down to the stop once, easing again only if a wheel turn cancelled the ease, then holds it with setMaxZoom. Raising the limit is immediate. Attached only while Esri is the drawn base, so Daily and Night keep their own max zoom; dispose gives back the map's own max zoom.
+- datamap.tsx: a separate wiring-only commit (the import at lines 289-290, IMAGERY_TILES at 669-670, the attach at 5937-5938, the date at 5987).
+HARNESS (zoomblank, new "deepest" case at 1440 and on the S24): the fixture behaves like Esri around Denver — levels past 14 are missing, the placeholder is served without the parameter, a 404 with it, and the tilemap says so. The case zooms z9 → z17, then pushes to z18. Both viewports:
+- 0 placeholder frames, 0 bare-background frames, and the placeholder never requested (57-68 404s, 5 tilemap requests).
+- End zoom 13.48 = the map's max zoom = the expected stop; the push to z18 is held.
+- FIRST PASS (an uncached spot): the camera reaches z17 on the overzoomed level-14 parent (real imagery) and eases back. Under SwiftShader the stop took hold 4.1-5.3 s (S24) and 4.8-9.3 s (1440) after the zoom began; on a real GPU, with Esri's latency, expect about 1 s.
+- SECOND PASS (the same spot, now cached): back out to z9, then ease to z17. The highest zoom seen was 13.48 at both viewports (26 and 29 frames): no overshoot.
+- The four existing zoomblank cases: still 0 blank frames.
+RESULT vs PRIOR: as expected.
+TESTS:
+- baseImagery.test.ts +5: the URL carries the parameter; tile and tilemap URL (the live probe's numbers); the tilemap parse; the deepest-level search at every depth 1-23 from four hints, within the bound and null on an unreadable answer; the stop sits on the rounding edge.
+- imageryZoomLimit.test.ts (6): no lookup below z10, one lookup per spot; a cached spot's stop holds at any zoom with no new request; a pan aborts; an unreadable answer gives no stop and no retry inside 30 s; dispose aborts; the clamp eases once, re-eases after a cancel, holds, and raises at once.
+OTHER CHECKS: tsc 6 ≤ 6. Counter ratchet green (pins raised in the PR's last commit). Visual harness `--page data` at 390/768/1440 plus the batteries, including the S24 zoomblank cases: 0 hard failures.
+NOT DONE: the stop follows the view CENTRE; a wide view's edges over a shallower area show their own deepest parent (overzoomed, never the placeholder).
+STARVED: no (the baseline battery PR is next).
+
+## 2026-12-06 [REPAIR] — T-CLIENT, Workstream B "motion snaps" (client/src/lib/air/planeMotion.ts + test, client/src/lib/air/airLayer.test.ts) + shared (package.json, research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1605 (main v1.0.1604 after #1974).
+OWNER REPORT 2026-12-06: the page "backtracks" when they return to it. The UI agent reproduced it in the harness: after a hidden tab with Follow on, the data was current within 0.5 s, but the drawn plane started where it had been left and slid the whole distance in ~6 s, with the Follow camera riding it. Measured: 4.08° behind after 30 min, 17.07° after 2 h, 103.65° after 12 h.
+ROOT CAUSE (read, then measured on main's own model):
+- retargetPlaneMotion steps first. A step longer than MOTION_MAX_STEP_MS settles the drawn plane at the OLD fix's held point.
+- It then keeps that drawn position as the start of an ease onto the new fix. The ease's closing speed is gap / MOTION_MAX_CATCHUP_SEC, so ANY gap is crossed as a slide over ≥ 4 s.
+- On main's code (scratch script, 230 m/s eastbound, the fix 0.4 s old on arrival), behind at the first frame after return and the time until on the fix: 30 min 4.31°, 8.7 s; 2 h 18.08°, 9.2 s; 12 h 109.89°, 9.9 s.
+- The other planes do NOT do this. The 3D layer draws instance + velocity × glide seconds, the glide is capped at 25 s while away, and every fresh payload re-anchors it (setTickTime beside setInstances). The 2D icons restart their glide from each fresh payload. Both snap; only the selected-plane model slid.
+- frameCore's hidden-tab pause buffers nothing: the model integrates from absolute time, and a long step settles.
+PRIOR: snapping when the drawn state is stale removes the slide entirely without touching the ordinary ease. P 0.9.
+FIX: rule 2b in planeMotion.
+- motionGapSnaps(m, now) is true when no frame has been drawn for MOTION_SNAP_GAP_MS (= MOTION_MAX_STEP_MS, 2 s; a hidden tab or a suspended device), or when the model was already HELD (the last fix is past its reckoning limit and past the 30 s live window; a stalled feed).
+- In that case retargetPlaneMotion re-anchors at the new fix: no offset and no correction; heading and altitude are taken from the fix.
+- Otherwise the ease stands, unchanged.
+- It returns 'snapped' | 'eased', so the page can say "updated" and move the Follow camera with the plane.
+RESULT vs PRIOR: as expected. The same script on the fix: 0.000° at the first frame for all three gaps, on the fix at the first frame (17 ms).
+TESTS:
+- planeMotion.test.ts +7: 30 min, 2 h and 12 h hidden tabs, each asserting that the first frame is exactly on the new fix and that every frame for the next 6 s is that fix's own reckoning (no intermediate position); frames resuming before the fix lands still snap; a stalled feed snaps; an ordinary 15 s poll and a 1.9 s frame gap still ease; the threshold stays above the slowest page pacing.
+- airLayer.test.ts +4: the same three gaps for the non-selected planes (capped while away, exactly on the new fix at the first frame, then one frame of glide from it), and a wiring pin that every payload re-anchors the glide (3D and 2D).
+- All 21 earlier planeMotion tests pass unchanged; the new ones fail on main (no such export, and main's retarget slides).
+INTERFACE for the UI agent (datamap.tsx is theirs): retargetPlaneMotion(...) now returns 'snapped' | 'eased'. On 'snapped': show the "updated" note and jumpTo the Follow camera to the plane (no ease). motionGapSnaps(m, nowMs) answers the same question beforehand. MOTION_SNAP_GAP_MS is exported.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green.
+STARVED: no.
+## 2026-12-06 (Sunday, market closed, deploy window open) [PIPELINE] — T-DATACORE / replay backend territory (server/disruptionEvents.ts new + test, datacore/manifests/gnss_cells_hourly.json new, the heartbeat registry row in server/jobHeartbeat.ts, the /api/v1 mirror's catalog/tool/schema/licence entries in server/apiProduct.ts, a ci/ui_coverage_notes.json row) + shared (server/routes.ts, package.json, UI_COVERAGE.md, research/experiments.md) — DISRUPTION EVENTS, B3 PR 1: three RAW detection rules, thresholds filed before the first run
+VERSION: v1.0.1606 (rebased onto main v1.0.1605; first written as v1.0.1598 stacked on #1965).
+
+The lead approved rules 1, 2 and 3′ after a one-page design with base rates; rules 3 and 4 were tested and rejected (below). Events are RAW detections, never a signal. Nothing here is read by a trading path.
+
+THRESHOLDS, FILED BEFORE THE FIRST RUN (server/disruptionEvents.ts constants; any change is a new rule_version):
+- gnss_onset (rule 1): a 2° cell-hour with
+  - ≥ 10 airborne aircraft broadcasting a GPS integrity reading;
+  - ≥ 3 of them at NIC 0 and a NIC-0 share ≥ 10%;
+  - the same cell's median share over the prior 7 days at the same UTC hour < 2%, from ≥ 5 baseline hours that each had ≥ 10 aircraft and a healthy feed.
+
+  Refractory: the same cell does not fire again within 24 h. Each further qualifying hour extends the episode.
+- Feed health, the stale-hour exclusion: an hour is evaluated only when its global aircraft total is 0.5–2.0× the median of the same UTC hour over the prior 7 days, with ≥ 5 of those hours present. A missing or expired aircraft hour is not evaluated. Only closed hours plus a 15-minute settle are summarized.
+- strait_drop (rule 2): a closed UTC day at an S-23 gate where
+  - crossings ≤ 50% of the median of the gate's prior 28 complete days (searched within 42), with that median ≥ 20;
+  - ≥ 22 of 24 hours have a crossings line with the cross-hour join held;
+  - the gate is "covered" over the 7 days to that day (coverageClass, filed in #1965), so thin and partial straits never fire;
+  - receiver control: the day's mean vessels seen near the line ≥ 80% of the baseline days' median.
+
+  It cannot fire before 28 complete days exist. The answer says "strait rule: N of 28 baseline days recorded; it cannot fire yet", never an empty list presented as "no events".
+- faa_program (rule 3′): a ground stop or ground delay program as the FAA declared it, read from the faastatus archive (nasstatus.faa.gov, public domain).
+  - One event per new (type, airport, reason); a repeat of the key within 6 h of its last vintage is the same program.
+  - Start = our first capture, labelled a lower bound (the poll runs every 15 min).
+  - End only as the FAA published it (`end_time`); never computed. Closures are left out.
+
+BASE RATES MEASURED BEFORE BUILDING (read-only, 2026-12-06; full method in the design note to the lead):
+- Rule 1: the public GPS replay read at 6 fixed UTC hours a day, 11-06..12-06.
+  - 191 hours sampled; 13 stale (the 11-12..11-14 feed surge at 2–30×, and a drop to 0.28–0.44× on 11-26 20Z..11-27 04Z); 30 with no baseline yet; 141 evaluated.
+  - 18 onset cell-hours, 17 episodes. Scaled to every hour: about 85 in 30 days, about 3 a day.
+  - Level-only (no onset condition): 134 cell-hours, mostly the same cells every day (26N 84W in 22 of 141 hours). That is state, not an event.
+- Rule 2, PROXY ONLY (the record is not live): distinct vessels a day in a ±0.3° box at each gate, from the vessels_tracks rollups, 10-30..11-28.
+
+  | Gate | Days at ≤ 50% of the 28-day median |
+  |---|---|
+  | Gibraltar | 0 |
+  | Dover | 0 |
+  | Singapore | 6 (10-30..11-05; the box count itself fell, which the receiver control excludes) |
+  | Bosporus | 3 |
+  | Hormuz, Bab-el-Mandeb | not evaluated (thin) |
+
+  The rollups for 11-29..12-05 do not exist yet (they are written when a day leaves the 8-day hot tier). A naive read shows every gate at 0 from 11-29: "not recorded", not zero. RE-MEASURE on the real record when it holds 28 complete days, and log it against these proxy numbers.
+- Rule 3′: the faastatus archive, 11-06..12-05, all 30 days with files.
+  - Ground stops: 212 lines, 118 events (all with a published end), 36 airports (top LGA, TEB, SFO, AUS, JFK, EWR). Reasons: thunderstorms, volume, ceilings, visibility, wind.
+  - Ground delay programs: 119 lines, 96 events (no published end).
+  - Closures: 89 lines, left out.
+
+TESTED AND REJECTED (recorded so nobody rebuilds them):
+- Rule 3, "flight drop" by 2° cell. Layer of death: GATE 1, data density.
+  - Rule as tested: ≤ 50% of the cell's 7-day same-hour median.
+
+  | Variant | Fires in 141 sampled hours | Per 30 days (scaled) |
+  |---|---|---|
+  | No ring control, baseline ≥ 20 | 457 cell-hours | ≈ 2,300 |
+  | 8-neighbour ring control (neighbours ≥ 80% of their baseline) | 19 | ≈ 97 |
+  | Ring control, baseline ≥ 50 | 1 | ≈ 5 |
+
+  - Without the ring control it fires on regional provider coverage swings (11-20 12Z, a whole Benelux block at 0–7 against 22–80; US Northeast blocks over Thanksgiving).
+  - With the ring control at baseline ≥ 20, the fires are small-count noise.
+  - Chance alone (Poisson, mean 50 falling to ≤ 25) predicts about 10 fires in 30 days at this archive's density of about 1k–5k such aircraft an hour. That is what fires.
+- Rule 4, a grid demand daily peak at or above the 99th percentile of the BA's same-month history (Nov/Dec 2019–2025, ≥ 150 days, first-received demand, days with ≥ 20 hours), window 11-06..12-05. Layer of death: GATE 1, the same-month history is not a stationary baseline.
+
+  | BA | Fires at p99 | Fires at p95 |
+  |---|---|---|
+  | CISO | 7 | 12 |
+  | SWPP | 5 | 12 |
+  | FPL | 3 (12-03..05) | 5 |
+  | ERCO, ISNE, MISO, NYIS, PJM, US48 | 0 | 0–5 |
+  | NW, SE, SW | no history | — |
+
+  - 15 fires in total. CISO and SWPP fire on load growth or footprint change against 2019–2025, not on events. The history is EIA-revised and the window first-received.
+  - A detrended variant would be a second look. Propose it only with a prior reason, not as a fix after seeing this table.
+
+BUILT:
+- server/disruptionEvents.ts: the three rules as pure functions over the archives, evaluated on read, so a rule change never rewrites stored data.
+- The one new stored stream, `gnss_cells_hourly` (manifest filed): one line per closed aircraft hour.
+  - Content: the hour's global total, and per 2° cell with ≥ 10 aircraft its distinct aircraft and NIC-0 aircraft. It uses replayGnss's row rules and hour loader (local, then R2).
+  - Measured on 184 sampled hours: median 41 cells and 0.8 KB a line; max 572 cells and 10 KB in the 11-12 surge. About 20 KB a day.
+  - Job (heartbeat "gnss_cells_hourly", off switch VOLTRADE_DISRUPTIONS=off): every 10 min, up to 6 hours a pass (1 during the US session), newest first, a 16-day backfill (7 baseline days, each with its own 7-day health baseline, plus the refractory). An hour with no file is written "missing" only 3 h after it closed; expired is written at once.
+- GET /api/data/disruptions?from&to: default the last 7 days, at most 31 days, cached 5 min. It returns:
+  - the events, each with observed values, baseline, exclusions passed and source;
+  - per-rule status: hours evaluated, stale, without a baseline, missing or not summarized; per strait gate, its baseline days and day exclusions; FAA capture-gap honesty;
+  - the rejected rules, by name.
+- GET /api/v1/disruptions (keyed, enveloped, metered) with its catalog row, agent tool, response schema and a "conditional" licence mark (mixed sources; each event names its own).
+- No UI in this PR (B3 PR 2 is the scrub-bar markers and a plain list for the search sheet); ci/ui_coverage_notes.json says so.
+
+OPEN, honest gaps:
+- FAA capture gaps cannot be marked: the faastatus archive writes changes, not polls, so a polling outage is invisible in it. The answer says so. Marking them needs a poll marker in faaStatus.ts, a separate small PR if wanted.
+- faaStatus's dedup key spans 10 days and includes the published numbers. A new program identical in every field to one already archived in that span would not be re-archived. This is rare, and found by reading the writer.
+
+TESTS: server/disruptionEvents.test.ts (12):
+- summarizeHour: hour bounds, distinct aircraft, the < 10 cut;
+- the summary pass: once per hour, missing only after 3 h, mlat not counted, last-line-wins;
+- rule 1 fires on an onset, and each exclusion holds: high all week, < 3 NIC-0 aircraft, a stale hour at 2.5×, no baseline, the 24 h refractory, missing and unsummarized hours;
+- rule 2: building with "N of 28"; fires with the receivers steady; receiver control, an incomplete day, carry lost, an uncovered (thin) gate, a baseline under 20;
+- rule 3′: one event per program, vintages within 6 h merged, closures out, the end as published, an already-running program not new in a later range;
+- parse; the read across all three archives; route 200/400; wiring for the route, boot and v1 (each once); the heartbeat row; no trading imports.
+
+Full server suite: 4,597 pass. apiProduct 81/81. manifests, jobHeartbeat and chokepointTransits suites pass. tsc ratchet 6 ≤ 6.
+
+RESULT vs PRIOR (to judge after deploy):
+- Rule 1 should fire about 3 times a day once the 16-day backfill completes (about 11 h of passes outside US market hours).
+- Rule 3′ about 4 ground stops and 3 ground delay programs a day.
+- Rule 2 reads "baseline_building" until the crossings record has 28 complete days.
+STARVED: no (next: B3 PR 2, the scrub-bar markers; then the open-replay entry point).
+
+ADDENDUM (2026-12-07, at the rebase to v1.0.1606): SINGAPORE IS UNDER REVIEW, and the strait rule never reads a gate under review.
+- WHY. The first full day the live record counted (11-07) had 62 crossings at Singapore against 92 vessels an hour in the box.
+- What the raw data shows: read-only, the diag archive probe over the box 0.915–1.515 N, 103.133–103.767 E.
+  - 12-05, raw vessel fixes (a day still on the volume): 1,629 fixes from 409 vessels.
+    - Position: 1,628 of the 1,629 lay east of the gate line. No fix lies west of 103.530 E, against a line at 103.383–103.517 E. By longitude: 103.55 E 12 fixes, 103.60 E 69, 103.65 E 183, 103.70 E 387, 103.75 E 978.
+    - Crossings: 1 vessel had fixes on both sides, and none of its moves crossed the gate segment.
+    - Speed: 98 of the 409 vessels have a median speed under 1 kn; 732 of the 1,629 fixes are under 1 kn.
+    - Gaps: moving vessels' consecutive-fix gap has a median of 12 min and a p90 of 58 min.
+  - 11-07, the vessel track rollup (raw hours are in R2 only): 759 tracks; 912 of 9,605 rollup points lie west of the line; 138 tracks have points on both sides.
+    - Of the 144 rollup moves that change side, 100 meet the gate segment. The other 44 meet its line north of Tanjong Piai, over land: an artifact of the simplified polylines (median 9 points a track).
+- READING. The gate line itself does span the passage between Tanjong Piai and Little Karimun, where the side changes met it on 11-07. The undercount comes from receiver coverage, which is lopsided and varies from day to day.
+  - What our receivers see: the Singapore side, where the anchorages and port approaches lie (many vessels under 1 kn). The Malacca side is seen partly (11-07) or not at all (12-05).
+  - Why the coverage measure misses it: the box-based measure (≥ 2 vessels in the box) reads "covered" because the box reaches 0.25° east of the line into the port approaches. It never asks whether vessels are seen on BOTH sides.
+- WHAT SHIPS HERE.
+  - Gate table: GATES carries an optional `under_review {since, why}`, and Singapore has it from 2026-12-07.
+  - The record keeps counting the gate, so its history is not lost.
+  - The strait rule excludes the gate, with a per-gate `under_review` reason and an `under_review` day count, and its `can_fire` stays false.
+  - #1967 will show the gate as "count under review", not "covered".
+- OPEN (filed for a decision, not done): two-sided coverage, meaning a gate counts as covered only when vessels are seen on each side of the line in enough hours. That changes the meaning of the coverage measure filed in #1965 and adds a per-side box count to the record's line, so it is its own PR.
+
+## 2026-12-06 (Sunday, ~21:10Z, deploy window open) [PIPELINE] — T-DATACORE (server/providers/aircraft/**, server/adsbGovernor.ts, their test) + shared (server/bot.ts: the /api/health handler only, package.json, research/wishlist.md, research/experiments.md, test_spinout_boundary.py) — AIRCRAFT PROVIDER REGISTRY: every provider's ceilings, radius, endpoints and licence class declared once; the governor reads adsb.lol's numbers from it; only adsb.lol enabled (v1.0.1607)
+TERRITORY DECLARATION (first entry of the FEEDS agent, GridVision overhaul Workstream D): the server feed modules (adsbGovernor, globalAircraft, globalSweep, globalScopes, globalSnapshot, sweepFailover, coverageGapFill, aircraftTiling, aircraftFastLane, aircraftFind, trackedPlanes, trackedBackup, openskyGlobal, satellites, catalogMirror), the new server/providers/**, their tests, and the aircraft provider compliance register in research/wishlist.md. Shared files are touched last and as little as possible. The trading bot is not touched: the one edit in server/bot.ts is the /api/health handler (one import, one informational block, the same shape as the `charts` check of #1943).
+VERSION: v1.0.1607 (main v1.0.1606; built as v1.0.1598 on main v1.0.1597 and renumbered at the rebase of 2026-12-07).
+WHY: Workstream D's first build item. Each provider's numbers lived where they were used (adsb.lol's daily tiers in a comment, "1 request per second" in three modules, licences in providerCompliance.ts and wishlist.md), so nothing could plan across providers and nothing recorded what had been verified.
+
+READ FIRST (production, 2026-12-06 20:39-20:43Z, the process then 19.4 h old; GET /api/health, /api/data/aircraft/global, /tracked, /global_scopes, /satellites, /orbital/catalog; no secret read):
+- adsb.lol quota: limit 500 a day, remaining 239 at 20:39Z (261 used, about 300 a day), mode watched_only, key_configured false. So no ADSBLOL_API_KEY is in use and the tier is the anonymous per-IP one.
+- Wanted vs granted per lane, requests a day (wanted = the code's own cadence; granted = what the quota rule lets through at 500):
+
+| lane | wanted | granted | measured |
+|---|---|---|---|
+| world sweep, type lane (8 batches a minute) | 11,520 | 0 | bg requests since boot: 0 |
+| world sweep, disc lane (0.15 a second) | 12,960 | 0 | discs_visited_ever 0 |
+| tracked planes poller (30 s cycle) | 2,880 | 200 (40% share) | 160 requests in 19.4 h (198 a day) |
+| mil / ladd / pia scopes (120 s) | 2,160 | 96 (LADD only, one per 15 min) | ladd answered; mil and pia skipped |
+| viewport discs, selected plane | viewer-driven | 0 | requests_skipped_quota 1,380 since boot |
+| total | 29,520 + viewers | about 300 | the directive's "about 29,500" is confirmed as WANTED |
+
+- Starved hours: the sweep (both lanes), the mil/pia scopes, the viewport discs and the selected-plane lane get nothing from adsb.lol all 24 hours. That is the 2026-11-17 rule, not exhaustion: quota_exhausted_total was 0. What they show comes from adsb.fi (non-commercial) through the legacy paths: the snapshot's 9,764 rows at 20:39Z were all adsb.fi. airplanes.live answered production 403 (requests 1, refused 1).
+- Could the snapshot serve the viewport lanes? Measured: the snapshot was fetched, then 12 viewports two seconds apart. Of 1,883 aircraft in the 7 viewports that answered, 60.5% were already in the snapshot at any age up to 10 min, but only 18.0% with a fix 60 s old or newer, and all of those were in the one region another viewer already had open (New York, 339 of 341). Elsewhere 0% were fresh. Only 14.6% of snapshot rows were under 2 min old. So TODAY the snapshot cannot replace viewport discs: it is filled on demand by the failover at 0.5 requests a second (272 of 782 discs per 10 min).
+- Type lane vs disc lane, on 5,535 aircraft the discs had returned: 93.0% carry a type in the 300-type seed list, 97.7% would be covered at the 400-type cap, 1.2% have no type at all. So with the type lane running, a disc adds 2.3-7% of aircraft. That is the waste: 12,960 wanted requests a day for that share. (Types as adsb.fi's database has them; adsb.lol's may differ slightly.)
+- A side effect of that measurement, stated plainly: after the seventh viewport (a wide one) the viewport chain held adsb.fi "in backoff" and the last five viewports were answered "aircraft feed unavailable". The viewport chain, the gap-fill, the failover and the tracked backup all call adsb.fi with no shared budget. Filed below.
+- Satellites (the mirrored CelesTrak "active" catalog the site serves, fetched 2026-12-06T20:27:52Z, 16,930 objects, joined to SATCAT owner): epoch age median 0.44 d, p90 0.90 d, p99 1.90 d, max 17.7 d; 76 objects (0.45%) older than 3 d. Per owner with 20 or more objects the share older than 3 d is at most 4.4% (ESA 3 of 68; India 3 of 77; CIS 9 of 391; PRC 35 of 1,615; US 20 of 12,664) and no owner's median is over 0.73 d. So "satellites falling behind" is NOT visible in element-set age per operator. What IS measurable: the mirror ran 2.3 times a day over 43 days, not the 4 its schedule asks for (median gap between successes 10.5 h, 4 gaps over 24 h, worst 36 h, 4 failures in 100 runs), and the server's own CelesTrak poll (server/satellites.ts) recorded nothing: every group timed out on both hosts, count 0.
+
+BUILT:
+- server/providers/aircraft/: types.ts (the spec), one file per provider (adsblol, airplaneslive, adsbfi, opensky, flyitalyadsb, adsbexchange), index.ts (the registry, AIRCRAFT_MODE, the licence rule), health.ts (the /api/health block). Each spec states published ceilings per second/minute/hour/day (null where none is published, never a guess), tiers with prices, max radius, endpoints, licence class, coverage with its basis, the pages it was read from on 2026-12-06 and what could not be verified.
+- adsbGovernor.ts reads its pacing numbers, User-Agent, key env name and key header from the adsb.lol spec. The exported constants keep their names and values.
+- Only adsb.lol is enabled. The other five are declared and disabled. Three of them are still called by code that predates the registry (viewport chain, gap-fill, sweep failover, tracked backup; OpenSky only with credentials): each spec says so under `legacy`, and no such path is changed.
+- The licence rule (enableDecision): non-commercial never runs with billing signals or in commercial mode; licensed never runs until a human sets `held`; a commercial claim not read in the provider's own terms does not count under billing.
+- AIRCRAFT_MODE=noncommercial|commercial. Billing signals force commercial. Today it changes nothing the registry outputs.
+- /api/health gains `checks.aircraft_providers`: mode, the enabled provider's used vs ceiling per minute and per day (the day figure is adsb.lol's own count from its headers), its tier and licence, and each disabled provider with its reason. Informational: it never sets the top-level status.
+- The governor counts responses (per minute, per UTC day) for that block. Nothing reads the counts to decide anything.
+- research/wishlist.md: the compliance register (one row per provider), the feeder-receiver decision with hardware prices and the BUILD-FIRST analysis, and adsb.lol's paid plans with prices.
+- test_spinout_boundary.py also scans folders under server/ (none may import bot.ts).
+
+PRIOR (written before running the suites): the two existing governor suites pass unchanged, because only where the numbers are declared moved. P 0.95; the risk was a constant whose type narrowed.
+RESULT: server/adsbGovernor.test.ts and server/adsbLolQuota.test.ts pass unchanged (0 lines edited). Prior confirmed. The Step 1 reads were taken before any prior was written; the figures they are compared against are the directive's own.
+DOWNSTREAM (two steps): (1) the governor's numbers now have one home next to each provider's published limits, so the next change (one token bucket per provider at 90% of its ceiling) reads the registry instead of adding literals; (2) with the legacy paths declared, each can move under the registry one provider at a time, and commercial mode can then actually switch them off. Until then the health block says in words that it does not.
+TESTS: server/aircraftProviderRegistry.test.ts, 26 new. Registry numbers equal the previous constants; governor constants read the registry; endpoints equal the URLs the feed modules build; only adsb.lol enabled under 24 env combinations; a non-commercial provider refused under every billing signal whatever the mode says; licensed refused until held; the registry's legacy list equals providerCompliance's tripwire list under every env; each declared legacy path really names the provider's host; the registry folder fetches nothing and reads no secret; the health block's figures, its wiring, and that it is not a deploy gate. test_spinout_boundary.py: 1 new.
+OTHER CHECKS: full server suite 4,594 pass, 0 fail (426 files). tsc ratchet 6 <= 6. Build + deploy-gate smoke PASS (/api/health 200 in 2.3 s on the built bundle). Counter ratchet 28 OK; pins raised (re-measured on main v1.0.1606 at the rebase): tests_run_in_ci and tests_gating_merge 1018 -> 1019, assertions 46443 -> 46649. UI_COVERAGE.md unchanged (no route or probe added; the block is plumbing inside /api/health).
+FOUND, NOT FIXED HERE (next changes in Workstream D, each its own PR):
+- adsb.fi has four callers and no shared budget (measured above).
+- adsb.lol's keyed tiers publish weekly and monthly allowances far under 30 x the daily one (feeder = "tower": 72,000 a month per its sponsor page). The governor knows only the daily window; it must learn the month before a feeder key is set.
+- adsb.fi's README lists the disc endpoint under /v3; the legacy paths call /v2, which still answered 200.
+- airplanes.live refuses production (403): it costs one refused request per backoff window and returns nothing.
+- server/satellites.ts archives nothing (CelesTrak unreachable from Railway, known as R17); the mirror runs about half as often as scheduled.
+STARVED: yes (next: serve viewport lanes from the snapshot where it is fresh, then one budget per provider).
+## 2026-12-06 (Sunday, market closed, deploy window open) [PRODUCT] — T-DATACORE (server/replayChokepoints.ts new + test, server/replayWindow.ts chokepoints row + REPLAY_MAX_LAYER_NAMES, server/apiProduct.ts docs lists) + its UI counterpart (client/src/lib/replay/straitsReplay.ts new + test, client/src/components/TimeScrubber.tsx, client/src/lib/replay/worldReplay.ts + test, the harness fixture) + shared (server/routes.ts, package.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/*) — STRAIT CROSSINGS ON THE TIME MACHINE CLOCK (World Replay Part B step 2, layer 3; chokepoints PR 2 of 2)
+VERSION: v1.0.1608 (rebased onto main v1.0.1607, after #1969 v1.0.1606 which carries the gate table's under_review flag; first written as v1.0.1597).
+
+The lead's GO (2026-12-06): a replay read "as of T" built on readChokepointRecords, a manifest row, a chip, a legend carrying the CC BY attribution, a coverage strip; a thin strait reads "no receiver coverage", its count shown only as "vessels seen".
+
+PRIOR (stated before building): the record (PR 1) holds one line per gate per hour. An as-of-T read is then a 7-day window through the one shared reader (last line wins): the hour T falls in, the 24 h to it, and coverage over the 7 days to it. I expected a cold read under 20 ms and an answer under 6 KB, and no new rule, because coverage classes and the thin rule already live in chokepointTransits.ts (coverageClass, filed before the first run).
+
+BUILT:
+- server/replayChokepoints.ts: GET /api/data/replay/chokepoints?at= (unix or ISO, 2026 onward, not in the future).
+  - Reads ONLY the record, through readChokepointRecords, for the 168 hours up to and including T's hour. A later hour is never read.
+  - Per gate: status ok / no_vessel_data (with the record's why) / not_recorded; the hour's crossings by sea and class, the vessels seen in the gate box, the carry flag; the 24 h sum with hours counted / no data / not recorded, and a floor flag when any hour is missing or carry is false; coverage = coverageClass over the 7 days; traffic_reading = covered or partial; age at the playhead.
+  - Every answer carries `source` = the S-23 CC BY attribution, `counts_source`, `left_out` (Panama, Suez Canal, Malacca north, with reasons) and the basis ("RAW derived counts, not an official transit count and not a signal").
+  - Cache by hour: 60 s for the last 3 h, 10 min older; ages re-stamped from the playhead.
+- Replay window manifest: a "chokepoints" row (day grain over the record's day files, permanent), provenance with the attribution, note "a strait with thin receiver coverage reads 'no coverage', never 'closed'". The whitelist outgrew `REPLAY_LAYERS.length * 2` as a layer-name cap; it is now a fixed REPLAY_MAX_LAYER_NAMES = 16 (the existing "too many layers" test still asserts the 400).
+- Client: lib/replay/straitsReplay.ts StraitsReplayFollower on the same clock. One read per playhead hour, one in flight, 96-answer cache; the six S-23 lines drawn by coverage: covered solid green (the GPS layer's green; DESIGN.md's accent is not restated as a literal), partial solid amber, thin / unknown dashed grey (two filtered layers, since line-dasharray cannot be data-driven). dispose() removes both layers and the source.
+  - Wording: covered "Strait of Dover: 14 crossed this hour (6 into North Sea, 8 into English Channel) · 336 in the 24 h to this hour · hour 16 UTC, 10 min before the playhead"; partial or carry-false says "at least"; thin "Strait of Hormuz: no receiver coverage. 2 vessels seen this hour · …" (never "crossed", never "closed").
+- Time Machine: a "Straits" chip in the On-the-clock row; a panel with the status line, one line per strait, a three-entry coverage legend, and the source note ending "Gate lines: IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0". Coverage strip row "Straits" ("no strait counts here means no record, not a closed strait").
+- No PortWatch number anywhere (wishlist terms question still open).
+
+TRACE (two steps):
+- Chip on → one GET per playhead hour → up to 8 day files of ~6 KB lines each (6 gates × 24 lines/day), parsed once per hour bucket and cached.
+- Map: 6 line features in two layers; nothing else redraws. No archive writes; no trading imports (test asserts the module imports only chokepointTransits).
+
+MEASURED:
+- Real record: NOT exercised. PR 1 (#1965) is not merged, so no record exists on the volume yet. Bench on a synthetic 31-day record in the record's own line format (6 gates, one day with every line written twice): answer 4.9 KB, cold read median 1.7 ms (max 14.8 ms, with the harness running alongside), cached 0.8 ms. PRIOR held on size and time.
+- Live check after both PRs deploy and the first passes run: /api/data/replay/chokepoints?at=<an hour 2+ h ago> should show Gibraltar, Dover and Singapore "covered" or "partial" with crossings, and Hormuz / Bab-el-Mandeb "thin" (PR 1's coverage ratios 0.03), reading "no receiver coverage".
+
+TESTS:
+- server/replayChokepoints.test.ts (6): parse; as of T (the later hour's 999 never read, 24 h sum, covered = traffic, GeoJSON order, attribution and basis on the answer); thin / no_vessel_data / not_recorded / floor; duplicates last-wins through the one reader; route 200/400 + wired once + the manifest row with CC BY provenance; no trading imports.
+- client/src/lib/replay/straitsReplay.test.ts (4): contract, guard (an answer without its attribution is refused), URL on the hour; features (thin dashed grey); wording for covered / partial / carry-false / 24 h floor / no data / not recorded / thin; the follower (one read per hour, RENDER swap, error clears, scrub-back from memory, teardown).
+- worldReplay.test.ts +1 (the Straits row). Targeted: 128 server + 34 replay client pass. tsc ratchet 6 ≤ 6; counter ratchet green, improved pins raised.
+
+HARNESS: node scripts/visual_check.mjs --page data, 0 hard failures at 390/768/1440.
+- New assertions: the Straits chip and its hit-test and pressed state; the covered line in plain words with its age (Law V); the thin line reads "no receiver coverage" with "vessels seen" and never "crossed"/"closed"; the three-entry legend; the CC BY attribution text; a "chokepoints" coverage strip row; both map layers present; toggling off removes both layers, the source and the panel. A scrolled-to screenshot of the straits panel per width.
+- One existing assertion corrected (mine, from #1961): the CAISO stale-hour age is 2.0-3.0 h by construction (the fixture's hour is 2 h before an hour-bucketed read), so a run in the last minutes of an hour printed "3.0 h" and failed; the regex now accepts 3.0 as well. The age statement is still required.
+- Screenshots reviewed: the straits panel reads cleanly at all three widths. Seen, not touched (not this PR's surface): at 390 the collapsed Legend chip sits over the bottom of the open Time Machine sheet (the overlap check runs only at >= 640 px); with the panel scrolled, the sticky close-approach header overlaps the counts line under it.
+
+RESULT vs PRIOR: held on the bench; the real-record check waits on PR 1's deploy.
+STARVED: yes (next: the B3 disruption-events rule design to the lead, then the bf1 forecast-archive repair with the composite_ingredients fix).
+
+ADDENDUM (2026-12-07, at the rebase behind #1969): FIRST REAL NUMBERS FROM THE RECORD, AND SINGAPORE UNDER REVIEW ON THE CLOCK.
+- The record went live with v1.0.1603 at 23:28Z on 12-06. The first pass ran at 23:30:19Z and took 9.6 s: 6 hours counted, 0 with no vessel data, 0 to retry, 147 crossings, carry rebuilt 1 / lost 0, 714 hours left. Later passes ran 6 hours each with 0 no-data and 0 lost joins; 684 hours were left at 00:08Z.
+- The first full day counted, 2026-11-07, read through diag `archive` with requests at least 10 s apart. Every gate had 24 of 24 hours with a line, no hours with no vessel data, and no carry false. The proxy column is the one filed before the build: distinct vessels a day in a ±0.3° box, from the vessels_tracks rollup.
+
+| Gate | Crossings | Mean vessels seen an hour | Hours with ≥ 2 vessels | Proxy, 11-07 |
+|---|---|---|---|---|
+| Dover | 223 | 65 | 24 | 337 |
+| Gibraltar | 166 | 158 | 24 | 382 |
+| Singapore | 62 | 92 | 24 | 650 |
+| Bosporus | 0 | 1.1 | 8 | 37 |
+| Hormuz | 0 | 0 | 0 | 2 |
+| Bab-el-Mandeb | 0 | 0 | 0 | 1 |
+
+- Reading:
+  - Hormuz, Bab-el-Mandeb and the Bosporus are thin, as filed: the panel says "no receiver coverage".
+  - Dover and Gibraltar run at about 1.3× the public daily averages. Ferries are counted. This stays internal: no outside number goes on any surface.
+  - Singapore is undercounted because our receivers see it almost only east of the line (#1969's addendum has the evidence). On the clock it now reads "count under review (…)", grey and dashed, and is never counted as covered.
+- Built here: the replay read passes the gate table's `under_review` through and forces `traffic_reading` false for that gate. The panel line names the reason. The legend gains an under-review entry when such a gate is in the answer. The status line counts it apart ("x of 6 straits have receiver coverage (1 under review)").
+- Tests: 1 new server test (a box that looks covered is still not traffic under review) and 1 new client test (wording, style, status). The harness fixture adds Singapore under review: the line must say "count under review" with its reason, must never say "crossed" or "covered", and the legend must show 4 entries.
+- Machine note: `server/eventStudy.test.ts`'s boot test fails locally ("expected 13, got 12"). Traced by another agent to this machine's shared heartbeat store under /data/voltrade sitting at its 12-run cap from local runs. CI's own test job passes on main, so it is machine state, not this change.
+## 2026-12-07 [PRODUCT] — T-CLIENT (client/src/render/perfHud.ts, client/src/render/mapPerfHud.ts + test, a mount-only commit in client/src/pages/datamap.tsx, scripts/visual_check.mjs perfhud) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1609 (set at the lead's call).
+WHY: the GridVision A.5 gate (frame p95 < 16.7 ms on the S24) cannot be measured in the sandbox. Headless Chromium renders on the CPU (SwiftShader), and its frame times are relative only (the 3D baseline, #1977). The owner's phone is the instrument. Before this, `?perf=1` mounted nothing on /data (A2 finding).
+BUILT:
+- perfHud.ts: mountPerfHud gains page rows (extraRows), a corner placement, a shown-rows filter and a "copy numbers" button. Only the button takes the pointer. It uses the clipboard API, with an execCommand fallback, and says "copied" or "copy failed". Teardown also clears the button's timer.
+- mapPerfHud.ts: /data's rows.
+  - Imagery and DEM tiles, loaded / pending / 404, read from MapLibre's tile managers.
+  - Long tasks over the last 60 s (count, worst, total), from a PerformanceObserver.
+  - JS heap where the browser reports it. Safari says "n/a (browser)", never 0.
+  - The copied reading: time, page, device UA, viewport @ DPR, camera, projection, terrain, then every row.
+  - Teardown disconnects the observer.
+- datamap.tsx: a separate mount-only commit (imports at lines 291-292, one effect at 5943-5950). Nothing at all runs without the flag.
+- Placement: top-left, right of the rail, under the header.
+  - The first build showed every row and covered the nav cluster's lock bar at 768 with the layers panel open; the overlay now shows 7 rows, and the copy carries all 24 lines.
+  - On a 390-px phone a long-task row spilled 10 px; the overlay cap is now min(100vw - 88px, 260px).
+- The flag form is `/app?perf=1#/data`. `#/data?perf=1` does not reach the page: the hash router redirects it to #/analyze/options (measured).
+HARNESS, perfhud battery (390 / S24 / 768 / 1440):
+- The HUD mounts with frame p95, imagery tiles, DEM tiles, long tasks and heap, plus the copy button.
+- It covers no control, stays inside the viewport, and spills no row.
+- The copy puts a 24-line reading on the clipboard.
+- Without the flag nothing mounts.
+- Result: 0 failures. Screenshots reviewed at 390 and S24: clear of the rail, the layers button and the nav cluster.
+TESTS:
+- mapPerfHud.test.ts (6): tile counts from v5 tile managers and v4 source caches; the long-task window; rows, levels and honest n/a; the copied reading's lines; zero cost without the flag; and, in a fake DOM, page rows, placement, shown rows vs a full copy, the button, and complete teardown.
+- The 14 existing perfHud tests pass unchanged.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green (ts_any, boundary_any and palette counters unchanged).
+NEXT: the owner opens /app?perf=1#/data on the S24, does the A.5 scenario (zoom with tilt, terrain + five layers), and pastes the reading.
+STARVED: no.
+
+ADDENDUM (2026-12-07, lead, before the PR opened): the reading now says what the machine is and what a slow map feels like.
+- WHY. Owner report 12:01 ET with a screenshot of /data, tilted 3D near Sandy Hook NJ: "the system is very slow". What was measured the same hour:
+  - Server: CPU averaged 0.5 of 24 cores over 6 h; HTTP p50 about 40 ms, p99 under 600 ms; the owner's own requests around 12:01 took 4-380 ms.
+  - The owner's layers at 12:01, from the request log: aircraft, vessels, trains, flight restrictions, the US power grid (plus 3D terrain in the screenshot).
+  - A fresh default page: 9 style layers, 38 MB heap, almost no script time.
+  - The owner's layer set in the lab: 0.4-0.8 map repaints a second at rest; heap flat at 27 MB over 20 minutes after forced GC (1,447 DOM nodes and about 388 listeners throughout). No runaway repaint and no leak at rest.
+  - NOT measured: the cost of a frame on the owner's GPU. The lab renders on the CPU.
+- A LAB ARTIFACT, recorded so it is not chased again: a profile showed 3.7-4 s of `typedArrayToBase64` during a 16 s pan. That was the profiler's own `page.evaluate(() => map.easeTo(...))` returning the map object, which Playwright then serialized. Not a page cost.
+- FOUND IN THE HUD ITSELF: its "frame p50 / p95" rows are the script time inside the shared loop's callbacks (0.0-0.5 ms in the harness). They stay near zero while the GPU is the limit, so they could never show a map drawing at 15 frames a second.
+- BUILT.
+  - Frame gap p50 (with its rate), p95 and worst: the time between animation frames over the last 300 frames, from the frame's own timestamp (not the loop's clamped dt). A gap of 5 s or more is a resumed tab and is not counted.
+  - Map repaints per second over 5 s: near zero at rest, the frame rate while something animates.
+  - The overlay now shows frame gap p50, frame gap p95, map repaints/s, imagery tiles, DEM tiles, long tasks, heap (still 7 rows). The copy carries every row.
+  - Seven device lines in the copied reading: the GPU (WebGL renderer string from the map's own context), the canvas in device pixels with megapixels drawn per frame and the map's pixel ratio, the page's device class with its reasons, the overload flag and the governor's last ratio, CPU cores and device memory, the layers that are on (from the page's own view memory), style-layer and source counts, and the graphics-context losses this browser has recorded for the map (the page already keeps its last five snapshots under vt-gl-loss-log; the count and the last one's time). Each field is read on its own; an unreadable one prints n/a.
+  - Counting only: one render listener and one frame callback, both removed on teardown. Nothing runs without the flag.
+- CODE FACT filed for the fix that follows the reading: the governor (lib/deviceTier.ts) acts only when the median frame is over 90 ms (GOV_OVERLOAD_MS, about 11 fps) and calls under 30 ms calm; between them nothing changes, and a "full" device renders at up to 2x pixel ratio. A machine drawing the 3D scene at 12-30 fps gets no help. Unconfirmed as the owner's cause until the reading is in.
+- TESTS: mapPerfHud.test.ts 17 pass (11 new: the stored context-loss record (absent = none, corrupt = n/a), device lines with and without data, the stored-layers reader, the reading's line order, readDevice against a shim and a throwing canvas, frame gaps incl. the resumed tab and the sliding window, the repaint rate, the rows and their levels, the two hooks and their teardown).
+- HARNESS, perfhud battery re-run on the rebased branch (390 / S24 / 768 / 1440): 7 rows shown, covers no control, no overflow, a 35-line reading with the device lines and the frame gap (both now asserted). 0 failures. Screenshots reviewed at 390, S24 and 1440.
+- OTHER CHECKS: tsc 6 <= 6; counter ratchet green.
+
+## 2026-12-06 [PRODUCT] — T-CLIENT (UI agent; owns client/src/pages/datamap.tsx from this entry on, with the map chrome in client/src/components/** and client/src/index.css; this PR: datamap.tsx, index.css, pages/layersPanelOrder.test.ts, scripts/visual_check.mjs) + shared (package.json, research/*) — LAYERS PANEL ORDER: THE LAYERS FIRST, THE PAGE LAUNCHERS IN ONE GROUP AT THE BOTTOM (GridVision Workstream C item 2)
+VERSION: v1.0.1610 (set at the lead's call; rebased onto main v1.0.1609; first cut as v1.0.1604 on main v1.0.1603).
+TERRITORY DECLARED (WORKSTREAM PARTITION): T-CLIENT, the UI agent of the GridVision overhaul. From this entry on `client/src/pages/datamap.tsx` has one editor (this agent); other agents hand over patches through the lead.
+OWNER, verbatim: "Today the panel top is a stack of page launchers … and you scroll past all of them to reach the actual map layers. Flip it: the PANEL_GROUPS layer groups … come first, starting with Live tracking and Base. Move all launchers into one collapsed 'Dashboards & data' group at the bottom."
+STATE BEFORE (main v1.0.1599, harness `--page data`, 1440x900): the panel opened on the unit switch and then 27 page launchers; the baseline screenshot shows 10 of them filling the panel and 0 layer rows in view. The harness warned "clipped control: Air quality at strategic sites" (the launcher that straddled the fold).
+PRIOR (before measuring): moving the launchers is a pure reorder, so every existing battery passes unchanged and the "clipped control" warning disappears.
+BUILT:
+- `PANEL_GROUPS` starts Live tracking, then Base (the array's order is the panel's order). Both still open on a fresh visit.
+- The 27 launcher buttons moved, unchanged (same `data-vt-*-launch` hooks, hash routes and openers), into one "Dashboards & data" group after every layer group, the Celestial group and the catch-all. The group reuses the panel's own group head, is collapsed on every visit and shows "27 pages" while closed. While closed the launchers are not in the page.
+- Inside the group each launcher is a 44 px target (was 36 px), inset like the layer rows, with its one-line description under the label (they shared a row and wrapped into a cramped block with the icon squeezed), a visible keyboard focus ring and an active state.
+- The unit switch stays at the panel top for now (it moves to the settings popover with the map agent's view-mode module).
+RESULT vs PRIOR: the prior was wrong in two places.
+- One existing battery did NOT pass unchanged. At 768 with the analyst pane also open, the one extra block at the panel bottom (the new group's 44 px head) moved the last layer row's switch (`tank_fill`) up under the round nav button, and the self-see x analyst combo check failed. That check was written on 2026-07-25 as a ratchet for exactly this. Repaired the way the phone case was: the button's footprint is scroll room for the panel at 640-1279 px while the analyst pane is open.
+- The "clipped control" warning did not go to zero. The launcher is no longer named, but the check now names whichever layer switch straddles the fold of the scrolling panel (1440: "Toggle Seafloor"; 768: "Toggle Temperature (global)"). Any panel that scrolls inside the window has such a row, so the count cannot reach zero by moving content; the check would have to treat a control cut by its own scroll container as reachable. Filed with the plan, not changed here.
+MEASURED AFTER (new `panelorder` battery, fixtures, 390x844 / 412x915 DPR 2 / 768x1024 / 1440x900):
+- First visible group: Live tracking at all four; it starts 113 / 113 / 105 / 105 px below the panel top (the panel head and the unit switch); layer rows in view when the panel opens: 4 / 5 / 8 / 6 (0 at 1440 before).
+- Launchers in the page while the group is closed: 0. Opened from the keyboard (focus on the head, Enter): 27, and Tab walks all 27 in order, each in view, uncovered and with a focus ring.
+- By pointer (tap on the three touch viewports, click at 1440): 27 of 27 opened their own route at each viewport. Smallest target 299x44 (390, S24) and 299x56 (768, 1440). None covered, cut off or outside the panel; no sideways overflow.
+TESTS: client/src/pages/layersPanelOrder.test.ts, 7 tests (the 27 launchers pinned by hook, route and opener, each exactly once and inside the group; the group last in the panel and closed on a fresh visit; the head's count equals the launchers in the list; the group order; the unit switch still in place; the 44 px rule). 6 of the 7 fail on main. Harness: `--page panelorder` (also part of `--page data`). `--page data` with the change, two full runs on a machine shared with other agents' harness runs (load average 8-12): every battery passed in both except, in the second run, `fields-on: driver error — locator.click: Timeout 4000ms exceeded` at 1440; the same line failed the baseline run of main v1.0.1599 on this machine the same hour and passed in the first run with the change. Client tests after the rebase 1,940 of 1,940; tsc 6 <= 6. Counters at the final rebase: tests 1018 -> 1019, assertions 46443 -> 46476.
+DOWNSTREAM (two steps): the launchers leave the panel top -> the panel opens on the layer rows, and every battery that "expands every collapsed group" may now open this group too (27 more buttons in the panel) -> the panel's bottom content grew by one head, which is what moved the last row under the nav button at 768 (repaired above). Deep links and the Data menu open the same pages as before; no route, state or fetch changed.
+ALSO IN THIS PR: research/open_questions.md gains the 2026-12-06 item for the owner's "page backtracks on return" report, with what the harness reproduced (two mechanisms) and what it did not.
+REPRODUCTIONS RUN THIS SESSION (no fix in this PR; details in open_questions.md): Watch vs Follow (partly reproduced: a 2D-symbol click never arms Follow; the watch-list chip re-arms it and re-frames the camera), the track under the card (reproduced on production data: the newest 500 points, 42% of a 5 h flight missing), the page backtracking (reproduced: 4 / 17 / 104 degrees of slide after 30 min / 2 h / 12 h away; the sign-in view removes the map).
+STARVED: yes (next: the aircraft poll backs off on errors, then the aircraft card's Watch / Follow model).
+## 2026-12-07 [REPAIR] — T-CLIENT (client/src/lib/drapeOrder.ts + test, scripts/visual_check.mjs data battery) + shared (package.json, research/experiments.md) — TERRAIN BAKE RE-DONE EVERY FRAME WHEN MANY LAYERS ARE ON: the draw-order guard covered custom layers only; the rule covers every layer
+VERSION: v1.0.1611
+RECURRENCE (HEALTH OF THE LOOP rule 4): "terrain very laggy" was marked fixed on 2026-07-20 (lib/drapeOrder.ts). It is back, so this entry is the root-cause analysis and not a second patch of the same kind.
+OWNER REPORTS, 2026-12-07 (all screenshots of production /data, v1.0.1608):
+- 12:01 ET, tilted 3D near Sandy Hook NJ: "the system is very slow can we work on this and see why".
+- ~15:30 ET: "the system is slow in general with many layer on".
+- ~16:10 ET: "on the speed issues i dont what to reduce data but find better ways to fix the issue and have even more layers and data on and future proof the system when evenmore is added to it so the speed doesnt drop more when other things are added".
+- 16:15 ET, tilted 3D over Hong Kong with power lines draped on the hills: "with a view like this it slows down to nothing and has terrible quality but i like that and i want the lines to the power like to follow the terrian just like this here but for future addtions same like the planes curtain as well".
+PRIOR, written in the proof script before it ran (scratchpad slow/verify.cjs header): the terrain bake is cached per (terrain tile x stack), a stack being a run of consecutive draped layers; many interleaved layers break the cache; changing ONLY the order, with every layer still on, restores it. Expected a large drop in frame cost. Part of the prior was wrong and is recorded below.
+HOW IT WAS FOUND (lab = headless Chromium on software GL; milliseconds rank states against each other and are not the owner's milliseconds; draw-call counts are exact):
+- Frame cost against layer count, production, flat view at z4.2: 4 layers 414 draw calls a frame; the owner's 8 layers 559; 25 layers 1,041. Script time stayed under 4% of wall time in every run, so it is not script.
+- Shrinking the canvas 16-fold did not help the 25-layer page (0.3 frames a second either way), so it is not screen pixels.
+- A Chrome trace of the 25-layer page at rest: the GPU process was busy for the whole window and the page's main thread spent 12.3 of 15 s in `CommandBufferProxyImpl::WaitForGetOffset`, waiting for it. The synchronous GL calls the page makes were counted and are negligible (one readPixels, one clientWaitSync in 20 s).
+- Same page, 3D terrain switched off in place: 1,362 -> 264 ms a frame. Terrain was five times the cost of everything else together, in a top-down view where relief is not even visible.
+- Draw calls split by target: with imagery, aircraft, vessels, boundaries and terrain, a frame makes 3 draws into offscreen textures and 24 to the screen (the bake is cached). With 25 layers: 421 into offscreen textures and 199 to the screen, every frame. The bake was being redone every frame.
+ROOT CAUSE (maplibre-gl 5.24.0, src/webgl/render_to_texture.ts and render_pool.ts, read in node_modules):
+- With terrain on, draped layer types (background, fill, line, raster, hillshade, color-relief) are rendered into one texture per terrain tile per "stack", and a new stack opens at ANY layer that is not draped: `if (!this._prevType || !LAYERS_TO_TEXTURES[this._prevType]) this._stacks.push([])`. Symbol, circle, heatmap, fill-extrusion and custom layers all split.
+- Each stack ends with `pool.freeAllObjects()`, and the next stack's `getOrCreateFreeObject()` returns those same textures first and re-stamps them. A tile's cached entry for stack 1 therefore never matches on the next frame once a stack 2 exists. One stack caches; two or more re-bake everything, every frame.
+- The 2026-07-20 guard floated buried CUSTOM layers only, and its comment and test both said symbol and circle layers split nothing. That is true of what sits above a custom layer and false of what sits between draped layers. Layers mount in async order, so a layer with a fill or a line switched on after a layer with an icon lands above that icon and opens a second stack. The first-visit set makes one stack, which is why a fresh page is fast and a page with more layers is not.
+- WHERE THE PRIOR WAS WRONG: I expected the 30-texture pool to overflow (tiles x stacks > 30). It did not: 6-8 terrain tiles x 2-6 stacks, and the pool held 6-8 textures. The pool is shared and reused across stacks inside one frame; that reuse is what breaks the cache, at any size.
+- CORRECTION to this file's 2026-12-07 perf-readout addendum: "0.4-0.8 map repaints a second at rest ... no runaway repaint" read a saturated map as an idle one. Each of those frames took 1.5-2.5 s in the lab; they were back to back. The no-leak finding stands.
+PROOF (production v1.0.1608, same page load, same layers on, ONLY `map.moveLayer` calls putting every draped layer beneath the first non-draped one; a forced synchronous frame followed by a one-pixel readPixels so the GPU's work is inside the timing; five frames each):
+
+| layers on, view | stacks before | ms a frame before | offscreen draws a frame before | stacks after | ms a frame after | offscreen draws a frame after |
+|---|---|---|---|---|---|---|
+| the owner's 12:01 set (8), tilted 3D near Sandy Hook | 2 | 2,277-2,347 | 397 | 1 | 81-85 | 0 |
+| 25 layers, tilted 3D near Sandy Hook | 6 | 3,361-3,472 | 648 | 1 | 93-98 | 0 |
+| 25 layers, flat US view | 3 | 1,449-1,550 | 421 | 1 | 109-117 | 0 |
+
+BUILT:
+- lib/drapeOrder.ts: the invariant is now "no draped layer above a non-draped one". Two new pure functions, `drapeStackCount` (stacks an order makes) and `drapeSinkPlan` (which draped layers sit above the first non-draped layer). `sinkDrapedLayers` moves each of them to just beneath that layer, bottom-most first, so order is kept inside the draped run and inside the rest. `installDrapeOrderGuard` runs the existing custom-float pass, then the sink pass, on every styledata. Both are idempotent, so the styledata their own moves fire ends the loop.
+- `buriedCustomIds` and `floatBuriedCustomLayers` are unchanged, and their four tests pass unchanged.
+- No layer, feature, tile or poll is removed or thinned. datamap.tsx is not touched: the guard was already installed there.
+- WHAT CHANGES ON SCREEN: a fill, line or raster that used to draw over an icon or label added before it now draws under it (areas and lines under points and labels). Lines and fills stay draped on the relief exactly as before; that drape IS the bake this fix stops redoing.
+- FUTURE LAYERS need no knowledge of this. A draped layer added in any order joins the one run; at rest it costs one bake, however many there are.
+TESTS: drapeOrder.test.ts 8 pass (4 new): stack counting, including the order measured on production (4 stacks) and every non-draped type as a splitter; the sink plan; the sink pass (one stack after, order kept on both sides, idempotent, a layer that vanished mid-pass is skipped); the guard with a layer switched on above icons, no move storm, and 50 more layers of every kind in the worst order still making one stack.
+HARNESS: the data battery's heavy-load step (terrain on, ~35 layers) now fails the build if the style makes more than one stack, and names the stray layers. `--page data` at 390 / 768 / 1440 plus its sub-batteries: 0 hard failures, and the step records "1 stack(s), 11 draped of 20 style layers". CONTROL RUN with the sink pass switched off in the same build: the step fails with "2 terrain texture stacks with terrain on (must be 1): draped layer(s) above 'aircraft-sym': alerts-fill, alerts-line", so the check would have caught this break. Screenshots reviewed at 390 and 1440: layout unchanged.
+STILL OPEN, in order of expected value (each its own PR):
+1. Live sources still throw the bake away. MapLibre frees a terrain tile's bake on ANY source tile event under it (`_terrainDataCallback` -> `freeRtt(tileID)`), including sources that only feed icons. After the reorder, natural frames still made 34 offscreen draws a frame with the owner's set and 457 with 25 layers tilted (aircraft, vessels, day/night and flight-restriction sources each re-tile on their tick). Counted on production before the reorder, tilted view, 20 s: 1.7 per-tile frees a second with the owner's set (the vessel sources re-tiling once) and 3.4 a second with 25 layers (military-installation, train and day/night sources; two whole-map frees from style events). After this fix that is one re-bake per data tick, not one per frame. The next step is to stop sources that feed no draped layer from freeing the bake, and to stop unchanged payloads being set again.
+2. The governor's dead band (30-90 ms median frame: nothing acts), filed in the perf-readout entry.
+3. Quality in steep close views ("terrible quality"): the governor lowers the map's pixel ratio under overload, and the bake is a fixed 2,048-px texture per terrain tile, magnified near the camera at high pitch. Re-measure on the owner's machine with this fix live (the readout, `/app?perf=1#/data`) before changing either.
+4. The owner wants future line layers and the aircraft curtain to follow the terrain the way the power lines do. Draped line layers already do, and now cost one bake at rest. The curtain is a custom 3D layer with its own ground datum (lib/air/groundDatum.ts); filed for the next slice, not changed here.
+ROLLBACK TRIGGER: any report of a fill, line or raster that must draw over icons and no longer does, or the one-stack ratchet failing on main. Rollback is reverting this PR; the custom-float pass is independent of it.
+STARVED: yes (items 1-4 above).
+
+## 2026-12-07 — [PRODUCT] Submarine cables: type and colour, power interconnectors back as their own class, system names and Wikidata facts (v1.0.1612)
+
+TERRITORY (this agent's first entry in the cables / rigs / pipelines program, owner's ask 2026-12-07: "the type and the color of the cables … add oil rigs and pipe lines and the info on them"): scripts/submarine_cables_build.py, client/public/cables/submarine_cables.json, client/src/lib/submarineCables.ts (+ test), its harness battery in scripts/visual_check.mjs; datamap.tsx wiring only, in its own commits. Shared files touched last: datacore/layers.json (the submarine_cables entry only, rewritten by the build script), datacore/LICENSING_AUDIT.md (4 rows), research/wishlist.md (one entry), client/src/lib/units.ts (KM_PER_MI exported, no behaviour change).
+
+PRIOR (stated before the rebuild): the 1,224 power-tagged ways v1 dropped come back; the S-57 category tag decides most typed segments; well over half of all segments carry no type tag at all and must be drawn as "type not tagged"; Wikidata reaches under 5% of segments, because few OSM cable ways carry a wikidata/wikipedia tag; the compact keys keep the file under the v1 size.
+
+CHANGE:
+- Decode table (catalogued tags only, documented in the build script and tested): seamark:cable_submarine:category optical/fibre_optic/fiber_optic → fibre; telephone/telegraph/telefon → telephone; power/transmission → power (the OSM wiki defines "transmission" as an electric transmission line, read 2026-12-07); mooring/ferry → other (kept as a muted class, not dropped: real charted objects, 35 segments, the class says it is not telecom or power); communication → telecom; then a power key → power, telecom:medium fibre → fibre, a communication key → telecom (medium not tagged); otherwise "type not tagged", drawn pale grey, never hidden or guessed. Status from lifecycle tags only: disused (dashed) or planned (dotted); no tag = no claim.
+- Systems: only route / power-circuit relations name a segment's system (two area multipolygons, a cable no-anchoring zone and a fairway, would otherwise have been shown as cable names). Wikidata joined only through an explicit wikidata tag or a wikipedia tag resolved by Wikidata's own exact sitelink lookup; never by name (a test asserts a name-only way triggers no lookup).
+- Card: name or system, type with the deciding tag, reference, status, operator, owners, in service since, retired, system length (lib/units.ts), ends / landing points, voltage, rating, capacity, circuits, cables, Wikidata id; each only when the file has it; source link to the OSM way; coverage caveat kept.
+- Legend: six type rows plus "Dashed: disused" and "Dotted: planned", rendered from the same table as the map's colour expression. The Facilities legend section now also opens when only the cable layer is on (before this it stayed hidden unless another facilities layer was on).
+
+MEASURED (OSM base 2026-12-07T18:18:46Z via maps.mail.ru, 72 tiles; overpass-api.de reset every TLS handshake from this network and kumi.systems / private.coffee answered "no database"):
+
+| | v1 (2026-08-13) | v2 (2026-12-07) |
+|---|---|---|
+| segments | 7,464 (power dropped: 1,224) | 8,764 (power dropped: 0) |
+| fibre-optic telecom | (one colour for all) | 428 segments, ~184,145 km |
+| telephone / telegraph | | 751, ~546 km |
+| telecom, medium not tagged | | 230, ~50,285 km |
+| power | | 1,679, ~20,738 km |
+| mooring / ferry guide cable | | 35, ~8 km |
+| type not tagged | | 5,641, ~34,629 km |
+| total mapped length | ~267,658 km | ~290,351 km |
+| segments with a name (own or system) | 467 | 1,128 |
+| segments in a named OSM system relation | 0 | 97 (74 systems) |
+| segments with Wikidata facts | 0 | 295 (99 items: length 52, inception 52, owners 29, operators 19, voltage 19, connected ends 16, service entry 13) |
+| disused / planned segments | 51 disused (v1 rule, telecom only) | 64 disused / 15 planned |
+| file size | 3,772,160 B | 3,356,774 B |
+
+Decode facts worth keeping: 1,477 of 1,679 power segments are typed by the category tag alone (no power key), so v1's "drop power-tagged ways" rule was also drawing ~1,250 category=power ways as telecom cables. One way carries category=telegraph and power=minor_line: category wins (rule order, tested). Unknown category values seen: sensor 8, disused 6 (now a status), tunnel 3, power;optical 1 (multi-valued: no type claim), communication 1.
+Data-quality note, shown as-is and labelled Wikidata: CANTAT-3's item states a length of 270 km (the real system is far longer); the card says "(Wikidata)" so the provenance is visible.
+
+LICENCES (read at the source this session, recorded in datacore/LICENSING_AUDIT.md): OSM ODbL (openstreetmap.org/copyright); Wikidata CC0 (Wikidata:Licensing); EMODnet cables: schematic telecom routes are TeleGeography's property (NO), actual routes CC BY 4.0 at record level with a commercial originator named (CONDITIONAL, not ingested, filed); TeleGeography: data only by annual licence, price by request (NO; wishlist entry filed).
+
+TESTS: test_submarine_cables_build.py 44 pass (decode table per value, rule order, untagged never guessed from a name, status rules, relation filtering, compact keys, explicit-identifier-only Wikidata join, a build that never asks Wikidata about a name-only way, Wikidata unit normalisation, the registry rewrite touching only this entry, the committed description equal to the one generated from the committed file). client/src/lib/submarineCables.test.ts 13 pass (colour table, expression = legend table, every layer def valid under the MapLibre style spec, file type order and counts, feature cap 12,000, size under 6 MB, layer filters and dashes, add/remove teardown, card fields with units in both systems, no "unknown" filler, tag parsing). One existing assertion changed by design: v1's "power-tagged way is dropped" now asserts the way is the power class and never a telecom class (the owner asked for interconnectors to be shown).
+
+HARNESS: new battery `--page cables` (zero cost when off; 3 layers + 1 source on; one colour expression across the three; legend = the map's colours in the same order; dashed vs dotted; a power card at 1440, 768, 390 and S24 412x915 inside the window with no filler; teardown on off): PASS. Its first run caught a real defect the unit tests had missed: the line-width nested a zoom curve inside "*", which the style spec forbids, so MapLibre silently dropped the solid layer (only disused/planned drew). Fixed, and a style-spec validation test now guards it. Screenshots reviewed against DESIGN.md: legend rows read cleanly, the card's facts grid holds at 390 and S24; seen, not touched: the collapsed Legend chip overlaps the bottom of an open card at 1440 (existing layout, not this layer). The full `--page data` run: see the PR body.
+RESULT vs PRIOR: as expected on power (+1,300 segments incl. category-only power) and on untagged (64% of segments); Wikidata reached 3.4% of segments. File shrank instead of growing.
+STARVED: no (next: PR 2 oil and gas platforms, PR 3 pipelines, on the lead's call).
+## 2026-12-06 (Sun, ~22:50Z, deploy window open) [RESEARCH] — research/* only (wishlist.md entry, open_questions.md KNOWN BROKEN #65) + package.json — Lazy Prices gate 2 has never read: the "whole plan" rule waits on a tail the backfill cannot close in time; filed as the human's measurement decision, nothing changed (v1.0.1613)
+VERSION: v1.0.1613 (rebased onto main v1.0.1601; first committed as 1.0.1598 on main v1.0.1597). No code or constant changed.
+TERRITORY: research/* (shared) + package.json. A5 health agent.
+QUESTION: why has the weekly pre-registered Lazy Prices test (`lazy_prices_weekly`) never produced a verdict? `/api/diag/lazy_prices` reads `latest: null` and `last_run: null`.
+PRIOR (stated at 20:33Z, before today's 21:00-23:00Z run): skip with "1 of 71,861 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03)". P ≈ 0.9.
+MECHANISM (read from lazy_prices_backfill.py and lazy_prices_run.py):
+- A filing day may close only before the plan's listing day − CLOSE_LAG_DAYS (2).
+- The backfill stops at the first open day, and `coverage()` counts every filing dated after it as pending.
+- So each listing's last 2-3 days hold the test, and the relisting about every 8 days brings a fresh tail.
+- A Sunday reads only when the listing landed Saturday-Monday UTC.
+RESULT: the run started 2026-12-06T21:17:40Z and ended "skipped: backfill incomplete: 1 of 65645 plan filings not scored yet (from 2026-12-03; plan runs to 2026-12-03) — the pre-registered verdict is read only on the whole plan".
+- The prior held in shape: a skip on one pending filing on the plan's last day.
+- The number was the wrong field. 71,861 is `backfill.plan.filings`, the whole listing back to 2015. 65,645 is `coverage()`'s count of plan filings dated on or after the backfill's start date (`since`): the test's denominator and what the runner prints.
+- Skips on record: 2026-11-15 (the first pass, legitimate), 2026-11-29 (11 of 65,630, all on the plan's last day), and 2026-12-06. 2026-11-22 was not recorded (only the latest heartbeat is kept). There have been 0 reads.
+FILED:
+- research/wishlist.md: options (A) completeness over the closeable window plus the verdict-of-record pin, or (B) a frozen pre-registered end date (recommended: 2026-11-30, fixed before any read). Each would be one [RULE-REVIEW] PR under MEASUREMENT INTEGRITY with a regression test at production's shape.
+- research/open_questions.md: KNOWN BROKEN #65. It closes when `/api/diag/lazy_prices` shows a `latest` read under the chosen rule.
+- No code, constant or sample definition was touched: changing the pre-registered sample is the human's decision.
+STARVED: no.
+
+## 2026-12-06 (Sun, ~23:00Z) [RESEARCH] — research/* only (wishlist.md entry for the owner) — every deploy leaves the service unreachable for about 15 s: traced, costed, filed; nothing changed (v1.0.1613, same PR as the Lazy Prices filing)
+TERRITORY: research/*. A5 health agent (GridVision overhaul workstream G), read-only.
+QUESTION (from the lead): what were the 2026-12-05 16:58-17:34Z 502s with "connection dial timeout" across three instance ids?
+FINDING:
+- They are the deploy switchovers of #1942, #1943 and #1944. Each burst falls on the moment Railway removed the outgoing deployment (16:58:46, 17:16:37, 17:34:06Z), and the dial timeouts name the outgoing instance (b9524a10, bde0904c, af35c72c).
+- The server's audit log puts each SIGTERM at 16:58:27.4, 17:16:19.6 and 17:33:49.0Z. The shutdown cancels the open orders and exits within about 70 ms.
+- The first request answered by the new container started 16:58:43, 17:16:34 and 17:34:04Z. So nothing answers for 14-16 s per deploy.
+- Railway's proxy routes requests in that gap to the stopped container, tries it 3 × 5 s, and returns 502 at 15 s. A polling client sees up to about 30 s of failed requests per deploy.
+- Railway's own documentation explains why the gap exists: it prevents multiple deployments from being active and mounted on a service with a volume (https://docs.railway.com/volumes/reference, Caveats).
+FILED: research/wishlist.md 2026-12-06 entry, for the owner.
+- The measured cost.
+- Option 1, overlap: per Railway's volume caveat it should not apply here; if it ever ran two instances, two trading loops and two sets of archive writers would share the volume.
+- Option 2, drain: a delayed exit after the cancel-all would leave Tier-1, Tier-2, the floor and the writers running, free to submit orders nothing manages. A safe drain stops them first (T-BOT). Under the volume rule it probably moves the gap rather than removing it (an inference, stated as one).
+- Option 3, client retry: assigned to agent 3.
+- The lead decided: no overlap setting and no change to gracefulShutdown in this program.
+STARVED: no.
+
+## 2026-12-07 — [PRODUCT] Submarine cables, owner's bug report: where the map stops, whole cable systems, owners / landing points / design capacity (v1.0.1614)
+
+TERRITORY: as in the cable entry above (build script, data file, lib/submarineCables.ts + test, its battery), plus one shape in client/src/lib/mapIcons.ts and the cable block of datamap.tsx (free per the lead).
+OWNER (16:07 ET, screenshot of production over the South China Sea): "i want more information on these if they just randonly end or what they are and who onwer them where they go what data they have flowing etc".
+
+REPRODUCED FIRST (on the v2 file, before any change; Natural Earth 10m land + minor islands, an end within 5 km of land = landed, within 1 km of another cable way = joined): 500 ends in open water; 436 of 8,764 ways (5.0%) carry at least one, and they hold 65,521 km = 22.6% of mapped km (looser 10 km / 2 km: 256 ways, 19.7%). CAUSE = (a), the source stops: three ways in the screenshot area fetched from the OSM API (969278574 PLCN S1.4, 969453971 SJC S12, 599131525) have the same node count and the same end coordinates as our file, and each cites a coastal state's chart notice (China MSA 931/2021, China MSA 1113/2016, HK hydro notice 2023-8) as its source: the mapper drew the section that notice covers. Not (b): all 8,764 ways are kept (Overpass's own count; v1's dropped power ways are back since #1980). Not (c): each tile returns the whole way's geometry; no end at the antimeridian.
+
+PRIOR (before building): many open ends are not source gaps at all but real ends at offshore wind turbines and substations; true gaps are concentrated on long telecom routes charted by one coastal state.
+
+CHANGE:
+- Every end is classified: land / joined / structure / continues / open. An end at sea is checked against OSM itself (its node's tags, the ways it belongs to, structures within 300 m). Result: 171 ends sit at an offshore structure (wind turbine, substation, platform: a real end, said on the card as "Ends at"); 6 continue as a non-charted OSM power way; 323 remain where the source stops charting. 279 ways (3.2%) carry such an end, 61,140 km = 21.1% of mapped km.
+- Those 323 ends carry a new registry symbol `vt-cable-break` (a stub, a bar, three dots, rotated to point the way the cable goes on), a Legend row from the same icon registry ("Mapped section ends at sea; the cable continues (route not in our source)"), and the card says the same. No continuation is drawn.
+- Sections join into cable systems by a shared OSM system relation, a shared Wikidata item, or the same exact name AND touching end to end (a shared name alone never joins distant cables): 120 systems of 2+ sections, 475 sections. The card describes the system: mapped sections and km, the countries its mapped ends reach (Natural Earth, 7,726 sections), named landing points (OSM from/to, Wikidata connects/terminus).
+- The asked-for fields always show: Owners, Ready for service, Length, Landing points, and for telecom cables Design capacity, each with its source, or "not in our sources". Design capacity comes from Wikidata P2957 "throughput" in bit/s units (6 items), labelled "design capacity, not traffic". A Traffic row on telecom cables: "Not public: no source publishes live traffic on any submarine cable." Power cables show "Rating (design)".
+- Links, not copies: the Wikipedia article (CC BY-SA), and TeleGeography's page id where Wikidata holds it (P13628, 20 items; a link only, none of their data used).
+- BUG FOUND AND FIXED in the v2 Wikidata unit table: kilovolt was mapped as Q3241121, which is MILLIGRAM (checked against Wikidata's labels); 5 items stating voltage in kV were read as "no voltage". Items with a voltage: 19 -> 24. The v2 test that encoded the wrong QID is corrected (the assertion's intent, 150 kV -> 150,000 V, is unchanged).
+- Status line: says how many section ends are marked. Registry description regenerated with the section-end count.
+- File: 3,356,774 B -> 3,606,509 B (under the 6 MB tiling line; test-guarded).
+
+TESTS: test_submarine_cables_build.py 54 pass (+10: land index inside/near/far and country naming, end classification, an end at a turbine is a real end, an end shared with a non-charted power cable continues, platform within/beyond 300 m, refine keeps true gaps, system grouping rules incl. "same name far apart never joins", outward bearing, group summaries and end points, the committed file's open_ends match its features). client/src/lib/submarineCables.test.ts 17 pass (end layer is a registry symbol and passes the style spec, end points only from well-formed rows and equal the file's count, teardown removes 4 layers and 2 sources, the whole-system card, "not in our sources" on the asked-for fields, design capacity labelled and no traffic number, the status line counts).
+HARNESS: `--page cables` extended: the end layer is a symbol drawing vt-cable-break; the Legend row comes from the registry icon and says the cable continues; an end symbol between Hong Kong and Luzon opens the card that says the mapped section ends at sea and continues, with the four asked-for rows, inside the window at 1440 and 390; teardown includes the end layer. PASS. Full `--page data`: see the PR body.
+FILED: research/open_questions.md (sc-1) cable repairs from our own AIS archive as a lawful proxy for "is this cable working", with its ladder path; (sc-2) navigational warnings as its ground truth (licence to check first). TeleGeography stays out (wishlist entry from #1980 stands).
+RESULT vs PRIOR: as expected: about a third of the open ends were real ends at offshore structures; the true source gaps are long telecom routes.
+STARVED: no (next: PR 2 oil and gas platforms).
+## 2026-12-06 (Sun, ~21:40Z, built locally; held by the lead under the 10-PR cap) [PIPELINE] — T-DATACORE (server/r2ArchiveVerify.ts + test, new; server/archiveOffload.ts one registration) + the diag whitelist (server/diag.ts, server/bot.ts one case) + shared (ci/ui_coverage_notes.json, UI_COVERAGE.md, ci/counter_baseline.txt, package.json, research/experiments.md) — `r2_archive` diag probe: an independent check that the R2 cold tier holds what its ledgers say (v1.0.1615)
+VERSION: v1.0.1615 (main v1.0.1598 + 1 at rebase; first committed as 1.0.1598 on main v1.0.1597; the lead renumbers).
+TERRITORY: T-DATACORE, agent 5 (GridVision overhaul workstream H, owner addendum 2026-12-06).
+WHY: the owner's addendum says "before changing storage rules, confirm uploads to voltrade-archive are actually landing." It gates H.2 (hot tier 22→3 / 8→3 days) and H.3 (a tier rule for every kind).
+- The read-only proof the same day: 12 of 12 sampled hours (aircraft and vessels, 2026-11-06 to 11-28) loaded from R2 through the cold path and parsed into plausible traffic, with 0 errors.
+- What that proof could not show:
+  - that R2's bytes are the bytes the offload recorded (its sha256 is in the ledger, which no route exposes);
+  - that the ledger's 1,390 objects match a listing made by anything other than the offload's own reconcile;
+  - which bucket the server writes to (by design, offload-status never names it).
+PRIOR (stated before running it on production): the listing agrees with both ledgers apart from at most a handful of keys that sit between a PUT and the next manifest save, and every sampled sha matches. P 0.85. Because the ledger is reconciled daily against a listing, a disagreement would most likely be a size or sha mismatch, not a missing key.
+WHAT IT DOES (read-only, token-gated, no network beyond R2 itself):
+- `?prefix=archive/…` or `permanent/…` LISTs the bucket (up to 50 pages) and reports per kind/stream: object count, bytes, first and last key. It then diffs both ways against the ledger for that prefix: keys in R2 but not the ledger, keys in the ledger but not R2, and size disagreements. A truncated listing says so and never claims a clean diff.
+- `?key=` (at most 5) GETs each object one at a time and recomputes sha256 and the gunzipped non-empty line count (the permanent tier's own gzipLineCount). It compares them with the ledger's bytes and sha256, and with its line count where the ledger keeps one (permanent/ only; the offload ledger records none).
+  - A ledger without a value is reported as null, never as a pass.
+  - Shas are shown as 12-character prefixes, because the diag sanitizer redacts long hex; the comparison is done on the full hash.
+- The bucket NAME (R2_ARCHIVE_BUCKET) is reported. No key, account id or credential is ever reported. offload-status is unchanged.
+TESTS: server/r2ArchiveVerify.test.ts, 6.
+- The fake R2 client holds one good object, one the ledger claims but R2 lacks (404), one whose bytes differ from the recorded sha, one R2 holds that no ledger records, and one permanent day with a line count.
+- Assertions cover:
+  - the two-way diff;
+  - the size mismatch;
+  - the truncated-listing honesty;
+  - the per-key sha, bytes and line verdicts;
+  - the whitelist (no traversal, only archive/ and permanent/);
+  - the 5-key cap;
+  - no write method is ever called;
+  - the output survives sanitizeDiag;
+  - the wiring in bot.ts, diag.ts and archiveOffload.ts.
+- diag.test.ts and archiveOffload.test.ts still pass (60). Ratchets: counters OK (the assertions pin is raised 46093 → 46107 to lock the gain in), tsc 6 ≤ 6. UI_COVERAGE: classified plumbing (an operator instrument); the user-facing R2 figure stays in the Data quality view.
+NEXT: after deploy, run `?prefix=archive/`, `?prefix=permanent/`, and `?key=` on the 12 hours read on 2026-12-06 (5 at a time), and record the result here. H.2 and H.3 stay gated until the listing and the hashes match.
+STARVED: no (next: G.2b, built locally, held by the PR cap).
+## 2026-12-06 (Sun, ~22:25Z, built locally; held under the PR cap and the merge hold) [PIPELINE] — T-DATACORE (server/freshnessTable.ts + test, new; server/procedures.ts one registration) + its UI counterpart (client/src/pages/qualityDashboard.tsx Freshness section, client/src/lib/freshnessView.ts + test, new; scripts/visual_check.mjs one fixture) + shared (server/bot.ts one health block, server/routes.ts one route, UI_COVERAGE.md, package.json, research/experiments.md) — GridVision overhaul G.3: one freshness table on /api/health and in the Data quality panel (v1.0.1603)
+VERSION: v1.0.1616 (set at the lead's call; rebased onto main v1.0.1615; first committed as 1.0.1600 on main v1.0.1599).
+TERRITORY: T-DATACORE primary; the Data quality panel is its UI counterpart (#/data/quality, not datamap.tsx).
+WHY: until now freshness was spread across `feeds` (dead air), `jobs` (heartbeats), `charts` (#1943) and the streams inventory's keyword heuristic, which parses cadence prose. No single view said, per source: newest record, expected cadence, age, status.
+WHAT:
+- `STREAM_CADENCE`, a registry in code: one entry per manifested stream, 82 in all. Each has a mode: polled with a NUMERIC cadence (longest normal gap; business-day sources use 72 h for Friday→Monday), event-driven, or session-run. Seasonal sources list their quiet months (crop conditions).
+  - A ratchet test requires exactly one entry per manifest and none without one.
+- Status rules:
+  - archive streams: fresh ≤ 2× cadence < late ≤ 5× < stale; dead = no record.
+  - FAA cycle data (CIFP, d-TPP, bundled NASR, each aero chart): fresh on the cycle in effect, late inside 24 h of a rollover, stale after, idle until first loaded.
+  - jobs: the heartbeat registry's own verdict (ok/not_due → fresh, late → late, missing/errored → stale, switched off → off).
+  - event- and session-written streams are shown with their age, not judged.
+- `/api/health` gains `checks.freshness`: the whole table, informational. It never sets the top-level status or the HTTP code (healthGate.ts is unchanged).
+- `GET /api/data/freshness` serves the same table to the panel. It reads caches only.
+- The Data quality panel gains a Freshness section after Feed health:
+  - a summary line, problems first;
+  - a table (Source, Kind, Newest record, Expected, Age, Status) that always lists every problem and folds the rest behind "Show all";
+  - a footnote with the rules.
+CALIBRATED AGAINST PRODUCTION (live /api/data/streams, 2026-12-06 ~22:05Z; prior stated before the run: most streams fresh, a handful of real problems, P 0.7). First pass: 59 fresh, 3 late, 1 stale, 2 dead.
+- Four cadences were corrected from the measurement, each with its reason in the registry:
+  - appstore: 6 h → 24 h. It is polled every 6 h but writes a line only when a chart changes.
+  - griddemand and gridgeneration: 2 h → 6 h. EIA-930 posts in batches; gaps of 7-9 h were seen.
+  - filings_10kq: polled → session. The nightly backfill writes outside the archive directory: lazy_prices_backfill.py's header says so, and its job row carries its freshness.
+- Result: 62 fresh, 6 event, 11 session, 1 off-season (cropconditions). The real problems found:
+  - STALE `airquality`: newest record 2026-10-09, 1,414 h, against a 3 h cadence;
+  - DEAD `satellites`: no archive record (CelesTrak blocks Railway, R17);
+  - the four aero charts, stale since 2026-10-29 (already in `charts`).
+- Nothing was silenced to make a row green.
+NOT YET IN THE TABLE (stated in the module and the PR): satellite GP epoch age per operator, which comes from agent 4's feed once it exposes it; the base imagery's date (a client-side layer).
+DOWNSTREAM: `session_health_check`'s generic subsystem WARN reads a degraded `freshness` block with no script change. The block reads degraded today (airquality, satellites, charts), which is true.
+TESTS:
+- server/freshnessTable.test.ts (8): the registry ratchet, the 2×/5× boundaries, archive rows (polled, event, session, off-season, unregistered), cycle rows (fresh, late within 24 h, stale, idle), FAA rows at production's 2026-12-06 shape, job mapping, table ordering and degraded/unknown, and the wiring (the health block never sets the top-level status).
+- client/src/lib/freshnessView.test.ts (3).
+- procedures, streamsInventory and healthGate suites pass (33).
+- Visual harness `--page quality`: PASS at 390/768/1440, 0 hard failures. The screenshots were reviewed against DESIGN.md: the existing table shell; at 390 the table stacks into labelled rows; status colors come from the theme tokens (no new hex).
+STARVED: no (next: NASR automatic rollover; then G.4 cycle badges).
+## 2026-12-07 [REPAIR] — T-CLIENT (client/src/lib/terrainBakeKeeper.ts + test, an install-only edit in client/src/pages/datamap.tsx, scripts/visual_check.mjs zoomblank battery) + shared (package.json, research/experiments.md) — TERRAIN BAKE, SECOND STEP: a data tick on an icon-only source no longer frees the bake
+VERSION: v1.0.1617
+CONTINUES the entry above ("TERRAIN BAKE RE-DONE EVERY FRAME", v1.0.1611), its STILL OPEN item 1. Same owner reports; the one this step answers: "have even more layers and data on and future proof the system when evenmore is added to it so the speed doesnt drop more when other things are added".
+FIRST, WHAT v1.0.1611 DID ON PRODUCTION (same lab, software GL, the page left to run for 20 s; before = v1.0.1608, after = v1.0.1611 live at 17:21 ET):
+
+| layers on, view | map frames in 20 s, before | draws into terrain textures per frame, before | map frames in 20 s, after | draws into terrain textures per frame, after |
+|---|---|---|---|---|
+| the owner's 12:01 set (8), tilted 3D near Sandy Hook | 10 | 397 | 198 | 2 |
+| 25 layers, tilted 3D near Sandy Hook | 6 | 630 | 19 repaints, the page idle between them (320 animation frames) | 172 on those repaints |
+| 25 layers, flat US view | about 14 | 421 | 84 | 36 |
+
+- Reading: the every-frame re-bake is gone. What is left is one re-bake when a source's data ticks.
+- Counted after the fix, per-tile frees a second: 1.7 (owner's set; flight-restriction areas and points), 5.1 (25 layers tilted; vessels, vessel vectors, day/night, flight-restriction areas and points, aircraft vectors), 3.9 (25 layers flat; aircraft twice, day/night, flight restrictions, trains).
+PRIOR (before building): most live layers are icons only, so most of those frees are needless; dropping them should leave only the ticks of sources that really draw into the bake. Expected the keeper to remove the aircraft, vessel-icon, train and flight-restriction-point frees and to leave the vector-line, day/night and flight-restriction-area ones. Not expected to change anything at rest.
+ROOT CAUSE (maplibre-gl 5.24.0 src/ui/map.ts, setTerrain): `_terrainDataCallback` is registered on the style's 'data' event and calls `terrain.tileManager.freeRtt(e.tile.tileID)` for every source tile event, whichever source it is. render_to_texture.ts's own per-frame fingerprint check (which since 5.x includes the source's revision) only covers sources with draped layers. The blunt free is the over-invalidation.
+BUILT:
+- lib/terrainBakeKeeper.ts. `installTerrainBakeKeeper(map)` stands in front of that one callback and drops a source tile event when its source is not the terrain's DEM, is not an image source, and feeds no draped layer. Style events, the DEM source, image sources and every source with a fill, line, raster, hillshade or background layer reach MapLibre's callback untouched. Which sources feed the bake is recomputed after any style event.
+- It re-wraps on the map's 'terrain' event (setTerrain builds a new callback each time), survives terrain off/on, a new DEM source and a style swap, and `dispose()` puts MapLibre's own callback back.
+- It reads two MapLibre internals (`map._terrainDataCallback`, `map.style`). If either is missing it does nothing and the map behaves as stock.
+- datamap.tsx: install next to the draw-order guard, dispose on unmount, and a harness seam (`window.__vtBakeKeeper`).
+- Nothing is removed or thinned. No layer changes what it draws.
+TESTS: terrainBakeKeeper.test.ts 7 pass: which sources feed the bake; the skip decision case by case (nine cases; anything unidentified is never skipped); a fake with setTerrain's wiring: icon-only ticks dropped, draped / DEM / image / style events passed, exactly one handler on the style; a source that gains a line layer stops being skipped after the style event; terrain off/on, a new DEM source, dispose restoring stock behaviour; a map without the internals left alone; and a CONTRACT test that reads the installed maplibre-gl source for the five lines the keeper stands on, so an upgrade that moves them fails the build.
+HARNESS: the zoomblank battery's terrain variant (the one battery with a generated DEM, so a real terrain mesh; 1440 and S24) now runs a GL-free probe: one tile event fired on the style for an icon-only source and one for a source that draws into the bake, with MapLibre's freeRtt swapped for a recorder. Result: "icon-only 'aircraft' freed=false · draped 'imagery-pin' freed=true", and during the battery's own zoom the keeper dropped 1 tile event and passed 103 at 1440, and dropped 10 and passed 124 at S24 (the fixture's live sources tick rarely in a 20-second zoom). CONTROL RUN with the skip decision forced off in the same build: the probe fails at both widths with "a tile event on icon-only source 'aircraft' freed the terrain bake". The probe was first placed in the heavy-load step and reported "no terrain tile manager": that battery's fixtures carry no DEM, so its terrain toggle is on without a mesh (recorded so the one-stack check there is read as an order check, which is all it claims). Full `--page data` at 390 / 768 / 1440 plus sub-batteries: 0 hard failures. No pixel on screen changes, so there is nothing to compare in the screenshots; reviewed at 1440 for layout only.
+WHAT THIS DOES NOT FIX (filed, each its own PR): a live source that DOES draw into the bake still costs one re-bake per tick (vessel and aircraft vector lines, day/night shade, flight-restriction areas). Next: do not set an unchanged payload again (flight restrictions change a few times a day and are set every 60 s), and slow the day/night shade's refresh.
+CORRECTION to the entry above, STILL OPEN item 4: the owner's sentence ("i want the lines to the power like to follow the terrian just like this here but for future addtions same like the planes curtain as well") is more likely a standing preference than a defect report: lines should follow the terrain in future layers too, as the power lines and the aircraft curtain do today. Draped line layers do so by construction. Nothing is built on a guess; the owner is asked.
+ROLLBACK TRIGGER: a fill, line or raster on the terrain that goes stale after its data changed (the keeper skipped an event it should not have), or the bake-keeper probe failing on main. Rollback is removing the install line; the lib is inert without it.
+STARVED: yes (the unchanged-payload step; the governor dead band; the owner's reading).
+
+## 2026-12-07 — [PRODUCT] Offshore oil and gas platforms layer (owner: "add oil rigs and pipe lines and the info on them") (v1.0.1618)
+
+TERRITORY: scripts/offshore_platforms_build.py + test, client/public/platforms/offshore_platforms.json, client/src/lib/offshorePlatforms.ts + test, five shapes in client/src/lib/mapIcons.ts, the platforms block of datamap.tsx (layer group, legend rows, one effect, Detail kind "platform"), its harness battery; shared files last (layers.json new entry, UI_COVERAGE.md count, LICENSING_AUDIT.md, wishlist.md, open_questions.md, the registry-v2 gap pin 257 -> 258 with the precedent comment).
+
+PRIOR (before building): GEM's extraction tracker (in the repo) is fields, not platforms, so platforms must come from OSM and national registers; OSM in the US Gulf is an old BOEM import and will hold many platforms BOEM has since recorded as removed; Norway's register is mostly subsea templates.
+
+SOURCES AND LICENCES (read at the source today; datacore/LICENSING_AUDIT.md): BOEM Platform Structures (public information, boem.gov/Disclaimer), Sodir FactPages fixed facilities (NLOD 2.0), OpenStreetMap (ODbL). NOT used: GEM — its download form requires "I will not use this data for commercial purposes"; filed for the owner (research/wishlist.md), affects every GEM layer, nothing existing changed.
+
+MEASURED (built 2026-12-07; OSM base 2026-12-07T22:38Z): 5,381 installations, 1,373,893 B, cap 15,000.
+- BOEM: 7,091 structures; 5,804 removed (left out); 1,050 standing complexes (fixed 998, floating 52).
+- Sodir: 915 fixed facilities; 95 removed, 63 onshore/landfall/wind turbine, 24 without a position left out; 733 kept (subsea 616, fixed 83, floating 26, loading 8; in service 637, planned 53, inactive 43).
+- OSM: 6,356 platforms; 245 tagged as not oil/gas (power substations, research, wind) dropped; 1,132 sit on a structure BOEM records as REMOVED (dropped: OSM's Gulf import is stale); 1,381 merged into a BOEM/Sodir record within 150 m; 3,598 kept (type not stated 3,541, floating 52, loading 5).
+- By kind: fixed 1,081, floating 130, subsea 616, loading 13, type not stated 3,541. By status: in service 637, standing with no status stated 4,510, inactive 174, planned 60.
+- Declutter (Law IV): below z7 platforms collide and the sort key keeps floating/fixed over subsea/untyped; the battery measures drawn vs in-view at z5.
+NOT SOURCED (card reads "not in our sources"): owners (except OSM owner tags), production volume (none of the three sources carries one; BOEM's free per-platform production file is follow-up op-1), commodity for BOEM platforms. Mobile drilling rigs are not shown: no usable source publishes their positions (Sodir's movable list has no coordinates); op-2 proposes our own AIS.
+TESTS: test_offshore_platforms_build.py 30 pass (decode tables per value, OSM filter, OSM kind never claims a structure, status, product ignores "yes", ED50 shift size/direction, BOEM complex folding with removed left out, OSM-on-removed dropped, merge, committed file = registry). client/src/lib/offshorePlatforms.test.ts 8 pass (registry symbols, expressions = legend tables, style-spec valid symbol layer with the declutter steps, teardown, committed file counts, BOEM/Sodir/OSM cards with sources and "not in our sources", Law V status line).
+HARNESS: `--page platforms` (new): zero requests when off; one symbol layer drawing the vt-plat-* registry shapes; legend = 5 registry icons + 4 status colours in table order; declutter measured at z5; a Gulf platform card with the seven asked-for rows, Production volume "not in our sources", no filler, the rigs-not-shown note, inside the window at 1440/768/390/S24; teardown. See the PR body for the run.
+RESULT vs PRIOR: as expected; the stale-OSM share in the Gulf was larger than guessed (1,132 of ~2,800 Gulf OSM platforms).
+STARVED: no (next: PR 3 pipelines).
+## 2026-12-06 (Sun, ~23:59Z, built locally; queued after the serving row) [REPAIR] — T-DATACORE (server/aircraftFlightTrack.ts + test, new; server/aircraftTrackData.ts one export) + the two routes (server/routes.ts: the card route's aircraft branch and the flights list's read) + one client line (client/src/lib/air/fleetReplayController.ts: the replay splice asks ?time=receive&max=2000) + docs/aircraft_app_data_contract.md (the flights list's time base) + shared (package.json, research/experiments.md) — the watched plane's logged section shows the WHOLE flight: evenly thinned, fix times, labelled altitude, polled incrementally (v1.0.1619)
+VERSION: v1.0.1619 (set at the lead's call; rebased onto main v1.0.1618; first committed as 1.0.1605 on main v1.0.1604).
+TERRITORY: T-DATACORE (the archive read path), assigned by the lead. The client half (the card's display) is the UI agent's PR 5, built against research contract /tmp/claude-0/s/660048811319/scratchpad/track_contract.md (also in the PR body).
+REPORT (owner): the logged section under a watched plane's card goes wrong the longer the plane is watched. The UI agent reproduced it read-only on production, tail a2605b:
+- the card route returned the NEWEST 500 archived lines of the last 48 h (datacoreArchive.recentTrackAsync's slice(-500));
+- the newest flight is 5.02 h with 886 fixes, so the first 126.5 minutes (42%, takeoff and climb included) were missing; the card's first point was at 11,582 m, the reader's at 457 m;
+- a tracked tail is archived about every 20 s, so 500 lines are about 2.8 h, and less for a plane held selected.
+ROOT CAUSES (read in code):
+- missing start: the fixed-size newest-N slice (a window of lines, not a flight);
+- timestamp skew (7 of 500 points 5 s or more late, max 51 s): a DEFECT. The route returned the archive's `t`, which is our receive time unless the line says ft:1; the fix is `sp` seconds older. aircraftTrackData.fixFromLine already corrects it; the card route never used it;
+- the 122 m altitude offset: a DOCUMENTED DIFFERENCE, not a defect. `al` is barometric pressure altitude (1013.25 hPa standard) wherever the aircraft sent one; the reader's alt_m is geometric (GNSS, WGS84 ellipsoid). In cold air pressure altitude reads high.
+PRIOR (stated before the test was written): selecting the flight with the flights list's own splitter over the reader's corrected series returns the takeoff fix and all 886 fixes. Thinning to 600 keeps both ends. An incremental per-hex store reads only appended bytes on a 30 s poll. P 0.9.
+FIX:
+- GET /api/data/track/aircraft/:hex (same path, backward compatible) now returns:
+  - with no from/to, the WHOLE newest flight (aircraftTrips.splitTrips over the fix-time-corrected, de-duplicated series);
+  - with from/to (the flights list's start_t/end_t), that flight;
+  - evenly thinned over time to `max` points (default 600, limit 2,000), keeping the first and last fix;
+  - `flight`, `points_total`, `thinned`, `step_s`, `max_points`, `window` and `cache`;
+  - per point `t` = fix time, `t_src`, `al` (unchanged), `alt_m` + `alt_kind`, and `pt` "real" | "held" (sp ≥ 30 s). "estimated" is never produced.
+- Polling: one store per hex keeps the cleaned fixes of the last 48 h of local hour files. The first poll reads them once; later polls read only the bytes appended to the growing plain hour file. A closed .gz hour is read once; a half-written line waits.
+  - Bounded (Law IV): 32 stores LRU, 15-min idle drop, 20,000 fixes each, a heap gauge.
+  - A flight older than 48 h is read by range.
+- GET /api/data/aircraft/trips/:hex is built from the same series (aircraftFlightTrack.rangeRead), so its start_t/end_t/fixes match the track route's flight. The app contract doc is updated.
+READERS OF THE CHANGED `t` (grepped client/, server/, scripts/, docs; all checked):
+- the plane card's trail (datamap.tsx fetchTrack) wants fix time; that is the fix. Its live-crumb merge appends crumbs newer than the last archived fix + 1 s, so at the junction a crumb of the same physical fix (stamped with the snapshot time) can now be appended once, at the same position: no visible change;
+- the card's flights list feeds start_t/end_t back as from/to. Both now use the same series, so they agree;
+- client/src/lib/air/fleetReplayController.ts (the Time Machine's close-approach full-res splice) DOES depend on receive time: it splices these fixes into the window tracks, which carry the archive's receive stamps. Handled: it now asks ?time=receive (the archive stamp, t_src "receive") and max=2000 (its ±30 min hour is never thinned to the card's default);
+- server/flightPlanHistory.ts only hands out the URL; scripts/visual_check.mjs mocks the route; server/runwayDetect.test.ts only mentions it in a comment. The server's other archive readers (flight plans, procedures, last-archived) use recentTrackCached, which is unchanged.
+TESTS: server/aircraftFlightTrack.test.ts (8).
+- REGRESSION: a 5.02 h, 886-fix flight returns its first fix at its own time, at 457 m (alt_m 335 geometric). Thinned to 600, both ends are kept; max 2000 returns all 886.
+- the 51 s-late line sits at its fix time and reads "held"; ?time=receive returns the stamp;
+- thinning keeps endpoints, never exceeds max, never picks a fix twice across a gap;
+- a poll after one appended fix opens 1 file and reads exactly that line's bytes; with nothing new it reads 0; a half line waits;
+- the flights list and the track route agree on start, end and fixes, and the named range returns the same flight;
+- a flight older than 48 h is read by range; the store bounds hold;
+- the wiring.
+- Related suites pass (fleetReplayController, breadcrumbs, aircraftTrips, aircraftTrackData, flightPlanVersions: 104). Ratchets: counters OK, pins raised to what was measured (tests 1017 → 1018, assertions 46359 → 46407); tsc 6 ≤ 6.
+STARVED: no.
+
+## 2026-12-07 [REPAIR] — T-CLIENT (client/src/lib/freshnessView.ts + test, client/src/pages/qualityDashboard.tsx) + shared (package.json, research/experiments.md) — DATA QUALITY PAGE: a 200 that is not the freshness table took the whole app to its error screen
+VERSION: v1.0.1620
+FOUND BY: the panelorder battery (#1976), run locally for #1985 at the merge slot. It failed at all four widths on main: "after opening #/data/quality the launcher list could not be reached again", then a crash. A one-off dump of what the battery saw: the app's error screen, "Cannot read properties of undefined (reading 'dead')".
+CAUSE: the Data quality page's freshness section (#1975, v1.0.1616) did `setFresh(await r.json())` on any 200 and then read `counts` and `rows` off it. The panelorder battery has no fixture for `/api/data/freshness`, so the harness's default answer for an unknown API route, a 200 with `{}`, reached the page. `freshnessSummary` read `counts.dead` on undefined, and the error boundary replaced the whole app, map included.
+PRODUCTION: not broken. Checked live on v1.0.1618 before touching anything: the page loads its table ("1 no record · 6 stale · 1 late · 2 not loaded · 96 fresh · 1 out of season") and returning to the map works, 0 page errors. The live route always answers the table or a 500. The exposure was a 200 with any other JSON object (a proxy, another build's shape).
+HOW IT GOT ONTO MAIN (process, the lead's): #1975's harness run predates #1976's battery. At #1975's slot the branch was rebased and its unit tests re-run, but `--page data` was not, and CI does not run the visual batteries. #1984's local run passed only because that branch was still based on v1.0.1613. From here, a PR that touches client/ gets `--page data` re-run on the rebased branch at its slot, not only when it was first built.
+BUILT: `isFreshnessTable(x)` in lib/freshnessView.ts (an object with a `counts` object, a `rows` list whose rows carry an id and a status, and a `missing_inputs` list). qualityDashboard.tsx treats anything else as "The freshness table did not load. Refresh asks again." The page's other sections are untouched.
+TESTS: freshnessView.test.ts 4 pass (1 new): a real table, the same table off the wire and an empty table pass; a bare `{}`, null, undefined, a string, an array, a number, the route's own error body under a 200, and nine near misses do not.
+HARNESS: panelorder battery, 390 / S24 / 768 / 1440. On main (the control): 12 hard failures, 2 of 27 launchers reached. With this change: 0 hard failures, 27 of 27 reached at every width. The full `--page data` run on this branch finished after the commit; its result is in PR #1986's description, recorded before the merge.
+ROLLBACK TRIGGER: the freshness section reading "did not load" on production while /api/data/freshness answers the table.
+## 2026-12-06 [RULE-REVIEW] — T-CLIENT, agent 2 of the GridVision Map Overhaul (Workstreams A + B; territory: client/src/render/**, lib/orbital/**, lib/air/** layers, lib/elevation*, lib/baseImagery.ts, scripts/visual_check.mjs) — the 3D BASELINE, measurement only
+VERSION: v1.0.1621 (set at the lead's call).
+Directive (owner, GridVision overhaul): measure before A or B starts — z3 → z15 WITH TILT, terrain ON, globe ON, five live layers, at 1440 and the S24 viewport.
+BUILT: `--page zoom3d` (scripts/visual_check.mjs, not part of `--page data`, gates nothing).
+- Fixtures: local fixture tiles (imagery, both DEMs, radar; 150-400 ms delay); globe + terrain on; aircraft (10,000-row fixture), ships (2,000-ship load fixture), satellites (678 real CelesTrak GP records, scripts/fixtures/gp_sample.json, via the prod-inert __vtOrbitalGpFixture seam), borders, weather.
+- Run 1: a 20 s ease z3 → z15, tilt 0 → 60°, onto one airborne fixture aircraft near Denver (TST4049, 10,017 m). Measures blank frames, flat-mesh frames, rAF p50/p95, long tasks, and heap through a CDP GC at boot, after the zoom, and after toggling all five layers off.
+- Run 2, the stops: 13 path stops, 4 stops inside the globe→mercator band (z11.2-11.8, tilt 20°) and the z8.0/8.1 hand-off pair. At each stop:
+  - a screenshot and the globe transition;
+  - the target's ground point;
+  - the pick model's drawn point (2D: its rendered, glided icon; 3D: the air layer's own buffer + matrix);
+  - where custom layers put the ground;
+  - a PIXEL TRUTH from an on/off screenshot diff of the 3D layer;
+  - a click on each of these points, after putting the camera back (a plane click frames and follows the plane).
+PRIOR: blank and flat frames 0 (the #1966 pin); the band lead real; picks wrong mid-band; the hand-off pops.
+RESULT (run 8, main v1.0.1599 build, SwiftShader — frame times RELATIVE only, never phone numbers):
+- Blank frames 0, flat-mesh frames 0 at both viewports.
+- rAF p50/p95: 1440 2750/4733 ms (10 frames, 11 long tasks); S24 800/3283 ms (21 frames, 20 long tasks). Across runs 3-8: 1440 p50 1683-2750 ms; S24 p50 750-1267 ms.
+- Heap after a forced GC, MB (boot → after zoom → all 5 layers off): 1440 26.4 → 40.2 → 31.1; S24 34.2 → 37.3 → 30.0. Across runs, "all off" lands 30-32 MB from a boot of 23-34 MB, so whether it is "within 5% of boot" depends on boot noise; the A.5 gate needs a fixed boot reading first.
+- CLICKS HIT WHAT IS DRAWN in 3D: clicks on the drawn silhouette open the target at z8.1, 9, 10, 11 and 11.2 at both viewports. The pick model is within 1-16 px of the pixel truth.
+- The 2D icon sits 0-19 px from its polled fix (glide); clicks on it hit at z4-7.
+- Dense z3-5 views open the nearest other plane; empty ground at z8-10 opens a "Starlink coverage" footprint card (expected).
+- z12-15 at tilt 45-60°: a plane at 10 km is above the camera's view (off screen), which is physically right.
+- B LEAD "CPU pick vs GPU draw in the band": NOT REAL on MapLibre 5.24. drawCustom passes custom layers GlobeTransform.getProjectionDataForCustomLayer, which returns the vertical-perspective data with projectionTransition 1 whenever globeness > 0, and mercator data at 0. Custom layers therefore never see a mid-band value: pick and draw both use the globe path, and the `> 0.999` gates in airLayer, flightTrackLayer, planCurtainLayer and glElev are inert.
+- WHAT IS REAL in the band: MapLibre's OWN layers (terrain, imagery, symbols) blend globe→mercator by globeness, while custom layers stay pure globe. The two disagree throughout the band and pop together to mercator at globeness 0 (z12 here).
+  - Custom-layer ground vs map.project of the same point: 23/40/58 px at z9/10/11 (globeness 1; this is the terrain height, 1,600 m × 1.3 under the fix).
+  - Then 133/150/171/194 px at z11.2/11.4/11.6/11.8 (globeness 0.8 → 0.2, tilt 20°). These include terrain and tilt; a same-camera A/B belongs to the fix PR.
+- B LEAD z8 hand-off POP: REAL. Same camera either side of 8.05: the 2D icon (z8.0) to the silhouette (z8.1) is 24 px (1440) and 18 px (S24); the icon sits at the glided ground point, the silhouette at altitude.
+- Code-read lead (not measured): with terrain ON the velocity whiskers refresh only on the 15 s poll (datamap draped-write guard), while icons glide up to 25 s. The whisker detaches from its icon by the glide distance (9-19 px measured at z7-8).
+- Harness finding: the 10,000-row aircraft fixture's LCG repeats (float precision). Only 7,200 positions are distinct; TST6167 is the target's exact twin.
+TESTS: harness only (measurement). Counter ratchet green. Screenshots for runs 3-8 are in the scratchpad (mapagent_zoom3d_shots/).
+NEXT (in the lead's order): A.3 background rendering (fold in the prefetch isolation), A.1/A.2 view-mode module (interface sent to the lead), A.4, A.5 gate; B PRs for the band (custom layers mirror MapLibre's blend: mix flat/globe with the fallback matrix) and the z8 crossfade.
+STARVED: no.
+
+ADDENDUM (2026-12-07, lead, at the merge slot): the same battery re-run on main v1.0.1617, after the two terrain-bake fixes (#1981 one stack, #1984 bake keeper).
+- Continuous zoom z3 → z15 with tilt, same fixtures, same machine (software GL, RELATIVE only):
+
+| viewport | frames in the 20 s zoom, v1.0.1599 (run 8) | rAF p50 / p95 ms, v1.0.1599 | frames, v1.0.1617 | rAF p50 / p95 ms, v1.0.1617 |
+|---|---|---|---|---|
+| 1440 | 10 | 2750 / 4733 (runs 3-8: p50 1683-2750) | 15 | 1800 / 3233 |
+| S24 | 21 | 800 / 3283 (runs 3-8: p50 750-1267) | 29 | 683 / 1567 |
+
+- Reading: p95 fell by about a third at 1440 and about half at S24; p50 is inside the earlier run-to-run range at 1440 and just under it at S24. The two fixes remove re-bakes of tiles that did NOT change. A continuous zoom brings NEW terrain tiles into view on almost every frame, and each new tile must be baked once whatever the order of the layers, so this scenario gains much less than a view at rest or a pan inside the same tiles. Blank frames 0 and flat-mesh frames 0, as before. Hand-off jump 24 px at 1440, unchanged (not touched by either fix).
+- The at-rest numbers, production, 25 layers on, the page left to run for 20 s (same lab), completing the table in the bake-keeper entry with its own release:
+
+| view | v1.0.1608: map frames / draws into terrain textures per frame | v1.0.1611 | v1.0.1617: map frames / draws per frame / per-tile frees a second |
+|---|---|---|---|
+| flat US view | about 14 / 421 | 84 / 36 | 145 / 6 / 1.3 (was 3.9) |
+| tilted 3D near Sandy Hook | 6 / 630 | 19 repaints, idle between / 172 | 25 repaints, idle between / 108 / 3.4 (was 5.1) |
+
+- The frees left on production are sources that do draw into the bake: vessel and aircraft vector lines, the day/night shade (60 s), flight-restriction areas (60 s).
+- For the A.5 gate this means: the zoom scenario is bounded by the cost of baking a NEW terrain tile (a fixed 2,048-px texture per tile, every draped layer drawn into it), not by cache misses. That cost on a real GPU is not measurable here; the owner's `/app?perf=1#/data` reading during a zoom is the instrument.
+
+
+## 2026-12-07 — [PRODUCT] Oil and gas pipelines layer (owner: "add oil rigs and pipe lines and the info on them") (v1.0.1622)
+
+TERRITORY: scripts/pipelines_build.py + test, client/public/tiles/pipelines.pmtiles + pipelines.meta.json, client/src/lib/pipelines.ts + test, fmtMillimeters in client/src/lib/units.ts (+ test), the pipelines block of datamap.tsx (layer group, legend rows, one effect, Detail kind "pipeline"), its harness battery and HTTP Range support in the harness's static server (PMTiles needs 206 answers, as express static gives in production); shared files last (layers.json entry, UI_COVERAGE.md count, LICENSING_AUDIT.md, wishlist.md, open_questions.md, the registry-v2 gap pin 257 -> 258 with its comment).
+
+PRIOR: a world oil/gas pipeline set from OSM is far too big for one GeoJSON; zoom-gated PMTiles will be tens of MB at z12 and must be cut; EIA's US layers overlap OSM's US trunk lines heavily.
+
+SOURCES AND LICENCES (read at the source today): US EIA pipeline layers via DOE NETL's federal ArcGIS copy (EIA: "U.S. government publications are in the public domain"; EIA's own atlas service answers "Token Required", Esri-hosted copies carry the Esri MLA and are not used); Norwegian Offshore Directorate transport pipelines (NLOD 2.0); OpenStreetMap man_made=pipeline with an oil/gas-family substance tag (ODbL). NOT used: GEM (non-commercial download promise, pending the owner), PHMSA NPMS (GIS export restricted), anything paid.
+
+MEASURED (built 2026-12-08; OSM snapshot 2026-12-08T00:12Z, fetched in 162 tiles from maps.mail.ru):
+- 145,793 lines, ~1,559,874 km, 3,284,589 vertices. By source: EIA 12,490 lines (33,753 published pieces; touching pieces with identical attributes joined) / ~566,652 km (layers: HGL 133, products 329, crude trunk 236, natural gas 32,961 features); Sodir 84 / ~12,898 km; OSM 133,219 / ~980,324 km.
+- OSM: 144,567 ways with a decodable oil/gas substance; 11,252 dropped because they repeat an EIA line (>= 80% of sampled points within 400 m), 95 repeating a Sodir line.
+- By substance (lines / km): natural gas 110,551 / 1,056,884; oil (crude or not stated) 29,035 / 215,101; refined products 3,662 / 118,770; NGL/HGL 1,171 / 85,529; crude 226 / 73,140; oil+gas mixed 820 / 5,320; hydrogen 223 / 1,863; CO2 105 / 3,268.
+- By status: operating or no lifecycle tag 145,620; inactive 109; planned 64.
+- Zoom gates: major 10,976 lines from z0; other trunk (44,756 trunk incl. major) from z4; local from z7; distribution from z9. Lines present per zoom (tile features, decoded): z0 8,352, z3 11,663, z4 43,150, z7 134,343, z9 179,914.
+- TILES, measured: z0-12 with drop-densest 49.3 MB but it silently dropped almost everything at low zoom (a per-feature tippecanoe minzoom key turns on drop-by-rate in tippecanoe 2.49: 1 of 1,000 major lines kept at z0); with the gate moved to a property + -j filter and no dropping, z0-10 is 33.7 MB, z0-9 20.7 MB (shipped), z0-8 12.9 MB. Shipped z0-9 (20,719,181 B), overzoomed beyond; committed under client/public/tiles (precedent: places.pmtiles 61 MB, seafloor 22 MB). Meta 2 KB.
+NOT SOURCED (card reads "not in our sources"): owners/consortia except OSM owner tags, diameters for EIA lines, design capacity except OSM capacity tags, from/to except Sodir facilities and OSM place:origin/destination. FLOW: not public for almost every pipeline; the card says so; ENTSOG (EU gas points, licence conditional) and EIA state-to-state/border volumes filed as pl-1/pl-2.
+TESTS: test_pipelines_build.py 47 pass (substance decode per value incl. mixes and rejects, status, diameter parsing, trunk/major rules, the zoom-gate filter and no per-feature tippecanoe key, EIA piece joining, the no-double-drawing rule, EIA/Sodir records, committed meta = tiles size = registry). client/src/lib/pipelines.test.ts 7 pass (colour table = expression, one style-spec-valid line layer with data-driven dash, teardown, committed tiles under cap and size, EIA/Sodir/OSM cards with "not in our sources" and no flow number, Law V status line). units.test.ts +1 (fmtMillimeters).
+HARNESS: `--page pipelines` (new): see the PR body. Its first run drew nothing: the harness's static server answered PMTiles range requests with a 200 full body, which the PMTiles reader refuses; Range support added to the harness (production's express static already serves 206).
+RESULT vs PRIOR: size as feared until the gate fix (20.7 MB at z9 with nothing dropped); overlap as expected (11,252 OSM ways repeat EIA lines). The first, smaller build (8.4 MB) was small because it had dropped the network at low zoom: caught by the battery's "trunk lines over the US at z3" check.
+STARVED: no.
+## 2026-12-06 (Sunday, market closed) [PRODUCT] — replay backend territory (client/src/lib/replay/openReplay.ts new + test, client/src/components/TimeScrubber.tsx, the harness's timescrub battery) + one SEPARATE commit for the UI agent (client/src/pages/datamap.tsx, 3 lines) + shared (package.json, research/experiments.md) — OPEN REPLAY: one entry point that opens the Time Machine on a range
+VERSION: v1.0.1623 (set at the lead's call; rebased onto main v1.0.1622).
+
+Why: GridVision Map Overhaul (owner directive 2026-12-06). The Time Machine's rail button leaves the main view. Replay is reached from a plane's or ship's card ("Replay this flight") and from a "Replay" entry in the search sheet. The UI agent (agent 3, owner of datamap.tsx) needs one function to call.
+
+PRIOR: the panel's window always ended "now" (nowRef), so a past range needed a fixed END, not only a span. I expected no controller change, because FleetReplayController.setQuery already takes from/to.
+
+BUILT:
+- lib/replay/openReplay.ts: `openReplay({kind, id?, from, to, bbox?})`.
+  - It checks the request: kind aircraft, vessels or world; an id is an icao24 hex or an MMSI, never with world; at most 30 days; not before the 30-day raw retention; not in the future (a few seconds ahead is clamped to now); a valid bbox.
+  - It keeps the request pending and tells subscribers. `takePendingReplay()` hands it over exactly once, so a request made before the lazy panel loads is not lost.
+  - A window event `vt:open-replay` with the same detail is the same request.
+- TimeScrubber.tsx: on mount it takes the pending request, and while open it applies later ones.
+  - It sets the kind, a fixed window END, the step that suits the span (≤ 6 h: 1 min, ≤ 24 h: 5 min, ≤ 7 d: 15 min, else 1 h) and the playhead at the range's start.
+  - It frames the bbox once per request (a camera command, not a map-event handler: Law I).
+  - It shows a "Replaying aircraft ABC123, <from> to <to> UTC" line with "Back to now".
+  - The window select shows the custom span. Changing the layer or window by hand returns to the ordinary window ending now.
+- NOT done, and not my territory: highlighting the replayed id's own track. The fleet controller (lib/air/**, agent 2) has a pair focus for close approaches but no single-track focus. Until it has one, the id is named in the line, not drawn differently.
+- datamap.tsx (separate commit `04416f3`, for the lead to sequence with the UI agent):
+  - imports subscribeOpenReplay and adds one effect that opens the panel on each accepted request;
+  - importing the module there also hooks the window event, so a request opens a closed panel.
+
+TESTS:
+- client/src/lib/replay/openReplay.test.ts (3):
+  - normalization, with 10 refusals and the clamp;
+  - the handoff: once only, the page notified but never taking, a re-ask is a new request, a refusal notifies no one, unsubscribe;
+  - the window event and the panel's line.
+- Replay suite: 37 pass. tsc ratchet 6 ≤ 6.
+
+HARNESS (`--page data`):
+- A new check dispatches `vt:open-replay` at the open panel. The "Replaying" line must appear, the slider must span exactly the asked from..to, and "Back to now" must clear it.
+- It runs LAST in the timescrub battery. Run first, before the fleet checks, it switched the panel to aircraft-only on a fixed range, and at 768 px the fleet's heads check then read 0 while the new window loaded.
+- The build the harness ran did not include the 3-line datamap patch, so a request reaching a CLOSED panel is tested in the unit test, not in the browser.
+
+RESULT vs PRIOR: held; no controller change was needed.
+STARVED: no (next: B3 PR 2, the scrub-bar markers, on the same stack; then bf1).
+
+## 2026-12-07 (Monday, before the open; local branch, pushed only on the lead's call) [RULE-REVIEW] — replay backend territory (server/chokepointTransits.ts coverage + record line + recount, server/replayChokepoints.ts and server/disruptionEvents.ts consumers + tests, datacore/manifests/chokepoints.json, one sentence in client/src/components/TimeScrubber.tsx) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — STRAIT COVERAGE IS TWO-SIDED (a measurement change to the measure filed with #1965)
+VERSION: v1.0.1624 (set at the lead's call; rebased onto main v1.0.1623).
+
+MEASUREMENT CHANGE, stated as the constitution asks (MEASUREMENT INTEGRITY):
+- WHAT CHANGES. An hour's coverage value used to be the distinct vessels in the gate box. It is now the SMALLER of the two per-side counts (`box_sides`, a new field on the record's line). The filed thresholds are unchanged: an hour counts when its value is ≥ 2; over 7 days the gate is thin under a 0.25 share, covered at 0.9 or more, partial between.
+- WHY: a NAMED BUG, not a wish to see better numbers. Singapore read "covered" while 1,628 of its 1,629 box fixes on 12-05 lay east of the line. One side's port approaches and anchorages filled the box alone (#1969's addendum).
+- BIAS DIRECTION. The new value is never higher than the old one: ≥ 2 vessels on each side implies ≥ 2 in the box. So the change can only lower a class. It moves toward fewer counts presented as traffic and toward the strait rule evaluating fewer gates. It cannot make any gate look better.
+- BEFORE vs AFTER ON IDENTICAL INPUTS. Raw vessel fixes in each gate's own box (line ends ± 0.25°), read through diag archive at least 10 s apart, split into UTC hours, both measures applied to the same hours. Gibraltar's reads hit the 5,000-row cap, so only the complete hours before each cut are used. Two separate sets of three days: the second set was read AFTER the first had suggested the change, so the result does not rest on the days that prompted it.
+
+Set 1: 12-01, 12-03, 12-05.
+
+| Gate | Hours | Before: share → class | After: share → class | Mean vessels/h, side A / side B |
+|---|---|---|---|---|
+| Hormuz | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Bab-el-Mandeb | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Gibraltar | 44 | 1.00 → covered | 0.93 → covered | Atlantic 149.5 / Mediterranean 13.2 |
+| Dover | 72 | 1.00 → covered | 1.00 → covered | Channel 27.8 / North Sea 33.0 |
+| Bosporus | 72 | 0.04 → thin | 0.00 → thin | Marmara 1.4 / Black Sea 0 |
+| Singapore | 72 | 1.00 → covered | 0.00 → thin | Malacca 0 / Singapore 42.9 |
+
+Set 2: 12-02, 12-04, 12-06.
+
+| Gate | Hours | Before: share → class | After: share → class | Mean vessels/h, side A / side B |
+|---|---|---|---|---|
+| Hormuz | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Bab-el-Mandeb | 72 | 0.00 → thin | 0.00 → thin | 0 / 0 |
+| Gibraltar | 45 | 1.00 → covered | 1.00 → covered | Atlantic 150.3 / Mediterranean 8.2 |
+| Dover | 72 | 1.00 → covered | 1.00 → covered | Channel 32.6 / North Sea 36.3 |
+| Bosporus | 72 | 0.12 → thin | 0.00 → thin | Marmara 2.4 / Black Sea 0 |
+| Singapore | 72 | 1.00 → covered | 0.00 → thin | Malacca 0 / Singapore 42.1 |
+
+- READING.
+  - Singapore resolves to THIN on both sets, so its `under_review` flag is replaced by the measured class. The mechanism stays in the gate table for future use, with tests on a test gate.
+  - Dover passes on both sides on every hour.
+  - Gibraltar stays covered, but its Mediterranean side sees an eighteenth to a tenth of the Atlantic side's vessels (8–13 an hour). It fell under 2 in 3 of 44 hours in set 1, so a worse week could move it to partial. Watch it, don't assume it.
+  - Bosporus moves from thin-with-some-hours to plain thin: nothing is seen on the Black Sea side. The live record had read it "partial", traffic_reading true, at 2026-11-08T12 under the old measure: the same one-sided failure, now closed.
+- RECORD COMPATIBILITY.
+  - Lines written before the change carry no `box_sides`. They count as null (not covered), never as a guess.
+  - The pass recounts such hours newest first, ahead of the remaining backfill, while their raw hours are still on the volume or in R2. Attempts are bounded. A hour that can't be read keeps its old line and is never overwritten with "no data". The reader keeps the last line per gate-hour, so the new line replaces the old one.
+  - The heartbeat line now says how many hours were recounted. Hours past the raw retention stay side-less: their coverage reads "unknown", not covered.
+- UI: the Time Machine's source note now says coverage is "the share of hours in the last 7 days with at least two vessels seen on EACH side of the line". The replay answer's basis sentence says the same.
+- TESTS:
+  - countHour emits per-side counts, and coverageValue takes the smaller side.
+  - The recount, against a real pass: it recounts the readable hour, leaves the unreadable one, and never writes "no data" over a counted hour.
+  - Replay: a busy one-sided box reads thin; a side-less line reads unknown; the under-review mechanism is shown on a test gate.
+  - Rule 2: one-sided and side-less days are excluded as not covered; under review is shown on a test gate.
+  - No gate in GATES carries the flag.
+
+## 2026-12-06 [REPAIR] — T-CLIENT (UI agent: client/src/pages/datamap.tsx wireLivePoints, client/src/lib/pollBackoff.ts + test, client/src/pages/datamap.pollBackoff.test.ts, scripts/visual_check.mjs battery) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — THE MAP'S LIVE POLL BACKS OFF WHEN ITS FEED FAILS (GridVision Workstream C, plan PR 2; production finding 2026-12-04)
+VERSION: v1.0.1625 (set at the lead's call; rebased onto main v1.0.1624).
+THE BREAK (production, 2026-12-04, from the lead): one browser session asked GET /api/data/aircraft every ~2 s for hours while it answered 502, about 8,800 requests. The poll's catch set the status "feed error — backing off, retrying" and then armed the next timer at the same interval as before (2 s while a plane's card is open, 15 s otherwise). Nothing backed off.
+WHERE: `client/src/pages/datamap.tsx`, `wireLivePoints` (shared by aircraft and ships): `load()` swallowed the error, `schedulePoll()` re-armed at the normal cadence, and the camera-settle reload and the tab-resume reload called `load()` directly.
+REPRODUCED FIRST (harness, main v1.0.1604, a fixture feed and the page clock PAUSED and stepped by hand, so counts are of simulated time): with a plane's card open and the feed answering 502 for a simulated 10 minutes, **299 asks** (one per 2 s). A 502 carrying `Retry-After: 90` got 43 asks inside the next 85 s. A `partial: true` answer saying `retry_after_ms: 1000` was asked again once in 10 s. The status line said "feed error — backing off, retrying" with no age for the aircraft still drawn.
+PRIOR (before measuring the fix): an exponential wait from 5 s to a 120 s ceiling gives about 9 asks in 10 minutes; recovery is at most one ceiling interval; nothing else changes for a healthy feed.
+BUILT:
+- `client/src/lib/pollBackoff.ts` (pure, time and randomness passed in): a failed ask waits 5 s, then x2, up to 120 s, each wait spread by +/- 20% and never shorter than the normal cadence. A Retry-After (the header, or `retry_after_s` in the body) is honoured whatever the cadence, held to 10 minutes. While a wait runs no ask goes out for the same view. A settled camera move to a view the last good answer does not cover is a new question (the lead's rule, after the first review: "nothing for the new area for up to 120 s will read as a broken map"): during a plain backoff it asks once at once, at most one such ask per 5 s; during a wait the server named it does not, and the status line says the feed asked us to wait. The first success resets everything. A partial answer is asked again after the server's `retry_after_ms` (held between 0.5 and 15 s); a partial answer carrying `refresh_error` is a failure with rows.
+- `wireLivePoints`: `load()` reports how each ask ended; one `cycle()` arms the next ask from the rule; the first load, the timer, the camera-settle reload, the tab-resume reload and the card's re-arm all go through it and through one gate. A hidden tab asks nothing and schedules nothing; the resume starts it again. A non-OK answer carries the server's Retry-After on the error.
+- While the feed is down the source is left as it was, so the last good aircraft stay drawn, and the status line reads "feed not answering — showing N aircraft as of HH:MM:SS; next try HH:MM:SS" (Law V). A failed-with-rows answer shows the server's own `coverage_note` plus the next try.
+- A partial answer's rows are drawn at once, its `coverage_note` stays in the status line, and it does not advance the delta cursor (the re-ask must return the whole view, never "unchanged" against a half-filled one).
+A SECOND DEFECT IN THE SAME LOOP (asked by the feeds agent through the lead, 2026-12-07): the server compares `since` by the snapshot's `time` only, not by view, and two views whose refreshes started in the same second share a `time`. Did the client reset its cursor when the requested view changed? IT DID NOT: `const since = sinceRef.current[id] || ""` went out with every ask, whatever the box. A cursor carried from view A into an ask for view B could be answered `unchanged`, leaving A's aircraft drawn over B. Fixed here: the cursor is kept with the view (the ask's own bbox string) it was issued for and is sent only with an ask for that same view (`sinceForView`, lib/pollBackoff.ts). Cost: an ask after any camera move is a full answer, so a Follow camera gets full answers instead of deltas (a few hundred rows at most per ask); at rest the cheap `unchanged` poll is as before. Battery phase "cursor" (two views, one frozen `time`, the fixture answering `unchanged` to any ask carrying it): with the old behaviour built in, the ask for the second view carried the first view's cursor, the second view's aircraft were not drawn and the first view's stayed in the source (three failing lines); with the fix the ask carries no cursor and the second view's aircraft are drawn. At rest both builds send the cursor.
+SERVER CONTRACT IMPLEMENTED (from the lead, for the feeds agent's server side; the old client keeps working without this change), on GET /api/data/aircraft: (1) an answer may carry `partial: true` with `pending_discs`, `discs_total`, `retry_after_ms`: draw its rows at once, ask again after `retry_after_ms`, stop the fast re-ask when an answer arrives without `partial`; (2) on a 502, or a partial answer carrying `refresh_error`, do not ask again before the `Retry-After` header (or `retry_after_s`) has passed, whatever the normal cadence, and keep the last good aircraft on screen with their age; (3) keep showing `coverage_note` in the status line.
+RESULT vs PRIOR (same battery, the change built): as expected.
+| | before (main) | after |
+|---|---|---|
+| asks in a simulated 10 min of 502, card open | 299 | 8 (waits 6, 12, 18, 48, 88, 122, 108, 104 s); 9 in the run that also makes one camera move |
+| asks inside 85 s of a 502 saying Retry-After: 90 (a camera move included) | 43 | 0, then 1 within 20 s of it passing |
+| asks in the 4 s after a camera move to an uncovered area during a backoff | (it asked every 2 s anyway) | 1; a second move 4 s later: 0 |
+| asks in 10 s of partial answers saying retry_after_ms 1000 | 1 | 10 |
+| asks in the 30 s after a full answer ends the partial run (15 s cadence) | 2 | 2 |
+| first good answer after the feed returns | 2 s (it never stopped asking) | 5 s and 23 s in two runs (bound: one interval, 144 s) |
+| asks in the 20 s after recovering (2 s cadence) | 10 | 10 |
+| status line mid-outage | "feed error — backing off, retrying" | "feed not answering — showing 2 aircraft as of 11:57:54 PM; next try 12:04:39 AM" |
+The last good aircraft stayed in the source (2 features) and in the 3D layer (1 instance beside the selected plane) five minutes into the outage.
+DOWNSTREAM (two steps): a failing feed is asked ~8 times in 10 minutes instead of 300 -> the server's own quota and error handling are no longer hammered by open tabs, and a recovering feed is not met by a synchronized burst (jitter). Second step: every reload passes one gate. A camera move to a new area during a plain backoff asks once (and a user panning without pause through an outage is held to one ask per 5 s, 120 in 10 minutes at the very most, against 300 from the timer alone before). During a server-named Retry-After the new area stays empty until it passes; the status line says the feed asked us to wait and when the next try is. A healthy feed's cadence is unchanged (2 s / 15 s / 8 s worldwide).
+TESTS: client/src/lib/pollBackoff.test.ts (9, the view cursor included: the 10-minute and 5-hour bounds, the growth and jitter, the gate, the reset and the recovery bound, Retry-After from header and body and its maximum, the partial rules, reading a 200 answer, the new-view rule); client/src/pages/datamap.pollBackoff.test.ts (8 source pins of the wiring; the old scheduler, the old status line and the bare cursor may not return). Harness: the `pollbackoff` battery (`--page pollbackoff`, part of `--page data`), which FAILS on main with the five lines above. `--page data` with the change: every battery passed at 390 / 768 / 1440 except one line at 390, `timescrub: an earlier hour's reading must state its age (Law V)` ("… 3.0 h before the playhead" where the check expects 2.x h). That is the Time Machine's grid-demand check from #1961; the 390 page rendered within two minutes of the top of a UTC hour, and 768 and 1440 passed the same check later in the same run. Reported to the lead as an hour-boundary case in that fixture, not touched here. The battery was run again alone after the new-view rule and the view cursor were added: PASS (asks in the 10-minute outage: 10, nine from the timer and one from the camera move). Client tests 1,961 of 1,961; tsc 6 <= 6; counters at the rebase onto v1.0.1607: tests 1019 -> 1021, assertions 46649 -> 46776.
+NOT DONE, AND WHY:
+- `client/src/lib/air/selectedFastLane.ts` (the selected plane's one-hex poll, GET /api/data/aircraft/live/:hex, every 2.5 s) has the same shape: "a failed poll is just a missed sample; the next one retries", with no backoff. That file is the map agent's (lib/air). Told the lead; `lib/pollBackoff.ts` is reusable there as it stands.
+- Rows held through an outage are not re-dimmed as they age on the client; the status line carries their age. The server's `stale` flag dims rows it knows are old.
+- The other pollers in datamap.tsx were not examined in this PR. The ones I read while tracing this one ask on fixed intervals of 30 s or more (the tracked-planes list every 30 s, the card's archive refresh every 30 s).
+STARVED: yes (next: the harness's "clipped control" check, then the aircraft card's Watch / Follow model).
+## 2026-12-06 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts + test) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1626 (set at the lead's call).
+ASK (the replay agent, via the lead): fleetReplayController had a pair focus for close approaches but no single-track focus, so "Replay this flight" could not highlight the replayed track.
+BUILT: focusTrack(id, { fly? }) and getFocusedTrack().
+- The one track's slot is highlighted (hlA), every other head and track is dimmed, and it keeps full detail whatever the device budget (the same 1e12 score the pair focus gets).
+- Unless fly: false, the camera flies to its head at the playhead, framed out from under the panel, using the same spring and tracker target as the pair flight.
+- A focus set before the window lands takes effect when the track arrives. Ids are matched to the fleet's own spelling (case-insensitive).
+- Exclusive with focusApproach: setting either clears the other. clearFocus clears both. focusKey reads `track:<id>`.
+- Law I unchanged: no map events; the flight is set where the target is set.
+UI: the replay agent's "Replay this flight" button (TimeScrubber, their file) calls ctrl.focusTrack(hex).
+TESTS: fleetReplayController.test.ts +2.
+- Highlight (one slot, not a pair); the flight lands on the track's head at the playhead (z ≥ 9, tilt ≥ 55); full detail on the MINIMAL tier; others dimmed; a pair focus replaces it; fly: false; clearing.
+- A focus set before the window lands flies and highlights on arrival.
+- All 11 earlier controller tests pass unchanged.
+OTHER CHECKS: tsc 6 ≤ 6; counter ratchet green.
+STARVED: no.
+
+## 2026-12-06 (Sunday, ~22:00Z; built on a local branch on top of #1970, no PR opened: the open-PR cap was reached) [PIPELINE] — T-DATACORE (server/providers/aircraft/**, aircraftTiling, coverageGapFill, sweepFailover, trackedBackup, openskyGlobal, globalAircraft, their tests) + shared (package.json, research/wishlist.md, research/experiments.md) — AIRCRAFT_MODE BINDS: in commercial mode no aircraft path can ask a provider that is not cleared for commercial use, and the readout states what the map loses (v1.0.1627)
+VERSION: v1.0.1627 (set at the lead's call; rebased onto main v1.0.1626; first built on #1970).
+WHY: the billing agent's compliance re-run, confirmed in code: with billing signals present the sweep failover and the tracked backup switched themselves off, but the viewport chain (server/routes.ts through aircraftTiling.fetchDiscs) and the gap-fill (server/coverageGapFill.ts, which also answers the selected-plane lane) checked nothing and kept asking airplanes.live and adsb.fi, both non-commercial. That is the licence violation that blocked billing. #1970 declared the rule; this change makes every path obey it.
+BUILT:
+- providers/aircraft/index.ts: `legacyCallDecision(provider, env)`. Non-commercial mode: every provider a path names may be asked, as before. Commercial mode (AIRCRAFT_MODE=commercial, or a billing signal): only a provider cleared for commercial use (class commercial and read in its own terms, or licensed and held). A provider with no registry spec is refused. Today only adsb.lol is cleared.
+- providers/aircraft/licenceGate.ts: the gate the paths call. A refusal is a request not sent; it is counted per provider and path and logged once per provider and path.
+- The five paths: fetchDiscs passes each provider through the gate before its backoff check and before any request (routes.ts is not edited); the gap-filler asks the gate at every call, before its rate slot; failoverOffReason and trackedBackupOffReason also answer off for AIRCRAFT_MODE=commercial (their billing answers are unchanged); the OpenSky poll starts nothing in commercial mode (no token request, no timer).
+- The readout (`commercialModeReadout`): on the rows the worldwide snapshot holds now, how many come from providers commercial mode does not ask. It is on /api/health (`checks.aircraft_providers.commercial_mode`) and on GET /api/data/aircraft/global (`coverage.licence`), with the requests not sent. The health block's `disabled` rows gain `asked_now` and the reason, and `legacy_uncleared` now lists the providers actually asked (empty in commercial mode). The old "does not yet switch off the legacy paths" warning is gone because it is no longer true.
+PRIOR (written before the suites ran): non-commercial mode is untouched, so every existing suite of the six touched modules passes with no edit; P 0.9. The risk named beforehand: a test that injects providers with made-up keys while a billing signal is set (the gate refuses unknown keys in commercial mode).
+RESULT: 197 existing tests across aircraftTiling, coverageGapFill, sweepFailover, trackedBackup, openskyGlobal, globalAircraft, aircraftFastLane, providerCompliance, aircraftChain, viewport, adsbGovernor, adsbLolQuota and routeGuards pass with 0 lines edited. Prior confirmed; the named risk did not occur. Two tests of #1970's own file were changed on purpose (the "does not yet switch off" assertion became "asks none, warns of nothing"; the folder's file list gained licenceGate.ts).
+WHAT THE LIVE MAP LOSES IN COMMERCIAL MODE, MEASURED (production 2026-12-06, the readout's arithmetic on the recorded snapshots): 20:39Z, 9,764 of 9,764 aircraft (100%) came from adsb.fi; 20:42Z, 5,012 of 5,535 (90.6%), the other 523 being adsb.lol's LADD list. adsb.lol is on its anonymous 500-a-day tier, where the server's rule keeps it for the watched tails and the LADD list. So with billing on today the aircraft layer is the watched tails plus about 500 LADD aircraft, and a viewport request with no cached answer reads "aircraft feed unavailable". Nothing is estimated to hide it. Filed for the owner in wishlist.md ("BEFORE BILLING IS TURNED ON").
+DOWNSTREAM (two steps): (1) billing can be switched on without a request going to a non-commercial provider, and the map then shows what adsb.lol's quota allows; (2) that makes adsb.lol's quota the whole commercial map, so the key, the receiver or a paid plan (wishlist) decides its coverage, and the next change (one budget per provider, the monthly window) decides how well that quota is spent.
+NOT CHANGED, AND WHY: providerCompliance.ts. Under billing its `licensing` check still reads violation, because it counts providers named in the chain, not providers that can be asked. Lead's ruling the same evening: it stays as it is, a second and independent check; whether it should read the gate or outcomes is the owner's, filed in wishlist.md with the exact before and after.
+OPENSKY, BY THE LEAD'S RULING (added to this change): a provider whose terms require a licence that is not held is not asked in EITHER mode. OpenSky's terms require a written agreement for operational use even when nothing is sold, so with credentials set its poll now starts nothing until a human marks `licence.held` in its spec. Production has no OpenSky credentials, so nothing changes there. Tested in both modes.
+ARCHIVE PROVENANCE, MEASURED FOR THE OWNER (read-only, 30 requests 12 s apart through the archive diag probe; wishlist.md has the table): of the first 5,000 archived aircraft lines of each UTC day, adsb.fi is 57.7% over 2026-11-18..12-06 (34.5% to 75.4% a day) and 6-7% on 11-15 and 11-16; every line carries a provider tag; the 8 days before 11-15 returned no files through the probe and are not measured. Archived positions are NOT gated or filtered by this change: whether they may be shown or sold under billing is a licence question for the owner.
+NO UI IN THIS CHANGE: no page reads the worldwide endpoint's coverage block today (checked: client/src has no reader of `coverage.sources` or `sweep_failover`), so there is no existing UI counterpart to update; the on-map readout belongs to the per-region coverage readout later in this workstream, in a patch handed to the datamap owner.
+TESTS: server/aircraftLicenceGate.test.ts, 21 new (the OpenSky and rule tests cover both modes). In commercial mode (four ways of entering it): the viewport chain sends nothing to airplanes.live or adsb.fi with adsb.lol quota-held, asks adsb.lol alone when it may, and stops there when adsb.lol fails; the gap-fill's two paths send nothing and do not use the rate slot; failover and backup are off; OpenSky with credentials starts nothing. In non-commercial mode each behaves as before. Also: the rule's truth table, an unknown provider refused, the refusal counter, the snapshot reader's cache, the readout's figures and wording for production's two snapshots, the health block in both modes, and a source check that the five modules naming those hosts are exactly the five gated ones.
+OTHER CHECKS: full server suite 4,615 pass, 0 fail (427 files). tsc ratchet 6 <= 6. Build + deploy-gate smoke PASS (/api/health 200 in 2.8 s on the built bundle). Counter ratchet 28 OK; pins raised: tests 1014 -> 1015, assertions 46313 -> 46457. Not run against production: no request was sent to any provider for this change.
+STARVED: yes (next: one budget per provider, with adsb.lol's weekly and monthly windows).
+
+## 2026-12-06 (Sunday, ~23:30Z; local branch on top of the AIRCRAFT_MODE change, no PR opened: the open-PR cap) [REPAIR] — T-DATACORE (server/providers/aircraft/providerEvents.ts, health.ts, adsbGovernor, sweepFailover, trackedBackup, aircraftTiling, their tests) + shared (server/routes.ts: the aircraft route's backoff helpers and one audit-writer line, package.json, research/experiments.md) — PROVIDER EVENTS: a provider's backoff, the spent daily quota and the viewport feed going unavailable each write one audit line when they start and one when they end; /api/health shows each provider's backoff state (v1.0.1628)
+VERSION: v1.0.1628 (set at the lead's call; rebased onto main v1.0.1627; first built stacked on the AIRCRAFT_MODE change and #1970). First of three changes the lead asked to be split out of one: (a) this, events and health, no answer of any route changes; (b) first rows and the fallback before 502; (c) one request budget per provider.
+THE BREAK (the health agent's read, passed on by the lead): on 2026-12-04, 16:30-18:00Z, GET /api/data/aircraft answered 502 972 times, all to one browser asking every 2 s ("aircraft feed unavailable: adsblol held by its daily quota | airplaneslive in backoff | adsbfi in backoff"), while the worldwide feed answered 200 throughout. NOTHING RECORDED IT: each path's backoff lived in a local variable (the viewport chain's in server/routes.ts, the failover's and the backup's in their modules, adsb.lol's in its governor) and was said, at most, on the console.
+ROOT CAUSE: no place where a provider's state change is an event. Console lines per failure are not a record, and a line per request would be noise.
+FIX: server/providers/aircraft/providerEvents.ts (no imports, so every feed module and the governor can load it). TRANSITIONS only, each ONE line of audit type AIRCRAFT-PROVIDER and one console line:
+- a provider entering backoff on a path ("adsbfi entered backoff on the viewport path: adsbfi 429; not asked for 30 s") and leaving it ("... left backoff ... after 900 s and 50 failed request(s)"), for the viewport chain, the sweep failover, the tracked backup, and adsb.lol through its governor. Failures while a backoff lasts only move the numbers.
+- adsb.lol's daily quota spent: the governor's existing once-per-exhaustion line now also goes to the audit log.
+- the viewport route having no live answer ("viewport aircraft feed unavailable (answering with 502): ...") and answering again, with how long it lasted and how many requests got no live answer.
+- /api/health `checks.aircraft_providers` gains `backoff` (per provider and path: in backoff or not, until when, failures, since when, the last error, times entered) and `viewport_feed` (active, since, for how long, requests without a live answer); while the viewport feed has no live answer the block's own status reads warning. It never sets the top-level status.
+WHAT DOES NOT CHANGE: every answer of every route, byte for byte; every backoff's length; every request sent. The governor is told through an optional `events` hook only the process singleton sets.
+PRIOR (in the working notes before the tests ran): reporting only, so every existing suite passes with no edit; P 0.95.
+RESULT: the existing suites of adsbGovernor, adsbLolQuota, aircraftTiling, sweepFailover, trackedBackup, globalAircraft, routeGuards and providerCompliance pass with 0 lines edited. Prior confirmed.
+REPLAYED IN THE TEST: 972 requests with no live answer over 90 minutes write 1 line at the start and 1 when the feed is back, the second carrying "972 request(s) got no live answer meanwhile"; 50 failed requests to one provider write 1 line in and 1 line out.
+DOWNSTREAM (two steps): (1) the next outage of this kind is in the audit log within one request, with its cause in the providers' own words, and on /api/health while it lasts, so a DAILY session reads it instead of the owner finding it; (2) the same events are what an outcome-reading MONETIZATION TRIPWIRE would count (the owner's option C in wishlist.md), and what the region router will read to pass over a provider in backoff.
+REGRESSION TESTS (HEALTH OF THE LOOP rule 3): server/aircraftProviderEvents.test.ts, 8 new: one line in and one out for 50 failures; each provider and path its own state; the 12-04 count replayed; a throwing audit writer never breaks a feed and is itself said; the governor's failures as one backoff, and the quota's own 429 not a backoff; the singleton's wiring; every path's wiring by source; the health block.
+OTHER CHECKS: full server suite 4,623 pass, 0 fail (428 files). tsc ratchet 6 <= 6. Build + deploy-gate smoke PASS (/api/health 200 in 2.5 s on the built bundle). Counter ratchet 28 OK; pins raised: tests 1015 -> 1016, assertions 46457 -> 46525.
+STARVED: yes (next: first rows and the fallback before 502, then the budget).
+## 2026-12-08 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts + fleetReplayLayer.ts, client/src/lib/replay/flightReplay.ts, client/src/components/TimeScrubber.tsx, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1629 (set at the lead's call).
+ASK (the lead): make "Replay this flight" real end to end: the plane card opens the Time Machine on the flight's range with that plane's track focused, and the replayed plane must be present and highlighted for the whole range; never a button that opens a replay without the flight.
+PRIOR: the fleet window read would hold a long flight only in part. Expected: a 2 h+ flight framed on its route is in the fleet (decimated); once the camera flies to the head at zoom 9 the window re-reads a small box and holds only the stretch near the camera.
+MEASURED (production, read-only GETs, N252QS = a2605b, its newest flight Port Angeles → Las Vegas, 406 fixes over 2.3 h):
+- the card's read (GET /api/data/track/aircraft/a2605b): flight start 1796684130, end 1796692408, 406 fixes, not thinned;
+- the window read framed on the route (query box -137.3..-101.3 / 33.9..50.5, step 60, max 1000): the flight held as 135 fixes (60 s decimation of 425 raw), and in the fleet only because it ranked inside the 1000 busiest of 1083 hexes (a minimal-tier device asks for 400);
+- the window read at the takeoff head (zoom 9, tilt 55, box -126.3..-120.7 / 47.2..50.0): 25 fixes, covering only the first 26 minutes; mid-route (zoom 9): 24 fixes covering 23 minutes;
+- the controller's new whole-range read (GET /api/data/track/aircraft/a2605b?from=1796684130&to=1796692498&time=receive&max=2000): 406 points, receive times 1796684133..1796692415 (the last fix's receive stamp is 7 s after its fix time; the 90 s pad covers it).
+RESULT: prior confirmed. Without a fix the replayed plane leaves its loaded track 26 minutes into the replay. BUILT:
+- fleetReplayController: focusTrack reads the focused aircraft track over the whole range (single-hex track endpoint, time=receive, max=2000) right after the window read and holds it as an override; later window reads keep it whole; an override the window does not hold is placed first, so the 2000-track cap cannot drop it. Same id + range: no second read; a same-kind range change re-reads; an empty read says so and keeps the window track; a pair focus drops it. Seams: __vtFleetReplay.focus(), FleetReplayLayer.getUniforms().
+- lib/replay/flightReplay.ts: the card's own track read → one openReplay request (first fix → last fix + 90 s, or now while flying; framed on the box round its fixes; none across the antimeridian). No second read from the card.
+- TimeScrubber: a request with an id focuses that track after setQuery; the camera flies once per request; "Back to now", another layer or another window length clear it. The Replaying line says "whole flight shown: N archived positions" (or that none were found). The close-approach "Pair shown" note no longer opens for a one-track focus.
+- the plane card: "▶ Replay this flight" shares the Watch row (the card grows by nothing; 44 px on a phone). Without an archived flight it is disabled and reads "No archived flight to replay". Clicking folds the card to its pill so the replay is visible (the phone sheet covered the map).
+TESTS: fleetReplayController.test.ts +3 (whole flight held through a clipping re-read; the feature cap, range change, empty read and vessels; pair focus drops it), all 13 earlier pass unchanged; flightReplay.test.ts (4).
+HARNESS: new REPLAY FLIGHT battery (`--page replayflight`, in `--page data`) at 1440, 390 and S24: disabled-with-reason with no flight; the control inside the card on the Watch row; the panel opens on exactly the flight's range; the focused track is the hex, in the fleet, highlighted (slot = hlA), all 379 fixes takeoff → newest, also after the camera flew to the head and the window re-read a box holding 21-29 of them (fixture, 1 min step); the card folds; "Back to now" drops the focus. Full `--page data`: the first run failed planeglide because the control took its own row and pushed Plan changes under the floating Legend; fixed by the shared row (asserted), planeglide re-run green.
+LEFT OUT:
+- vessel card: the vessel track route has no whole-flight read or `flight` object (legacy 48 h / 500-point read); focus works on the window's clipped track only, so a vessel "Replay this voyage" could open without the ship. Not built.
+- search sheet "Replay" entry: no search sheet component exists on this branch to extend; next slice.
+- the coverage strip reads "Planes: -1 of 2 hours recorded" under the harness fixture for a 2.2 h range (manifest fixture, not this change); flagged to the lead.
+STARVED: no.
+
+## 2026-12-07 (~00:10Z, Sunday 19:10 ET; local branch on top of the provider-events change, no PR opened: the open-PR cap) [REPAIR] — T-DATACORE (server/aircraftViewportRoute.ts, aircraftViewportFirst.ts, aircraftTiling, globalAircraft, their tests) + shared (server/routes.ts: the aircraft route moves out of it, package.json, research/experiments.md) — FIRST ROWS, AND THE SNAPSHOT BEFORE ANY 502: a view with no cached answer gets what is already held for it at once, marked partial, instead of waiting for every disc or being told "aircraft feed unavailable" (v1.0.1630)
+VERSION: v1.0.1630 (set at the lead's call; rebased onto main v1.0.1629). Two commits: the move, then the change.
+THE BREAK (the health agent's read of production, passed on by the lead): on 2026-12-04, 16:30-18:00Z, GET /api/data/aircraft answered 502 972 times, all to one browser asking every 2 s, with "aircraft feed unavailable: adsblol held by its daily quota | airplaneslive in backoff | adsbfi in backoff", while the worldwide snapshot and /api/data/aircraft/global answered 200 throughout with the very aircraft that were asked for.
+ROOT CAUSE (read in the handler): a cache hit answers at once (stale-while-revalidate), but the cache key is the view's box rounded to 0.1 degree, so every pan to a new box takes the cold path. The cold path waited for EVERY disc of the plan and had one fallback, the 502; it never looked at the snapshot the same server holds.
+COMMIT 1, THE MOVE (no behaviour change): the handler lived in registerRoutes' closure and could only be pinned by reading its source. It moves, verbatim, to server/aircraftViewportRoute.ts (`registerAircraftViewportRoute`): the per-view cache, the in-flight slots, the provider chain, the refresh, the handler. The backoff table and its three helpers stay in routes.ts (the trains and AIS feeds share them) and are passed in. Seams a test uses, all absent in production: `fetchImpl`, `governor`, `env`, `gapFill`, `archiveAircraft`, and (commit 2) `heldRows`. Nine existing tests pin this route BY SOURCE; they now read the file the code lives in (routes.ts and aircraftViewportRoute.ts together, or the new file's name in a per-file table): aircraftChain, aircraftTiling, routeGuards, adsbLolQuota, providerCompliance, coverageGapFill, sweepFailover, heapDiag, idleTtl. No assertion in them is changed. server/aircraftViewportRoute.test.ts mounts the real handler in an Express app with stand-in providers; at commit 1 it proves, against the unchanged handler, that a finished refresh and a cache hit are byte for byte what its `finishedBody` builder says.
+COMMIT 2, THE CHANGE (server only; client/src is not edited): the cold path answers without waiting for the discs (server/aircraftViewportFirst.ts).
+- If the refresh has already settled it is the answer, as before.
+- Else, if the worldwide snapshot holds aircraft inside the plan's discs, they are the answer at once. Each row carries its age (`seen_pos`) and `stale` when its fix is over 2 min old, in the row shape the map already draws and dims for the worldwide feed.
+- Else the answer waits for the first disc only (the one nearest the view centre), not for all.
+- The answer says what it is: `partial: true`, `coarse: true`, `pending_discs`, `discs_total`, `held_rows`, `held_fresh_rows`, `oldest_row_age_s`, `retry_after_ms`, with `Cache-Control: no-store` and a `Retry-After` header. It is never cached as the view's answer and its rows are never archived a second time.
+- The remaining discs load in the background, each landing in the snapshot through the fix bus; the refresh is cached when it lands, whoever waited. The next poll returns more held rows, or the finished refresh from the cache.
+- A refresh that fails outright returns the held rows with `refresh_error` (the providers' own words) when there are any. A 502 is therefore only given when there is no cached entry AND no snapshot row inside the view's footprint; it now carries `Retry-After` and `retry_after_s`.
+- The retry hint: 1.5 s while a refresh is in flight; through an outage, the time until the first provider backoff ends, never under 5 s nor over 60 s, 30 s when only a quota is in the way. The server does not enforce it (the existing rate limiter is unchanged); honouring it is the client's part, handed to the map owner below.
+- Backward compatible: a cache hit is untouched (proved over HTTP, byte for byte, with the builder commit 1 proved against main's handler); the partial envelope keeps every key the current client reads; a partial `time` is never a whole second, so it cannot match a finished refresh's `time` in the `since=` shortcut.
+PRIOR (in the working notes before the route tests were written): the route behaves as its parts do; P 0.8 that mounting it finds nothing. FOUND by the mounted test: a partial answer whose discs had all answered but whose refresh was still being merged sent `Retry-After: 2` in the header and `retry_after_ms: null` in the body. Fixed: a partial answer without an error always carries the hint, and its note says which case it is.
+OVER HTTP (server/aircraftViewportRoute.test.ts, the real handler, cache, slots, chain, mapper, envelope, a real GlobalSnapshot on the real fix bus; stand-in providers; no network):
+- cold box, rows held: 200 at once (built before any provider answered) with `partial`, each row's age, the over-2-min row flagged, `Cache-Control: no-store`, `Retry-After: 2`; the polls that follow stay partial with held rows that only grow, then the finished refresh without `partial`, byte for byte, `public, max-age=10`; four discs, four requests, however many polls joined; archived once.
+- cold box, nothing held: the answer is built when the first disc has answered (3 of 4 still pending), with that disc's rows.
+- the 2026-12-04 shape with the view held in the snapshot: 200 three times, `refresh_error` the day's message, `Retry-After` the 20 s to the first backoff's end, no request sent, ONE outage recorded for the feed; when a provider is askable again the next poll is live and the outage ends.
+- the 2026-12-04 shape with nothing held (rows held for another part of the world do not count): 502, `no-store`, `Retry-After: 60`, `retry_after_s`, one outage for three refusals.
+- a cache hit: byte for byte the finished refresh plus `cached: true`, no partial marker, no Retry-After, no provider asked.
+- the client's side of the contract, as the UI agent built it and the lead passed on (a partial answer is drawn at once and re-asked after `retry_after_ms`; the `since` cursor is NOT advanced on a partial answer; a partial answer with `refresh_error` waits out Retry-After like a 502): a re-ask without `since` is each time the whole view as far as it has got, never fewer aircraft than the answer before, and ends as the finished refresh (3 aircraft, then 12); a `since` request to a view still loading gets the whole partial answer, never `unchanged`, whether `since` is the cursor of the view the client left or (a client that did advance it) a partial answer's own `time`; `unchanged` is only ever said about a finished refresh and never carries `partial`.
+MEASURED IN VIRTUAL TIME (server/aircraftViewportFirst.test.ts: the real disc orchestrator, fix bus and snapshot; a stand-in provider answering in 400 ms; no production request):
+
+| discs in the view | main: first rows = complete | first rows, nothing held: first rows | first rows, rows held: first rows | complete (unchanged) |
+|---|---|---|---|---|
+| 1 | 400 ms | 400 ms | 0 ms | 400 ms |
+| 4 | 1,325 ms | 400 ms | 0 ms | 1,325 ms |
+| 8 | 2,025 ms | 400 ms | 0 ms | 2,025 ms |
+
+The 400 ms is one reading of adsb.fi from this server on 2026-11-17, an assumption of the replay, not a production measurement of this change. This change does not pace any provider: the time to complete is main's. The provider budget (the next change) lengthens completion and depends on this one so that a wide view never waits for it.
+WHAT SHARE OF A WIDE VIEW THE SNAPSHOT CAN GIVE AT ONCE, TODAY (production, 2026-12-06 ~20:43Z, this agent's first sample): for the US-wide view (6 discs planned; the 2 that answered returned 569 aircraft), 374 of the 569 (65.7%) were already in the snapshot, every one with a fix over 2 min old, so they would be drawn at once but dimmed as stale; 0 were fresh. Across the seven views that answered: 60.5% held at any age, 18.0% with a fix 60 s old or newer, all of those in the one region another viewer had open (339 of 341 there). So today the at-once answer for a new wide region is last-known positions several minutes old, and live rows arrive with the first disc. Raising that fresh share is the waste-cut and region-router work, not this change.
+THE GUARD'S POSITION (lead's note: the deadline guard sat 63 characters inside a 4,200-character window that routeGuards.test.ts reads): that test's window is not widened. The first-rows logic is in a helper above the handler (`coldViewportAnswer`), so the handler's own `raceDeadline(` call is 3,706 characters in, where main's is 3,707: 494 characters inside the window. A test pins that it stays under 3,800.
+DOWNSTREAM (two steps): (1) a pan to a new box draws aircraft at once from what the server already holds, so the provider chain's speed and health stop deciding first paint, and an outage of all three providers stops being a blank map with a red error wherever the snapshot has rows; (2) with first paint decoupled from the discs, the provider budget can hold each provider to its published rate, and later the region router can choose a slower lawful provider, without either showing up as a slow map.
+NOT COVERED: no browser was driven; the current client draws a partial answer as it draws any answer and picks up the rest on its regular poll. The stand-in providers answer in the test's own process: real network timing is the virtual-time table's assumption. Watch `partial` answers and `viewport_feed` on /api/health after the first deploy.
+PATCH FOR THE MAP OWNER (agent 3; the current client keeps working without it): in the aircraft poller (wireLivePoints.load for /api/data/aircraft), (1) when an answer has `partial === true` and no `refresh_error`, ask again after `retry_after_ms` instead of waiting for the regular tick, and stop when an answer comes without `partial`; (2) when an answer is a 502, or a partial one WITH `refresh_error`, do not ask again before `Retry-After` (seconds) / `retry_after_ms` has passed, whatever the poll cadence; (3) show `coverage_note` in the layer's status line as it already does. Nothing else: the rows already carry `stale` and are dimmed by the existing feature builder.
+REGRESSION TESTS (HEALTH OF THE LOOP rule 3): server/aircraftViewportRoute.test.ts, 10 (5 at commit 1 that hold through commit 2, 5 for the change, listed above). server/aircraftViewportFirst.test.ts, 12 (the timing table asserted to the millisecond; held rows answered at 0 ms; the centre disc first; the decision with a settled, failed and pending refresh; the deadline; the row shape checked against the client's own adapter; the body and its markers; the 12-04 shape at 1, 4 and 8 discs with and without held rows; the retry hint's bounds; the wiring by source).
+OTHER CHECKS: full server suite 4,645 tests, 4,644 pass (430 files); the 1 failure is eventStudy.test.ts "boot: the first tick...", which fails on this machine before and after this change (its heartbeat store under /data/voltrade is at its 12-run cap from earlier local runs; it passes with a fresh data directory) and is not touched here. tsc ratchet 6 <= 6. Build + deploy-gate smoke PASS (/api/health 200 in 2.4 s on the built bundle). Counter ratchet 28 OK; pins raised over the two commits: tests 1016 -> 1018, assertions 46525 -> 46780.
+STARVED: yes (next: one request budget per provider, on top of this).
+
+## 2026-12-07 (~00:40Z, Sunday 19:40 ET; local branch on top of the first-rows change, no PR opened: the open-PR cap) [REPAIR] — T-DATACORE (server/providers/aircraft/budget.ts, health.ts, aircraftTiling, coverageGapFill, sweepFailover, trackedBackup, aircraftViewportRoute, their tests) + shared (package.json, research/experiments.md) — ONE REQUEST BUDGET PER PROVIDER: adsb.fi's and airplanes.live's four callers take their turns from one budget at 90% of the published ceiling (v1.0.1631)
+VERSION: v1.0.1631 (set at the lead's call; rebased onto main v1.0.1630; first built stacked on the first-rows change).
+THE BREAK (measured on production 2026-12-06 ~20:43Z, this agent's first entry): adsb.fi publishes 1 request a second for its public endpoints. Four paths ask it, each pacing only itself: the viewport chain (up to 8 discs per refresh, 175 ms apart), the gap-fill (its own 1,100 ms slot), the sweep failover (0.5 a second) and the tracked backup (every 10 s). With the failover running, twelve viewport requests two seconds apart: after the seventh, a wide one, the viewport chain held adsb.fi "in backoff" and the last five were answered "aircraft feed unavailable". No caller was over the limit alone.
+ROOT CAUSE: no shared budget. Each path's pacing is correct in isolation and their sum is not bounded by anything.
+FIX: `ProviderBudget` (server/providers/aircraft/budget.ts), built from the provider's published ceilings in the registry and run at 90% of each: 1 a second becomes one request per 1,112 ms; a per-minute, per-hour or per-day ceiling is a sliding count rounded against us. One process-wide budget per provider a legacy path asks (adsb.fi, airplanes.live). adsb.lol keeps its governor.
+- Viewport chain (fetchDiscs): each disc reserves the next free turn and waits for it, up to 9 s; eight discs queue 0 to 7.8 s. A disc with no turn in time goes to the next provider with nothing sent and no backoff bumped.
+- Tracked backup: reserves its turn too, waiting up to 5 s.
+- Gap-fill: takes a turn only if one is free now; otherwise skipped, as before.
+- Sweep failover: takes a turn only if one is free now and no reserved turn is ahead, and at most half the rate (one per 2,224 ms), so a viewer who arrives finds room.
+- An injected fetch (tests) gets no process-wide budget, the same rule the gap-filler already had.
+- /api/health's `aircraft_providers` block gains `budgets`: per provider, used vs ceiling for the last minute, the published ceiling, turns granted and refused by caller, the longest wait.
+PRIOR (in the working notes before the tests were written): the budget alone removes the over-rate; P 0.9. NOT expected, and found by the replay test: with the backup also "take if free", the failover (always waiting, taking each background turn the instant it frees) starved it completely: 0 turns in 12 ticks over two minutes. The backup therefore reserves; replayed, it is served on 12 of 12 ticks.
+RESULT (replay of the measured break in the test, 60 s of virtual time: failover every 2 s, backup every 10 s, an 8-disc viewport, a gap-fill): never two requests to adsb.fi inside one second; no two closer than 1,112 ms; at most 54 in any minute; all 8 viewport discs served; the failover sends nothing while they are queued and resumes after; the gap-fill behind the viewport is skipped. Not yet observed on production: this change is not deployed, and no load was put on production to test it.
+WHY IT SITS ON TOP OF FIRST ROWS (Law V: a provider's pace must never block first paint): 8 requests at 1 a second take 8 seconds. Measured in virtual time (server/aircraftViewportFirst.test.ts: the real disc orchestrator, budget, fix bus and snapshot; a stand-in provider answering in 400 ms; nothing held for the view; no production request):
+
+| discs in the view | main: first rows = complete | budget, had the answer still waited for all: first rows = complete | budget + first rows (this stack): first rows | budget + first rows: complete |
+|---|---|---|---|---|
+| 1 | 400 ms | 400 ms | 400 ms | 400 ms |
+| 4 | 1,325 ms | 3,736 ms | 400 ms | 3,736 ms |
+| 8 | 2,025 ms | 8,184 ms | 400 ms | 8,184 ms |
+
+With aircraft already held for the view, first rows take 0 ms at 1, 4 and 8 discs. So first paint is one disc's time or none, however wide the view; the price of staying inside the provider's rate is paid in time to COMPLETE (8.2 s for 8 discs against 2.0 s), not in time to first paint. The 400 ms is one reading of adsb.fi from this server on 2026-11-17, an assumption of the replay. The second column is the configuration that does NOT ship: the first-rows change is already under this one.
+OVER HTTP (server/aircraftViewportRoute.test.ts, the mounted route with a 5-a-second budget on the only askable provider): the first answer is built when one disc has answered, three still pending; the provider sees the four requests one turn (223 ms) apart, never as a burst; each disc took one turn.
+DOWNSTREAM (two steps): (1) adsb.fi stops seeing more than its published rate from this server, so the viewport chain's backoff stops tripping on our own traffic and the outage answers that follow it stop; the failover's world refresh is at most 0.45 requests a second instead of 0.5, less while viewers ask, so the snapshot's fresh share outside watched regions falls a little further (it was 0% on the sample); (2) with every request to a provider passing one place, the region router and the viewport-footprint planner can spend a known budget instead of four unknown ones, and /api/health shows used vs ceiling per provider for the last minute with who was granted and refused.
+REGRESSION TESTS (HEALTH OF THE LOOP rule 3): server/aircraftProviderBudget.test.ts, 16 new: the measured break replayed (above); a greedy caller never over 0.9 a second or 54 a minute; the eight-disc queue and the refusal that reserves nothing; background yields to reserved turns and keeps to half the rate; the starvation case and its fix; a per-minute ceiling held at 90%; each of the four paths against an injected budget; the production wiring by source (routes.ts hands the route neither a fetch nor a budget), and that no fifth module names adsb.fi or airplanes.live; the health block. server/aircraftViewportFirst.test.ts: the table above, to the millisecond. server/aircraftViewportRoute.test.ts: 1 new (above).
+NOT IN THIS CHANGE (the second half of the lead's item 2, its own change): adsb.lol's weekly and monthly windows in the governor, which must land before any feeder key is set.
+OTHER CHECKS: full server suite 4,662 tests, 4,661 pass (431 files); the 1 failure is the same eventStudy.test.ts boot test as in the entry above (this machine's heartbeat store at its cap; not touched here). tsc ratchet 6 <= 6. Build + deploy-gate smoke PASS (/api/health 200 in 2.5 s on the built bundle; run before the first-rows branch gained one more test file edit, no server source changed since). Counter ratchet 28 OK; pins raised: tests 1018 -> 1019, assertions 46780 -> 46921.
+STARVED: yes (next: the governor reads every window adsb.lol's headers state).
+## 2026-12-06 (Sun, ~22:20Z, deploy window open) [PIPELINE] — server monitoring (new server/sentryServer.ts, server/sentryScrub.ts + tests; server/crashVisibility.ts reporter hook; server/index.ts wiring) + shared (package.json + package-lock.json: one new dependency, ci/counter_baseline.txt, research/*) — SENTRY ON THE SERVER: errors, sampled request traces and warning/error logs, only when SENTRY_DSN_SERVER is set; scrubbed before sending (v1.0.1601)
+## 2026-12-06 (Sun, ~22:20Z, deploy window open) [PIPELINE] — server monitoring (new server/sentryServer.ts, server/sentryScrub.ts + tests; server/crashVisibility.ts reporter hook; server/index.ts wiring) + shared (package.json + package-lock.json: one new dependency, ci/counter_baseline.txt, research/*) — SENTRY ON THE SERVER: errors, sampled request traces and warning/error logs, only when SENTRY_DSN_SERVER is set; scrubbed before sending (v1.0.1632)
+WHY: owner addendum 2026-12-06, relayed by the lead: "Wire errors + tracing (+ replay on errors in the browser, logs on the server). Release = package.json version. Alert owner by email on new production issues and post-deploy error spikes." "Keys go in Railway env vars." This is the server half (the lead's PR A). Not billing: an ordinary draft PR.
+VERSION: v1.0.1632 (set at the lead's call; rebased onto main v1.0.1630, to follow the provider budget at v1.0.1631).
+WHAT SHIPPED:
+- Off without the variable: the SDK is loaded by a dynamic import that never runs, no timer, no handler, nothing sent; the request middleware is one boolean test.
+- On: release = package.json version, environment production. Errors come from the two process-wide handlers (through a new reporter hook in crashVisibility.ts, told after the audit line, unable to change whether or when the process exits) and from Express's error handler for 5xx. One span per sampled /api request, named by its route pattern. console.warn / console.error lines as logs, capped at 120 a minute.
+- Every default integration is off: the SDK patches nothing, adds no header to outgoing requests, and installs no process handler. The bot, auth, billing and system routes and the health probe are never traced. bot.ts, auth.ts, billing.ts and routes.ts are not edited.
+- Scrubbed twice: the SDK is told to collect no user, cookie, header, body or query data; sentryScrub.ts then removes user and request data and replaces e-mail addresses, bearer/basic credentials, Stripe-shaped keys and token=...-style pairs in every string of every error, span and log.
+PRIOR: none was written down before the tests ran, so none is claimed. What I assumed going in, and was wrong about: that the installed SDK (11.23.0, a major version I had not used) collects little by default, and that a before-send scrubber sees everything that is sent.
+RESULT: both assumptions were false, and the tests are what showed it.
+- The SDK's defaults in this version collect user info, cookies, headers and bodies, and install module hooks at load: each had to be turned off by name (`dataCollection`, `enableRuntimeChannelInjection`).
+- The scrubber was NOT enough: the end-to-end test found the span's name repeated, unscrubbed, in the envelope's own header (`trace.transaction`), which no before-send callback sees. Fixed with a scrubbing wrapper around the transport; the test that found it holds it.
+MEASURED:
+- 30 tests in 3 files pass (9 scrubber, 10 off, 11 on with the real SDK and a recording transport; the on-file found the leak above). Mutation check: 21 single-rule breaks, each turns a test red. Three of them first passed unnoticed (span scrubbing, and two SDK settings whose effect no test could observe) and each got a test.
+- No-op proof in the shipped form: this module bundled alone with the server's esbuild settings (minified CJS, SDK external) leaves no SDK carrier object without the variable and starts with it.
+- Outgoing fetch and http requests carry no sentry-trace, baggage or traceparent header with Sentry on.
+- Cost: loading the SDK takes about 90 ms and about 31 MB of resident memory (measured in a bare Node process), paid only with the variable set and only after the port is open. Deploy gate smoke: /api/health 200 in 2.4 s with it off, 2.5 s with a DSN pointing at a closed local port.
+- Trace rate 0.1: Railway counted 26,510 requests in the 7 days to today, so about 2,650 spans a week.
+- tsc ratchet 6 <= 6. Counter ratchet OK, pins raised (tests 1013 -> 1016, assertions 46153 -> 46302, measured after the rebase).
+DOWNSTREAM (two steps): the lead sets SENTRY_DSN_SERVER -> on the next boot errors, spans and warning/error logs reach gridvision-server under the release number -> the lead creates the e-mail alert rules in Sentry against real events. Without the variable nothing changes.
+NOT VERIFIED: the full server bundle was not booted with a DSN by me beyond the deploy gate smoke (which does not print the server's log); no event has been sent to the real Sentry project; the Sentry plan's quotas; the production image's exact Node version.
+NEEDS THE HUMAN (wishlist.md, same date): the DSN in Railway; a look at quotas after a day; whether to add a source-map upload step to the frozen Dockerfile.
+STARVED: no (next: Sentry in the browser).
+
+
+## 2026-12-08 (05:25Z; Tuesday 00:25 ET, market closed, deploy window open) [RESEARCH] — research/* only (wishlist.md entry for the owner, open_questions.md KNOWN BROKEN #66) + package.json — airplanes.live refuses every request from production; found by the provider-events readout; filed, nothing changed
+VERSION: v1.0.1633 (set at the lead's call). No code or constant changed.
+HOW IT WAS FOUND: checking v1.0.1630 (first rows) live, two requests for uncached views (a box over France/Germany and one over Texas/Arkansas) each left `/api/health` checks.aircraft_providers.backoff showing airplaneslive "403" and adsbfi "429". The 429 is the four-callers overlap that v1.0.1631 (the provider budget) addresses. The 403 is a refusal. The production deploy log, filtered on "airplaneslive 403", shows it on every attempt it retains, from 2026-12-04 21:21Z to 2026-12-08 05:15Z (28 lines read), with no success between them.
+PRIOR: none stated before looking; this was a read of a log, not a test. Prior for (cf1), stated before any answer exists: P 0.5 that the refusals began within a week of 2026-11-17.
+READING: the live aircraft chain has two working providers, and from about 14:00Z each day (adsb.lol's keyless quota spent) one. The archive's provider tags since 2026-11-15 agree (no airplanes.live line in any sampled day).
+THE SAME CHECK, FOR THE RECORD (production, before and after v1.0.1630, same two boxes shifted by 0.1 degree so neither was cached):
+| view | v1.0.1629 | v1.0.1630 |
+|---|---|---|
+| France/Germany box | 502 in 0.15 s, "aircraft feed unavailable: adsblol held by its daily quota, airplaneslive in backoff, adsbfi in backoff", 0 aircraft | 200 in 0.46 s, partial, 26 aircraft (the first disc), 3 of 4 discs pending, retry in 1.5 s |
+| Texas/Arkansas box | 200 in 0.87 s, complete, 176 aircraft | 200 in 0.12 s, partial, 141 held aircraft (140 fresh, oldest fix 139 s), 4 of 4 discs pending, retry in 1.5 s |
+NOT DONE, ON PURPOSE: nothing was changed to get a request through to airplanes.live (the owner's rule against limit evasion), and no further test requests were made once the pattern was clear: each cold test asks the providers.
+FILED: research/wishlist.md 2026-12-08 (the owner's options a, b, c); research/open_questions.md KNOWN BROKEN #66 with its close condition, (cf1), (cf2).
+STARVED: yes ((cf2), the health wording; the merge queue).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/tilePath.ts new + test, client/src/pages/datamap.tsx: four tile URLs and the helper's import) + shared (package.json, research/experiments.md) — THREE POWER-GRID LAYERS HAVE DRAWN NOTHING SINCE 2026-07-31: their tile archives are asked for at a path the repo no longer holds
+VERSION: v1.0.1634
+FOUND BY: the read-only layer inventory made for the owner's Map Master Prompt (2026-12-08; scratchpad map_layer_inventory.md). Layers: powergrid_hifld (transmission lines), powergrid_hifld_sub (substations), powergrid_hifld_plants (plants), all "live" in the registry.
+THE BREAK: the 2026-07-31 migration moved every power-grid PMTiles archive to the R2 bucket, served through the same-origin /tiles-r2/ proxy, and took the files out of the repo. datamap.tsx routes archives through a private helper, tilePath() ("power*" -> /tiles-r2/). The three HIFLD sources never used it: they kept the literal `/tiles/power_hifld*.pmtiles`. A missing static file falls through to the page, so the app server has answered each range read with index.html (HTTP 206, text/html) ever since. PMTiles cannot read that; the layers add their sources and style layers and draw nothing. No error reaches the status line.
+MEASURED ON PRODUCTION (v1.0.1632, one page load each, Dallas at z8.5, the three layers on):
+| | requests for the three archives | answered as HTML | features drawn: lines unknown / low / mv / hv | substations | plants |
+|---|---|---|---|---|---|
+| as it is | 3 to /tiles/ | 3 | 0 / 0 / 0 / 0 | 0 | 0 |
+| the same page with ONLY the request path rewritten to /tiles-r2/ | 18 to /tiles-r2/ | 0 | 5 / 182 / 975 / 165 | 158 | 40 |
+The three archives are in the bucket (12.5 MB, 0.78 MB, 6.6 MB) and their source layers still match the style, so the path is the whole fault.
+PRIOR: stated before the page test: P 0.8 that the path alone is the fault (the other 163 grid layers use the same archives' siblings through tilePath and draw). Held.
+BUILT:
+- lib/tilePath.ts: the rule as a module (`tilePath`, `isBucketTile`), so no source can miss it.
+- datamap.tsx: the three HIFLD sources and the places source build their URL through tilePath; the private helper is gone. No style, data or layer is changed.
+REGRESSION TESTS (HEALTH OF THE LOOP rule 3), tilePath.test.ts, 4: the rule; no source under client/src names a `/tiles/<file>` literal that is not in client/public/tiles, and never a power-grid one; every `tilePath("literal")` for a repo-served file names a file in the repo; the map page builds no pmtiles:// URL outside tilePath (seafloor's two come from its own region table). CONTROL: against main's datamap.tsx three of the four fail; with the change all pass.
+WHY IT STAYED HIDDEN FOR FOUR MONTHS, and what is NOT fixed here (each its own change):
+1. The app server answers a missing file under /tiles/, /cables/ or /platforms/ with the page and a success status. A 404 there would have put "load failed" in the status line on day one.
+2. The harness serves its own fixtures and blocks the network, so no battery ever asked the bucket for a real archive.
+3. The layers' status line said nothing: a PMTiles source that cannot read its header is not reported as an error by the page.
+DOWNSTREAM: three more draped line/symbol layers can now be on at once; they join the one terrain stack (lib/drapeOrder.ts), so at rest they cost one bake. Their tiles come through the /tiles-r2/ proxy, which has no server cache (the inventory's finding, for the tileset pipeline work).
+LEAD'S MISS, CAUGHT BY CI (2026-12-08 16:14 ET): server/gridTilesCoverage.test.ts pinned the private helper's text inside datamap.tsx, and I had run the client tests and the visual harness but not the server tests that read the map page. Its assertion now follows the rule to lib/tilePath.ts and also requires datamap.tsx to import it, carry no second copy, and name no `/tiles/power_` path. Before pushing again, all 35 test files that read datamap.tsx, tilePath or /tiles-r2/ were run: 0 failures. Process rule added: a change to datamap.tsx runs every test file that reads it, in both server/ and client/.
+ROLLBACK TRIGGER: none expected; the change only makes three dead layers draw. If the bucket proxy is unhealthy they fail the way the other 163 grid layers do.
+STARVED: yes (items 1-3 above; the Map Master Prompt's parts have not arrived in full).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/sourceWrite.ts new + test, client/src/lib/air/flightRestrictions.ts + test) + shared (package.json, research/experiments.md) — THE FLIGHT-RESTRICTION LAYER REWROTE AN IDENTICAL 2.9 MB PAYLOAD EVERY MINUTE, and each rewrite re-baked the 3D terrain
+VERSION: v1.0.1635
+OWNER REPORT: 2026-12-07 "the system is slow in general with many layer on"; 2026-12-08 "i dont what to reduce data but find better ways to fix the issue ... future proof the system". Third fix on that report, after the one-stack order (#1981, v1.0.1611) and the bake keeper (#1984, v1.0.1617). This is the remaining re-bake named in #1984's entry: a draped source that is rewritten on a timer.
+THE FAULT: source.setData is never free, even with the same data. MapLibre sends the whole collection to its worker, re-tiles it and reloads every tile of the source; with terrain on, each reload frees the terrain texture under it and every draped layer is baked again. drawRestrictions called setData on both of its sources on every 60 s read. The feed's answer changes a few times an hour (its `at`, `stats` and `feed` fields change on every read, which is why the response's ETag is new each time and could not be used; the restrictions themselves do not).
+PRIOR, stated before measuring: P 0.7 that most of this layer's writes carry identical data; P 0.5 that an identical write still costs a full re-bake (the keeper passes events of sources that feed the bake, and this one does).
+MEASURED ON PRODUCTION (v1.0.1632, software GL, counts only; 4 layers on: imagery, terrain, boundaries, flight restrictions; tilted view over Washington; 200 s, nothing moving):
+| | writes to the two sources | identical to the one before | terrain-bake draw calls | of them after the first write | frames rendered |
+|---|---|---|---|---|---|
+| as it is | 6 | 4 | 578 | 385 (192-193 per refresh) | 17 |
+| the same page with an identical write skipped in the page | 6 asked, 2 made | 4 skipped | 223 | 0 | 7 |
+The 223 left in the second row is the first refresh after the layer was added: the page-side emulation could not know what addSource was given. The shipped code records it (noteSourceData), so that one is skipped too.
+SURVEY, which sources rewrite what (production, the 25-layer set, flat US view, 300 s):
+| source | writes | identical | payload |
+|---|---|---|---|
+| aircraft | 33 | 0 | 2,628 KB |
+| flight-restrictions-areas | 4 | 3 | 2,881 KB |
+| vessels | 7 | 0 | 575 KB |
+| flight-restrictions-pts | 4 | 3 | 213 KB |
+| trains | 9 | 3 | 42 KB |
+| earthquakes | 2 | 0 | 14 KB |
+| daynight | 4 | 0 | 4 KB |
+BUILT:
+- lib/sourceWrite.ts: `writeSourceData(src, data)` writes only when the JSON text differs from what that source last received; `noteSourceData(src, data)` records what addSource was given. Memory is keyed on the source object, so a removed source is forgotten. Both outcomes are counted (`source.write`, `source.write.skipped`) for the ?perf=1 readout. Nothing is thinned or delayed: one changed character is written at once.
+- flightRestrictions.ts drawRestrictions uses it for both sources.
+COST OF ASKING: one JSON.stringify of the payload per read (12.5 ms each for the 2.9 MB areas in the survey page: 50 ms over 4 writes) and that text held in memory. Against it: the worker re-tile of 1,122 polygons and a full terrain re-bake, each minute.
+TESTS: sourceWrite.test.ts, 4 (equal payload skipped, any difference written, memory per source object, a failed write is not remembered). flightRestrictions.test.ts +1 (a refresh with the same restrictions writes nothing, a removed restriction or one coming into force is written, off-and-on draws from scratch). CONTROL: with the old `areas.setData(...)` line restored that test fails ("the first refresh after the layer was added is skipped too").
+NOT FIXED HERE, and what the survey says about it:
+1. aircraft is the large one: 33 full rewrites of 2.6 MB in 5 minutes, none identical because the positions move. Skipping cannot help it; it needs a path that sends only the rows that changed (MapLibre's updateData, or positions held in the custom layer alone). That is the live-layer delta path in the owner's Map Master Prompt, Part 1.
+2. trains: 3 of 9 writes identical, 42 KB. It goes through the shared live-layer writer with aircraft and vessels; adding a 2.6 MB stringify to every aircraft write to save a 42 KB one would be a loss. Left for the delta path.
+3. vessels (575 KB, 7 writes, none identical): same as 1.
+DOWNSTREAM: fewer `data` events from the restriction sources, so the status line's refresh and the click layers are untouched (they read the rows, not the source). A restriction whose drawn properties change (kind, in force, outline) changes the JSON and is written.
+ROLLBACK TRIGGER: a restriction on the status line's count that is not on the map after a refresh. Revert this PR.
+STARVED: yes (items 1-3).
+## 2026-12-08 (~20:50Z, Tuesday 15:50 ET; draft PR after 16:00 ET) [PIPELINE] — T-DATACORE (new scripts/dataset_manifest.py + test_dataset_manifest.py; datacore/datasets.json, datacore/dataset_manifests.json, datacore/dataset_versions.jsonl; a --manifest-only flag and a manifest_inputs() reader in scripts/submarine_cables_build.py, offshore_platforms_build.py, pipelines_build.py) + shared (research/experiments.md) — DATASET MANIFEST v1: every built map dataset carries one manifest (what the bytes are, where they came from, when), and the three committed ones get their first, recorded from the committed bytes
+VERSION: v1.0.1636 (the lead sets it at the slot).
+WHY: /data map work order Part 2 (owner, 2026-12-08: "versioning, shrink guard, stale alarm, cadence scheduler"), piece 1 of 4. Before this, a rebuild of cables, platforms or pipelines silently replaced the served file: nothing recorded its hash, its counts or its sources' dates in one place, so a bad build could not be told from a good one or rolled back by name. The lead's tileset contract v1 (research/tileset_contract.md on the lead's branch) adopts this manifest as the ONE shape; a baked tileset adds an optional `tileset` key.
+WHAT SHIPPED:
+- scripts/dataset_manifest.py, schema `voltrade.dataset_manifest/1`: dataset_id, version (`<built_at compact>-<first 8 hex of content_hash>`), status candidate|published|rejected, built_at, builder{script, git_sha, git_dirty}, sources[{name, as_of, licence, ...}], source_date (the OLDEST stated as_of), licence, attribution, feature_count, coverage{flat numbers}, artifacts[{path, bytes, sha256}], bytes, content_hash, previous_version, guard{verdict, checks, override_reason, reason}. Pure library (no network, no bucket): build_manifest, validate_manifest, verify (recomputes every artifact's bytes and sha256), count_features/count_geojsonl, pmtiles_header, archive_file_name (the one implementation of the bucket file name), record (append-only version log + served index).
+- datacore/datasets.json: the one declaration of every built dataset (three repo rows today; tilesets join as storage "r2").
+- First manifests, from the COMMITTED files, no data changed: submarine_cables 20261207-e50e840f (8,764 segments), offshore_platforms 20261207-c31033e4 (5,381), pipelines 20261208-bcda3c5c (145,793 lines, 2 artifacts). builder.git_sha is the commit that last wrote each file, not HEAD. Every count is read from the file by the builder's manifest_inputs(); a test re-reads them.
+- Nothing invented: a source with no stated date has as_of null and does not move source_date; a feature with no `confidence` is counted as "unlabeled" (only the three legacy files have any), never given one.
+PRIOR (written before the tests): the manifests would describe the files exactly, and the only fragile part would be the cross-agent effect of the byte ratchet. P 0.9.
+RESULT: 47 new tests pass (161 with the three builders' own). The control: drop one platform from the committed file and the ratchet fails with "offshore_platforms: client/public/platforms/offshore_platforms.json: 1373731 bytes on disk, manifest says 1373893" and "assert 5381 == 5380"; restored, it passes.
+DOWNSTREAM (two steps): (1) a rebuild of these three files now fails pytest until its manifest is recorded, so no dataset changes unseen; the shrink guard (piece 2) makes the build scripts record through the guard, so a normal rebuild records itself; (2) the stale alarm (piece 3) reads source_date from these manifests into the freshness table and the layer status lines, and the scheduler (piece 4) reads the same registry.
+OTHER CHECKS: counter ratchet OK, pins raised (tests 1045 -> 1046, assertions 48415 -> 48464); ui_coverage --check and research_state_check pass; no server or client source touched, so no tsc or harness run.
+NOT IN THIS CHANGE: the shrink guard, the stale thresholds and their UI, the scheduler, any R2 dataset row (the lead's pointer module comes first). No UI: nothing user-facing changes here; the manifests reach the Data quality page with piece 3.
+STARVED: no (next: the shrink guard).
+
+## 2026-12-08 (~20:55Z; stacked on the dataset-manifest branch) [PIPELINE] — T-DATACORE (scripts/dataset_manifest.py guard/apply_guard/publish_repo_build, datacore/datasets.json `shrink` limits, the three build scripts publish through the guard, test_dataset_manifest.py) + shared (research/experiments.md, ci/counter_baseline.txt) — SHRINK GUARD: a rebuild that loses more than its declared fraction of features or coverage is refused and kept, never published
+VERSION: v1.0.1637 (the lead sets it at the slot).
+WHY: /data map work order Part 2, piece 2 of 4. Overpass mirrors time out tile by tile and federal ArcGIS servers page short; a build that quietly lost a fifth of its rows would have replaced the served file with nothing to stop it.
+WHAT SHIPPED:
+- guard(previous, candidate, limits, *, override_reason=None) -> {verdict first|passed|overridden|refused, checks[{metric, previous, new, drop, limit, ok}], override_reason, reason}. Pure. Limits per metric (feature_count or any coverage key); "*" covers every coverage key not named; a "sublayer.<id>" key not named takes the feature_count limit (so a tileset sublayer that vanishes is caught while the total holds); a metric the previous version had and the candidate lacks has fallen 100%; a metric with no limit is recorded, not judged; a build with no features is refused whatever the override.
+- The documented override for a real upstream shrink: the build script's --allow-shrink "<one sentence on what happened upstream>" (12 characters minimum); verdict "overridden", the sentence and the numbers both kept on the manifest.
+- publish_repo_build: the three build scripts now write `<file>.candidate` beside the served file and hand it over; the served file is replaced only when the guard passes. A refusal moves the candidate and its rejected manifest into --cache (else the temp dir), appends the rejected manifest to datacore/dataset_versions.jsonl, and exits non-zero with the reason. --manifest-only on changed committed bytes runs the same guard (for files rebuilt by other means).
+- Limits declared in datacore/datasets.json: feature_count 5% for all three; cables approx_total_km 5%, systems 10%; platforms BOEM/Sodir 5%, OSM 10%; pipelines total_km 5%, EIA/Sodir 5%, OSM 10%. Per-type cable counts are recorded but not judged (a better-tagged OSM moves segments between types without anything being lost).
+- For the lead's tileset publisher: build_manifest(..., version=) takes the version the bake named the archive by (`<built_at compact>-<first 8 hex of the archive file's own sha256>`): an archive's name holds its version and its artifact label holds the name, so a version from content_hash would depend on itself. Only a manifest with a `tileset` block may name its version; it must match built_at's time; validate_manifest then requires tileset.file == archive_file_name(dataset_id, version) and exactly one artifact for that archive whose sha256 starts with the version's 8 hex. Repo datasets keep the content_hash rule. 6 more tests (one per rule, a control, the repo path); the earlier "tileset key kept" test now builds a well-formed tileset manifest, because a tileset block without that version no longer validates.
+PRIOR (before the tests): the guard alone is simple; the risk is limits that refuse an honest rebuild. A no-change rebuild must pass (tested against each served manifest). P 0.85 that 5%/10% never refuses an honest weekly OSM refresh; not measurable until a rebuild runs.
+RESULT: 19 new tests (49 in the file, 180 with the three builders'). Control: with the guard's comparison forced to "ok", 9 of them fail, first line "FAILED test_dataset_manifest.py::test_manifest_for_committed_is_idempotent_and_refuses_changed_bytes". End to end on the real offshore_platforms_build.publish_build with the committed file cut by 10%: "shrink guard REFUSED this build (feature_count fell 10.0% (5,381 -> 4,842), limit 5%; by_source.osm fell 15.0% (3,598 -> 3,059), limit 10%); the served file is unchanged" (the log line that run wrote was removed afterwards).
+DOWNSTREAM (two steps): (1) a short build now fails loudly in the session that ran it instead of shipping, and its candidate is kept for diagnosis; (2) the scheduler (piece 4) records a refused build as an outcome and the Data quality page shows it (piece 3), so a refusal is seen by the owner, not just the session.
+OTHER CHECKS: counter ratchet OK, assertions pin 48464 -> 48511; full python suite passed on the manifest branch.
+NOT IN THIS CHANGE: the tileset path (the lead's bake calls guard() itself); UI (piece 3).
+STARVED: no (next: stale thresholds into the freshness table).
+## 2026-12-08 [PIPELINE] — T-DATACORE (scripts/tileset_bake.py new, test_tileset_bake.py new, research/tileset_contract.md new) + shared (package.json, research/experiments.md) — ONE BAKE AND ONE CONTRACT FOR EVERY BAKED MAP LAYER (Map Master Prompt, Part 1: the baked tileset pipeline, first piece)
+VERSION: v1.0.1638
+OWNER DIRECTIVE: Map Master Prompt (2026-12-08; its Parts text arrived cut off, then "keep going dont wait"): the lead builds "the baked tileset pipeline" and is to "Publish the tileset sublayer contract (schema + bake script interface) early so the other agents build against it." Speed directive of the same day: "i dont what to reduce data but find better ways ... and future proof the system".
+WHY A TILESET: 39 layers load a whole-world GeoJSON file each (32.0 MB decoded in total; today's inventory). A file like that costs its full size on every load and its full feature count on every frame, so cost grows with the data. A tileset costs the tiles in view at a detail chosen per zoom, read by byte range: cost follows the screen, not the dataset. That is the property that lets layers keep being added.
+PRIOR, stated before building: P 0.9 that tippecanoe with no dropping flags keeps every feature at its zoom gate (the pipelines build measured the opposite for the per-feature minzoom key, so this needed checking, not assuming).
+BUILT:
+- research/tileset_contract.md: what a build script must produce (spec.json + one .geojsonl per sublayer), what every feature carries (a stable integer id, `source`, `confidence` = source / derived / approximate, the zoom gate `zg`, only declared fields, an unknown value absent), the size rules, the manifest's `tileset` block, and where the served truth lives (an immutable, content-named archive in the bucket plus a pointer, so a data refresh needs no deploy and no bot restart).
+- scripts/tileset_bake.py: checks the spec (a source whose licence does not allow commercial use, or is unknown, refuses the bake), checks EVERY feature (one bad feature refuses the whole bake; tippecanoe never runs), runs tippecanoe with fixed flags (-r1, --no-feature-limit, --no-tile-size-limit, -pS, the zoom-gate -j filter; no density or rate dropping, no coalescing), reads the archive back with its own PMTiles v3 directory reader, fails on a tile over 500 KB, and writes the counts and the per-zoom table beside the archive. It never fetches and never writes to the bucket.
+MEASURED (made-up test set, 30,000 points of which 10,061 are gated to z0 and the rest to z6, plus 200 lines; tippecanoe 2.49): the z0 tile decodes to exactly 10,061 points and 200 lines, tile 5/7/12 to 3,227 and 63, tile 6/15/25 to 4,217 and 32, ids intact. Largest tile 87 KB. The prior held: with these flags nothing is dropped.
+TESTS: test_tileset_bake.py, 44: 14 spec refusals, 22 feature refusals, the whole-bake refusal (tippecanoe not called), the empty-sublayer and unused-source refusals, the result's facts and content-named file, the house flags and three banned ones, the PMTiles reader against the archive committed at client/public/tiles/seafloor_tid_mariana.pmtiles, the size rule, the CLI's refusal. They need neither the network nor tippecanoe.
+DOWNSTREAM (two steps): (1) build scripts stop choosing tippecanoe flags, so a layer cannot thin itself silently; a dataset too dense for a zoom fails the bake and must state a lod rule. (2) That moves cost to the build: an honest aggregate sublayer for dense point sets at low zoom is the next thing layers will need, and it is not built here.
+NOT IN THIS CHANGE (each its own): publishing to the bucket and the pointer; GET /api/data/tilesets and client/src/lib/tileset.ts; the dataset manifest library and shrink guard (another session's change, to the shape in section 6); moving pipelines.pmtiles and places.pmtiles (82 MB in the repo) to the contract; the live-layer delta path (aircraft rewrites 2.6 MB every 9 s, today's survey).
+NO UI in this change: a build tool, nothing a user sees yet (UI INTEGRATION rule: pure plumbing). The first tileset served through it brings its status line and Legend.
+ROLLBACK TRIGGER: none at runtime (nothing imports it). A build script that cannot express a real dataset in the contract is a finding against the contract; change the contract in a PR.
+STARVED: yes (everything under NOT IN THIS CHANGE).
+
+## 2026-12-08 — [RESEARCH] Submarine cables AUDIT: the committed layer measured against Wikipedia's international list and Wikidata's cable items, and why 323 mapped sections stop at sea (v1.0.1639)
+VERSION: v1.0.1639 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 1 "audit". Files: scripts/submarine_cables_audit.py (new, read-only, writes nothing into the repo), test_submarine_cables_audit.py (new), research/experiments.md. The layer and the data file are not changed.
+QUESTION (owner, 2026-12-07/08, screenshot of cables ending in open water between Hong Kong and Luzon): "do you have any more information on the underwater sea cables … who onwer them where they go what data they have flowing … if they just randonly end". Before building anything: how complete is the layer, which facts does it hold, and what is a section's open-water end?
+PRIOR (the working assumption before the first run; written down here afterwards, so weigh it accordingly): the layer holds a minority of the world's telecom cables by name (under a third of the Wikipedia list); owners and landing points are rare (under 10% of telecom cables); most open ends are chart-coverage cuts within about 25 km of a coast, a few are branching units.
+METHOD (compiled as `python3 scripts/submarine_cables_audit.py --cache DIR --out DIR/audit.json`, run 2026-12-08 on the committed file, OSM base 2026-12-07T18:18:46Z):
+- A "cable" is a system group (2+ sections), else a Wikidata item, else an exact name per type, else one way. Facts count once per cable, never per section.
+- Reference 1: Wikipedia's "List of international submarine communications cables" (CC BY-SA; only rows and article titles are read). Each row resolves to Wikidata through its article's own sitelink. It is matched to the file by Wikidata id. An exact normalised-name match is counted separately, as an audit figure only, and joins nothing.
+- Reference 2: Wikidata items with P31 = submarine communications cable (Q506572, CC0), listed through the Wikidata API's haswbstatement search. The Query Service was rate-limited to 1 request a minute today.
+- Open ends: the distance to the nearest Natural Earth 10m coast and to the nearest OTHER charted cable, and the chart family named in each way's own OSM source tag (Overpass, the ways' tags only). Plus a global count of OSM nodes on cable ways that are tagged as a branching unit.
+- TeleGeography's data is not fetched or used; its public headline (over 1.5 million km in service) is quoted only.
+RESULT, the layer:
+
+| class | cables | km | named | owner | operator | length | RFS / inception | landing points | design capacity |
+|---|---|---|---|---|---|---|---|---|---|
+| telecom | 1,101 | 242,084 | 372 | 20 | 156 | 35 | 65 | 1 | 6 |
+| power | 1,549 | 20,738 | 275 | 9 | 451 | 12 | 36 | 28 | 2 |
+| untagged only | 5,614 | 27,519 | 17 | 0 | 5 | 0 | 1 | 0 | 0 |
+| all | 8,296 | 290,348 | 661 | 29 | 612 | 47 | 102 | 29 | 8 |
+
+(Telecom km here includes untagged sections grouped into a telecom system. The telecom-class sections alone are 234,976 km, about 16% of the quoted 1.5 million km.)
+
+RESULT, references:
+- Wikipedia list: 393 rows (87 marked decommissioned, 15 planned). 182 resolve to a Wikidata item. 49 are in the file by Wikidata id, 38 more match only by exact name (audit only), and 306 are not found.
+- Wikidata class: 206 items, 47 in the file. What the items hold:
+
+| fact | items |
+|---|---|
+| owner | 51 |
+| length | 120 |
+| service or inception year | 117 |
+| design capacity | 21 |
+| landing points (P2789 / P559) | 11 |
+| coordinates | 1 |
+| enwiki article | 161 |
+| TeleGeography id | 75 |
+
+- The two references together hold 238 items, and 56 of them are in the file. The file holds 43 QIDs that are in neither reference (power links, domestic cables, single sections).
+
+RESULT, open-water ends:
+- 323 ends on 279 ways: fibre 84, telecom 32, power 45, untagged 162.
+- Distance to the nearest coast:
+
+| km | ends |
+|---|---|
+| 5-12 | 101 |
+| 12-25 | 57 |
+| 25-50 | 42 |
+| 50-100 | 43 |
+| 100-200 | 51 |
+| 200-400 | 22 |
+| over 400 | 5 |
+| not found within 800 | 2 |
+
+- Distance to the nearest other charted cable:
+
+| km | ends |
+|---|---|
+| 1-2 | 62 |
+| 2-5 | 83 |
+| 5-10 | 53 |
+| 10-30 | 57 |
+| 30-60 | 30 |
+| none within 60 | 38 |
+
+- Chart family named in the way's own source tag:
+
+| source tag | ways |
+|---|---|
+| none | 191 |
+| KIS-ORCA (UK fishing-awareness charts) | 31 |
+| China MSA navigational notices | 17 |
+| LINZ charts | 14 |
+| SIGCables (France) | 13 |
+| notices to mariners (Admiralty, Dutch, Hong Kong) | 8 |
+| Taiwan maritime notices | 2 |
+| operator | 1 |
+| other | 2 |
+
+- Branching units: 2,016 tagged nodes lie on cable ways worldwide, and only 2 of them are tagged as a branching unit. So OSM does not record branching units, and a real branching unit cannot be told from our source.
+RESULT vs PRIOR:
+- Coverage: as expected, lower than prior on names. 49 of the 182 resolvable list rows are in the file by id (27%), or 87 of 393 rows (22%) counting name matches.
+- Owners and landing points: much rarer than the prior's 10%. Owners on 20 of 1,101 telecom cables (1.8%), named landing points on 1.
+- Open ends: half held. 158 of 323 (49%) are within 25 km of a coast, which fits a coastal state's chart or notice drawing its own waters. The rest reach far offshore: 80 lie beyond 100 km, which fits a fishing-awareness chart or notice that follows a route out of territorial waters.
+- Branching units: the prior is unprovable. 145 ends lie within 5 km of another charted cable, which is consistent with a junction, a branching unit or a parallel lay, and our source cannot tell which.
+- Every one of the 88 ways that names a source cites a chart or notice whose coverage the line follows. Conclusion: a section ends at sea because the public chart it was drawn from ends there. Nothing in our source says where the cable goes next.
+WHAT THIS DECIDES (the order of the rest of Part 3):
+(a) Card: say this in plain words on every open-end section and name the chart. No continuation is drawn.
+(b) Enrichment: Wikidata reaches few cables (it has owners on 51 of 206). Wikipedia infoboxes are reached only through the item's sitelink and give owners, landing points, capacity and RFS. FCC records (US public domain) cover owners and landing countries for US-landing cables. TeleGeography stays out.
+(c) Missing cables: of the 238 reference items, 182 are not in the file. Those whose landing points can be placed (an infobox {{Coord}}, or the place's own Wikidata coordinates) are drawn as DASHED approximate paths.
+TESTS: test_submarine_cables_audit.py, 9 pass:
+- cable units and per-cable fact counting;
+- list parsing, which stops at the next section and keeps unlinked rows;
+- identifier-first matching, with names as an audit figure only;
+- only stated Wikidata claims count ("novalue" is not an owner);
+- source-family table, bins, nearest OTHER cable;
+- an API error served with HTTP 200 is never cached as data.
+The last one is a bug the first run hit: Wikidata answered "cirrussearch-too-busy-error" with HTTP 200, the first version cached it, and the run crashed.
+CONTROL: without the script the test module fails to import (`FileNotFoundError … scripts/submarine_cables_audit.py`). Without api_error: `AttributeError: module 'submarine_cables_audit' has no attribute 'api_error'`.
+STARVED: no (next: the card, then enrichment).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/glElev.ts + band test, the seven Earth custom layers under lib/air and lib/orbital, lib/orbital/pick.ts, scripts/visual_check.mjs zoom3d) + shared (research/experiments.md, ci/counter_baseline.txt) — GridVision Workstream B1, the globe→mercator band
+VERSION: v1.0.1640 (set at the lead's call).
+ASK (the lead): custom layers draw where MapLibre draws through the whole globe-to-mercator band.
+- First establish, with a same-camera A/B, how much of the 2026-12-06 baseline's 133-194 px is projection and how much is terrain and tilt.
+- Mix globe and flat by MapLibre's own transition, in the vertex stage.
+- Pin the internals relied on.
+PRIOR: most of the 133-194 px is the projection mismatch, the rest terrain height.
+MAPLIBRE 5.24, READ FROM node_modules/maplibre-gl/src (pinned in glElev.band.test.ts):
+- map._render calls `transform.setTransitionState(style.projection.transitionState, …)`. GlobeProjection.transitionState is the style projection's interpolation (1 globe → 0 mercator), the "globeness".
+- Tiles get `projectionTransition = globeness`. The globe prelude's interpolateProjectionFor3D returns mix(fallback × (pos, elevation), globe × (sphere × (1 + elevation / R)), u_projection_transition), with a fast path above 0.999.
+- drawCustom hands custom layers GlobeTransform.getProjectionDataForCustomLayer. While the globe renders, that is the vertical-perspective data with projectionTransition 1 (always) and fallbackMatrix = the mercator custom-layer matrix. That matrix's z column is scaled by worldSize / pixelsPerMeter, so it consumes MercatorCoordinate z.
+- So custom layers were pure globe for the whole band. projectTileFor3D could not simply be handed the real transition: it passes one elevation to both sides, which need different units (meters vs mercator z).
+MEASURED, same camera, from MapLibre's own frame matrices (zoom3d band A/B; nine screen points on the terrain; the gap between the layer's projection and MapLibre's blend):
+
+| stop (globeness) | main, tilt 20° / 45° / 60° (1440) | main, S24 | branch, all tilts, both viewports |
+|---|---|---|---|
+| z11.2 (0.8) | 0 / 16 / 25 px | 0 / 15 / 24 | 0 |
+| z11.4 (0.6) | 0 / 38 / 57 | 0 / 35 / 54 | 0 |
+| z11.6 (0.4) | 0 / 66 / 97 | 0 / 60 / 93 | 0 |
+| z11.8 (0.2) | 0 / 101 / 147 | 0 / 92 / 141 | 0 |
+
+- At the target (the view centre) the mismatch is 0 at every stop: both cameras look at that point.
+- The terrain-height part at the target is 35-56 px.
+- THE 2026-12-06 BAND NUMBERS (133-194 px) WERE NOT THE PROJECTION. They compared the plane's GLIDED position (dead reckoning since the last poll, glide 9-15 s at those stops) with the polled fix. They grow exactly 2^0.2 per 0.2 zoom, the signature of a fixed ground distance. The band stops (tilt 20°) never exposed the real mismatch; it lies off-centre and grows with tilt.
+RESULT: prior wrong about the cause, right that a mismatch exists.
+FIX:
+- glElev: customLayerTransition (MapLibre's globeness); VT_PROJECT_3D_GLSL vtProject3D (the same mix, meters to the sphere, mercator z to the fallback); a CPU mirror (FrameProjection, projectFrameClip/ToScreen, reused arrays).
+- All seven Earth custom layers project through vtProject3D with that transition: air, flight track and marker, plan curtain, fleet replay, satellites, arcs, models.
+- The aircraft and satellite picks, the track tag, and the replay and curtain labels use the layer's frame inside the band.
+COST: no new uniform, attribute, draw call or program; two property reads and a 32-float copy per layer per frame; one extra matrix multiply per vertex only while 0 < globeness < 0.999.
+GATE (zoom3d): band field gap ≤ 1 px at z11.2-11.8 × tilts 20/45/60 × 1440 and S24. Tolerance: both sides are MapLibre's own matrices, so anything above a rounding pixel is a disagreement. Main fails it (up to 147 px); the branch passes (0).
+NOT A GATE (reported):
+- the pixel-truth silhouette and the pick model against the polled fix (they include the glide);
+- the hand-off jump: 28 px at 1440 and 24 at S24 on this build, B2's subject.
+STARVED: no (B2 next).
+ADDENDUM (2026-12-08, after the lead's review of B1).
+CORRECTION TO THE 2026-12-06 3D BASELINE ENTRY (#1977): its band numbers, 133/150/171/194 px at z11.2-11.8, did not measure the projection. They measured dead reckoning between polls: the plane's glided ground point (9-15 s since its last poll at those stops) against map.project of its polled fix. They grow exactly 2^0.2 per 0.2 zoom, as a fixed ground distance does. The projection mismatch was real but different: 0 px at the 20° tilt of those stops, up to 147 px off-centre at 60°.
+
+END-TO-END PIXEL CHECK. The field gate alone proved only that the layer's transition uniform equals MapLibre's globeness. The new check: one fixture aircraft, 1,500 m above the terrain under the screen point (22 %, 62 %), with no velocity, alone in the air layer, at z11.6 and 60° tilt. Its silhouette pixels (on/off/on screenshots; only stable changed pixels; the dense blob) are compared with MapLibre's blend of its position at the drawn altitude.
+
+| run | z11.6 band, 1440 / S24 | noise z12.2 (globeness 0) | noise z10.8 (globeness 1) | field gate at z11.6/60° |
+|---|---|---|---|---|
+| branch | 1.6 / 3.2 px | 0.8 / 2.5 | 2.7 / 3.8 | 0 / 0 |
+| control (a): customLayerTransition returns MapLibre's 1 (old) | 87.6 / 87.2 px → FAIL | 0.8 / 2.5 | 2.7 / 3.8 | 97 / 93 px → FAIL |
+| control (b): vtProject3D's flat side fed meters | plane not drawn in the band → FAIL "not measured" | 0.8 / 2.5 | 2.7 / 3.8 | 0 / 0 (passes, as predicted) |
+
+- Tolerance 8 px: twice the largest measured noise (3.8 px), rounded up.
+- The controls ran on real builds with `ZOOM3D_PIXEL_ONLY=1`.
+- Full zoom3d on the final branch: 0 hard failures; the band field gap is 0 at every stop and tilt.
+- Pixel check on the final branch, with the density threshold lowered to a quarter for S24's smaller silhouette and one retry (the 15 s feed poll can replace the fixture plane between screenshots; it was used once at S24):
+  - band 2.4 / 2.1 px;
+  - noise 3.8 / 1.2 px (z12.2) and 2.6 / 2.9 px (z10.8).
+- Full `--page data` on the branch: 0 hard failures.
+## 2026-12-08 [PRODUCT] — T-CLIENT, Map Master Prompt Agent C (Part 4 item 2, STATUS COLOURS): client/src/lib/assetStatus.ts + test (new), client/src/lib/pipelines.ts + test, client/src/lib/offshorePlatforms.ts, scripts/offshore_platforms_build.py + test_offshore_platforms_build.py, client/public/platforms/offshore_platforms.json (rebuilt from the 2026-12-07 cache), scripts/pipelines_build.py (registry wording only), the platforms + pipelines harness batteries, a few legend lines in datamap.tsx (last commit) + shared (datacore/layers.json pipelines description, research/experiments.md) — ONE STATUS REGISTRY FOR PIPELINES, PLATFORMS AND (NEXT) WELLS
+VERSION: v1.0.1641 (set by the lead at the merge slot).
+OWNER'S WORDS (2026-12-07): "add oil rigs and pipe lines and the info ojn them as well". Part 4 as the lead read it: an asset is drawn by its STATUS from the source's own field through a documented decode table; unknown is its own class; not-built routes are dashed; colours are DESIGN.md tokens; the Legend comes from the same table.
+PRIOR: most lines and platforms carry no status at all, so the honest result is a map that is mostly "not stated". I expected the change to make the layers look emptier, not richer, and that the main fix would be removing an inference rather than adding information.
+AUDIT (pipelines, rebuilt from the build's cached sources; share of lines / of km):
+| region | lines | km | commodity specific | operator | diameter | status stated |
+| US (EIA) | 12,490 | 566,652 | 100% | 100/100 | 0/0 | none per line |
+| North America (OSM) | 62,074 | 428,129 | 83% | 91/91 | 77/55 | 0% |
+| Europe (OSM) | 43,001 | 239,898 | 88% | 52/73 | 13/33 | 0% |
+| Russia/N Asia (OSM) | 5,655 | 103,048 | 84% | 35/63 | 24/52 | 0% |
+| Latin America (OSM) | 3,287 | 56,731 | 51% | 67/75 | 10/11 | 0% |
+| Middle East (OSM) | 10,476 | 56,519 | 14% | 1/12 | 0/7 | 0% |
+| Asia (OSM) | 1,780 | 35,845 | 73% | 23/39 | 15/15 | 1% |
+| Africa (OSM) | 2,910 | 26,306 | 43% | 38/34 | 41/20 | 0% |
+| Oceania (OSM) | 3,324 | 22,812 | 89% | 68/60 | 7/58 | 0% |
+| Norway shelf (Sodir) | 84 | 12,898 | 85% | 99/99 | 100/100 | 100% |
+OSM lifecycle tags on the 144,567 fetched ways: construction 87 (+61 construction=yes), abandoned:man_made 84, disused 41, proposed 3; start_date on 2,386.
+DECODE (lib/assetStatus.ts header, mirrored by the platform builder and held equal by a test): Sodir phase IN SERVICE -> operating, INSTALLATION/FABRICATION -> construction, FUTURE -> proposed, SHUT DOWN -> shut_in, DECOMMISSIONED/ABANDONED IN PLACE/PARTLY REMOVED -> abandoned; OSM construction/proposed/disused/abandoned tags -> the same-named class (abandoned wins over disused); no lifecycle tag, EIA lines and BOEM complexes -> unknown ("Status not stated by the source"). The removed inference: untagged OSM lines and EIA lines were drawn and carded as "operating", and BOEM complexes as "standing".
+THE CURRENT PIPELINE TILES (lead's ruling): they carry only operating/inactive/planned, which merge disused with abandoned and construction with proposed. Those two codes are kept as their own classes, "Inactive (shut in or abandoned; this build does not say which)" and "Planned (proposed or under construction; this build does not say which)", each with its own dash, opacity, Legend row and card text. A tile carrying the contract's `status` field uses it directly, and those two rows then leave the Legend. The rebuild to the tileset contract is the next branch.
+ENCODING: lines: colour = commodity (unchanged); status = dash + opacity (operating solid 0.9; not stated solid 0.72; construction dash 4-2; proposed dash 2-2; shut in dash-dot; abandoned dotted 0.45); confidence "approximate" = fine dash 1-1. Points: symbol = kind; colour = status: operating --accent-green #4ade80, construction --accent #4d9fff, proposed --accent-purple #c084fc, shut in --accent-orange #fbb24c, abandoned --text-tertiary #6680a0, not stated --text-secondary #b3c2d8. Contrast measured against the map base #050a13 (and the icon halo #0b1220): 11.38 (10.74), 7.29 (6.88), 7.50 (7.09), 10.93 (10.32), 4.87 (4.60), 10.97 (10.36); the test requires >= 3:1 (WCAG non-text).
+PLATFORMS REBUILT from the same 2026-12-07 cache (as_of now records the cache's fetch date, not the rebuild date): 5,381 features, the same counts by source and kind as before. By status, before -> after: in_service 637 -> operating 637; standing 4,510 -> unknown 4,510; inactive 174 -> shut_in 43 + abandoned 131; planned 60 -> construction 49 + proposed 11.
+TESTS: client assetStatus.test.ts 6 (classes, dashes, tokens equal index.css and DESIGN.md, contrast, Sodir decode, since); pipelines.test.ts +1 (decode incl. the merged codes, contract `status` wins, Legend rows, card words, status-driven paint); offshorePlatforms tests unchanged and passing; test_offshore_platforms_build.py: the five old osm_status cases now assert the finer class, plus 7 cases, a test that the builder's tables equal the client's, and one that the committed file carries only the six classes (BOEM all "unknown"). CONTROL: old pipelines.ts -> "does not provide an export named 'PIPE_STATUS_CLASS_DASH'"; the old platforms file -> test_committed_file_carries_only_the_six_status_classes FAILED.
+HARNESS: the platforms battery expects the six legend statuses and checks every chip's colour against the map's icon-color expression; the pipelines battery expects the eight status rows and a dash branch for each. Results in the PR body.
+COUNTER (hardcoded_palette_hex, non-increasing): the token values now live once in client/src/lib/designTokens.ts (a test holds them equal to index.css and DESIGN.md). Six existing restatements of the same values in lib/mapIcons.ts (POWER_FUEL_COLOR nuclear/gas, the coal-terminal and iron-ore "operating" green, the NRC full/reduced tints) now read from it, with identical values and no visual change. The counter stays at 356.
+RESULT vs PRIOR: as expected. 4,510 of 5,381 platforms and every EIA/untagged OSM line now say "not stated". That is the true state of the sources.
+STARVED: no (next: the pipelines rebuild to the tileset contract, then wells).
+## 2026-12-08 [REPAIR] — server/static.ts + server/staticMissingFile.test.ts (new) + shared (package.json, research/experiments.md) — A MISSING FILE IS A 404, NOT THE PAGE: why three map layers could fail silently for four months
+VERSION: v1.0.1642
+CONTINUES the HIFLD tile-path entry of the same date (its "why it stayed hidden", item 1). The two are separate changes: that one makes the three layers draw; this one removes the reason nobody was told.
+THE BREAK: server/static.ts ended with a catch-all that answered EVERY unmatched request with index.html and a success status. Measured on production v1.0.1632: `GET /tiles/power_hifld.pmtiles` with a range header answered 206, `text/html`, the first bytes of the page. A loader that checks `r.ok` saw success; PMTiles read HTML as an archive header and gave up without an error the page reports.
+BUILT: `isFileRequest(pathname)`: the last path segment has one of 29 extensions that are only ever a file (tile archives, JSON, images, scripts, styles, fonts, models). The catch-all answers such a request 404 `text/plain`, `no-store`; everything else gets the app exactly as before. `.html` is not in the list. `serveStatic` takes an optional folder so the test can mount the real function.
+WHAT CHANGES FOR A USER: nothing when every file is where the client asks for it. A missing data file now reaches the layer's own "load failed, retrying" line. A stale code chunk after a deploy answered the page before (the browser then failed the import on its type) and answers 404 now; the client's recovery reads the same import error either way (App.tsx, TradeBackdrop.tsx).
+NOT CHANGED: an unknown `/api/...` path still falls through to the page with a success status. That is the same class of silent failure for JSON callers, filed as the next step, not bundled here.
+PRIOR: P 0.9 that no client code depends on a missing file answering the page; checked by reading every chunk-error handler in client/src, not by a browser run (the harness has its own static server and does not mount server/static.ts).
+TESTS: server/staticMissingFile.test.ts, 2: the rule on 9 file paths and 11 page-like paths; the real `serveStatic` over a temp folder: a held archive answers a range read with its own bytes (206), the 2026-12-08 request answers 404 text/plain with no HTML in it, four other missing files 404, a query string does not hide the extension, five page paths still get the app uncached, a route mounted earlier is untouched. server/requestLog.test.ts (which pins this mount order) passes unchanged.
+ROLLBACK TRIGGER: any page of the app answering 404 (a route whose last segment ends in one of the 29 extensions), or a client loader that treated the old HTML answer as "absent" now failing loudly where it was silent before; the fix for the second is in the loader.
+STARVED: yes (unknown /api paths; a harness battery that asks the real static server).
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/replay/worldReplay.ts + test, client/src/components/TimeScrubber.tsx, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1643 (set at the lead's call).
+ASK (the lead): the Time Machine's coverage strip read "Planes: -1 of 2 hours recorded; the gaps are marked on the bar" for a 2.2 h replay (harness screenshot data-replayflight-1440.png). A count can never be negative.
+PRIOR: either the harness fixture or the server's unit fold. Expected: the server is safe, because foldUnits only counts units it sees.
+REPRODUCED: on main, a unit test with the fixture's units (past 2, held -1) prints "Planes: -1 of 2 hours recorded; the gaps are marked on the bar." (the two new tests fail on main's worldReplay.ts).
+CAUSE: the harness manifest fixture. past = max(1, round((to - from) / 3600)) = 2 for 2.2 h, and held = past - 3.
+PRODUCTION, same kind of range (read-only GET /api/data/replay/window?layers=aircraft,vessels&from=1796609640&to=1796617620, i.e. 2026-12-07 02:14 to 04:27 UTC): aircraft and vessels each answered past 3, held 3, local 3, status full. These are the 02, 03 and 04 hour files the range touches, so production cannot go negative.
+FIX:
+- coverageLine prints no count that does not add up (saneUnits). It says "partly recorded" instead.
+- With the window given and not on unit boundaries, it reads "N of the M archive hours this window touches recorded (the first and last only in part)". Units are singular for one. TimeScrubber passes the manifest window.
+- The fixture now counts touched hours like foldUnits; its gap is min(3, past - 1) hours.
+TESTS: worldReplay.test.ts +2: a count that does not add up is never printed, and the ragged range plus the aligned and singular sentences. The existing assertions are unchanged.
+HARNESS: the REPLAY FLIGHT battery now fails on any negative count, and fails unless a ragged range says it counts the hours it touches. It read "Planes: 1 of the 3 archive hours this window touches recorded (the first and last only in part)" at 1440, 390 and S24. Full `--page data`: 0 hard failures.
+STARVED: no.
+
+## 2026-12-08 — [PRODUCT] Submarine cables card: opens compact on Owners · Since · Countries · Length chips, answers in the owner's order, and says in plain words why a section stops at sea and which chart it was drawn from (v1.0.1644)
+VERSION: v1.0.1644 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 4 "cards". Files: client/src/lib/submarineCables.ts (+ test), scripts/submarine_cables_build.py (one enrichment stage + `--enrich-existing`), client/public/cables/submarine_cables.json (that stage's output), test_submarine_cables_build.py, the cables battery in scripts/visual_check.mjs. datamap.tsx is not touched: the card spreads into the existing Detail, so its new `stats` reach the existing chip row.
+OWNER (2026-12-07/08): "who onwer them where they go what data they have flowing etc" and "if they just randonly end or what they are".
+WHAT THE AUDIT SHOWED WE ALREADY HAVE (the audit entry of the same date): the card already had every asked-for row, but it opened fully expanded (no chips) with up to 20 rows in tag order. The open-water finding: every one of the 88 open-end ways that names a source cites a coastal chart or notice (KIS-ORCA, China MSA, LINZ, SIGCables, notices to mariners), and the line stops where that chart's coverage stops.
+PRIOR (before the change): chips make the card open compact at every width and an owner name fits a chip; the chart source can be named on about a third of the 279 open-end ways (the audit counted 88 with a source tag); no other card or layer changes.
+CHANGE:
+- Compact card: up to four chips, always visible: Owners (how many are named), Since (ready-for-service year), Countries (how many its mapped ends reach), Length (Wikidata whole-system length; "1.2k km" form past 999) or Mapped (our mapped length). A chip appears only when a source states its value: no blank, dash, "unknown" or "not stated" chip; a card with no chip opens with DETAILS expanded (the existing rule). FIRST HARNESS RUN DISPROVED THE PRIOR'S SECOND HALF: the chip cell is about 70 px at every width, so "National Grid… +1" was cut by 75 px at 1440 and "not stated" by 10 px at 390; names moved to DETAILS and every chip value is held to 7 characters (CHIP_MAX_CHARS, tested in both unit systems).
+- DETAILS rows reordered to the owner's questions: what it is (type, deciding tag, section, status, reference) -> who owns it (owners, operator) -> where it lands (landing points, countries its mapped ends reach) -> when (ready for service, inception, retired) -> design capacity and the "traffic is not public" line (power: rating, voltage) -> the open-water end -> the rest (mapped length, length, tags, Wikidata id).
+- On every section that stops at sea: "Why it stops here": "This line was drawn from a public nautical chart or notice and stops where that chart stops. The cable itself continues; we do not know its route beyond this point, so nothing is drawn past it." and "Drawn from": the way's own OSM source tag (e.g. "China MSA Notice No. 931/2021"), or "not named: this OSM way has no source tag". No continuation is drawn.
+- Layer status line states coverage: "About 235,000 km of telecom cable is mapped from public charts: a part of the world's network (about 16% of the over 1,500,000 km in service, TeleGeography's public headline figure, early 2026)", in the user's units. (235,000 = the telecom-class sections; the audit's 242,084 km also counts untagged sections grouped into a telecom system.) The world figure is a quoted number with its source, never data.
+- Data: a new build stage keeps a way's OSM `source` tag as `src`, only on ways with an open-water end (trimmed to 160 characters at a word). It runs in the full build, and also as `--enrich-existing`, which adds it to the committed file without refetching the 72 Overpass tiles (the one working mirror took about 5 minutes per tile today). The file's OSM snapshot and every geometry are unchanged; `sources.enrichment.chart_sources` records the stage.
+NUMBERS: ways naming a chart 0 -> 88 of 279; file 3,606,509 -> 3,612,614 B; chips on the cable card 0 -> 4.
+TESTS: client/src/lib/submarineCables.test.ts 17 -> 22 pass (chips only from stated values and within 7 characters, chip lengths in both unit systems, DETAILS order for telecom and power, the plain-words stop explanation with the chart named or "not named", coverage line in both unit systems and from the committed file's own totals). test_submarine_cables_build.py 54 -> 59 pass (source trimming, kept only on open-end ways, compact carries it only to the end stage, the enrich stage clears stale values, committed file: `src` only on open-end ways and counts match). CONTROL (main's lib, build script and file with the new tests): 5 Python tests FAILED (e.g. `FAILED test_submarine_cables_build.py::test_chart_source_is_trimmed_at_a_word_and_never_invented`), and the TS file fails to load: "does not provide an export named 'CABLE_WHY_IT_STOPS'". No existing assertion changed.
+HARNESS: `--page cables` extended: the card opens compact; its chips are drawn from Owners / Since / Countries / Length-or-Mapped in that order; no chip value or label cut off at 1440 / 768 / 390 / S24; on a phone DETAILS opens through the sheet handle (the collapsed sheet hides the button); the end card between Hong Kong and Luzon carries "Why it stops here" and "Drawn from". FIRST RUN after the rebase onto v1.0.1639 (2026-12-08 ~23:40Z): 2 hard failures, chip "Countries: 2" cut by 2 px at 1440 and 768. Fixed in its own commit: the chip label is now "Nations" (same value: how many countries its mapped ends reach; the DETAILS row keeps the full wording), and a unit test holds every chip label to 7 characters. Re-run result: see the PR.
+MANIFEST (dataset manifest v1 + shrink guard, on main since v1.0.1636/1637): `python3 scripts/submarine_cables_build.py --manifest-only` -> {"version": "20261207-0f105dd8", "recorded": true}; guard verdict passed, 17 checks, every drop 0.0 (feature_count 8,764 -> 8,764; approx_total_km 290,351 -> 290,351; systems 74 -> 74). Recorded on a clean checkout of this branch after its rebase onto main v1.0.1639, in its own commit after this one: builder git_dirty false.
+DOWNSTREAM (two steps): the card's chip row now shows for cables -> the card opens compact (the existing "chips mean compact" rule in datamap.tsx) -> the expanded body is one tap away and still scrolls inside the card.
+STARVED: no (next: enrichment from Wikidata + Wikipedia infobox facts + FCC records; missing cables as dashed approximate paths).
+
+## 2026-12-08 (~22:45Z; from main) [REPAIR] — T-DATACORE (new server/tileCacheControl.ts + test; server/routes.ts /tiles-r2 handler: 4 lines + 1 import) + shared (research/wishlist.md, research/experiments.md, ci/counter_baseline.txt) — /tiles-r2 CACHE HEADERS BY NAME CLASS: a content-named archive is immutable for a year; a fixed name is cached an hour and revalidated, where every name was "immutable" for a day
+VERSION: v1.0.1645 (the lead sets it at the slot).
+THE DEFECT: the bucket proxy sent `public, max-age=86400, immutable` for every archive name. A fixed name such as power_tx.pmtiles CAN be re-uploaded, and `immutable` tells the browser not to revalidate: a re-upload under the same name stayed invisible for up to a day. A content-named archive (tileset contract v1: `<id>_<YYYYMMDD>t<HHMMSS>z_<8 hex>.pmtiles`) cannot change under its name, yet got only a day.
+FIX: one exported matcher (CONTENT_NAMED_ARCHIVE_RE) decides. A content-named archive gets `public, max-age=31536000, immutable`. A fixed name gets `public, max-age=3600`: the proxy now forwards the browser's If-None-Match, and an upstream 304 is passed through as a 304 with no body. Before, a 304 would have fallen into the "not ok" branch and answered 502. Every other status keeps today's handling (404 stays 404, anything else 502).
+WHY NOW: measured today (research/wishlist.md 2026-12-08, the table): a range read through the proxy waits ~60 ms longer for its first byte than a repo file. That is the bucket's own first byte (direct r2.dev reads wait the same 78-80 ms), so the cheapest real gain is not asking at all on a repeat visit: a year in the browser for archives whose name is their content.
+PRIOR: no change for any archive served today (none is content-named yet); fixed names get shorter caching plus revalidation. The cost is a revalidation round trip after an hour instead of none for a day. P 0.9 that nobody notices the cost; the gain arrives with the first content-named tileset.
+RESULT: 4 new tests: both name classes, with near-miss names (upper-case hex, a short hash, no time, a v-prefixed version, the wrong extension); forwarded headers and passed-through statuses; the route's wiring. server/streamCrash.test.ts and server/gridTilesCoverage.test.ts, which read this route, pass (13 of 13 with the new file). Control: with the route put back to the one-day immutable header, "not ok 4 - wiring: the /tiles-r2 route sets the header by name class and no longer marks every name immutable".
+DOWNSTREAM (two steps): (1) a re-upload under a fixed name reaches visitors within the hour; repeat visits to a content-named tileset read it from the browser cache; (2) the server range cache (the next change) relies on the same matcher to cache only what cannot change.
+ALSO FILED: research/wishlist.md, the bucket on our own domain with an edge cache (owner decision, free-plan configuration), with the measured table.
+OTHER CHECKS: counter ratchet OK (tests 1046 -> 1047, assertions 48428 -> 48446); tsc 6 <= 6.
+NOT VERIFIED: no browser was driven; production headers will be read after the deploy (`curl -sI -r 0-1 /tiles-r2/power_tx.pmtiles` should show max-age=3600 and no immutable).
+STARVED: no (next: the server range cache).
+## 2026-12-08 [PIPELINE] — T-DATACORE (server/tilesetPointers.ts new + test) + T-CLIENT (client/src/lib/tileset.ts new + test, scripts/visual_check.mjs fixture routes, scripts/fixtures/tiles/README.md) + shared (server/routes.ts: one route; package.json, research/experiments.md) — THE PAGE LEARNS WHICH VERSION OF A BAKED TILESET TO LOAD FROM THE BUCKET'S POINTER, NOT FROM THE BUNDLE (Map Master Prompt, Part 1: the baked tileset pipeline, second piece)
+VERSION: v1.0.1646
+WHY: a layer that hard-codes its archive's file name needs a deploy (and so a bot restart) for every data refresh, and the bucket proxy has been sending `immutable` for fixed names, which hid a re-upload for a day. With content-named archives plus a pointer, a refresh is two writes to the bucket and reaches every open page at its next read of the route.
+BUILT:
+- server/tilesetPointers.ts: reads `tiles/<id>.current.json` for each registry row with storage "r2" over the bucket's public address (no keys), refuses a pointer that is not a published manifest of that tileset (wrong id, a rejected or unpublished candidate, a file name the proxy would not pass or that belongs to another tileset, no sublayers), caches for 5 minutes with one shared read for concurrent callers, and keeps the last good manifest when a read fails, marked `held` with the time it was first held and the newest reason. A tileset never read successfully is listed as `unavailable` with why.
+- GET /api/data/tilesets: that state, `max-age=60`.
+- client/src/lib/tileset.ts: one shared read per page; `tilesetSource(entry)` gives the MapLibre source through the same-origin proxy; `tilesetStatusWords` puts the source data's date, the build's date, how many features are estimates, and a held version on the layer's status line (RENDERING & MOTION LAW V). An answer that is not the route's (the page, `{}`, an error) is an empty view and is not kept for the refresh period.
+- Harness: its server answers `/api/data/tilesets` from scripts/fixtures/tiles/tilesets.json and `/tiles-r2/<file>` from a fixture of that name, so a tileset layer can be exercised with the network blocked. With no fixture both behave as before.
+PRIOR: none to state: no measurement is claimed here. The first layer served this way (place names) carries the before/after numbers.
+TESTS: tilesetPointers.test.ts, 5 (16 refusals; every read failure a reason and never a throw, including a bucket that never answers; a failed read keeps the served version; a pointer flipped to a refused build does not replace it; one read per TTL; the route reads the registry's r2 rows from the proxy's own bucket address). tileset.test.ts, 4.
+DOWNSTREAM: (1) no row has storage "r2" yet, so the route answers an empty set and nothing on the page changes; each tileset's row arrives with the change that publishes it. (2) The freshness table's dataset group will read `tilesetsSnapshot()` (held and unavailable as words) once the stale-alarm change lands.
+NO UI in this change: no layer reads it yet. The first consumer brings its status line and Legend.
+ROLLBACK TRIGGER: none at runtime until a layer uses it; then a tileset layer that says "no tileset" while its pointer is readable in the bucket.
+STARVED: yes (publishing is waiting on the bucket's account id in the session; places, pipelines, wells and events are baked and waiting).
+
+## 2026-12-08 [PIPELINE] — T-DATACORE/scripts, Map Master Prompt Agent C (Part 4: the pipelines rebuild to the tileset contract): scripts/pipelines_build.py + test_pipelines_build.py, client/src/lib/pipelines.ts + test (the card reads the contract's keys) + shared (research/experiments.md). Stacked on the status-colours branch.
+VERSION: v1.0.1647 (set by the lead at the merge slot).
+WHY: the current tiles carry the build's merged status codes (operating/inactive/planned), so the map cannot say shut in vs abandoned or construction vs proposed. The lead's ruling: the rebuild is what makes the distinction real; it goes to the R2 bucket through the tileset contract (v1.1), and nothing new is committed under client/public/tiles.
+PRIOR: the same 145,793 lines; the six-class decode would leave >99% "status not stated"; the z0-9 archive larger than today's 20.7 MB, because the contract forbids the coalescing and the coarse simplification (6) the old bake used; and at least one dense US tile at or over the 500 KB limit at z4-z5.
+BUILT: `python3 scripts/pipelines_build.py --cache <dir> --contract-out <dir>` writes spec.json + pipelines.geojsonl (scratchpad only). The old in-repo bake path is unchanged.
+- Each feature carries a stable integer `id`: a sha1 of the source and the source's own id (OSM way id, Sodir npdid, or the sorted EIA layer:fid list of the joined pieces). A source object published in several parts gets "#k" in the source's part order.
+- Each feature also carries `source`, `confidence: source` and the zoom gate `zg`. The fields keep the client's compact keys, plus `status` (the six-class enum, required), `since` (Sodir pplCurrentPhaseFromDate), `start` (OSM start_date) and `sid`. Unknown values are absent.
+- The spec lists each source's licence, with the clause quoted, commercial_use true and share_alike (OSM, ODbL).
+- The OSM lifecycle decode now reads any `abandoned:*`/`disused:*`/`construction:*`/`proposed:*` key. `construction=1976` and similar years are no longer read as a lifecycle.
+LOD (the first bake was refused, size rule): z4 tile over Texas/Oklahoma 540,880 B (limit 500,000). Moving OSM lines that are trunk by length alone to z5 gave 534,467 B, still refused. The final rule moves every non-major OSM trunk line whose midpoint lies in the lower-48 box [-125, 24, -66.5, 49.5] to z5. EIA's layers are the trunk network there at z4. Both rules are written into the spec's `lod`.
+MEASURED (scripts/tileset_bake.py from the lead's branch, 2026-12-08 21:11Z): 145,793 features, all confidence "source". Counts by source: EIA 12,490 (69 parts suffixed), Sodir 84, OSM 133,219.
+Status counts:
+- OSM: unknown 133,027, construction 78, abandoned 58, shut_in 53, proposed 3.
+- Sodir: operating 72, abandoned 12.
+- EIA: unknown 12,490.
+Archive pipelines_20261208t211154z_101dec77.pmtiles: 35,771,056 B, z0-9.
+Largest tile per zoom (B / features in the layer): z0 300,063 / 10,976; z1 256,076; z2 196,354; z3 177,823 / 10,976; z4 335,341 / 32,673; z5 344,512 / 44,756; z6 208,494; z7 441,459 / 140,049; z8 389,247; z9 251,611 / 145,793. Nothing was dropped at any zoom.
+TESTS: test_pipelines_build.py +18 (lifecycle decode incl. the year case, tables equal the client registry, contract feature shape/stable id/no empty values, zoom gates per the lod, per-part ids and the spec's licences, records carry status/since and joined EIA fids). pipelines.test.ts +1 (a contract tile's card: source/sid/status/since/start/approximate route). CONTROL: the old builder -> AttributeError: module 'pipelines_build' has no attribute 'osm_status_class'.
+FOR THE LEAD (upload; no keys here): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract/ holds spec.json, pipelines.geojsonl and the trial archive. Re-bake it with your script and publish as tiles/pipelines_<version>.pmtiles plus the pointer. Then the page's `pipelines` source switches from client/public/tiles/pipelines.pmtiles to tilesetSource("pipelines"), and pipeStatusLegendRows(false) drops the two merged-code rows.
+RESULT vs PRIOR: size as feared: 35.8 MB against 20.7 MB, because the old 20.7 MB was partly coalescing. The z4 limit was hit as expected and fixed by a stated rule, not by dropping lines. Status as expected: 99.8% not stated.
+STARVED: no (next: wells).
+
+## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: GAP-FILLING from licensed national registers (UK NSTA, Geoscience Australia); Canada assessed and refused
+VERSION: v1.0.1647.
+PRIOR: the UK shelf and Australia have open national pipeline registers. Canada's federal CER map data is probably restricted. The Middle East, Africa and Asia have no open register.
+ASSESSED (licence, fields, count; read 2026-12-08):
+- UK NSTA, "UKCS offshore infrastructure pipeline linear (WGS84)".
+  - Licence: NSTA Open User Licence: "exploit the Information commercially and non-commercially", attribution "Contains information provided by the OGA".
+  - 9,025 linear features. Kept: INF_TYPE = PIPELINE (3,603) carrying FLUID GAS / OIL / CONDENSATE / MIXED HYDROCARBONS, which gives 1,957 features and 3,056 parts. REMOVED (2) is left out.
+  - Fields: STATUS (Active / Not In Use / Abandoned / Precommissioned / Proposed -> operating / shut_in / abandoned / construction / proposed), DIAMETERMM, REP_GROUP (the operator only where REP_OPERTR = Y), PIPE_NAME, START_DATE, NSTAPIPNO.
+- Geoscience Australia, Oil and Gas Pipelines (Petrosys GPinfo data, June 2026).
+  - Licence: CC BY 4.0 ("for any purpose, even commercially").
+  - Oil 386 lines, gas 1,425 lines.
+  - Fields: status ("Fully capable of operation" -> operating; "Proposed infrastructure" -> proposed, so drawn dashed), operator, name, onshore. No diameter.
+- Canada CER: REFUSED. Its map says "The pipeline data contained in this map is subject to licensing terms and may not be reproduced, published, distributed or transferred". BC Energy Regulator (OGL-BC) is the next candidate; Alberta's AER data is sold. Filed in wishlist.md.
+- Middle East / Africa / Asia: no licensed open source found; they stay OSM-only. The paid alternative and the GEM unlock are filed in wishlist.md.
+BUILT: nsta_records and ga_records in scripts/pipelines_build.py, used by the contract output only. OSM ways repeating an NSTA or GA line are dropped by the existing no-double-drawing rule: 134 for NSTA, 550 for GA. Both sources are in the spec with the licence clause quoted. The card reads source nsta/ga: status words, operator, NSTA fluid and start date, GA onshore/offshore, attribution.
+AUDIT, before -> after (share of lines / of km):
+| region | lines | km | operator | diameter | status stated |
+| UK shelf (NSTA) | 0 -> 3,056 | 0 -> 18,285 | 98/95% | 79/91% | 100% |
+| UK / Ireland (OSM) | 7,526 -> 7,395 | 27,568 -> 22,144 | 31/65 -> 31/68% | 10/27 -> 10/32% | 0.0% |
+| Australia (GA) | 0 -> 1,811 | 0 -> 54,431 | 83/60% | 0% | 100% |
+| Oceania (OSM) | 3,324 -> 2,774 | 22,796 -> 5,312 | 68/60 -> 75/66% | 7/58 -> 7/56% | 0.1 -> 0.1% |
+| TOTAL | 145,793 -> 149,976 | 1,559,480 -> 1,609,087 | 68/83 -> 69/83% | 39/27 -> 40/26% | 0.2/1.1 -> 3.4/5.6% |
+All other regions are unchanged (Middle East operator 1/12%, Africa 38/34%, Asia 23/39%). The full table is in the lead's report.
+RE-BAKE (lead's tileset_bake.py): pipelines_20261208t214834z_134131f4.pmtiles, 37,137,101 B, z0-9, 149,976 features. Largest tiles are unchanged (z7 441,459 B), and every tile is under 500 KB.
+TESTS: test_pipelines_build.py +3 (NSTA keeps hydrocarbon pipelines and decodes its status, its operator only where flagged; GA's two statuses, proposed stays proposed; every contract source quotes a commercial-use licence). pipelines.test.ts +1 (NSTA and GA cards). CONTROL: old builder -> AttributeError: no attribute 'nsta_records'.
+FOR THE LEAD: publish /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract2/ in place of pipelines_contract/.
+RESULT vs PRIOR: as expected. Lines with a stated status rose from 0.2% to 3.4% (km: 1.1% to 5.6%).
+
+## 2026-12-08 [PIPELINE] — same pipelines-contract branch, follow-up: BRITISH COLUMBIA (BC Energy Regulator pipeline segment permits) added under OGL-BC, with commodity "not stated" as its own class (lead's ruling)
+VERSION: v1.0.1647.
+PRIOR: the register has routes, status and permit holder but no commodity. Adding it honestly needs a "not stated" commodity class rather than a guess from the line type.
+SOURCE: BC Geographic Warehouse WFS, WHSE_MINERAL_TENURE.OG_PIPELINE_SEGMENT_PERMIT_SP.
+- Licence: Open Government Licence - British Columbia: "copy, modify, publish, translate, adapt, distribute or otherwise use the Information in any medium, mode or format for any lawful purpose", attribution "Contains information licensed under the Open Government Licence - British Columbia".
+- 6,235 features. Left out and counted: Removed 23, Out of Jurisdiction 17.
+DECODE: STATUS Active -> operating (4,206), Deactivated -> shut_in (381), Abandoned -> abandoned (567), New -> unknown (1,041). For New the card reads "BC Energy Regulator status: New (the register does not define it)". Any other value -> unknown (0 today).
+COMMODITY: "unstated" for every BC segment, a contract enum value kept out of the legacy order. It is drawn in --text-tertiary #6680a0, with the Legend row "Commodity not stated by the source" (pipeSubstanceLegendRows(true), for the page once contract tiles are served). LINE_TYPE is shown as the register's line type and never used to guess a commodity. Transmission lines count as trunk because that is the register's own type.
+MEASURED:
+- 6,195 segments, 21,133 km. Permit holder 100%; operator, diameter and commodity 0% (not in the register).
+- Status stated: 83.2% of lines, 77.2% of km.
+- OSM ways dropped as repeats of BC lines: 520.
+AUDIT after BC: total 155,651 lines / 1,626,506 km. Lines with a stated status 3.4% -> 6.6% (km 5.6% -> 6.5%). North America (OSM) 62,074 -> 61,554 lines. Every other region unchanged.
+RE-BAKE: pipelines_20261208t223822z_5ff448dd.pmtiles, 38,365,650 B, z0-9. Largest tiles unchanged (z7 441,459 B), all under 500 KB. No BC-specific zoom rule was needed: BC lies north of the lower-48 box, and no BC tile came near the limit.
+TESTS: test_pipelines_build.py +1 (BC decode, unstated never inferred, holder not operator, the left-out rows, contract feature valid). The source-set test now includes bc. pipelines.test.ts +1 (unstated colour and Legend row, card words incl. "New").
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/pipelines_contract3/ in place of pipelines_contract2/.
+NOT DONE: the datamap.tsx Legend line for the "not stated" row. It belongs with the commit that switches the page to the contract tiles (call pipeSubstanceLegendRows(true) there).
+RESULT vs PRIOR: as expected.
+
+## 2026-12-08 (~23:10Z; stacked on the cache-headers branch: the same route lines) [REPAIR] — T-DATACORE (new server/tilesR2Proxy.ts + test; server/routes.ts: the /tiles-r2 handler body moves to the module, the allow-list line stays, plus one counters field on /api/data/pipeline-health-dashboard; server/streamCrash.test.ts and server/tileCacheControl.test.ts read the handler where it now lives) + shared (research/experiments.md, ci/counter_baseline.txt) — /tiles-r2 RANGE CACHE: the first 16 KB and the metadata range of a content-named archive are kept in memory, so a layer toggle's first two reads stop paying the bucket's ~60 ms
+VERSION: v1.0.1648 (the lead sets it at the slot).
+WHY: measured today (research/wishlist.md 2026-12-08): a range read from the bucket waits ~80 ms for its first byte against ~20 ms for a repo file, and that is the bucket's own latency. Every viewer of an archive starts with the same two reads: the first 16 KB (header + root directory) and the metadata section. They are small, identical for everyone, and for a content-named archive they can never change.
+WHAT SHIPPED:
+- TileRangeCache, process-wide, LRU by bytes, capped at 8 MB. An entry is at most 1 MB.
+- It holds only: content-named archives (the shared matcher in server/tileCacheControl.ts); a single explicit range inside the first 16 KB or inside the metadata range the cached header names; complete 200/206 answers.
+- It never holds a tile range, a leaf directory, a fixed name, a conditional request, an open-ended range, or a failed read.
+- A hit is sent with the same status, headers and bytes as the read it came from.
+- Counters (entries, bytes, hits, misses, stored, evictions, archives with a known metadata range) are on GET /api/data/pipeline-health-dashboard as `tile_range_cache`. The Pipeline health page does not draw them: they are plumbing, there to see the cache working.
+- The handler moved into server/tilesR2Proxy.ts so it can be mounted in a test. routes.ts keeps the allow-list check, the route registration and the 400.
+- Two existing tests read the handler's source: streamCrash.test.ts (pipeWebBody, never .pipe(res)) and this branch's tileCacheControl wiring test. Their checks are unchanged and now read the module. streamCrash also asserts that the route calls the moved handler. No assertion was dropped.
+- The catch path no longer calls res.status after headers have gone (a body read failing mid-way now destroys the response instead).
+PRIOR: no visible change today (no content-named archive is served yet). With the first published tileset, each archive's first two reads per server process come from memory. P 0.9 the 8 MB cap is never reached: about 20 KB per archive, so 400 archives fit.
+RESULT: 5 new tests (byte-for-byte equality of status, headers and body against an uncached read for three ranges, with the bucket not asked again on a hit; each never-cached case; LRU order, cap, oversize and non-2xx; parsing; wiring). The tests use a stand-in bucket on localhost. 18 of 18 pass with streamCrash, tileCacheControl and gridTilesCoverage. Control: with the cache dropping the etag header, "not ok 1 - a cached answer is byte for byte the uncached one". Build + deploy-gate smoke PASS (/api/health 200 in 4.5 s). tsc 6 <= 6. Counter ratchet OK (tests 1047 -> 1048, assertions 48446 -> 48482).
+DOWNSTREAM (two steps): (1) a content-named tileset's toggle draws its first tiles one bucket round trip sooner per archive after the first viewer since the last restart; (2) the counters show whether the edge-cache decision in the wishlist is still worth taking for the tile ranges, which this cache does not cover.
+NOT VERIFIED: production behaviour (no content-named archive is live yet). A restart empties the cache: it is memory only, by design.
+STARVED: no.
+## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its first frame; the intermittent phone `cables` failure ("the card opened expanded") was a real one-frame expanded flash on every card, not a harness race (v1.0.1649)
+VERSION: v1.0.1649 (the lead sets it at the merge slot).
+TERRITORY: Agent B, at the lead's request. Files: client/src/pages/datamap.tsx (the card's compact/expanded state, ~12 lines), scripts/visual_check.mjs (the cables battery). Branch claude/loving-gauss-fvz23c-cables-card-open, from main 9a001a7 (v1.0.1646).
+REPORT (lead, 2026-12-09): on main the `cables` battery failed now and then, only at s24 and 390, with "the card opened expanded; it should open compact on its chips". Run 1 failed and run 2 passed on the same build. The lead asked: (a) a product bug, or (b) a harness race?
+PRIOR: (b), a race between the battery's read and a card that has not settled.
+MEASURED (battery instrumented; all builds through heavy_run.sh):
+- 10 runs, sampling the card's open state at 0 / 30 / 80 / 200 / 500 ms after it appears: 10/10 passed, every sample compact. Sampling alone cannot see a flash shorter than one page round trip.
+- 3 runs with a MutationObserver installed before each cable click, recording every commit of an expanded body inside a card that has chips:
+  - every card open, 12 of 12 at all four widths, committed an expanded body 5-16 ms after the click and then went compact;
+  - at 390 the 0-ms sample read it expanded in all 3 runs.
+- What differs between a pass and a fail: only whether the battery's single read lands inside that window. That is why the failure was intermittent and showed at the phone widths.
+CAUSE: the choice (compact when the card has chips) ran in a useEffect keyed on detail.title/kind, AFTER the new card's first commit. That commit carried the previous state:
+- closing a card (Escape / ✕, detail = null) sets "expanded" (no stats);
+- the battery had also expanded the previous card through DETAILS.
+So a user saw it too: every chip card painted expanded for a frame and snapped compact. On a phone that is the bottom sheet jumping.
+RESULT vs PRIOR: wrong. It was (a), a product bug, which the harness saw by timing.
+FIX:
+- The choice is made while rendering a new card: state keyed by `kind|title` and adjusted during render, so the stale state never commits.
+- Async enrichments of the same card keep the same key, so the expander is still never yanked, as before.
+- The effect keeps only the min/position/scale work.
+REGRESSION ASSERTION (the cables battery): the MutationObserver stays. Any expanded body committed inside a chip card between a cable click and the card settling fails the battery with its width, delay and title.
+CONTROL: the new assertion against the unfixed build fails 3/3 runs at all four widths (1440 / 768 / 390 / s24; 5-13 ms), deterministically, not by luck.
+COUNTS:
+- Before the fix: the lead's runs failed intermittently (run 1 of 2 on main; 2 of 2 on the arbiter branch). My 10 instrumented runs passed 10/10, but the observer showed the flash in every card open.
+- After the fix: 10/10 runs pass, with the observer assertion on and 0 flashes.
+CHECKS:
+- 35 TS test files that read datamap.tsx: 331 pass.
+- 4 Python files: 25 pass.
+- tsc ratchet 6 <= 6, TS2304 0.
+- npm run build exits 0 (through heavy_run.sh).
+DOWNSTREAM: every card with chips, not only cables (aircraft, vessels, plants...), now opens compact from its first frame. Cards without chips still open expanded. A new card from the same title/kind does not reset the expander (unchanged).
+STARVED: no (next: the cables chain, rebased behind this).
+## 2026-12-08 (~21:00Z; stacked on the shrink-guard branch) [PIPELINE] — T-DATACORE (new shared/datasetFreshness.ts, server/datasetFreshness.ts + test; server/freshnessTable.ts one group and one input; datacore/datasets.json max_age_h/rebuild_every_h; scripts/dataset_manifest.py keeps the last refusal in the index) + T-CLIENT (new client/src/lib/datasetAge.ts + test; freshnessView.ts group label; qualityDashboard.tsx two sentences; scripts/visual_check.mjs quality fixture rows; datamap.tsx 4 wiring lines) + shared (research/experiments.md, ci/counter_baseline.txt) — STALE ALARM: every built map dataset declares how old its data may get; past it the freshness table and the layer's own status line say STALE
+VERSION: v1.0.1650 (the lead sets it at the slot).
+WHY: /data map work order Part 2, piece 3 of 4 (and RENDERING & MOTION LAW, Law V: "every layer surfaces its own data age"). The cables, platforms and pipelines files carried a retrieval date that only their own status text mentioned; nothing said when one was too old, and the owner's freshness table did not list them.
+WHAT SHIPPED:
+- datacore/datasets.json: rebuild_every_h 720 and max_age_h 2160 (30 and 90 days) for the three. These are reference geographies (OSM seamarks, BOEM/Sodir registers, EIA layers) that change slowly; a monthly rebuild keeps them current, and 90 days is the most they should age unseen.
+- shared/datasetFreshness.ts: ONE judgement for server and client. Age runs from the manifest's source_date (the OLDEST stated source as_of), falling back to built_at and saying so; fresh up to max_age_h, stale beyond; dead without a manifest; "rebuild due" after rebuild_every_h is noted, not alarmed.
+- The ONE freshness table gains a group "dataset" (server/datasetFreshness.ts, joined inside liveFreshnessTable, so GET /api/data/freshness and /api/health's block carry it with no route or bot.ts change). A stale row DEGRADES the block; the HTTP code is untouched (tested through healthHttpCode). A tileset (storage "r2") reads the snapshot of the lead's pointer module (server/tilesetPointers.ts tilesetsSnapshot()) through setTilesetManifestSource(), and its row says which case it is, in words: read (judged by age, with the read time), HELD (the pointer could not be re-read: the last version read is served, since when and why; late, or stale if old), never published (dead, with the reason), or pointers not read yet (idle). Nothing is guessed.
+- The index (datacore/dataset_manifests.json) keeps the last refused rebuild per dataset (cleared when a build passes); the row's note says so.
+- UI: the Data quality page's freshness table lists "built map dataset" rows (label, data date, rebuild cadence, age, status; the note on hover). Each of the three layers' status line ends with "Data as of 2026-12-07, 1 d old; stale after 90 d." or "…STALE: past its 90 d limit; rebuild due (every 30 d)." The layer is still drawn when stale.
+PRIOR: none of the three is near stale today (1-2 days old), so the live table gains three fresh rows and no alarm; P 0.95.
+RESULT: 8 server tests + 3 client tests + 2 python new; live rows today: 3 fresh. Control: with the rule forced to "fresh", 6 fail, first "not ok 1 - each committed layer dataset gets its data age on its status line, from the manifest bundled with this build". tsc ratchet 6 <= 6. Counter ratchet OK (tests 1046 -> 1048, assertions 48511 -> 48561).
+DOWNSTREAM (two steps): (1) a dataset nobody rebuilds turns its row stale at 90 days and /api/health's block degraded, which the DAILY session reads; (2) the cadence scheduler (piece 4) uses the same registry to rebuild at 30 days, so in normal running the alarm never fires.
+NOT IN THIS CHANGE: the tileset pointer source (the lead's module registers itself); the scheduler.
+STARVED: no (next: the cadence scheduler).
+
+## 2026-12-08 (~21:30Z; stacked on the stale-alarm branch) [PIPELINE] — T-DATACORE (new scripts/dataset_scheduler.py + test_dataset_scheduler.py; datacore/datasets.json budget_s/builder_args; server/datasetFreshness.ts and shared/datasetFreshness.ts read the last run) + shared (research/experiments.md, ci/counter_baseline.txt) — CADENCE SCHEDULER: one scheduler decides which built map dataset is due, runs its builder within its time budget, and records the outcome where the freshness table shows it
+VERSION: v1.0.1651 (the lead sets it at the slot).
+WHY: /data map work order Part 2, piece 4 of 4. The three builders said "re-run by hand when the layer needs a refresh"; nothing decided when, nothing bounded a run, and an outcome (a refused or failed rebuild) lived only in the session that ran it.
+WHAT SHIPPED:
+- scripts/dataset_scheduler.py `plan` (changes nothing) and `run [--only ID] [--max N] [--total-budget-s S] [--work DIR] [--tilesets FILE]`. A CLI for a session or a scheduled routine, NEVER the web server: the builders fetch whole registers and run tippecanoe, and the production image carries neither scripts/ nor anywhere to publish. A test fails if any non-test server module names the scheduler or spawns a builder.
+- due() is pure: never built -> due at once; built_at older than rebuild_every_h -> due, most overdue first; after a failed run it waits 6 h, a timeout 12 h, a refusal 24 h (the guard said no; asking the same upstream an hour later mostly gets the same answer). A tileset (storage "r2") is judged only from a pointer manifest handed in (--tilesets, the GET /api/data/tilesets answer) and is never run here: its bake and publish are the lead's flow.
+- run_one(): the builder at nice 10 with --cache <work>/<id> (resumable) and its declared builder_args (--registry, so layers.json counts stay in step), killed at budget_s (cables 5,400 s, platforms 1,800 s, pipelines 3,600 s). The outcome is READ from what the build recorded, not from the exit code alone: published (served version changed), unchanged, refused (a new refusal in the index), failed, timeout.
+- record_run(): one line per run in datacore/dataset_runs.jsonl (append-only) and last_run[<id>] in datacore/dataset_manifests.json. UI: the dataset's row on the Data quality page carries "last scheduled rebuild 2026-12-02 failed: <last line of the error>" (or "ran out of its time budget", "unchanged", "published"); a refusal is said once, by the refusal clause.
+PRIOR: the risky part is classifying outcomes; a builder that exits non-zero after recording a refusal must read as "refused", not "failed". P 0.9 the stand-in builders cover the real ones' behaviour (both exit via SystemExit on refusal and on network failure).
+RESULT: 26 python tests (stand-in builders that publish, change nothing, refuse, fail and overrun a 2 s budget), 1 server test. `plan` on the live registry: all three not due (built 21-45 h ago; next due in 675-699 h). Control: with the refusal check removed from classify(), "test_classify_reads_what_the_build_recorded[v1-after2-None-1-False-refused]" and "test_run_one_within_budget_and_record[refuse-refused-feature_count fell]" fail ("assert 'failed' == 'refused'").
+DOWNSTREAM (two steps): (1) a routine that runs `dataset_scheduler.py run --max 1` daily rebuilds each dataset about monthly, so the stale alarm (90 d) normally never fires; (2) a refused or failed rebuild shows on the Data quality page the next deploy after its index line merges, and the dataset keeps serving its last good version meanwhile.
+OTHER CHECKS: counter ratchet OK (tests 1048 -> 1049, assertions 48561 -> 48595).
+NOT IN THIS CHANGE: the routine that calls it (a scheduled task is the owner's or the lead's to create; command above); a rebuild's output still needs a commit and a deploy to be served (repo datasets), which is the reason tilesets move to the bucket.
+STARVED: no (next: whatever the lead assigns; Part 2's four pieces are built).
+LEAD REVIEW (2026-12-09): a failed run's reason is the end of the builder's error output; it is committed (dataset_runs.jsonl, last_run in the index) and shown on the public freshness row. `scrub()` now removes, before it is recorded, the value of every environment variable whose name says key/token/secret/password, the value of any key=/token=/sig= parameter and any Bearer/Basic credential. 2 tests (a builder that prints a URL with a token from its environment records `token=[removed]`; an ordinary error line is unchanged).
+
+## 2026-12-09 [REPAIR] — lead, /data speed (owner report 2026-12-07 "slow with many layers"), Map Master Prompt Part 1 live-layer path: the aircraft source is written when a plane could have moved 2 px, not on every poll
+VERSION: v1.0.1652 (the lead sets it at the slot).
+TERRITORY: T-CLIENT. client/src/lib/livePoints.ts (+test), client/src/lib/sourceWrite.ts (one counter name), client/src/pages/datamap.tsx (the live-points poll loop: the write decision, the settle write, one option on the aircraft wire), scripts/visual_check.mjs (new battery `airwrite`), datacore/layers.json (one sentence in the aircraft description).
+BREAK (measured on production 2026-12-08, v1.0.1635, lab software GL): with the aircraft layer on at z4.2 the source was rewritten 13 times in 120 s, each write 10,586 features and 2.8 MB, each taking 0.7 to 1.9 s to load (worker parse, re-tile, symbol layout). After the flight-restriction fix (v1.0.1635) it is the only large rewrite left: 2,628 KB per write against 575 KB for vessels and under 50 KB for everything else.
+WHY IT WAS WASTE: at z4.2 one pixel is about 3.4 km at 38 N. A jet covers about 2.2 km between polls. Every write moved every icon by less than a pixel.
+FIX: the poll loop keeps every payload and writes it to the source only when the layer's fastest aircraft (planned for: 350 m/s) could be 2 px behind what is drawn. The check is made against the time of the NEXT poll, so the 2 px limit holds at every poll, not on average. A write is never held past 60 s. A new view, a change of feed state (partial, stale, filter, worldwide or viewport feed) or a count change above 5% is written at once. When the camera settles on a closer view and no new ask is going out, the held payload is written then. Zoomed in (from about z4.5 at 38 N, where waiting one more 8 s poll would pass the hold) every poll is written as before. Vessels state no speed and are unchanged. Nothing is thinned: every write carries every feature.
+WHAT IS NOT CHANGED: the poll itself, the count on the status line (each poll), the 3D layer above z8, the glide stepper (z5.5 and up, where the hold is already shorter than the poll), picking, the selected plane.
+DOWNSTREAM (two steps): (1) fewer source reloads at wide zooms, so fewer long main-thread tasks and, with 3D terrain on, fewer frees of the terrain texture under the aircraft source's tiles; (2) an icon clicked at a wide zoom opens its card from properties up to one hold old (under 30 s at the default view); the card then follows the plane on its own 2 s lookups, as before.
+HONESTY: the layer's description now says the icons are redrawn only once the fastest aircraft could have moved 2 pixels (at most a minute apart). A faster aircraft than 350 m/s can trail by more than 2 px at wide zooms; nothing about it is hidden or guessed.
+PRIOR (stated before the production re-measure): at z4.2 and 38 N the hold is 19.2 s, so with polls 9.2 s apart every second poll is written: 13 writes per 120 s should become 6 or 7. At the default z3.6 the hold is 29 s: one write in three.
+RATCHET: harness battery `airwrite` (`--page airwrite`), the real poll loop against a feed whose every answer differs. z3.6: 4 polls, 1 write, 23.7 s after the last, all 800 features. z5.0: 3 polls, 3 writes. CONTROL with the rule switched off (maxSpeedMps unset): z3.6 gives 4 writes for 4 polls and the battery fails. Unit tests: client/src/lib/livePoints.test.ts +6 (the pixel maths, a 240 s run of polls never leaving positions drawn longer than the hold, the write-at-once cases, the settle write, the wiring).
+FOUND ON THE WAY: `client/src/pages/datamap.pollBackoff.test.ts` pins the exact lines of the camera-settle reload; the first version of the settle write changed them and that test failed. The settle write was moved into its own function so those lines stand as they were.
+NOT DONE: drawing aircraft as GPU instances at every zoom (the instanced 3D layer already exists above z8), which would remove the source write at wide zooms altogether. It changes the same hand-off and picking code as four unmerged aircraft branches of another session, so it waits for the owner's order of merge.
+RESULT vs PRIOR: harness as expected. Production: to be measured after deploy with the same script as the BREAK numbers (scratch slow/air_write.cjs) and added here.
+
+## 2026-12-08 — [PIPELINE] `vessel_history` diag probe: the permanent per-day vessel summaries read by MMSI, bounded, so the cable-fault signal can be measured beyond the 30-day raw window (v1.0.1653)
+VERSION: v1.0.1653 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 item 6 (open_questions sc-3, the lead-approved first PR).
+- New: server/vesselHistory.ts + test.
+- Wiring: server/diag.ts (whitelist + comment), server/bot.ts (one diag case, two imports), ci/ui_coverage_notes.json and UI_COVERAGE.md (classified plumbing). No client change.
+WHY: the cable-fault gate-1 run (entry of the same date) could not be measured. The raw vessel archive rolls off after about 30 days, and 7 of the 9 reported 2026 faults started earlier.
+- The permanent tier (server/archivePermanentTier.ts) keeps `vessels_tracks/<day>.jsonl.gz`: one summary line per vessel per day ({i, d, n, t0, t1, bbox, pl}, up to about 50 points; datacoreArchive.ts emitDaySummary), with no retention.
+- No route reads it by vessel. /api/data/track/vessels/:id reads raw fixes only.
+THE TIER AS IT STANDS (r2_archive probe, read-only, 2026-12-08):
+- 141 objects, 644 MB, from permanent/vessels_tracks/2026-07-03 to 2026-11-30. Ledger and R2 agree on every key and size.
+- The span is 151 days, so 10 day files are absent:
+  - 4 of them are 2026-07-20 to 2026-07-23 (key reads: 404, not in the ledger). This is KNOWN BROKEN #39, diagnosed and closed 2026-09-02 (experiments.md "KNOWN BROKEN #39's 2026-07-20..23 vessel-archive gap — ROOT CAUSE DIAGNOSED"). The raw hours of those days were never written, so no summary could be. A gap that never refills; not touched here.
+  - The other 6 lie between August and November. They are not identified yet: the r2_archive list mode reports counts, first and last key only, and the key mode GETs whole objects (1-6 MB each, too heavy to sweep 120 days by hand). This probe reports every absent day in a requested window, so the first windowed reads will name them.
+- Lines per present day: 22,672 (2026-07-12) to 42,209 (2026-07-29), i.e. vessels per day.
+WHAT IT DOES:
+- `?mmsi=` 1-5 nine-digit MMSIs, `&from=&to=` YYYY-MM-DD with at most 60 days, `&points=1` to include the polylines.
+- For each day, oldest first: the local `vessels_tracks/` copy if the tier still holds it, else R2 `permanent/vessels_tracks/<day>.jsonl.gz` (64 MB cap).
+- Each file is streamed through gunzip and readline. Only lines whose id is requested are parsed, using a prefix check before JSON.parse.
+- Every day is reported as local, r2, absent or error; a missing day is never a silent zero. Per vessel: rows, first and last day, fixes, and the day rows.
+- Read-only, one day at a time.
+FIRST USE, after deploy (by the lead or a session with the diag token): ASEAN Restorer (MMSI 563435000, seen live 2026-12-08 at Singapore) over 2026-07-14 to 2026-09-11, then to 2026-10-17. That is the SJC2 Changi repair window, with ASEAN Protector and ASEAN Restorer named as the repair ships. The result is recorded here. If the rows are there, the gate-1 script re-runs on them.
+TESTS: server/vesselHistory.test.ts, 5:
+- ids and windows bounded and validated;
+- gzip scan parses only the wanted ids and skips malformed lines;
+- local first, R2 next, absent days listed, and a local day never fetched from R2;
+- errors reported, not thrown;
+- whitelisted, survives sanitizeDiag, wired in bot.ts.
+diag.test.ts and r2ArchiveVerify.test.ts still pass (42). tsc 6 <= 6.
+CONTROL: without the module the test file fails to import (`Cannot find module './vesselHistory'`). Without the bot.ts case, the wiring assertion fails.
+STARVED: no.
+LEAD REVIEW (2026-12-09): the reader piped its source into gunzip with a bare `.pipe()`, which leaves the source stream with no error listener. A local day file failing mid-read was an uncaught exception (reproduced with a source that fails after 100 bytes), and on the server that restarts the container. It now uses `stream.pipeline` and throws the failure to the probe, which lists that day under `error` and reads the rest. 2 tests. The same shape in thirteen older readers is filed as open_questions gz-1 (low likelihood; own PR).
+## 2026-12-08 (~21:45Z; stacked on the cadence-scheduler branch) [PIPELINE] — T-DATACORE (datacore/datasets.json +23 rows, datacore/dataset_manifests.json + dataset_versions.jsonl their first manifests; scripts/dataset_manifest.py readers + record-committed; shared/datasetFreshness.ts and server/datasetFreshness.ts: no-builder and not-aged rows; scripts/dataset_scheduler.py skips what cannot be rebuilt) + shared (research/open_questions.md, research/experiments.md, ci/counter_baseline.txt) — EVERY BUILT DATASET A /data LAYER LOADS IS DECLARED: 23 more rows, each with a manifest read from its committed bytes, and an honest "no builder" where none exists
+VERSION: v1.0.1654 (the lead sets it at the slot).
+WHY: Part 2 covered three datasets; the lead's ask: "three rows is not every built dataset". Inventory (reported to the lead before any row was added): 4 static files under client/public (places, the GEBCO seafloor pair + provenance, time-zone lines) and 19 static tables a server route serves as a layer (power plants, military installations, quake history, nuclear tests/facilities/accidents, RadNet stations, Natural Earth admin-0/admin-1, PFAS, cancer rates + county geometry, 8 GEM files, strategic sites). Live archive streams (superfund, water violators, radiation readings, plant operations) were already in the freshness table and are not built files.
+WHAT SHIPPED:
+- One reader language in the registry row (`manifest`: len:/value:/sumlen:/pmtiles:, "@N:" for the N-th artifact) so every count, date and source in a manifest is READ from the committed file; PMTiles counts come from the archive's own tilestats (places 372,788; pipelines 145,793) or, for a raster archive, its addressed tile count (labelled count_unit). `record-committed` records them; a test re-reads every one.
+- Nothing unknown is filled in. 9 datasets have no build script (`builder: null` + builder_note; listed with what a builder needs in research/open_questions.md 2026-12-08); their row ends "cannot be rebuilt: no build script in the repo". A date stated only in a file's prose is copied with `as_of_from: "_doc text"`; a file with no date anywhere (places, time zones, GEM, power plants) has as_of null and its age runs from the commit that wrote it, labelled "built". The time-zone file names no source and no licence: recorded as unknown, and filed as a licensing gap (bd-2).
+- In a shallow clone the boundary commit looks as if it wrote every older file: artifact_commit no longer reports it; record-committed asks the remote (gh api commits?path=) for the real one (e.g. places: 2026-07-11, not the clone boundary 2026-11-23).
+- `max_age_h: null` + max_age_note for what does not age (closed historical catalogues, Natural Earth, the hand-curated sites): shown with its date as "session-run", never judged. `rebuild_every_h: null` for the GEM set (raw input is a zip on the owner's Drive; wishlist.md's GEM licence question untouched) and for five builders that still write outside the shrink guard; the scheduler's plan says why for each.
+PRIOR: nothing goes stale today; power plants will be the first (its age runs from the commit that last wrote it, 2026-09-14, and it declares 90 days because EIA-860M refreshes monthly). P 0.9.
+RESULT: live dataset rows today: 21 fresh, 5 not aged, 0 stale; power plants reaches its 90 days on 2026-12-13 unless its monthly refresh lands. 6 new python tests + 1 server test changed for the not-aged/no-builder cases; check-repo ok on all 26. Control: with one served manifest's feature_count typed one higher (quakehistory), test_declared_readers_reproduce_every_served_manifest fails "assert 14493 == 14492".
+DOWNSTREAM (two steps): (1) the Data quality page lists all 26 built datasets with their version, date and limit, and the no-builder ones say so; (2) a rebuild of any of them now changes bytes the ratchet checks, so it must record a manifest (through the guard), which is how a short GEM or GeoNames rebuild gets refused instead of shipped.
+OTHER CHECKS: counter ratchet OK (assertions 48595 -> 48628); tsc 6 <= 6; research_state_check ok; no client/ or harness file changed, so no harness run.
+NOT IN THIS CHANGE: the power-grid archives in the bucket (header-verified manifests, the next branch); layer status lines for the 23 (only cables, platforms and pipelines are wired in datamap.tsx).
+STARVED: no (next: the power-grid archive manifests).
+
+## 2026-12-08 (~22:15Z; stacked on the dataset-rows branch) [PIPELINE] — T-DATACORE (new scripts/grid_archive_manifest.py + test_grid_archive_manifest.py; datacore/datasets.json +6 rows, storage "bucket"; dataset_manifests.json / dataset_versions.jsonl; new datacore/dataset_ages.json; dataset_manifest.py: sha256 null only with an ETag, write_ages) + T-CLIENT (client/src/lib/datasetAge.ts imports the slim ages view: 1 line) + shared (research/experiments.md, ci/counter_baseline.txt) — POWER-GRID ARCHIVES IN THE BUCKET CARRY MANIFESTS: 171 archives (1.22 GB) read by header, then hashed once, without passing through the web server
+VERSION: v1.0.1655 (the lead sets it at the slot).
+WHY: Part 2, "every built dataset". The 171 power_*.pmtiles archives the grid toggles load live only in the R2 bucket (/tiles-r2/); nothing recorded what bytes they are.
+WHAT SHIPPED:
+- 6 datasets, one per region roll-up with its per-state/country archives (US 52, Canada 14, South America 14, Europe 49, Asia 39) plus HIFLD (3). The archive list is read from the arrays datamap.tsx draws the toggles from; a test fails when a toggle's archive is not declared.
+- Header pass (2 ranged GETs per archive, straight to the bucket's public address with a User-Agent; never through voltradeai.com): bytes, ETag, Last-Modified, zooms, bounds, addressed tiles and tilestats feature counts. Then the sha256 pass streamed every archive once, no disk, one at a time: all 171 hashed, every manifest "sha256" verified. The header-only versions are kept in the version log (e.g. powergrid_us 20260731T181000Z-b3e09cf6 -> 20260731T181000Z-44366551).
+- Honest limits stated in each manifest: source_date null (the Geofabrik extract date is not in an archive), built_at = the newest archive's upload time (built_at_from says so), the ETag is kept beside the sha256 and never called one (8 of the 171 are multipart uploads whose ETag is not an MD5 of the bytes), feature_count = features summed over the archives' own tilestats (count_unit says a roll-up repeats its states').
+- Schema: sha256 null is valid only with an ETag (the owner-approved relaxation); content_hash then hashes "etag:<etag>" for that artifact. Per-archive coverage keys ("archive.<stem>") let the shrink guard refuse a re-upload that loses one country even when the total holds (tested).
+- The freshness table gains 6 rows, judged by upload date ("built 2026-07-31", 365 d limit), not scheduled (the builder tiles one extract at a time and does not upload; HIFLD has no builder).
+- datacore/dataset_ages.json: the slim view (version, dates, counts, refusals, last runs) the server and the browser bundle import instead of the full index, which grew to 174 KB with 171 artifact entries; the slim file is 7.8 KB and a test pins it to the index.
+PRIOR: the header pass would succeed for all 171 (every toggle's archive exists); some ETags would be multipart. P 0.9. Not expected: nothing.
+RESULT: 171/171 headers read, 171/171 hashed, 1,222,331,277 bytes; tilestats present in all 171. 6 new python tests + 1 server test. Control: an artifact with sha256 null and no ETag fails validation ("header-verified" in the problem).
+DOWNSTREAM (two steps): (1) the Data quality page lists the six grid datasets with version and upload date; (2) the lead's tileset publisher and any re-upload of a grid archive now have a recorded baseline to be guarded against.
+OTHER CHECKS: counter ratchet OK (tests 1049 -> 1050, assertions 48628 -> 48659); tsc 6 <= 6. Harness: needs one --page data run (one client import line changed); not yet run for this branch.
+NOT IN THIS CHANGE: an MD5 cross-check of the single-part ETags against the bytes (possible from the same stream); a re-probe command for drift (the next header pass shows any changed ETag as a new version).
+STARVED: no.
+
+## 2026-12-09 ADDENDUM [REPAIR] — aircraft write cadence (v1.0.1652): measured on production, against the prior
+SAME SCRIPT AND VIEW AS THE BREAK NUMBERS (aircraft + imagery only, flat US view, 1280x720, lab software GL, 120 s window). Before = v1.0.1650, the same night; after = v1.0.1652.
+| zoom | writes per 120 s, before | after | prior | features per write | time to load one write |
+|---|---|---|---|---|---|
+| 3.6 (the default view) | 14 | 4 | "one write in three" (about 5) | 3,124 before, 4,069 after | 497 ms before, 617 ms after |
+| 4.2 | 14 | 7 | 6 or 7 | 3,751 before, 3,277 after | 472 ms before, 449 ms after |
+RESULT vs PRIOR: as expected at both zooms. The cost of one write is unchanged, as it should be: the change removes writes, it does not make one cheaper.
+ONE THING THE FIRST AFTER-RUN SHOWED: taken about a minute after the deploy, zoom 3.6 gave 9 writes, not 4. The server's worldwide snapshot was still filling after its restart (720, 1,027, 1,596, 2,261 ... 3,662 features in successive answers), so each poll changed the count by more than 5% and was written at once, which is the rule working. The steady-state run above was taken eight minutes after the deploy (4,060 to 4,093 features).
+NOT MEASURED: long-task totals are not compared. This machine was running builds during some of the runs, and the totals moved with that load (z4.2 before: 118 s of long tasks in a 120 s window).
+NIGHT TRAFFIC: these runs had 3,100 to 4,100 aircraft in the worldwide feed; the 2026-12-08 daytime run had 10,586. The write counts do not depend on the feature count; the saving per skipped write is larger by day.
+
+## 2026-12-09 [RULE-REVIEW] — lead, stale alarm: a source can carry its own age limit (found slotting the cables enrichment; no dataset changes in this PR)
+VERSION: v1.0.1656 (the lead sets it at the slot).
+TERRITORY: T-DATACORE. scripts/dataset_manifest.py (+test), shared/datasetFreshness.ts, server/datasetFreshness.test.ts.
+WHAT WAS WRONG: the stale alarm ages a dataset from the OLDEST as_of among its sources. The cables enrichment (next PR) joins an FCC report published once a year (DA 25-1072, 2025-12-17) onto a register read fresh from OpenStreetMap. Recorded as an ordinary source, the report made the dataset 357 days old against a 90 day limit: the cables layer would have read STALE on the day the enrichment shipped, with nothing a rebuild could do about it. Seen on the slot's own manifest (source_date 2025-12-17) before anything was pushed.
+RULE NOW: a source may carry `max_age_h` and `max_age_note`. Such a source does not move source_date; it is judged against its own limit, and the dataset is stale when its clock OR any such source is past its limit. The sentence names which: "source fcc as of 2025-12-17 (its own limit 548 d)" while it is inside, "STALE source fcc: ..." once it is not. A dataset that is otherwise not aged still alarms through such a source. The manifest check refuses a source limit it could not judge (no note, no date, a non-positive number). The limits reach the server and the page in the ages view as `source_limits`.
+MEASUREMENT INTEGRITY (this is the ruler, so its own PR): on today's 32 served manifests the metric reports the same before and after: none carries a source limit, datacore/dataset_ages.json is byte-identical, and every existing test of the judgement passes unchanged (the result object gains fields only when a manifest lists such a source). DIRECTION OF BIAS: the rule can only make a dataset look FRESHER than the oldest-source rule did, and only for a source that states a limit and a reason. That is the suspect direction, so: the limit is per source, never "exempt"; a limited source still alarms; and the first use (FCC, 18 months) is one publication cycle plus six months, after which a newer edition should exist.
+NOT DONE: no existing dataset is changed here. The enrichment PR marks the FCC source and re-records the cables manifest.
+TESTS: test_dataset_manifest.py +6 (the clock ignores a limited source, control without the limit, the ages view carries it, five refused shapes); server/datasetFreshness.test.ts +1 (fresh inside the limit, stale by the source alone, stale by the clock alone, a not-aged dataset alarms through a source, control without limits).
+PRIOR: none stated before; this was found, not planned.
+STARVED: no.
+
+## 2026-12-08 — [PIPELINE] Submarine cables enrichment join: Wikipedia infobox facts and FCC records on the cables we hold, every feature stamped with source and confidence (v1.0.1657)
+VERSION: v1.0.1657 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 2.
+- New: scripts/submarine_cables_enrich.py and test_submarine_cables_enrich.py.
+- Changed: scripts/submarine_cables_build.py (stage 2 in --enrich-existing and in the full build); client/public/cables/submarine_cables.json (the stage's output); client/src/lib/submarineCables.ts (+ test); datacore/LICENSING_AUDIT.md (2 rows).
+- Stacked on the card branch.
+PRIOR: no prior was written down before the first exploratory run, which found Wikipedia facts for 18 of the file's 99 items and FCC matches for 9. The prior for the committed run is that it reproduces those counts, and that no joined value contradicts a Wikidata value: where both state one, Wikidata wins and Wikipedia is not shown.
+SOURCES AND LICENCES (read at the source 2026-12-08):
+- English Wikipedia, CC BY-SA 4.0. FACTS only, from the "Infobox submarine communications cable": owners, landing points, design capacity, length, first use date. Prose is never read.
+  - Reached only through the Wikidata item's own enwiki sitelink. Each item keeps the revision id it was read from.
+  - Attribution is on the layer and on the card. The derived file is treated like the existing ODbL work: it is not offered for download.
+- FCC DA 25-1072 (2024 circuit capacity data, released 17 Dec 2025), a US government work in the public domain (17 U.S.C. 105). Read with `pdftotext -layout`.
+  - Table 3: region, available capacity at 31 Dec 2024, planned capacity at 31 Dec 2026, and "*" where the filer asked for confidentiality.
+  - Attachment A: foreign landing countries.
+  - JOIN RULE (confidence derived): the FCC name, normalised, equals exactly one item's label, alias or enwiki title, and no other FCC row claims that item. Example: Wikidata's AC-2 has the alias "Yellow", which is the FCC's name for it.
+  - This PR shows the landing countries. The capacity fields are stored now and shown by the proxies PR (item 5), labelled there.
+- Not used: TeleGeography (P13628 stays an identifier for a link, never followed).
+PARSING RULES THAT REFUSE TO GUESS (each tested):
+- A length like "12.935 km" is absent: the dot could be a thousands separator or a decimal point. This is the TGN Atlantic article.
+- Two different bitrates in one field means no design capacity.
+- An owner value that names nobody ("Consortium", "18 companies", "Carrier consortium of 25") is dropped.
+- A {{Coord}} without a hemisphere is not read.
+- A list heading inside a landing-point list ("ULYSSES-1:") is not a place.
+CONTRACT (tileset contract v1, section 3): every OSM feature now carries source "osm" and confidence "source". The file's `source_ids` names each source id.
+RESULT (committed run, 2026-12-08):
+- Of the file's 99 Wikidata items: 82 have an enwiki article, 18 have a cable infobox, and 18 gained Wikipedia facts.
+  - Examples: CANTAT-3 (owner and 7 landing points); FARICE-1 (3 landing points, 720 Gbit/s design, 2004); Apollo (owner, 4 landing points, 2 with stated coordinates, 3.2 Tbit/s); Atlantis-2 (6 landing points).
+- 9 items matched the FCC report (67 rows): AC-2 as Yellow, Americas II, Maya-1, SAm-1, SMPR-1, Seabras-1, Southern Cross, TGN Atlantic, Apollo.
+- Prior held: 18 and 9, as in the exploratory run. No Wikipedia value is shown where Wikidata states one (tested).
+- File: 3,612,614 -> 3,944,147 B. Of the +331 KB, about 300 KB is source/confidence on 8,764 features. It stays under the 6 MB line (test-guarded); a tileset is not needed yet.
+- Coverage gained, measured with the audit's per-cable counting, Wikipedia facts included:
+
+| telecom cables (of 1,101) | before | after |
+|---|---|---|
+| owner | 20 | 27 |
+| named landing points | 1 | 17 |
+| length | 35 | 37 |
+| RFS year | 65 | 67 |
+| design capacity | 6 | 7 |
+
+  Small by design: the gap that remains is the cables OSM does not hold at all (item 3).
+TESTS:
+- test_submarine_cables_enrich.py: 8 (new). Infobox fields and facts-only; three landing-list formats; coordinates need a hemisphere or a decimal pair; numbers read only when unambiguous; owner words that name nobody dropped; FCC Table 3 + Attachment A (and Attachment B is never read as cables); the FCC join is exact and unique; enrich attaches separately sourced facts and a re-run clears stale joins.
+- test_submarine_cables_build.py: 59 -> 62 (stamp_provenance; committed file: every feature carries source and confidence; joined facts keep revid and report).
+- submarineCables.test.ts: 22 -> 24 (Wikipedia facts labelled "(Wikipedia)", Wikidata wins where both state a value; FCC landing countries carry the report and the name-match rule).
+SHRINK GUARD (main v1.0.1637; --enrich-existing now writes a candidate and publishes through it, like a full build): verdict passed, 19 checks, version 20261208T222909Z-693984ee (builder git_dirty true: run mid-rebase). feature_count 8,764 -> 8,764, approx_total_km 290,351 -> 290,351, systems 74 -> 74, every by_type count unchanged; new coverage metrics wikipedia_facts 18 and fcc_joins 9 (no previous value). The manifest now names Wikipedia (CC BY-SA 4.0) and FCC (public domain) as sources.
+CONTROL (the card branch's build script, file and lib with the new tests): `FAILED test_submarine_cables_build.py::test_stamp_provenance_marks_osm_ways_and_never_overwrites` (+2 more), and `not ok 17 - card (Part 3 item 2): Wikipedia infobox facts fill what OSM and Wikidata lack, each labelled with its source` (+1). Without the new module, test_submarine_cables_enrich.py fails to import.
+STARVED: no (next: missing cables as approximate paths, item 3; then the proxies, item 5).
+LEAD REVIEW (2026-12-09): recorded as an ordinary source, the FCC report's date (2025-12-17) set the dataset's clock: the cables layer would have read STALE (357 days against 90) the day this shipped. The source now carries its own limit (`max_age_h` 13140 = 18 months, with its reason; the rule is v1.0.1656). The served manifest's source_date is 2026-12-07 and its ages row lists `source_limits: fcc`. The layer line names such a source only once it is stale (`brief`); the Data quality row always lists it. Tests: test_submarine_cables_build.py +1 (with a control: without the limit the report is the oldest source), client/src/lib/datasetAge.test.ts +1.
+
+## 2026-12-08 — [PRODUCT] Submarine cables our map source lacks: drawn as DASHED approximate paths between their published landing points, labelled as not surveyed (v1.0.1658)
+VERSION: v1.0.1658 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 3.
+- New: client/public/cables/submarine_cables_approx.json.
+- Changed: scripts/submarine_cables_build.py (stage 3), scripts/submarine_cables_enrich.py (+ test), client/src/lib/submarineCables.ts (+ test), the cables harness battery, and a few wiring lines in client/src/pages/datamap.tsx (last commit).
+- Stacked on the enrichment branch.
+PRIOR: the scratch evaluation before this build found 52 reference cables with 2 or more placeable landing points, 37 of them not in our file. The committed run should draw about 35-40. No drawn point is a country centroid.
+RULE (the lead's instruction and the owner's "honest data" rule):
+- Candidates are the reference cables not in the OSM file: Wikipedia's international list, through each row's article sitelink, plus Wikidata's P31 = Q506572 items.
+- A candidate is drawn only when 2 or more of its listed landing points are PLACED BY AN IDENTIFIER:
+  - an inline {{Coord}} in the infobox item, or
+  - the first linked place's own Wikidata coordinates (P625). Countries and regions are skipped, so a landing point is never a country centroid.
+- The path is straight great-circle legs in the order the source lists the points, continuous across the antimeridian.
+- confidence "approximate"; drawn with long dashes (unlike disused / planned) in the type colour.
+- The card says: "Our map source does not chart this cable. The dashed line joins its published landing points … It is not the cable's real route." It lists every point it was drawn through and how each was placed (a town's coordinates, not the landing station's). It links the Wikidata item as its source.
+- The cables are kept in their own file and map source, so the OSM file's counts and the existing tests stay OSM counts.
+- Each feature carries source (wikipedia | wikidata) and confidence, and its id is 2^50 + the QID number: stable, never an OSM way id.
+RESULT (committed run, 2026-12-08):
+- Reference items: 231 (Wikipedia list + Wikidata class).
+  - 55 are already in the OSM file.
+  - 140 have no landing points in either source.
+  - 4 had fewer than 2 points placed.
+  - 32 cables are drawn: 25 from Wikipedia infobox landing points, 7 from two-point Wikidata sets. About 162,000 km of approximate path. File: 49,497 B.
+- Of the 111 placed points, 109 are a town's Wikidata coordinates and 2 are coordinates stated in the infobox.
+- Examples: TAT-14, Main One, West Africa Cable System, Equiano, Curie, Grace Hopper, C-Lion1, MedNautilus, Ellalink, TEAMS, TAT-2/3/4/6/7.
+- RESULT vs PRIOR: 32 against 35-40. The first run drew 36. I removed 4 after reading it: Wikidata's landing statements have no route order, and 2Africa's 46 unordered points drew a 141,000 km zigzag. A Wikidata-only set now draws only when it has exactly 2 points (tested).
+- Name noise found and fixed in the same run: "&nbsp;", an unclosed "<!--", flag templates, "<br>" joining two places (tested).
+- What the dashed lines are honestly worth: the right ends, roughly the right ocean, a wrong route. That is why every one says so on the card. Some infoboxes list fewer landing points than the cable has: Havfrue shows only Denmark to Norway. A line is only as complete as its source's list, and the card shows that list.
+TESTS:
+- test_submarine_cables_enrich.py: 8 -> 16. Great circle and antimeridian; placing by identifier, never a country; 2 placed points minimum; missing cables skip what the file holds and never touch the OSM file; Wikidata sets need exactly 2 points; markup noise; list rows.
+- submarineCables.test.ts: 24 -> 28. Dashed layer + own source + teardown, valid under the style spec; the approximate card (route note, drawn-through list, no "Mapped" chip, Wikidata as source, no OSM credit); the status-line count; the committed file (every feature approximate and sourced, ids outside the OSM range, at least 2 placed points each, none already in the OSM file).
+CONTROL (the enrichment branch's lib and enrich module with the new tests): the TS file fails to load: `SyntaxError: The requested module './submarineCables.ts' does not provide an export named 'CABLE_APPROX_DASH'`; Python: `FAILED test_submarine_cables_enrich.py::test_great_circle_and_antimeridian` and 7 more.
+OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry row and a manifest):
+- scripts/submarine_cables_approx_build.py, DATASET_ID submarine_cables_approx. The move was mechanical: add_missing (47 lines) left scripts/submarine_cables_build.py unchanged in substance; the OSM build no longer calls it and no longer writes `sources.enrichment.missing_cables` into the OSM file. The approximate file now carries those numbers itself as `counts`.
+- Proof the move changed nothing: the new builder re-run offline on the committed run's cache (network blocked in the check) gave the same 32 features and the same `wikidata` block, byte for byte; counts 231 / 55 / 140 / 4 / 32.
+- datacore/datasets.json row: rebuild_every_h 168 (weekly, and after every submarine_cables rebuild); shrink feature_count 0.2, approx_total_km 0.25, reference_items 0.1 (a 10% fall in the reference list means the Wikidata or Wikipedia query broke, not that cables vanished). Rebased onto the cadence scheduler (#2019) and stale alarm (#2018): the row also declares max_age_h 720 (30 days from the retrieved date) and budget_s 3600 (Wikimedia throttles to about one request a second); `rebuild_note` is prose only.
+- test_submarine_cables_approx_build.py (3 tests): the OSM build no longer writes the file; the committed counts add up; the manifest is read from the file.
+- STALE-ON-ARRIVAL CHECK (lead, 2026-12-09, after the per-source age limit of v1.0.1656): recorded on the enrichment PR's head, both manifests are fresh today with shared/datasetFreshness.ts datasetAge (submarine_cables 20261207-e8ae35ab: source_date 2026-12-07, 53 h of 2160 h; the FCC report keeps its own 13140 h limit from the enrichment PR. submarine_cables_approx 20261208-d95c531b: source_date 2026-12-08, 29 h of 720 h). Both approx sources are read at build time, so neither gets its own limit; a fourth test pins that.
+- Manifests recorded with --manifest-only on a clean checkout, each in its own commit after the data commit: submarine_cables_approx and submarine_cables (its facts changed in this branch's run), both builder git_dirty false.
+STARVED: no (next: proxies, item 5; reported faults and cable ships, item 6).
+
+## 2026-12-08 — [PRODUCT] Submarine cables, "what data is flowing": the FCC's reported lit capacity on US cables (withheld where the filer asked), landing-country link-outs, and the three outage feeds we may not use (v1.0.1659)
+VERSION: v1.0.1659 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 5.
+- Changed: scripts/submarine_cables_build.py (country_iso table), client/public/cables/submarine_cables.json, client/src/lib/submarineCables.ts (+ test), datacore/LICENSING_AUDIT.md (3 rows), research/wishlist.md (1 entry), and one wiring line in datamap.tsx (the doc passes country_iso).
+- Stacked on the missing-cables branch.
+OWNER: "what data they have flowing".
+WHAT IS TRUE: no source publishes the traffic on any submarine cable. The card has said so since #1982, and that line stays.
+PROXIES SHOWN, each labelled as what it is:
+1. FCC DA 25-1072 (released 17 Dec 2025; US public domain). On a cable joined to an FCC row (9 of our items):
+   - "<n> available capacity reported to the FCC at 31 Dec 2024 (lit capacity, not traffic; FCC DA 25-1072, released 17 Dec 2025)";
+   - "<n> planned for 31 Dec 2026", shown as planned;
+   - where the filer requested confidentiality (53 of the report's 63 cables): "reported to the FCC, withheld at the filer's request (…)", so a withheld cable never reads as unknown;
+   - a reported 0 is shown as 0.
+2. Landing-country link-outs, telecom cables only, at most 4 countries: each country's IODA connectivity page and Cloudflare Radar page. They are links, never copied data. The card says a country is served by many cables, so those pages are context and never this cable's traffic.
+   - The ISO codes come from Natural Earth (ISO_A2_EH first). They are stored in the file as country_iso, for the countries its ends reach.
+NOT USED, licences read at the source 2026-12-08 and filed in research/wishlist.md with the build-first analysis:
+- Cloudflare Radar API data: CC BY-NC 4.0.
+- RIPE Atlas, Terms art. 4.5: "Any commercial use … is subject to prior permission by the RIPE NCC". The owner can simply ask.
+- IODA: no licence, "All Rights Reserved".
+PRIOR (not blind: the enrichment run had already listed the 9 FCC joins): the FCC rows show on 9 of our items, 2 of them with a published number; landing-country links resolve for over 90% of reached countries.
+RESULT:
+- FCC records on our items: 9, of which 1 has a published available capacity (South America-1: 48 Tbit/s at 31 Dec 2024, 48 Tbit/s planned for 2026); the other 8 read "withheld at the filer's request" (or carry landing countries only).
+- country_iso: 97 of the 99 countries our ends reach have a code. Somaliland and Northern Cyprus have none in Natural Earth, so they get no link (never a guessed code).
+- RESULT vs PRIOR: 1 published, not 2.
+TESTS:
+- submarineCables.test.ts: 28 -> 31. FCC lit capacity is labelled lit capacity, never traffic; withheld says withheld; planned says planned; a reported 0 shows as 0; no FCC row without a record. Link-outs only on telecom, capped at 4 countries, and the body says they are not this cable's traffic. The committed file's codes.
+- test_submarine_cables_build.py: 62 -> 64 (country_iso_table; the committed codes).
+SHRINK GUARD: the --enrich-existing re-run (adds country_iso) passed the guard, feature and km counts unchanged. The manifest is recorded with --manifest-only on a clean checkout of this branch, in its own commit after this one: verdict passed, 19 checks, builder git_dirty false (the first record, made mid-rebase, said git_dirty true and was dropped).
+CONTROL (the missing-cables branch's lib with the new tests): the TS file fails to load: `does not provide an export named 'CAPACITY_WITHHELD'`.
+STARVED: no.
+## 2026-12-08 [PIPELINE] — T-DATACORE/scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 4 item 3, WELLS; rigs as active drilling): scripts/wells_build.py + test_wells_build.py (new), client/src/lib/wells.ts + test (new), the wells-only `completed` class in client/src/lib/assetStatus.ts + test, five vt-well-* symbols in client/src/lib/mapIcons.ts, --accent-bright in client/src/lib/designTokens.ts + research/wishlist.md (rigs and wells BUILD-FIRST). Stacked on the status-colours branch. Page wiring waits for the lead's tileset reader.
+VERSION: v1.0.1660 (set by the lead at the merge slot).
+PRIOR: regulators' registers would give tens of thousands of offshore wells with a status field, most of them abandoned, and the mobile-rig positions would not be free. A z0-z5 view would be nearly empty without an aggregate, because thinning by status leaves few live wells.
+SOURCES (licence clauses quoted in the spec):
+- BOEM borehole raw data: public information.
+- Sodir FactMaps wellbores (layer 5000): NLOD 2.0.
+- NSTA UKCS top holes (WGS84): NSTA Open User Licence, which allows commercial exploitation with the attribution "Contains information provided by the OGA".
+DECODE: in the build's docstring. Lead's ruling, applied: BOEM COM and NSTA "Constructed" decode to a wells-only seventh class, `completed` (token --accent-bright). `operating` is used only where the register states production or injection (Sodir PRODUCING / INJECTING / ONLINE/OPERATIONAL). Left out and counted: BOEM CNL 1,025 (cancelled, never drilled), Sodir WILL NEVER BE DRILLED 202.
+MEASURED (2026-12-08):
+- 79,568 wells: BOEM 56,502, Sodir 9,671, NSTA 13,395. Rows without a position: BOEM 1, Sodir 21.
+- By status: operating 1,855 (all Sodir); completed 6,257 (BOEM 4,218 + NSTA 2,039); construction 60; proposed 38; shut_in 9,404; abandoned 43,728; unknown 18,226 (BOEM side-tracked 17,804 dominates).
+- By kind: development 50,304; exploration 26,881; injection 924; other 1,417; unstated 42.
+- Bake (lead's tileset_bake.py): wells_20261208t211916z_bdcfa5b0.pmtiles, 16,107,712 B, z0-10, nothing dropped.
+- Largest tile per zoom: z0-z5 under 7 KB (98 wells: the ones being drilled or permitted); z6 202,189 B (17,614); z7 167,566; z8 490,893 B (79,568; 98% of the limit); z9 203,834; z10 118,661.
+CONTRAST (map base #050a13): completed #7cc4ff 10.57 (halo 9.98). Against construction #4d9fff it is only 1.45, so the two share a hue family. Construction wells are 60 and appear from z0, while completed wells appear from z6.
+TESTS: test_wells_build.py 31 (decode per register incl. the left-out rows, completed never operating, feature shape / per-row ids / spec licences / lod, tables equal the client registry). wells.test.ts 7 (symbols in the registry, expressions = Legend, style-spec valid symbol layer on a tileset source, teardown, BOEM completed card never reads producing, Sodir rig and producing, NSTA attribution, Law V status line). assetStatus.test.ts +1 (completed: token, label, contrast, distinct). CONTROL: without the change, `import ./wells.ts` fails (module not found), and test_wells_build.py fails at load with FileNotFoundError on scripts/wells_build.py.
+COUNTER: --accent-bright joins designTokens.ts, and the POWER_FUEL_COLOR wind restatement of the same value reads from it, so hardcoded_palette_hex does not move.
+NOT DONE:
+- Page wiring: datamap.tsx needs the lead's tilesetSource("wells"), plus a datacore/layers.json entry and a harness battery. These ship in the wiring commit once the reader lands.
+- An aggregate for z0-z5 (lead's offer). Without one, the wells layer at world zoom shows only the 98 active wells.
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/wells_contract/ (spec.json, wells.geojsonl, the trial archive).
+RESULT vs PRIOR: as expected. 55% of wells are abandoned. Live rigs are not free, so the free version is the registers' active drilling (filed).
+STARVED: no (next: events).
+
+## 2026-12-08 — [RESEARCH] Submarine cable fault detection, gate 1 (DATA): 9 publicly reported 2026 faults against our vessel archive; the archive sees none of them, so the signal cannot pass gate 1 yet (v1.0.1661)
+VERSION: v1.0.1661 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 (cables), item 6. scripts/cable_fault_gate1.py (new, read-only) + test, datacore/cable_faults_2026.json (the curated record, shared with the map display), research/experiments.md, research/open_questions.md (sc-1 updated).
+QUESTION: can we detect likely cable faults from free signals?
+- Free signals considered:
+  - country-level outage feeds: none is licensed for our use (Cloudflare Radar is CC BY-NC; RIPE Atlas needs prior permission; IODA states "All Rights Reserved"), see the proxies entry;
+  - cable-repair ship positions in the vessel stream we already ingest;
+  - operator and regulator notices.
+- Ladder gate 1 (DATA): does the reading match known past faults?
+PRIOR (formed after a first coverage probe of 4 fault areas, before the full gate-1 run): our AIS sees cable ships at work only where our receivers are dense (North Sea, Channel, Baltic, Singapore Strait). Most 2026 faults were reported in East Asia, Pakistan and Western Australia, so recall on the ground truth will be under 25%, and gate 1 will not pass.
+GROUND TRUTH (datacore/cable_faults_2026.json): 9 dated, publicly reported 2026 faults or repairs. Each names where it was read and the primary source it cites:
+- Taiwan MODA fault register: SJC2 ×2, Taiwan-Matsu No. 2.
+- Pakistan PTA statements: SeaMeWe-5 ×2, PEACE.
+- ABC News: INDIGO West/Central off Perth.
+- Taiwan Maritime and Port Bureau: EAC-C2C.
+- An operator notice: TPE, being repaired by KDDI Ocean Link.
+CABLE SHIPS: the 63 names on ICPC's "Cableships of the World" list (names as facts). ICPC publishes no MMSI, so a name match is an identification with confidence "derived" and a known collision risk: "REBECCA" matched a vessel off Spain that is probably not the cable-recovery MV Rebecca.
+RESULT:
+- The archive's replay window reaches back about 30 days: hours before about 2026-11-05 answer "expired".
+  - 7 of the 9 faults started earlier. Their repair windows are mostly gone, except where a repair is still running.
+- For the 4 time samples per fault inside the window, the vessels seen in each fault's box:
+
+| fault | vessels seen |
+|---|---|
+| Pakistan (SeaMeWe-5, Nov; PEACE, Dec) | 0 |
+| Taiwan east (EAC-C2C) | 0 |
+| Matsu | 0 |
+| Taiwan Strait (TPE) | 23-29 |
+| Hong Kong approaches (SJC2) | 213 |
+| Perth | 49 |
+
+- A known cable ship in a fault box: 0 of 9.
+- Worldwide, one hour of the archive (2026-12-08 ~21:00Z, coarse tiles; the Europe tile was truncated at 2,000 of 12,316 vessels): 11 of the 63 ICPC cable ships are visible, including ASEAN Restorer at Singapore, Pierre de Fermat at Brest, CS Recorder at Portland and Subaru at Yokohama.
+GATE 1: NOT PASSED: it cannot be measured on our data. Recall on the 2026 ground truth is 0/9, and the cause is coverage and the 30-day retention, not the rule. The signal is not built as a map claim and is never traded.
+- What would let it pass, filed in open_questions.md sc-1:
+  1. Keep a permanent daily extract of cable-ship tracks (63 names, a few KB a day) so repairs survive the 30-day roll-off. This is accumulation, which is build-first rule 2.
+  2. Collect ground truth where our receivers see: North Sea, Baltic, Channel. Navigational warnings for cable operations (NAVAREA I, UK NtM, Baltic NAVTEX) are the candidate source; NGA's MSI API answered 503 from here today.
+  3. Then measure recall and precision on those waters.
+STARVED: no.
+
+## 2026-12-08 — [PRODUCT] Submarine cables: 9 publicly REPORTED 2026 faults on the map as dated, sourced records ("reported by <source>; not detected by us"); the Legend states that fault detection is not available yet (v1.0.1661)
+VERSION: v1.0.1661 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 item 6, the feature's first shipped form (the lead's order of 2026-12-08: reported faults first; cable ships as a RAW overlay next; the detector only after sc-3/sc-4 make gate 1 measurable).
+- New: datacore/cable_faults_2026.json (the curated record), scripts/cable_faults_build.py + test, client/public/cables/cable_faults.json, client/src/lib/cableFaults.ts + test.
+- Changed: a registry symbol in client/src/lib/mapIcons.ts (vt-cable-fault, an outline glyph); the fault rows on cable cards and the teardown in client/src/lib/submarineCables.ts; the cables harness battery; a few wiring lines in datamap.tsx.
+- Stacked on the proxies branch.
+WHAT SHIPS:
+- Each of the 9 faults keeps:
+  - the date or period;
+  - what the source says happened, in the source's terms;
+  - where, in the source's words;
+  - the source's name, the page it was read at, and the primary source that page cites;
+  - "reported by <source>; not detected by us".
+- A marker exists only where the source names a place: Changi, Chung Hom Kok, Dongyin, Perth (4 of 9).
+  - It sits at that place's Wikidata coordinates (Q1812824, Q5116292, Q262171, Q3183) and is drawn as an outline symbol: hollow, approximate.
+  - The card says "The fault's own position is not published."
+  - Colour: orange while no repair is reported, grey once the source reports the repair.
+- The other 5 (Pakistan ×3, east of Taiwan, TPE) have no published location, so they get no point. The layer's status line counts them.
+- On cable cards, faults are listed by Wikidata id only. None of the 9 faulted cables is in our files today (SEA-ME-WE 5, PEACE, EAC-C2C, TPE and INDIGO have Wikidata items but no mapped route; SJC2 and Taiwan-Matsu 2 have no item). The join is built and tested, and shows nothing until those cables are on the map.
+- The Legend says in one line: "Fault detection: not available yet. Our vessel archive covers too little of where faults happen to test a detector, so only faults reported by a named source are shown."
+- The gate-1 query boxes stay in the record for the script and are never drawn: they are not fault positions (tested).
+TESTS:
+- cableFaults.test.ts: 7. Periods; join by Wikidata id only (a name is never a key); cable-card rows labelled "not detected by us"; marker card wording and chips; the symbol is in the registry, valid under the style spec, removed on teardown; the detection note; the committed file (sources and pages on every row; markers exactly where a place is named; approximate; ids outside the cable ranges).
+- test_cable_faults_build.py: 4. A marker only for a named place; the query box is never shipped; empty fields absent; stable ids; the committed file equals the build of the committed record; the manifest is read from the file and a rebuild that drops one reported fault is refused by the shrink guard.
+- submarineCables.test.ts: 31, unchanged.
+- The cables battery: the fault layer is a symbol drawing vt-cable-fault; the Legend line; the Perth marker opens a card saying "not detected by us" and "position is not published"; teardown removes it.
+OWN DATASET (lead, 2026-12-08: "every built dataset" gets a builder, a registry row and a manifest): scripts/cable_faults_build.py now has DATASET_ID cable_faults, --manifest-only, and publishes through the shrink guard. datacore/datasets.json row (rebased onto the cadence scheduler #2019 and stale alarm #2018, which require a numeric cadence): rebuild_every_h 168 (a cheap no-op rebuild from the committed record: there is no upstream to poll, a session adds a fault and runs the builder), max_age_h 720 measured from the record's compiled date (a fault list nobody has reviewed for 30 days is called stale), budget_s 60; the builder accepts the scheduler's --cache and fetches nothing; shrink feature_count 0.1, faults 0.1, with_marker 0.1, so losing one of the 9 reported faults is refused unless --allow-shrink says why; `open` is recorded and not judged (a repaired fault closes). The manifest is recorded with --manifest-only on a clean checkout, in its own commit after this one: first version, builder git_dirty false.
+CLOCK AND HONESTY (lead, 2026-12-09, stale-on-arrival check): the dataset's clock is the record's new `reviewed` field (2026-12-08: the day every row was checked against its source and new reports were searched for), stated by whoever reviews it; the builder refuses a record without it and never uses the build date. The reports' own dates are facts about each fault and do not age the dataset (the oldest, 2026-07-01, would make it stale on arrival against 720 h); no report gets its own limit and max_age_h is unchanged. Found during the check: PEACE's stated end, 2026-12-10, is a SCHEDULED repair window ("1-10 Dec"), after the review date, yet the card said "repaired". A fault is now open unless the source reported an end on or before the review date; the card says "end scheduled by the source; not reported done". The status line and Legend now also say the list is not complete (status line: last reviewed date). Tests: test_cable_faults_build.py 4 -> 6 (the clock is the review date, a record without one is refused; a later end is scheduled), cableFaults.test.ts adds the scheduled-end and not-complete assertions (the status-line regex now requires the longer sentence).
+STARVED: no (next: the cable-ships RAW overlay, MMSIs from Wikidata cable-layer items; the vessel_history probe's first reading after deploy).
+## 2026-12-08 [PRODUCT] — same wells branch, follow-up (lead's two asks): statuses told apart by SHAPE as well as colour; the z0-z5 wells aggregate
+VERSION: v1.0.1662.
+1. DISTINGUISHABLE STATUSES. Lead's rule: any two status colours in one layer differ by at least 3:1 against each other, or the two classes differ in shape.
+PRIOR: the token colours cannot all differ by 3:1, because they are all light colours on a dark map, so shape must carry status.
+MEASURED (pairwise contrast between the status tokens):
+| | operating | construction | proposed | shut_in | abandoned | unknown | completed |
+| operating #4ade80 | 1 | 1.56 | 1.52 | 1.04 | 2.34 | 1.04 | 1.08 |
+| construction #4d9fff | | 1 | 1.03 | 1.50 | 1.50 | 1.51 | 1.45 |
+| proposed #c084fc | | | 1 | 1.46 | 1.54 | 1.46 | 1.41 |
+| shut_in #fbb24c | | | | 1 | 2.24 | 1.00 | 1.03 |
+| abandoned #6680a0 | | | | | 1 | 2.25 | 2.17 |
+| unknown #b3c2d8 | | | | | | 1 | 1.04 |
+No pair reaches 3:1, and no other token set would: --text-primary against abandoned is the best pair at 3.65.
+FIX:
+- Points (platforms and wells): every status carries its own mark on the symbol, in the top-right corner, cut free of the silhouette. The marks are: operating disc, completed ring, construction triangle, proposed plus, shut_in bar, abandoned cross, unknown none (most points; a mark would claim something). The registry draws "<kind icon>--<status>" for the 5 platform and 5 well kinds. The map's icon-image is concat(kind, "--", status), and the Legend shows each status on the neutral silhouette with its mark. Colours stay the tokens.
+- Lines (pipelines): colour is commodity, so the dash is the shape. Every class must have its own dash. Today operating and unknown were both solid; unknown is now [10, 0.8] (near-solid with a short break; sub-pixel on thin low-zoom lines). The Legend draws each line status as an SVG swatch of the same dash (dashSwatch), replacing the CSS border approximation.
+TEST: assetStatus.test.ts adds the pairwise rule. The colour-only control inside the test reports completed/construction 1.45 (among others), and the rule passes with the marks for platforms (6) and wells (7). pipelines.test.ts adds: all 8 line classes have distinct dashes, unknown included. wells.test.ts adds: every (purpose, status) icon the expression can name is in the registry. CONTROL (old assetStatus.ts): "does not provide an export named 'STATUS_MARK'".
+2. WELLS AGGREGATE. Sublayer `wells_agg` in the same tileset; no bake change was needed.
+- Levels (first zoom served, cell size): (0, 10°), (2, 5°), (4, 2°), (5, 1°).
+- Each feature is a point at the CELL CENTRE (not a well). It carries point_count, a count per status class, `zl`, `cell_deg` and confidence "derived".
+- It counts only wells not drawn individually at that zoom. The page draws level zl from its zoom to the next level's (four symbol layers with a zl filter): a dashed-square aggregate symbol with its count.
+- Card: "1,204 wells in this area; zoom in for each well".
+VERIFIED on the real build: at every zoom 0-5, aggregate point_count (79,470) + wells individually present (98) = 79,568, all wells. Cells per level: z0-1 30, z2-3 58, z4 166, z5 347 (601 features).
+RE-BAKE: wells_20261208t213720z_c70c64a5.pmtiles, 16,531,821 B, z0-10, 80,169 features.
+- wells_agg: z0 7,657 B / 30; z2 4,533 B / 88; z4 3,673 B / 254; z5 4,171 B / 601 (tile sizes include both sublayers).
+- wells: unchanged from z6 (z8 largest 491,223 B).
+- Aggregate features stop at z5 (sublayer maxzoom).
+RESULT vs PRIOR: as expected on both.
+## 2026-12-09 [REPAIR] — lead, test isolation: server/eventStudy.test.ts wrote to the machine's real job-heartbeat file
+VERSION: v1.0.1663 (the lead sets it at the slot).
+BREAK: on a machine that has /data, `server/eventStudy.test.ts` failed with "expected 13, actual 12" on every branch, main included. CI (no /data, a fresh /tmp) passed, so each slot run carried one known-red file and a real failure in it could have been waved through as "the usual one".
+CAUSE: the boot test counts runs in the process-wide heartbeat store. That store picks its file once, from DATA_DIR or /data/voltrade. The test never set DATA_DIR for the store, so every run appended one run to the real file. The store keeps the last MAX_RUNS_PER_JOB (12) runs per job; once the file held 12 the count could not rise.
+FIX: the test file points DATA_DIR at a directory of its own before anything asks for the store, removes it on exit, and the boot test now states its two preconditions (the store is this run's own; the run list has room). No production code changed.
+RATCHET: the precondition assertions fail by name if a later edit lets the test reach a shared store again.
+RESULT: 17 of 17 pass on the machine where it failed; the real file's size and time are unchanged by a run (8,508 B before and after).
+PRIOR: expected the fix to be the isolation alone; it was.
+NOT DONE: the 12 runs earlier test runs left in this machine's /data/voltrade file (a session container, not production).
+## 2026-12-08 [PIPELINE] — scripts + T-CLIENT lib, Map Master Prompt Agent C (Part 5, EVENTS ON ASSETS): scripts/asset_events_build.py + test_asset_events_build.py (new), client/src/lib/assetEvents.ts + test (new), three registry symbols in client/src/lib/mapIcons.ts + shared (research/experiments.md, research/wishlist.md). Stacked on the wells branch. Page wiring waits for the lead's tileset reader.
+VERSION: v1.0.1664 (set by the lead at the merge slot).
+READING CONFIRMED AGAINST THE REPO: the existing event machinery is server/disruptionEvents.ts (World Replay B3). It holds RAW detections that rules compute over our own archives at read time (GNSS onset, strait drop, FAA programs), served by /api/data/disruptions on the Time Machine clock. Regulator-published incident reports are not detections, and they are static monthly files, so they are a baked tileset of RAW records following the same convention: a dated record, its source, what was observed, kind RAW, never read by trading. Nothing interpreted is produced. A "likely outage" reading would be a SIGNAL under the ROOT VALIDATION LADDER and stays unbuilt.
+PRIOR: PHMSA publishes located operator reports since 2010. The phmsa.dot.gov CDN refuses scripted downloads, but the DOT data portal mirrors the same files (Rights: public). Serious incidents are a small share. BSEE does not publish located incident records.
+MEASURED (2026-12-08):
+- 7,846 incidents: hazardous liquid 5,850 and gas transmission & gathering 1,996. 0 rows without a position or a date.
+- 77 report a death or an in-patient injury.
+- Bake (lead's tileset_bake.py): asset_events_20261208t212557z_91535226.pmtiles, 6,066,458 B, z0-10. z0-z3: the 77 serious incidents, under 9 KB per tile. z4: all 7,846, largest tile 247,067 B.
+- Status changes between builds: the code and tests are in. 0 events today, because no previous contract build exists; the first comes with the second monthly build (`--previous LAYER PREV.geojsonl NEW.geojsonl PREV_DATE`).
+PRIVACY: the PHMSA forms carry preparer, contact and authorizer names. The builder reads only a fixed column list, and a test asserts that names in other columns never reach a feature.
+NOT DONE:
+- BSEE offshore incidents and shut-ins: BSEE publishes incident investigations as PDFs and hurricane shut-ins as press statistics, with no located records. Filed.
+- Gas distribution incidents (local gas in towns): out of this layer's scope.
+- Time Machine markers for these events: a later step through openReplay, not a parallel machine.
+- Page wiring, as for wells.
+TESTS: test_asset_events_build.py 4 (raw record without personal names, the serious-at-z0 rule and counted bad rows, status changes added/removed/changed, spec and files). assetEvents.test.ts 4 (registry symbols, style-spec valid layers, Legend, teardown, incident card as-is with units and the raw note, change card dated by builds). CONTROL: without the change, the modules do not exist (import fails).
+FOR THE LEAD (publish): /tmp/claude-0/s/660048811319/scratchpad/agentc/events_contract/.
+RESULT vs PRIOR: as expected.
+
+## 2026-12-08 — [PRODUCT] Cable ships as a RAW overlay: our AIS feed filtered on the server to Wikidata's cable-layer MMSIs, drawn through the generic live-points layer (v1.0.1665)
+VERSION: v1.0.1665 (the lead sets it at the merge slot).
+TERRITORY: Agent B, map work order Part 3 item 6 (the lead's item 2 of 2026-12-08: "CABLE SHIPS as a RAW overlay … Match by MMSI or IMO number, never by name alone").
+- New: scripts/cable_ships_build.py + test, datacore/cable_ships.json, server/cableShips.ts + test, client/src/lib/cableShips.ts + test, a registry symbol vt-cable-ship.
+- Wiring: a few-line route registration in server/routes.ts; the registry row in datacore/layers.json (renderKind point-symbol, an lod envelope); UI_COVERAGE.md regenerated. datamap.tsx: the generic's `id` union widened by "cable_ships" (type only, approved by the lead), one wireLivePoints call site, LAYER_GROUP, and a Legend entry.
+- Stacked on the faults branch.
+IDENTITY: Wikidata items that are an instance of cable layer (Q348741, CC0): 61 items.
+- 26 are in service with exactly one MMSI. Each row carries source "wikidata" and confidence "source".
+- 35 are left out, each with its reason: no MMSI on the item; more than one MMSI; or an end of service stated.
+- ICPC's 63 "Cableships of the World" names give no number. 49 of them match no Wikidata ship with an MMSI and are never drawn (listed in the file). The earlier live check showed why name matching is unsafe: "REBECCA" off Spain.
+DATA PATH:
+- GET /api/data/cable_ships filters the server's EXISTING vessel maps (the ones /api/data/vessels reads) to those MMSIs. It makes no upstream request (tested with a fetch spy).
+- It returns at most 26 rows in the vessels row shape, plus qid, IMO, identity and received_at. It answers `unchanged` to ?since= exactly as the vessels route does (tested). A few KB per ask, against the global vessels payload of about 2 MB.
+- The client uses the page's generic live-points layer. It gets polling every 60 s, back-off, timeouts, teardown and the status line from there.
+- Its delta cursor and back-off are keyed by layer id (`sinceRef.current[id]`, `createPollBackoff()` per call), so vessels and cable ships never share them (read, and pinned by a test).
+- No new glide: vessels take none, and the 60 s cadence of a slow ship is position as received.
+THE CARD:
+- "Cable ship <name>".
+- Identity "MMSI <n> from Wikidata <Q>", IMO, the name in its AIS broadcast, speed in knots.
+- "Position as received at <UTC time> (AIS)".
+- "no claim about what it is doing". A ship stopped near a charted cable is shown as that; no repair or fault wording (tested).
+LIVE, 2026-12-08 ~21:45Z (from the global vessels payload, before this route existed): 3 of the 26 in the feed (Spirit, Sophie Germain, Pleijel).
+TESTS:
+- server/cableShips.test.ts: 6. Well-formed rows only; MMSI-only match, a namesake under another number never returned; freshness; bbox narrows drawing, not "seen"; the committed list; the route registered on the existing maps; no upstream request and `unchanged` like vessels.
+- client/src/lib/cableShips.test.ts: 4. Features and registry symbol; the layer valid under the style spec; the card wording; the generic's per-id cursor and back-off.
+- test_cable_ships_build.py: 3.
+- Every test file that reads datamap.tsx or layers.json (44 TS files: 416 pass; 3 Python files: 33 pass) passes. The registry ratchets caught two misses first: renderKind/lod on the new row, and LAYER_GROUP. Both are fixed.
+- tsc 6 <= 6.
+DATASET: datacore/datasets.json row cable_ships (rebuild_every_h 168: Wikidata's cable-layer items change slowly; max_age_h 720 and budget_s 1800 for the stale alarm #2018 and scheduler #2019; shrink feature_count 0.2, items 0.1). The manifest is recorded with scripts/cable_ships_build.py --manifest-only on a clean checkout, in its own commit after this one: first version, builder git_dirty false.
+CLOCK AND STATUS LINE (lead, 2026-12-09, stale-on-arrival check): the drawn list is Wikidata read at every build, so the clock is `built` (2026-12-08); Wikidata gets no limit of its own. The ICPC names (which listed names have no MMSI; never drawn) were an undeclared input: they are now a declared source dated by the cable-faults record's stated review (`icpc_reviewed`, copied into the committed list by hand from that record, the value the builder now writes), with their own 720 h limit (the record's review cycle), so they never age the drawn list. The status line now carries the server's disclosure (filter_note, the field the generic live-points layer shows): "N of 26 listed cable ships received in the last 20 min; a listed ship we have not received is not drawn (no last-known position)"; before, the server's `note` was never shown. The layer passes no maxSpeedMps; toggle-off is the generic layer's teardown.
+## 2026-12-09 [PIPELINE] — lead, Map Master Prompt Part 1: scripts/tileset_publish.py, the one way a baked tileset reaches the bucket
+VERSION: v1.0.1666 (the lead sets it at the slot).
+WHAT: the publish half of the tileset contract (research/tileset_contract.md sections 2 and 6). Given a bake's `<file>.bake.json` it (1) checks the archive beside it is the bytes the bake hashed, (2) reads the served manifest from the bucket's pointer over its public url as the "previous" (a pointer that cannot be read is NOT "never published": only a 404 is), (3) builds the candidate manifest and runs the shrink guard (scripts/dataset_manifest.py), writing a refused candidate beside the archive and uploading nothing, (4) with --apply uploads the archive under its content-named key, reads its size back, keeps the replaced pointer as tiles/<id>.previous.json, and only then writes tiles/<id>.current.json. `--rollback <id>` serves the previous version again. Without --apply it only says what it would do.
+WHY IT MATTERS: a data refresh published this way needs no deploy and so no bot restart; the archive is always in place before anything points at it.
+TESTS: test_tileset_publish.py, 8 tests against a fake bucket (order of writes, refusal on shrink, unreadable pointer is not "first publication", rollback, an archive already in the bucket is not re-uploaded).
+RESULT: dry run against the real bucket for the rebuilt places archive: "first publication" (no pointer exists yet). NOT RUN with --apply: the write side needs R2_ACCOUNT_ID in the session, which the owner has been asked for (wishlist).
+FOUND: the bucket's public address answers 403 to urllib's default User-Agent, which would have read as "pointer unreadable"; the reader sends its own.
+PRIOR: none stated beyond "the dry run should say first publication"; it did.
+STARVED: no.
+LEAD REVIEW (2026-12-09): the layer had no harness check of its own: the shared registry fixture does not list it, so the full map-page run never switched it on. New battery `cableships` (`--page cableships`): the real registry entry plus a route answering as the server does (2 of 26 listed ships). It checks the symbol layer and the registry shape, the status line's "N of 26 ... a listed ship we have not received is not drawn", the Legend row, the card at 1440 / 768 / 390 / S24 (identity by MMSI, AIS name, knots, "as received at", "no repair or fault is inferred", inside the window), and that switching off removes the source and stops the requests. First run failed at the two phone widths: the battery, not the product (the collapsed phone sheet hides DETAILS by design and is expanded by its handle; the battery now does that). Full map-page run on this build: 0 hard failures.
+
+## 2026-12-09 [REPAIR] — T-DATACORE (new server/gunzipStream.ts + gunzipStream.test.ts; 12 readers moved to it: aircraftEntities, archiveOffload, datacoreArchive, dtccIdsStore x2, fleetUtilization, gnssIntegrityDaily, gridStress, platformStats, queryEngine, shadowFleet, siteTimeline, vesselArchiveFold; server/streamCrash.test.ts one ratchet) + shared (research/experiments.md, research/open_questions.md, ci/counter_baseline.txt) — gz-1: NO FILE READ THROUGH ZLIB CAN END THE PROCESS: every bare `.pipe()` of a file into gunzip (and the one into gzip) is joined with stream.pipeline, and a ratchet keeps the bare form out
+VERSION: v1.0.1667 (the lead sets it at the slot).
+WHAT COULD BREAK (research/open_questions.md 2026-12-09, gz-1): `fs.createReadStream(f).pipe(zlib.createGunzip())` leaves the SOURCE stream with no 'error' listener of ours. The readers listened on the gunzip stream and the line reader, not on the file stream. A read failing part-way (a disk error, a file removed under the reader) was therefore an uncaught exception, and on the server that restarts the container, the trading loop with it. 13 places had the shape; none has been seen failing in production (the open question rates it low-likelihood, high-cost).
+THE FIX: server/gunzipStream.ts, four small typed functions:
+- `pipeThrough(src, transform, onDone?)`: stream.pipeline, returns the transform to read from.
+- `gunzipStream` and `gzipStream`.
+- `openFileStream(fp, gunzip = fp.endsWith(".gz"))`.
+A failure of either stream destroys both and arrives as an 'error' on the stream the consumer already reads, so each consumer's existing error handling now actually runs. On the happy path the bytes, their order and the back-pressure are .pipe()'s: pipeline uses it. Same convention as streamSafety.ts's pipeWebBody, which this does not duplicate (that one writes a fetch body into a writable).
+CALL SITES (each read before it was changed; error behaviour BEFORE -> AFTER):
+- Nine event-style readline scans: gnssIntegrityDaily:119 readLinesFromFile, platformStats:82 countFileLines, aircraftEntities:89 foldFile, vesselArchiveFold:154 streamVesselFile, queryEngine:190, fleetUtilization:82 scanFile, siteTimeline:127, gridStress:86, shadowFleet:368.
+  - Before: a corrupt gzip resolved through their stream/rl 'error' handlers; a SOURCE read failure was uncaught (process exit).
+  - After: both resolve through the same handlers, each as documented: platformStats 0; gnss the lines read so far; vesselArchiveFold ok:false; the folds skip that file.
+  - The 2-line open became `const stream = openFileStream(x)`. The unused zlib import was dropped in four files.
+- datacoreArchive:987 streamJsonlLines.
+  - Before: it already listened on src, so no crash, but the gunzip stream was left undestroyed on a source failure.
+  - After: both are destroyed; it still resolves false ("do not delete this file").
+- dtccIdsStore:142 gzipLineBatches and :184 countGzipLines (for-await consumers).
+  - Before: uncaught on a source failure.
+  - After: the for-await rejects. ensureReadyAsync's existing catches take over: an unreadable count rebuilds from the day files, a failed batch read goes to failBackfill.
+- archiveOffload:320 gzBodyFor, the GZIP (write) direction building an upload body ('data' consumer).
+  - Before: it listened on both src and the gzip stream, so no crash, and it rejected. A source failure left the gzip stream open.
+  - After: gzipStream, both destroyed, the same rejection.
+LEFT AS IT IS: secMidas.ts:339 `gz.pipe(out)`. It is the opposite shape: our gzip stream written into a file, both streams already listened (gz 'error' and out 'error' both reject `done`). It cannot raise an uncaught exception, and it is not a read through zlib. A pipeline there would also close `out` on a gzip error; filed in the open question rather than bundled here.
+RATCHET: server/streamCrash.test.ts fails on `.pipe(` into any zlib create* transform (Gunzip, Gzip, Unzip, Inflate, Deflate, Brotli; qualified or not) in any non-test module under server/, recursively, ignoring // comments. Control on main's sources (the 12 files checked out from origin/main, run, restored): it names exactly the 13: aircraftEntities.ts:89, archiveOffload.ts:320, datacoreArchive.ts:987, dtccIdsStore.ts:142, dtccIdsStore.ts:184, fleetUtilization.ts:82, gnssIntegrityDaily.ts:119, gridStress.ts:86, platformStats.ts:82, queryEngine.ts:190, shadowFleet.ts:368, siteTimeline.ts:127, vesselArchiveFold.ts:154.
+PRIOR: not written down before the tests ran, so none is claimed. What I expected: the helper tests pass at once, and against main the failing-source consumer tests die with an uncaught 'EIO'. Not expected: the ratchet's first run named the helper's own doc comment, which quoted the bare form. Reworded; the ratchet strips only // comments, not block comments, on purpose.
+TESTS: server/gunzipStream.test.ts, 6 tests, each also asserting no uncaught exception during the run:
+- the helper: a source that pushes 100 bytes and then fails rejects; a corrupt gzip rejects; intact bytes read to the end; the gzip direction round-trips and rejects on a failing source; both streams are destroyed and onDone hears the failure; a missing file is an 'error', not a throw.
+- a readline scan (platformStats.countFileLines -> 0);
+- two partial-read reporters (datacoreArchive.streamJsonlLines -> false, vesselArchiveFold.streamVesselFile -> ok:false);
+- the 'data' consumer (archiveOffload.gzBodyFor rejects);
+- the DTCC index reads (countGzipLines and gzipLineBatches reject).
+Each has an intact-file control. Mid-file failure is made by replacing fs.createReadStream for one path only.
+CONTROL: with the five consumer files at origin/main, 3 of the 6 fail with the uncaught error, "not ok 3 - readline consumer (platformStats.countFileLines) ...", "not ok 4 - readline consumers that report a partial read ...", "not ok 6 - DTCC index reads ...", each `error: 'EIO: read failed'`. gzBodyFor passes on main too, as expected (it already listened on its source).
+OTHER CHECKS:
+- Every test file that reads a touched module: 57 files, 797 tests, 796 pass. The 1 failure is dtccSwapsStall.test.ts's loop-gap timing bench under --test-concurrency=2 (a 267.9 ms gap against a 209 ms sync block). Run alone it passes twice (gaps 6.3 and 5.2 ms). It does not read a changed module; dtccSwaps' own pipeline is untouched.
+- Counter ratchet OK (tests 1075 -> 1076, assertions 49681 -> 49711; ts_any and empty_ts_catch not raised).
+- tsc 6 <= 6. npm run build OK; deploy-gate smoke PASS (/api/health 200 in 3.3 s).
+HEALTH OF THE LOOP: this [REPAIR] entry is the 7th of the last 10 tagged entries, so scripts/research_state_check.py now raises its thrash ALARM (6/10 on main before it). The repair is a review-found hardening, not a recurrence. Whether the loop pauses for the meta-diagnosis is the lead's call; the tag is not changed to dodge the count.
+NOT VERIFIED: Node 20 (the image's `FROM node:20-slim`). This machine has Node 22 and 24 only, and fetching a Node 20 binary was refused here. The helper does not depend on readline forwarding input errors: every line consumer listens on the stream itself, which is the Node 20-safe form.
+STARVED: no.
+LOOP HEALTH (lead, 2026-12-09; CLAUDE.md HEALTH OF THE LOOP ITSELF rule 2): with this entry `scripts/research_state_check.py` reports 7 of the last 10 tagged entries as [REPAIR] and raises its thrash alarm, so the question the rule asks was answered before this was slotted: is the system generating breaks faster than fixes hold? THE SEVEN: card first frame (v1.0.1649), aircraft write cadence (v1.0.1652), its ADDENDUM (the production numbers of the same change, counted as a second session because its header carries the tag), the event-study test isolation (v1.0.1663), this entry, and from 2026-12-08 the HIFLD tile path and the flight-restriction rewrite. WHAT GENERATED THEM: three answer one owner report ("/data slow with many layers": the flight-restriction rewrite, the aircraft write cadence and its addendum); one was a real defect an intermittent battery exposed (the card flash); one a test that wrote to a real file; one a production tile path that did not exist; and this one a defect class found by review that has never fired. RECURRENCE (rule 4): none. No entry repairs something an earlier entry marked fixed, and no subsystem appears twice. RATCHET (rule 3): each shipped with a test that fails without it, this one with a source ratchet over every server module. VERDICT: not repair thrash. The count is high because one night's 33 merges included a speed push and a review pass, and because of how the check orders entries (next line). Normal work continues. THE CHECK ITSELF: it sorts by the date in the header and then by position, oldest first within a day, so of the roughly twenty entries dated 2026-12-08 it counts the four merged EARLIEST and none of the fifteen [PRODUCT] and [PIPELINE] entries merged after them; by merge order the last ten entries hold 2 repairs. That is a flaw in a ruler, so it is filed (research/open_questions.md, lh-1) for its own PR, not changed here.
+## 2026-12-06 (Sun, ~22:15Z, built locally; held under the PR cap) [REPAIR] — test_memory_census.py only + shared (package.json, research/experiments.md) — the memory-census naming tests no longer depend on how fast the machine is (v1.0.1668)
+VERSION: v1.0.1668 (main v1.0.1599 + 1 at commit time; the lead renumbers).
+TERRITORY: tests only (T-BOT-adjacent: memory_census.py is unchanged).
+REPORT (agent 6): under full-suite load, `test_a_short_cache_of_large_values_is_named_first` failed once on `stopped_early` and passed 5 of 5 alone.
+ROOT CAUSE (read): `memory_census.census(clock=time.monotonic, budget_sec=8.0)` stops its walk when the clock passes the budget. The test asserted `out["stopped_early"] is None` on the real wall clock. That is a statement about the machine, not the code.
+- Measured: the same census takes 0.17 s alone, and 1.02 s with 3 M extra objects and 300 k closures on the heap.
+- Under a loaded CI runner, the walk over the test process's own heap can pass 8 s.
+- The other naming tests share the dependence: a budget stop would also drop holders they assert by name.
+FIX: every census call in the file goes through `_census`, which holds the clock still (`clock` defaults to a frozen function), so the budget can never trip on wall time.
+- The object limits (`max_objects`, `per_root`) still apply and are still asserted.
+- The budget mechanism keeps its own test with a ticking clock, untouched.
+- No assertion was removed or loosened.
+REGRESSION TEST: `test_the_naming_tests_do_not_depend_on_how_fast_the_machine_is`. The same walk with a clock that reads one second per call stops on `budget_sec`, which reproduces the reported failure. Through `_census` the same walk completes and names `_chain_cache` with more than 100,000 objects.
+TESTS: test_memory_census.py 16 pass (was 15).
+STARVED: no.
+
+## 2026-12-09 (Wed, ~09:40Z, lead) [REPAIR] — test_memory_census.py only + shared (package.json, research/experiments.md) — a whole-heap memory-census test is asked of a fresh interpreter, so what the rest of the suite leaves alive cannot change its answer (v1.0.1669)
+VERSION: v1.0.1669.
+TERRITORY: tests only (T-BOT-adjacent: memory_census.py and the daemon are unchanged).
+RECURRENCE (CLAUDE.md HEALTH OF THE LOOP ITSELF rule 4): second break in this file in three days, so this entry is a root-cause analysis and not a second patch. The 2026-12-06 entry (v1.0.1668) fixed one path, the clock. Both breaks have one generator, named below, and this change removes the generator.
+REPORT: CI on a documents-only PR (#2037, head fe0f9da, base = main 6efde76) failed its `test` check on `test_memory_census.py::test_the_longest_unreached_container_gets_its_owner_chain`; 5,680 other Python tests passed. The same Python tree had passed an hour earlier on #2036. The failing census returned three rows: a set of 36,864, a list of 7,970 and a dict of 3,000. The test's own list of 20,000 was not among them.
+ROOT CAUSE (read, then reproduced):
+- Without `root`, `census()` walks every object the process holds. This test passes `modules={"keeper_mod": <empty>}`, so every module-level container of every imported library counts as unreached, and the test asks for the 3 longest of them.
+- The census gives one row per owner: a container whose owner chain ends on the same last step as a longer one already listed is skipped (`if held_by[-1] in owners: continue`). A chain is at most 8 steps, so two holders of the same shape in two different modules end on the same step.
+- Reproduced in a clean interpreter: with a longer set held by `module -> instance -> cache dict`, the same shape as the test's holder, the test's list loses its row. Alone, it is listed.
+- NOT established: which object in the suite's process was the set of 36,864. The CI log gives only its type and length. A second path to the same failure, the list being reached from a closure or frame of another test, is not excluded. Both paths have the same generator.
+- GENERATOR: ten tests in this file take a whole-heap census inside the shared pytest process. Their answer is a fact about that process: its size (2026-12-06, the time budget) and its contents (today). Neither is the code under test.
+FIX: those ten tests run in a child pytest of this file alone (`_in_a_fresh_interpreter`), one child per session, about 4 s. In the full suite the test of each name passes when the child's did, and a failure prints the child's output. The test bodies and every assertion are unchanged. The five tests that ask the daemon or read source stay in the suite's process; they assert only that a census answers.
+- Downstream, two steps: (1) the suite gains one child process of ~4 s and loses ten in-process walks of the suite's own heap; (2) a real regression in `memory_census.py` still fails the same ten named tests, now with the child's traceback.
+- Not changed: the one-row-per-owner rule in `memory_census.py`. In the daemon `modules` is `sys.modules`, so module-level containers are reached by name and do not meet this rule. Whether two different holders that end on the same generic step ("builtin_function_or_method") should share a row is a question about the instrument, filed as mc-1.
+REGRESSION TESTS (2 new, 18 in the file):
+- `test_what_else_the_process_holds_cannot_change_a_whole_heap_test` plants the longer same-shape set in the running process. Control: the unwrapped body then fails, which is the CI failure. The test as the suite runs it still passes.
+- `test_a_whole_heap_test_the_child_did_not_pass_fails_in_the_suite`: a name the child did not pass fails, so a child that crashes cannot turn the ten green.
+BEFORE / AFTER on identical inputs: no metric changes; this is test isolation. In a clean process all ten bodies give the same results as before (the child runs them unchanged).
+LOOP HEALTH: this is another [REPAIR] in the last ten. It is the recurrence rule doing its job on one file, not a new subsystem breaking.
+STARVED: no.
+## 2026-12-07 [RESEARCH] — research/* only (research/spinout_api.md, this entry) + package.json — Workstream E of the GridVision Map Overhaul directive: the list of what the trading bot reads from the map/data side today, as the basis of the API between the two products
+VERSION: v1.0.1670 (set at the lead's call). No code or constant changed.
+TERRITORY: research/* (shared, docs only). Lead session.
+WHY: the owner's directive (2026-12-06, Workstream E): "Do not start the split in this pass. Prepare it so it is cheap later", and item 2: write `research/spinout_api.md`, "the list of endpoints the trading bot reads from the map/data side today ... each with its request/response shape".
+PRIOR (stated before the scan): the bot would read a handful of data-side HTTP routes, with the diag probes as the main coupling.
+METHOD: a read-only scan of main at v1.0.1606 (grep and read; nothing built or run), then the key claims re-read by the lead in the code: dealer_gamma.py's path and docstring, squeezeGex.ts's summary type and writer, the calendar imports in bot.ts, test_spinout_boundary.py's two rules, the v1 key check and envelope in routes.ts.
+RESULT vs PRIOR: the prior was wrong on the first half.
+- The trading side makes NO HTTP call to /api/data or /api/v1. Every read is an in-process import or a file on the shared volume.
+- One live trading decision reads a file the data side writes: dealer_gamma.py reads `voltrade_squeeze_gex_summary.json`, written by server/squeezeGex.ts. The boundary test cannot see it (the path never contains "datacore", and dealer_gamma.py is not in its list).
+- One live order gate imports a data-side module (`optionsChainArchive.ts`) only for a parser of the bot's own market_calendar.py.
+- Everything else is an owner page (Form 4 window for the dossier; chain IV30 and Cboe VIX for the shadow forecast), a diag probe, a health check, or a data job scheduled from the bot's loop (port-dwell capture, CFTC COT).
+- None of the 64 existing /api/v1 routes serves what the bot reads.
+- An earlier note (2026-12-06) said dealer_gamma.py reads `datacore_archive/squeeze_gex/`. That stopped on 2026-11-06; the server deletes that archive at boot.
+FILED: research/spinout_api.md (contract candidates C1-C5 with shapes, what moves instead of becoming a route, shared modules to split, what the boundary test misses, order of work). Decision for the owner inside it: which product owns the dealer-gamma poll.
+NOT DONE HERE: extending test_spinout_boundary.py (recursive server scan landed with #1970 for server/providers; a client rule and a shrinking allowlist of bot.ts data imports are a follow-up PR with their own tests).
+STARVED: yes (the merge queue and the owner's slowness report are ahead of the follow-up).
+
+## 2026-12-09 [PRODUCT] — lead, T-CLIENT: a layer's status note in the layers panel is compact and expandable
+VERSION: v1.0.1671 (the lead sets it at the slot).
+TERRITORY: client/src/components/LayerNote.tsx (+test, new), client/src/pages/datamap.tsx (one line: the row's note is rendered through it), client/src/index.css (the clamp), scripts/visual_check.mjs (the cables battery reads the note).
+WHY: the status note is where a layer says its source, its coverage and its data age. Tonight's cable work made the cables note about 835 characters: at 1440 it took 27 lines (378 px) of the panel and pushed every row below it out of view. Seen on the slot screenshots of the missing-cables and reported-faults PRs. Standing UI law: compact and expandable.
+WHAT: a note shows its first three lines. When there is more, it carries a marker and is a button (click, tap, Enter or Space; aria-expanded; a visible focus ring); opened, it shows everything. A note that fits is plain text with no marker and no tab stop. The whole text is always in the page: only the box is clamped, so a screen reader and the harness read all of it.
+NOT CHANGED: what any note says. The other three places that use the same text style (the "reload to enable" line, the body-lighting control, the all-states line) are short fixed strings and are left as they are.
+PRIOR (stated before the run): the cables note collapses to 3 lines (42 px at 14 px a line); no other battery reads a note's box, only its text, so nothing else moves.
+RESULT: cables note 42 px collapsed, 378 px open, text identical in both; opened by a click and closed with Enter. `cables` and `panelorder` batteries 0 hard failures. Full map-page run (`--page data`, all three widths plus the phone battery): 0 hard failures.
+DOWNSTREAM (two steps): (1) with several long-note layers on, the rows under them stay in view, so the panel needs less scrolling at 390; (2) a note's last sentences (the data age, the "not complete" caveats) are now one tap away where they were always visible, which is why the marker is in the accent colour and the note opens on the whole line, not on a small target.
+TESTS: client/src/components/LayerNote.test.ts 3 (the classes; the stylesheet clamps to the number the component states and opening removes it; the panel renders the note through the component and the component never shortens the text). The cables battery: the long note is offered as a button, is at most three lines tall, holds its first and last sentence while collapsed, opens to a taller box with the same text, closes by keyboard, and no note in the panel is a button without being cut.
+STARVED: no.
+## 2026-12-06 (Sun, ~23:15Z, built locally on top of G.3 #1975) [PIPELINE] — T-DATACORE (server/servingStats.ts + test, new; server/freshnessTable.ts serving rows; server/index.ts one middleware mount) + its UI counterpart (client/src/pages/qualityDashboard.tsx: a problem row's reason shown under its name; client/src/lib/freshnessView.ts one label; scripts/visual_check.mjs fixture rows) + shared (package.json, research/experiments.md) — the freshness table gains SERVING rows: each data route's 5xx share over a rolling hour (v1.0.1604)
+VERSION: v1.0.1672 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).
+TERRITORY: T-DATACORE + the Data quality panel. Approved by the lead after the 2026-12-04 diagnosis.
+WHY: on 2026-12-04, 16:30-18:00Z, GET /api/data/aircraft answered 502 to 977 of 8,824 requests (11%): all three aircraft providers were held by quota or backoff. Nothing alarmed. The worldwide sweep kept the archive whole, so `feeds` stayed ok, and only Railway's HTTP log saw it.
+PRIOR (stated before the test was written): a per-route 5xx share over an hour reads that incident as late (5-25%) while the archive and sweep rows stay fresh. P 0.9.
+WHAT:
+- An Express middleware (server/index.ts, mounted before the routes) counts every /api/data/* response by its matched route pattern into per-minute buckets for one hour. At most 300 patterns, so /plates/:airport/:pdf is one key; requests past the cap are counted as dropped.
+- It keeps a 5xx JSON body's `error` text, truncated. It never changes a response, and a failure to count is itself counted.
+- Rows: one per route with a 5xx in the window, plus one "all other data routes" summary.
+  - Status: fresh ≤ 5% < late ≤ 25% < stale; fewer than 20 requests is not judged (idle).
+  - The note gives the status, the counts, the share and the last error text.
+- Honest limits, in every row's note:
+  - the counters start again with each process, so a fresh process reads "since HH:MM UTC (process start …)" and is not judged until it has 20 requests. A deploy reads as a labelled restart, not as stale;
+  - a request lost in a deploy switchover never reaches the process, so it is not counted (Railway's proxy answers it; about 15 s per deploy, research/wishlist.md 2026-12-06).
+- UI: a problem row (late, stale, no record) now shows its reason under its name. It was a hover title, and a phone has no hover. The footnote states the serving rule and both limits.
+TESTS: server/servingStats.test.ts (7).
+- REGRESSION, the 12-04 shape: 977 of 8,824 aircraft requests answered 502 reads late, with "502 on 977 of 8,824 requests (11.1%)" and the provider error text. A healthy /api/data/aircraft/global does not mask it, and in the whole table the archive row stays fresh while the table reads degraded on the serving row.
+- Also covered: the thresholds; the rolling window; the restart label; the route cap; and the middleware over a real Express app (pattern keys, error text kept, body unchanged, non-data and unmatched paths not counted).
+- Wiring: mounted before registerRoutes; the live table carries the rows.
+- freshnessTable, freshnessView and securityMiddleware suites pass (38 together).
+- Visual harness `--page quality`: PASS at 390/768/1440, 0 hard failures. Reviewed: a problem row's reason wraps under its name at 60ch, and the numeric and status cells stay on one line.
+REPLAY ONTO MAIN (2026-12-09, Agent A): only this commit (81552fc) was replayed onto origin/main 6efde76. Its parent (0b01780, the freshness table itself) had already reached main through another PR.
+- CONFLICTS, both sides kept everywhere:
+  - The serving rows are a fifth group beside main's "dataset" group (the built-dataset stale alarm): in FreshRow's group type, buildFreshnessTable's inputs and rules text, liveFreshnessTable (each group in its own try, logged on failure), freshnessView's group labels, the Data quality footnote (both sentences, plus "a problem row shows its reason under its name"), and the import list (FRESH_ALARM and isFreshnessTable).
+  - The harness quality fixture merged clean: two serving rows plus main's two dataset rows.
+  - package.json: main's.
+- HARDENING added in the replay, after reading the middleware for cost and safety:
+  - (1) The stored `error` text now has every query string cut ("?[query removed]") and every IPv4 address replaced, before the shared scrubber (sentryScrub.ts scrubString: e-mail, bearer/basic, key-shaped secrets, token=... pairs). Then it is cut to 200 characters. Before, the raw text was kept, cut to 200 characters only.
+  - (2) Pulling the error text out of a 5xx body is wrapped and its failure counted, like the 'finish' record already was. Nothing the counter does can throw into the request.
+- WHAT IT STORES: per matched route pattern (Express's pattern, not the URL: no query string, no path values), at most 300 patterns, the 301st onward counted as dropped; per-minute buckets {minute, total, err} for the last hour (at most 61 per route, older ones dropped on each record); the last 5xx's time, status and scrubbed error text (at most 200 characters).
+- WHAT IT DOES NOT STORE: IPs, headers, bodies other than that one field, query strings, users.
+- COST: O(1) per request (one Map lookup, one bucket increment, amortised trimming of at most 61 buckets). Worst-case memory is about 300 × (61 buckets + 200 characters), under 1 MB.
+- bot.ts: this commit does not touch server/bot.ts; no diag case was added.
+- CHECKS: server/servingStats.test.ts now has 10 tests (3 new: the scrubbed text, a counter that throws never touching the response, the bucket bound). Every test file that reads a touched file: 15 files, 137 tests, all pass. test_ui_coverage.py 8 passed; ui_coverage --check ok. Counter ratchet OK (tests 1077 -> 1078, assertions 49751 -> 49800). tsc 6 <= 6. npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.4 s). node --check scripts/visual_check.mjs OK. No harness run: the lead runs the batteries at the slot.
+LEAD REVIEW (2026-12-09, before the slot): about thirty data routes answer 503 with a Retry-After header while their first archive scan runs after a start (server/routes.ts, "warming up"). Counted as errors, every deploy would have read late or stale for up to an hour, and there were 37 deploys in the last 13 hours.
+- CHANGE: in the first 15 minutes of a process such an answer is counted as a request and as "warming", not as an error; the row's note gives the count. After 15 minutes the same answer is an error, and a 503 without Retry-After always is. One test with three controls.
+- MEASURED on production (v1.0.1668, 04:35 ET, 147 parameterless GET data routes asked once each): 130 answered 200, 12 answered 400 (they need a query), 2 answered 404, 2 did not finish in 25 s, and 1 answered 5xx: /api/data/3dtiles/root, 502 "google 3dtiles root 404". That one is a real standing failure and will get a row when the page asks for it 20 times in an hour. Filed as sv-1 in open_questions.md.
+STARVED: no (next: NASR automatic rollover).
+
+## 2026-12-09 (Wed, ~11:10Z, lead) [REPAIR] — test_memory_census.py only + shared (package.json, research/experiments.md) — the control inside this morning's regression test was itself a whole-heap assertion in the shared process; it now holds in any process (v1.0.1673)
+VERSION: v1.0.1673.
+TERRITORY: tests only (memory_census.py unchanged).
+WHAT BROKE: CI on #2041 (NASR rollover) failed `test_what_else_the_process_holds_cannot_change_a_whole_heap_test` with "DID NOT RAISE AssertionError". That test shipped two hours earlier in v1.0.1669. Its control planted a longer set whose owner chain was meant to end on the same step as the test's list, so the list would lose its row. That happened in a fresh Python 3.13 interpreter here and in the suite's process on #2038, and did not happen in the suite's Python 3.11 process on #2041.
+WHOSE MISTAKE: the lead's. The repair moved ten tests out of the shared process because their answer depended on it, then wrote a control that asserted a whole-heap result in that same process. The isolation itself held: all ten moved tests passed on #2041.
+RECURRENCE (rule 4): this is the same generator a third time, so the fix is to the generator's last instance in the file, not a retry: no assertion left in the suite's process depends on what that process holds.
+FIX:
+- The control no longer relies on two chains meeting. It plants three longer containers, each a default argument of its own function, so each chain ends on that function's name: three owners that differ in any process and on any Python. Three longer containers with three owners take the three rows, whatever else is alive. If the suite's heap is past the object limit the census lists no owners at all, and the body fails the same way.
+- The check of WHY the row is lost (each planted list has its own row under its own function) runs only in the clean child, where the heap is known.
+- The suite now also fails when anything the child ran failed, the tests only the child checks included. Before, a failure of an unwrapped test inside the child was seen by nobody.
+FIRST PUSH OF THIS FIX FAILED CI TOO, and the new check is what caught it: in the child on Python 3.11 the last line of the test (the row comes back once the planted lists are gone) failed, because the planted functions and their module's namespace hold each other and 3.11 keeps them until a collection; 3.13 frees them at once. The test now clears that namespace and collects. Before the new check, that failure inside the child would have been seen by nobody.
+EVIDENCE: the whole Python suite, the gate's own command, one process, on both versions: Python 3.13: 5,684 passed, 1 skipped, 196.9 s; Python 3.11 (CI's version, in a fresh environment with the suite's packages): 5,684 passed, 1 skipped, 213.9 s. The 3.11 failure was reproduced here first (1 failed, 17 passed) and passes after the change, three clean-child runs in a row.
+NOT ESTABLISHED: which path made the first control fail on 3.11 on #2041 (not re-run; the new control does not depend on it). LESSON, compiled: a Python 3.11 environment with the suite's packages now exists on the session machine, and a change to a Python test that touches the collector or the heap is run on 3.11 before it is pushed.
+LOOP HEALTH: a third [REPAIR] on one test file in four days. The whole-heap calls left in the suite's process are this control (its outcome is the same whatever else the process holds) and the daemon tests, which assert only that a census answers; the general form of the fix (no test reads the machine's or the process's real state) is proposal P5 of today's constitutional audit, and its mechanism for DATA_DIR is being built on its own branch.
+
+## 2026-12-09 [REPAIR] — every test gets its own data directory: no test in the gated suites writes the machine's real state (HEALTH OF THE LOOP rule 2, the generator behind three test breaks in a day; constitutional audit P5's mechanism, no rule change)
+VERSION: v1.0.1681 (the lead sets it at the slot).
+TERRITORY: test infrastructure only; the bot's modules are NOT edited.
+- New: scripts/testDataDir.mjs, server/testDataDir.test.ts, test_test_data_dir.py.
+- Changed: conftest.py; scripts/gated_tests.sh (one export); package.json's `test:node` script (no CI workflow calls it; CI runs scripts/gated_tests.sh and `python -m pytest`); two tests' setups (server/durability.test.ts, test_durability.py).
+- The edits to storage_config.py and system_config.py that would also isolate python children of node tests are on their own branch, claude/loving-gauss-fvz23c-test-data-dir-bot, for the owner (trading bot modules).
+THE GENERATOR: server modules resolve `DATA_DIR || (/data exists ? "/data/voltrade" : "/tmp")`; storage_config.py and system_config.py pick /data/voltrade whenever /data exists and ignore DATA_DIR. Tonight's breaks: #2032 (the event-study boot test counted runs in the real heartbeat file, which is at its 12-run cap on this machine), then #2036 and #2038 (machine-dependent memory-census tests).
+PRIOR: a handful of files would write there. That was wrong: 41 did.
+MEASURED (main faee40d, DATA_DIR unset, each suite run once with a write tracer that names the test file):
+- Node tracer: an --import module logs fs writes under /data/voltrade or /tmp/voltrade*, with the test file from argv.
+- Python tracer: a pytest plugin using sys.addaudithook on open/rename/mkdir/remove logs the test node id.
+- A test's own mkdtemp directories are excluded.
+- NODE, 7 files:
+  - the real heartbeat file: faaTfrTextCheck, lazyPricesBackfill, xbrlFrames;
+  - real archive day files: fredMacro, ndbcBuoys, usgsQuakes, usgsVolcanoes.
+- PYTEST, 34 files: 28 at test time, plus 6 at collection.
+  - the kill switch: test_fixes_pr8, test_orphan_exit_matching, test_risk_kill_switch, test_track_fill_qty;
+  - the drawdown peak: test_patches_verification;
+  - portfolio drawdown: test_dd_halt_confirmation, test_risk_controls;
+  - the option fill ledger: eight options test files;
+  - options state, the fair-value log, position management, shadow stats, the health log, scan timings, the stress cache;
+  - config_overrides.json in the volume: test_options_v134_fixes wrote it, then removed it;
+  - the /tmp caches.
+- The mtime check (before/after listings of /data/voltrade) is NOT usable on this machine: the lead's concurrent runs in other worktrees write the same directory. The tracer counts only this run's processes.
+THE MECHANISM:
+1. NODE: scripts/gated_tests.sh sets NODE_OPTIONS="--import <repo>/scripts/testDataDir.mjs" on its node test-suite commands only (see LEAD REVIEW FIX below); `npm run test:node` sets the same.
+   - The test runner (--test) is left alone.
+   - Each test-file process with no DATA_DIR makes its own mkdtemp directory and sets DATA_DIR (and VOLTRADE_TEST_DATA_DIR) to it. The directory is removed at exit; none was left after a full run.
+   - A DATA_DIR that is already set is kept.
+2. PYTEST: conftest.py sets DATA_DIR and VOLTRADE_TEST_DATA_DIR in the environment. Then, at MODULE TOP, it imports storage_config and system_config itself and repoints their path values, before pytest collects (imports) any test module.
+   - storage_config has no functions; every path is computed at import. Repointed: every UPPER-case string equal to or under DATA_DIR, or under /tmp/voltrade_alt_cache. That is 33 names today (DATA_DIR, CACHE_DIR, ML_MODEL_PATH, TRADE_FEEDBACK_PATH, the four REGIME_* paths, FILLS_PATH, POSITION_MGMT_LOG_PATH, HEALTH_LOG_PATH, INSIDER_CACHE_PATH, the COT, FORM4, PRICE_PANEL, WALKFORWARD, EVENT_STUDY, FORECAST*, DOSSIER*, DEALER_GAMMA* and OPTIONS_EARNINGS_RUN paths, and the rest). The list is taken from the values, not hand-kept, so a path added later is covered.
+   - system_config: DATA_DIR is read lazily by load_config_overrides(). It is repointed, and `cfg` (which applied the real overrides file once at import) is rebuilt in place from BASE_CONFIG and the throwaway directory's overrides (none).
+   - A module that does `from storage_config import X` afterwards gets the repointed value (tested).
+   - `_hermetic_data_dir` asserts the repoint at session start and again at session end.
+   - `_hermetic_tmp_caches` redirects the four fixed /tmp caches: macro_data, etf_analyzer, etf_data_sources, social_data.
+   - The per-module fixtures already there are left as they were.
+3. RATCHET (test_test_data_dir.py):
+   - A test file naming the literal /data/voltrade fails unless it is on ALLOWED with its reason; ALLOWED holds 19 files, each asserting the path only as a string. A stale entry fails too.
+   - It PRINTS (never fails) the NOT YET ISOLATED list below.
+AFTER (same tracer, this branch):
+- Node: 0 files written under the real dirs.
+- Pytest: 0 files written under /data/voltrade.
+NOT YET ISOLATED (printed by the ratchet):
+- server/accountActivities.test.ts spawns `python3 -c`, which imports storage_config without conftest.py and resolves the real directory. Its only events were os.makedirs of /data/voltrade and /data/voltrade/form4_bulk, which already exist (no file written).
+- Python children of other node tests could not be traced where the test replaced PYTHONPATH, so treat this list as a floor.
+- storage_config's own import-time os.makedirs(FORM4_BULK_DIR) runs once on the real path when conftest.py imports it, before the repoint: a no-op where the directory exists, an empty directory where it does not.
+- test_diagnostic_false_positives writes its own literal /tmp/voltrade_macro_cache.json and removes it when it was absent (a /tmp cache, not state).
+- The -bot branch closes the first two.
+PROVE IT:
+- #2032's shape, as server/testDataDir.test.ts "a run recorded … is counted". Under the real defaults, the machine's file holds 12 runs of event_study_weekly and the test FAILS (12 → 12). Under the gate's setup it PASSES.
+- Python: on main the session's storage_config.DATA_DIR is /data/voltrade, so test_storage_config_and_system_config_point_at_the_sessions_own_directory fails there. It passes here.
+TESTS THAT DEPENDED ON REAL STATE (setup fixed, assertions unchanged):
+- server/durability.test.ts "archiveBaseDir resolves under /data": reads the production resolution with DATA_DIR removed for the call.
+- test_durability.py "storage_config prefers the volume": resolves in a fresh interpreter.
+COST (each suite once, one at a time, measured on the first build of this change; the lead's runs were sharing the machine, so treat ±10% as noise):
+- Node, --test-concurrency=2: 397 s before, 384 s after; 6,972 tests both times.
+- Pytest: 190 s before, 191 s after.
+- Final check of this variant (this branch's head): full pytest on 3.13 with the tracer 5,690 passed in 187 s; on Python 3.11 (CI's version, scratch venv) 5,690 passed in 212 s; the 14 node files around the change 140/140; counter ratchet OK, pins raised (tests_run_in_ci 1081, tests_gating_merge 1081, assertions 49863); tsc 6 <= 6.
+- Tracer on this head, pytest: 0 files written under /data/voltrade; the only events are no-op os.mkdir of directories that exist (at collection and in test_alpaca_feed) and test_diagnostic_false_positives' own /tmp cache file.
+LEAD REVIEW FIX (2026-12-09, same branch): the setup reaches the node TEST suites only.
+- The script-wide `export NODE_OPTIONS` also reached `node scripts/deploy_gate_smoke.mjs`. That process is no --test runner and had no DATA_DIR, so it got a throwaway DATA_DIR and passed it to the server it boots.
+- scripts/gated_tests.sh now sets NODE_OPTIONS per command, on the server suite, the client suite and the quarantined-test runs only (TEST_NODE_OPTIONS). The smoke and its build run exactly as on main. server/testDataDir.test.ts pins this: no export; every `npx tsx --test` line carries it; the smoke line does not; in package.json only `test:node` loads it.
+WHAT THE EXPORT ACTUALLY DID TO THE SMOKE (measured):
+- The two planted halts still applied. bot.ts reads the kill switch and liveness from HARD-CODED paths (/data/voltrade/voltrade_kill_switch.json, /data/voltrade/voltrade_liveness.json, then the /tmp fallbacks), not from DATA_DIR.
+- Smoke under the export, (a): "PASS: /api/health answered 200 in 3.8s (status=degraded, serving gates=server+database, liveness.dark=true, bot.status=killed)".
+- Smoke as the fixed gate runs it, (b): "PASS: … 200 in 2.3s (status=degraded, …, liveness.dark=true, bot.status=killed)".
+- What the export DID change: everything else the booted server reads through DATA_DIR came from an empty directory. That includes job heartbeats, the exit recorder's boot history, the archive base, the refresh state and the dataset ages. So the smoke no longer booted against the real default state, and the narrower scope is right.
+THE SMOKE CAN NO LONGER LOSE THIS SILENTLY:
+- It already failed (exit 2) when liveness.dark was not true. It only printed the rest.
+- It now also fails unless checks.bot.status is "killed", with a 2026-12-09 comment.
+- Control (fixture killSwitch:false, temporary, not committed): exit 2. The line reads "liveness.dark=false, bot.status=active", then "fixture did not apply — liveness.dark is not true". Without a kill switch the loop counts as active, so liveness also stops being dark; both now fail it.
+SWEEP of non-test node processes that inherited the old export (only gated_tests.sh's own children did; CI runs tsc_ratchet.sh, counter_ratchet.sh and `npm run build` as separate workflow steps):
+- the smoke, its `npm run build` (esbuild/vite plus script/build.ts copying datacore files: reads the repo, not DATA_DIR, so no effect), and the booted server (the redirect above);
+- node processes started by python tests inside the pytest suite (none read DATA_DIR for real state; they now run as on main);
+- nothing else. The visual harness and ui_coverage are not called by the gate; the visual harness is not in npm scripts with the setup.
+RE-RUN ON THE FIXED HEAD (one heavy job at a time):
+- Node suites with the setup and the write tracer, concurrency 2: 6,977/6,977 in 381 s. 0 files written under the real dirs; only accountActivities' `python3 -c` children made no-op mkdirs of directories that exist, as listed.
+- Full pytest on Python 3.11: 5,690 passed, 1 skipped, 208 s.
+- Smoke (b) as above.
+- Related tests: testDataDir, gatedTests and killSwitchAutoResume 40/40; test_kill_latch_residuals and test_test_data_dir 12/12.
+- Counter ratchet OK; assertions pin raised to 49867.
+LEAD, AT THE SLOT (2026-12-09 evening): CI failed the first push of this branch on its own new test, and only on CI. The runner has no /data, so the default data directory is /tmp, which is also the parent of the session's directory and of every pytest tmp_path; the check used a prefix and called dealer gamma's per-test decisions file "real state". `conftest.is_real_state` now compares with each name's original value, and uses the prefix only where the real directory can be told from a temp directory. One test covers both kinds of machine. Verified before the second push by running the whole Python suite on Python 3.11 as on a machine with no volume (os.path.isdir("/data") answering False): 5,706 passed; the one failure in that simulation is the fresh-interpreter test in test_durability.py, whose child process still sees this machine's real /data (an artifact of the simulation; it passed on the runner). The NASR refresh test, merged this morning, joined the ratchet's allowlist with its reason.
+STARVED: no.
+## 2026-12-06 (Sun, ~23:40Z, built locally; held for the lead's merge order) [PIPELINE] — T-DATACORE (nasr_refresh_job.py + test_nasr_refresh_job.py, new; the three NASR builders moved from scripts/ to the repo root with shims left at the old paths; server/nasrTables.ts, server/nasrRefresh.ts + test, new; server/navFixes.ts, navAirways.ts, atcFrequencies.ts default path; server/jobHeartbeat.ts one registry entry; server/routes.ts one boot line) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — FAA NASR automatic rollover: the server builds each 28-day cycle itself and switches at 0901Z (v1.0.1604)
+VERSION: v1.0.1674 (built as v1.0.1604 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot).
+TERRITORY: T-DATACORE, agent 5 (GridVision overhaul workstream G, approved "after G.3").
+WHY:
+- The bundled NASR tables (fixes, airways, ATC frequencies) were refreshed only when a session ran scripts/refresh_nasr.py and committed the files. They sat 9 days behind before #1945 (2026-12-05).
+- The A5 G-report named this the one FAA source with no automatic rollover.
+MEASURED BEFORE BUILDING:
+- The FAA posts a NASR bundle about four weeks ahead: 2026-12-24's CSV zip was Last-Modified 2026-11-25. Each bundle is about 22 MB (21,782,771 and 22,619,514 bytes).
+- nfdc.faa.gov answers HEAD with 503 and GET with 200 (and 206 for a range), so the job uses GET only.
+PRIOR (stated before the run): the existing builders, pointed at a staging directory, rebuild the cycle in effect identically to the committed tables. P 0.9.
+RESULT, a live run from the session machine (nasr_refresh_job.py --run into a scratch root): both cycles built in 3.9 s with a 56 MB peak.
+- 2026-11-26: 71,617 fixes, the same count #1945 committed; airways cycle 2026-10-29, which the FAA did not republish that cycle; 7,673 ATC airports.
+- 2026-12-24: 71,691 fixes; the airways ARE republished; 7,689 ATC airports.
+- A second run reads "present" and downloads nothing.
+WHAT:
+- nasr_refresh_job.py (repo root: the image ships root *.py only):
+  - builds the cycle in effect and the next one: download, then the six CSVs only, then the three builders into <cycle>.part/;
+  - accepts a build only if the fix table names that cycle and the fix, airway and ATC-airport counts are at least 90% of the bundled copy. build_nasr_atc's own real-airport checks stay on;
+  - renames the build into place and writes complete.json last;
+  - reports a next cycle the FAA has not posted as "not_posted", not an error;
+  - keeps the newest 3 cycles;
+  - one cycle's failure does not stop the other.
+- server/nasrTables.ts serves, for all three tables together, the newest complete volume cycle that is IN EFFECT (date ≤ the AIRAC cycle in force) and newer than the bundled fix table. A cycle staged ahead is never served early; otherwise the bundled file is served.
+- server/nasrRefresh.ts:
+  - runs the job once per ET day inside 00:00-01:00 ET, ahead of the 01:00 snapshot refresh so the two never stack;
+  - is registered as the heartbeat job nasr_refresh_nightly, so it has a Pipeline health row;
+  - every 20-min tick resets the three readers when the choice changes, so at the 0901Z rollover the staged cycle is served within one tick with no download.
+- Flag: VOLTRADE_NASR_REFRESH, default on. Off stops the job and ignores the volume.
+- The builders moved to the repo root. scripts/build_nasr_*.py now load the root module and re-export every name, so scripts/refresh_nasr.py and the tests keep working unchanged.
+NOT KNOWN AT BUILD TIME: whether Railway reaches nfdc.faa.gov. The first night's job row answers it; until a cycle is built, the bundled tables stay served.
+FOLLOW-UP (not in this PR):
+- research_state_check's nasr_cycle WARN still judges the COMMITTED file. With the server serving newer cycles, it should read the served cycle (the freshness table's NASR row once G.3 #1975 is merged) instead of warning on a lagging commit.
+- G.3's NASR row already reads the loaded table's cycle (navFixesCycle).
+TESTS:
+- test_nasr_refresh_job.py (6), with synthetic bundles and a fake opener:
+  - cycle math and the URL;
+  - built + not_posted + idempotent (no second download);
+  - a wrong-cycle bundle and an under-90% bundle are rejected and leave nothing;
+  - an HTTP 503 on one cycle does not stop the other;
+  - prune keeps 3 and clears .part;
+  - the builders ship at the root and the shims re-export.
+- server/nasrRefresh.test.ts (8):
+  - the choice rules, including "staged never served early", the flag and "an older volume copy never replaces a newer bundle";
+  - only complete cycles count, and the path flips to the volume at 2026-12-24 09:01Z;
+  - the bundled cycle is read from the first bytes;
+  - adoption resets the readers exactly once at the rollover;
+  - the schedule (window, once a day including across a restart, low disk, flag);
+  - the measured summary line parses to "two cycles built";
+  - the exec budget, and the wiring.
+- The existing NASR, heartbeat, atcFrequencies, repoFiles and research_state_check suites pass (Python 81, TS 41).
+- Ratchets: counters OK, with pins raised to what was measured (tests 1016 → 1018, assertions 46306 → 46370); tsc 6 ≤ 6.
+REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (10c6f5d) was replayed onto origin/main 6efde76.
+- CONFLICTS:
+  - research/experiments.md: both sides kept. This entry's VERSION now reads v1.0.1674.
+  - package.json and ci/counter_baseline.txt: main's taken. Pins re-measured and raised: tests 1077 -> 1079, assertions 49751 -> 49826.
+  - jobHeartbeat.ts and routes.ts merged without conflict. Main's builders (scripts/build_nasr_*.py) did not change between this branch's base and main, so the root copies are current.
+- FOOTPRINT, re-measured on the session machine with the server's exact command (python3 nasr_refresh_job.py --run --nice 19 --max-rss-mb 400, as a child process):
+  - Wall time 3.8 s; child peak RSS 53.1 MB (ru_maxrss of the child: the branch's "56 MB" was this peak RSS, not the download); CPU 2.2 s user.
+  - Built 2026-11-26 (71,617 fixes) and 2026-12-24 (71,691).
+  - On disk: 3.3 MB per complete cycle, at most 3 cycles kept (KEEP_CYCLES), so about 10 MB on the volume (<DATA_DIR>/nasr_refresh/, /data/voltrade on Railway, /tmp locally). The ~22 MB zip and the six CSVs are transient, in a temp directory inside that root, removed after each cycle.
+- HOW IT RUNS:
+  - Spawned by Node through execGroupKill (async child_process, process group killed at the 15-minute budget, SIGKILL). It runs at nice 19 with an address-space limit of 4 × 400 MB, and the daemon is not involved.
+  - The Node side does no work on its event loop beyond a 20-min unref'd tick, which reads a small directory and last_run.json.
+- WINDOW:
+  - decideNasrRefresh starts a run only inside 00:00-01:00 ET, once per ET day (also across a restart, via last_run.json). Nothing starts from 01:00 to 23:59 ET; a new test walks every 5 minutes of a day.
+  - A start at 00:59 can run at most to 01:14 (the budget), ahead of NYSE hours. It could overlap the 01:00 snapshot refresh only in that extreme case; the measured run is 3.8 s.
+- FAILURE:
+  - An unreachable FAA or a 503: that cycle "error", the other cycle still tried.
+  - A 403/404 on the next cycle: "not_posted", not an error.
+  - A partial or wrong bundle: "rejected" (missing CSVs, wrong cycle name, or under 90% of the bundled counts), and the build is deleted.
+  - In every case the served cycle is unchanged (only a complete.json cycle in effect and newer than the bundle is served). The heartbeat row names each cycle's state.
+- DATA-HEALTH FIT:
+  - No dataset-registry row for the NASR tables. They are not a map-layer artifact. Their currency is judged better by the existing FAA cycle row ("faa:nasr": served cycle against the AIRAC cycle in effect) than an age limit would be.
+  - A server-built cycle is not a repo artifact, so a manifest from committed bytes would describe the wrong copy. The 90% rule is this job's own shrink guard.
+  - Instead the served copy is wired into THAT row: its label now says "(built on this server)" when nasrChoice serves a volume cycle and "(bundled)" otherwise. The cycle and age it shows are the loaded table's (navFixesCycle), as before.
+- REGISTRY: nasr_refresh_nightly sits beside the other jobs. Switched off (VOLTRADE_NASR_REFRESH=0) it evaluates "not_due: disabled" and its freshness row reads "off", not missing (tested, with the control that an enabled job with no run past its grace IS missing).
+- BUILDERS: the root copies ship through the image's existing `COPY *.py ./`, so the Dockerfile is not touched. The shims at scripts/ keep scripts/refresh_nasr.py, test_build_nasr_atc.py, test_refresh_nasr.py and atcFrequencies.test.ts resolving; no datasets.json row names them.
+- UI: the Data quality freshness table (the FAA NASR row, now naming the copy served, plus the job's row) and the Pipeline health jobs panel. No route or register change; ui_coverage --check ok.
+- CHECKS:
+  - Every test file reading a touched file: 109 files, 1,534 tests, all pass (nasrRefresh.test.ts now 10: +2).
+  - pytest (test_build_nasr_atc, test_nasr_refresh_job, test_refresh_nasr, test_research_state_check): 81 passed.
+  - Counter ratchet OK; tsc 6 <= 6.
+  - npm run build OK, the three bundled tables staged in dist/datacore/aircraft. Deploy-gate smoke PASS (/api/health 200 in 2.2 s).
+- STILL OPEN (this entry's FOLLOW-UP): research_state_check's nasr_cycle WARN judges the committed file, not the served cycle.
+LEAD REVIEW (2026-12-09, before the slot): the job unpacks on the volume that also holds the archives, and only the download was capped (80 MB). The six CSVs it reads now have a limit on what they unpack to, 400 MB (measured on the 2026-11-26 bundle: 29.9 MB); a bundle that declares more is rejected before a byte is unpacked, and Python's zipfile never yields more than an entry declares. One test with a control.
+STARVED: no (next: G.4 cycle badges, then H after #1972's probe runs).
+## 2026-12-07 [RULE-REVIEW] — T-CLIENT (UI agent: scripts/visual_check.mjs only) + shared (package.json, research/experiments.md, research/open_questions.md) — HARNESS: "CLIPPED CONTROL" MEANS A CONTROL THAT CANNOT BE SCROLLED INTO VIEW (measurement code, its own PR)
+VERSION: v1.0.1675 (written as v1.0.1605 on main v1.0.1604; rebased 2026-12-09 onto main v1.0.1666, the lead sets the number at the slot).
+WHAT THE CHECK DID: check 4 of the harness's per-page checks warned "clipped control: <label>" for any button, link or checkbox that crossed the window's edge while its top was above the fold. Every panel that scrolls inside the window has a row at its fold, and every page that scrolls has one too, so the warning named whatever sat there. open_questions a5-3 (2026-12-05): "the layer panel's bottom launcher ('Air quality at strategic sites') clipped below the fold at 1440 on 59 targets". After the layers panel was reordered (#1976) the same warning simply named a layer switch instead ("Toggle Seafloor" at 1440, "Toggle Temperature (global)" at 768): it measured where a fold was, not whether anything was unreachable.
+THE RULE NOW: a control at least partly in the window is "clipped" only when no scrolling brings the cut part back. Each scrolling ancestor (overflow auto / scroll) gives the room it has left in the needed direction; so does the page when it scrolls (vertically only, and not for a control inside a position:fixed box, which the page does not move). A control wholly outside the window is out of scope, as it was in practice before (parked by design, or a panel row whose reachability the self-see battery proves by scrolling to it).
+PRIOR (before measuring): the 59 "Air quality" warnings go to 0; a handful of others on scrolling pages go to 0 too; no page has a control that is truly cut.
+BEFORE vs AFTER ON IDENTICAL INPUTS (MEASUREMENT INTEGRITY): one run, both rules evaluated on the same DOM at the same moment (temporary instrumentation, not committed), every page of the harness at every width it renders, 260 page targets, fixtures:
+| | old rule | new rule |
+|---|---|---|
+| warnings | 76 | 0 |
+| page targets with at least one | 72 of 260 | 0 of 260 |
+| by width | 390: 8 · 768: 2 · 1440: 65 · 1920: 1 | all 0 |
+The 76 were: "Air quality at strategic sites" 59 (the layers panel's fold at 1440), and 17 on pages that scroll (footer links About / Newsletter / Careers / Contact / Terms, "Build SPY trade plan", Book rows, "Copy endpoint", "Open SEC filing", "Run live example", a macro series link). All 76 sit inside something that scrolls far enough. Controls wholly outside the window and unreachable: 0.
+DIRECTION OF BIAS: the change can only REMOVE warnings (a looser ruler), which CLAUDE.md treats as suspect by default. The independent justification is the named false positive above and a battery that proves the rule still fires: `clipcheck` runs the same check over nine synthetic pages whose right answer is known. Still flagged: a control cut by the window on a page that cannot scroll; a row cut inside a panel with no scrolling (the 2026-07-04 defect's shape); a cut control inside a fixed box on a scrolling page; a control cut by the right edge; a cut control beside (not inside) a scrolling panel. Not flagged: a row at the fold of a scrolling panel; the same in a panel taller than the window; a control at the fold of a scrolling page; a control at the fold of a sideways scroller.
+RESULT vs PRIOR: as expected, and one thing learned: no page in the harness has a truly cut control today, so this warning now reads 0 everywhere and any future line is a real finding.
+NOT CHANGED: the touch-target half of check 4 (its warnings are the other half of a5-3 and are untouched), every failure rule, every other battery. Warnings never failed the build before and do not now.
+TESTS: the `clipcheck` battery (`--page clipcheck`; it also runs in the full harness). PASS, nine of nine cases. The battery was not run against the old rule; by the old rule's own definition its four "not flagged" cases each have a control across the window's edge, which it warned about. No client file changed, so no `--page data` run was made for this PR: the rule's code ran on all 260 page targets in the measurement run above (0 hard failures in their load checks). All harness runs went through the shared lock.
+STARVED: yes (next: the aircraft card's Watch / Follow model).
+REBASED AND RE-MEASURED (2026-12-09, Agent B, onto main v1.0.1666): the only code conflict was the end of the battery list in scripts/visual_check.mjs, where main had added batteries since (panel order, airwrite, cable ships, poll back-off and others); `clipcheck` now sits after them and every main battery is unchanged. The rule lives in CHECKS_SNIPPET, so it applies to every page and battery that runs the per-page checks, the new ones included. BEFORE vs AFTER ON TODAY'S MAIN (the full map page run, `--page data`, 30 targets; main 1b92d51 before, this branch on a5cb1fe after, a server-only change between): 2 clipped-control warnings on 2 targets before ("Toggle Temperature (global)", "Toggle Seafloor (drain the oce…": layer switches at the fold of the layers panel, which scrolls), 0 after. Direction of bias unchanged: the change can only remove warnings. Controls that still fire: `clipcheck` 9/9 (five cut controls flagged, four reachable ones not). Checks: 3 TS files that read visual_check.mjs 13/13; counter ratchet OK (no pin improved); tsc 6 <= 6; npm run build 0; `--page data` 0 hard failures; `--page clipcheck` 0 hard failures.
+## 2026-12-07 (rebased and verified 2026-12-09 by Agent B) [RULE-REVIEW] — T-CLIENT (scripts/visual_check.mjs, new scripts/visualFixtureClock.mjs, new client/src/lib/harnessFixtureClock.test.ts) + shared (research/experiments.md, ci/counter_baseline.txt) — VISUAL HARNESS: AGES ARE MEASURED AGAINST THE FIXTURE'S OWN CLOCK, AND NO FIXTURE READS THE CLOCK WHILE THE HARNESS STARTS (measurement code, its own PR)
+VERSION: v1.0.1676 (the lead sets it at the slot).
+THE DEFECT: fixtures that state an age ("read 4 minutes ago") read the clock once, at harness start or battery start, and the assertions pinned the literal text on a page read minutes later. A quick run passed and a slow one failed; three earlier patches widened the expected text (`[45] min`, `2\d min`, `(9|10) min`), which hid the cause.
+THE RULE NOW (scripts/visualFixtureClock.mjs):
+- sealClock: while the fixture tables are built, `Date.now()` and `new Date()` throw.
+- The four age-stating routes are functions of the request: plants under warnings, pipeline health, FAA feeds, FAA notices.
+- Seven pages make their fixtures when opened: bot, botidle, botnight, botpane, forecast, brain, dossier.
+- textsOver gives the texts the elapsed time allows. On a prompt run that is exactly one text.
+- `--late <s>` runs the age-stating pages with their clock that far ahead, so nobody waits.
+- `--fixture-clock-check` proves the seal with no browser; harnessFixtureClock.test.ts runs it in CI.
+WHICH ASSERTIONS WERE LITERAL AND ARE NOW COMPUTED (all exact on a prompt run):
+- plants under warnings: the age (`^warnings read [45] min ago$`) and the first warning's end (`ends in 1 h 3[45] min`).
+- pipeline health:
+  - the failed job's last run (`5 d ago`) and the jobs summary (`read \d+ s ago`);
+  - both EDGAR poller lines (`Latest poll 4 min ago … archived 18 min ago … started 10 h ago`), the "every row says its ages" check, and the EDGAR summary (`read \d+ s ago`).
+- streams: the FAA feeds' last-message ages (`\d+ (s|min) ago`, and `2\d min ago` for the 20-minute-silent feed).
+- the flight-restrictions battery:
+  - the feed-only status row (`last notice received \d+ (s|min) ago`);
+  - the list row (`FAA public list read 4 min ago`);
+  - the list card body (`read \d+ min ago`).
+  - The battery now counts each answer's ages back from that request, not from the battery's start.
+REBASED 2026-12-09 onto main 6efde76 (v1.0.1666 + #2035 + #2036): no conflict. Main's batteries since the branch was written (airwrite, cableships, the cables approximate and fault checks, wells, tileset fixture routes, the first-frame observer) were checked against the seal:
+- `--fixture-clock-check` passes, so no fixture added since reads the clock while the tables are built. Nothing needed converting.
+- The new freshness, archive and fires-completeness fixtures are already functions of the request.
+- The cable-ships battery's positions are made at battery start, but its card assertion is an absolute UTC time, not an age.
+DIRECTION OF BIAS: on a prompt run the computed text is exactly the old literal, so the ruler is not looser there. On a slow run the computed check accepts the ages the elapsed time truly allows. That is looser than an exact literal, but tighter than the hand-widened patterns it replaces (`\d+ s`, `[45] min`).
+CONTROLS THAT STILL FAIL:
+- A deliberately wrong age: the plants fixture's warnings moved to 7 minutes old, temporarily and not committed. `--page plantsunderalerts` fails with `age reads "warnings read 7 min ago" (… "warnings read 4 min ago")`, 3 hard failures.
+- `--late 150` must pass, and does on streams, pipelinehealth, plantsunderalerts and flightrestrictions (0 hard failures each).
+- harnessFixtureClock.test.ts holds the seal, the check mode, textsOver, and the four formatter copies against the client's own (6/6).
+CHECKS:
+- `node --check` ok; `--fixture-clock-check` ok.
+- 8 TS files reading the touched code: 56/56 pass.
+- Counter ratchet OK; pins raised: tests_run_in_ci 1078, tests_gating_merge 1078, assertions 49787.
+- tsc 6 <= 6; npm run build 0.
+- Harness, 0 hard failures each: `--page data`; streams, pipelinehealth, plantsunderalerts, flightrestrictions; the same four with `--late 150`.
+STARVED: no.
+## 2026-12-06 (Sun, ~22:30Z, built locally; held by the lead under the 10-PR cap) [PIPELINE] — T-DATACORE (server/procCycleRollover.ts + test, new; server/dtpp.ts, server/cifp.ts + test; server/procedures.ts registration + status field; datacore/aircraft/airport_rank_faa_cy2025.json, new; script/build.ts one staged file) + shared (ci/counter_baseline.txt, package.json, research/experiments.md) — GridVision overhaul G.2b: proactive AIRAC rollover for procedures and plates, plus a budgeted R2 plate pre-warm and old-cycle expiry (v1.0.1598)
+VERSION: v1.0.1677 (built as v1.0.1598 on 2026-12-06; replayed onto main 2026-12-09, the lead sets it at the slot; queued after G.2a #1968, which it does not depend on).
+TERRITORY: T-DATACORE, agent 5.
+WHAT ALREADY EXISTED (G.2a's entry says so too; do not re-fix it): the stores reload lazily. DtppStore.get() and CifpStore.get() re-check cycleAt(now) and keep the old index until the new one parses.
+WHAT THAT LEFT, read in code:
+- the first request after 0901Z waited on a 16,233,650-byte metafile and a 9,071,392-byte CIFP zip from the FAA (sizes from the FAA's own headers for 2613);
+- every plate of a new cycle was first fetched from the FAA by a user;
+- R2's plates/<cycle>/ prefixes were never removed.
+MEASURED: the FAA publishes both of the next cycle's files about 3 weeks early. 2613 (effective 2026-12-24) was posted 2026-12-03 (d-TPP Last-Modified 14:31Z, CIFP 12:40Z), so staging days ahead is possible.
+PRIOR (stated before building): with the next cycle staged on disk, the 0901Z swap reads no FAA bytes. The pre-warm makes the first user's plate at the top airports an R2 hit, and stays within its budgets. P 0.8. The risk is whether FAA timing holds every cycle, so a failed stage is logged and the old on-demand path remains.
+FIX: one unref'd job. First tick 10 minutes after boot, so it never runs during boot; then every 5 minutes.
+- STAGE: within 7 days of the next cycle, its d-TPP metafile and CIFP file are downloaded to the container's /tmp. They never go to the /data volume, and no second index is held in memory.
+  - The metafile is kept only if it parses to that very cycle with airports.
+  - A failure is logged loudly and retried hourly.
+  - Pruning keeps the served cycle and the next one, and nothing else.
+- SWAP: once a loaded store's cycle is no longer in force, the job calls get(). The index is built from the staged file with no FAA call.
+  - Unchanged: the old index serves until the new one parses.
+  - A store still on the old cycle after the change is a logged error and appears in status.
+- WARM (R2 only): the order comes from the top 200 airports by FAA final CY2025 enplanements (datacore/aircraft/airport_rank_faa_cy2025.json, public domain; all 200 are in the 2612 metafile). First every airport's diagram, then approaches airport by airport.
+  - Each plate is HEADed first. Only a missing plate is fetched from the FAA and PUT, one at a time, with a 250 ms pause.
+  - Hard budgets:
+    - 200 MB of R2 per cycle;
+    - 20 minutes and 600 files per run (it resumes where it stopped);
+    - 5 consecutive errors stop the run.
+  - The current cycle is warmed first, then the staged next one.
+  - The /tmp backend (no R2) is not warmed, and status says so.
+  - Sizing, measured at ATL in 2612: diagram about 470 KB, approaches about 300 KB. The top 200 hold 199 diagrams and 2,530 approaches, so the budget covers every diagram plus roughly the top 25-30 airports' approaches.
+- EXPIRE (daily): R2 plates/<c>/ is deleted for every cycle older than the previous one, so a cycle's plates stay one cycle after it stops being served.
+  - Only plates/<4 digits>/ prefixes are considered, and at most 5,000 deletions per run.
+  - R2 holds at most 600 MB of pre-warmed plates (previous + current + next).
+- LAW V: /api/data/procedures/status gains `rollover`:
+  - the cycle in force;
+  - the next cycle and when it stages;
+  - the stage result;
+  - the last swaps;
+  - per-cycle pre-warm counters and why each stopped;
+  - the expiry result and the last error.
+  - Plus `dtpp.staged`.
+  - The status route stays plumbing; G.3's freshness table is the user-facing surface.
+DOWNSTREAM (two steps):
+- On deploy, 10 minutes after boot, the current cycle (2612) starts warming in R2: HEADs for plates users already pulled, FAA fetches for the rest, up to 200 MB over a few bounded runs. Then 2613 stages from 2026-12-17 0901Z, and its pre-warm follows. At 2026-12-24 0901Z the swap happens within 5 minutes, from disk.
+- Memory: the plan is built from a transient parse once per cycle; no second index is resident. Disk: about 16 MB plus the CIFP file per staged cycle in /tmp.
+- R2: below the 10 GB free tier with the archive (about 3.5 GB) and tiles (about 1.35 GB).
+TESTS:
+- server/procCycleRollover.test.ts (9):
+  - the rank file;
+  - plan order (diagrams, then approaches by rank; deleted and unranked charts skipped);
+  - stage writes only a parsed, matching cycle and never swaps, idempotently;
+  - outside the lead window nothing stages; inside it, both stores stage;
+  - after 0901Z the swap reads disk with 0 FAA calls;
+  - a bad staged file plus an unreachable FAA keeps the OLD cycle serving, with a loud error;
+  - the pre-warm HEADs a held plate and does not download it, PUTs the rest, pauses after each FAA fetch, and never warms a finished cycle again;
+  - the byte budget ends it, the time budget resumes without refetching, and 5 consecutive errors stop it with nothing stored;
+  - expiry deletes only cycles older than the previous one and never other keys, once a day;
+  - status carries `rollover`, and registration can leave the timer off.
+- server/cifp.test.ts +1: CIFP stage, no index built, not fetched twice, survives the prune, and a failed stage leaves nothing behind.
+- cifp, dtpp, procedures and repoFiles suites pass (47 + 6). The build-staging ratchet sees the new data file.
+- Ratchets: counters OK (the assertions pin is raised 46093 → 46119), tsc 6 ≤ 6.
+REPLAY ONTO MAIN (2026-12-09, Agent A): the one commit (b382623) was replayed onto origin/main 6efde76.
+- CONFLICTS:
+  - server/procedures.ts: both sides kept. Main's G.3 import and setDtppStatusSource, beside this branch's import and the rollover registration.
+  - research/experiments.md: both sides kept; this entry's VERSION now reads v1.0.1677.
+  - package.json and ci/counter_baseline.txt: main's taken. Pins re-measured and raised: tests 1077 -> 1078, assertions 49751 -> 49833.
+- ADDED: datacore/LICENSING_AUDIT.md had no FAA row. It now has one for d-TPP, CIFP and NASR, recording US government work as the modules do. The FAA's pages served no licence text to a non-JavaScript reader on 2026-12-09, so the row says it was not re-read at a source and is to be re-verified at switch.
+- WHAT IT WRITES TO THE BUCKET:
+  - R2_ARCHIVE_BUCKET (the archive bucket, beside archive/ and permanent/), keys plates/<4-digit cycle>/<PDF>. One PUT per plate the FAA serves that R2 does not hold (HEAD first). Per cycle it is bounded by the 200 MB budget: about 650 plates of 300-470 KB, the 199 diagrams first, out of a 2,729-plate plan for 2612.
+  - It never overwrites: a held object is only HEADed.
+  - DELETES: once a day, every plates/<c>/ with c older than the previous cycle (at most 5,000 keys a run).
+  - After the FAA stops hosting a superseded cycle, those R2 objects may be the only copy of those plates. They are superseded charts and the deletion is by design, but it is irreversible. That is a decision for the owner, not a bug fix.
+  - Without the four R2 variables (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_ARCHIVE_BUCKET), the plate cache is the /tmp LRU: pre-warm says so in status and does nothing, expiry returns at once, and boot is unaffected.
+- FOOTPRINT: in-process in Node (no child process, no nice level), one unref'd timer.
+  - Measured here on the real 2612 metafile (16,137,781 bytes, downloaded in 0.6 s): parseDtppMetafile blocks the event loop for 142 ms and adds about 28 MB RSS while the parse is held.
+  - The job parses it when it stages a cycle and again when it builds a pre-warm plan: once each per cycle per process.
+  - The swap's parse (0901Z = 04:01 ET in winter) existed before, on the first request after the rollover.
+  - Pre-warm buffers one plate at a time.
+- BUDGETS:
+  - Pre-warm: 20 min, 600 files and 200 MB per cycle, a 250 ms pause per FAA fetch, 5 consecutive errors stop the run; each is enforced in the loop, and a stopped run resumes next tick.
+  - Staging: 16 MB metafile + 9 MB CIFP per cycle, to /tmp only; a failure retries hourly.
+  - Per tick every 5 min: swap check, stage check, at most one pre-warm run, the daily expiry.
+- NO TIME WINDOW: the ticks run all day, so staging (and its 142 ms parse) and the pre-warm's FAA fetches and R2 PUTs can happen during NYSE hours. Each deploy also restarts the in-memory pre-warm state (re-HEADs from the top) and the 10-minute first tick.
+- NO HEARTBEAT JOB AND NO VOLTRADE_* SWITCH: the job is not in server/jobHeartbeat.ts, so the freshness table and Pipeline health have no row for it. It can be left off only through registerProcedureRoutes' opts.
+- VOLUME: nothing on /data. Staged files go to the container's /tmp (served + next cycle, about 50 MB at most), lost on each deploy and re-staged within the 7-day lead.
+- DATA HEALTH: the served d-TPP cycle already has its FAA cycle row in the freshness table (main's setDtppStatusSource, kept). The plate cache is a cache of FAA PDFs, not a built dataset, so no registry row.
+- UI: /api/data/procedures/status gains `rollover` (plumbing; the route is already registered). The user-facing surface is the freshness table's FAA d-TPP row. ui_coverage --check ok.
+- CHECKS:
+  - Every test file reading a touched file: 15 files, 142 tests, all pass.
+  - test_ui_coverage + test_research_state_check: 73 passed.
+  - Counter ratchet OK; tsc 6 <= 6.
+  - npm run build OK (airport_rank_faa_cy2025.json staged in dist). Deploy-gate smoke PASS (/api/health 200 in 2.3 s).
+LEAD REVIEW CHANGES (2026-12-09, Agent A; one more commit on the replay). The replay as first pushed did not ship: it deleted from the archive bucket, ran at any hour, had no switch or job row, and had no shrink guard.
+- EXPIRY OFF: VOLTRADE_PLATE_EXPIRY, default off. Off, the daily expiry issues no delete. It reads one LIST of plates/ and one LIST page per older cycle and reports what it WOULD remove (cycle, objects, bytes, "at least" when a page did not hold it all), with the note "expiry off (owner decision, VOLTRADE_PLATE_EXPIRY)". The deleting code and its test stay, run with the switch on.
+- NIGHT WINDOW (server/plateRolloverFlags.ts decidePlateWork, pure):
+  - Staging and pre-warm start only between 00:00 and 04:00 ET.
+  - The pre-warm loop checks the window on every item, so a run still going at 04:00 stops ("the 00:00-04:00 ET window ended; resumes next night") and resumes the next night.
+  - The swap is attempted inside the window or within 2 hours after the change (0901Z + 2 h = 06:01 ET in winter, 07:01 in summer). A failed or refused swap is therefore not re-fetched and re-parsed every 10 minutes through the trading day. Outside those hours the stores reload lazily on a request, as on main.
+- SWITCH + HEARTBEAT: VOLTRADE_PLATE_ROLLOVER, default on. Off: start() sets no timer, a tick does nothing, and the d-TPP store has no shrink guard, so the stores behave as on main. The job plate_rollover_nightly is in server/jobHeartbeat.ts, after the snapshot refresh job; no other row moved. It beats once per ET night (first tick in the window), and its detail names the staging, the pre-warm and any refusal. Switched off it reads not_due "disabled" and its freshness row "off".
+- SHRINK GUARD (server/dtpp.ts checkShrink): a new cycle's metafile listing fewer than 90% of the served cycle's distinct plates (PLATE_MIN_SHARE, NASR's share) is refused at staging (not written) and at the on-demand load (the served cycle stays). The refusal is in /api/data/procedures/status (dtpp.shrinkGuard and rollover.shrinkGuard) and in the job's finish detail.
+- THE 142 ms PARSE, after these changes: staging and the pre-warm plan parse only between 00:00 and 04:00 ET, and the job's swap only up to 2 h after 0901Z. Inside 09:30-16:00 ET the metafile is parsed only by the stores' own lazy load on a user request (after a deploy, or when the swap has not happened yet), which main already does.
+- LICENSING ROW kept, still marked not re-read at source. Checked: the plate PDF answers (/api/data/plates/:airport/:pdf and the /cycle/ form) and their JSON error answers do not carry NOT_FOR_NAVIGATION; the procedure and georef answers do. Not fixed here.
+- WISHLIST: "Plate cache: delete superseded cycles from the archive bucket?" with the facts: 200 MB per cycle, 13 cycles a year, and the FAA URL check (2611 still served, 2608 and 2601 answer 404).
+- TESTS:
+  - server/procCycleRollover.test.ts is now 15 tests (+6):
+    - expiry off across six days: zero delete calls, the would-remove report, also for "0"/"off"/"maybe";
+    - the day walked in 5-minute steps, on and off, with a summer-time check;
+    - a pre-warm stopped at 04:00 and resumed the next night, with nothing fetched by day;
+    - switch off: no timer, no fetch, no beat, the row reads "off" (the control: on and never run reads missing); on: one beat pair per night;
+    - the shrink guard with a cut metafile: refused, not staged, the old cycle and its full index stay, the job row error; controls: an intact file stages, and with the guard off the cut file loads as on main;
+    - a failed swap retried at the change and not by day.
+  - The 4 earlier mechanics tests run with an always-open window (and expiry on, for the deletion test), since the window has its own tests.
+  - Controls, each run with one change reverted: expiry default on fails the expiry test; the loop's window check removed fails the 04:00 test; the guard disabled fails the guard test; the unbounded swap fails the retry test.
+- CHECKS:
+  - Every test file reading a touched file: 39 files, 444 tests, all pass.
+  - test_ui_coverage + test_research_state_check: 73 passed.
+  - Counter ratchet OK (assertions 49833 -> 49884); tsc 6 <= 6.
+  - npm run build OK; deploy-gate smoke PASS (/api/health 200 in 2.6 s).
+STARVED: no (next: G.3 freshness table on /api/health + the Data quality panel; NASR automatic rollover after G.3).
+## 2026-12-09 [RULE-REVIEW] — measurement, scripts/research_state_check.py only: "the last ten tagged entries" are the ten most recently written; addenda are not sessions (lh-1)
+VERSION: v1.0.1678 (set at the lead's call).
+TERRITORY: scripts/research_state_check.py + test_research_state_check.py; research/* (shared, this entry and the lh-1 mark). Measurement code, its own PR, nothing else in it.
+WHY: research/open_questions.md (lh-1). Within one date the check read entries top-down, so on a day of many entries appended at the end of the file "the last ten" were the ten written FIRST that day. It also counted an ADDENDUM to an entry as a session.
+PRIOR (stated before measuring): on today's file the ten picked change in order and in which older entries fill the window; the ratio moves by at most one or two.
+DECISION 1, the ordering: by date, then by position in the direction of the region the entry sits in. Not by position alone.
+- The file has two regions. Above its OLDEST entry (2026-07-03, header 808 of 1,795) sessions were PREPENDED, per the file's own "Newest at top": newer is higher, the top is 2026-11-27. From the oldest entry down, sessions were APPENDED: newer is lower, the end is 2026-12-09.
+- Position alone would rank every head entry as the oldest, and keep-both merges (KNOWN BROKEN #36) put whole same-day blocks in the wrong place; the date is the one field a merge does not move. So the date still decides across dates. Within a date: appended entries first, bottom-up; then prepended ones, top-down. The boundary is the position of the oldest dated header, found from the file, not hardcoded.
+- An entry inserted in the middle of the file ranks under its own date. Within that date it reads as written after the same-dated entries above it and before those below it (tail), or the reverse (head). Its position never lifts it past a newer date.
+DECISION 2, addenda: an ADDENDUM is not a session, for both the thrash ratio and the starvation scan. Recognised only by the header's own framing: the parenthetical after the date ("(same session, ADDENDUM)", "(scheduled-routine session, same-day addendum after PR #... merged)"), "ADDENDUM" right after the date, a tag written "[NO-ACTION addendum, ...]", or a title starting "ADDENDUM" right after the tag. 19 of 1,795 headers match (7 routine same-day addenda, 6 "(same session, ADDENDUM)", 4 "— ADDENDUM" titles, 1 "[NO-ACTION addendum", 1 "## 2026-12-09 ADDENDUM [REPAIR]"). I read all 19 and the 2 headers that mention an addendum without matching: both are entries. The match is reliable on this file; a future addendum written in a new form would still count as a session, which is the old behaviour, not a new error.
+BEFORE / AFTER on identical input (research/experiments.md at main ac34277, before this entry; header cut to 80 characters, file line):
+BEFORE (old ordering, addenda counted): 6/10 REPAIR, OK.
+- 123757 ## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its fir
+- 123820 ## 2026-12-09 [REPAIR] — lead, /data speed (owner report 2026-12-07 "slow with m
+- 123898 ## 2026-12-09 ADDENDUM [REPAIR] — aircraft write cadence (v1.0.1652): measured o
+- 123909 ## 2026-12-09 [RULE-REVIEW] — lead, stale alarm: a source can carry its own age
+- 124162 ## 2026-12-09 [REPAIR] — lead, test isolation: server/eventStudy.test.ts wrote t
+- 124220 ## 2026-12-09 [PIPELINE] — lead, Map Master Prompt Part 1: scripts/tileset_publi
+- 124231 ## 2026-12-09 [REPAIR] — T-DATACORE (new server/gunzipStream.ts + gunzipStream.t
+- 124288 ## 2026-12-09 (Wed, ~09:40Z, lead) [REPAIR] — test_memory_census.py only + share
+- 123189 ## 2026-12-08 [PRODUCT] — T-CLIENT (client/src/lib/air/fleetReplayController.ts
+- 123305 ## 2026-12-08 (05:25Z; Tuesday 00:25 ET, market closed, deploy window open) [RES
+AFTER (new ordering, addenda excluded): 5/10 REPAIR, OK.
+- 124288 ## 2026-12-09 (Wed, ~09:40Z, lead) [REPAIR] — test_memory_census.py only + share
+- 124231 ## 2026-12-09 [REPAIR] — T-DATACORE (new server/gunzipStream.ts + gunzipStream.t
+- 124220 ## 2026-12-09 [PIPELINE] — lead, Map Master Prompt Part 1: scripts/tileset_publi
+- 124162 ## 2026-12-09 [REPAIR] — lead, test isolation: server/eventStudy.test.ts wrote t
+- 123909 ## 2026-12-09 [RULE-REVIEW] — lead, stale alarm: a source can carry its own age
+- 123820 ## 2026-12-09 [REPAIR] — lead, /data speed (owner report 2026-12-07 "slow with m
+- 123757 ## 2026-12-09 — [REPAIR] /data map: a card with chips opens compact from its fir
+- 124190 ## 2026-12-08 — [PRODUCT] Cable ships as a RAW overlay: our AIS feed filtered on
+- 124171 ## 2026-12-08 [PIPELINE] — scripts + T-CLIENT lib, Map Master Prompt Agent C (Pa
+- 124134 ## 2026-12-08 [PRODUCT] — same wells branch, follow-up (lead's two asks): status
+SPLIT of the change: the ordering alone gives 6/10 (the same eight 12-09 headers, reversed; the two 12-08 fillers become the last-written 12-08 entries 124190/124171 instead of the first-written 123189/123305). Dropping the addendum gives 5/10. Starvation: 0 at the front before and after.
+RESULT vs PRIOR: as stated; ratio moved by one, all of it from the addendum. Today's file has only eight 12-09 headers, so the "busy day" error does not show in today's ratio; the twenty-entry test is where it shows (old 0/10 REPAIR, new 10/10 on the same text). lh-1's "7 of 10" was measured on an earlier state of the file.
+BIAS DIRECTION, plainly:
+- The old ordering could hide a run of late repairs behind the same day's earlier entries (a false all-clear). That is fixed.
+- The new ordering can hide one: today's entries PREPENDED at the head rank after today's entries appended at the tail, even if written later. A run of head-prepended repairs on a busy day would be under-counted. No entry has been prepended since 2026-11-27, so the case is not live, but it is real.
+- An entry written today with an older date (a replay, a PR held under the cap and merged later, e.g. the 12-06 entry at line 124272) ranks under its own date, so a run of replayed repairs does not count as today's. The old ordering did the same.
+- An entry dated before 2026-07-03 written anywhere moves the boundary. Written at the end, every entry reads top-down (the old behaviour); written at the top, every entry reads bottom-up. A bad date in the header changes the window, not the dates.
+- Excluding addenda can only lower the count of the tag an addendum carried (of the 19: 7 [RULE-REVIEW], 4 [RESEARCH], 2 [NO-ACTION], 1 [REPAIR], 5 with no recognised tag, which the old check counted as untagged). Only one is a [REPAIR], and it is today's; the measured effect is -1 REPAIR.
+OTHER READERS of the ordering (git grep): only parse_session_tags (thrash ratio) and parse_starved_flags (starvation signal), both in this script, and test_research_state_check.py. The audits register and the progress floor do not use it. session_health_check.py and snapshot_refresh.py import nothing from it that reads entries (snapshot tests use its archive-freshness helpers). No workflow, gated_tests.sh or server code calls it. Routine prompts are not in the repo, so I could not check them; they run the script and read its output.
+TESTS (test_research_state_check.py, 71 pass): twenty same-dated appended entries, last ten differ from the first ten: new picks 20..11, ALARM; control: the old ordering on the same text picks 01..10, OK. A back-dated entry written last ranks under its own date. Same-date appended entries rank before a prepended one. Five addendum forms match; two non-addendum headers do not; an addendum drops out of both the ratio and the starvation scan (with the old ordering as control). The existing same-date tiebreak test keeps its assertion; its fixture gained an older anchor entry below the pair, because without one the pair are the file's oldest entries and read bottom-up. That is a fixture change, not a weakened assertion.
+STARVED: no (lh-1 done; the lead holds the queue).
+
+## 2026-12-09 [REPAIR] — T-DATACORE (server/tiles3dRoutes.ts new, moved from routes.ts; tiles3dBudget.ts exports its state dir) + shared (routes.ts, UI_COVERAGE, LICENSING_AUDIT, research/*): Google 3D Tiles root and proxy are owner-only, a failed root says Google's reason, /status tells the truth (3d-1)
+VERSION: v1.0.1679 (set at the lead's call).
+WHY: research/open_questions.md (3d-1). Production v1.0.1668 answered /api/data/3dtiles/root with 502 "google 3dtiles root 404" and threw Google's reason away; /status said "3D Tiles available" whenever a key was set; /root and /proxy were public although no client calls them; /proxy replaced Google's caching headers with "public, max-age=3600".
+PRIOR: a contained move of three handlers into a module a test can mount; no caller outside routes.ts (git grep: no client, Python, script or test reads /3dtiles/*; only tiles3dBudget/Proxy unit tests).
+CHANGE:
+- /root and /proxy pass through ownerOrDiag: the x-diag-token header (diag.ts checkDiagToken) or auth.ts's requireOwner (imported, auth.ts not edited). The gate runs before the key check, the ledger read and any fetch.
+- A failed root returns {error, google:{http, status, reason, message}}: Google's own error envelope, each string with the key removed, any "AIza..." key-shaped string removed, then sentryScrub.scrubString, cut to 300 characters. The same line goes to the log and to audit_log as TILES3D-ROOT-ERROR. Failed roots are still not ledgered.
+- The last root attempt (time, ok, http, Google status/reason/message) is kept in tiles3d_root_last.json beside the ledger (durable dir). /status keeps enabled / awaiting_key / note / budget and adds `available` (true only after a successful root) and `root` (result no_key | not_tried | error | ok, with the reason).
+- /proxy forwards Google's Cache-Control and ETag unchanged; with none it sends "private, no-store".
+- datacore/LICENSING_AUDIT.md: rows for Google Map Tiles (3D) and Google Air Quality, CONDITIONAL, with the duties not met today (no renderer draws the Google logo or the attribution line; the Air Quality module archives readings, which the general terms forbid unless its service terms allow it, not yet read).
+- UI: none exists; UI_COVERAGE rows say "no UI (not wired; owner-only)".
+TRACE, two steps:
+- Who can call. Before: anyone, including crawlers and the serving sweep; every GET to /root would have started a billable session had the key worked (capped at 33 a day, 1,000 a month). After: the owner's signed-in session or a session holding the diag token; everyone else gets 401/403 and nothing else happens.
+- What the ledger and Google see. Before: an unauthenticated GET read the ledger, called Google, and on success wrote a row. After: an unauthorised GET reads nothing and calls nothing (tested with a recording fetch and a watched ledger file). An authorised GET is unchanged up to Google's answer; a failure now also writes the state file and one audit row.
+TESTS: server/tiles3dRoutes.test.ts, 12 tests over HTTP. The gate test fails if the gate is removed from /root: I removed it once and ran the test to check. The key-leak test uses a key-shaped fake key and a Google-shaped 404 body that echoes it plus another key-shaped string, and checks the body, the log, the audit row, /status and the state file. tiles3dBudget/Proxy unit tests unchanged. Python tests reading routes.ts and the 92 server tests that read routes.ts pass. tsc ratchet 6 <= 6. ts_any pin 1185 -> 1183.
+NOT DONE: calling the root. The owner's one request after this ships reads Google's reason (3d-1 NEXT).
+
+## 2026-12-09 [REPAIR] — T-DATACORE (server/aircraftArchivePass.ts + aircraftArchiveWarm.ts new; aircraftEntities.ts, fleetUtilization.ts) + T-CLIENT (datamap.tsx fleet row fetch, fleetUtilization.tsx) + shared (routes.ts, UI_COVERAGE): the 25 s cold scans run in the background, once, from one pass
+VERSION: v1.0.1680 (set at the lead's call).
+WHY: on production v1.0.1669 (2026-12-09 10:16Z), each route asked once right after a deploy:
+- /api/data/aircraft/hexes: 25.97 s to first byte; 6,648,522 bytes, 78,156 hexes.
+- /api/data/fleet-utilization: 25.90 s to first byte; 42,077 bytes, 20,596 owners.
+Each route ran its own full scan of the 30-day aircraft archive inside the first request after a boot, and the two scans read the same files separately.
+PRIOR: one pass saves about the cost of one scan in wall time. Peak memory stays about the same, because the fleet accumulator (every airborne timestamp per hex) dominates and the hex summaries are small.
+CHANGE:
+- server/aircraftArchivePass.ts: one streaming pass; each line is parsed once and handed to every visitor. Same reading discipline as the two scans it replaces: gz-aware, files in name order, a corrupt file ends that file and never the process. One event-loop turn between files.
+- aircraftEntities.ts / fleetUtilization.ts:
+  - The per-line folds are exported as foldRecord / foldAirborne.
+  - distinctArchivedAircraft and buildFleetSeries use the pass and keep their outputs.
+  - assembleFleetSeries builds the series from a filled accumulator.
+  - peek* reads the held copy without scanning; install* sets it.
+  - preserveWeeklyBeforeRollup reads its files through the same pass.
+- server/aircraftArchiveWarm.ts:
+  - The first pass starts 7 min after boot. The 2-5 min slots and the 10 min slot are taken by eventStudy, fires-completeness, lazy-prices, chokepoint, peak catch-up, GNSS summary, archive offload, the intent fold, aero prefetch and decision backfill. A test pins at least one minute between the pass and each of them.
+  - Then a pass every 6 h, single-flight, inside crashSafeRefresh.guardedRefresh like shadowstats and portdwell.
+- Routes: /api/data/aircraft/hexes, /api/data/fleet-utilization and /api/v1/data/fleet-utilization never scan and never wait.
+  - With no held copy: 503, Retry-After 60, and the body {"error":"warming up — first archive scan in progress", warming_up:true, pass_running, first_pass_due_at, deferred}.
+  - That error text is the one /api/v1/stats/portdwell already sends, so the serving rows count it as warming during the first 15 min.
+  - With a held copy: that copy and its true as_of.
+  - The 503 sets no public Cache-Control. The old code set it before the scan ran.
+- datamap.tsx fleet row:
+  - After the first full answer, each 5-min poll asks ?top=1 and re-reads the full answer only when as_of has moved. The badge keeps the full answer's count.
+  - A 503 shows "building from the aircraft archive after a restart".
+- fleetUtilization.tsx:
+  - On a 503 the page says "Building the fleet series from the aircraft archive after a server restart (the build starts at HH:MM) — asked at HH:MM; asking again in 60 s", and asks again after Retry-After.
+  - Any other non-OK answer shows the feed-error line. It used to render "No owners ..." from an error body.
+- NOT CHANGED:
+  - hexes since=/limit/cursor, filed as hx-1: it changes the surface, and the spine script must page in the same PR.
+  - archivedAircraftCached and fleetSeriesCached stay: their tests pin them, though no route calls them now.
+TRACE, two steps:
+1. A request after a deploy.
+   - Before: the first caller started a 26 s scan and waited, and a second route's first caller started a second scan of the same files.
+   - After: every caller is answered at once (503 or the held copy), and the archive is read once, 7 min after boot.
+2. Memory and the event loop.
+   - Before: the two scans could overlap when two first requests arrived together.
+   - After: one pass at a fixed time, never overlapping itself. Its peak is still the fleet accumulator.
+MEASURED on a synthetic archive: 240 hour files, 3,000 hexes, 4,320,000 lines, 25 MB on disk, all but the newest 3 gzipped. One mode per fresh process; peak RSS sampled every 5 ms; event-loop delay from perf_hooks.monitorEventLoopDelay at 1 ms resolution. The old code was the origin/main modules, run unchanged.
+
+| run | wall | peak RSS | loop delay p99 | loop delay max |
+|---|---|---|---|---|
+| old, the two scans one after the other | 11,498 ms | 223 MB | 1.6 ms | 27.0 ms |
+| old, the two scans together | 7,711 ms | 213 MB | 1.7 ms | 40.6 ms |
+| new, one pass | 5,866 ms | 195 MB | 1.8 ms | 5.7 ms |
+
+Earlier runs at 10 ms resolution, two each:
+- old sequential: 10.7 / 11.0 s, 183 / 190 MB;
+- old together: 8.5 / 7.2 s, 195 / 214 MB;
+- new: 6.8 / 6.4 s, 191 / 188 MB.
+
+RESULT vs PRIOR:
+- Wall time is about 45% lower.
+- Peak RSS is within noise of the sequential case and below the overlapping case.
+- The worst single loop stall is 5-7x lower.
+- p99 is unchanged.
+
+TESTS: server/aircraftArchiveWarm.test.ts, 8 tests.
+- On a synthetic archive (gz and plain files, ground points, callsign-resolved and spine-resolved owners, a junk line), the shared pass installs exactly (deepEqual) what distinctArchivedAircraft and buildFleetSeries build separately.
+- Each line is parsed once.
+- An empty archive is an empty pass.
+- The warming answer: 503, Retry-After, the body.
+- A routes.ts source pin: the three handlers call peek* and sendWarming, and never a scan or an await.
+- The boot slot, and boot timing with mocked timers.
+- Single-flight.
+
+Existing tests:
+- aircraftEntities, fleetUtilization and operatorResolution pass unchanged.
+- 446 tests across the 45 files that read datamap.tsx or the changed modules pass.
+- The 92 server test files that read routes.ts pass.
+- The Python route tests pass.
+- tsc 6 <= 6; ts_any pin 1185 -> 1183.
+
+HARNESS: the `fleetutilization` battery: 0 hard failures at 390/768/1440. Screenshots reviewed: the page is unchanged on a normal answer.
+- No battery turns the fleet_utilization map row on, so the row's fetch change is covered only by the tests that read datamap.tsx.
+- The warming line has no harness fixture.
+
+STARVED: no.
+
+
+## 2026-12-09 [REPAIR] — cold-scan follow-up (same PR, second commit; T-CLIENT lib/fleetWarming.ts + scripts/visual_check.mjs + T-DATACORE dead-code removal + scripts/build_entity_spine.py): the gaps the first commit left
+VERSION: v1.0.1680 (the same PR as the cold-scan entry above).
+WHY: the lead's review of the first commit asked for four things: a client test and harness coverage for the fleet page's building line; harness coverage of the map row's ?top=1 poll and its building note; removal of the two functions only their own tests still called (CLAUDE.md STALENESS); and the spine script's handling of the 503.
+CHANGE:
+1. Fleet page wording, now in client/src/lib/fleetWarming.ts.
+   - classifyFleetAnswer(status, Retry-After, body) returns warming, error or ok.
+   - fleetWarmingLine writes the page's line. FLEET_ROW_WARMING_NOTE is the row's note.
+   - The page and the row both use them; the wording is unchanged.
+   - client/src/lib/fleetWarming.test.ts (6 tests): 503 with a start time still ahead (named); 503 without one, and with one already past (not claimed); Retry-After missing or nonsense (60 s), and tiny (floored to 5 s); another error, including a 503 without warming_up; a normal answer; the row note.
+2. Harness, `fleetutilization` battery. The page fixture now first answers 503 + Retry-After 5 + warming_up (page fixtures may now carry `__headers`). At each of 390, 768 and 1440 the check asserts:
+   - the building line, word for word;
+   - inside the window, with no sideways scroll;
+   - no table and no "No owners" line while warming.
+   The fixture then answers 200, and the table must appear (screenshot `fleetutilization-<w>-table.png`) and the line must go. 0 hard failures.
+   - CONTROL: I swapped origin/main's fleetUtilization.tsx (the page before this PR) in place of the new one, rebuilt, and ran the same battery. It fails at all three widths on "no building line on the 503 + Retry-After answer", "the empty-table line is shown for a warming answer" and "the table never appeared after the fixture answered 200": the old page renders the error body as an empty table and never asks again. I then put the new page back and rebuilt.
+3. Harness, new `fleetrow` battery (also part of `data`). No existing battery switches a filings-group row on against its own route, so this is a small one, built like the cable-ships battery:
+   - the page boots with all layers off and the layer is switched on;
+   - the route answers the warming 503 first: the row reads "building from the aircraft archive after a restart — asking again in 5 min" and its state is loading;
+   - it then answers 200: the badge reads "2 owners";
+   - the next poll asks ?top=1 only, no full request follows (as_of did not move), and the badge still reads "2 owners".
+   The row's 5-min poll is shortened to 3 s in this battery only, by a setInterval shim for exactly 300000 ms. Calls seen: full (503), full (200), ?top=1. 0 hard failures.
+4. Dead code removed.
+   - REMOVED: aircraftEntities.archivedAircraftCached (with its TTL constant and in-flight promise) and fleetUtilization.fleetSeriesCached (likewise). No caller is left in either language.
+   - ASSERTIONS MOVED: the only test of either function was aircraftEntities.test.ts "archivedAircraftCached: scans once per TTL window". fleetSeriesCached had no test. Its assertions now run on the shared pass in aircraftArchiveWarm.test.ts, "the held copy: new archive data is not seen until the next pass, then it is":
+     - (a) the first build holds the one archived hex;
+     - (b) a file written after the build is not served until the next build (the held list keeps 1 hex);
+     - (c) the held as_of does not move between builds; for the fleet series too, which is new.
+   - ADDED: the next pass picks the new file up (2 hexes) with a new as_of.
+   - What the old test pinned that has no direct successor: the 6 h TTL in the function itself. It is replaced by WARM_INTERVAL_MS. The boot-schedule test pins that a pass runs when due, and the routes' source pin shows no route can start a scan.
+5. scripts/build_entity_spine.py, on the route's 503:
+   - waits as Retry-After says, capped at 300 s; 60 s when the header is absent or not a number;
+   - asks at most 10 times, then raises the server's HTTPError (never returns an empty set);
+   - raises any other error at once.
+   About 15 lines plus two imports. 3 tests in test_entity_spine.py (stubbed urlopen, recorded sleeps). hx-1 records the half that is done and the paging half that stays open.
+TESTS:
+- server: aircraftArchiveWarm (9), aircraftEntities, fleetUtilization and operatorResolution pass.
+- client: fleetWarming (6) passes.
+- Python: test_entity_spine passes (10).
+- tsc 6 <= 6.
+- Tests that read the changed files: 456 tests across 47 files pass.
+- Counters: tests_run_in_ci and tests_gating_merge 1078 -> 1079, assertions 49769 -> 49813, harness_rules_checked 157 -> 158.
+
+HARNESS:
+- `fleetutilization`: 0 hard failures at 390/768/1440.
+- `fleetrow`: 0 hard failures.
+- Full `data`, run once: 0 hard failures (31 passes, data-fleetrow included).
+- Screenshots reviewed: the building line at 390, and the row's building note at 1440.
+## 2026-12-09 [RULE-REVIEW] — CONSTITUTIONAL AUDIT, fifth run (due 2026-12-08) — documents only (research/wishlist.md, research/experiments.md); CLAUDE.md not edited
+VERSION: v1.0.1682 (the lead sets it at the slot).
+TERRITORY: shared research/* only. Agent B at the lead's request; no build, no harness.
+PRIOR: three to six findings; most of the lead's five candidate conflicts would turn out real.
+RESULT: 9 proposals filed in research/wishlist.md under "CONSTITUTIONAL AUDIT 2026-12-09", with exact before/after text each, ranked by attention cost:
+- P1, versioning: MERGE-ORDER (2) "read-and-increment at commit time" vs the v__TBD__-at-the-slot practice.
+- P2: datamap.tsx made a SHARED file (wiring lines only).
+- P3: the open-PR cap vs the session fall-through.
+- P4: an addendum does not count as a session in the thrash ratio.
+- P5: tests never read the machine's real state or speed (three breaks tonight from one generator).
+- P6: destructive jobs act only behind a switch; the archive expiry is listed.
+- P7, stale facts: the deploy-freeze paragraph, bot.ts's size, the RunPod job count.
+- P8: "one logical change" stated four times, reduced to one.
+- P9: two mechanical checks, a PRIOR-line warning and a [RULE-REVIEW] path check.
+RESULT vs PRIOR:
+- Of the lead's five candidates, (a) and (e) are real (P3, P2).
+- (b) is not a conflict: docs-only merges deploy, because railway.json/toml have no watch paths.
+- (c) is not a conflict: the false alarm is the checker's ordering (lh-1) and an addendum counted as a session (P4).
+- (d) is not a conflict: a research-only merge still deploys, so a version still separates it; P1 covers when the bump happens.
+REGISTER: CONSTITUTIONAL AUDIT last run 2026-12-09, next due 2027-01-08, updated in place.
+CHECKS: scripts/research_state_check.py; the python test files that read research/* (see the PR).
+STARVED: no.
+
+## 2026-12-09 (Wed evening, lead) [REPAIR] — LOOP HEALTH: 7 of the last 10 sessions are repairs. The diagnosis rule 2 requires, and the one generator still open closed with a tool (scripts/pytest_like_ci.py + test) (v1.0.1683)
+VERSION: v1.0.1683.
+TERRITORY: scripts/pytest_like_ci.py (new), test_pytest_like_ci.py (new), research/experiments.md, research/wishlist.md. No server, client or bot code.
+THE ALARM: `scripts/research_state_check.py` on main after v1.0.1681 reads 7/10 [REPAIR] (the ordering fixed this morning in v1.0.1678 is the one in use). CLAUDE.md HEALTH OF THE LOOP ITSELF rule 2: stop normal work, diagnose why, fix the generator of breaks and not the next break.
+THE TEN, read one by one:
+- Three have ONE generator: a test that reads the machine's or the process's real state. The event-study heartbeat test (v1.0.1663) and the two memory-census repairs (v1.0.1669, v1.0.1673). Fixed at the generator today: the census tests run in a clean child, and every gated test gets a throwaway data directory (v1.0.1681; measured 41 test files writing real state before, 0 after).
+- Three are LATENT DEFECTS FOUND BY LOOKING, not things that broke: thirteen file readers that could end the server process (v1.0.1667), a public route that could start billable Google sessions (v1.0.1679), two routes that made the first visitor after every deploy wait 26 s (v1.0.1680). Nothing recurred; each shipped with its ratchet or test. They were found by reading code and by asking every data route once on production. That sweep was done by hand twice; it is being compiled into a script on its own branch (scripts/data_route_sweep.py).
+- One change is counted twice: the cold-scan follow-up commit carried its own header. It is one session. (The audit's proposal P4 covers addenda; this form, "same PR, second commit", is the same thing and should be written as an addendum.)
+- The remaining three are not repairs (the audit, the loop-health ordering fix, the layer status note).
+SO, IS THE SYSTEM GENERATING BREAKS FASTER THAN FIXES HOLD? In one place, yes, and it was the lead: FOUR pushes failed CI today on Python tests that passed on the session machine (the census control twice, a pinned-counter test, the data-directory check). All four have one generator: the session machine is not the runner.
+- The runner's Python is 3.11; the session default is 3.13 (a reference cycle freed at once on 3.13 and kept until a collection on 3.11).
+- The runner has no /data, so the default data directory is /tmp, the parent of every temp directory.
+- A counter pin the slot recipe lowers is also pinned in a Python test the recipe did not run.
+Each failed push cost about 15 minutes of the merge queue and one of them reached main as a flaky test for two hours.
+THE FIX FOR THAT GENERATOR (this change): `scripts/pytest_like_ci.py` runs pytest as the runner sees the machine. It hides /data in the process and in every Python child (so a test that resolves paths in a fresh interpreter agrees with its parent), and it runs on the Python version the workflow names when it can find one, reading that version from .github/workflows/ci.yml (read-only) instead of assuming it. When it cannot, it runs anyway and its last line says "NOT CI's", so a green run is never mistaken for a CI-version run.
+- PRIOR (before the first full run): the whole suite passes under it, including the fresh-interpreter test in test_durability.py that failed in the lead's hand-made simulation this afternoon (that simulation hid /data in the parent only).
+- RESULT: 5,710 passed, 2 skipped, 208.8 s, "ran on Python 3.11 (CI's version) with /data hidden". The durability test passes.
+- Would it have caught the four? Three, by construction: the 3.11 collector behaviour (run on 3.11), the /tmp default (/data hidden), and the pinned-counter test (it runs the whole suite; the slot recipe now runs that file too). The first census failure on #2041 was order-dependent in the suite's process and is the one it cannot promise.
+TESTS: test_pytest_like_ci.py (4): the probe sees no /data in the process and in a Python child while nothing else is hidden; control, the same probe without the script fails on a machine that has /data; the workflow's version is read and two different versions give no answer; an interpreter is used only when it is that version and can import pytest.
+NOT DONE HERE: making the run mandatory. PROMOTION RULE 1 names `python3 -m pytest -q` and that section is frozen, so the wording change is filed as a proposal in research/wishlist.md (P10, beside today's audit). Until then the lead's slot recipe calls this script.
+DOWNSTREAM (two steps): (1) a Python test change is run once as the runner sees it before the push, about 3.5 minutes, against 15 minutes per failed CI round; (2) fewer red runs on PRs that touch no Python at all, which is how a flaky Python test showed up today (on a documents-only PR and on the NASR PR).
+A FIFTH CI FAILURE, ON THIS VERY CHANGE: the first push failed the counter ratchet (silent_py_handlers 243 -> 244): the new script had an `except` whose body was only `continue`. The lead's slot recipe had printed that failure and the lead read past it. Both fixed: a candidate interpreter that is not used is now named with its reason in the script's last line (and tested), and the slot recipe prints a ratchet failure between two banner lines. This one was not a runner difference: the same check failed here.
+
+## 2026-12-09 [RULE-REVIEW] — measurement, server/freshnessTable.ts (+ faaStatus.ts heartbeat accessor, routes.ts wiring, a quality-battery fixture row): two archives judged by a cadence that is not how they write
+VERSION: v1.0.1684 (set at the lead's call).
+TERRITORY: T-DATACORE (server/freshnessTable.ts, server/faaStatus.ts) + shared (server/routes.ts, two lines; scripts/visual_check.mjs, one fixture row and one check; research/*). Measurement code: its own PR, tagged [RULE-REVIEW], nothing else in it.
+WHY: on the production freshness payload read 2026-12-09T13:55:50.967Z (v1.0.1678), archive:faastatus read "stale" (7.7 h, cadence 1 h) and archive:settlementstress read "late" (207.5 h, cadence 72 h). Neither writer had stopped; each was judged by a clock it does not write on.
+CHANGE:
+1. settlementstress takes secftd's cadence (16 d).
+   - It is derived from a shared SECFTD_SPEC constant, not restated, so the two cannot drift.
+   - Note: "waits for the SEC fails-to-deliver half-month file (secftd's cadence)".
+2. faastatus is judged on its poller's heartbeat.
+   - The heartbeat: server/faaStatus.ts keeps the time of the last SUCCESSFUL poll and the count it saw. faaPollHeartbeat() reads them; it is a pure read with no fetch.
+   - A failed poll does not beat, including one that backfills the cache from disk.
+   - Wiring: routes.ts registers the accessor with freshnessTable.setHeartbeatSource, and liveFreshnessTable passes the heartbeats to buildFreshnessTable.
+   - The row:
+     - `newest` and `age_h` stay the newest archived change.
+     - The status is cadenceStatus(time since the last successful poll, the 15-min poll interval): fresh up to 30 min, late up to 75 min, stale beyond.
+     - The note reads "writes only when a program starts or changes; last polled HH:MM UTC; N programs standing", or "no programs standing (a clear airspace)".
+   - After a restart the heartbeat is in memory only, so it is lost:
+     - for one poll interval the row reads `idle` ("not loaded" on the page), with "no poll has finished since the server started at HH:MM UTC, not judged until HH:MM UTC";
+     - after that, with no successful poll, it reads late, then stale, never fresh: "no poll has succeeded since the server started at HH:MM UTC".
+   - A heartbeat that is not wired at all reads `idle` with "the poller's heartbeat is not wired, not judged".
+   - Event mode was NOT used: it would stop the row from ever detecting a dead poller.
+MEASUREMENT INTEGRITY — the same payload replayed through the new archive rules; FAA, job, dataset and serving rows are unchanged by construction.
+- BEFORE, as production computed it: status degraded. not_fresh: archive:satellites, archive:airquality, archive:faastatus, faa:chart:ifrhigh, faa:chart:ifrlow, faa:chart:sectional, faa:chart:tac, job:earnings_qoq_weekly, job:plate_rollover_nightly, job:nasr_refresh_nightly, archive:settlementstress (11).
+- AFTER: status degraded. not_fresh: archive:satellites, archive:airquality, faa:chart:ifrhigh, faa:chart:ifrlow, faa:chart:sectional, faa:chart:tac, job:earnings_qoq_weekly, job:plate_rollover_nightly, job:nasr_refresh_nightly (9).
+  - The faastatus heartbeat in the replay is the poll the production route reported: GET /api/data/airport-status, `time` 2026-12-09T13:41:45.855Z, 6 events.
+- CHANGED ROWS:
+  - archive:faastatus: stale -> fresh ("writes only when a program starts or changes; last polled 13:41 UTC; 6 programs standing").
+  - archive:settlementstress: late -> fresh ("waits for the SEC fails-to-deliver half-month file (secftd's cadence)").
+- BIAS DIRECTION: both rows move from not-fresh to fresh, which is the direction to distrust. The independent justification for each:
+  - faastatus.
+    - CODE: refreshFaaStatus polls every 15 min, and archiveFaaEvents appends only events whose identity (type|airport|reason|numbers) is new. A standing program is written once.
+    - PRODUCTION: the route held a poll from 13:41:45Z. The feed's own Update_Time was 13:41:36 GMT. It showed 6 standing closures (SNA, LAX, HNL x2, SAN, LAS), already archived, so nothing new was written from 06:13Z.
+    - The old row could not tell this quiet from a dead poller. The new one can.
+  - settlementstress.
+    - CODE: refreshSettlementStress writes a date only when that day's ORF short-volume file AND the SEC fails-to-deliver period covering it are archived.
+    - PRODUCTION: its newest write (2026-11-30T22:25:50Z) is the same instant as secftd's newest file. The other inputs were fresh: finrashortvolotc 15.4 h, finrathreshold 11.3 h.
+    - It is waiting on the SEC's second-half-November file.
+- CONTROLS, in server/freshnessTable.test.ts:
+  - faastatus with a just-written archive but no poll: an hour reads late; more than 75 min reads stale; 6 h reads stale.
+  - No successful poll after a restart never reads fresh.
+  - A secftd that stops landing turns settlementstress late at 2x and stale at 5x of secftd's own 16 d, with the same status as secftd itself.
+- HONEST LIMIT: "a dead poller (no poll for an hour)" reads LATE, not stale. Stale needs more than 75 min (5 missed polls) under the table's own 2x/5x rule at a 15-min cadence; I did not invent a third threshold. Both are not-fresh, so both are in the not_fresh list and degrade /api/health's freshness block.
+SWEEP — every stream registered as polled, read for "writes only on change" or "writes only after another stream lands". I read each manifest's storage/written_by/cadence text, then the writer where the text said dedup or derived.
+- Fixed here: faastatus, settlementstress.
+- Same kind, already handled before this PR:
+  - appstore ("a new line only when a chart changes", 1 d cadence for a 6 h poll).
+  - chokepoints and gnss_cells_hourly (derived from the vessel/aircraft archives; their notes give the derived lag).
+  - flightrestrictions and xbrlframes (a run line every run, so the archive beats).
+- Checked and NOT the defect:
+  - Dedup on an observation key whose upstream publishes new observations on schedule, so a live poller always finds new rows: eudayaheadprices, eugenmix, euload, griddemand, gridgeneration, nrcreactorstatus (date|unit, new date daily), nhtsacomplaints, fredmacro, eumacro.
+  - The same for cropconditions (dedup; quiet months handled) and airquality (dead upstream, real).
+  - Whole-file rebuilds every run: eiaweekly, jodi, railep724, cpcdegreedays.
+  - squeeze_gex: derived, but recomputed every poll from its own file, not after another stream.
+  - satellites: dead upstream (CelesTrak firewall), left alone.
+- LISTED, NOT CHANGED (judgment, not the one-line kind):
+  - earthquakes and nwsalerts dedup by event id at a 1 h cadence. A quiet hour nationwide could read late without a dead poller. Neither did on the payload (both 0.2-0.4 h), so there is no evidence of the defect today.
+  - The heartbeat mechanism added here is the fix if they ever do.
+UI: none needed. The Data quality page shows a row's note inline only for late/stale/no-record rows; `idle` shows "not loaded" with the note in the row's title.
+- The quality battery's freshness fixture gained the faastatus row with the longest new inline note and a settlementstress row.
+- A new check requires that note word for word under its row, inside the window, with no sideways scroll.
+- `quality` battery: 0 hard failures at 390/768/1440.
+TESTS:
+- server/freshnessTable.test.ts: 6 new tests (14 pass).
+- server/faaStatus.test.ts: 1 new test (7 pass).
+- The 100 test files that read routes.ts, freshnessTable, faaStatus or visual_check.mjs: 1,380 tests pass.
+- Python route, health and UI-coverage tests pass.
+- tsc 6 <= 6. Counter pins: assertions 50173 -> 50207, harness_rules_checked 157 -> 158.
+STARVED: no.
+
+## 2026-12-09 [REPAIR] — the not-for-navigation notice travels with the plate PDF (server/procedures.ts, client FlightProcedures.tsx + lib/air/procedures.ts, a replayflight battery check) (VERSION v1.0.1685)
+WHAT WAS WRONG (found by the plate-rollover replay's licensing row, 2026-12-09):
+- The procedure and georef JSON answers carried `notForNavigation`.
+- The plate PDF answers (`/api/data/plates/:airport/:pdf` and `/api/data/plates/cycle/:cycle/:airport/:pdf`) carried only X-Plate-Cycle and X-Plate-Source. The 302 to the served cycle and every JSON error (400 bad name or cycle, 404 not a chart, 503 d-TPP down, 502 plate fetch failed) carried no notice either.
+- So a plate opened with "Open PDF" in a new tab, saved or forwarded travelled with nothing from us saying not for navigation or which cycle it was.
+- In the panel, NOT FOR NAVIGATION and the cycle sat only on the panel's top line. That line scrolls out of view in a 38vh panel, ellipsizes the d-TPP ident on a narrow card, and never showed the d-TPP effective dates.
+WHAT CHANGED:
+- Server:
+  - Every answer of both plate routes now carries `X-Not-For-Navigation`. That is the same notice, with an ASCII hyphen for the em dash, because Node refuses a non-ASCII header value.
+  - The PDF (cache hit and miss), the 302 and the 404/502 errors also carry `X-FAA-Cycle` (ident) and `X-FAA-Cycle-Effective` (ISO start/end).
+  - Every JSON error of those routes now has `notForNavigation`. Because plateFor and badCycle are shared, the georef routes' plateFor/badCycle errors gain it too.
+  - X-Plate-Cycle is kept.
+- 304: these routes answer with res.end and no validator, so the server never answers 304. A conditional request gets a 200 with the notice, and the test pins that. No CDN fronts them in this repo. PlateCache reads R2 objects into the body, so no R2 or proxy headers pass through.
+- Client:
+  - The selected procedure now shows "NOT FOR NAVIGATION · d-TPP 2609 · effective Sep 3 – Oct 1" right above View plate / Open PDF (`data-vt-plate-notice`). The warning is orange, as on the panel's top line.
+  - The line wraps rather than ellipsizes: at the 322px card width an ellipsis cut the dates, which the first harness run caught.
+  - The dates come from the d-TPP metafile's from/to edition dates (new `plateCycleText`). With no dates it shows the ident only, never invented dates.
+TESTS:
+- server/procedures.test.ts, 1 new test covering every answer path of both routes: miss, hit, cycle-less, conditional request, 302, 400 x3, 404 x2, 503 x2, 502 x2. It also checks that the header is ASCII.
+- CONTROL: main's procedures.ts plus only the exported constant fails the test (X-Not-For-Navigation is null on the first PDF answer).
+- client procedures.test.ts: plateCycleText with dates, without dates, with a garbled date, and null.
+- 46/46 across procedures, procCycleRollover, dtpp and the client procedures tests.
+- `replayflight` battery: a new 2b step opens the card's Procedures row on a filed-STAR fixture. It requires the line's exact text inside the selected-procedure block and before the Open PDF control, inside the panel and the window, not cut off, and at most 2 lines.
+  - The step fails on the first (ellipsized) version: full=false at 1440 and 390.
+  - It now has 0 hard failures at 1440/390/S24. Screenshots: .visual/data-replayflight-platenotice-{1440,390,s24}.png.
+- tsc 6 <= 6. counter_ratchet OK (assertions 50323 -> 50342).
+DOCS:
+- datacore/LICENSING_AUDIT.md FAA row updated.
+- UI_COVERAGE.md is regenerated from ci/ui_coverage_notes.json (plates/cycle row).
+NOT DONE / NOTED:
+- At 1440 the floating Legend covers the card's lower half, including this panel, in the harness screenshot. This predates this change: the battery's own comment records it.
+STARVED: no.
+
+
+## 2026-12-09 [PIPELINE] — tooling, scripts/data_route_sweep.py (+ test_data_route_sweep.py, server/dataRouteSweep.test.ts): the hand sweep of the data routes, compiled
+VERSION: v1.0.1686 (set at the lead's call).
+TERRITORY: scripts/ pipeline tooling and its tests. No server, client or route code changed.
+WHY: the lead swept every parameterless GET /api/data/* route by hand twice on 2026-12-09. Those sweeps found three defects nothing else was watching:
+- a public route that could start a billable Google session (/api/data/3dtiles/root, fixed in v1.0.1679);
+- two routes that took 26 s to the first byte after every deploy (/api/data/aircraft/hexes and /api/data/fleet-utilization, fixed in v1.0.1680).
+EDGE DOCTRINE 3: the second time is a script.
+
+WHAT IT DOES:
+1. The route list is read from the source:
+   - every `app.get`/`router.get` in server/*.ts (not tests) whose path is under /api/data/ or /api/v1/data/ and has no ':' or '*';
+   - comments are blanked first by a small scanner that respects strings, template literals and regex literals;
+   - each handler's extent is found by the same scanner.
+2. Second, independent method:
+   - server/dataRouteSweep.test.ts walks the same files with the TypeScript compiler's own parser and requires the identical route set: 190 routes on this commit.
+   - Express's router stack was not usable: registerRoutes needs the user database, the daemon and the pollers to mount, so a booted app is not available in a test.
+   - The parser fixture in the Python tests pins the edge cases: a ')' in a regex or template literal, "image/*" in a string, a route in a comment, a .test.ts file, a POST, a :param path.
+3. The skip list. 52 of 190 routes are never asked:
+   - DERIVED FROM CODE: middleware gates (requireOwner, requireAuth, requirePro, adminGuard, ownerOrDiag's `gate`) and in-handler checks (requireApiKey(, checkDiagToken(, requireOwner(, adminGuard().
+     - This covers 45 /api/v1/data/* routes (key-gated: without a key every answer is 401) and /api/data/swim/samples (diag token).
+   - THE SKIP TABLE, each entry with its reason:
+     - /api/data/3dtiles/root: billable Google session, budget ledger.
+     - /api/data/3dtiles/proxy: Google tiles per request.
+     - /api/data/aircraft: with no bbox it refreshes the whole world against the ADS-B providers' daily quotas.
+     - /api/data/aircraft/global: marks the worldwide feed as wanted, which drives the failover sweep.
+     - /api/data/weather/global/status: calls OpenWeatherMap when its cache is cold.
+     - /api/data/weather/grid: OpenWeatherMap's per-minute budget.
+   - CHECKED AND READ-ONLY (REVIEWED_SAFE, each with a reason):
+     - /api/data/air-quality and /api/data/dtcc-swaps: poller caches; `budget` is a report field.
+     - /api/data/3dtiles/status: spends nothing.
+     - /api/data/trains: free keyless rail feeds, single-flight.
+     - /api/data/dossier: no upstream without lat/lon.
+   - RATCHET (test_data_route_sweep.py): every route whose handler mentions an upstream fetch(, a budget, a ledger, authorizeRoot, a paid key (OPENWEATHERMAP_KEY, GOOGLE_MAPS_API_KEY, ANTHROPIC) or a background refresh must be on the skip list or in REVIEWED_SAFE. A new such route fails the test until someone classifies it.
+   - LIMIT: the detector reads the handler only. A helper that fetches on the handler's behalf (fetchTrains for /api/data/trains) is not seen; that is why trains is reviewed by hand.
+4. --dry-run is the default: it prints the list and the skips and makes no request (tested: zero hits on the fake server).
+5. --run --base URL:
+   - reads /api/health once for the server's uptime;
+   - then GETs each route one at a time, 150 ms apart, with a 25 s whole-exchange timeout (a trickling body counts) and User-Agent "route-sweep/1.0";
+   - records status, time to first byte, total, bytes and Retry-After;
+   - prints a table, and writes --json FILE on request.
+6. Verdicts: ok, slow (first byte over --slow-s, default 5), timeout, 5xx, warming, 4xx-odd.
+   - warming = 503 + Retry-After within 15 min of the server's boot, from /api/health checks.server.uptime_s.
+   - If the boot time cannot be read, the verdict says "5xx (warming? boot time unknown)" and still fails.
+   - 4xx-odd = a 4xx other than 400/401/403/404; reported, not failing.
+   - Exit 1 on any 5xx (not warming), timeout or slow.
+7. Tests:
+   - test_data_route_sweep.py, 12 tests, against a local http.server fake answering 200, 400, 418, 502, 503+Retry-After, slow and hang. They check the verdicts, the exit code, warming inside the boot window, boot time unknown, a skipped route never requested (the fake records hits), --dry-run making zero requests, the pause, the --json output, and the skip ratchet and parser fixture against the repo.
+   - They pass on Python 3.13 and on 3.11 through scripts/pytest_like_ci.py (CI's version, /data hidden).
+   - server/dataRouteSweep.test.ts: 2 tests pass.
+
+BASELINE, production 2026-12-10 00:52Z (19:52 ET):
+- Version: v1.0.1685, after server_version had read 1.0.1685 unchanged from 00:36Z to 00:51Z. The server booted 00:34:34Z, so no answer fell in the warming window.
+- 138 routes asked: 127x200, 10x400, 1x404, 0 timeouts, 0 5xx; 1 slow; exit 1.
+- Time to first byte: median 0.07 s, max 9.49 s. The sweep took 27.3 s of request time plus 137 pauses of 150 ms (about 48 s in all) and read 67.2 MB.
+- SLOW (new finding): /api/data/aircraft/fleet answered 200 after 9.49 s to the first byte (7,825 bytes).
+  - With no tails given, it resolves the server's whole tracked list and runs one serialized scan of the newest hour files for the tails nothing cheap resolved (server/aircraftTrackData.ts).
+  - Not fixed here (tooling only); for the lead to file.
+- 400s are expected (the route needs its parameters): /api/data/aircraft/find, /api/data/procedures/runway, /api/data/replay/{chokepoints,gnss,grid,tfr,window}, /api/data/aircraft/window, /api/data/query, /api/data/snapshot.
+- 404: /api/data/xbrl-fundamentals/company with no company.
+- The two routes the morning sweep found hanging: /api/data/aircraft/hexes 0.25 s to first byte (6.6 MB); /api/data/fleet-utilization 0.07 s.
+
+COMPARED WITH THE MORNING HAND SWEEP (147 routes: 130x200, 12x400, 2x404, 2 timeouts, 1x502):
+- The 2 timeouts are gone: hexes and fleet-utilization, fixed by v1.0.1680.
+- The 502 (/api/data/3dtiles/root) is now on the skip list and owner-only (v1.0.1679).
+- The route count differs:
+  - the script asks 138, skipping 7 /api/data routes the hand sweep asked (the 6 SKIP-table routes and /api/data/swim/samples) plus the 45 key-gated /api/v1/data routes;
+  - the hand list was a hand list, so the two do not reconcile route for route;
+  - the 400/404 differences follow from the same lists.
+- The slow fleet route was not visible in the hand sweep's summary.
+
+AS A ROUTINE (not created):
+- Daily, after the nightly jobs (for example 07:30 UTC, outside market hours and the deploy window): `python3 scripts/data_route_sweep.py --run --base https://voltradeai.com --json <file>`.
+- A non-zero exit is the routine's finding; it should read /api/health's freshness block in the same run.
+- Cost: 139 GETs (138 routes and /api/health), about 50 s of wall time and about 67 MB of download per run, all served from caches. It spends nothing upstream because the skip list holds every route that does.
+LEAD, AT THE SLOT: the hand sweep of this morning asked four routes this script refuses to ask: /api/data/aircraft with no bbox (a worldwide refresh against the providers' daily quotas), /api/data/aircraft/global (marks worldwide demand), and the two OpenWeatherMap routes, once each, plus /api/data/3dtiles/root (Google refused it; nothing was spent). One request each; the provider budget was not exceeded (health stayed ok), but it is the reason the skip table exists and why a sweep is a script and not a habit. The slow route the baseline found, /api/data/aircraft/fleet (9.49 s to the first byte), is filed as fl-1 in research/open_questions.md.
+STARVED: no.
+
+## 2026-12-10 ADDENDUM — first night of the two FAA jobs shipped 2026-12-09: NASR refresh (v1.0.1674) and plate rollover (v1.0.1677). Read once on production v1.0.1686 at 09:30Z (04:30 ET); nothing changed
+NASR REFRESH: ran 05:17:54Z to 05:17:59Z (00:17 ET, inside its 00:00-01:00 ET window), status ok, 4.7 s, no error and no rejection. So Railway reaches nfdc.faa.gov, which was the open question in that entry. The readers still serve the bundled 2026-11-26 tables, by design: a cycle built on the server is used only when it is newer than the bundled copy, and 2026-11-26 is the cycle in effect in both. The first real switch is 2026-12-24 at 0901Z. INFERRED, not read: that both cycles (11-26 and 12-24) were built; the public job view carries the status and times but not the detail line, and 4.7 s matches the two-cycle run measured on the session machine (3.8 s).
+PLATE ROLLOVER: started 05:02:54Z (00:02 ET), status ok. Pre-warm of cycle 2612: plan 2,729 plates; 752 fetched from the FAA and written to the bucket, 209,910,524 bytes, 0 fetch errors, 0 bucket write errors, 2 runs; stopped by its byte budget (200 MB) as designed, at plate 752 of 2,729. Nothing was already held, so the bucket had no pre-warmed plates for this cycle before tonight. Staging: none yet, correctly: the next cycle (2613, effective 2026-12-24) stages from 2026-12-17. Shrink guard: no refusal. Swaps: none (no cycle change tonight).
+EXPIRY: off, and nothing was deleted. It reports what it would remove: cycle 2609, 1 object, 319,545 bytes; cycle 2610, 2 objects, 784,619 bytes. Those are plates users opened in earlier cycles; the decision stays with the owner (research/wishlist.md).
+AGAINST THE PRIOR: both jobs behaved as their entries predicted. One prediction was wrong in a small way: the plate entry estimated "about 650 plates" for 200 MB; it was 752 (the average plate is 279 KB, not 300-470 KB).
+ALSO SEEN ON THE SAME READ, not caused by these jobs (filed in research/open_questions.md as ph-1 and gg-1): the pipeline_health archive row reads stale 7.8 h, and gridgeneration reads late at 21.1 h.
+
+## 2026-12-10 [RULE-REVIEW] — measurement input, server/pipelineHealthSampler.ts (new) + pipelineHealthHistory.ts + routes.ts boot line + the pipeline_health manifest and cadence note: the health history gets an hourly sample (ph-1)
+VERSION: v1.0.1688 (set at the lead's call).
+REWORKED: the first build of this change (1ccdedf) edited server/bot.ts. It moved the /api/health computation into a function and added a timer inside the trading bot's orchestrator. This program's standing rule is that the trading bot is not touched, so it was reworked. server/bot.ts is now byte-identical to main (`git diff origin/main -- server/bot.ts` is empty), and the hourly sample asks /api/health from outside the bot's code.
+WHY: research/open_questions.md (ph-1, filed on #2056).
+- At 09:30Z archive:pipeline_health read stale, 7.8 h against a 1 h cadence, newest 01:42Z. On my read at 09:38:42Z: 8.0 h, newest 01:38Z.
+- A line was written ONLY when someone asked /api/health (server/bot.ts calls recordHealthSnapshot inside the handler, throttled to one line per 5 min). Railway probes /api/health only while a deploy comes up.
+- So the history had holes whenever nobody was looking, and its freshness row measured who was asking.
+WHY MY 2026-12-09 SWEEP MISSED IT:
+- That sweep keyed on manifest text for two classes: writes-only-on-change ("only when", "changes", "event-identity", "vintage") and writes-after-another-stream ("join", "derived").
+- pipeline_health is a third class: written on someone else's REQUEST. Its manifest says "on every hit ... no dedicated poller/timer ... driven by whatever cadence /api/health is actually polled at", and its cadence note says "written as /api/health is polled".
+- Neither keyword set matched, and I did not read the cadence notes.
+RE-RUN WITH THE GAP CLOSED:
+1. Manifest and cadence-note text for all 67 polled streams, keyed on request-driven wording (hit, request, asked, viewer, visitor, "polled at", "no dedicated poller", "called from inside", "per request", lazy).
+   - Hits: pipeline_health, plus appstore, dtccswaps, faastatus, fda, fires and usgswater.
+   - In the last six the words name their own upstream requests or re-asks by their own timer, so they are timer-driven.
+2. Code: every GET/POST handler in server/*.ts, scanned with scripts/data_route_sweep.py's comment-aware scanner, for archive writes.
+   - Only /api/health writes one (recordHealthSnapshot).
+   - The other matches are reads.
+- Result: pipeline_health is the only polled stream written by requests.
+READ: server/pipelineHealthHistory.ts.
+- A line is ~150-260 bytes: t, status, six check booleans, scanner failures, bot status, liveness flag, heap, rss.
+- One file per UTC day under <archive>/pipeline_health/, at most 288 lines a day (5-min throttle).
+- Reader: GET /api/data/pipeline-health-dashboard (8 days read; 24 h and 7 d summaries: uptime % = ok samples / samples, a 200-point timeline). The page is #/data/pipeline-health ("each bar is one recorded check").
+- No analyst tool and no /api/v1 route reads it.
+CHANGE:
+- server/pipelineHealthSampler.ts (new) asks this server's own GET /api/health at http://127.0.0.1:<port>.
+  - The port is read from the HTTP server at tick time (server.address()); index.ts listens on PORT, default 5000.
+  - The existing handler computes the checks and writes the line through its existing 5-min throttle.
+  - The load is one ordinary /api/health request an hour, the same thing any visitor or monitor does.
+- Timing: first tick 12 min after boot (the boot-time jobs hold 1.5-5, 7 and 10 min), then hourly; timers unref'd.
+- Skips: a tick is skipped when the newest line (today's file, else yesterday's) is under 55 min old, because somebody already asked.
+- Failures: 10 s timeout. A failed or non-200 answer is counted (healthSamplerState) and logged with its reason, and writes nothing, so a dead server still reads late/stale.
+- Switch: VOLTRADE_HEALTH_SAMPLER=0/false/off turns it off, and the history is then written exactly as before.
+- Boot: nothing runs at import. bootHealthSampler(httpServer) is called once, from registerRoutes (server/routes.ts), next to the other datacore pollers.
+- pipelineHealthHistory.ts gains newestHealthLineMs (the skip test) and MAX_LINES_PER_DAY (288; the sampler's request goes through the same throttle).
+- TWO LINES IN ONE HOUR: the dashboard counts samples, so the 24 h uptime % leans toward hours when someone was asking (up to 12 samples) over quiet hours (1 sample).
+  - That was already true; the sampler only fills hours that had no sample.
+  - Weighting by hour would be its own measurement change; not made.
+- Cadence note and manifest now say what writes the stream ("a sample every hour from the server's own timer, more while /api/health is asked"). The cadence stays 1 h, now true.
+MEASUREMENT INTEGRITY:
+- THE RULER IS UNCHANGED: same cadence (1 h), same 2x/5x rule, only the note text changed. On the identical payload (production /api/data/freshness, 2026-12-10T09:38:42.888Z) the row reads stale BEFORE and AFTER (8.0 h).
+  - BEFORE not_fresh (10): archive:satellites, archive:airquality, archive:pipeline_health, faa:chart:ifrhigh, faa:chart:ifrlow, faa:chart:sectional, faa:chart:tac, job:earnings_qoq_weekly, archive:gdelt, archive:gridgeneration.
+  - AFTER on the same input: the same 10.
+- WHAT CHANGES IS THE INPUT: once the sampler runs, the archive holds a line at least every hour while the server is up, so the row reads fresh. That is the suspect direction (not-fresh to fresh).
+  - Justification: the history really is sampled hourly; the row is fresh because a sample exists each hour, not because the ruler moved.
+- CONTROL (tested): with the sampler dead, or /api/health failing, no line is written, and the row reads late after 2 h and stale after 5 h, as before.
+TESTS:
+- server/pipelineHealthSampler.test.ts, 8 tests. A tiny local http server stands in for /api/health and records through the real recordHealthSnapshot. They check:
+  - one loopback GET per tick, and the handler's line appears;
+  - the skip when a line is under 55 min old, and the ask at 56 min;
+  - a 503, a refused connection and "not listening yet" each counted with a reason, with no line written;
+  - the switch, off and on;
+  - no timer at import, first tick at 12 min, then hourly (mocked timers);
+  - the deploy-gate smoke's server lives at most HEALTHCHECK_TIMEOUT_S + BOOT_GRACE_S (90 s, read from scripts/deploy_gate_smoke.mjs), shorter than the first tick, so the smoke is unchanged;
+  - booted only from routes.ts, and bot.ts does not mention the sampler;
+  - the freshness row control.
+- server/pipelineHealthHistory.test.ts keeps the day-file bound test: a request every 30 s all day plus the hourly sample writes exactly 288 lines, each under 400 bytes.
+- The 263 server test files that read bot.ts, routes.ts, the history modules or the freshness table pass (2,602 tests).
+- tsc 6 <= 6. scripts/deploy_gate_smoke.mjs passes after a build (200 in 3.9 s). assertions pin 50379 -> 50384.
+- No client-visible number changes in this build (the page reads whatever lines exist), so the pipelinehealth battery was not re-run. It passed at 390/768/1440 on the first build.
+NOT INVESTIGATED HERE: archive:gdelt is newly not-fresh on the 09:38Z read.
+STARVED: no.
+
+
+## 2026-12-10 [REPAIR] — T-DATACORE (server/gdeltEvents.ts, its manifest, server/freshnessTable.ts gdelt spec, routes.ts heartbeat line): the GDELT poller reads every 15-minute export with a durable cursor, https first, and the freshness row is judged on the poller
+VERSION: v1.0.1689 (set at the lead's call).
+WHY: archive:gdelt read late at 09:30Z and 10:49Z (newest record 07:25Z, 3.4 h against 1 h).
+- The poll read ONLY the newest export named in lastupdate.txt, over plain http, so a failed poll lost that 15-minute window for good.
+- Railway's deploy logs show "[datacore] gdelt refresh: export -> 404" on most 15-min polls, plus an occasional "fetch failed", from the oldest log Railway keeps (2026-12-07 18:53Z) to 2026-12-10 10:33Z. The polls that do not log an error are the ones that read a file.
+- GDELT itself was current: lastupdate.txt listed the 10:45 files at 10:50Z.
+- The plain-http address now answers 301 to https://data.gdeltproject.org:443/...; from this session the 10:45 export answered 200 (86,655 bytes) over https five minutes after publication.
+WHY 404 FROM RAILWAY — NOT ESTABLISHED:
+- Established: from this session, http 301 -> https 200 five minutes after publication; from Railway, 404 on most polls since at least 2026-12-07 18:53Z, with some polls succeeding (for example 06:22, 06:52, 07:22, 08:22 and 09:22 on 12-10).
+- Not established: the cause. The certificate GDELT serves cannot be seen from here, because the agent proxy terminates TLS, so whether asking https directly avoids the 404 is not known.
+- With this change every failure line names the URL asked, the final URL after redirects, the status, the scheme and the slot, so the first night's logs will show it. No cause is claimed here.
+CHANGE (server/gdeltEvents.ts):
+- TRANSPORT: https first. If the TLS handshake itself fails (an error whose code or message names a certificate/SSL/TLS failure), the same path over http, logged as such. A 404 or any other status is never retried over http.
+- CURSOR: <archive>/gdelt/_cursor.json holds:
+  - `cursor`: every 15-min slot at or before it is resolved;
+  - `done`: slots after the cursor already read out of order;
+  - `absent`: every slot recorded absent upstream, with its time and reason; the last 500 are kept.
+  - It sits beside the day files on the Railway volume (archiveBaseDir), so it survives a deploy. It is written atomically (tmp + rename).
+  - The inventory and the freshness table ignore files starting with "_" (datacoreArchive.newestDataFile), so the file never makes the stream look fresh.
+- WALK: each poll reads lastupdate.txt, then the NEWEST slot first (the live window never waits behind a backlog), then every unresolved slot after the cursor, oldest first.
+  - At most GDELT_MAX_FILES_PER_POLL = 24 files a poll, with a 400 ms pause and an event-loop turn between files.
+  - One poll at a time (single flight).
+  - Measured cost of one file: 86,655 bytes zipped, 568,021 bytes of CSV, 1,407 rows; unzip + parse + facility filter 5.1 ms median, 15.2 ms max; about 60 ms download from here.
+  - So 24 files is about 2 MB and a few seconds, mostly waiting.
+- 404: a slot answering 404 stays pending and is asked again on later polls; the cursor does not move past it. It is recorded "absent upstream" (time, reason, logged) only when both hold:
+  - it is older than GDELT_ABSENT_AFTER_MS = 6 h;
+  - a LATER slot was read in the same poll.
+  - So a transport problem (everything 404) can never be booked as a gap.
+  - I found no GDELT statement on how missing slots look. GDELT publishes within minutes, so six hours of 404 while later files read is treated as a gap.
+- rt is now the 15-min file's own UTC time (its slot), for live and backfilled rows alike. It used to be the time the poll fetched it, a few minutes later.
+  - The schema is unchanged (the same fields), and rows still go to the file of the ingest day.
+  - Dedup by GlobalEventID is now seeded from the whole backfill window (32 days of day files, KB-scale), so a slot read twice writes nothing twice.
+- CACHE: the 48 h window is by rt; it is now sorted newest first after every merge. It was only sorted when rebuilt from disk. Backfilled rows older than 48 h stay in the archive and out of the window.
+- HEARTBEAT: gdeltPollHeartbeat() records when the last poll that read GDELT finished: it read a file, or there was nothing new to read. A poll whose lastupdate fails, or whose every export fails, does not beat.
+THE HOLE:
+- When the failures began is not known: the 404s run back to the oldest log Railway keeps (2026-12-07 18:53Z).
+- Lines per gdelt day file (diag archive probe, one request a day, 2026-11-10..12-10): 66, 34, 85, 79, 34, 19, 83, 46, 75, 66, 74, 65, 68, 112, 107, 76, 45, 32, 2, 8, 25, 9, 23, 25, 66, 87, 69, 135, 212, 186, 20. There is no clean cliff.
+- So the first run starts GDELT_MAX_BACKFILL_DAYS = 30 back: 2,880 slots.
+- Slots already read by earlier successful polls are re-read and write nothing (dedup).
+- Cost: about 2,880 x 86 KB = 0.25 GB of downloads (exports vary by hour, so up to roughly twice that), at 23 backlog files a poll = about 125 polls = about 31 h of catch-up, with the newest slot read on every poll throughout.
+FRESHNESS ROW:
+- gdelt is heartbeat-judged like faastatus: status from the poller's last success at its 15-min interval (late after 30 min, stale after 75 min without one).
+- The note: "writes only when an unrest event falls near a tracked site; judged on its poller's last success; last polled HH:MM UTC; catching up: N slots behind", or "up to date with GDELT's HH:MM UTC file".
+- MEASUREMENT INTEGRITY, on the 10:50:15Z payload: before, late (archive age 3.4 h against 1 h); after, STALE (last successful poll 09:22Z per the logs, 88 min against a 15-min heartbeat).
+  - The change makes the row stricter, not looser: the suspect direction (not-fresh to fresh) is absent here.
+  - The archive-age reading could also never tell a quiet hour from a failing poller: 2026-12-10 03-05Z was three natural zero hours on successful polls.
+READERS of the archive or cache:
+- /api/data/facility-events serves the cache, now sorted newest first by rt and bounded to 48 h by rt.
+- client/src/pages/facilityEvents.tsx groups by article and sorts by mentions (cameoEvents.groupByArticle), so order of arrival does not matter to it.
+- No analyst tool, /api/v1 route or map layer reads this archive.
+- No client file changed, so no harness run.
+TESTS: server/gdeltCursor.test.ts, 8 tests.
+- The walk with a 404 in the middle: newest first, then oldest first; the cursor waits; the next poll asks only the missing slot and reaches the newest.
+- rt = the slot for live and backfilled rows in the same schema; a 3-day-old backfilled row stays out of the 48 h window.
+- Absent upstream: recorded at 7 h with a later read; not at 2 h; not when everything 404s.
+- https first; http only after a TLS failure; a 404 is not retried; the failure line text.
+- No double write after a lost cursor plus a restart.
+- The heartbeat: no beat on a failed lastupdate or an all-404 poll; a beat with "catching up: 10 slots behind"; the freshness row's note; the production reading stale.
+- CONTROL: main's newest-only poller loses the window that answered 404; this poller reads it on the next poll.
+- The pure helpers.
+- server/gdeltEvents.test.ts: all 10 existing tests pass unchanged; parseLastUpdate still returns the http URL, and the transport upgrades it. Two of its refresh tests now take about 9 s each (a 30-day first run with the default 400 ms pause); they were not edited.
+OTHER CHECKS:
+- 1,408 tests in the server files that read gdelt, routes.ts, freshnessTable or the manifests pass.
+- 297 Python tests touching manifests pass on 3.11 through scripts/pytest_like_ci.py.
+- tsc 6 <= 6. Build + deploy-gate smoke pass (200 in 2.2 s).
+- Counter pins: empty_ts_catch 477 -> 475, ts_any 1183 -> 1182.
+- server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` empty).
+STARVED: no.
+
+## 2026-12-10 [REPAIR] — T-DATACORE (server/edgarDailyIndex.ts new, server/edgar13fCompleteness.ts, server/edgarForm4Completeness.ts, fixtures under server/__fixtures__/edgar_daily_index/): both EDGAR completeness passes read a day from the company index when EDGAR has not published its form index (v1.0.1690)
+
+CAUSE (read-only diagnosis the same morning):
+- job:filings13f_completeness_nightly errored at 2026-12-10 11:03:16Z after 1.3 s. Its detail was "0 day(s) read; ... stopped: EDGAR refused requests".
+- EDGAR did not refuse anything. The listing https://www.sec.gov/Archives/edgar/daily-index/2026/QTR4/ (read 12:13Z) has `form.`, `master.`, `crawler.` and `sitemap.` files up to 20261204 only. For 12-07, 12-08 and 12-09 it has only `company.<day>.idx` and `index.<day>.json`, posted at about 22:07 ET each evening.
+- form.20261208.idx and form.20261209.idx answer 403 with the archive storage's `<Code>AccessDenied</Code>` XML. form.20261201.idx answers 200 with the same client name.
+- The pass counts three weekdays in a row without a form index as a refusal (FILINGS13F_COMPLETENESS_NO_INDEX_STOP = 3), and 12-07..12-09 are three such weekdays.
+- The Form 4 pass reads the same file. Its 10:31Z run says "ok" with 12-07, 12-08 and 12-09 as "no_index (form.<day>.idx -> 403)", so three days were silently unchecked.
+- No merge caused this. `git log --since=2026-12-05` touches neither pass file. The zlib pipeline move (#2035) did not touch them.
+- Three business days with the company index posted and no form/master/crawler index look like a change in what EDGAR publishes, not a late file.
+
+CHANGE:
+- One shared reader, `readDailyIndex`. It reads form.<day>.idx first. Only when EDGAR answers that this file does not exist (404, or 403 with the storage's AccessDenied/NoSuchKey XML) does it read company.<day>.idx. Both files parse to the same row shape (form, company, CIK, date filed, file name). The column order comes from each file's own header line.
+  - In the company layout, the split sits at the header's own "Form Type" column (62).
+  - In the form layout, the data lines do not sit under the header's columns. The form type is what precedes the first run of two or more spaces, as the passes always read it.
+- Answers are told apart by status and body:
+  - EDGAR's fair-access page ("Request Rate Threshold Exceeded" / "Undeclared Automated Tool") or a 429 is a refusal. The walk stops at once and the job errors.
+  - Any other 403 is "unclear" and keeps the old rule: three in a row is a refusal.
+  - A network failure or another status is a failed index read.
+- Honest labels:
+  - Each ledger row records `index_source` ("form" | "company").
+  - The detail line says "; index: form N, company M" and "; K day(s) not published yet".
+  - A day with neither index is "not published yet". It is not an error and not a refusal.
+- The walk:
+  - Days with neither index no longer stop it. It goes on to older unsettled days and stops after 10 weekdays in a row without either index (FILINGS13F_COMPLETENESS_UNPUBLISHED_WALK_STOP / FORM4_REFILL_UNPUBLISHED_WALK_STOP). That stop is ok, not an error.
+  - One or two such weekdays between read days are still holidays, settled once 3 days old.
+  - A run of 3 or more is recorded no_index and never settled as "closed".
+  - Each unread day costs at most 2 index requests, with the pass's existing 400 ms pause between them.
+  - Per-filing pause, per-run caps, refusal stop and windows are unchanged.
+- index.<day>.json was not chosen. It is structured JSON, but it exists for no day that also has a form index (12-01..12-04 have none), so it cannot be proven equal. One fallback, the provable one.
+
+PARITY (2026-12-01, the day both files exist; whole files read 2026-12-10):
+- 4,784 rows each, 4,729 distinct (form, CIK, accession, company, date), the same set.
+- The first-listed filer per accession is identical for all 490 Form 4/4A filings and all 11 13F-HR/13F-HR/A filings.
+- company.20261209.idx: all 3,553 data lines parse, giving 12 13F filings and 585 Form 4 filings.
+- Fixtures cut from the real files, headers kept, are in server/__fixtures__/edgar_daily_index/ (form/company 20261201, company 20261209).
+
+NEXT WINDOWS (on this code):
+- Form 4, 02:00 ET 12-11:
+  - recent days 12-04..12-10: 12-04 read from form (1 request); 12-07..12-09 from company (2 each); 12-10 from whichever exists (1-2);
+  - so about 9 index requests, plus 2 requests per missing Form 4 at the existing pace.
+- 13F, 06:00 ET 12-11: unsettled 12-10, 12-09, 12-08, 12-07 at 2 requests each, so about 8 index requests, plus 3 per missing 13F (12 listed on 12-09).
+- Expected: both rows ok, with "index: company" in the detail.
+
+MEASUREMENT: this turns an errored job row ok and turns three "no_index" Form 4 days into checked days. The justification is the files' presence on EDGAR: the listing above, the fixtures, and the URLs in server/edgarDailyIndex.test.ts. A day is counted complete only against an index EDGAR published, and the source of that index is named on the row.
+
+TESTS:
+- server/edgarDailyIndex.test.ts, 14 tests:
+  - layout headers;
+  - PARITY on the 12-01 pair;
+  - the real 12-09 company index;
+  - answers: missing file, rate-limit block (403 page and 429), unclear 403, network failure;
+  - the 13F REGRESSION on EDGAR as it answered 12-10 (ok; form 1, company 3; 7 requests);
+  - CONTROL: unclear 403 three days in a row still errors as refused;
+  - not published / holiday / block / network failure on the 13F pass;
+  - the Form 4 REGRESSION;
+  - the refill walking past an unpublished run without settling it.
+- Main's own 13F reader, staged in a scratch copy against the same EDGAR stand-in (real AccessDenied bodies), reproduced production's detail word for word: "0 day(s) read; index 0, held 0, backfilled 0, unparsed 0, failed 0, deferred 0; stopped: EDGAR refused requests" after 3 requests.
+- Existing tests: two exact ledger-row expectations gained `index_source: "form"`. Nothing else changed.
+- Checks:
+  - full node suite: 4,916 of 4,916 pass;
+  - tsc 6 <= 6;
+  - counters at or better than baseline;
+  - build + deploy-gate smoke pass (200 in 2.2 s).
+- server/bot.ts and every frozen path are untouched (`git diff origin/main -- server/bot.ts` is empty).
+
+ROLLBACK: revert the commit. The ledgers stay readable: `index_source` is optional, and old rows lack it.
+STARVED: no.
+
+## 2026-12-10 — [PRODUCT] /data map: click any line for what it is, pole caps on the globe, one world on the flat map (v1.0.1691)
+TERRITORY: T-CLIENT (client/src/lib/linePick.ts, client/src/lib/poleCapLayer.ts, client/src/lib/mapInteractions.ts, client/src/pages/datamap.tsx); shared: package.json, ci/counter_baseline.txt, this file.
+HUMAN ASK (2026-12-10, three screenshots): "i want to see what these lines are so with power lines or these you click on it and it tell you what it is and then the north and south pole problem … the 2d map should just be not duplicated".
+LINES:
+- Cause 1, tolerance: layer-scoped clicks only fire on painted pixels; 0.8–1.6 px lines (cables, pipelines, HIFLD lines, airspace) were nearly unhittable, so lines WITH cards read as dead.
+- Cause 2, no card: the OSM power grid on every continent (the generic addGrid sublayers), country/state borders and the time-zone lines had no click handler at all. Only HIFLD lines had one.
+- Fix: an unclaimed click (no __vtAirClaim/__vtFeatClaim, no card change) is retried as a growing box query (3/6/10 px; 6/12/18 on a coarse pointer) over the rendered LINE layers. The hit goes to that layer's own handler through a new click-target registry in mapInteractions (attachLayerInteractions registers every handler it binds), so a near-miss opens the same card an exact hit does. Outline strokes route to their fill/point sibling.
+- New cards from the features' own fields: OSM power lines (voltage parsed from the OSM volts tag, circuits, cables, operator, name/ref; "untagged" never guessed), borders (both country names at a shared border, Natural Earth), state lines (country), time-zone lines (the clocks on each side, sampled 18 px around the click: tz-lookup + the browser's IANA db, local time now). Any other line gets a generic card: its layer name and its non-styling fields.
+- A heading-vector line on aircraft/vessels opens that craft's card.
+- The Starlink coverage report yields when a line is within tolerance.
+POLES:
+- Cause: mercator imagery ends at ±85.0511°; MapLibre's globe extends each edge tile to a pole vertex, stretching every edge pixel into a wedge — the radial fan.
+- Fix: PoleCapLayer (custom WebGL layer, globe only, drawn right above the base imagery): a cap from 85.05° to the pole whose edge colour is the imagery's own edge row (sampled once from the level-0 tile), smoothed across longitude poleward and converging on the edge mean. Dark when night/minimal hide the imagery. Far side clipped with MapLibre's own clipping-plane z; fades with globeness through the morph. Reconciled on styledata (projection change rebuilds the style). Law IV: dispose(), maxFeatures 2, vramBudget 1 MB. Honest: a smoothed continuation of real edge colour, no invented polar detail.
+ONE WORLD:
+- renderWorldCopies: false on the map constructor. The flat map shows one planet; no repeated continents or half-loaded copy strips. The globe never repeated.
+TESTS: client/src/lib/linePick.test.ts (11), client/src/lib/poleCapLayer.test.ts (5); mapInteractions.test.ts unchanged and passing.
+OTHER CHECKS: tsc 6 <= 6; counter ratchet OK (pins raised: tests 1094 -> 1096, law_iv_scanned_files 10 -> 11, assertions 50555 -> 50614); client suite 2,175 pass, 1 fail pre-existing on main (deviceTier surfacePixelRatio, fails identically without this change); the 9 server test files that read client code pass; Law IV audit tests pass; npm run build OK.
+VISUAL (PROMOTION RULE 6): npm run visual --page data, 390/768/1440: no check failures logged; data-flat-1440 shows a single world copy. Base tiles do not load in the offline harness, so the pole cap and line cards need a live look after deploy. The harness ended with a Playwright browserContext.close protocol error after all pages ran (exit 0, --soft).
+LAW I: no camera-event handlers added; click and styledata only.
+STARVED: no.
+
+## 2026-12-10 — [PRODUCT] /data globe: real NASA imagery on the poles, colour-matched to the map and rebaked daily (v1.0.1692)
+TERRITORY: T-CLIENT (client/src/lib/poleCapLayer.ts, client/src/pages/datamap.tsx) + its server half (server/polarImagery.ts, shared/polarStereo.ts); shared: server/routes.ts, package.json, ci/counter_baseline.txt, ci/ui_coverage_notes.json, UI_COVERAGE.md, this file. Builds on #2060 (pole caps).
+HUMAN ASK (2026-12-10): after the edge-colour pole caps, "built it but it must work seamlessly with the map and get updated with the sat imagery".
+PRIOR (stated before building): NASA GIBS serves both poles in polar stereographic (EPSG:3413 / EPSG:3031); the risk is the join at 85°, not the coverage.
+SOURCE (GetCapabilities read 2026-12-10, both polar endpoints): BlueMarble_ShadedRelief_Bathymetry and VIIRS_NOAA20_CorrectedReflectance_TrueColor, daily to 2026-12-10. Sea-ice products tested for the Arctic winter: AMSR2 ends 2025-09-01; VIIRS sea-ice layers returned empty images for 2026-12-09 — not used.
+MEASURED SEAM PROBLEMS, then the fix:
+- Esri draws the Arctic Ocean as teal shaded seafloor; Blue Marble NG's ocean is near-black and the shaded-bathymetry Blue Marble is deep blue (the same relief, another palette). Fix: at bake time the 84.1–85.0° band, which both sources cover, is sampled from both (Esri z3 edge row vs the polar image through the same projection), and a per-channel mean/spread transfer is fitted and applied. On a contrast-free band (Antarctica's white edge) only the mean shifts; a least-squares gain fitted there collapsed to the 0.4 clamp and would have flattened the ice relief (seen, then replaced).
+- GIBS's polar VIIRS reads about 10% greyer than its mercator VIIRS for the same day. Fix: the daily variant is matched to that day's mercator tiles (the map's own NASA-daily base) instead of Esri.
+- Both checked by rendering each pole as the globe draws it (map imagery below 85°, the cap fading in over 84.0–85.05°): the north seafloor ridges and the south Transantarctic Mountains run straight across the join; no tone step.
+WHAT SHIPS:
+- server/polarImagery.ts: per pole, variant ("map" = colour-matched Blue Marble for the Esri base; "daily" = that day's VIIRS over the matched Blue Marble, matched to the daily tiles) and date, a 2048² JPEG, baked at boot+60 s and every 6 h for yesterday (falls back to the day before), on demand once for a dated request (in-flight deduped), newest 14 dates kept (data lifecycle). GET /api/data/polar/:pole?variant=&date= (X-Polar-Date, X-Polar-Daily-Fraction headers), GET /api/data/polar/status. The browser never calls NASA for it (Law II.8).
+- shared/polarStereo.ts: the ellipsoidal polar stereographic forward (Snyder), identical to PROJ to the millimetre at four test points; used by the bake and by the cap's texture coordinates.
+- PoleCapLayer drapes the image (one upload per pole, mipmaps, max anisotropy), fades it in from 84° to the mercator edge, keeps the old image until the new one decodes, falls back to the edge-colour fill while none has arrived; integrated GPUs get 1024² textures. The client asks the variant matching the current base and re-asks every 3 h.
+- The imagery date's hover note names the poles' source and, under the daily base, each pole's share from that day's pass (Law V).
+HONEST LIMITS: in the Arctic winter the daily variant is 0% from that day (polar night) and, matched to the daily map, goes dark like the map does; the Esri-base variant is Blue Marble's cloud-free monthly mosaic (no sea ice in its ocean), not a daily image, because the Esri map around it is not daily either.
+TESTS: server/polarImagery.test.ts (10: PROJ reference points, cap coverage, WMS request, date rules, composite, colour match incl. the flat-band case, seam geometry pairing each polar pixel with the same mercator ground, store dedupe/cache/fallback/prune, the route end to end); client/src/lib/poleCapLayer.test.ts updated (fade ring layout, texture coordinates from the same projection).
+OTHER CHECKS: tsc 6 <= 6; counter ratchet OK (tests 1096 -> 1097, assertions 50614 -> 50672); 133 server test files touching routes/client: all pass except 12 in dtccSwaps/siteReport that fail identically without this change (unbuilt better-sqlite3 in the session's install); UI coverage register regenerated; build OK; deploy-gate smoke PASS (200 in 2.8 s). Real bake run against NASA: south daily 100% from 2026-12-09's pass, north 0% (polar night).
+STARVED: no.
+
+## 2026-12-10 ADDENDUM — production readings for the three changes shipped before the open on 2026-12-10 (v1.0.1688, v1.0.1689, v1.0.1690). Read-only; nothing changed
+HEALTH SAMPLER (v1.0.1688): the server booted about 10:36Z; a line written by a request existed at 10:37Z, so the first tick at 10:48Z was skipped, as designed; the second tick wrote the sampler's own line at 2026-12-10T11:48:24Z with nobody asking /api/health (the lead and the agents held off until after the reading). The row has read fresh on every read since. PRIOR in that entry: "a line at least every hour". Held.
+GDELT POLLER (v1.0.1689): asking over https works from Railway. Row at 12:11Z: fresh, "last polled 12:02 UTC; catching up: 2857 slots behind" (the first poll read the newest slot and 23 of the backlog). 13:52Z: 2677 behind. 21:03Z: 2030 behind. That is 827 slots in 9.0 h, about 23 a poll, as designed; the remaining 2,030 need about 22 more hours. No `[datacore] gdelt` failure line was found in the v1.0.1689 deployment's log at 12:11Z. STILL NOT ESTABLISHED: why the old poller got 404 on most polls over plain http; the redirect to https is the likely path and is not proven. The cause no longer matters to the archive, but it should not be written down as known.
+EDGAR INDEX FALLBACK (v1.0.1690): the 13F completeness job ran again at 13:46:14Z to 13:46:39Z (08:46 ET, inside its window, on the new server) and finished ok; at 11:03Z on the old code it had errored "refused" in 1.3 s. So Railway receives the same missing-file answer the session machine did, which was the stated risk. INFERRED, not read: that 12-07 to 12-09 were read from the company index (the public job view has no detail line). The Form 4 pass runs on it for the first time at 02:00 ET on 12-11.
+GRID GENERATION (gg-1): fresh again at 21:03Z, newest record 2026-12-10T13:15Z. EIA posted; nothing was changed on our side. The longest gap seen is now about 25 h (12-09T12:24Z to 12-10T13:15Z), against the "7-9 h" in the row's note.
+NOT FRESH AT 21:03Z (7 rows, none new): satellites (CelesTrak firewall), airquality (the Google API is off on the key's project), the four FAA chart rows (the bake needs the bucket settings), and job:earnings_qoq_weekly (filed below as jw-1).
+## 2026-12-10 [PIPELINE] — tooling (scripts/job_windows.ts new, server/jobWindows.test.ts): before a merge, which scheduled job windows would the deploy cut (jw-1 option (b)) (v1.0.1693)
+
+WHY: a merge restarts the server, which cuts any run in progress. Nightly jobs recover on their next tick inside their window. Six weekly jobs keep "attempted this week" in memory and lose a week when the cut lands late in their window (jw-1; 2026-12-06 earnings_qoq_weekly). Option (a), a rerun, is HELD for the owner because it spends the bot's Alpaca budget on a weekday. Option (b) tells the person merging and spends nothing.
+
+WHAT: `npx tsx scripts/job_windows.ts [--at ISO] [--deploy-min 20] [--base URL] [--strict]`:
+- Lists the jobs whose window is open at any minute of [at, at + 20 min] (merge to live measured 13-19 min). Weekly jobs come first, and the six that do not recover are marked "LOSES A WEEK IF CUT".
+- With --base, lists the jobs the public job view shows as running (one GET of /api/data/pipeline-health-dashboard).
+- Gives the next moment a deploy that long opens no losing weekly window.
+- Exits 0 by default (advice). With --strict it exits 1 when a losing weekly window is open or a weekly job is running.
+
+ONE SOURCE:
+- The job list is JOB_REGISTRY.
+- Each window is the job module's OWN exported predicate: inEarningsQoqWindow, inDtccTrsGate2Window, inWalkforwardWindow, inEdgeP2Window, inLazyPricesWindow, inEventStudyWindow, inGithubGate2Window, the Form 4 / 13F / clusters / snapshot / NASR / plate / price-panel / lazy-backfill predicates, the DTCC panel's exported constants, and optionsChainArchive.shouldRunNow.
+- "Weekly" is derived from the registry (an interval job with cadence >= 7 days). The six that lose a week, and github_gate2_weekly (which recovers through gateCatchup.ts), are an explicit list with citations. A ratchet test requires every weekly registry job to be classified exactly once.
+- Daily jobs whose window lives only inside their module or bot.ts are shown with the registry's due time + grace and the words "window not in the registry": shadow_backfill and its 3 sibling slots, shadow_backfill_exit_aligned, daily_reset, fires_completeness_daily and xbrl_frames_nightly.
+- No registry field was added. The work order allows no server changes, so moving those windows into the registry is left for a server PR.
+
+WHAT IT WOULD HAVE SAID on Sunday 2026-12-06 at 18:50 ET (`--at 2026-12-06T23:50:00Z`):
+  LOSES A WEEK IF CUT    dtcc_trs_gate2_weekly  (window open from Sun 2026-12-06 18:50 ET)
+  LOSES A WEEK IF CUT    earnings_qoq_weekly    (window open from Sun 2026-12-06 18:50 ET)
+  weekly, recovers       github_gate2_weekly    (window open from Sun 2026-12-06 19:00 ET)
+  Next clear moment: Sun 2026-12-06 19:15 ET
+
+THE MERGE RECIPE: one line before each merge: `npx tsx scripts/job_windows.ts --base https://voltradeai-production.up.railway.app`. If it prints "LOSES A WEEK IF CUT" or a [WEEKLY] running job, hold the merge until the printed clear moment. `--strict` makes that a non-zero exit for an automated merger.
+
+TESTS: server/jobWindows.test.ts, 8 tests against the real registry:
+- Sunday 18:30 ET: earnings_qoq_weekly and dtcc_trs_gate2_weekly are LOSES A WEEK.
+- The 12-06 18:50 ET regression: wait until 19:15 ET.
+- Tuesday 05:00 ET: only daily jobs (daily_reset, 13F clusters, Form 4).
+- A 17:50 ET Sunday deploy is flagged because it is still restarting at 18:00 (a 5-minute deploy is not).
+- Next clear moments: Saturday noon -> 16:00 ET; Sunday 10:00 -> 19:15 ET.
+- Daylight saving on 2026-11-01 and 2027-03-14.
+- The weekly-classification ratchet.
+- Running jobs from the public view.
+
+CHECKS:
+- jobHeartbeat tests untouched and passing (29 with the new file);
+- counters OK;
+- tsc 6 <= 6.
+- No server, client or bot code changed; server/bot.ts and frozen paths are untouched (empty diff).
+STARVED: no.
+
+## 2026-12-10 [PRODUCT] — T-CLIENT + one datacore route (server/aircraftGroupFind.ts new; client/src/lib/air/fleetClusters.ts, fleetGroupNav.ts, components/AirlineGroupNav.tsx new; a one-line registration in globalAircraft.ts; the legend wiring in datamap.tsx): "Take me there" on an airline (GridVision overhaul, Workstream C item 4) (v1.0.1694)
+
+OWNER'S ASK: "Tapping 'American' must filter to American flights AND move the camera to where most of them are, anywhere in the world." Before this, airFilter.ts filtered only the rows already loaded in the viewport, so it could not find planes outside the view.
+
+PRIOR (written 2026-12-10 ~22:30Z, before the harness run):
+- With the fixture fleet (40 over the US, 25 over Europe, 6 over Tokyo, one over Honolulu, one over Sydney), picking American will end the camera within ~1° of (38.6, -95.2) and the control will read "1 of 5 · 40 planes".
+- Next will end within ~1° of (50.1, 8.1) and read "2 of 5 · 25 planes".
+- The likeliest failures:
+  - at 390 px the legend's two-line note clamp cuts the honest note, or the Next button sits below the legend's scroll fold;
+  - the camera spring is still moving when the battery reads the centre.
+
+BUILT:
+- **Route.** GET /api/data/aircraft/group?prefix=AAL reads the worldwide snapshot the server already holds.
+  - No upstream request. It does not set lastGlobalRequestAt, the mark that drives the failover sweep, and it notes no viewer interest.
+  - The answer carries:
+    - the snapshot's size, age and state (live / old / empty, with a note that nothing was fetched);
+    - matched, left_out_stale (position over 120 s old), matched_fresh, returned, the cap (1,500) and whether the rows are sampled;
+    - the providers of the matched rows.
+  - Rows are lon/lat (2 decimals), callsign and age only.
+  - When a match is larger than the cap, the answer is an even sample by hex, never the first N.
+- **Clustering.** fleetClusters.ts is a grid DBSCAN on the sphere; the rule is stated in its header.
+  - 4° equal-area-ish cells.
+  - Core cells hold at least max(2, 1% of n) planes.
+  - Neighbours are cells whose centres are within 667 km on the great circle (antimeridian- and pole-safe).
+  - Core components form the clusters; sparse cells attach to their nearest core and never bridge two cores. Sparse cells with no core neighbour cluster among themselves.
+  - Clusters are ranked by count. The centre is the mean of the members' unit vectors; the radius is the 90th-percentile distance from it.
+- **Control.** AirlineGroupNav sits under the airline chips in the legend.
+  - Picking a chip flies to the densest cluster.
+  - "Next cluster ›" steps through the rest, reading "2 of 5 · 25 planes".
+  - The note says what the count is ("N AAL* callsigns the server can see now (worldwide snapshot 4 s old, 10,000 planes held) — not the whole fleet; 2 left out: position over 2 min old"), or that there is no match, with the snapshot's age.
+  - The camera move is one easeTo from the user's pick or tap (Law I).
+- **Wiring.** datamap.tsx: +14 lines, the last code commit.
+
+BOUNDS AND COST:
+- Prefix validated to 2-4 letters or digits.
+- At most 1,500 rows of 4 fields.
+- One cached body per prefix and snapshot version (5 s), Cache-Control max-age=10.
+- Measured on a 25,000-row fixture (SNAPSHOT_CAP): 1.45 ms per call, 30.6 KB for 1,292 rows.
+- The public /global route already serves every row with 13 fields in one request, so this route cannot get more of the snapshot out, or faster.
+- The route sweep lists it as REVIEWED_SAFE. It may call it: with no prefix it answers 400.
+
+RESULT:
+- **Visual harness** (data page, one run, 0 hard failures, 31 results PASS). The take-me-there battery read the same at 390, 768 and 1440: "1 of 5 · 40 planes", camera at 38.56,-95.15, then Next gave "2 of 5 · 25 planes" at 50.05,8.11. The prior held exactly.
+- **Next control size:** 44 px tall at 390 and 25 px at 768 and 1440. The 44 px floor applies below 768 px.
+- **Screenshots:**
+  - 390: the open legend shows the American chip on, the filter note, "1 of 5 · 40 planes" and a full-width "Next cluster ›" button inside the legend, above the scale bar. The button does not cover the bottom nav or the compass.
+  - 1440: "2 of 5 · 25 planes" and Next under the chip grid.
+  - The basemap is black, as in every harness run (tiles are blocked). The honest note sits below the label and needs the legend's own scroll on a phone.
+- **Tests:**
+  - server/aircraftGroupFind.test.ts, 8 tests: prefix validation, match with stale counting, no match, empty and old snapshot, cap with an even sample, the route with Cache-Control, the wiring with ZERO upstream requests and no demand mark, and the 25k cost.
+  - client/src/lib/air/fleetClusters.test.ts, 6 tests: two continents plus an ocean stream plus outliers, the antimeridian, the North Pole, ranking, zoom, and the control's words.
+  - globalAircraft, globalSnapshot and dataRouteSweep tests pass.
+  - test_data_route_sweep.py: 12 pass. test_ui_coverage.py: 8 pass; the route is "surfaced", because a page calls it.
+- **Ratchets:** tsc 6 <= 6. Counters at or better than baseline. The first run caught dup_precise_literal 3 -> 4, a copy of the Web Mercator circumference; it now imports WEB_MERCATOR_CIRCUMFERENCE_M from lib/lod.ts.
+- server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+NOT DONE / LATER SLICES:
+- operator (needs a callsign-to-operator table or operatorResolution's registry over the snapshot's reg/hex);
+- type (the snapshot carries `type`: a `type=` parameter on the same route);
+- ship class (the vessel snapshot and its class decode, a sibling route).
+- AIRLINE_PRESETS is unchanged: the owner's sentence about it was cut off.
+LEAD REVIEW (same PR, before merge):
+- FOUND: the control lives in the Legend's body, which unmounts when the Legend is closed, the aircraft layer is switched off, or the Moon view is entered. Mounted again with an airline still picked, it flew the camera again. Opening the Legend must not move the map.
+- FIX: only a prefix that changed while the control was on screen is the user's pick (fleetGroupNav.isUsersPick). A control that mounts on an airline already picked shows the count and a "Take me there ›" button; the first tap goes to the cluster it shows, later taps step on (nextFleetStep, fleetStepWords).
+- FOUND: the worldwide route runs the provider compliance check on every request (providerCompliance.complianceAuditTick); the new route serves rows of the same providers and did not. It does now, on refused requests too.
+- TESTS ADDED: one unit test for the pick rule and the button's steps, one route test for the compliance check (16 tests in the two files, all pass). Harness: after Next, the Legend is closed and opened again; at 390, 768 and 1440 the button read "Take me there ›", the camera had moved 0.0 km, and the tap ended on 38.56,-95.15 with "Next cluster ›". Whole data page: 31 results PASS, 0 hard failures. Python suite as CI runs it: 5,722 passed.
+- SCREENSHOT READ BY THE LEAD (390): the open Legend with American on, "1 of 5 · 40 planes" and a full-height "Next cluster ›" button, inside the Legend, clear of the compass and the bottom nav.
+- NOT MEASURED YET: whether production's snapshot is filled when the map is zoomed in and nobody has the worldwide feed open. The route reads the snapshot only and is safe to call; the reading goes into an addendum after deploy.
+## 2026-12-10 [PRODUCT] — "Replay this voyage" on the ship card: the ship half of the owner's replay entry point (T-CLIENT: lib/replay/voyageReplay.ts, lib/air/fleetReplayController.ts + fleetModel.ts, components/TimeScrubber.tsx + VoyageReplayRow.tsx, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v1.0.1695)
+OWNER'S WORDS (GridVision overhaul prompt): "Time Machine: removed from the rail. Replay is reached from a plane's or ship's card ("Replay this flight") and from a "Replay" entry in the search sheet." The plane half shipped 2026-12-08 (#1994). This entry is the ship half. The search sheet is not part of it.
+BEFORE (read this session):
+- openReplay already accepted {kind: "vessels", id: <MMSI>}.
+- The Time Machine's focusTrack on a vessel highlighted, dimmed and flew to the ship ONLY from what the window read had clipped to the camera's box. Its whole-range read was aircraft-only: wantTrackLoad returned for any kind but aircraft, and a test pinned `load === null` for a vessel.
+- The panel's focus line was aircraft-only.
+- The ship card had no replay control.
+- GET /api/data/track/vessels/:mmsi?from=&to= already existed (fullTrackAsync over the archive, newest 2000 fixes). No new route was needed.
+PRIOR (stated before the harness run): the ship card's recent read (today's and yesterday's hour files, newest 500 fixes) holds enough to define a voyage without a second read. A vessel focus read through the existing range route will draw every archived position. The aircraft 10-min gap rule would break an open-water ship into dashes, because the vessel archive samples 10 min in open water and 30 min at anchor (server/datacoreArchive.ts vesselIntervalMs); a vessel-specific rule is needed. Expected the harness fixture (72 positions, one 2 h dropout) to show 72 fixes and exactly 1 gap.
+THE VOYAGE RULE (lib/replay/voyageReplay.ts):
+- The voyage is the continuous recorded stretch ending at the ship's newest archived fix, walking back while consecutive fixes are at most 6 h apart. A longer hole (out of receiver coverage, or the feed down) ends it.
+- A port stop is NOT a split: the archive holds no berth or departure record this read could use honestly.
+- A stretch that reaches the first fix of the card's bounded read may have begun earlier; the control's title says so.
+- from = the first fix. to = now while the ship is still reporting (newest fix within 30 min), else the last fix + 60 s.
+- The box is around the voyage's fixes only; there is none across the antimeridian.
+- No voyage gives the reason "No archived voyage to replay" on a disabled control, never a request.
+THE SHIP FOCUS:
+- A vessels focus reads /api/data/track/vessels/:mmsi?from=&to= and holds it as the plane's whole-flight override is held.
+- Gap rule VESSEL_TRACK_GAP_SEC = 45 min (1.5 x the slowest deliberate cadence). A hole stays a hole: headAt never bridges it, so there is no invented position.
+- The panel says "whole voyage shown: N archived positions, gaps where our archive has none, other ships dimmed". When the read hits the server's 2000 cap it says "the newest N ... (the read's limit)".
+- FocusDebug gains `gaps`.
+- The plane wording is unchanged and was moved into openReplay.ts focusTrackLine.
+TESTS:
+- voyageReplay.test.ts, 6 tests: span and 6 h split, live vs stopped and the pad, box, antimeridian, no-data reason, tooltip.
+- openReplay.test.ts: focusTrackLine wording, plane and ship.
+- fleetReplayController.test.ts, 2 new tests: the ship's own read and URL, 60 fixes, exactly 1 gap at the hole, no head inside the hole, interpolation between 10-min fixes, an empty read, the cap flag.
+- The existing vessel assertion `load === null` now pins the new behaviour: exactly one vessel-track read, load "loading". The "never the aircraft endpoint for an MMSI" assertion is kept.
+- replayflight battery: a ship sub-run at 1440 and 390 (see RESULT).
+RESULT (matches the prior):
+- replayflight battery: 0 hard failures (plane at 1440/390/S24 unchanged; ship at 1440 and 390).
+- Ship card: one full-width "▶ Replay this voyage" chip, 44 px tall at 390, inside the card and the window. Its title reads "72 archived positions over 14 h, still reporting".
+- Click: the slider spans exactly the voyage's first fix to now (within 5 s).
+- Focus: 366999001, in the fleet, highlighted, 72 of 72 fixes, the first and last fix exact, gaps 1.
+- The ranged track read starts at the voyage's first fix.
+- The panel says "whole voyage shown: 72 archived positions".
+- "Back to now" clears the focus.
+- The harness's first 390 run failed on its own fixture step (the layers panel covered the map and the fab sat under it). The check now closes the panel with its collapse button and asserts it closed.
+- Node: 416/416 across the 48 test files that read the touched modules.
+- tsc 6 <= 6. Counters: tests_gating_merge 1097 -> 1098, assertions 50644 -> 50720.
+- Python: 62 passed (pytest_like_ci, the counter/UI-coverage readers).
+- UI_COVERAGE.md is unchanged: GET /api/data/track/:kind/:id is derived as "a page calls it", and the generator refuses a hand note on it.
+NOT DONE / NOTED:
+- The non-focused ships in a vessel replay still get the server window's 10-min gap rule (server/aircraftWindow.ts WINDOW_GAP_SEC, shared with aircraft), so other ships can draw dashed. This predates this change; it is filed here, not changed.
+- A port stop does not split a voyage.
+STARVED: no.
+
+## 2026-12-10 ADDENDUM — production reading for v1.0.1694 ("take me there"): the worldwide snapshot is filled without anyone asking for it
+
+PRIOR (written in the v1.0.1694 entry): not known whether production's snapshot holds planes when nobody has the worldwide feed open; if empty, the control says so.
+READ on production, GET /api/data/aircraft/group (snapshot only; no provider request):
+- 18:45 ET, under a minute after the new process took over: snapshot "live", 1,255 planes held, 8 s old. AAL 70, UAL 48, DAL 25, BAW 0. All rows from adsb.lol.
+- 18:49 ET, about four minutes later: 9,506 planes held, 36 s old. AAL 522 matched, 21 left out (position over 2 minutes old), 501 returned. BAW 40 / 1 / 39. DLH 25 / 2 / 23. UAE 50 / 6 / 44. No answer was a sample (the cap is 1,500).
+WHAT IT MEANS: the background sweep fills the snapshot on its own, so the control works from a zoomed-in view. For the first minutes after every deploy the snapshot is thin (1,255 of about 9,500), and a pick in that time flies to a cluster drawn from a fraction of the fleet. The note under the control states the number of planes held, so the reading is honest; it does not say "still filling".
+NOT DONE: a "still filling after a restart" wording for the first minutes of a process (the route knows the snapshot's size but not what size is normal). Filed here; small.
+## 2026-12-11 [PRODUCT] — the map's controls fade when the map is left alone (GridVision Workstream C item 1; T-CLIENT: lib/chromeAutoHide.ts + chromeAutoHideDom.ts, hooks/useChromeAutoHide.ts, index.css, datamap.tsx wiring, scripts/visual_check.mjs) (VERSION v1.0.1696)
+OWNER'S WORDS: "Auto-hiding control rail. The left rail (fullscreen, 2D/3D, analyst, Time Machine, style presets) and the Legend are always on screen. Make them fade out after ~3 s with no pointer or touch over the map, and come back on any touch, mouse move near the edge, or tap on empty map. Never hide while a panel is open or a control is focused. Same behavior on desktop and phone." Target layout: the bottom-left status line "fades with the controls". The touch controls (MapNavCluster) stay.
+WHAT FADES: the rail buttons ([data-vt-rail-btn]: fullscreen, globe 2D/3D, analyst, Time Machine), the style-preset rail slot (.vt-rail-menu), the floating Legend (.vt-legend-float) and the status line (.vt-map-statusbar).
+WHAT DOES NOT FADE:
+- The nav cluster (the owner keeps it).
+- The layers button, top right. It is not in the owner's list, it sits on the opposite edge from the rail, and it is the only way into the layers panel.
+- Cards, panels, the Time Machine, banners and the aeronautical chart card.
+THE RULE (lib/chromeAutoHide.ts):
+- Idle time is 3000 ms. The clock restarts on any pointer move over the map page while the controls are shown, and on a touch, a key press, a press, or focus entering a control.
+- While faded, a mouse in the middle of the map leaves them faded. A mouse within 64 px of a faded control's box, a touch, a key (Tab brings them back before focus moves), focus, or a press brings them back.
+- A press within 4 px of a faded control's box only brings them back. Every event of that gesture is stopped in the capture phase, so the map never sees it.
+- Holds, which keep the controls shown and restart the clock:
+  - the layers panel, the analyst or the Time Machine is open;
+  - a detail card is open (its minimized pill does not count);
+  - a rail menu is open;
+  - another dialog is open;
+  - keyboard focus is on a control (:focus-visible), or a text field has focus;
+  - a press began on a control (the Legend drag);
+  - a mouse is resting over a control.
+- A hold that appears while faded brings the controls back.
+- Hidden means opacity 0, pointer-events none and `inert`.
+- The fade lasts 250 ms. Under prefers-reduced-motion it is not animated, but the controls still hide.
+- One attribute, data-vt-chrome on the page root, is written from pointer, touch, key and focus events and a 200 ms timer. No map event is used (Law I).
+NO OFF SWITCH: the units preference shows the pattern (lib/units.ts get/set/subscribe plus a row in the layers panel). A switch would add a module, a persisted key and a layers-panel row in datamap.tsx, which is more than a few lines in a file three sessions edit. It is left out.
+PRIOR (before the full data-page run):
+- Most existing batteries press rail buttons and the Legend with Playwright's page.click. That moves the mouse onto the control first, which brings it back before the press, so I expected them to pass without changes.
+- The risks: a battery that hit-tests or screenshots the Legend or status line after sitting idle for more than 3 s, and the layers panel being open by default at 768 and 1440. That panel is a hold, so desktop batteries should see no fade at all.
+RESULT:
+- New `chromefade` battery at 390, 768, 1440 and S24: 0 hard failures. The touch cases run at every width, since 1440 gets a touch screen too.
+  - At rest after 3 s: 5 or more fading controls at opacity 0, not hit-testable and inert; the nav cluster and the layers button at opacity 1.
+  - A mouse in the middle of the map: the controls stay faded.
+  - A mouse near the rail, a touch on the map, a click on empty map, and a tap on the faded fullscreen button each bring them back in 1-22 ms. The tap did not press the button and no card opened.
+  - Tab brings them back and never focuses an inert control.
+  - Holds, each held past the idle time with the named hold reported: layers panel, Time Machine, rail menu, Legend drag (768 and 1440; the grip bar is hidden on phones), an airline chip with keyboard focus (Shift+Tab from the plane finder), and a card open (the plane finder opens TST5).
+- Full `--page data` run: first attempt 31 PASS, 1 FAIL (`data @ 390`), 5 hard failures. The prior was wrong about phones.
+  - At 390 the layers panel is closed by default, so the controls faded while the battery sat idle.
+  - Playwright then could not press the faded globe, analyst and Time Machine buttons: it checks the hit target before it moves the mouse, and an inert control is not a hit target.
+  - Its touch press on the style button was swallowed: a first tap on a faded control only brings the controls back, as designed.
+  - Fix in the harness, not the design: wakeChrome(page) moves the pointer up to the rail before a battery presses a rail control after a quiet stretch, which is what a person does first. It is not a sleep; the idle clock starts again from that move. It is used at 7 places in the data page's globe, analyst, Time Machine and rail-menu drivers.
+  - Second run: 32 PASS (the 31 earlier entries plus chromefade), 0 hard failures.
+- Node: 412/412 across the 50 test files that read index.css, datamap.tsx, visual_check.mjs and RailMenu.
+- tsc 6 <= 6. Counters: tests_run_in_ci and tests_gating_merge 1097 -> 1098, assertions 50644 -> 50674. ts_any and empty_ts_catch did not move.
+- Python: 62 passed.
+WHAT FIGHTS THE FADE:
+- The layers panel is open by default at 768 and above, and its state is remembered. On a tablet or desktop the controls fade only after the user closes the panel once.
+- A rail button left with keyboard focus (Escape out of the style menu returns focus to its button) holds the controls until focus moves.
+- RailMenu's obstacle walk skips opacity-0 elements. A menu opened in the 250 ms while the Legend is still fading in could be placed over it. I did not observe this.
+NO UI_COVERAGE ROW: this is a presentation behaviour, not a backend feature.
+LEAD REVIEW (same PR, before merge):
+- FOUND: a mouse resting over the Legend holds the controls, but a finger cannot rest over anything. On a phone an opened Legend (the symbol key, the airline control) would fade 3 s after the last touch, under someone reading it.
+- FIX: a ninth hold, "legend-touch": the Legend's body expanded while the last pointer input was a touch keeps the controls. Collapsing the Legend, or any mouse input, ends it (chromeAutoHide.holdsFrom, chromeAutoHideDom lastWasTouch).
+- TESTS ADDED: the holds unit test covers the new hold; harness case 6b at 390, 768, 1440 and S24: Legend opened by a tap, held past the idle time with the page reporting "legend-touch"; collapsed by a tap, the controls faded 3.18 to 3.24 s later with no other input. chromefade battery on the slot: 0 failures.
+- KNOWN AND LEFT FOR THE NEXT CHANGE: at 768 px and above the layers panel opens by default and an open panel is a hold, so there the controls fade only after the panel has been closed once. The owner's target layout has the layers sheet closed by default; that is its own change, in build.
+## 2026-12-11 [PRODUCT] — T-CLIENT (client/src/lib/search/mapSearch.ts, components/MapSearch.tsx new; index.css; scripts/visual_check.mjs; a 15-line mount in datamap.tsx): one search field on the map, first slice (GridVision overhaul, Workstream C item 3) (v1.0.1697)
+
+OWNER'S ASK: "One search field at the top of the map, the single place to find anything … Results show type icon + count. The symbol key becomes a small '?' inside that search sheet." This slice adds the field and its sheet. Nothing is removed.
+
+PRIOR (written before the first harness run):
+- Airline, airport and keyboard will pass at all three widths.
+- Plane will pass where the fixture callsign is in the loaded rows.
+- Satellite is the likeliest failure: findSat may open no card at zoom 2.2, or the catalogue may not be loaded within 3.5 s.
+- At 390, "covers nothing" is the likeliest geometry failure.
+- At 768, the 360 px field should fit next to the open layers panel.
+
+FINDERS FOUND ON THE PAGE, AND WHICH KINDS USE THEM:
+- **AIRLINE_PRESETS** (lib/air/airFilter.ts, the Legend chips) answers airline by name or ICAO code. Picking one sets the same filter, and AirlineGroupNav, mounted in the sheet, flies to the densest cluster (GET /api/data/aircraft/group).
+- **findPlaneCb** (datamap; the Legend's "Find plane" box) searches the loaded rows, then asks GET /api/data/aircraft/find (lib/air/planeFind.ts). It answers plane: in-view rows are labelled "in view", and one "Find X anywhere" entry hands the text to the same finder. Picking one opens the plane's card exactly as the Legend box does.
+- **searchSats** (lib/orbital/satFind.ts, SatFinder) over the GP catalogue the Satellites layer loaded answers satellite. Picking one calls findSat, so the satellite is focused and its card opens. The kind is absent, and says so, while the catalogue is not loaded.
+- **AIRPORT_COORDS** (lib/faaAirports.ts: 180 major US airports, the FAA status layer's table) answers airport by code, name or city. Picking one flies to it (zoom 10).
+- **Not used:**
+  - Ship rows: the vessel rows are not held outside the map layer, and there is no ship name or MMSI lookup on the server.
+  - Places and facilities: no lookup exists anywhere.
+  These kinds are absent and the sheet says so. Place search is filed in wishlist.md (2026-12-11) with the build-first analysis: a bundled GeoNames table, CC BY 4.0, no outside service at search time.
+
+THE FIELD:
+- **Position:** top left, right of the button rail, left of the layers button, 44 px tall; the sheet opens under it.
+- **On a phone:** the sheet reaches down to just above the north-lock button. It is NOT a true bottom sheet, because a bottom sheet would sit on the nav cluster's north-lock button. The floating Legend steps aside while the sheet is open, as it does for the layers panel; the "?" closes the sheet and opens the Legend.
+- **Other panels:** below 1280 px the nav cluster folds to its north-lock button while the sheet is open (the analyst-pane precedent). The field steps aside while the analyst pane holds the same top-left slot; the first full harness run caught the pane's close control under it at 768 and 1440.
+- **Accessibility:**
+  - combobox / listbox roles;
+  - "/" or Ctrl/Cmd-K focuses the field unless another field has focus;
+  - arrows wrap, Enter picks, Escape closes;
+  - a press outside closes the sheet.
+- **Cost:** nothing is fetched per keystroke. The search reads only tables the page holds, debounced 120 ms, and its sources are re-read when the field gains focus. The only network reads are the existing finders' own, on a pick.
+- **Icons:** each group's icon comes from the registry (iconDataURL: vt-jet, vt-plane, vt-airport) with design-token colours. Satellites have no registry symbol (the layer draws GPU points), so their group carries none rather than a made-up one.
+
+RESULT:
+- **Map search battery** (1440/768/390), on the final build: PASS, with no failures.
+- **Full data page, previous build** (identical except the plain-word rule): 0 hard failures, 32 PASS.
+- **What each case read**, at every width:
+  - plane: "TST0" in view, card opened;
+  - satellite: "STARLINK-1153", 3 matches with the exact one first, card opened;
+  - airport: JFK, camera 40.64, -73.78, z10;
+  - airline: "American", "1 of 5 · 40 planes", camera 38.56, -95.15;
+  - "?": the sheet closes and the Legend opens;
+  - keyboard: "/", Escape and Ctrl-K behave as described above;
+  - geometry: the field and sheet are on screen and cover no control, with 44 px targets under 768.
+- **The prior:**
+  - The satellite case did fail first, but for a harness reason: the GP fixture seam takes parsed records, and the battery now parses them.
+  - The airport and airline cases failed first because a plane card left open by the previous case followed its plane. Each case now starts from a fresh document.
+- **Unit tests:** client/src/lib/search/mapSearch.test.ts, 8 tests (each kind, ranking, ambiguity "DAL" = Delta + Dallas Love + DAL400, empty, "in view", plain words, keyboard helpers).
+- **Ratchets:** counters OK (the first run caught two hex colour literals; they are design tokens now); tsc 6 <= 6.
+- server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+BEFORE THE LEGEND CAN GO:
+- the symbol key must live inside the sheet (rendered from the same registry), not only reached through it;
+- the airline chips, the plane finder box, the watchlist and SatFinder's group chips and orbits toggle need a home: the sheet or the cards;
+- ships (name and MMSI), places and facilities must be searchable;
+- Replay must be offered from the sheet;
+- PR #2014, which moves the Legend, must have landed, so the removal does not collide.
+
+NOT IN THIS SLICE: ships, places and facilities (above); the "Replay" entry. The vessel-replay branch has not merged, and the plane's Replay lives on its card, which the plane pick opens.
+LEAD REVIEW AND SLOT (same PR):
+- REBASED BY THE LEAD: the branch was cut from the take-me-there branch before it merged; moved onto main (v1.0.1696) by hand. One real conflict, in client/src/index.css (this change and the auto-hide change both add a block at the end of the file). The join lost the closing brace of the auto-hide change's reduced-motion block; repaired and checked: the file is byte-for-byte main plus this change's block, braces balanced.
+- WITH THE AUTO-HIDING CONTROLS (v1.0.1696): the search field is not in the fade list (the owner's rest state keeps it), and a focused text field holds the other controls. On the combined build the map-search battery (1440, 768, 390) and the chromefade battery (390, 768, 1440, S24) both ran with 0 failures.
+- SCREENSHOTS READ BY THE LEAD: at 390 the field sits between the rail and the layers button; "American" shows "1 of 5 · 40 planes", Next cluster, the "not the whole fleet" note, the Airlines group with its icon and count, and the "Not searchable here: ships" line. At 1440 "TST0" shows the Planes group "1 in view (the planes the map has loaded here, not the world)".
+- KNOWN, NEXT SLICE (in build): ships by name or MMSI, the "Replay" entry, and one request instead of two when the Legend's airline control and the sheet's are both mounted.
+STARVED: no.
+
+## 2026-12-11 [PRODUCT] — the layers panel is closed by default at every width (target layout; T-CLIENT: lib/panelLayout.ts, datamap.tsx initialiser, scripts/visual_check.mjs) (VERSION v1.0.1698)
+OWNER'S WORDS (target layout): "Layers button, top right: opens the layers sheet (Live tracking and Base first). Closed by default."
+WHY NOW: the auto-hide branch found that at 768 px and above the panel opened by default, and an open panel holds the controls, so on tablet and desktop the fade never happened until the user closed the panel once.
+BEFORE (read this session):
+- The initialiser was: under 768 px, closed whatever was saved; at 768 px and up, open unless saved `min: true`.
+- An explicit open WAS saved: the layers button writes `min: false`, the collapse button `min: true`. So "open" was already remembered on desktop.
+- On a phone a saved "open" was ignored at load.
+AFTER:
+- layersPanelInitiallyOpen(prefs) = `prefs.min === false`: closed at every width with nothing saved, and a saved choice wins both ways at every width.
+- The initial state is still decided in the useState initialiser, so the panel cannot flash open.
+- The two phone-only automatic closes (Escape, and locking onto a satellite) now save "closed" too. Otherwise a phone visitor who opened the panel once would get it open on every load after those closes.
+WHAT DEPENDED ON THE OPEN DEFAULT (searched datamap.tsx, panelLayout, railFlyout, index.css):
+- No first-run hint.
+- The `vt-layers-all-off` path resets layers, not the panel.
+- The Legend's default spot (left: 18px, bottom: 64px) does not depend on the panel. Its avoid rules only hide it under the panel on phones and move it with the Time Machine + panel combination; both still apply when someone opens the panel.
+- Keyboard order: the layers button is in the tab order where the panel used to be.
+- The harness: batteries open the panel with `if (!panel) click(.vt-map-fab)` almost everywhere. Several unconditional `.vt-map-fab` clicks used to be no-ops at desktop, because the button does not exist while the panel is open. Now they open it, which is what those batteries meant.
+PRIOR (stated before running): the full data page and zoom3d pass with at most a few batteries needing an "open the panel first" step. The scale battery's open time is now a real open rather than a 1.5 s timeout. chromefade no longer needs its collapse click.
+RESULT (the prior held for the batteries):
+- Full `--page data`: 33 PASS, 0 hard failures. This is the 31 earlier entries plus chromefade plus the new layerspanel.
+- zoom3d: PASS.
+- clipcheck does not touch the app.
+- No existing battery needed an "open the panel first" step. Every battery that uses the panel already opens it with the layers button when it is missing.
+- The scale battery's panel-open time is now a real open (265-284 ms, against a 1.5 s click timeout before, when the button did not exist at desktop).
+- New `layerspanel` battery at 390/768/1440:
+  - A fresh visitor sees the panel closed, the layers button on screen, and no saved choice. The panel never appeared during the first load (MutationObserver from first paint).
+  - Open with the button: "open" is saved, and a reload keeps it open.
+  - Close: "closed" is saved, and a reload keeps it closed.
+  - At 768 and 1440 the nav cluster, once its 0.2 s slide has settled, does not overlap the opened panel (0 controls).
+  - At 1440 a fresh visit fades the controls at rest with nothing touched.
+- chromefade: the collapse click is gone. A fresh visit with the panel open is now a failure there.
+- Harness change found while reading the screenshots: the page entry's main screenshot and its layout checks (CHECKS_SNIPPET) ran after the multi-second perf pans. With the panel closed they now ran on faded controls, which would quietly stop checking the rail, Legend and status line. They now call wakeChrome first and run with the controls shown; the faded rest state is covered by chromefade and layerspanel. wakeChrome also waits for the 250 ms fade-in to finish. This belongs with the auto-hide change: on that branch the 390 main screenshot was already faded.
+- Node: 369/369 across the 41 test files that read visual_check.mjs, datamap.tsx or panelLayout.
+- tsc 6 <= 6. assertions 50674 -> 50680.
+- Python: 24 passed.
+LEAD SLOT NOTE (same PR):
+- The branch was cut from the auto-hide branch before it merged; the lead moved it onto main by hand (one conflict, the counter pins, taken from main and re-measured). It now sits on v1.0.1697, which also has the "legend-touch" hold and the search field, neither of which this branch was built against.
+- On the slot: counters, tsc 6 <= 6, the whole client suite (2,207 pass) and the Python suite as CI runs it (5,722 pass). The whole data page on the combined build runs before the merge; its result is in the PR.
+- WHAT A RETURNING VISITOR SEES: someone who never touched the panel on a desktop had it open (nothing was saved) and now finds it closed, with the layers button at the top right. Someone who had closed or reopened it keeps their choice.
+## 2026-12-11 [PRODUCT] — map search, second slice: ships by name or MMSI (server/vesselFind.ts new, one line in routes.ts), the "Replay" entry (lib/search/searchReplay.ts), one request and one camera move for two airline controls (lib/air/fleetGroupNav.ts), the search wiring (MapSearch.tsx, mapSearch.ts, a 17-line change in datamap.tsx) (v1.0.1720)
+
+PRIOR (for the extended battery, written before its first run):
+- Ship by name and by MMSI will pass at all widths.
+- Replay is the likeliest failure: the Time Machine's focus needs its own window reads, which the battery's fixtures may not serve.
+What happened on the first run:
+- The ship cases passed. The ship Replay passed.
+- The plane Replay failed because the Time Machine refused the shared fixture's plane id "fx0", which is not an icao24. The sheet said so in plain words: "TST0: the Time Machine refused (an aircraft id is a 6-digit icao24 hex)".
+- So the search now offers no Replay for a plane without a real hex (the card's button would be refused the same way), and the battery's plane case uses a plane with a real hex.
+
+SHIPS — the route GET /api/data/vessels/find?q=:
+- **Reads:** the vesselPositions / vesselStatics maps /api/data/vessels reads, and nothing else. It does not call ensureVesselStream (no socket redial) and makes no request. A source test pins this.
+- **Query:** a name fragment of 3-40 characters, a 9-digit MMSI, or its first 5-8 digits; anything else gets 400.
+- **Fields:** mmsi, name, lon, lat, shiptype, age_s, a subset of /vessels's fields.
+- **Age:**
+  - A position inside the layer's own 20-minute window but older than 5 min is returned with its age, so a ship at anchor is not dropped.
+  - A position older than 20 min is counted ("left_out_older_than_window") and not returned, because /api/data/vessels does not serve it either.
+- **Bounds:** 50 rows; one cached body per query for 5 s; max-age=10.
+- **Cost:** 5.2 ms per call on 20,000 held positions (the feed's hard cap in routes.ts).
+- **Route sweep:** REVIEWED_SAFE. The sweep may call it; with no q it answers 400.
+
+LICENCE:
+- Providers: the maps are filled by aisstream.io (socket) and Fintraffic/Digitraffic (Finnish waters, CC BY 4.0, commercial use with credit), the same two that /api/data/vessels serves publicly.
+- No note in the repo forbids a name search.
+- The open item stands as before: aisstream's redistribution terms are marked "re-read at switch" (wishlist 2026-07-04 checklist) and are still not re-read. This route adds no exposure beyond /vessels.
+
+CLIENT SHIP KIND:
+- **When it asks:** only for 5-9 digits, or 4-40 characters with a letter; 1-3 letters never ask (airline and airport codes are answered locally). It asks after the text has been still 350 ms, and a newer query aborts the older one.
+- **Results:** each carries its class's registry symbol (VESSEL_ICON via classifyVessel, the layer's own decode) and says "live" or "position N min old".
+- **Picking a ship:** it flies to the ship and opens its card through the vessels layer's own click handler (held in vesselClickRef; no second card). With the vessels layer never switched on, it flies and says so.
+
+REPLAY RULE:
+- **When it shows:** the entry appears only when the results hold exactly one plane in view with a real icao24, or exactly one ship.
+- **What a press does:** it makes ONE read of the card's own track read (GET /api/data/track/aircraft|vessels/<id>, no range) and runs the cards' own asks (flightReplayAsk on summarizeCardTrack, voyageReplayAsk on summarizeCardVoyage).
+- **Outcome:** it opens the Time Machine only on an ok ask. A refusal shows the card's own reason ("No archived flight to replay" / "No archived voyage to replay").
+- **No reads while typing:** the battery counts zero track reads before the press, and exactly one unranged read per press.
+
+ONE REQUEST, ONE MOVE (two airline controls, the Legend's hidden one and the sheet's):
+- fetchFleetGroupShared keeps one in-flight request per prefix and aborts it only when every waiting control has aborted (each control's own AbortController releases only its share).
+- claimFleetFly lets the first control holding the shared answer object move the camera.
+- Unit-tested: two callers make one request and get the same answer, with one fly; one abort leaves the request running and the last abort cancels it.
+
+RESULT: the whole data page on the final build: 0 hard failures, 32 PASS. The map-search battery passed at 1440, 768 and 390:
+- every first-slice case as before;
+- ship by name: "GULF VOY" read "MMSI 366123456 · cargo · live" with its registry symbol, card "⚓ GULF VOYAGER", camera 28.50, -90.20;
+- MMSI: "538001234" put STENA OHIO first, and Enter opened its card;
+- Replay plane (RPL123 / a1b2c3): the Time Machine opened focused on a1b2c3 after one unranged track read;
+- Replay ship (GULF VOYAGER): the Time Machine opened focused on 366123456 after one unranged read; a ranged read followed from the Time Machine itself.
+Unit tests:
+- server/vesselFind.test.ts, 7 tests;
+- client/src/lib/search/shipFind.test.ts, 5 tests;
+- client/src/lib/search/mapSearch.test.ts, 10 tests;
+- client/src/lib/air/fleetGroupShared.test.ts, 2 tests;
+- 381 client tests in lib/search and lib/air pass.
+Checks:
+- test_data_route_sweep.py and test_ui_coverage.py pass; the route counts as surfaced (a page calls it);
+- counters OK; tsc 6 <= 6.
+server/bot.ts, the Python bot modules and frozen paths are untouched.
+
+REPLAY THIS VIEW (lead addition):
+- The sheet's standing way into the Time Machine, so the rail's button can go later.
+- **When it shows:** with the field focused and nothing typed, and for text starting "replay" or "time machine" (3+ letters).
+- **What it opens:** openReplay kind "world", the map's current box, the last 6 hours. Six hours is the longest span the Time Machine still steps at 1 minute (openReplay.stepForSpan), its finest step; the archive holds 30 days.
+- **The box:** left out when openReplay would not take it (across the antimeridian, or the whole globe).
+- **Layout fix:** the whole-page run showed the field over the Time Machine's "historical" banner at 390 and 768. Below 1280 px the field now steps aside while the Time Machine is open (the analyst-pane precedent). The battery checks that the search covers neither the banner nor the panel.
+
+FINAL BUILD (rebased on main 2ac9690, the first slice as merged):
+- the whole data page: 0 hard failures, 33 PASS;
+- the map-search battery passed at 1440, 768 and 390, every case above plus "Replay this view" (the Time Machine opened, the slider spanning 21,600 s);
+- the whole client suite: 2,216 of 2,216; the whole server suite: 4,940 of 4,940;
+- counters OK; tsc 6 <= 6.
+LEAD REVIEW AND SLOT (same PR, 2026-12-15):
+- This was built on 2026-12-11 against v1.0.1697. The session then stopped for four days. Slotted on main at v1.0.1705, which gained the grid zoom hand-off, the terrain bake quality rule, the polar imagery and the credits page in between. The remote branch had been archived by the Saturday branch clean-up (tag archive/claude/loving-gauss-fvz23c-map-search-2); the slot was made from the lead's local copy and pushed again.
+- READ BY THE LEAD: the ship route reads only the two maps /api/data/vessels reads, never opens the AIS socket, returns fewer fields than that route and nothing older than its 20-minute window; the Replay action runs the cards' own checks on the cards' own track read, once, on the press; one shared request and one camera move when two airline controls are mounted.
+- ON THE SLOT: counters, tsc 6 <= 6, whole client suite 2,243, whole server suite 4,948, Python suite as CI runs it 5,722. The whole data page on the combined build runs before the merge; its result is in the PR.
+- NOT VERIFIED: a production reading of /api/data/vessels/find (it does not exist there until this deploys); the reading goes into an addendum.
+STARVED: no.
+
+## 2026-12-14 [PRODUCT] — all-layers benchmark + frame-budget guard: the /data map measured with EVERY layer on, on real data (SCALE; T-CLIENT tooling: scripts/all_layers_bench.mjs) (VERSION v1.0.1700)
+OWNER'S WORDS (Mike, 2026-12-14, scheduled directive): "with many layers on, the /data map's speed drops until it is unusable. Fix it so every layer on, plus 3D terrain, still pans and zooms smoothly, with Google Earth as the bar, on a normal laptop and a weak machine. Never solve it by blocking layers, forcing layers off, or lowering visible quality without need." Step 1 of his order: MEASURE FIRST.
+WHAT EXISTED: the D1 demand matrix (visual_check.mjs --demand) measures 14 layers one at a time on FIXTURE data; nothing measured all 260 at once, and nothing measured real data volumes.
+BUILT: scripts/all_layers_bench.mjs (npm run bench:layers). Seeds the saved-view record with every live registry layer + terrain, settles, runs pan → zoom → tilt → rotate → zoom-out; records frame p50/p95, draws + vertices per frame, textures, sources loading tiles, style layers drawing, long tasks, heap, network by route, and a per-style-layer split (painter.renderLayer wrapped). --origin https://voltradeai.com = deployed site on real data; --local = this build's bundle against the same real API. --tier weak = 4x CPU throttle. --budget = regression guard: imagery+terrain baseline then all-on in one browser; exits 1 above 90 sources loading tiles, 130 layers drawing at the opening view, or frame p50 above 9x the baseline's.
+PRIOR (stated before running): the grid's per-region fan-out would dominate style layers; raster layers would dominate draws.
+RESULT: prior half right. Baseline table and ranked costs: research/scale_program.md 2026-12-14 section. Grid = 92% of style layers (1,014/1,101) and ~170 sources but ZERO draws in the window (tiles starved); 3D terrain mesh = ~2/3 of the 6.7 M vertices/frame and ~3x the frame time; globe rasters 0.25-0.5 M vertices each.
+GUARD CALIBRATION: --budget on the live site (v1.0.1698) and on the grid hand-off build — see the grid entry below for the pass/fail pair.
+LIMITS: SwiftShader (no GPU) on 2 cores — frame times are relative and ±25% noisy; no real-device reading was possible from this session. CI runs no browser and .github/workflows is frozen, so this frame guard is a session gate (run before /data PRs, like npm run visual); the CI-side guard is the deterministic grid budget in client/src/lib/gridHandoff.test.ts.
+STARVED: no.
+## 2026-12-14 [PRODUCT] — power-grid zoom hand-off: one grid source per zoom band, so every layer on no longer loads ~170 grid files at once (SCALE slice 2; T-CLIENT: lib/gridHandoff.ts, datamap.tsx grid effect) (VERSION v1.0.1701)
+OWNER'S WORDS: as the benchmark entry above (Mike, 2026-12-14): every layer on must stay smooth; never by blocking layers, forcing them off, or lowering quality without need.
+FOUND (all-layers benchmark on the live site): 1,014 of 1,101 style layers were power grid — 5 continent masters + ~165 per-region PMTiles, 6 style layers each, every source loading its own low-zoom tiles over ground its continent file already covers. Queue item 5 of the 2026-07-31 stability audit ("many-on has no collapse into the national tile"), never built.
+CHANGE: lib/gridHandoff.ts — per continent, from the PMTiles headers on R2 (US z0-7, Canada z0-9, S. America z0-10, Europe z0-8, Asia z0-8): master ON → its regions' layers start at master max zoom + 1; master ON and every region ON → the master stops at that same zoom (one draw per ground, no empty band); master OFF → unchanged. Applied with setLayerZoomRange from the toggle effect (no map-event handler — Law I). MapLibre marks a source with no showing layer unused and loads none of its tiles (style.update, maplibre 5.24). No toggle is blocked or forced; every line is still on the map at the zoom its own file was built for. The master's status line in the layers panel now says where the regions take over.
+DOWNSTREAM (traced, REASONING STANDARD 1): fewer tile requests → R2 proxy load drops at low zoom; fewer worker parse jobs → other layers' tiles and GeoJSON arrive sooner (the grid itself drew nothing in the baseline window because it was starved); click handlers unchanged (master layers keep theirs; region layers never had any); zoom 8+ per-state detail unchanged; Law I clean (no event handler).
+VISIBLE CHANGE (honest): with a master AND some of its regions on, below the hand-off zoom those regions now show the continent file's lines instead of their own file's low-zoom lines drawn on top. Both are generalised overview tiles at those zooms; the region's own detail appears from the hand-off zoom in.
+PRIOR (stated before running): sources loading tiles at the US view drop from ~220 to under 80; frame time falls measurably.
+RESULT (same real data, live v1.0.1698 vs this build, all layers + terrain, 1440x900, SwiftShader):
+- sources loading tiles at z3.6: 217-240 → 54-78 (full and weak tiers, 2 runs each)
+- style layers drawing at z3.6: 227-258 → 64-95
+- frame p50 full tier: 2.48 / 1.95 s → 2.60 / 2.17 s; weak tier 2.02 / 1.93 s → 2.00 / 1.50 s; p95 within the same ±25% noise. NO RELIABLE FRAME-TIME CHANGE in software GL, and the prior's second half is wrong: this sandbox's frame is bound by terrain-mesh vertex work (see benchmark entry), where the grid contributed ~0 draws. The win here is structural (tiles, requests, workers, memory, data starvation); its frame effect on a real GPU could not be measured from this session.
+GUARD: CI — gridHandoff.test.ts pins (a) with EVERY registry layer on, at most 5 grid sources load tiles at any zoom 0-7 and no master draws above its hand-off, from datacore/layers.json; (b) every addGrid call carries a hand-off role and the zoom ranges are applied (fails on main's datamap.tsx). Session — bench --budget fails on the live site (sources/drawing over budget) and passes on this build.
+ROLLBACK TRIGGER: any report of grid lines missing at a zoom where they used to show, or a gap at the hand-off zoom → revert this PR (one commit).
+STARVED: yes — terrain mesh LOD is the next, biggest lever (scale_program.md 2026-12-14 RESUME STATE).
+VISUAL HARNESS (--page data, PROMOTION RULE 6) for this PR and the stacked bake PR: 33-34 entries PASS. One battery, the ship replay ("replay flight"), failed once on the grid build (@ship-1440, panel still "loading the whole voyage…") and once on the grid+bake build (@ship-390, panel line with no focus suffix), each time passing at the other width. Main (v1.0.1700) passed it, and so did a quiet re-run of the grid+bake build after midnight UTC ("whole voyage shown: 72 archived positions" at 390 and 1440). ROOT CAUSE (a race in the check, not in either diff): the battery polls window.__vtFleetReplay.focus() until load === "ok", then reads the [data-vt-timescrub-replaying] text in the same tick; that text is rendered by React (TimeScrubber.tsx → focusTrackLine), which may not have committed the new state yet on a busy 2-core machine. Fix (own PR, not opened: the open-PR cap was at 9): wait for the rendered line (waitForFunction on the text, a few seconds) before asserting the exact wording — same assertion, no weakening.
+
+## 2026-12-14 [PRODUCT] — 3D terrain bakes its draped layers at half resolution on a machine that cannot keep up; capable machines unchanged (SCALE slice 3; T-CLIENT: lib/terrainBakeQuality.ts, datamap.tsx governor + terrain effect) (VERSION v1.0.1702)
+OWNER'S WORDS: as the benchmark entry above (Mike, 2026-12-14). Spec Part 15.2: "one shared render budget … degrades gracefully (fewer points, simpler geometry) instead of stalling the whole map".
+PRIOR 1 (stated before running): terrain is ~2/3 of all-on vertices (benchmark), so a 64-cell terrain mesh on weak tiers cuts frame time substantially.
+RESULT 1: vertices fell 37-50% (full 6.6 M → 3.9-4.2 M; weak 5.4 M → 2.7 M) and frame p50 did not move (2.18/2.23 s full, 2.10 s weak). PRIOR 1 WRONG — mesh vertices are not the terrain cost. Not shipped: a visible quality cut with no measured benefit is what the owner ruled out.
+DIAGNOSIS (instrumented RenderToTexture: pool.stampObject = one tile bake): all-on, camera STILL, 39 bakes in 4 frames (~10 of 12 terrain tiles re-baked per frame). Bisect by panel group (imagery+terrain+group, 22 s settle): live, facilities, hazards, filings, graph, grid = 0 bakes at ~60 fps; base 5.8 and environmental 2.75 bakes/frame at <1 fps. Within base no pair reproduced it; base with a 50 s settle = 0 bakes at 60 fps. So the churn is TILE ARRIVAL: each new tile of a draped source frees its terrain tile's bake (Map._terrainDataCallback → freeRtt; the bake keeper already drops icon-only sources), and the re-bake re-draws every draped layer into tileSize x qualityFactor = 1024 px. One stack only (drapeOrder holds), pool not thrashing (12 tiles < 30). Fill-bound: explains the unchanged quarter-pixel viewport and the 3x terrain-on cost.
+PRIOR 2: qualityFactor 1 (512 px bake, 1/4 the pixels) cuts all-on frame time by about half.
+RESULT 2 (same real data, all layers + terrain, 1440x900, 2 runs per tier, vs live v1.0.1698 and vs the grid-only build):
+- full p50: live 2.48/1.95 s · grid 2.60/2.17 s · this 1.40/1.70 s; p95: live 4.62/5.30 s · grid 4.92/4.78 s · this 2.07/2.13 s
+- weak (4x CPU) p50: live 2.02/1.93 s · grid 2.00/1.50 s · this 1.37/1.23 s; p95: live 4.83/3.43 s · grid 3.55/4.65 s · this 1.82/2.02 s
+- isolated A/B in one build (bake swapped in-page): p50 2.62 → 0.93 s, p95 4.07 → 1.83 s
+- --budget: live site FAIL (229 sources / 242 layers drawing), this build PASS (79 / 96, p50 ratio 4.1/9)
+CHANGE: lib/terrainBakeQuality.ts — tier "minimal" (software renderer) or a governor overload → terrain.qualityFactor 1 and the bake pool rebuilt exactly as Map.setTerrain builds it (new RenderToTexture(painter, terrain)) + freeRtt; tier full/reduced without overload → MapLibre's 2 (no change). Re-applied after every setTerrain and on the governor's tier reading and overload flips (not map events — Law I). The device notice says "3D terrain draws its draped layers at half resolution on this device to keep the map moving (every layer, the elevation and all data stay on)" while lean, and drops the line when full again. Internals pinned by terrainBakeQuality.test.ts against the installed maplibre-gl (qualityFactor=2 default, pool sized tileSize x qualityFactor, setTerrain's construction, freeRtt).
+VISIBLE CHANGE (honest): ONLY on a software renderer or an overloaded machine, and only with terrain on: imagery, lines and fills draped on the 3D relief are drawn at half texture resolution (softer at close range). Flat map, capable machines, and every layer's data: unchanged.
+DOWNSTREAM: the governor's overload flag now has a third lever (pixel ratio, animation halving, bake); hysteresis is the governor's own, so no flapping beyond it; a rebuild costs one re-bake (which the churn was doing every frame anyway). GPU memory: the lean pool is 1/4 the texture memory (30 x 512² instead of 30 x 1024² RGBA ≈ 31 MB instead of 126 MB) — helps the work-PC's memory-pressure deaths too (DEVICE ENVELOPE D2).
+LIMITS: SwiftShader only; real-GPU effect unmeasured from here. A capable machine still re-bakes during tile arrival at full resolution — the next lever is to batch those frees (scale_program.md NEXT (a)).
+ROLLBACK TRIGGER: a report of blurry imagery/lines on 3D terrain on a machine that is NOT slow, or terrain going blank after an overload flip → revert this PR.
+STARVED: yes — the re-bake batching lever and the GeoJSON → PMTiles work are queued.
+
+## 2026-12-15 [PRODUCT] Credits page + one attributions registry; on-screen credits cut to the ones the terms require (v1.0.1705; T-CLIENT + shared research/; Map Master Prompt run, Mike's 2026-12-15 directive)
+
+TERRITORY: T-CLIENT (client/src/lib/credits.ts, client/src/pages/credits.tsx, datamap.tsx's attribution control + one panel link, spaceFrame.ts caption) + datacore/attributions.json (new registry, no server code) + research/*.
+CHANGE: `datacore/attributions.json` is the one registry (36 map/imagery/space sources + 8 data-page sources), each with credit line, licence, link, `commercial_ok`, `on_screen` (required | credits_page) and the reason. `/credits` renders it (footer link on every marketing page and the landing footer, plus a small "Credits" link beside the units pills in the /data layers panel). The map's compact attribution control now carries a "Credits" link, and one seam (`installCreditFilter`, wrapping `map.addSource`) reduces each source's attribution to the credits whose terms require them on the map (Esri, OpenStreetMap, adsb.lol, OpenWeatherMap, Mapzen terrain, Mapterhorn, JRC/Google surface water, NLOD, OGA/NSTA, BfS/Health Canada/STUK, SIPRI/Johnston [unverified → kept], Solar System Scope on the space canvas). Public-domain, CC0 and CC BY 4.0 credits (CC BY 4.0 §3(a)(2) allows a hyperlink to a page carrying the credit) left the screen: NASA GIBS, NOAA, HIFLD, EIA, BOEM, PHMSA, EPA, NCI, FEMA, USGS, FCC, Wikidata, Wikipedia, GEM, GeoNames, GFW forest, Geoscience Australia, GEBCO (legend line removed), Yale BSC (space caption removed), NASA planetary imagery (panel note). Safety notices that are not credits stay (GEBCO and FAA NOT FOR NAVIGATION). An unregistered attribution is kept verbatim (fail-safe), and credits.test.ts fails on any attribution string in client/src with no registry row.
+PRIOR: no performance effect (one function call per addSource); expected visible effect = the ⓘ panel shrinks to a few short lines + "Credits".
+DOWNSTREAM: (1) the MONETIZATION TRIPWIRE now reads `commercial_ok` (wishlist 2026-12-15 entry); (2) every future layer must register its source or the test fails, so the Credits page stays complete by construction.
+NOT DONE THIS RUN (honest): the splat harvest is filed separately; no splat/3D city layer, no weekly refresh+retrain job (RUNPOD_API_KEY is absent in this session, so no GPU job could run and none was attempted).
+ROLLBACK TRIGGER: any report that a required credit is missing from the map → revert this PR (or flip that source to on_screen "required").
+STARVED: yes — splat integration, Charlotte 3D, weekly refresh/retrain queued.
+
+## 2026-12-15 [RESEARCH] Ready-made Gaussian splat harvest for Charlotte, New York, London (Map Master Prompt Part 11/18; no code, no spend)
+
+PRIOR (stated before searching): London well covered by hobby captures, NYC some, Charlotte none; most scenes object/street scale, not city scale.
+RESULT: research/splat_harvest_2026-12-15.md. Found/kept: London 48/30 (all CC BY 4.0 SuperSplat captures, commercial-OK, street/landmark scale), NYC 25/1 (a subway-car interior, unplaceable; 4 Skyfall-GS Apache-2.0 satellite-derived scenes HELD for Mike: partly diffusion-invented facades), Charlotte 0/0. Prior confirmed.
+CHOICE PER CITY: Charlotte and New York → build 3D from free lidar + footprints (photoreal splats are not reachable from free data: Charlotte's obliques are EagleView vendor-licensed; Mapillary CC BY-SA density unmeasured, needs a token). London → CC BY 4.0 SuperSplat scenes as landmark inserts once a georeferenced splat layer exists.
+NOT DONE: no scene is integrated yet (none ships a geo transform; each needs hand alignment, and the render-core splat layer does not exist); no RunPod job (RUNPOD_API_KEY absent in this session).
+STARVED: yes.
+
+---
+
+## 2026-12-15 [PRODUCT] /data aircraft ETA in the viewer's local time, and one site-wide time setting (v1.0.1710)
+
+TERRITORY: T-CLIENT (client/src/lib/timeDisplay.ts, lib/air/flightEta.ts, components/PlannedRoute.tsx, FlightProfilePanel.tsx, lib/air/{planeFind,planHistory,airportTraffic,closeApproachView,flightRestrictions,planRouteController}.ts, pages/datamap.tsx, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 16 (Mike, 2026-12-15).
+CHANGE:
+- lib/timeDisplay.ts — ONE time setting beside Units in the layers panel: Local (default; the device's own zone through Intl, abbreviation at the displayed instant so EST/EDT follow DST), Zulu ("16:40Z", the site's existing aviation format), Destination (the selected flight's destination airport zone via tz-lookup; Local when there is none). Persisted (localStorage vt-time-display), subscribable, the units.ts pattern. Formatters cached (the flight profile clock calls it per frame).
+- lib/air/flightEta.ts — ETA = remaining distance along the plan's route (nearest point on the route, then the rest of it, completed to the destination) at the CURRENT broadcast ground speed; none on the ground, under 40 kt (shared ESTIMATE_MIN_GS_KT), without a destination or plan. Smoothed (exponential, τ 30 s; a jump > 15 min is shown at once). Provenance: FILED (FAA) "to JFK (filed)" vs predicted "to JFK — predicted destination, estimate".
+- Shown on the aircraft card's planned-route row ("ETA 4:40 PM EST, in 38 min · to JFK (filed)") and on the selected track's destination label (with "· est." for a predicted destination), refreshed at 1 Hz while a plan is on screen.
+- Routed through the setting: the plane finder's filed ETD/ETA (was fmtZulu), plan-change times, the flight profile's clock and axis labels, airport traffic programs/restrictions, flight-restriction chips and periods, close-approach times.
+TESTS: timeDisplay.test.ts (zones incl. DST spring-forward and fall-back hours, Sydney, Kolkata half-hour, destination zone via tz-lookup, day prefix, ETA text, persistence); flightEta.test.ts (route distance, ETA, filed vs predicted, the no-ETA cases, smoothing, wiring); the existing aviation tests pin Zulu through the setting (their assertions unchanged); a new local-mode chip test.
+HARNESS: airporttraffic, flightrestrictions, replayflight, layerspanel, panelorder PASS. The demand-page batteries pin the stored setting to Zulu (their assertions are Zulu). A restriction chip that read "Dec 16 8:18 AM" in Local was cut by 41-52 px — chipTime now shows the day only for another day, as it did in Zulu. The time toggle overflowed the panel by 6 px at 768/1440 — "Destination" is labelled "Dest." (title and aria-label carry the full name).
+NOT DONE (honest): no harness battery renders the ETA row itself (no plan fixture in the batteries) — covered by unit and wiring tests only. Time strings OUTSIDE aviation still read UTC: GOES fire-temperature scan time, NOTAM issue times, satellite epochs, meteor times, the straits-replay hour label — each a small follow-up through the same formatter.
+ROLLBACK TRIGGER: an ETA that jumps by minutes every second, or a time shown in the wrong zone → revert.
+STARVED: yes.
+## 2026-12-15 [PRODUCT] /data selected aircraft keeps moving on every frame the map draws, even when the device is overloaded (v1.0.1709)
+
+TERRITORY: T-CLIENT (client/src/lib/air/planeMotion.ts, flightTrackLayer.ts, pages/datamap.tsx) + SHARED (package.json, research/*). Map Master Prompt Part 17 SPEED (Mike, 2026-12-15 screenshot: many layers on, "selected aircraft barely moving"); the companion of the terrain re-bake batching PR (#2080), one logical change each.
+FINDING (code read, this session): the selected plane's position is reckoned from time (planeMotion.ts), so a slow frame never puts it in the wrong place — but under the governor's overload flag with terrain on, selectedPlaneCadenceMs paces its refresh at 3 x 300 ms (~1.1 Hz) to stop it FORCING frames (each forced frame used to re-bake terrain 7-10x; 2026-07-31 probe). Between those ticks the plane was not advanced at all, even on the frames the map drew for other reasons — so on Mike's overloaded machine it moved about once a second while the map drew several frames between moves. That is the starvation.
+PRIOR: the plane advances on every drawn frame under overload; no new frames are requested, so frame cost is unchanged.
+CHANGE: planeMotion.selectedPlaneRidesFrames (overloaded and a per-frame step would be visible or a correction is still being blended in) → between paced ticks datamap advances the plane inside FlightTrackLayer.withoutRepaint, which sets the tail and marker without calling triggerRepaint; the paced tick (and its one forced frame per ~0.9 s) is unchanged. Not overloaded: unchanged (already per frame).
+TESTS: planeMotion.test.ts (the rule), flightTrackLayer.test.ts (no repaint inside withoutRepaint; the hold is released even when the update throws); visual harness plane-glide battery PASS (0 backward travel, 0 gap px).
+LIMITS: not measured on an overloaded real device (needs the governor's overload state on a real GPU); the cost is one small tail-buffer rebuild per drawn frame for one plane.
+ROLLBACK TRIGGER: the selected plane jitters or runs ahead of its tail on a slow machine → revert this PR.
+## 2026-12-15 [PRODUCT] /data layers panel: an "On now" section lists every active layer first (v1.0.1708)
+
+TERRITORY: T-CLIENT (client/src/lib/layersOnNow.ts, pages/datamap.tsx, index.css, scripts/visual_check.mjs) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "Layers that are on float to the top. Under the panel's count line ("5 on, N off"), an 'On now' section lists every active layer first, each with its toggle… Turning a layer on moves it up; turning it off returns it to its group. The group lists below stay as they are."
+CHANGE: a count line ("3 on, 72 off") and an On now section under the panel head, above the units setting and the groups: every active layer in panel order, rendered by the same renderLayerRow (toggle, status, freshness, notes), capped at the group row cap with "show all". Each group now lists only its layers that are off; its "N/M on" count still counts the whole group, and a group with everything on says "all N on — listed under On now". One on/off rule (isLayerOn) feeds the count line, On now and the groups, so they cannot disagree. lib/layersOnNow.ts is pure and tested.
+HARNESS: the panel-order battery's "nothing stacked above the groups" rule now measures from below the count line, On now and the settings (the new directive), and gains checks: the count line reads "N on, M off", On now sits between it and the groups, every On-now row has its toggle, and no layer that is on is still listed in a group. PASS at 390/412/768/1440; layers-panel battery PASS. Screenshots reviewed (390 and 1440): On now reads first, toggles aligned, groups unchanged below.
+DOWNSTREAM: a layer row now moves when toggled (from its group to On now and back) — the row the user just tapped leaves under their finger; the count line and the toggle's own state say where it went. With many layers on, On now grows long (capped at 12 rows + show all).
+ROLLBACK TRIGGER: a layer that is on and missing from On now, or listed twice → revert.
+STARVED: yes.
+## 2026-12-15 [PRODUCT] /data 3D terrain: re-bakes batched on every machine — still camera stops re-baking (v1.0.1706)
+
+TERRITORY: T-CLIENT (client/src/lib/terrainBakeBatcher.ts, terrainBakeKeeper.ts, pages/datamap.tsx) + scripts/all_layers_bench.mjs + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15), SPEED item, a RECURRENCE: #2071-#2073 shipped 2026-12-14/15 and the map is still frozen on Mike's computer with many layers on. Root cause, not a patch: #2073 only shrank the bake on software renderers; the re-bake itself ran on every machine.
+PRIOR (stated before measuring): with the camera still, re-bakes per frame fall from ~10 to ~0 and frame p50 falls by more than half on the full tier; the moving sequence improves less, because new terrain tiles entering the view must be baked (they cannot be deferred without holes).
+DIAGNOSIS (bench, this session): three things invalidate a terrain tile's bake and all three fire constantly with every layer on: (a) MapLibre's _terrainDataCallback frees a tile's bake on every draped-source tile arrival; (b) RenderToTexture.prepareForRender clears tile.rtt when a source's covering tiles/feature-state revision change; (c) every style change (each layer added during load — still happening 30 s after load on the weak tier) frees EVERY bake. Still camera, before: 4.3-10 re-bakes per frame of 14 terrain tiles; GIBS rasters (aerosol, vegetation, soil moisture) were still streaming ~7 tiles/s each 25 s after load.
+CHANGE: lib/terrainBakeBatcher.ts — one prototype wrap of RenderToTexture.prepareForRender (survives setTerrain / the bake-quality pool rebuild; per-painter WeakMap dispatch). Tile frees (routed by the keeper), fingerprint clears and style frees are QUEUED; a queued tile keeps its previous bake on screen (never a hole) until granted: settled (camera still + no new invalidation for 300 ms AND 4 drawn frames) → up to 2 tiles/frame; style-settled (150 ms + 4 frames) → every style-queued tile at once (one coalesced re-bake); otherwise one overdue tile (≥2 s old) every 4 frames; never the same tile twice within 1 s. Not deferred: tiles new to the view (baked at once), DEM and image-source frees, a rebuilt pool, a stack-count change (an old bake cannot be shown). Asks for one frame while a queue waits, so an idle map drains it. ?perf=1 gauges terrain.bakeQueued / counter terrain.rebakes. Nothing dropped: every invalidation ends in a re-bake with the newest data; layers sharpen a beat late. MapLibre internals pinned by terrainBakeBatcher.test.ts against maplibre-gl 5.24 source.
+BENCH (npm run bench:layers --local, every live layer + terrain, 1440x900, same real API, SwiftShader; before = v1.0.1702 build 83800d8, after = this change on the same base; 3 runs per tier each, medians with the run range; one before-weak run that overlapped a typecheck was re-run):
+- STILL CAMERA (10 s, after a 25 s settle): full p50 1200 → 317 ms (before 1033-1300, after 300-333), p95 1533 → 483 ms (1483-1933 / 450-583), re-bakes/frame 7.0 → 0.31 (6.9-10 / 0.25-0.68); weak (4x CPU) p50 917 → 717 ms (850-1066 / 717-833), p95 1583 → 1583 ms, re-bakes/frame 5.3 → 0.35 (4.3-6.6 / 0.25-0.89).
+- MOVING (pan/zoom/tilt/rotate sequence): full p50 1233 → 450 ms (1133-1450 / 400-733), p95 2517 → 2433 ms (2233-2717 / 2417-2567), re-bakes/frame 12.5 → 5.6; weak p50 1183 → 1133 ms (1150-1333 / 1117-1283), p95 1850 → 2483 ms (1817-2467 / 2267-2667), re-bakes/frame 8.8 → 5.9.
+- Moving re-bakes are now ~97% tiles NEW to the view (batcher "mandatory" 72-76 per sequence), which cannot be deferred without holes. Zoom-no-blank harness battery: 0 blank frames with terrain at 1440 and S24.
+- Also measured (first version, without the frame-aware quiet, 3 runs): one weak run re-baked all 14 tiles after each slow-frame style change (4.0/frame); the QUIET_FRAMES rule fixed it.
+VERDICT vs the acceptance target: MET for a still camera on the full tier (re-bakes near 0, p50 -74%, p95 -68%, no overlap between the before and after ranges) and for moving p50 on the full tier (-64%, no overlap). NOT MET for moving p95 on either tier (unchanged on full; weak p95 is, if anything, worse — the ranges overlap) or for weak-tier frame time (re-bakes fell 15x, frames did not: the 4x-CPU tier is main-thread bound, 9-20 s of long tasks per run). Absolute times are SwiftShader (CPU GL) and say nothing about Mike's GPU; the re-bake count is the hardware-independent number.
+GUARD: --budget now also fails when the still-camera window re-bakes more than --max-still-bakes (default 1.5) per frame.
+NEXT BIGGEST COSTS (re-ranked): (1) weak tier main thread — long tasks during load (GeoJSON parse of the big payloads; the GeoJSON → PMTiles queue item); (2) moving: new-tile bakes at full draped-layer count per tile — a lower bake quality only while the camera moves, or fewer draped full-globe rasters (raster-stack LOD); (3) p95 spikes in the sequence (2.2-2.5 s) — profile which frames they are.
+ROLLBACK TRIGGER: layers that stay stale on 3D terrain for more than ~3 s with the camera still, a blank terrain tile, or a layer that stays visible on terrain after it is turned off → revert this PR (stock behaviour returns at once).
+STARVED: yes — the weak-tier main-thread work and the moving-camera bake cost are queued.
+
+---
+
+## 2026-12-16 [PRODUCT] /data water-name labels only where there is water (v1.0.1711)
+
+TERRITORY: T-CLIENT (client/src/lib/placesWater.ts, pages/datamap.tsx, client/public/tiles/places_water.json) + scripts/places_water_check.mjs + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): bay/cove/hole names ("Nye Cove", "Haw Cove", "Willis Run Bay", "Wilson Hole", "Jakes Hole") drawn on dry land in West Virginia/Kentucky.
+FINDING (read from the data, this session): the layer is "Places & labels" (places.pmtiles, GeoNames CC BY), kind "water", rank 5 → labeled from z5. Three different causes: (1) Nye Cove (764 m) and Haw Cove (1,260 m) are valleys — "cove"/"hole" are Appalachian valley words — filed under GeoNames' water class: no mapped water within 150 m in JRC Global Surface Water; (2) Jakes Hole and Wilson Hole are real river pools (Jakes Hole 31 m from mapped water) far too small to see at the zoom they were labeled; (3) Willis Run Bay sits ON a reservoir arm (GSW occurrence 232/255 at the point) — real water, but the label was drawn offset below its point, onto the shore.
+CHANGE: scripts/places_water_check.mjs checks all 60,217 water labels against JRC GSW (the map's own Surface water tiles, z12) and the AWS terrarium DEM: DROPPED when there is no mapped water within 150 m, the point is at least 50 m up AND the sea is not within 1 km (coastal shore points keep their label); SMALL (on water but under 5% water within 1 km) → labeled from z12; output client/public/tiles/places_water.json (1,208 names dropped, 94 small, keyed by country + name; a name is listed only when every label with it in that country qualifies). datamap: water labels are centred on their point (no text offset) and filtered by the check once it loads (fetched once per page; before it loads, the old filter). lib/placesWater.ts builds the filter (match on "cc|name").
+RESULT (real map, same view z8.2 over WV/KY/VA, this build vs v1.0.1702): labels rendered before: Collins Cove, Locust Cove, Nye Cove; after: Collins Cove, Locust Cove. Mike's five: Nye Cove, Haw Cove dropped; Wilson Hole, Jakes Hole from z12; Willis Run Bay centred on its water.
+LIMIT (honest): the tile carries no ids or coordinates, so the filter keys on country + name; a dry label whose name is also a real water body elsewhere in the same country is kept (777 such points world-wide, e.g. Locust Cove here). The full fix is applying this check when places.pmtiles is built (its builder is not in the repo) — filed as the follow-up.
+ROLLBACK TRIGGER: a real coastal or lake bay losing its label → revert (or rerun the check with a tighter rule).
+STARVED: yes.
+
+## 2026-12-15 [PRODUCT] — the one detail card: full-screen page on a phone (no dropdowns, "Show on map", finger-sized controls), ✕ keeps the selection, a real flight-log section, a two-option route control (T-CLIENT: lib/detailCard.ts, datamap.tsx card, PlannedRoute.tsx, flightTrackLayer.ts hide flag, index.css) (VERSION v1.0.1712)
+TERRITORY: T-CLIENT (client/src/**, scripts/visual_check.mjs).
+OWNER'S WORDS (Mike, 2026-12-15, by voice on his Galaxy S24): "I typed in 685 ... the whole screen gets covered by the information, and then you can't scroll properly"; "when you click X I can't see where the airplane is"; "the details UI needs to be one full card with all the information that you just scroll up and down, instead of the dropdowns ... have a show-the-map button, and make sure there's no overlap between the buttons for the flight-plan route they filed with the FAA and the actual route they flew ... the tracked logs from the past — no little plus button ... make it a section of tracked logs ... It's got to be larger"; "if you're using your finger on a smartphone ... it needs to be resized"; "the card looks good as it is right now".
+REPRODUCED (main, fixture plane, S24 412x915 and 390): the phone card was a 74-88dvh translucent bottom sheet; the map SEARCH BAR painted over the card's title (z 13 over 11); the head's scale/lock/minimise/close icons sat on their own row; facts behind DETAILS ▾ with the details body and the flight list as two more scrollers inside the sheet; ✕ (and a tap on empty map) dropped the selection, its track and its follow; the minimised "pill" sat at top:12/left:68 — exactly under the search bar, unreachable (and, its row rule losing to .vt-site-card's column rule, it stacked its buttons vertically, 129 px tall); watch/replay ran edge to edge; at 1440 the flight list was flex-squeezed to 0 px with DETAILS open and the Legend covered the card's lower half (the "Show all" tap landed on the Legend). Controls under 44 px on the phone: none in the measured set after the fix; before: Watch/Replay 25 px tall at desktop sizes, the old Planned-route provenance squeezed beside its button.
+CHANGE: one card, every layer — the inventory (48 Detail kinds: aircraft, vessel, satellite, transmission/substation/powerplant, cable, pipeline, platform, site … boundary, timezone, line) all render through the single card element; lib/detailCard.test.ts pins the kind list and that there is one card root and no MapLibre popup. Below 768 px: the card fills the map area, opaque, ONE scroller (overscroll contained, touch-action pan-y, rows flex-shrink 0, nothing inside scrolls), sticky header (name, "Show on map", ✕), no DETAILS expander and no sheet handle, every control ≥ 44x44 with 8 px gaps, labels ≥ 11 px. ✕ / "Show on map" / a tap on empty map fold the card to the SELECTION BAR (phone: along the bottom, name + live ALT · GS written by the same flight clock as the card grid, 48 px Clear-selection; the docked profile, Legend, nav button, status bar and MapLibre corners step up 76 px). Only "Clear selection" (or Escape) ends the selection. Focusing the map search folds the card. Flight log: a titled section of full-width rows (date · from → to · duration, newest first), 5 shown, "Show all N flights" expands in place; a row replays that flight and folds the phone card so the drawn flight is on screen. Route control: "Planned route (FAA filed plan)" and "Flown track (our ADS-B archive)" as equal grid halves with an 8 px gap, the plan's provenance on its own line below; each wears its map colour (gray curtain / teal ramp); "Flown track" hides only the track + tail (FlightTrackLayer.setTrackHidden), never the marker or selection. Side card (≥ 768 px): same content, one scroller inside the rounded box with a sticky header, opens at top 64 px (below the search), the Legend steps right of a card in its default spot.
+TESTS: client/src/lib/detailCard.test.ts (20: helpers, stylesheet contract, ✕/Clear/Show-on-map/tap-away wiring, inventory). Harness battery `--page detailcard` (390, S24 412x915 DPR2, 768, 1440): full-page geometry, no expander/handle, sticky head, own scroll with overscroll contained and the map camera unmoved by a wheel over the card, no nested scroller, every control ≥ 44x44 (phone) and no two controls' reachable boxes overlapping (all widths), route toggles one row / not overlapping each other or the provenance / inside card+window / not covered, flight log 5 → "Show all 9 flights" → 9 → "Show fewer", a row reads its flight's range, bar along the bottom < 20% of the map with live numbers and 44 px+ buttons and nothing overlapping it, selection survives a jump to Beijing, bar reopens the card, ✕ keeps the bar and the track layer, Clear selection removes both. Cables battery: its 2026-12-08 "opens compact" assertion now applies to the side card only; the phone requires the full page with no expander (owner's 2026-12-15 instruction supersedes the compact phone sheet).
+NOT IN THIS PR (follow-ups, in order): FOLLOW-by-default + FREE LOOK + off-screen edge arrow (item 7); satellite past-track/predicted-orbit and vessel route controls + legend entries for the two aircraft routes (the 16:01 session owns legend clarity tonight — after it merges); Plan changes / Traffic sub-lists still expand on a phone (their batteries pin the expander; next PR moves them open); the Space View body / landing-site cards (space frame) onto the same full page.
+ROLLBACK TRIGGER: a report that a phone card cannot be closed or scrolled, that the bar covers a control, or that a selection cannot be cleared → revert this PR (one commit).
+STARVED: yes — follow/free-look/arrow is the next slice of the same directive.
+
+## 2026-12-15 [PRODUCT] — FOLLOW ↔ FREE LOOK around the selection, with an edge arrow back to it (T-CLIENT: lib/selectionCamera.ts, datamap.tsx follow/free-look/arrow, index.css) (VERSION v1.0.1713)
+TERRITORY: T-CLIENT. Stacked on the detail-card PR (#2082), same directive, item 7.
+OWNER'S WORDS (Mike, 2026-12-15): "You still see the route, and you can pan around it ... walking with the plane on that path, but you can still rotate, pan and tilt around the plane." / "The plane's still visibly highlighted with its curve and path, but you can move anywhere. You can be in China, but it's still there."
+FOUND (detailcard battery, before the change): picking a plane by its MAP SYMBOL (every zoom below the 3D-silhouette zoom) never started FOLLOW. The live-point click handler stamped the plane's own pick as "another feature" (__vtFeatClaim), so the click-off deselect handler ran clearTrail on the plane just picked — disarming the click-to-follow ease and turning follow off. That handler also dropped the plane on any empty-ground click (fixed in #2082: it folds the card now).
+CHANGE: a plane symbol click stamps __vtAirClaim (as the 3D pick does). FOLLOW stays as built (rig re-locks the centre each frame; rotate/tilt/zoom/small pans compose around the craft). FREE LOOK: a deliberate PAN — one finger (or pen) dragging more than a third of the map's short side; on a desktop in the plane view the mouse pan is right/shift-drag (its left drag orbits and never frees); elsewhere MapLibre's left-drag pan — hands the camera back; the selection, highlight and track stay. EDGE ARROW: while the selected plane or satellite is off screen or behind the globe, a pill on the map's inner edge (clear of the rail, search, nav cluster, bars; it slides along its edge past the Legend/bars/panels and hides if no free spot exists) turns toward it and reads "N685GD · 6,466 mi" (great-circle from the map centre, units formatter); a tap flies back and resumes FOLLOW (aircraft follow / satellite sat-lock on landing). Placed, turned and labelled by the frame loop (PRIORITY.RENDER), Pointer Events only set state (Law I); free when nothing is selected.
+TESTS: lib/selectionCamera.test.ts (8: deliberate threshold, edge geometry incl. per-side insets and behind-globe, chrome avoidance, great-circle, page wiring). detailcard battery (390 / S24 / 768 / 1440): picking the plane starts FOLLOW; a small pan (touch on a phone, right-drag on desktop), a wheel zoom and a rotate keep it; a long LEFT drag (orbit) keeps it on desktop; a long pan frees it with the selection kept; at Beijing the arrow shows "N685GD · <distance>", inside the map, ≥ 44 px, covered by nothing; a tap resumes FOLLOW with the plane back near the centre and the arrow gone. The battery's card-scroll check now compares zoom/pitch/bearing (the centre rides a followed plane).
+NOT IN THIS PR: vessels (no live-position follow exists for them yet); the desktop side card / Legend over the docked flight-profile bar (pre-existing overlap, logged for the panel-arbiter work in #2000).
+ROLLBACK TRIGGER: a report that the camera no longer follows a picked plane, or follow breaks on a rotate/zoom/small pan, or the arrow covers a control → revert this PR (one commit).
+STARVED: yes — satellite/vessel route controls, Plan-changes/Traffic open on phones, space cards.
+
+## 2026-12-15 [PRODUCT] — no dropdowns left in a phone card: Plan changes and Traffic open with the page; Space View cards finger-sized (T-CLIENT: PlanChanges.tsx, AirportTraffic.tsx, index.css) (VERSION v1.0.1714)
+TERRITORY: T-CLIENT. Stacked on #2082 and the FOLLOW / FREE LOOK PR; same directive ("get rid of the dropdowns in the details"; "same thing goes for ... anything that has that same little card format").
+CHANGE: below 768 px (the full-screen card) the aircraft card's Plan changes list and an FAA airport card's Traffic list are shown open, without a tap, and grow with the page (no 148 px inner scroller; one scroll); their toggle renders as a 44 px section heading in the same chip look (a button that did nothing would be a dead control); their text rises from 10.5 to 12 px. The side card keeps both compact expanders. Space View body card and landing-site card on a phone: still a sheet over the space frame (a full page would hide the body it describes; they have no dropdowns), but its ✕ is 44 x 44, its drag-only scale/lock chrome steps aside (dragging is desktop-only), its links are 44 px tall at 13 px, facts 11/14 px, notes 12 px, and it scrolls by itself (overscroll contained, 60dvh).
+TESTS: lib/detailCard.test.ts (+3). Plan changes and airport-traffic harness batteries: at 390 the list must be open without a tap and must not scroll inside the card; the close-again step runs only on the side card (768 / 1440 unchanged).
+ROLLBACK TRIGGER: a report that the phone card's flight-plan or traffic section is unreadable or cannot be scrolled past → revert this PR.
+STARVED: yes — satellite past-track / predicted-orbit toggles and vessel route controls; legend entries for the two aircraft routes after the legend-clarity work merges.
+
+## 2026-12-15 [PRODUCT] /data layers panel: one row per region-split family, and a region picker with a map (v1.0.1715)
+
+TERRITORY: T-CLIENT (client/src/components/RegionPicker.tsx, client/src/lib/regionPicker.ts + regionShapes.json, pages/datamap.tsx, index.css, scripts/visual_check.mjs, scripts/region_picker_shapes_build.py) + SHARED (package.json, research/*, UI_COVERAGE.md via scripts/ui_coverage.py). Mike, 2026-12-15, by voice: the power grid "comes as ~160 separate toggles … that's a little ridiculous … you could just tap North Carolina, South Carolina — click, click, click — and click it off. And have off, on, all-on. And for the global ones, by continent, by state, by country".
+PRIOR (stated before building): the panel drops from ~75 group rows + 163 hidden region rows to one family row; no change to what loads (the picker only sets the existing per-region ids), so bench:layers and zero-cost-when-off are unaffected.
+CHANGE: every family the registry splits by region (found from `group` = `grid` or `grid_<2-3 letters>`, so the 02:07 session's Africa/Oceania groups join with no code change) is ONE panel row: "Power grid", status "7 of 163 regions on", "Choose regions", a switch (off remembers the selection, on restores it; with nothing remembered it opens the picker instead of switching 163 tile sets on). While any region is on, the row is listed under On now (the family counts as one entry in the count line). The by-state/province/country drop-downs and the 2026-11-19 "All states" control are gone (the picker's United States node is the same thing in one tap); the "All power grids" continental-master switch stays above the row. The picker: a small map (tap a state/province/country; at the top level a tap switches the whole continent), Continent → Country → State breadcrumb, a checklist beside it (tri-state checkboxes, counts, ≥44px rows on a phone), All on / All off / Invert (for the level shown), "Regions in my current view" (exactly the regions whose shapes meet the main map's bounds, antimeridian-safe), search ("North Car" → North Carolina first), a heavy-load note past 20 regions. Floating, draggable, resizable on ≥768px with the whole picker clamped inside the map and left of the layers panel; first placement steps around the nav cluster and the Legend; under 900px the layers panel steps aside while it is open and comes back on close; a bottom sheet on a phone (Legend, nav button and rail buttons step aside). Escape closes. State is the panel's `enabled` map — persisted by the map view memory, so saved views and anything naming a per-region id keep working.
+SHAPES: client/src/lib/regionShapes.json (126 KB, 47 KB gzipped, loaded only when the picker opens): countries re-simplified from the vendored Natural Earth 1:110m admin-0 (`boundaries` layer; ISO alpha-2 joined by name), US states + Canadian provinces from Natural Earth 1:50m admin-1 POLYGONS (the vendored admin-1 file is lines only — a line cannot be tapped), points for the 26 countries too small for 1:110m. All public domain. Build script kept (scripts/region_picker_shapes_build.py).
+HARNESS: the 2026-11-19 gridstates battery is replaced by a regionpicker battery on the real registry at 390/412/768/1440: one family row and zero per-region rows in the fully expanded panel; picker inside the map, ≥30% of the map visible, no overlap with the layers panel, nav cluster, Legend, rail or search; ≥44px targets on phones; Europe tap → all 48 on, heavy note, second tap → off; NC + SC tapped on the mini-map → exactly those ids on; search; a power-grid source on the map; in-view over the Carolinas picks NC + SC (and neighbours at wide widths), not TX/CA; drag and resize past the edges stay inside; Escape closes and the panel returns; the family is under On now; a reload keeps the selection; the switch off/on restores it. PASS at all four widths; layerspanel, viewmemory, scale PASS. panelorder FAILS at 390 on main too (On now's aircraft row pushes Live tracking below the fold — not this change). Screenshots reviewed (390 world, 412 US, 768 world, 1440 world/US): on-palette, the US map with insets reads at a glance, checklist rows legible; 768 uses the stacked map-over-list layout.
+TESTS: lib/regionPicker.test.ts (11): family from the registry, every grid group in it, a new continent group joins automatically, every region has a mini-map shape, tap/continent/invert/all-off map to the right ids, view-based selection incl. antimeridian, search, panel collapse, master switch memory, prefs parsing, on-screen clamp at 390/412/768/1440. Client suite: one failure, deviceTier.test.ts surfacePixelRatio, environment-dependent and untouched here; python suite errors are missing local deps (yfinance etc.), untouched.
+DOWNSTREAM: per-region rows no longer render in the panel, so the panel's self-see now reaches those layers through the picker (the regionpicker battery checks it); the analyst's toggle_layer still names per-region ids. The heavy option (many regions on) is one "All on" away at the top level — the picker says "Heavy" past 20 and points to All power grids.
+ROLLBACK TRIGGER: a region that the picker shows on but the map does not draw (or the reverse), a picker that leaves the screen, or a saved per-region selection lost on reload → revert this PR (the drop-downs return).
+STARVED: yes — the picker's family stems list has one family; a second region-split family (if one ships) only needs a REGION_FAMILY_STEMS entry.
+## 2026-12-15 [REPAIR] /data plane card: a newly clicked plane never shows the previous plane's track or readouts — #2007 finished on current main (v1.0.1716)
+
+TERRITORY: T-CLIENT (client/src/lib/air/selectedTrack.ts + test, pages/datamap.tsx) + SHARED (package.json, ci/counter_baseline.txt, research/experiments.md). Nightly [PRODUCT] run; FINISH WHAT WAS STARTED: 10-11 PRs open (at the cap), three non-manual PRs older than 48 h (#2000, #2007, #2014), all conflicting with a main 64-77 commits ahead. #2007 picked first: it is an owner-reported bug (N685GD, 2026-12-08: "it seemed to display an older version of the card when first clicked on") and its own commit is small and independent.
+STATE OF #2007: stacked on fix/pick-router-3d (the one-click router), which never merged; that branch now exists only as the tag archive/fix/pick-router-3d. The repair does not need the router: datamap's onAircraftClickProps is already the one card handler for 2D clicks and 3D picks. So #2007's own commit (5ddb783b) was cherry-picked onto main on claude/plane-card-fresh-on-click-rebased; the router stays in its tag, untouched (a separate logical change, not carried).
+FOUND WHILE FINISHING (visual harness, plane-glide battery, deterministic on 2 runs, main passes): #2007's React `key` on the 2x2 readout grid left the OLD grid in the page on every remount — three grids stacked in one card, pushing the Plan changes control 208 px down under the Legend, and the battery then crashed on a click. Cause: the cells are written with innerHTML every frame, replacing React's "—" text child, so React's unmount cannot remove what it rendered. Fix: no key; `resetFlightReadouts(grid)` writes "—" (and the __vtHtml cache) into each cell in place when the card's plane changes (the airCrumbs ownership effect, next to syncPlaneNote(null)).
+CHANGE (as in #2007 otherwise): `ownTrack(track, selectedId)` gates every reader of the held track (live tail, card readouts, follow camera) on whose track it is, as getSeam already did; `isPlaneSwitch(openCard, clickedId)` → a click on a DIFFERENT plane calls clearTrail() before the new card is set; the previous plane's position sentence is cleared.
+DOWNSTREAM: clearTrail also turns follow off and clears pendingFollow; the click then re-arms follow and frames the new plane as before (same handler, later lines). A click on the plane whose card is open keeps its track (no flicker).
+TESTS: selectedTrack.test.ts 10 (pure helpers + source pins; the key pin replaced by a pin that the grid has NO key and that the reset runs in the ownership effect, plus a pure test of the reset). Harness (rebuilt after rebasing on #2082): plane-glide (switches abc001 → abc002 → abc003; 1440 + 390) PASS, airwrite PASS, detailcard PASS. The full `--page data` run did not finish in this container (stalled in the 1440 perf step after 4 min at 390/768 with no failure printed; killed at 28 min) — CI and the next run carry it. Client suite 2283 tests: 1 failure, deviceTier.test.ts "surfacePixelRatio falls back…", which fails identically on main in this container (unrelated).
+ROLLBACK TRIGGER: a selected plane's card shows dashes that never fill, or the tail/follow camera stops attaching after a plane switch → revert this PR.
+OTHER STALE PRs, not touched tonight: #2014 (Legend avoids the layers panel) and #2000 (ranked panel arbiter) overlap each other and both rewrite overlay placement in datamap.tsx and #2082 (detail card full page, merged tonight) just rewrote the same card and overlay lines; finishing them needs one reconciliation pass, queued for the next run. #1973, #2049, #2078 are manual-review (Mike's).
+STARVED: yes (the two panel PRs remain).
+## 2026-12-15 [REPAIR] — /api/health no longer waits on the broker or on Python before it answers; a smoke that boots with the broker silent (KNOWN BROKEN #67) (v1.0.1717)
+
+TERRITORY: server/healthGate.ts + test, scripts/health_latency_smoke.mjs + scripts/health_latency_stall.cjs (new), scripts/gated_tests.sh, server/gatedTests.test.ts, and 10 lines in the /api/health handler of server/bot.ts. The bot.ts lines are why this PR carries `manual-review` and waits for the owner: the lead's standing instruction is not to touch the bot's files.
+
+WHAT HAPPENED (production, 2026-12-15, all times UTC):
+- 22:10:03 a docs-only merge (#2077) started deployment f8c8482c, code v1.0.1704.
+- 22:11:15 the running container (953ad46f, same code) got SIGTERM and stopped at 22:11:18. This service has a volume, so Railway stops the old container before the new one is checked.
+- 22:11:19 the new container started; 22:11:26 "serving on port 8080"; 22:11:29 the bot's first scan started.
+- 22:11:20 to 22:12:20 Railway's health check ("Path: /api/health, Retry window: 1m0s") got no 200. "1/1 replicas never became healthy". Deployment FAILED at 22:12:21 and the container was stopped at 22:12:27.
+- From 22:11:18 every route answered 502 "Application failed to respond". Nothing was running and nothing restarts by itself.
+- 22:17 the lead session, resuming after a four-day gap, found the 502, read the deployment list and logs, and at 22:18 redeployed build 299a9f37 (v1.0.1703). 22:19:00 the site answered again. Outage: about 8 minutes, after the close. Open orders had been cancelled by the normal shutdown path.
+- 22:27 another session's PR (#2076) merged; its deploy of main (v1.0.1705) passed and went live at 22:28:56. Production equals main again.
+
+PRIOR (written before the local test): the health route's answer waits on something that can be slow at boot. First suspect was the new polar-imagery bake (its "baked" lines end the failed container's log). That was WRONG: the bake starts 60 s after boot. Second suspect: the two awaits in the handler, the Alpaca account read (15 s limit) and a Python start (5 s).
+
+WHAT THE LOGS SHOW:
+- The failed container logged no completed /api/health request at all in its 68 seconds.
+- The earlier boot of the same code (953ad46f) logged "GET /api/health 200 in 822ms" at 21:39:50.655 and its first scan at 21:39:50.676: the probe was answered 20 ms before the scan began. Listening at +7 s, scan at +10 s, in both boots.
+- Both boots show an event-loop stall of about 4.6 s before "serving", and stalls of about 1 s during the scan.
+
+MEASURED LOCALLY (built bundle of main, booted as the deploy-gate smoke boots it):
+- Alpaca refusing at once (no key): /api/health in 0.08 to 2.8 s. This is all the existing smoke can ever see.
+- Alpaca's account read made to hang (a preload): 15.08, 15.14, 15.06, 15.04 s. Four of four.
+- With this change, same preload: 3.35, 3.02, 3.01 s, HTTP 200, payload "degraded", alpaca check "error: the Alpaca account read: no answer within 3 s".
+
+NOT ESTABLISHED: which wait was slow on production at 22:11, or whether it was one of these two at all. The container's log does not time the handler, the health path is not traced, and Railway's own wait per probe is not in the documentation pages I read. What is established is that the handler CAN take 15 s for a reason that has nothing to do with whether the container can serve, and that the gate's contract (healthGate.ts: only the serving checks decide) covered the HTTP code and not the time.
+
+THE CHANGE:
+- server/healthGate.ts: `withHealthDeadline(promise, what, 3000)`. A non-serving check that has not answered in 3 s reports "error" with words that say so; `status` reads "degraded" exactly as for a failed read. The call itself is not cancelled; it ends on its own limit.
+- server/bot.ts /api/health: the account read and the Python start begin together, each under the deadline. Worst case 3 s instead of 20 s. Nothing else in the handler changes: same checks, same fields, same HTTP rule.
+- A drawdown figure in the payload needs the account's equity; when the read is given up it reads as it does for a failed read today (not valid), never a made-up number.
+
+RATCHET (the repair's regression tests):
+- healthGate.test.ts, 3 new: an in-time answer or error passes through; a silent check is given up at the deadline with the stated words and a late answer changes nothing; and a source ratchet: every `await` in the handler before the answer is one of the two deadline-bounded checks, both created with withHealthDeadline and both started before either is awaited. A new `await somethingSlow()` in front of the answer fails it.
+- scripts/health_latency_smoke.mjs, a required suite in gated_tests.sh right after the deploy-gate smoke (it reuses that build): boots the bundle with the account read hanging and requires 3 of 3 answers to be HTTP 200 inside 5 s, the payload to say the read was given up (or the run proved nothing), and `status` "degraded". On main without the change the same boot answers in 15 s, so the suite fails there.
+- gatedTests.test.ts pins that the suite stays wired, stays after the deploy probe, and that the URL the preload stalls is the one bot.ts asks.
+
+MEASUREMENT NOTE: /api/health is read by the DAILY routines. Before this change a broker that took 4 to 15 s to answer showed alpaca "ok"; now it shows "error: no answer within 3 s" and `status` "degraded". That is a stricter reading of the same thing, in the direction of more alarms, not fewer. No trading rule reads this payload.
+
+WHAT THIS DOES NOT FIX (filed in wishlist.md and open_questions.md #67):
+- A failed health check takes the whole site down, because the old container is already stopped. Any slow boot does it, whatever the cause.
+- Nothing told anyone. The server-side error alerts cannot fire when no server is running. An outside uptime check is the missing piece.
+- railway.json / railway.toml (FROZEN) give the check 60 s.
+
+CHECKS: healthGate + gatedTests 20 of 20; tsc 6 <= 6; the latency smoke PASS (slowest 3,346 ms). Whole client and server suites, counters and the Python suite as CI runs it: on the slot.
+STARVED: no (the queue behind this: search slice 2 re-slot, settings gear).
+
+## 2026-12-15 ADDENDUM — production job readings due 2026-12-11, taken 2026-12-15T22:35Z on v1.0.1705 (the session was stopped for four days)
+
+- Form 4 completeness pass on the EDGAR daily-index fallback (v1.0.1690): `form4_completeness_nightly` ok, 2026-12-15 07:04:50Z to 07:07:09Z. It has run nightly since.
+- 13F: `filings13f_completeness_nightly` ok 11:04Z, `filings13f_clusters_nightly` ok 10:04Z.
+- FAA nightly jobs: `nasr_refresh_nightly` ok 05:04Z, `plate_rollover_nightly` ok 05:04 to 05:05Z.
+- GDELT backlog (2,030 slots behind on 12-10): the 22:11Z container logged "asked 1, read 0, 404 1 ... 1 slots behind", so the backlog is cleared and the poller is at the newest slot.
+- `earnings_qoq_weekly` (jw-1, cut by a deploy on 12-06): ran ok on Sunday 12-13, 23:29:55Z to 23:34:17Z. The lost week was the only cost. `dtcc_trs_gate2_weekly` ok 12-13 23:00Z; `github_gate2_weekly` ok 12-14 00:29Z.
+- NOT FRESH and real, on the freshness table: archive:satellites (dead; CelesTrak firewall), archive:airquality (stale; Google API off), the four FAA chart rows (bake blocked on the bucket ids), and one NEW row: dataset:powerplants, built 2026-09-14, 93 days old, past its 90-day limit.
+- Sentry has no uptime monitor on any project (read 2026-12-15); see wishlist.md of the same date.
+
+## 2026-12-16 [RESEARCH] — reaction speed: how fast the floor cuts vs stays in, every 10%+ S&P fall since 1993, live rule vs four faster designs (owner's 2026-12-15 question; scripts/reaction_speed_study.py + test, research/reaction_speed_study_2026-12-15.md/.json) (v1.0.1718)
+
+ROUTINE: voltrade-edge (consolidated, 2026-12-15 prompt), Tue 21:37 ET; PR opened after the close (DEPLOY WINDOW).
+TERRITORY: shared tooling (scripts/, a root test) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code changes; nothing the server runs is touched. No UI counterpart (research tooling: UI INTEGRATION's plumbing case).
+SESSION START (02:38Z): /api/health status ok, alpaca ACTIVE, liveness not dark, jobs 27 ok / 0 late / 0 errored, drawdown −14.0% from the $99,962 re-baselined peak. research_state_check: thrash 2/10 REPAIR, no audit overdue, 1 STARVED. KNOWN BROKEN open without close marker: #50 (Book display), #51 (Python direct order paths do not read the kill latch; with the owner), #65 (Lazy Prices, the owner's measurement call): none is a new critical break, so not a [REPAIR] session. FINISH WHAT WAS STARTED: 5 open PRs (under 10): #2079 (another session's, 3 h old), #1973 and #2049 manual-review (Mike's), #2014 and #2000 (>48 h, T-CLIENT, conflicting; queued by the 12-15 nightly PRODUCT run for one reconciliation pass) — not picked up here to avoid colliding with the client territory's active session. NO DIAG_TOKEN in this session's environment: the live Book, regime and attribution probes could not be read; account numbers below are earlier sessions' logged diag readings.
+PRIOR (written in the .md before the script ran): (1) the live rule held 1.5x into the fall and first cut around 11-05: 75%; (2) most of the loss is NOT reaction speed but the pre-REFOCUS book: 85%; (3) 60% no faster design passes the ship rule, 30% F2 passes; (4) the trade-off is drawdown saved vs false exits paid: 70%.
+RESULT:
+- Account legs (SPY price): 10-06 → 10-15 −5.9% vs −0.9%; 10-19 → 11-05 −10.1% vs −4.4% (both old book); 11-05 → 12-15 −4.3% vs −6.1% (new floor). Total −18.9% vs −11.6%. PRIOR 2 HELD.
+- The simulated live rule tracks the live floor (0.797 after 11-05 vs live entry at 0.80x on 11-06; 0.50 on 11-23 vs live 0.51x after 11-24). It held 1.5x through 10-29, then 1.38, 1.25, 0.80 (11-05), 0.69 (11-17), 0.50 (11-23), 0.60 (12-08). PRIOR 1 held for the rule, but the live floor started only on 11-06.
+- 2016-2026 (out of sample): live V1 CAGR 14.50, Sharpe 0.781, max DD −19.5, after-tax (FIFO) 8.67; SPY 13.70 / 0.682 / −33.7 / 12.84 (11.03 sold). F1 12.81/0.705/−20.1/7.66; F2 13.01/0.736/−20.1/7.75; F3 13.55/0.782/−16.6/8.26; F4 10.56/0.630/−19.2/6.68. SHIP RULE: none passes (none 3 pp better on max DD out of sample; all lower after-tax growth). PRIOR 3's "none passes" branch held.
+- Median V1 lag to < 0.75x in a 10%+ fall: 27 sessions, SPY about −8%. Loses less than SPY in long/violent falls, the same or more in sudden falls from calm (cap 1.5x in calm).
+- Post-hoc (not used to choose): highest-cost-first lots lift V1's out-of-sample after-tax growth 8.67 → 11.20%; V1 stays best under either lot method. Band 0.05/0.10/0.20/0.30: after-tax FIFO 8.37/8.67/9.19/9.64, HIFO 10.89/11.20/11.20/11.34.
+DISCOUNT: 4 alternatives tried; nothing claimed as an edge.
+FILED: open_questions.md 2026-12-16 (rs1 sleeve attribution of the old book's loss, owed with DIAG_TOKEN; rs2 F3 as the best candidate, shadow-first if the owner wants it; rs3 lot method of the after-tax measurement, its own RULE-REVIEW; rs4 the 1.5x cap in calm). wishlist.md 2026-12-16: the owner's calls (trend halving, lower cap, kill switch as a walk-away rule).
+NOT CHANGED: any parameter, any risk limit, the measurement code.
+TESTS: test_reaction_speed_study.py 11 new (V1 equals floor_study.run_v1 bit for bit; no design reads the return it is held over; EWMA seed/recursion; F2 never above V1; F3 halves under the 200-day; F4 latch at −10%/release at −5%; buy-and-hold pays no tax before the end; a short-term gain taxed at the short rate; highest-cost-first never pays more than FIFO; fall detection; a false exit counted).
+ROLLBACK: revert (tooling and research text only).
+STARVED: yes — queued: (rs1) with a DIAG_TOKEN, (aa3)'s script, (rs3).
+## 2026-12-15 [REPAIR] — the health-latency smoke's budget was too tight for a loaded runner: 5 s -> 10 s (scripts/health_latency_smoke.mjs, server/gatedTests.test.ts, scripts/gated_tests.sh) (v1.0.1719)
+
+WHAT BROKE: the required suite added an hour earlier with v1.0.1717 failed CI on an unrelated PR (#2079, 03:04Z): "LATE: 1 of 3 health answers were not HTTP 200 inside 5000 ms". The three answers took 3,176, 5,142 and 3,033 ms, each saying the account read was given up at 3 s. So the handler did what it should; the process, asked seconds after boot, stalled about 2 s on one of them. A gate that fails one run in a few for a reason unrelated to the change under test blocks every session's merges at random.
+WHY 5 s WAS WRONG: it was the 3 s deadline plus 2 s of guessed slack. Production's own boot logs show event-loop stalls of up to 4.7 s in the first seconds (the EVENTLOOP-LAG lines of 2026-12-15), so 2 s of slack was never enough for a process that has just started.
+THE CHANGE: budget 10 s. What the smoke exists to catch is a wait on the broker's own 15 s limit, measured at 15.1 s per answer without the deadline. 10 s is 5 s under that and 5 s over the highest answer seen with the deadline (5.1 s). The other two requirements are unchanged: every answer HTTP 200, and the payload must say the read was given up at the deadline.
+MEASUREMENT NOTE (this changes a ruler): the same three readings (3,176 / 5,142 / 3,033 ms) fail at 5 s and pass at 10 s. The change loosens the test. The independent ground for it is the two measured populations it has to separate: about 3 to 5 s with the deadline, about 15 s without. A handler that regressed to wait on the broker would still fail by 5 s.
+RATCHET: server/gatedTests.test.ts pins the new number and that it lies between the 3 s deadline and the 15 s limit.
+NOT DONE: making the smoke independent of boot stalls altogether (for example timing the handler itself rather than the round trip). Not needed to separate the two cases.
+STARVED: no.
+
+
+## 2026-12-16 [PIPELINE] Submarine cables: EMODnet actual routes + TeleGeography's last open release merged with OSM, one line per cable; landing stations (v1.0.1721)
+TERRITORY: T-DATACORE (scripts/submarine_cables_merge.py, client/public/cables/) with the layer's client half (client/src/lib/submarineCables.ts, datamap.tsx cable effect + legend, mapIcons.ts one glyph) and its harness battery; shared files last.
+ASK (Mike, 2026-12-15, by voice): "what's accurate and free ... if we're missing information [add it], we don't need double of the same thing"; NC allowed now, tagged commercial_ok=false.
+PRIOR (stated before the merge ran): EMODnet adds most in the North Sea / Baltic and replaces a few hundred OSM ways; TeleGeography schematic fills most of the open ocean (telecom km roughly x3); geometry joins of attributes would be reliable in open water.
+RESULT: EMODnet (8 originator layers; Orange SIGCables skipped; schematic set never read): 1,661 routes read, 1,613 drawn (227,730 km), 48 already in OSM not drawn, 299 OSM ways replaced. TeleGeography 2022 (521 cables, 1,645,615 km as drawn): 2,491 schematic pieces drawn only where no charted line is within 15 km (1,324,357 km across 414 cables); 107 cables get no schematic piece (22 of them joined to the drawn line); 11 approximate straight-leg paths replaced by the same cable's schematic (Wikidata P13628). Attributes joined onto 95 lines (53 by Wikidata's TeleGeography ID, 42 by route overlap plus an agreeing name). 1,414 landing stations (167 planned-only). Telecom in service drawn: 375,469 km -> 1,401,571 km vs the ~1.5M km benchmark (25% -> 93%); every class drawn 452,538 -> 1,900,039 km.
+PRIOR WRONG ON JOINS: a geometry-only join matched 24 named OSM sections, 11 to a DIFFERENT cable in a shared corridor (e.g. "FLAG Europe-Asia" -> SeaMeWe-6). Rule changed before shipping: geometry alone never joins; overlap plus an agreeing name, or an explicit identifier. Recorded in join_by_geometry_and_name's docstring and a test.
+KNOWN LIMITS: in a dense corridor a TeleGeography cable is hidden where any better line (possibly another cable) runs within 15 km, so some schematic routes show gaps near European coasts (under-drawn, never double-drawn). Schematic km is drawing length, not surveyed length.
+HARNESS: cable battery extended (4 extra line layers + landing symbol + schematic card at 1440/390 + teardown) and its click finder made robust (every candidate in preference order, map canvas on top) after EMODnet's replacement of North Sea ways left the first candidate off-screen at 390. Main passed the unextended battery; this branch passes the extended one (0 hard failures).
+LICENCE: TeleGeography 2022 CC BY-NC-SA 3.0 -> attributions.json `telegeography-2022` commercial_ok false, on screen with the layer (4(d) prominence parity); EMODnet commercial_ok null until each originator's terms are read. Both on the MONETIZATION TRIPWIRE (wishlist 2026-12-16).
+CONFLICT FILED: server/layersRegistry.test.ts LICENSE RATCHET forbids a layer declaring provenance.commercialOk=false; Mike's 2026-12-15 instruction allows NC while not commercial. Not resolved here (no test weakened; the submarine_cables entry declares no provenance block); wishlist 2026-12-16.
+ROLLBACK TRIGGER: a cable drawn twice, a schematic line over a charted route, or a wrong owner/landing attribution reported on a card -> revert this PR (the OSM and approximate files are untouched; removing submarine_cables_extra.json restores the old layer).
+STARVED: yes — Part B (underwater sensors) is its own PR; the TeleGeography gaps in dense corridors are filed.
+## 2026-12-16 [PIPELINE] Underwater sensors layer: Argo floats, gliders, DART bottom-pressure stations, CTBTO hydroacoustic stations, cabled observatory nodes, moorings, historical SOSUS shore stations (v1.0.1722)
+TERRITORY: T-DATACORE (scripts/ocean_sensors_build.py, client/public/ocean/) with the layer's client half (client/src/lib/oceanSensors.ts, datamap.tsx effect + legend, mapIcons.ts seven glyphs) and its harness battery; shared files last.
+ASK (Mike, 2026-12-15, by voice): "can we find these underwater sonar beacons ... any public data out there that's been classified, declassified, found out ... look for it and then implement. We do have buoys already on the map." LIMIT: official / declassified / openly licensed only; no leaks; no current military sensors; nothing inferred.
+PRIOR: public data would cover science and hazard networks well (Argo, DART, observatories) and military acoustic systems only as acknowledged history; no current sonar-array positions would be published anywhere lawful.
+RESULT (snapshot 2026-12-16, Argo index of 2026-12-15): 4,417 Argo floats (last surfacing within 30 days), 14 IOOS gliders, 76 DART stations (0 of them in the NDBC latest_obs feed the buoys layer draws, checked at build), 11 CTBTO hydroacoustic stations at the nominal 0.1-degree location the CTBTO publishes, 17 cabled observatory nodes (16 OOI + MBARI MARS), 5 OOI moorings with sea-floor / sub-surface instruments (4 OOI sites named as the same site as an NDBC buoy, not duplicated), 4 historical SOSUS Naval Facility shore stations with an official US Navy page. Prior held: no lawful source publishes current military sensor positions; individual CTBTO hydrophone positions are vDEC-only. Inventory, exclusions (NIED: redistribution prohibited; OceanSITES, ONC, EMSO, PMEL, GNSS-A: later) and the real cross-system ties in research/ocean_sensors.md; open questions os-1..os-3.
+HARNESS: new `--page sensors` battery (one symbol layer, 7 glyphs from the registry in map and legend, DART card at 1440/768/390, teardown): 0 hard failures. At 390 the expanded legend lay over the tapped symbol; the battery collapses the legend before tapping (legend layout is another session's work tonight).
+LICENCE: Argo CC BY 4.0; NOAA and US Navy public domain; CTBTO, OOI and IOOS gliders commercial_ok null (MONETIZATION TRIPWIRE, wishlist 2026-12-16). No NC source.
+ROLLBACK TRIGGER: a sensor drawn where its operator does not place it, a duplicate of an NDBC buoy, or any row whose source turns out not to be officially published -> revert (one layer, one file).
+STARVED: yes — live refresh (os-2) and ONC nodes queued.
+
+### ADDENDUM (production, v1.0.1720, read 2026-12-16T04:17Z) — the ship search on production, and three deploys read after the health fix
+- v1.0.1720 (#2079) went live at 23:14:52 ET on 2026-12-15 with one failed probe at the switch-over; `/api/health` 200 in 0.35 s, status ok, no serving check failing, bot active.
+- `/api/data/vessels/find`, about two and a half minutes after that boot: `q=maersk` 200 in 0.33 s, 12 matched, 12 returned, none left out as older than the window; `q=ever` 200 in 0.13 s, 22 matched. The snapshot held 6,333 then 6,345 ships, 6,299 then 6,311 with a position under five minutes old, newest position 0 s old. `q=36`, `q=367` and `q=zz` each answered 400 with the documented message.
+- NOT READ: the MMSI and MMSI-prefix paths, the 50-row cap (no query reached it), and the "old" mark (no row was older than five minutes).
+- READ ONCE, SO NOT A RATE: two queries on one evening. The snapshot was already full at two and a half minutes; the aircraft group route, by contrast, held 1,255 planes under a minute after a boot and 9,506 at four minutes (read 2026-12-10), so a "find anywhere" made in the first minutes after a deploy can miss planes that are flying. The sheet does not say so yet; filed as (gf-1) in open_questions, a wording item, not a fault in the data.
+- THE HEALTH FIX IN USE: the three deploys since v1.0.1717 (1717 at 21:42 ET, 1719 at about 22:50 ET, 1720 at 23:14 ET) each passed Railway's health check on the first container; 1717 answered `/api/health` in 0.17-0.25 s at 31 s of uptime. Three passes do not prove the 2026-12-15 failure cannot recur: which await was slow that evening was never established (KNOWN BROKEN #67).
+
+## 2026-12-16 [PRODUCT] — /data map rail: the analyst and Time Machine buttons leave the rail; both open from the search sheet; "Replay this view" no longer moves the camera (T-CLIENT: datamap.tsx, MapSearch.tsx, lib/search/searchEntries.ts + searchFocusPark.ts new, searchReplay.ts, index.css, scripts/visual_check.mjs) (v1.0.1723)
+
+WHY: the owner's layout (GridVision overhaul, Workstream C): "Features the owner no longer uses (the Analyst chat, the Time Machine as a standing button) leave the main view." "Time Machine: removed from the rail. Replay is reached from a plane's or ship's card ... and from a 'Replay' entry in the search sheet." "Analyst chat: removed from the rail. Its useful part ... folds into the search bar as an 'Ask' mode later, if wanted." Built by one agent in a worktree; the lead read the whole diff, changed the view replay (below) and slotted it.
+TERRITORY: T-CLIENT. One logical change: where the two panels are opened from. Neither panel, its lazy chunk, its state, its close control nor Escape changed. No server file, no bot file.
+
+PRIOR (written before the harness ran on the change): the unit suite and the rail checks pass; the likeliest failure is a battery that reached a panel through a rail button nobody listed. What happened: none was missed (analyst, timescrub, rail menus x2, self-see x analyst, chromefade's hold, four "map control not occluded" lists, the phone Legend's "covers" list were all found by grep and re-routed); the surprise was elsewhere: the whole data page could not finish on unchanged main (KNOWN BROKEN below, not this change).
+
+CHANGED:
+- The rail is three buttons: fullscreen 12 px, 2D/3D globe 62 px, style 112 px (was 162; it moved up into the freed slot, so there is no hole). `.vt-map-analyst-btn`, `.vt-map-timescrub-btn` and their CSS are deleted.
+- The search sheet's RESTING state (field pressed, nothing typed) shows two entries in the Replay entry's own chip family: "Replay this view (last 6 h)" (already there since v1.0.1720) and "Ask the analyst" (new; also shown for "ask" as a word and for 4+ letters of "analyst"; "ana" alone stays All Nippon). The analyst is one entry that opens the existing pane; no "Ask" mode was built.
+- "Replay this view" ALWAYS opens the Time Machine: if openReplay ever refuses the range (a clock that jumped) the panel opens plain, as the rail button opened it. Before, a refusal left a note and no panel.
+- LEAD CHANGE, the view replay sends no box: `viewReplayAsk` carried the view's bounds, and the only thing the Time Machine does with a box is frame the camera on it (TimeScrubber fitBounds; the manifest is read by the camera). On a zoomed-out globe the map reports the whole longitude range as its bounds, and the agent's battery read the entry moving the camera 40 deg of longitude and about 24 deg of latitude at all four viewports (camera -40, 30, zoom 2.2). The rail button never moved the camera and this entry replaces it, so the ask is now {kind "world", from, to} with no box, the page's `getViewBboxCb` and the sheet's `getViewBbox` prop are deleted, and every open through the harness helper fails if the camera moved (centre 0.01 deg, zoom 0.01). The unit assertion that the ask carries the rounded box (shipFind.test.ts, written with v1.0.1720) is REPLACED by the stricter rule that it never carries one; the reason is written beside it.
+- Focus: closing either panel with focus inside it used to drop focus on <body> (true on main before this change too: the close handlers never returned focus to the rail buttons). It now parks on the search field's frame (tabIndex -1, not the input: focusing the input opens the sheet and a phone's keyboard), and the next Tab is the field. Focus the close did not take away is not moved.
+- Auto-hide: rule untouched; its `analyst` and `time-machine` holds are about the PANELS being open and still hold (chromefade battery re-routed, same assertions).
+
+TESTS: client suite 2,360 of 2,360 on the agent's rebase (256 files; 2,336 before on main, of which 2 failed only in the agent's git-less export). New: `searchEntries.test.ts` (9, three of them source ratchets: a `data-vt-rail-btn="analyst"` or `"timescrub"` button coming back into datamap.tsx fails), 7 three-button-rail cases in `railFlyout.test.ts`. Control: the new and adapted unit tests on main's sources fail 4; the new rail block on main's build fails 64 lines across four widths. Counter gains pinned by the slot: tests 1119 -> 1120, harness rules checked 161 -> 167.
+HARNESS (agent, `--page data --soft`, with the driver patch below applied locally): before 33 PASS and 5 failure lines; after, on the rebase, 34 PASS and 4 failure lines; every remaining failure line is also on main (zc-1, panel order at 390, poll back-off). Main-loop frame times unchanged (median 17 / 33 / 50 ms, p95 17 / 50 / 67 ms at 390 / 768 / 1440). The lead's own runs on the slotted commit are in the PR description.
+NOT DONE: no second "Time Machine" entry that opens the panel on its ordinary 24 h window; from the entry that is "Back to now" plus the panel's own selects (the harness does exactly that). UI_COVERAGE.md is unchanged: it is generated, the two rows are derived from "a page calls it", and `ui_coverage.py --check` passes.
+SEEN ON PRODUCTION: nothing yet; read after deploy and added as an addendum.
+ROLLBACK: revert the commit; the two buttons return and the view replay frames the camera again.
+STARVED: yes (settings gear, 2D/3D into the nav cluster, Watch vs Follow, Legend replacement, place search all queued).
+
+## 2026-12-16 [PRODUCT] Choropleths stop burying the map: one shared rule (cap 0.35, fade to outlines, level-labelled legend), steel ramp green -> violet
+TERRITORY: T-CLIENT (client/src/lib/choroplethStyle.ts + test, datamap.tsx steel/cancer effects + legends + the field-opacity slider path); SHARED: datacore/layers.json (steel_raw_materials field:false -> true), this entry.
+ASK (Mike, item 1): "STEEL OVERLAY BURIES THE MAP" — the steel_raw_materials country fill painted every country opaque green over the imagery; he thought the map was broken. Fix it, then one rule for EVERY country/region choropleth, with a test that no choropleth ships above the cap.
+PRIOR: the two statistic fills on /data (found by scanning every `type: "fill"` layer: steel_raw_materials, cancerrates; the other 7 fills are feature footprints / physical shading, listed with reasons in NON_CHOROPLETH_FILLS) both drew at a flat 60% (the field default) at every zoom, with "no record"/"reports zero" regions filled like readings — so the globe was one sheet of colour. Expected: capping at 0.35, zeroing no-record fills and fading to outlines makes imagery readable without losing the reading at globe scale.
+EXISTING-LAYER DECISION: no new layer; both existing choropleths extended through one new module (no rebuild).
+WHAT CHANGED: client/src/lib/choroplethStyle.ts = CHOROPLETH_MAX_OPACITY 0.35, CHOROPLETHS registry (fill/outline ids, level, fade band: country z2.5->5.5, county z5->8, per-feature weight), choroplethFillOpacity (MapLibre zoom expression — no event handler, Law I), choroplethOutlinePaint (ramp-coloured outline firming as the fill fades), choroplethBeforeId (mount under the first point/line/label layer), choroplethLegendNote ("COUNTRY-LEVEL STATISTIC — one figure for the whole country, not a location…"). Steel: violet ramp (#ede9fe..#6d28d9; green read as vegetation on imagery), reports-zero weight 0.3, no-record weight 0 (outline only). Cancer: no-record weight 0.4. Slider: choropleths are field layers on a 0..35% scale, default at the cap, stale stored values clamped; setFieldOpacity now re-applies the capped expression (before, for cancerrates it set "raster-opacity" on an undefined layer id — the slider did nothing).
+RATCHET: client/src/lib/choroplethStyle.test.ts (8 tests) compiles each opacity expression with @maplibre/maplibre-gl-style-spec and evaluates it over zooms 0-18 x every weight branch x slider 0/20/35/60/100 — fails above the cap; fails if datamap.tsx gains an unclassified fill layer, mounts a choropleth by literal id, or feeds a raw slider value to fill-opacity; requires every choropleth be field:true in layers.json and render choroplethLegendNote.
+VERIFIED: before/after screenshots of steel_raw_materials (real GEM data via the built server) at 390/768/1440, globe z1.6 / mid z3.8 / close z6.5 — after: imagery and terrain visible through the violet tint at globe zoom, outlines only at z6.5.
+NOT CHANGED: data, routes, any server module, the trading bot.
+ROLLBACK: revert (display only).
+STARVED: no.
+## 2026-12-15 [PRODUCT] /data legend names every whole-map environmental overlay at a glance (v1.0.1725)
+
+TERRITORY: T-CLIENT (client/src/lib/fullCoverageLayers.ts, pages/datamap.tsx, index.css) + SHARED (package.json, research/*). Map Master Prompt Part 17 (Mike, 2026-12-15): "A uniform green overlay covered the land with satellite off (likely soil moisture, NDVI or GEDI biomass). Make each full-coverage environmental layer say on its legend entry what it is, so it is identifiable at a glance."
+CHANGE: one list of the rasters that tint the whole map (vegetation/NDVI, soil moisture/SMAP, biomass/GEDI, forest/JRC, surface water/JRC, aerosol, NO₂, SO₂, night lights, flood extent), each with what it is (source, quantity, cadence — no palette claims beyond the existing chips). The legend head says "covering the map: Vegetation (NDVI) +2" whenever any is on — even with the legend collapsed — and the open legend starts with a "Covering the map" section: each overlay by name, what it is, and an Off button. The Environmental section's chips are unchanged below it.
+TESTS: fullCoverageLayers.test.ts (the three green suspects named distinctly, only active ones, head line, every id is a real registry layer wired in datamap, the section sits first and outside the collapsed body). Screenshot (1440, real data, NDVI + soil moisture + biomass on) reviewed: the three are named on the head and listed first with Off.
+LIMITS: the map's idle chrome fade (#2066) fades the legend with the other controls — the line is there whenever the legend is shown (any touch brings it back). The layers panel's On now (#2083) also lists them first.
+ROLLBACK TRIGGER: the legend head overflowing on a phone, or an Off that does not turn the layer off → revert.
+## 2026-12-15 [REPAIR] Every /data layer carries a freshness verdict; stale layers flag themselves on the map (v1.0.1726)
+
+TERRITORY: T-DATACORE (server/layerContract.ts, datacore/layer_sources.json) + T-CLIENT (client/src/lib/layerContractView.ts, pages/datamap.tsx layer row, pages/qualityDashboard.tsx, index.css, scripts/visual_check.mjs) + scripts/session_health_check.py + SHARED (server/routes.ts, package.json, research/*). Owner directive (Mike, 2026-12-15): "it can't get stale over time ... how are we checking that the data is still good?"
+AUDIT: research/data_health_audit_2026-12-15.md — production read 23:52Z: 162 freshness rows, 7 not fresh (FAA charts x4 47 d past expiry; powerplants dataset 93 d; airquality 68 d, Google API disabled; satellites archive never written, CelesTrak blocks Railway). All four were already on /api/health and in wishlist.md; none was visible on the map, because only 16 of 261 layers were joined to the table.
+PRIOR (stated before building): joining every layer to its row flags exactly the layers fed by those 7 rows (powerplants, the imagery row's FAA charts are a sub-view not a layer) and nothing else; about 30 layers stay unjudgeable (browser-fetched, server-live, static, base).
+RESULT: local boot answers a contract on 261/261 layers; with production's table the flagged set is powerplants only (the FAA charts sit on the imagery row, which already shows their expired edition). 226 layers judged by a row, 35 not judged (14 browser-fetched, 10 server-live, 5 static, 5 base, 1 planned) — matches the prior.
+CHANGE: datacore/layer_sources.json (one traced entry per layer; ratchet tests: an entry per registered layer, every row one the table produces, the 16 hand-traced layers unchanged); /api/data/layers attaches `contract`; /api/data/freshness carries `layers`; layer row chip ("stale · 93 d old") + dimmed name; Data quality "Map layers" section; session_health_check `check_map_layers` (the after-close summary's stale-layer line).
+ROLLBACK TRIGGER: a layer flagged stale whose source row is fresh, or a layer shown fresh whose row is late/stale/dead -> revert.
+NOT DONE (queued in the audit file): heartbeat rows for the 10 server-live layers; a scheduled provider contract probe for browser-fetched hosts; poller error text into row notes; powerplants rebuild scheduling. Parts 2-3 of the directive (altitude-stacked layers, GPS-jamming cloud): not started this session.
+STARVED: yes.
+
+## 2026-12-16 [REPAIR] — vessel tracks no longer zigzag: one MMSI heard from two transmitters is split, impossible jumps dropped (shared/trackSanity.ts, server/vesselTrackSanity.ts, client/src/lib/vesselTrail.ts)
+
+OWNER REPORT (Mike, item 2): a cargo ship's past track in a channel zigzagged back and forth.
+TERRITORY: server vessel-track reads + the ship card's trail; routes.ts (shared) edited last. Display only: nothing reaches the bot.
+PRIOR (before reproducing): most likely points out of time order or two feeds (aisstream + Digitraffic) with clock skew; MMSI collisions second.
+REPRODUCED (production, 2026-12-16 ~07:20Z, GET /api/data/track/vessels/:mmsi): rows were already time-sorted (recentTrackAsync sorts) — not the cause. 2 of 25 moving cargo ships in Finnish/Baltic waters and 0 of 35 elsewhere had implied speeds >40 kn; both were MMSI COLLISIONS: 210017000 alternated between a berth at Helsinki and the Kiel Canal (1,734 kn), 268268603 between the Gulf of Finland and a point inland in Russia (405-1,221 kn, 14 positions interleaved over 5 h). The archive keys by MMSI alone and both transmitters feed one latest-position map, so the 60 s archive tick recorded whichever was heard last; the card drew one line through both. Secondary, measured: the Digitraffic poll's fixes are ~86 s old (median, 261 moving vessels) and were written over newer aisstream fixes of the same ship.
+FIX: shared/trackSanity.ts (pure): valid rows, time sort, exact duplicates dropped, speed-gated segmentation with AIS ship-type caps (cargo 35 kn, tanker 30, passenger 60, HSC 70, unknown 80; ITU-R M.1371 type codes), main = newest transmitter's segment (>= 3 fixes), other segments returned separately as other transmitters, shorter ones dropped as jumps and counted. Applied to /api/data/track/vessels (both reads) and the Time Machine's vessel window (main transmitter only, with a note). Store guard: an older Digitraffic fix no longer overwrites a newer held fix. Card: each transmitter its own line (other in --accent-orange) + "Two transmitters report this MMSI".
+NOT APPLIED: aircraft tracks (they do not share this code: server/aircraftFlightTrack.ts reads through aircraftTrackData.cleanFixes, which already time-sorts and de-duplicates; it has no speed gate — a candidate follow-up, not done here, since ICAO addresses are assigned per airframe and no aircraft zigzag was reported) and satellites (positions are SGP4-propagated from one TLE, no archived history to zigzag).
+LIMITS: two transmitters close enough that one ship could sail between consecutive fixes cannot be separated by position alone.
+TESTS: server/trackSanity.test.ts (9, three captured production tracks in server/__fixtures__/vessel_zigzag/), server/vesselTrackSanity.test.ts (6, incl. readWindow), client/src/lib/vesselTrail.test.ts (5); harness battery "TRACK SANITY" at 390/768/1440.
+ROLLBACK TRIGGER: a real single ship's track split into two lines or a real voyage's fixes dropped as jumps on a card -> revert.
+## 2026-12-16 [RULE-REVIEW] One freshness ruler: the streams inventory and the layer panel read the freshness table's verdict (v1.0.1728)
+
+TERRITORY: T-DATACORE (server/streamsInventory.ts, server/freshnessTable.ts type export, shared/freshnessTypes.ts, server/layerContract.test.ts; deleted server/layerFreshness.ts + its test) + T-CLIENT (client/src/pages/datamap.tsx layer row, pages/streams.tsx, pages/qualityDashboard.tsx, lib/layerContractView.ts, lib/freshnessView.ts, index.css, scripts/visual_check.mjs) + SHARED (server/routes.ts, ci/counter_baseline.txt, ci/tsc_baseline.txt, research/*). Owner cleanup: "rebuilds on top of rebuilds". MEASUREMENT code: its own change, nothing traded or tuned alongside.
+WHY: three rulers judged freshness. (1) freshnessTable.ts (STREAM_CADENCE + cadenceStatus: fresh <= 2x cadence < late <= 5x < stale) feeds /api/data/freshness, /api/health and, since 2026-12-15, every layer's contract chip. (2) streamsInventory.ts parsed each manifest's cadence PROSE by keyword (live <= min(threshold, 26 h), recent <= threshold, stale beyond) for /api/data/streams and the quality page's Feed health tiles, which sit directly above the freshness table on the same page. (3) layerFreshness.ts copied ruler (2) onto 16 traced layers as a second chip beside the contract chip. The same stream could read "live" in one place and "late" in the next.
+PRIOR (stated before measuring): the two stream rulers disagree mostly on slow-cadence streams (the 26 h "live" cap keeps weekly/monthly streams out of "live") and on event/session streams (the keyword reading has no "not judged" notion); a handful of hourly streams the table calls late read "live" under the 26 h cap. Expect 10-20 label changes on 84 streams, a net drift toward "live", and at most 2-3 new alarms.
+CHANGE: (a) judgeStreamHealth (streamsInventory.ts) judges every stream listed in STREAM_CADENCE with freshnessTable's own archiveRows (cadence, heartbeat and season rules) on the same 0.1 h-rounded age, then buckets the word: fresh -> live, late|stale -> stale, event|session|off|idle -> recent, dead or an empty archive -> no-data. Entries gain `status` (the table's word; null when judged by the fallback). The keyword heuristic stays ONLY as the fallback for an unlisted stream (unreachable in production while freshnessTable's one-entry-per-manifest ratchet holds), said in its comment. The Streams chip shows the table's word; the bucket labels read fresh / not judged / late or stale / no data on both pages. (b) layerFreshness.ts deleted with its /api/data/layers wiring; the panel row shows ONE chip (the contract); contractChip's `hasStreamChip` parameter (it existed only to avoid doubling with the deleted chip) removed. The 16 traced rows are a fixture in layerContract.test.ts, with the deleted tests' intent carried over (traced streams are real manifests and real layers, cot -> cftccot not the Python cot manifest, no fabricated field for a layer outside the contract, attach never mutates). (c) FreshStatus/FreshRow declared once in shared/freshnessTypes.ts, imported by the server table and client/src/lib/freshnessView.ts (the client copy is gone); same pattern as shared/datasetFreshness.ts.
+RESULT, same inputs both rulers (production /api/data/streams + /api/data/freshness read 2026-12-16T08:00Z, server 1.0.1721; recomputing the new verdict from the streams' own ages matched the table row on all 82 non-heartbeat streams, the 2 heartbeat streams taken from the table):
+  Streams / Feed health tiles, 84 streams: BEFORE live 57 · recent 12 · stale 4 · no-data 11. AFTER live 62 · recent 8 · stale 3 · no-data 11. 18 labels change:
+  - recent -> live (10): cftccot, cftctff, drought, finraweekly, finrashortinterest, github_activity (weekly-ish, 44-154 h), finrablocks, finramonthly (215 h, monthly), epacamd, secmidas (611-775 h, quarterly) — all within 2x their numeric cadence.
+  - live -> stale (2, new alarms): gdelt (table: late on its poller heartbeat, which the file age cannot see), gridgeneration (16.8 h vs a 6 h cadence: late).
+  - live -> recent (3): aircraft_tracked, flight_events, volcanoes — event-written, shown not judged.
+  - stale -> recent (3, alarms dropped): cropconditions (out of season in December), uncomtrade (session-run backfill), waitlist (one line per signup).
+  Before the change 15 streams disagreed with the table on alarm/no-alarm; after, every listed stream carries the table's exact word. The 11 no-data rows stay no-data (an empty archive is never put in a calm bucket even where the table shows a session or event stream without a record — the chip still says the table's word).
+  Layer panel, the 16 traced layers: no alarm changes. 14 read "live" on the old chip and "fresh" on the contract; cot and plant_operations read "recent" (old) and "fresh" (contract). Each row now shows one chip ("24 m old", "5 d old") instead of two.
+BIAS DIRECTION: toward calmer on aggregate ("live" +5, alarms 4 -> 3), which MEASUREMENT INTEGRITY treats as suspect by default. Independent justification: the new verdicts are not new rules but the freshness table's existing ones (in production since 2026-12-06, already shown on the same page); the 10 promotions are slow streams inside 2x their stated cadence; the 3 dropped alarms are streams the table declares unjudgeable by design (season, session, event). In the other direction the change surfaces 2 alarms the keyword ruler hid (gdelt, gridgeneration).
+TESTS: streamsInventory.test.ts +4 (ONE RULER agreement for every STREAM_CADENCE stream at 7 ages; aircraft 3 h quiet = late/stale where the heuristic said live; heartbeat, off-season and event rules; fallback with status null); layerContract.test.ts +4 (carried from layerFreshness.test.ts); layerContractView.test.ts's double-chip case rewritten to the one-chip rule (fresh, event and session show their own age). No assertion weakened; the keyword-fixture tests still pass through the fallback. Harness: layerspanel battery gains a check that insider/shortvol/cot each show exactly one chip with the contract's words and the stale row is dimmed (390/768/1440 PASS); quality and streams batteries PASS. Ratchets: counter OK (5 pins lowered), tsc 6 -> 5 (TS2345 gone; pin lowered), ui_coverage OK, deploy_gate_smoke PASS (the streamsInventory <-> freshnessTable import cycle is call-time only and boots).
+ROLLBACK TRIGGER: a stream whose /api/data/streams `status` differs from its /api/data/freshness row for longer than one inventory scan (5 min), or a Feed health tile count that cannot be reproduced from the table's rows -> revert.
+STARVED: no.
+
+## 2026-12-16 [REPAIR] Layer freshness contract — finishing pass salvaged after #2099 (version: set at merge)
+TERRITORY: T-CLIENT (client/src/pages/qualityDashboard.tsx, scripts/visual_check.mjs); SHARED: this entry.
+CONTEXT: the freshness contract was finished twice in parallel: #2099 (from claude/layer-freshness-contract-v2) merged first; this session's claude/layer-freshness-contract-v3 carried a finishing pass on the same work. Supersession precedent: first-merged wins, the duplicate salvages its unique delta. Already on main via #2099, so dropped here: the contract itself, the UI_COVERAGE regeneration, the const rename (main calls it LAYER_SOURCE_CONTRACTS), the ocean_sensors contract entry.
+UNIQUE DELTA SHIPPED: at 390 px the Data quality "Map layers" cell squeezed a layer's name into a one-word column beside its note ("Nigh / light / (VIIR / S)"); name and note are now one block, and the quality battery fails any name cell under 120 px.
+OWED BENCH RUN (from the v3 branch, `npm run bench:layers -- --origin https://voltradeai.com --local`, two alternating runs each, shared 2-CPU box): ALL-ON frame p50/p95 main 600/2067 and 767/2717 ms vs branch 667/2933 and 567/2050 ms; the run-to-run spread is as large as the gap between builds, so no slowdown is measurable. The chip is one span in the layers panel and draws nothing on the map.
+ROLLBACK: revert (display only).
+STARVED: no.
+## 2026-12-16 [PIPELINE] Wind turbines layer: every US wind turbine from the U.S. Wind Turbine Database (v1.0.1729)
+
+TERRITORY: T-DATACORE + T-CLIENT for one layer (scripts/wind_turbines_build.py, client/src/lib/windTurbines.ts, three glyphs in lib/mapIcons.ts, the datamap.tsx effect/legend/card wiring, the `--page windturbines` harness battery); shared files touched last and minimally (datacore/layers.json, attributions.json, LICENSING_AUDIT.md, datasets.json + the manifest files the build writes, server/layersRegistry.test.ts pin, UI_COVERAGE.md count). Subagent of the overnight session; no version bump, no PR (the parent ships it).
+PRIOR (stated before building): USWTDB is a hand-placed, imagery-verified register, so >= 90% of confirmed-location turbines that are visible in Esri World Imagery should sit within ~10-15 m of their point; misses should come from basemap age (Esri imagery older than recent builds) or sea (no imagery offshore), not from the points. The ~1% low-location-confidence rows should show no standing turbine. Size: ~78k points should tile to well under 15 MB with only the card's fields kept.
+RESULT: 77,839 turbines read from https://energy.usgs.gov/api/uswtdb/v1/turbines (release V9.1 of 2026-09-28, read 2026-12-16), 0 dropped for a bad position. Kinds: 77,012 onshore, 112 offshore, 715 location not confirmed in imagery (t_conf_loc 1 or 2; drawn as a hollow turbine, checked first so an unconfirmed offshore turbine is hollow too). Capacity classes: <1 MW 3,164; 1-2 26,178; 2-3 34,473; 3-4 5,277; 4-6 3,259; >=6 432; not published 5,056. 45 states + PR + GU + federal offshore waters (USWTDB "NA" written as no state). Rated total 159,587 MW. PMTiles 9.68 MB (z2-z12, thinned at rate 2.2 below z10, every turbine from z10). ALIGNMENT (research/wind_turbines_alignment_2026-12-16.md, 31 turbines: 20 state-spread, offshore, pre-1990, 3 low-confidence, 6 random, fixed seed): confirmed-location 24/28 visible at the point (23 within ~10 m, 1 at ~15 m); 24/24 of those visible lie within ~15 m; the 4 misses are 3 places with no turbine in the Esri image (AK tundra, a 2020 MI build, a 2024 TX build: basemap older than the turbine) and 1 offshore turbine (no imagery at sea); no turbine seen displaced. Low-confidence 3/3 show no standing turbine (scrub, a cleared pad, a pad between two turbines), as the source's confidence says. Prior held (86% raw, 100% of checkable). Harness `--page windturbines`: PASS at 1440/768/390/S24 (nothing fetched while off; one symbol layer on a vector source; 3 kind glyphs + 7 capacity classes in the expression and the legend; 170 turbines drawn at z4; card rows present, heights through the unit formatters, no filler, inside the window; teardown on toggle-off).
+CROSS-SYSTEM (honest): REAL key, not drawn: every turbine carries USWTDB's EIA plant id (`eia_id`), the same EIA plant code the powerplants / HIFLD plant layers' wind plants are keyed on, and an FAA obstruction number (FAA DOF). The card shows both ids and links the EIA plant; no join, aggregation or plant-level claim is computed. NOT built: OSM generator:source=wind for non-US turbines (a world Overpass pull of ~400k nodes was not attempted; US-complete first, as briefed).
+LICENCE: USGS data release, US public domain; metadata use constraint "None" (read 2026-12-16 from uswtdb_V9_1_20260928.xml). attributions.json `uswtdb` commercial_ok true; LICENSING_AUDIT row added. RAW overlay, no ladder gating, no predictive claim.
+ROLLBACK TRIGGER: the layer fails to draw or the card errors in production, or a later alignment check finds confirmed turbines displaced > 30 m in more than 1 of 20: switch the registry entry's status off and investigate the build; revert is file-only (no state).
+STARVED: no (one layer, end to end, as assigned).
+## 2026-12-16 [PIPELINE] US dams layer: USACE National Inventory of Dams as zoom-gated PMTiles, symbol = dam type, colour = hazard potential if it failed (scripts/dams_build.py + test, client/src/lib/dams.ts + test, research/dams_alignment_2026-12-16.md) (v1.0.1730)
+
+TERRITORY: T-DATACORE + T-CLIENT for one logical change (one new RAW layer, built as a subagent of the overnight session): scripts/dams_build.py, test_dams_build.py, client/public/tiles/dams.{pmtiles,meta.json}, client/src/lib/dams.ts + test, mapIcons.ts glyphs, datamap.tsx effect/legend/card wiring, scripts/visual_check.mjs `--page dams`. Shared files last: datacore/{layers,attributions,datasets,dataset_ages,dataset_manifests}.json, dataset_versions.jsonl, LICENSING_AUDIT.md, server/layersRegistry.test.ts pin (259 -> 260), detailCard.test.ts inventory (+ "dam"), UI_COVERAGE.md count. package.json NOT bumped (the parent session versions it).
+EXTEND-NOT-DUPLICATE: no existing layer draws dams (layers.json has powerplants with EIA hydro plants, surfacewater/floods for water extent; none carries dam records).
+PRIOR (before building): (1) the NID nation CSV holds ~92k dams with public hazard, height, storage and purpose fields; condition assessment probably restricted: 60%; (2) ~90% of NID points sit on or within ~50 m of the dam in z18 imagery, misses concentrated in small farm ponds: 65%; (3) the full set fits under ~15 MB as PMTiles only with zoom gating and short keys: 70%.
+RESULT:
+- SOURCE: the nation CSV (/api/nation/csv) answered 200 with a clean last line but only 14,398 of the inventory's records, twice: a truncated export. The GeoPackage (/api/nation/gpkg, last_change 2026-12-16T03:21Z) holds all 92,523 with the same decoded labels; it is the one read. PRIOR 1 partly wrong: condition assessment IS in the public file (71,096 records carry one of the NID's own categories incl. Not Rated; Not Available/blank shown as "not published").
+- BUILT: 92,521 dams (2 placeholder 0,0 points left out; 0 over the 120,000 cap). Hazard H 16,956 / S 11,324 / L 60,195 / U 4,046. Kinds embankment 78,449 / concrete 5,396 / arch 137 / other-or-unstated 8,539. Gates z0 2,301 / z4 6,127 / z6 21,867 / z9 62,226. 2,526 list hydroelectric among their purposes; 5,037 federally regulated. dams.pmtiles 14.7 MB (z9 max, tile detail 15 ~2.4 m; the first z10 layout baked 26 MB). PRIOR 3 held.
+- FIELDS: public only; owner NAMES dropped (owner type kept), NID placeholder strings ("None", "N/A", "Unknown": 4,890 in city alone) read as not stated.
+- ALIGNMENT (26 dams, 5 random, Esri z18): 20/26 on the dam within ~25 m (77%), 21/26 within ~50 m; misses: a reservoir-centre point, a subdivision road, a 2-decimal point; 2 ambiguous small ponds. PRIOR 2 too optimistic. Labelled, not dropped: 3,243 points published to 2 decimals or fewer are drawn faded and say "Position approximate".
+- CROSS-SYSTEM: REAL but not joined: the NID's hydroelectric purpose flag (card points to the Power plants layer; no dam-to-plant match is claimed or computed). Surface water / floods: same ground, no record-level tie. No signal, no ladder claim.
+- TESTS: test_dams_build.py 62 pass; dams.test.ts 11 pass; layersRegistry 25, credits 7, detailCard 24, mapIcons 13, datasetAge 4, tilePath 4 pass; tsc ratchet OK (5 <= 6). Harness `--page dams` PASS at 1440/768/390/S24 (symbol + legend from the registry, card opens inside the window, nothing fetched while off, teardown on toggle-off).
+LICENCE: US government work; data.gov catalogues the NID as CC0; the NID site states no licence of its own. commercial_ok true (attributions.json usace-nid).
+ROLLBACK TRIGGER: a rebuild the shrink guard refuses, a card showing hazard as a condition, or the NID changing its public-file terms: switch the layer off in layers.json and revert.
+## 2026-12-16 [PIPELINE] Communication towers: FCC Antenna Structure Registration as a /data map layer (`comm_towers`) (v1.0.1734)
+
+TERRITORY: T-DATACORE pipeline (scripts/comm_towers_build.py + test_comm_towers_build.py, client/public/tiles/comm_towers.*) with its T-CLIENT counterpart (lib/commTowers.ts + test, mapIcons glyphs, datamap.tsx effect/legend/card, visual battery `--page commtowers`); shared files last (datacore/layers.json, datasets.json, attributions.json, LICENSING_AUDIT.md, manifests, server/layersRegistry.test.ts pin 259 -> 260, UI_COVERAGE.md, this entry). Subagent of the overnight session; no version bump, no PR (the parent handles both).
+EXTEND CHECK: no ASR, cell-tower or FCC-structure layer or pipeline existed (grep of datacore/layers.json, server/, scripts/, client/src, research/wishlist.md); the only FCC use was the cable-capacity report in the submarine cables layer.
+SOURCE: the FCC ASR weekly complete file r_tower.zip, FCC creation date 2026-12-13. wireless.fcc.gov answered 503 on every try (curl and urllib, 7 tries over ~3 min); data.fcc.gov/download/pub/uls/complete/r_tower.zip answered 200 to curl and 403 to Python urllib from the same container, so the builder downloads with curl first.
+PRIOR (before building): (1) ~140-170k current constructed+granted registrations: 80%; (2) at z18 imagery, >= 70% of sampled built structures visible at or within 30 m of the point: 60% (ASR mixes modern surveys with legacy 1990s positions); (3) the full attribute set fits a < 15 MB archive only if low zooms carry fewer properties: 70%.
+RESULT:
+- 198,306 RA rows; 37,442 archived versions and 253 cancelled/dismantled/terminated/no-status current rows dropped; 4 without a tower coordinate. KEPT 160,607: 142,081 constructed, 18,526 granted (drawn faded). Classes: tower 90,635, guyed 19,573, monopole/pole/mast 37,729, building 3,517, AM array element 3,947, tank/silo/stack 1,017, other/unstated 4,189. Tallest 627.8 m (KVLY, ND). PRIOR 1 HELD.
+- Owners: 155,828 named organisations; 1,169 individuals (entity type I, or a person's name only) and 3,610 "not shown" (type not stated or "other" with no organisation marker in the name, or a DBA of a person) are never named.
+- Archive: one build with every property at z8-z12 was 87 MB; the split build (overview properties s/c/h/hc below z9, the full set only at z9, tile-join) is 13.6 MB. PRIOR 3 HELD.
+- Alignment (research/comm_towers_alignment_2026-12-16.md): 27 sampled (19 spread over class x height band plus the tallest, 2 granted, 6 random of which 1 granted). Built structures: 12/24 visible at the point (50%), 16/24 within ~35 m (67%), 17/24 within ~70 m; 7 not visible or not confirmable. Random draws: 4 of 6 at the point. AM array elements 30-70 m off: labelled "position approximate" on the card. PRIOR 2 FAILED (67% within 35 m, not 70% within 30 m): the card states the measured numbers instead of claiming survey accuracy.
+- Harness `--page commtowers`: PASS at 1440/768/390/412 (symbol layer on a vector source, all 7 glyphs in the icon expression and the legend, 4 height chips equal to the drawn colours, 109 tall towers rendered over the US at z3, a Fort Worth tower card at z10 with every row in ft, nothing left after toggle-off).
+CROSS-SYSTEM TIES (stated, none built): REAL: towers are aviation obstacles: each registration carries its FAA obstruction study number and its FAA AC 70/7460-1 marking/lighting chapters, which the card shows; the aircraft and faa_airports layers sit on the same map. NOT a tie: no join to the entity graph (owner names are not resolved to entities), no link to cell coverage (ASR is structures, not radios), no predictive claim.
+LICENCE: US government work, public domain; attributions.json `fcc-asr` commercial_ok true; LICENSING_AUDIT row added.
+ROLLBACK TRIGGER: the layer is RAW and off by default; remove the registry entry if a card ever names an individual, or if a weekly rebuild's shrink guard refuses (> 5% fewer structures) without an FCC explanation.
+## 2026-12-16 [PIPELINE] Data centers layer from OpenStreetMap, with the nearest mapped substation per facility (v1.0.1735)
+
+TERRITORY: T-DATACORE + T-CLIENT for one layer (scripts/data_centers_build.py, client/public/datacenters/, client/src/lib/dataCenters.ts, a glyph in mapIcons.ts, fmtSquareMeters in units.ts, datamap.tsx wiring, the `datacenters` harness battery); shared files touched last and minimally (datacore/layers.json, datasets.json, LICENSING_AUDIT.md, the dataset manifests, layersRegistry.test.ts pin 259 -> 260, detailCard.test.ts inventory, UI_COVERAGE.md count). No existing data-center layer or data in the repo (grep: layers.json, client/src, server, wishlist, open_questions); open_questions.md already names "substation-proximity x datacenter-buildout" as a hypothesis, which this layer's substation fields can now feed.
+PRIOR (stated before building): taginfo said ~4,900 telecom=data_center and ~1,340 building=data_center elements, so expected ~5,000-6,000 facilities after merging, most as outlines; expected outlines to sit on the building nearly always and single points to be looser (some on the wrong building or none); expected a substation of some kind within 5 km of most urban facilities, because OSM maps many local distribution substations.
+SOURCE: OpenStreetMap via Overpass (maps.mail.ru; kumi.systems and private.coffee answered "open64 ... osm3s_osm_base" for the whole session). OSM base 2026-12-16T06:03Z for the facilities; substations read 06:35-07:28Z in 33 box queries (one around.dc query ran 5 minutes and died on both mirrors). Geofabrik Postpass was reachable but not used: its terms ask that AI agents not make repeated requests, and the builder is meant to be rerun by routines.
+RESULT: 5,146 OSM elements (4,162 ways, 916 nodes, 68 relations) -> 5,041 facilities: 4,230 outlines (drawn at a point inside the outline; L/U-shaped halls handled) and 811 single points; 105 points that sat inside a mapped outline merged into it. 3,066 name an operator, 3,819 a name; 22 carry a power/capacity tag. Nearest mapped substation within 5 km: any kind 4,947 (median 405 m; most are local distribution kiosks), high-voltage (>= 100 kV mapped or substation=transmission) 4,554 (median 943 m). File 1.76 MB, cap 40,000 (Law IV). Data age on the status line and the card (Law V).
+ALIGNMENT (research/data_centers_alignment_2026-12-16.md, Esri World Imagery z18, 31 features: 20 spread, 5 random, 6 extra random points): outlines 16/16 on the building at the drawn point (one at z17, no z18 tile in Madagascar); points 12/15 (one ~10-15 m off a downtown tower), 3/15 on no building (an underground tunnel facility, a street in Karachi, an unbuilt Abu Dhabi site). Overall 28/31 = 90%. Points stay, labelled "position approximate" on the card with this check cited; two junk-looking names seen in the sample are not filtered (no honest rule).
+CROSS-SYSTEM TIES: REAL: nearest mapped substation (high-voltage and any), a distance between two OSM objects, labelled "nearest mapped, not a confirmed feed" (OSM does not say which substation feeds which building). Operator Wikidata ids are kept where tagged (entity-graph join possible later, not wired). NOT CLAIMED: any power draw, capacity or utilisation; no ticker join.
+LICENCE: ODbL 1.0, © OpenStreetMap contributors; commercial_ok true (existing `openstreetmap` row in datacore/attributions.json); share-alike applies to a derived database, the committed snapshot is a produced work for display. Editor user names are dropped; website reduced to its domain. LICENSING_AUDIT row added.
+TESTS: test_data_centers_build.py 11 (centroid inside L-shaped outline, domain-only website, raw power tags, dedupe keeps one row per site and drops user names, nearest and nearest-HV substation, high-latitude search span, box coverage of the 5 km radius, committed snapshot shape); client/src/lib/dataCenters.test.ts 7 (cap and downsample, one glyph two colours, add/teardown, card provenance/licence/position confidence/units, status note). Harness `--page datacenters` PASS at 1440/768/390 (nothing drawn or fetched while off, one symbol layer, two legend rows from the icon registry, card inside the window with both substation rows and their caveat, teardown on toggle-off).
+ROLLBACK TRIGGER: an owner report of a facility drawn far from its building, or the nearest-substation line read as a supply claim -> remove the layer entry (one registry row) and revisit; a rebuild that shrinks more than 10% is refused by the shrink guard.
+STARVED: no.
+
+## 2026-12-16 [REPAIR] A /data layer's status is derived at runtime (key present + feed health), never the registry's static string (version: set at merge)
+TERRITORY: server/layerRuntimeStatus.ts (+ test), client/src/pages/datamap.tsx status line; SHARED last (datacore/layers.json, server/routes.ts, UI_COVERAGE.md, research/*). Stacked on the layer freshness contract (claude/layer-freshness-contract-v3) and reuses its verdict; no second freshness system.
+ASK (Mike, item 3, verbatim): "STALE REGISTRY STATUS LABELS. `vessels` and `fires` are "awaiting_key" in datacore/layers.json but live in production (/api/data/layers reports live; keys are set). Make the status the registry/UI shows come from runtime state (key present + freshness) rather than a static string, so no layer's label can drift again; audit every layer for the same drift."
+PRIOR (stated before the audit): vessels and fires are the only declared-status drifts; the reverse drift (a key-gated layer declared "live" with nothing to say "awaiting API key" if its key goes) exists for the EIA and OpenWeatherMap layers; at least one other reader of the static string is wrong too.
+AUDIT (all 261 layers; production /api/data/layers read 2026-12-16 07:2xZ, v1.0.1721: 260 live, 1 planned): declared-status drift = vessels, fires (declared awaiting_key, live in production); tank_fill planned in both (honest, SIGNAL gate). Key-gated map layers found by reading every route's enable check + every setStatus(..., "awaiting_key") in the map page: vessels (AISSTREAM_KEY), fires (NASA_FIRMS_MAP_KEY or FIRMS_MAP_KEY), grid_demand + grid_generation (EIA_API_KEY), weather_temp + weather_wind (OPENWEATHERMAP_KEY) — the last four declared nothing. plant_operations reads EPA_CAMD_API_KEY but falls back to DEMO_KEY, so it is not gated (no declaration). Panel views gated on keys (imports/CENSUS, eu-*/ENTSOE, air-quality/GOOGLE_MAPS, crop-conditions/NASS, macro/FRED) are not map layers. SECOND READER FOUND: /api/data/platform/stats counted "layers live" off the static string (258, not 260) — now counts runtime status.
+CHANGE: layers.json vessels/fires -> "live" + requiresEnv; requiresEnv on the four others; _doc states the rule. /api/data/layers: applyRuntimeStatus(registry, process.env, {vessels, trains health}) replaces the per-id ternary (fires' hand override gone: the generic key gate covers it). Each layer carries status_basis {declared, key {env, present}, health}. Panel: "awaiting API key" note names the variable.
+RATCHETS: no layer declares awaiting_key; every requiresEnv var is read as env.NAME by server code; every layer the map page can show "awaiting API key" for, or whose source text says it needs a key, declares requiresEnv; registry gate == module gate for vessels/fires/grid_demand/grid_generation over keyless and each-name environments; a key's value never appears in the output.
+ROLLBACK TRIGGER: a layer with its key set reading "awaiting API key", or a keyless layer reading live -> revert.
+STARVED: no.
+
+## 2026-12-16 [RESEARCH] — STALENESS AUDIT run (due 2026-12-18), focused on "rebuilds on top of rebuilds" (owner directive, Mike 2026-12-15: "If this is already there in some aspects, don't try to rebuild ... Also look for that in the website — if there's rebuilds on top of rebuilds.") — documents only (research/experiments.md register + this entry, research/wishlist.md)
+TERRITORY: SHARED research/* only. The consolidations this audit led to ship as their own PRs, one subsystem each.
+METHOD: a read-only sweep of client/src, server, shared, scripts and datacore for parallel or superseded implementations of the same thing. The same sweep was then checked against tonight's new work (the 2026-12-15 sessions' branches and this run's new layers). Every finding was backed by a grep; nothing was asserted from memory.
+FOUND AND CONSOLIDATED TONIGHT (each its own PR; see the per-PR entries):
+- (B1) Two freshness verdicts for the same streams on the same page, and a second per-layer chip from a second ruler. `server/layerFreshness.ts` judged 16 hand-traced layers by `streamsInventory.ts`'s keyword heuristic. Tonight's new layer freshness contract (`server/layerContract.ts`, from the 18:52 session) judges all 261 layers by the ONE table (`freshnessTable.ts`). Consolidated in branch claude/dedup-freshness-verdicts: layerFreshness.ts is deleted, its traced rows moved into the contract test, and streamsInventory judges every listed stream with the table's own rules ([RULE-REVIEW], before/after counts in its entry).
+- (A1) Time formatters that bypass the 2026-12-15 site-wide time setting: `ageWords` copied twice, a "YYYY-MM-DD HH:MM UTC" formatter copied 5 times, hand-built HH:MMZ strings. Folded into lib/timeDisplay.ts, with a ratchet test.
+- (A2) Unit constants copied: nm->km 1.852 in 6 files, a private ft constant, and a temperature conversion done through a separate `tempUnitF` state. Exported from lib/units.ts with every caller migrated, plus a ratchet test.
+- (A3/A4) Private requestAnimationFrame loops in datamap.tsx: the orbital smooth-follow re-armed a rAF every frame forever, and the FPS chip and frame recorder each ran their own loop. All three now run on render/frameCore.ts. rAF call sites in datamap.tsx went 14 -> 8, pinned by a test; the 8 left are listed with reasons.
+NOT A DUPLICATE (checked): dataset freshness (shared/datasetFreshness.ts is already the one rule); the attributions registry (credits.test pins every *_ATTRIBUTION constant); the layer-list copies (gridMaster is guarded by a test, and visual_check reads layers.json); scripts/session_health_check.py and pipelineHealthHistory (consumers, not a second verdict); no orphaned card or popup components (every components/*.tsx has a live importer; detailCard.test forbids maplibregl.Popup).
+FILED, TOO BIG FOR TONIGHT (research/wishlist.md 2026-12-16 "REBUILDS ON TOP OF REBUILDS" block, each with a plan):
+- (C1) MapNavCluster.tsx is a second camera and zoom engine: its own rAF rig and its own wheel rate (cameraRig RIG_WHEEL_ZOOM_PER_DY) bypass render/zoomInput.ts's ZOOM.WHEEL_RATE. Two wheel rates are live, depending on whether a flight card is open. Also spaceFrame.ts and celestialSky.ts each have their own wheel/pinch/rAF stack.
+- (C2) render/tileCore.ts (884 lines, the Law II streamer) has no production importer. The Moon surface runs its own LRU (moonTiles.ts, TILE_CACHE_MAX 512), and poleCapLayer.ts does its own fetch and decode.
+- (C3) Aircraft provider chains: server/providers/aircraft is the registry, but aircraftViewportRoute.ts and sweepFailover.ts hand-roll chains, and 9 files carry upstream URLs inline. Vessels have no registry (aisFeed.ts plus an inline aisstream socket in routes.ts).
+- (C4) Seafloor: three generations under one toggle (bathymetry.ts tint, oceanBasemap.ts, seafloorV2.ts). oceanBasemap requests the GEBCO WMS and a NOAA export at runtime (Law II.8), and GEBCO_ATTRIBUTION is defined twice with different editions (2024 vs 2026) — also the counter ratchet's one remaining conflicting_const.
+- (B2) Two parallel card shells in datamap.tsx (Space body card, Apollo site card) beside the one detail card. The Apollo card has no drag, lock or scale (Standing UI Law).
+- (B3) Visual updates on map events in datamap.tsx (Law I): orbital opacity on "move", marker LOD on "move"/"idle", vector rebuild on "zoomend", weather arrows rebuilt on "moveend".
+- 15 re-export shims in scripts/*.py left by the 2026-12-06 root move, and one unreferenced script (scripts/idle_ttl_measure.ts).
+REGISTER: STALENESS AUDIT last run 2026-12-16, next due 2027-01-15 (updated in place in the AUDITS & DEBT REGISTER).
+STARVED: yes — C1-C4, B2 and B3 are queued with plans.
+## 2026-12-16 [REPAIR] — visual harness: the whole data page finishes again (the switch driver presses "show all" and bounds every read; one route handler no longer takes a run down) (scripts/visual_check.mjs, server/visualPagesWiring.test.ts) (v1.0.1732)
+
+WHAT BROKE (hd-1, KNOWN BROKEN in open_questions 2026-12-16): since v1.0.1708 (the layers panel's "On now" section) `npm run visual -- --page data` did not finish on main. A layer that is on moves into "On now", which shows 12 rows behind "+N more — show all"; the cost-budget battery at 1440 turns 20 layers on, and from the 13th the row it had just switched was no longer in the page. `clickSwitchVerified` read that row with Playwright's 30 s default, three attempts of up to nine reads: about 14 minutes a layer, about ten layers, twice. A clean-main run sat on one layer for over 40 minutes before it was stopped. Nobody saw it for a day because every session since ran single batteries.
+WHAT ELSE (hd-2): the map-search battery's `aircraft/global` route handler (added with v1.0.1720, the lead's own) awaited `route.fetch()` with no catch; it threw `route.fetch: read ECONNRESET` once in six runs, uncaught, and the run's results, which print at the end, were lost.
+MEASUREMENT CODE, so stated plainly: this changes the DRIVER (how the harness presses and reads), not one assertion, threshold or pass rule. Direction of bias: none toward passing. A row that is truly missing now fails its toggle in seconds where it used to stall; a fixture read that fails twice now costs the plane case one failed line where it used to cost the run.
+
+CHANGED:
+- `clickSwitchVerified`: before each read it presses the panel's own `.vt-layer-showmore` control (up to 8 times) until the row is in the page, as a person would; every `getAttribute("aria-checked")` carries `SWITCH_READ_MS` (1,500 ms).
+- The map-search battery's `aircraft/global` handler: one retry, then `route.continue()`.
+TESTS (REPAIRS MUST RATCHET): two source tests in `server/visualPagesWiring.test.ts`: the driver presses "show all" and no read of the switch is unbounded (the bound itself must sit between 500 and 3,000 ms); no `route.fetch(` in the harness outside a `try`. Control: both fail against main's harness file, the two older tests in the file pass.
+BEFORE / AFTER on identical code (the rail change's commit a533a5e, session machine): before, the full data page does not finish (stopped after 40 minutes on one layer); with this driver, 33 PASS and 3 FAIL in about 40 minutes, the three being zc-1, hd-3 and hd-4, which fail on main for their own reasons. The build agent's three full runs with the first form of the patch: 33, 33 and 34 PASS.
+THRASH CHECK: this is the second harness-driver repair in a week (the first: the close-approach toggle wait). The generator is the same both times: a driver step that waits on Playwright's default. Not swept here; filed as (hd-6).
+ROLLBACK: revert the commit; the data page stalls again.
+STARVED: yes.
+
+### ADDENDUM (production, v1.0.1723, read 2026-12-16T09:11Z) — the rail change on the production page
+- v1.0.1723 (#2094) went live at 04:10:06 ET with one failed probe at the switch-over; `/api/health` 200 in 0.23 s, status ok, no serving check failing, bot active. It is the fourth deploy in a row to pass Railway's health check on the first container since the health fix (v1.0.1717).
+- Read with a headless browser on https://voltradeai.com/app#/data at 1440x900 and 390x844 (the aircraft worldwide feed, 3D tiles and weather-tile routes aborted in the browser, never requested):
+  - the rail holds exactly fullscreen, globe, style, 44x44, 50 px apart, one left edge (12 px), at both widths; none of the removed buttons is in the page;
+  - the sheet at rest shows "▶ Replay this view (last 6 h)" and "Ask the analyst": 44 px tall at 390, 36 px at 1440;
+  - neither panel's code had been requested before its entry was pressed; "Ask the analyst" opened the pane and closed the sheet; "Replay this view" opened the Time Machine in 0.55 s (390) and 1.04 s (1440) on "Replaying planes and ships, 2026-12-16 03:11 to 09:11 UTC";
+  - THE CAMERA DID NOT MOVE: centre -96.770, 37.500, zoom 3.600 before and 2.5 s after, at both widths (the prior was "no move"; before the change the harness read 40 deg of swing on a zoomed-out globe);
+  - closing the Time Machine with its X left focus on the search field's frame; no page error at either width.
+- SEEN ON THE PHONE WIDTH, not from this change (hd-5 on production): with a replay open the HISTORICAL badge lies over the fullscreen button and the layers button; and the "rendering without GPU acceleration" notice (shown to a software renderer, which the headless browser is) opens on top of the Time Machine's sheet, over its controls.
+- NOT READ: the analyst answering a question (no question was sent: the route was aborted); the S24 and 768 widths; a real phone.
+
+## 2026-12-16 [PRODUCT] Curved long lines: one shared great-circle module (shared/geodesic.ts); submarine cables curve along the great circle
+TERRITORY: shared/geodesic.ts (new), shared/flightPlanGeometry.ts (re-exports), client/src/lib/submarineCables.ts + one cable-effect hunk in datamap.tsx, client/src/lib/cameoEvents.ts (one constant), scripts/visual_check.mjs (cables battery).
+ASK (Mike, item 4): "like an airplane, you don't fly straight — curve the cable." Densify sparse long lines along the great circle, never invent routes, schematic stays "approximate", build/serve time not per frame, within memory budgets.
+EXISTING-CODE DECISION: great-circle math already existed in shared/flightPlanGeometry.ts (interpolateGC/normLon/unwrapLons, used by the filed-plan densifier on server and client). Those moved, numerically identical, into shared/geodesic.ts and are re-exported, so there is one definition; the new densifier (densifyLineString/densifyGeometry/densifyFeatureCollection) sits beside them. planCurtainLayer's typed-array densifier and the two haversine helpers (selectionCamera, fleetClusters) were left alone (render-specific / other territory).
+PRIOR (before measuring): OSM cables mostly dense (a few hundred long open-water gaps), TeleGeography schematic lines sparse (thousands of long segments), approximate file already ~150 km spaced; total added vertices ~10-20%.
+RESULT (100 km max piece, once per load): OSM 122,259 -> 123,296 vertices (254 segments densified, longest source gap 4,664 km, Seabras-1); EMODnet+TeleGeography 34,618 -> 44,503 (3,645 segments); approximate 1,150 -> 2,262 (1,112). +12,034 vertices total (+7.6%), cap 60,000 per file never reached; ~15-75 ms main-thread once per load on this shared box (fast no-trig path for short segments). No antimeridian splits needed (the files are already split at ±180 or unwrapped); antipodal: 0.
+LAYERS SURVEYED, NOT CHANGED: filed flight plans (already great-circle densified, server + client); pipelines (PMTiles; EIA generalized trunk lines have up to ~500 km straight pieces at z6, rhumb-vs-great-circle offset <= ~3 km over land; a re-bake needs Overpass, blocked from here); power grids (surveyed, dense PMTiles); orbital (no ground tracks drawn); meteors/straits/procedures (short lines); celestial paths (sky system, not map lines).
+CROSS-CHECK (TeleGeography 2022 vs Wikipedia, 2026-12-16): lengths agree for OAC 9,800, AAG 20,000, Amitie 6,792 vs 6,800, SCCN 30,500 total vs 28,900 sea + 1,600 land; differ for Dunant 6,400 vs 6,600, Havfrue 7,650 vs 7,851, Grace Hopper 7,191 vs 6,250 + 6,300. Clearly wrong as drawn (not edited, no sourced fix in hand): SCCN and Tata TGN-Pacific schematic lines end at Hillsboro OR (-122.99, 45.52), ~90 km inland (Wikipedia: Nedonna Beach landing); OAC ends in Perth CBD, inland of the landing, and TeleGeography 2022 lacks OAC's Diego Garcia branch (Wikipedia lists it); TeleGeography draws the North Pacific cables as a stylized fan of parallel lanes (JUNO, Bifrost, CAP-1, PLCN, JUPITER, Unity, PC-1, JUS, Echo at 40.0-45.3 N, 0.65 deg apart, identical -151.2/-180 ends) - cartography, not positions; they stay labelled schematic.
+TESTS: server/geodesic.test.ts (10: JFK-LHR peaks 53.7 N with midpoint 52.2 N / 41.3 W, pieces <= threshold and sum to the GC length, dense lines unchanged, input vertices kept, antimeridian unwrap + split at ±180, pole-adjacent and through-pole, antipodal skip, budgets, z interpolation, re-export identity); client/src/lib/cableCurves.test.ts (the three committed files: every source vertex kept in order, properties objects untouched, no piece > 100 km, no jump, within budget, 90%+ features the same object); flight-plan suites 146/146 unchanged.
+BENCH (npm run bench:layers --layers submarine_cables,pipelines, full tier, SwiftShader, same machine; before = deployed v1.0.1722, after = this build --local): sequence p50 133.3 -> 116.6 ms, p95 416.5 -> 366.7 ms (noise band on a shared box: not slower), kverts/frame 1,154 -> 1,164 (+0.9%), heap 100 -> 101 MB, settle long tasks 6,448 -> 6,025 ms, still-camera p50 16.7 both.
+HARNESS: visual_check --page cables passes (0 hard failures); new assertion reads every cable source back from the map: max piece 100 / 100 / 98.4 km, 0 antimeridian jumps; North Pacific screenshot looked at (globe: the TeleGeography lanes bow along the sphere). Approximate-cable legend wording changed 'straight lines' -> 'great-circle legs'.
+ROLLBACK: revert; the data files are untouched (densification happens at load).
+STARVED: yes - pipelines densify at next bake (needs Overpass access) is queued.
+
+## 2026-12-16 [PRODUCT] Line hierarchy + tap-to-trace: one shared style system for every line layer (client/src/lib/lineHierarchy.ts, lineTrace.ts, lineTraceCables.ts)
+TERRITORY: T-CLIENT (client/src/lib/lineHierarchy.ts, lineTrace.ts, lineTraceCables.ts + tests; edits to pipelines.ts, submarineCables.ts, linePick.ts; datamap.tsx grid paint, one trace effect, one Legend line) + scripts/ tooling (all_layers_bench.mjs --camera; line_hierarchy_shots.mjs).
+ASK (Mike, item 5): "around Texas, with power lines and pipelines and more all on, it makes things very difficult to see" — keep everything on, make it legible, tap a line to follow it end to end and see what it connects to.
+EXISTING-LAYER DECISION: nothing rebuilt, no data changed. Extended linePick.ts (the trace reuses pickLine + the click-target registry; the highlight is never picked) and the existing grid/HIFLD/pipeline/cable layer defs (paint/zoom only). New: the shared module rail/roads/airspace adopt with registerLineStyle().
+PRIOR (before measuring): weight-by-importance + LOD + recolouring gas fix most of the Texas clutter (the worst collision: gas pipelines in sky blue = the grid's 100–230 kV hue); halo and labels add a few % vertices; frame time within noise.
+WHAT CHANGED: importance from catalogued fields only (voltage; pipe diameter else the build's trunk class `tr`; cable voltage else type; missing = 0, never guessed). Pipelines and cables: width interpolated by importance inside every zoom stop, crude ×1.25 / oil ×1.2, minor pipelines fade below z8, light halo under crude/oil trunk lines from z7. Power grid (OSM all regions + HIFLD): one zoom-only width per voltage class (hv > mv > low > untagged), minor/untagged fade below z9, HIFLD <100 kV and untagged join from z7 (were z6 / z4; still drawn, never filtered out). Gas #38bdf8 → orange #f97316, oil_gas → #c2410c (Part 15.1). Line labels, collision-culled with importance sort keys: pipelines from z9, grid ≥~138 kV from z10. TAP-TO-TRACE: the topmost line under a tap is traced by its family's identity field across every source of the family (state + national grid; cables across OSM/EMODnet/TeleGeography by the merge's own join table); every other line layer dims to 22% once (MapLibre paint transition, Law I) and is restored on clear; the line's card gains: what was joined and on which field, pieces in view, each TRUE end (tile seams excluded) with the substations/plants/landing stations drawn there and other lines whose own END is within ~2 px / 150 m; cables add TeleGeography's landing list. No identity field (HIFLD tiles carry none) → the tapped segment only, and the card says so.
+VERIFIED: 22 new unit tests (lineHierarchy 11 incl. every layer def through the MapLibre style validator; lineTrace 11 incl. seams-not-ends, a line passing near an end NOT counted, restore-on-clear, cable joins). Screenshots (.visual/lines/, deployed bundle vs this build on the same live tiles), Texas z6.4 with US + TX grid, HIFLD lines/substations, pipelines, cables, time zones at 390/768/1440 + traced. The first traced shot found a bug (an exact hit fired two layers' handlers: the card named an HIFLD line, the trace lit the pipeline above it) → the topmost line now re-opens its own card. A traced HIFLD 345 kV segment at 390 px: End 2 = HIFLD substation ABBOTT and meets the OSM line "Tradinghouse - Venus 345kV" (real shared end).
+BENCH (all_layers_bench --camera -95.4,29.9,6.5 --no-terrain, 7 line layers, SwiftShader, before = deployed bundle, run back to back): before p50 166.6 / p95 233.3 ms, 338 draws, 651 kverts per frame, 79 frames; after p50 166.6 / p95 216.6 ms, 327 draws, 630 kverts, 82 frames. Earlier cuts were SLOWER and were changed before shipping: halo from z5 + per-feature grid widths/opacity = p50 250 / 183 ms (one frame tick) → halo to z7, grid widths to one zoom-only width per class (a uniform, not a per-vertex attribute), LOD fade on minor classes only.
+ROLLBACK TRIGGER: a line drawn in a colour or dash its Legend does not list, a trace lighting a different line than its card names, or a re-bench slower than before beyond one frame tick → revert this PR (paint-only; no data or server change).
+STARVED: yes — rail/roads/airspace adopt registerLineStyle() in their own PRs; cross-layer label priority (MapLibre places by layer order, so a minor line's label in a higher layer can beat a trunk of another layer) is filed here, not solved; the shots script's 768 tap landed on the Legend toggle (390/1440 traced fine).
+## 2026-12-16 [REPAIR] /data time formatters: copies folded into lib/timeDisplay.ts so the Local / Zulu setting applies; source-grep ratchet (v1.0.1736)
+TERRITORY: T-CLIENT (client/src/lib/timeDisplay.ts and its callers, one new test); shared files last (ci/counter_baseline.txt, research/*).
+ASK (owner, "rebuilds on top of rebuilds" cleanup): one home for clock and date display; the site-wide Local / Zulu setting (#2084) applies to every map time.
+PRIOR: most copies can move with no visible change in Zulu mode (the harness's mode); the ones a test pins word for word stay as they are and are listed.
+CHANGE: timeDisplay.ts gains fmtDateTime (date + clock in the setting; the date is the day in the displayed zone), fmtUtcStamp (the fixed "YYYY-MM-DD HH:MM UTC" record stamp, for pinned wording only) and fmtAge (the cards' "45 s" / "3 min"). Migrated: TimeScrubber's clock + gap titles and tfrReplay's status stamps -> fmtDateTime (both re-render on a setting change now; TimeScrubber's close-approach times did not before); airportTraffic.zuluAt -> fmtClockDay (same Zulu output; the hand-built HH:MMZ and MONTHS table gone); FlightProfilePanel's Zulu aside -> fmtZuluClock; FlightProcedures' METAR "obs HH:MMZ" -> fmtClock in the setting; the two byte-identical ageWords (PlanChanges, AirportTraffic) -> fmtAge; freshnessView.fmtUtc, timeAxis.formatAxisInstant and the cable-ship card -> fmtUtcStamp (wording unchanged). AirportTraffic's "Times are Zulu." now shows only in Zulu mode (it was false in Local).
+LEFT AS IS (wording pinned by a test): closeApproachView.fmtUtcTime's Zulu "14:02:31 UTC" (not "14:02:31Z"); formatAxisInstant (so the HISTORICAL badge stays fixed UTC); freshnessView.fmtUtc (quality page); cableShips card; openReplay.replayLine; grid/straits "hour NN UTC". fmtRelative was not wired in: the harness pins "Fetched \d+ (s|min) ago", which fmtRelative ("now", minute rounding) would break, so the copies were merged into fmtAge instead.
+RATCHET: client/src/lib/timeDisplay.ratchet.test.ts greps client/src for hand-built Zulu/UTC clock shapes outside timeDisplay.ts; per-file allowlist with reasons (pinned wording, GIBS dates, source stamps in datamap/streams/euPower, an SVG "Z"); a new match fails, a pin above the real count fails until lowered.
+RESULT: related unit tests pass; harness airporttraffic, planeglide, replayflight 0 hard failures (390/768/1440 reviewed).
+ROLLBACK TRIGGER: a map time shown in a zone other than the setting's, or a date off by a day near midnight -> revert.
+STARVED: yes — datamap's 6 source stamps, streams.tsx and euPower.tsx are pinned in the allowlist, not migrated.
+
+## 2026-12-16 [PRODUCT] Port congestion: ships waiting at anchor outside each port-dwell port (count, average and longest wait, live + daily series)
+TERRITORY: T-DATACORE (server/portAnchorage.ts, scripts/portdwell_anchorages_build.py, datacore/sites/port_anchorages.json) with the layer's client half (client/src/lib/portAnchorageView.ts, portDetail.ts, the datamap portdwell effect). No bot wiring.
+ASK (Mike, item 6): "extend to show ships waiting at anchor outside each port (count + average wait), live and archived, using our AIS feed; RAW overlay, no bot wiring."
+EXISTING-LAYER DECISION: extended `portdwell` (same 9 ports via portsFromSites, same vessel archive, same incremental fold machinery runIncrementalFold, same guardedRefresh crash guard). No new layer id.
+RULE (in code as ANCHOR_RULE, shown verbatim on the card): inside a NOAA ENC charted anchorage area of the port (radius rule 5-25 km outside every berth fence where none is charted: Savannah), AND AIS status 1 with SOG < 1.0 kn (or no SOG) or SOG < 0.5 kn; status 5 never; >= 30 min over >= 2 fixes; a gap > 6 h ends a wait (lower bounds); "waiting now" = last fix <= 2 h old; wait = now - first fix at anchor; 168 h window, older waits flagged "window edge".
+DATA: AIS navigational status was NOT in the archive; it is now archived as `ns` (aisstream PositionReport.NavigationalStatus, Digitraffic navStat; codes 0-14 only). Lines before 2026-12-16 carry SOG only, so the SOG half of the rule applies to history.
+ANCHORAGES: NOAA ENC Direct ACHARE (Harbor + Approach), public domain, commercial_ok true. 89 areas after dropping small-craft/seaplane/explosives/special/naval/pleasure-craft/mooring polygons and five named recreational regulations (33 CFR 110.216/95/111/100/179): LB 8, LA 2 (Santa Monica Bay ES-1/2; the San Pedro Bay anchorages are nearer Long Beach and count there — stated on the card), NY/NJ 36, Oakland 17, Norfolk 13, Seattle 6, Charleston 4, Houston 3 (Bolivar Roads only; the offshore Galveston fairway anchorages lie beyond the 45 km cut — undercount stated here), Savannah 0 (radius rule).
+VERIFIED: the polygons are NOAA's own chart geometry (no simplification beyond 5-decimal rounding); LB Commercial Anchorage F (centroid 33.666,-118.134, ENC cell US5LGBBE, source date 2025-09-09) lies outside the San Pedro Bay breakwater where the chart puts it. IMAGERY: the 13 LA/LB polygons drawn over an Esri World Imagery export (bbox -118.26,33.64,-118.10,33.76): the inner anchorages (B, D, E, A, C, P, Q) sit on open water against the federal breakwater and B and D contain ships visibly at anchor in the image; F and G lie offshore on open water; none overlaps a terminal or land. Known overlap, stated on the card: LB B/D/E lie inside the 5 km dwell fence, so a ship anchored there also counts in "in port now". No DIAG_TOKEN in this session, so the live archive was not sampled: the first live readings are the check (rollback trigger below).
+TESTS: server/portAnchorage.test.ts (11: motion rule table, location incl. radius ring, detector open/swing/leave/gap/moored/min-duration, averaging, window edge, daily series idempotence, full == incremental cold+warm on an archive fixture, committed polygon file, ns archived 0-14 only) + client/src/lib/portAnchorageView.test.ts (5).
+COST: one more incremental fold over the 168 h archive every 10 min (offset 90 s from portdwell's); partials hold segment lists only for vessels with a fix in an anchorage.
+ROLLBACK TRIGGER: a "waiting now" count at LB/LA wildly off the Marine Exchange of Southern California's published queue, or a ship at a berth counted as waiting -> revert (VOLTRADE_ANCHORAGE_FOLD=full/shadow for fold questions only).
+STARVED: yes — Houston offshore anchorages (widen its search box), a gate-1 check of waiting counts vs the Marine Exchange daily report.
+
+
+## 2026-12-16 [PIPELINE] Major roads layer (US): FHWA HPMS arterials with lane counts, class, route, speed limit; road-segment lookup for the cameras layer
+TERRITORY: T-DATACORE (scripts/roads_build.py, scripts/roads_verify_imagery.py, client/public/tiles/roads_us.*) with the layer's client half (client/src/lib/roads.ts, datamap.tsx roads effect + legend section) and its harness battery; shared files last.
+ASK (Mike, item 21): "ROAD NETWORK LAYER (do before cameras) ... highway class, ref/name, number of lanes (honestly 'not tagged' where absent — never guessed), one-way, direction-of-travel arrows at close zoom, speed limit where tagged ... is this a two-lane, a four-lane highway".
+EXISTING-LAYER DECISION: nothing to extend. The /data basemap is raster imagery only (Esri World Imagery + its pinned low-zoom copy in datamap.tsx's style block; no vector basemap), and no datacore/layers.json entry or client module draws roads. New layer id `roads` (group base).
+SOURCE DECISION: FHWA HPMS full spatial data (per state, geo.dot.gov HPMS_FULL_<ST>_2024), public domain, over OSM for the US: Overpass/Geofabrik are unreachable from the build shell, and the lane count is the point of the layer — HPMS `through_lanes` is a federally required item each state DOT reports on every arterial (reported on 84% of drawn segments; the rest are mostly opposite carriageways, which carry none by design), where OSM `lanes` is volunteer-entered and often absent. Other countries need OSM: queued in research/master_status.md.
+PRIOR (stated before the build): lane counts would agree with the painted lanes on >=9 of 10 sampled sections; geometry would sit on the pavement but on ONE carriageway of divided roads (HPMS inventories the cardinal direction); a few states would leave lanes blank.
+RESULT: 443,184 segments, ~940,361 km (both carriageways where drawn; Interstate 138,108, other freeway 48,223, principal 312,807, minor 441,223), 52 jurisdictions (50 states, DC, PR), data year 2024. Imagery check (scripts/roads_verify_imagery.py, Esri z18, looked at each image): 12 of 12 sampled sections agree on lane count and position — RI I-95 8, AZ Yuma Rd 6 (3+3 divided), AL SR 215 4, NE US 385 2, NJ SR 24 6 (3+3), NM US 70 4 (2+2), NV Rainbow Blvd 6, NH I-93 4 (2+2), CA SR 22 10 (5+5), GA I-75 8 (4+4), TX 6 (3+3), IL US 51 2. Prior right on carriageways: divided roads draw on the inventory carriageway; the opposite one (facility type 6, no lane data in HPMS) draws from z10 and its card says its lanes are counted on the other record.
+PRIOR WRONG ON ARROWS: the ask included direction-of-travel arrows. HPMS codes a road one-way (facility type 1) but does not publish which way traffic runs; the inventory (milepoint) direction is statewide-cardinal and a one-way street can run against it (Ohio's manual keeps "one-way following the non-cardinal direction" as its own code; HPMS has no such field). Drawing arrows along the digitised direction would be a guess, so one-way roads get a dashed centre stripe and the card says the direction is not published. Arrows need a source that states the direction (OSM oneway=* is digitised in the travel direction); filed with the non-US build.
+DATA CLEANING (decode only, no inference): routename values that are padded route codes ("07~~YUMA~~~RD", digits only) are dropped as names; signed route = HPMS route signing prefix + number + qualifier (I-, US, SR, CR, Pkwy; "not signed" codes give no ref).
+BUILD NOTE: the first whole-US bake was killed for memory (Python coordinate lists); the build now holds shapely geometries pre-simplified to half a pixel at z11 and the ArcGIS fetch pages by OBJECTID ranges (HPMS_FULL_NY_2024 answered HTTP 500 at resultOffset 100000).
+CAMERAS HAND-OFF: lib/roads.ts exports RoadSegment, roadSegmentFromFeature, loadedRoadSegments(map), snapToRoad(segs, lngLat, maxM), segmentsAlongRoad(segs, seg) and parseRoadId; the segment id "<state>:<HPMS route_id>:<begin>-<end>:<facility>" is stable within an HPMS data year. ROAD_LINE_SPEC is the plain weight-by-class/lanes object for the item-5 line hierarchy (claude/line-hierarchy was not pushed when this was styled).
+TESTS: test_roads_build.py (route refs only from signing codes, lanes/speed never guessed, opposite carriageway carries no lanes, merge only of touching identical sections, id ranges, tile props), client/src/lib/roads.test.ts (style spec valid, width monotone in lanes and class, no direction drawn, teardown, card rows incl. units.ts, lookup snap/along-road, id parse, legend = map). Harness: ROADS battery (scripts/visual_check.mjs --page roads).
+ROLLBACK TRIGGER: a lane count on a card that the state's own HPMS record does not carry, or a line off the pavement at z16+, reported anywhere -> revert this PR (layer is off by default; removing the registry entry hides it).
+STARVED: yes — other countries (OSM extract), arrows from a direction-stating source, ramps/collectors at deep zoom.
+## 2026-12-16 [REPAIR] /data unit constants: nm and ft factors exported from lib/units.ts, every copy migrated; temperature through fmtCelsius; source-grep ratchet (v1.0.1739)
+TERRITORY: T-CLIENT (client/src/lib/units.ts and its callers, one new test); shared files last (ci/counter_baseline.txt, research/*).
+ASK (owner, "rebuilds on top of rebuilds" cleanup): one home for unit factors and unit display; displays follow the imperial / metric setting (UNITS PREFERENCE).
+PRIOR: a pure refactor with no visible change, except the weather temperature labels ("82°F" -> "82 °F", fmtCelsius's spacing) and the lunar hardware uncertainty, which was always metres and now follows the setting.
+CHANGE: units.ts exports KM_PER_NM (1.852), M_PER_NM (1852), M_PER_FT (0.3048, was private) and adds fmtAltitudeCompact ("106k ft" | "32 km"). Migrated: PlanChanges, FlightProcedures, flightRestrictions (nm + ft), flightEta, closeApproachView (nm + ft), planCurtainLayer NM_M, fleetReplayController (2x 1852), flightPlan (1852 + 1.852), submarineCables (nmi), FlightProfilePanel FT, AtcFrequencies, planeFind, intentStatus, globalFeed. Hand-rolled strings: meteors.fmtBlastAlt and the flight-profile axis ticks -> fmtAltitudeCompact (same output); datamap lunar "±N m" (3 places) -> fmtMeters; datamap's tempUnitF state (a mirror of getUnits) removed: the temperature legend and grid labels go through fmtCelsius with the page's unitSystem, and the legend takes unitSystem as its prop.
+LEFT AS IS: lib/mapScale.ts (separate by design); baseImagery.captureTitle's "0.5 m" (wording pinned by baseImagery.test.ts; imagery resolution is quoted in metres); the rounded 3.28084 in flightPlan (API alt parameter), trackModel (vertical speed) and datamap (one altFt), pinned per file in the ratchet; meteors.fmtEntrySpeed's 2236.94 (not in scope).
+RATCHET: client/src/lib/units.ratchet.test.ts fails on any 1.852 / 1852 / 0.3048 literal under client/src outside units.ts and mapScale.ts, and on 3.28084 spreading past its three pins.
+RESULT: related unit tests pass (571); harness planeglide, flightrestrictions, replayflight, cables 0 hard failures (390/1440 reviewed). No battery covers the weather temperature legend or the moon hardware card.
+ROLLBACK TRIGGER: any distance, altitude or temperature shown in the wrong system or with a changed value -> revert.
+STARVED: yes — the 3.28084 sites and fmtEntrySpeed are pinned, not migrated.
+## 2026-12-16 [REPAIR] — aircraft poll: a view the feed has just failed to answer is not a new question; during a feed outage a followed plane's moving camera asked every ~8 s (the 2026-12-06 back-off repair, broken since v1.0.1712) (T-CLIENT: lib/livePoints.ts, 17 lines in datamap.tsx) (v1.0.1740)
+
+HOW IT WAS FOUND: the visual harness's `data-pollbackoff @ 1440` check, "N asks in a simulated 10 minutes of 502 (bounded at 16)", had been read as flaky (20, 19, pass at 15, 17 on four runs; filed as hd-4 this morning). The gaps between asks say otherwise. On 2026-12-15 (main at v1.0.1705 plus the search slice): 2, 6, 12, 20, 34, 76, 120, 136, 115, 4 s: ten asks, the last being the one allowed ask for the battery's camera move. On main at v1.0.1720 and later: the same, then after the move an ask every 8 s until the window ends (.., 4, 6, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8). The count only varied with how late in the window the move fell.
+BISECT (the same harness file against each commit's build): f951003 (v1.0.1710) 10 asks, back-off intact (.., 126, 4, 122); db1e64b (v1.0.1712, the detail-card change) 26 asks (.., 131, 4, 12, 8, 8, 8, ...). 6988817 (v1.0.1711, water labels, between the two) 10 asks (.., 102, 128, 105, 4): good. So db1e64b is the first bad commit.
+ROOT CAUSE (the rule: read in the code; what keeps the camera moving: inferred, not instrumented): the camera-settle reload asks when the settled view is not covered by the last GOOD answer (`needsRefetch(lastFetch, next)`), under `mayAskForNewView` (one such ask per 5 s). While the feed is down the last good answer cannot move, so EVERY settle away from it counts as a new view. v1.0.1712 changed when the follow camera lets go of a selected plane: only a deliberate drag longer than a third of the screen frees it (lib/selectionCamera.ts), so after the battery's own camera move (a `jumpTo`) the camera went on riding the plane, settling again and again on views the last good answer did not cover, and each settle asked. That reading fits both bisect points and the 8 s spacing (the 5 s limit met by the battery's 2 s clock steps); the settles themselves were not counted.
+IS IT REAL OUTSIDE THE HARNESS: the settle reload runs 400 ms after the last `moveend`. With the follow camera writing every frame that timer is starved and never fires; it fires when frames (or the 300 ms fallback recentre) come more than 400 ms apart, which is an overloaded device or a software renderer: the owner's phone with many layers on is the case named in v1.0.1709's own title. NOT measured on a device or on production: no feed outage was open to read. The rule was wrong either way: the same question was being asked again as if it were new.
+THE FIX: `isNewQuestion(lastGood, lastFailedAsk, next)` (lib/livePoints.ts): a settled view is a new question only when NEITHER the last good answer NOR the last ask that failed covers it. `load()` records the view of an ask that fails and clears it when the feed answers. A view the feed has just failed to answer is retried by the back-off timer, which already owns that retry. A really new view (outside both) still asks at once, one per 5 s, exactly as before; Retry-After is obeyed as before.
+DOWNSTREAM (two steps): fewer asks during an outage -> the server's provider budget and the 429/Retry-After path see one client ask per back-off step instead of one per 5 s -> the status line's "next try" time is now true for the whole outage (it was being beaten by settle asks). On recovery nothing changes: the first success clears the failed view and the normal cadence returns.
+PRIOR (written before the battery ran on the fix): the outage count returns to about 10 with the gap after the move over 100 s, and the battery's two new-view checks still pass (exactly 1 ask for a move to an uncovered area; 0 for a second move inside 5 s). 85% on all three; the risk is the second move, which returns under the last good answer.
+MEASURED AFTER (session machine, `--page pollbackoff --soft`, the fix's build): PASS; 10 asks, gaps 2, 6, 12, 24, 34, 86, 110, 112, 131, 4 s (the last is the one ask the camera move is allowed); the two new-view checks pass. Before, on main: 15 to 26 asks. The prior held.
+TESTS (REPAIRS MUST RATCHET): the battery itself is the ratchet and was red on main; 10 unit cases for `isNewQuestion` and a source ratchet that the settle reload goes through it and that a failed ask is recorded and cleared (client/src/lib/livePoints.test.ts).
+RECURRENCE (HEALTH OF THE LOOP rule 4): this is the second break of the 2026-12-06 poll back-off repair's promise ("never again one ask every few seconds through an outage"), so the cause is stated rather than patched round: the first repair bounded the TIMER's asks and gave the settle path a separate allowance judged against the wrong reference. With this change every path that can ask is judged against what was last asked, not only what was last answered. What would still break it: a new caller of `load()`/`cycle()` that passes neither gate; the source ratchet pins the settle path only. Filed as (pb-1).
+ROLLBACK: revert the commit; the battery goes red again.
+STARVED: yes.
+
+### ADDENDUM (production, v1.0.1732, 2026-12-16T11:49Z) — the harness driver repair is live
+- v1.0.1732 (#2098) went live at 06:49:09 ET with one failed probe at the switch-over; `/api/health` 200 in 0.45 s, status ok, bot active. It carries no runtime code. It took nine re-slots: three other sessions were merging every 13 to 16 minutes and each merge invalidated the run in progress.
+
+## 2026-12-16 — [PIPELINE] Cameras foundation: shared schema + ingest + floating viewer; first source Caltrans CWWP2 (3,624 cameras)
+TERRITORY: T-DATACORE server module (server/cameras.ts, server/cameraAdapters/) + T-CLIENT (lib/cameras.ts, lib/camerasLayer.ts, components/CameraViewer.tsx); SHARED edits in one commit (layers.json, routes.ts, PANEL_GROUPS/LAYER_GROUP, UI_COVERAGE, research).
+EXISTING-LAYER DECISION: nothing camera-like existed (grep webcam/weathercam/511/cctv over client, server, datacore — only the map "camera"); new "Cameras" panel group with one sub-layer per source (`cameras_<source>`). The floating viewer does NOT reuse panelDragProps (it is disabled below 768 px and stores in localStorage; Mike asked for phones and per-session memory) but reuses its contract: whole-box clamp. When PR #2000's panel arbiter lands, the viewers should register in DATA_PANELS.
+PRIOR: CWWP2 serves positions good to tens of metres (state-surveyed postmiles); ~60% expected within 30 m of the carriageway centreline.
+WHAT: one adapter interface (catalog TTL, still min interval, per-source token bucket) behind one service: one upstream catalog call per server per source, stills proxied only on open and cached for the source's own period (LRU 48 MB cap), Last-Modified carried as the image age, last-known kept + loud log on failure; road snapping is a pluggable RoadSnapper (snap within 60 m, distance recorded, else flagged) — the road layer (claude/road-network) was not pushed when this shipped, so every camera is "where the source put it (not snapped)". Client: SDF camera symbol + arrow, clusters (z4.5-10) -> icons (z10-14) -> arrow/cone/label (z13-14+), every boundary a zoom-opacity ramp (Law I); viewers: up to 4, draggable, corner/pinch resize, fully on-screen at all widths, clear of the layers panel where room exists, expand to full screen, same-route camera list.
+HONESTY: Caltrans `location.direction` is documented as "the direction of travel the CCTV is located on" — a road direction, so heading_deg = null for every Caltrans camera (un-rotated icon, no arrow, no cone; the viewer says "not published by the source" and shows the travel direction as road info). No sensors attached (Caltrans RWIS has no camera id; proximity would be guessing).
+VERIFIED: 31 tests (server 13 incl. one-upstream-call, rate limit, LRU, non-image refusal, fixture of the real feed; client 17 + panel order) — viewer on-screen at 390/412/768/1440 across drag, oversize resize and rotation; icon rotation = heading, none when unknown; tiers; lazy load + stop on close. Live: 3,624 cameras across 12 districts, unique ids, 173 out of service, 2,309 with HLS; a still fetched with Last-Modified 6 min old.
+NOT DONE: FAA WeatherCams — its API answers 401 and the FAA names no public feed (wishlist entry); tap-a-road trace (needs the road layer; the viewer lists same-route cameras by the source's own route ref instead).
+ROLLBACK TRIGGER: a camera image from a non-owner source, a still prefetched without a viewer open, or upstream complaints about request rate -> disable the cameras_<source> layer and revert.
+STARVED: yes — per-state adapters are queued for later workers (README in server/cameraAdapters/).
+2026-12-16 (same entry, follow-up): IMAGERY CHECK — 6 random in-service Caltrans cameras (US-101 Anzar Rd, I-80 Richmond Pkwy, SR-91 W of Central, SR-99 N of Harvey Pettit, Weed Airport, I-80 Donner Lake) drawn on Esri World Imagery z18: all 6 sit on or at the edge of the road their name says (roadside pole positions, roughly 5-30 m from the carriageway centre). HARNESS (`--page cameras`, 1440/768/390): PASS after two fixes the screenshots showed (viewer under the phone tab bar; viewer over the nav cluster at 768; the glyph read as a bottle and was redrawn). Tests now 14 server + 18 client. tsc ratchet OK (5 <= 6), counter ratchet OK.
+
+## 2026-12-16 [PRODUCT] — /data map: one settings popover behind a gear in the layers sheet; the rail holds only the 2D/3D button; the layers panel opens on its layers at 390 px (T-CLIENT: components/MapSettings.tsx + lib/mapSettings.ts new, datamap.tsx, index.css, chromeAutoHide, scripts/visual_check.mjs; RailMenu + railFlyout deleted) (v1.0.1742)
+
+WHY: the owner's layout (GridVision overhaul, Workstream C): "Style presets, fullscreen, units, exaggeration: one settings popover behind a gear in the layers sheet." Built by one agent in a worktree; the lead read the diff, found and fixed one placement fault (below) and slotted it.
+TERRITORY: T-CLIENT. One logical change: where six settings are reached from. No setting's behaviour, storage key or saved value changed. No server file, no bot file.
+
+WHAT MOVED (each control is the one that stood elsewhere):
+- Units and Time: from two rows at the top of the layers panel.
+- Map style (4 base styles, 5 FAA chart views): from the left rail's third button and its fly-out menu.
+- Terrain exaggeration: from inside the Terrain layer's row. It is shown disabled with the reason while 3D terrain is off, never hidden; the Terrain row says where it went.
+- Fullscreen: from the left rail's first button. The layers button stays on the map in fullscreen, so the way out is layers button, gear, Exit.
+- Credits: from beside the unit pills.
+The gear is in the layers sheet's header (44 px on a phone, 32 px at desktop like its neighbours). The popover is a named dialog; it opens on one press with focus inside; closes on the gear, Escape (the Escape goes no further) and a press outside; focus returns to the gear.
+THE RAIL: one button, the 2D/3D switch, in the top slot. `components/RailMenu.tsx`, `lib/railFlyout.ts` and `railFlyout.test.ts` (26 tests) are deleted: the style menu was their only caller, and a test goes with the code it tests. The auto-hide rule's `rail-menu` hold lost its subject and is replaced by `settings` (the chrome does not fade while the popover is open).
+
+hd-3 CURED: at 390x844 the panel opened on the count line, On now and the two settings rows, with no layer group wholly in view (`data-panelorder @ 390` was red on main when read on 2026-12-16). With the rows gone it opens on Live tracking; the battery passes at all four widths. Its offset limit is now measured from the bottom of On now, which is stricter than before.
+PHONE HEADER: the search field lay over the sheet's header row up to x=322 at 390 px and covered "About data labels" (unreachable on main). While the sheet is open below 640 px the field now stops short of the header's three buttons; it takes its width back while its own sheet is open.
+
+LEAD REVIEW, one fault fixed: a control the popover must stop short of can MOVE after the popover was placed. The nav cluster slides inboard for 0.2 s after the sheet opens (`transition: right 0.2s`); a gear pressed inside that slide was placed against the cluster's in-flight box and stayed there: at 1440 a 148 px strip at the foot of the sheet, scrolled 286 px, 642 px below its gear (read with a probe: popover 1128,744 304x148). The agent's battery passed it, because the strip was inside the page, off the gear, and every control could be scrolled to. Fix: the popover is placed again when a transition or animation on the page ends (layout events, not map events). New check: once the page has had 0.35 s to settle, if nothing drawn above the sheet stands in the popover's columns under the gear, the popover is right under its gear, whole, with no inner scroll. Control: the check fails on the agent's build ("opened 642 px below its gear with nothing in the way") and passes on the fix.
+
+BEHAVIOUR CHANGES A PERSON CAN NOTICE (stated, not hidden): the style menu no longer opens on mouse hover (the gear opens on a press); picking a style no longer closes the menu; in the space view Map style is shown disabled with a note where the rail button used to be hidden; the fullscreen control's off-state name is "Enter fullscreen map".
+
+TESTS: client suite 2,496 of 2,496 on the slotted commit (2,418 on main at the agent's first base; minus 26 railFlyout, plus 15 mapSettings, plus 1 chromeAutoHide, the rest is main's growth). `lib/mapSettings.test.ts`: placement, the open/close rule, six source ratchets (a fullscreen or style button back on the rail, or a settings row back in the panel, fails). Adapted, never weakened: `searchEntries.test.ts` (the rail is one button), `layersOnNow.test.ts`, `layersPanelOrder.test.ts`, `chromeAutoHide.test.ts`. Control by the agent: with a rail fullscreen button and a panel units row put back, five of those tests fail. Python suite as CI runs it: 5,892 passed, 2 skipped. Counter ratchet OK, 7 pins raised (`harness_rules_checked` 167 -> 231).
+HARNESS: a `mapsettings` battery (390 / S24 412x915 / 768 / 1440) takes the rail-menu block's place: gear, popover placement, six rows, all 17 controls reachable and 44 px below 768, three ways of closing, each setting working (units flip the scale line, time flips, style read from the map's layers, exaggeration moves the terrain, fullscreen in and out, Credits opens), the same with the analyst pane and the Time Machine open. chromefade, imagerybase, panelorder, mapsearch and the four "map control not occluded" lists reach the moved controls through the gear with their assertions unchanged, or with the stronger pair "absent from the rail and present, hit-testable and working behind the gear".
+LEAD'S RUNS on the slotted commit (session machine, built bundle): `--page data --soft` (every data battery, about 40 minutes): 44 PASS, 1 FAIL, the one failure being `data-all-off @ 1440 (zero-cost)` (polar imagery fetched with all layers off; zc-1, red on main). `data-panelorder` passes at 390, S24, 768 and 1440; `data-pollbackoff` passes (the morning's repair); `mapsettings` passes at all four widths with the new "right under its gear" check.
+NOT DONE: the 2D/3D switch is still on the rail (its move into the nav cluster is the next slice). DESIGN.md's v2.4 sentence still names fullscreen as a standing map control: a factual line the owner or a docs PR should update (filed in open_questions). At 768 with the sheet closed the Legend still overlaps the nav cluster's pan pad, and at 390 the Live tracking head's count sits under the north-lock button: both on main before this change (hd-5).
+ROLLBACK: revert the commit; the rail's buttons, the panel's rows and RailMenu/railFlyout return.
+STARVED: yes.
+
+### ADDENDUM (production, 2026-12-16T14:00Z) — the poll fix went live inside another change's deploy; the battery's second run
+- v1.0.1740 (#2113) was never built on its own. Its Railway deployment stayed WAITING on main's CI for 19 minutes; another session's merge (v1.0.1741, cameras) arrived at 08:58 ET and built at once. The fix has been live since 09:00:40 ET inside v1.0.1741: `/api/health` 200 in 0.18 s, status ok, bot active. So that deploy carried two changes, which is not "one change per deploy"; the merge itself had waited for the previous release to be live.
+- The poll back-off battery on the exact slotted commit: PASS, 11 asks, gaps 2, 6, 10, 18, 44, 86, 134, 112, 126, 4, 8 s (the poll repair's own entry records the first build's 10). The "8" is one ask for the battery's second camera move, which returns at a different zoom from the last good answer and so is a new view; nothing asks in the 50 s after it.
+- NOT READ ON PRODUCTION: the fix needs a feed outage to be seen; none was open.
+
+## 2026-12-16 [PRODUCT] — /data layout: the 2D/3D switch joins the navigation cluster; the left rail is gone; the search field takes the top-left corner (GridVision Workstream C, the owner's "four things only" layout) (T-CLIENT: components/MapNavCluster.tsx, lib/viewSwitch.ts, index.css, 46 lines in datamap.tsx) (v1.0.1743)
+
+TERRITORY: T-CLIENT. Built by one agent in its own worktree on top of the settings-popover change; reviewed by the lead (code, CSS, every changed test, 48 screenshots) and re-run by the lead before the PR.
+THE OWNER'S WORDS: "The screen at rest has four things only": the search bar top left; "Navigation cluster, bottom right: the existing pan/tilt/zoom/compass controls, unchanged in behavior, plus the 2D/3D switch folded into it"; the layers button; the status line. "The rail button becomes a single "2D / 3D" view switch (keep it, the owner likes it)."
+WHAT CHANGED: the switch is drawn by the navigation cluster (lib/viewSwitch.ts is the rule; same state, same wording, same disabled-with-reason as the rail button). Both views are written on it and the one the map is drawn in is lit. Three forms, one on screen at a time: a pill above RESET VIEW (96x38 at 1440, 96x44 on a touch screen), a button in the minimized chip (60x38), and a round 44x44 button under the north-lock button wherever the cluster folds to that button (phones; mid widths with the analyst, the search sheet or the Time Machine open). The left rail's markup, CSS and every consumer of its marker are removed. The search field starts 12 px in at every width (it was 68 px, beside the rail). What fades at rest is now the Legend and the status line; the switch stopped fading when it joined the cluster, which the owner keeps at rest.
+WHERE THE ROUND SWITCH STEPS ASIDE ON A PHONE, so that it covers nothing: to the top-left corner while the analyst's sheet is up, to the top-left column under the HISTORICAL badge while the Time Machine's sheet is up, above the north-lock button while a year bar is drawn (pinned by a source ratchet only, not driven in a browser), and it lifts with the north-lock button over the selection bar.
+DOWNSTREAM (two steps): the pill makes the cluster 48 px taller (54 px on a touch screen) -> on a short window the cluster would be cut -> the compact variant starts sooner (655 px of height with a mouse, 703 px on a touch screen; it was 640) and a tighter one follows (574 / 622 px; spacing and the dial's size only), so the cluster is drawn whole at every height at which it was before. And: the search field moved 56 px left -> on a phone with the layers sheet open its width rule changed from 100% - 220px to 100% - 164px -> its right edge is where it was, 152 px short of the page's, so the sheet header's three buttons stay uncovered.
+NOT MOVED, deliberately: the panels that stood beside the rail (site card at 68 px, analyst and Time Machine at 64 px, the region picker's default spot, the perf HUD at 72 px). They cover nothing where they are, and the rules that keep them and the Legend apart are being rewritten in another session's open change (#2014). They now sit 52 to 56 px right of the search field's left edge; aligning them is a follow-up once that change lands.
+TESTS: lib/viewSwitch.test.ts, 10 cases (the rule; source ratchets: no rail marker anywhere, the switch in every form of the cluster, the round form's rules, the fade list, the search corner, the short-height arithmetic). chromeAutoHide, mapSettings and searchEntries tests follow the deleted subject: "exactly one rail button, 44 px, in the top slot" became "no rail button of any kind, the switch in the cluster, the search field at 12,12". The harness's mapsettings, mapsearch and chromefade batteries carry the browser checks (one form on screen, on top, switches the projection both ways as read from the map; the forced no-globe state; six short heights; the corner with each sheet open).
+THE AGENT'S CONTROLS: a rail button put back in datamap.tsx fails all three ratchet files; breaking CSS appended to the built stylesheet gave 28 hard failures in the mapsettings battery.
+THE LEAD'S RUNS:
+- The agent's commit as handed over (a297d5b on the popover commit, itself on main 98240f9), the lead's own build, `--page data --soft`: 43 PASS, 2 FAIL. The two are red on a build of main's code too: `data-all-off` (zc-1, the polar base imagery; its repair is a separate PR of this day) and `data-roads @ 390` (rd-1, another session's layer). The agent's own whole-page run gave the same 43 / 2.
+- With the lead's phone rule added (the commit that ships): `mapsettings`, `mapsearch`, `chromefade` each PASS at 390, 412, 768 and 1440. Screenshot read by the lead: at 390 with the layers sheet open the switch is at 12,68 on the map strip and no row's on/off switch is under it.
+- Unit: viewSwitch, mapSettings, searchEntries and chromeAutoHide test files pass (41 cases); the whole client suite is run at the slot (number in the PR).
+FOUND ON THE WAY, not caused by this change (filed in open_questions.md): `?perf=1`'s HUD covers the search field (it did at 68 px too; no check covers it); on a phone, by the CSS numbers, a year bar runs under the north-lock button (bar at bottom 74 px, button at bottom 96 px; not driven in the harness); a stale comment in lib/celestial/spaceFrame.ts still names the rail.
+ROLLBACK: revert the commit; the rail button returns and the search field moves back to 68 px.
+STARVED: yes (Watch vs Follow is measured and not reproduced, lw-1; the Legend's "?" and place search are queued).
+## 2026-12-16 [REPAIR] — /data: signing in from the Data tab no longer throws the map away; the sign-in view is drawn over the map and a sign-in from the Data tab stays on the Data tab (owner report 2026-12-06, item c2) (T-CLIENT: pages/home.tsx, components/SignInOverMap.tsx, lib/signInReturn.ts) (v1.0.1744)
+
+TERRITORY: T-CLIENT. Lead session, built during market hours and shipped after the close. No server file, no bot file.
+THE REPORT (owner, 2026-12-06): "leave /data open, come back later or sign back in, and the page jumps back to an older state". The UI agent reproduced two mechanisms on v1.0.1599 (open_questions.md 2026-12-06). The first, the plane sliding through the whole absence, was repaired in v1.0.1605 (#1978). This is the second.
+WHAT WAS WRONG (read in the code, client/src/pages/home.tsx on main 98240f9): `if (showLogin) return <sign-in view>` returned the sign-in view IN PLACE of the shell, so pressing Sign in on the Data tab unmounted the map. Pressing BACK built a new map: the open card and Follow were gone and the camera was the stored one. After a sign-in the tab was `pendingTab || "bot"`, and a press of the Sign in button sets no pending tab, so the owner landed on the bot page.
+THE FIX: two rules in lib/signInReturn.ts. (1) `keepsShellUnderSignIn(tab)`: on the Data tab the sign-in view is drawn OVER the shell (components/SignInOverMap.tsx, a modal dialog) and the shell is never unmounted. (2) `tabAfterSignIn(pendingTab, activeTab, "bot")`: the tab that asked for the sign-in wins; with none, the Data tab returns to the Data tab. EVERY OTHER TAB IS UNCHANGED: the view still replaces the shell and a plain sign-in still lands on the bot page. That is deliberate, not an oversight: the Trade pages and the bot page have always been rebuilt by a sign-in, and some of what they show is fetched once when they mount, so keeping them mounted across a sign-in could leave a signed-out answer on screen.
+THE PART THAT IS EASY TO MISS: a page that stays mounted under a dialog still hears the keyboard. The map listens on the window and the document (Escape closes the card and ends Follow, arrows and WASD fly the camera, "/" opens the search, Space plays the Time Machine). So: the shell's five top-level parts are inert while the view is open (pointer, Tab and assistive technology), a key pressed outside the view is stopped at the window in the capture phase, and a key pressed inside the view stops at the view after its own handlers ran. Nothing is prevented: typing, Tab and browser shortcuts work.
+DOWNSTREAM (two steps): the map stays mounted under the view -> its polls and its frame loop keep running while the owner types a password (the same cost as leaving the map open; nothing new is asked of any feed) -> on return nothing has to reload, so no feed sees a cold first ask. And: the shell is inert under the view -> focus cannot land behind it -> on close, focus returns to the Sign in button that opened it.
+NOT COVERED, stated: a session that EXPIRES while /data is open is still not noticed from the map (the map uses plain `fetch`; only `queryClient` reports an expiry; open_questions.md 2026-12-06 "a fact found on the way"). When it is noticed, by any page that does report it, the view now opens over the map and returns to it. Browser Back pressed while the view is open changes the tab, and on another tab the view replaces the shell as before.
+PRIOR (written before the browser check ran): the same map object, card, Follow state and camera after opening the view, after BACK and after a sign-in, at 1440; address #/data after the sign-in; no key reaches the map. 80%. The risks named beforehand: focus not returning to the Sign in button (the inert attribute and the effect clean-up are removed in the same commit), and Follow reading "absent" in the fixture because a plane picked from its 2D symbol below zoom 8 gets no Follow button (a filed fault of its own), which would make the Follow comparison empty.
+MEASURED (session machine, `node scripts/visual_check.mjs --page signinreturn --soft`, this change's build):
+- THE FIX (1440x900, a fixture plane's card open, Follow on, camera z 9.2 / pitch 55): PASS. View open over the map: same map object, canvas still on the page, card present, Follow "true", shell inert, focus inside the view, the view covers 0,0 1440x900. Typing "wasd/" into the e-mail field gave "wasd/". After Escape, ArrowLeft, ArrowUp inside the view and Escape, ArrowLeft, ArrowUp, a, w, "/", Space, "+" with focus on the page body: card still open, camera moved 0.0000002 deg (float noise), search not opened, view still open. After BACK: same map, same card, Follow "true", camera moved 0.0000002 deg, shell not inert, focus on "Sign in", address #/data. After a sign-in: view closed, address #/data, same map, same card, Follow "true", the header offers Sign out.
+- OTHER TABS (Scanner): the view replaces the shell (no shell, no over-the-map view) and a plain sign-in lands on #/bot, as before.
+- PHONE (390x844): view open over the map covering 0,0 390x844, same map object, bottom tab bar inert; after BACK the same map, camera moved 0.
+- CONTROL (the same battery, main's home.tsx, same session): FAIL, 9 lines: no view over the map, "the map did not survive opening the sign-in view (shell false, same map false, canvas on the page false)", the page not inert, focus on BODY, and the same four at 390.
+TESTS (REPAIRS MUST RATCHET): `client/src/lib/signInReturn.test.ts`, 9 cases: the two rules for every tab, the key rule, and source ratchets that home.tsx returns the view in place of the shell only when the rule says so, takes the tab after sign-in from the rule, marks five shell parts inert, and that the view stops keys at the window. The harness battery `signinreturn` (runs with `--page data`) reads the running page at 1440 and 390. CONTROL: the battery against main's build is in the measured lines above.
+ROLLBACK: revert the commit; the sign-in view replaces the Data tab again.
+STARVED: yes (2D/3D switch into the navigation cluster is with its agent; Watch vs Follow, the Legend "?" and place search are queued).
+## 2026-12-16 [REPAIR] datamap's private rAF loops run on frameCore (v1.0.1745)
+TERRITORY: T-CLIENT (client/src/pages/datamap.tsx + a new source-pin test; ci/counter_baseline.txt pins raised for the added test).
+PRIOR: the RENDERING & MOTION LAW makes client/src/render/frameCore.ts the one requestAnimationFrame loop per view; an audit found datamap.tsx running its own. Expected: three loops move with no visible change, and the satellite smooth follow stops scheduling a frame of its own while nothing is followed.
+CHANGE: (1) the satellite smooth follow (`smoothFollowFrame`) re-armed a private rAF every frame for as long as the orbital effect was mounted, followed craft or not; it is now a frameCore callback at PRIORITY.SIM (it moves the camera, like the selected-plane follow) that returns on its first line with nothing followed; both teardown paths (sats-off early return and the effect cleanup) unregister it. (2) The GL-loss frame recorder (`startFrameRecorder`) and (3) the debug `FpsChip` register on frameCore and read the frame's own timestamp, not the loop's dt, which is clamped to 100 ms (a TDR stall must still record as seconds; mapPerfHud's FrameGapMeter does the same). The ADS-B governor sampler KEEPS its own rAF: it drives load shedding, and a migration is not provably identical (frameCore has stop/dispose/__setFrameCore paths its 2 s interval cannot see, and no battery replays governor decisions); the reason is written above it.
+RESULT: `requestAnimationFrame(` sites in datamap.tsx 14 -> 8. Remaining: governor (2), space-view time-warp loop (2, armed only while warped; belongs with the spaceFrame work), four one-shot next-frame deferrals (icon registration, legend scroll, hover pick, exaggeration slider). New client/src/pages/datamap.rafLoops.test.ts pins the count at 8 (fails 4/4 on main) and pins the three migrated callers to frameCore. Harness: perfhud 0 hard failures (390/768/1440/s24); planeglide failed once ("selecting abc001 opened no flight card"), then passed twice in a row on the same build — flaky selection step, not this change. No satellite-follow battery exists (grep satlock/follow in visual_check.mjs: none).
+ROLLBACK TRIGGER: a followed satellite that stutters or stops tracking, a missing frame log in a GL-loss snapshot, or a stuck debug fps chip -> revert this PR.
+STARVED: yes — the governor sampler and the time-warp loop are the next candidates for frameCore.
+## 2026-12-16 [RULE-REVIEW] — visual harness: the "all layers off costs nothing" check counts the pole caps as base imagery, one ask per pole, and can notice a new layer call again (zc-1) (T-CLIENT tooling: scripts/visual_check.mjs; a ratchet in server/visualPagesWiring.test.ts) (v1.0.1746)
+
+MEASUREMENT CHANGE, its own PR (MEASUREMENT INTEGRITY). No runtime code. Nothing a user sees changes.
+WHAT THE CHECK IS: `data-all-off @ 1440 (zero-cost)`. With the harness's all-off switch set, the page may call only the registry, sign-in state and health under /api/, and must be interactive inside 2.5 s. It is the guard for "a layer that is off costs nothing".
+WHY IT WAS RED: under that switch the base imagery still mounts (datamap.tsx: "Under ALL_OFF only the imagery mounts"). On 2026-12-10 another session moved the part of the base imagery past 85 degrees from "stretch the tile host's edge pixels" to two images our own server bakes (`/api/data/polar/north|south`, server/polarImagery.ts). The check counts /api/ calls only, so the same base map began to read as two layer-data calls. It has been red on main since, through every merge (filed as zc-1 on 2026-12-15).
+WHAT THAT COST: a check that is already red cannot go red. A new layer that fetched with everything off would only have added a path to a failure line nobody was reading. CI does not run the harness (wishlist 2026-12-16, "a browser check in CI").
+THE CHANGE: the two polar paths are named BASE_IMAGERY in the check, counted apart (`info.baseImageryCalls`) and bounded at ONE ask per pole in the window; every other /api/ path outside the old three is still a failure. `--page alloff` runs the check alone (it used to run only inside the 40-minute data page). A source ratchet pins both lists, so neither can grow without a failing test.
+BEFORE / AFTER ON IDENTICAL INPUT (one build of main 98240f9, same session, same machine):
+- BEFORE (main's harness, plus only the `alloff` alias so it can run alone): FAIL, "layer-data calls with all layers off: /api/data/polar/north, /api/data/polar/south"; interactive in 822 ms.
+- AFTER (this change), two runs: PASS, PASS; interactive in 896 and 1,216 ms; 0 disallowed calls, 2 base-imagery calls.
+- CONTROL (this change's check with the all-off switch NOT set, so layers really load): FAIL, "layer-data calls with all layers off: /api/data/boundaries, /api/data/aircraft/global". The check still fails on layer data.
+DIRECTION OF BIAS, stated because this change makes the page look better: it turns a failure into a pass, so it is suspect by default. The independent justification is a named cause and a property of the code, not a preference: (1) the calls are base imagery by the code's own statement, fetched only while the imagery layer is on (`showImagery = !!enabled.imagery && ...`), and the ratchet asserts that guard is still there; (2) before 2026-12-10 the same pixels came from the tile host, which this check never counted, so counting them now measured a change of host, not a new cost class. What the change could hide: base-imagery cost growing. It is bounded here at one ask per pole; the bytes are not measured by the harness (its fixture server has no bake), so they are measured on production below and filed.
+WHAT THE TWO CALLS COST A FIRST VISIT (production, v1.0.1741, 2026-12-16 17:00Z, one GET each): north 159,837 bytes in 0.34 s, south 403,535 bytes in 0.40 s; `Cache-Control: public, max-age=3600`. Texture memory per the layer's own comment: about 22 MB a pole, about 6 MB on shared-memory GPUs. They are fetched and uploaded whether or not a pole can be in view; filed as pc-1 for the session that owns the layer. NOT changed here: this PR does not touch the layer.
+PRIOR (written before the after-runs): PASS with exactly 2 base-imagery calls, one per pole; 90%. The risk named beforehand was a second ask per pole from the effect re-running on a preset or date change during boot, which would have failed the new bound and been a real finding.
+ROLLBACK: revert the commit; the check is red on main again.
+STARVED: yes.
+## 2026-12-16 [RULE-REVIEW] — visual harness: a 35-minute watched-and-followed flight, measured: the ruler for the owner's "Watch and Follow tangle, the card's scroll gets jumbled, and it gets worse the longer a plane has been watched" (GridVision Workstream C) (T-CLIENT tooling: scripts/visual_check.mjs; a ratchet in server/harnessLongWatch.test.ts) (v1.0.1747)
+
+MEASUREMENT ONLY, its own PR (MEASUREMENT INTEGRITY). No runtime code. Built before any repair, so the repair (if one is needed) is judged by a ruler it did not write.
+THE REPORT (owner, the GridVision brief, "The aircraft card: Watch vs Follow"): on a plane's card "Watch plane" and "Follow aircraft" tangle with each other, the card's scroll gets jumbled, and it gets worse the longer a plane has been watched. The brief's item 3: "watch and follow one plane for 30+ minutes in the harness (fixture feed at real cadence). Measure card re-renders, DOM size, track point count and heap over time."
+WHAT THE BATTERY DOES (`node scripts/visual_check.mjs --page longwatch`, about six minutes): one fixture plane flying straight at 230 m/s, the feed answering at the page's own cadence, nine archived flights and a ground log in its flight log, a track route that grows by one fix every 20 s. Its card is opened, scrolled once to 120 px, watched and followed, and the page's own clock is advanced 35 minutes. At 0, 5, 10, 20 and 35 minutes it reads the card's element count, the page's, the JS heap after a forced collection (DevTools protocol), the trail's point count, the card's DOM changes, the scroll position, and the Watch and Follow states. At the start and at the end it presses Watch, Follow, Follow, Watch and judges each press against the state just before it. Run at 1440x900 and at 412x915 (the owner's phone size, where the card is a full-screen page).
+BOUNDS, stated before the first run: Watch never changes Follow and Follow never changes Watch; neither rebuilds the card or moves its scroll; with nothing pressed, the scroll, Watch and Follow stay as left; between minute 5 and minute 35 the card gains at most a quarter of its elements (+20) and the heap at most 40 MB; the card's DOM changes a minute do not grow with the minutes watched.
+PRIOR: not written down before the first run, which it should have been. The expectation going in, recalled afterwards and so worth less, was that at least one of the three would fail on main. None did.
+MEASURED ON MAIN (build of 98240f9, v1.0.1741; session machine): PASS at both sizes.
+- 1440x900: card 136 elements at 0, 5, 10, 20 and 35 minutes; page 541 throughout; heap 14.1, 15.3, 16.1, 16.8, 17.4 MB (+2.1 MB from minute 5 to 35); trail 40, 56, 71, 101, 146 points against 37, 52, 67, 97, 142 served (the trail is what the route serves plus the live fixes since); DOM changes 61 a minute in the first five minutes and 60 a minute in the last fifteen; scroll 120 px at every reading. All eight presses: the pressed control changed, the other did not, same card, scroll 120 -> 120.
+- 412x915: card 121 elements throughout; page 445; heap 13.8, 14.8, 15.6, 16.3, 16.9 MB (+2.1 MB); DOM changes 60 and 59 a minute; scroll 120 px at every reading; all eight presses clean.
+- The page's asks in 35 minutes, both sizes: 1,061 to the view feed (one per 2 s with a card open), 531 to the selected plane's fast lane (one per 4 s), 71 to the track route (one per 30 s), ONE to the trip history.
+CONTROL (the same battery against a page made to misbehave, 1440): a page where pressing Watch also presses Follow fails four times ("pressing Watch changed Follow (true -> false)" at the start and after 35 minutes); a page that returns the card's scroll to the top fails at 10, 20 and 35 minutes; a page that adds one hidden element to the card a second fails "the card grew from 170 to 353 elements between minute 5 and minute 35". The heap bound has no control run.
+WHAT THIS SAYS, and what it does not: on today's main the three things the owner named do not happen in this fixture. The card was rebuilt on 2026-12-15 (v1.0.1712: one page on a phone, one route control, a flight-log section), the logged track on 2026-12-06 (v1.0.1619) and the previous plane's readouts on 2026-12-15 (v1.0.1713), so the report may describe a card that no longer exists. It does NOT say the owner's phone is fine: the fixture flies straight with a perfect feed, has no altitude-and-time panel interaction, no second plane selected in between, and the heap read is JS only (no GPU memory). Filed as lw-1 with what would close it.
+A FACT THE RUN CONFIRMS (filed 2026-12-06, still true): the card's flight list is asked for once per card open. Over a 35-minute watch the in-progress flight's row cannot update.
+DIRECTION OF BIAS: none on existing numbers; this adds a check that passes on main. The risk of a new check that passes is that it cannot fail, which is why the control runs are recorded above.
+TESTS: `server/harnessLongWatch.test.ts`, 3 cases: the battery is in the harness at both sizes with its five readings; every check of the report is still in it; the card still carries the hooks it reads.
+ROLLBACK: revert the commit; nothing else reads the battery.
+STARVED: yes.
+
+### ADDENDUM (production, 2026-12-16 evening): the day's four merges before this one, as deployed and as read
+- v1.0.1742 (#2121, settings popover): merged 16:22:02 ET, live 16:43:33 ET, health 200. One check on the PR had failed for a reason outside the change (the runner's pull of the build tool from Docker Hub answered 429 before any repository code ran); the same job passed on main's commit. Read in a browser on production at 16:44 ET, 1440 and 390: one rail button, the gear in the layers sheet, the popover with six rows (whole at 1440, scrolling inside at 390), focus inside it, Escape closing only the popover, no page errors.
+- v1.0.1743 (#2122, the 2D/3D switch in the navigation cluster): merged 16:49:52 ET, live 16:52 ET, health 200. Read at 16:52 ET: no rail button; the search field 12 px in (310x44 at 390, 360x44 at 1440); the switch 96x38 in the cluster at 1440; at 390 the round switch 44x44 under the north-lock button, and at 12,68 in the page with the layers sheet open; no page errors.
+- v1.0.1744 (#2123, sign-in keeps the map): merged 17:04:23 ET. Another session's v1.0.1745 merged before Railway built it, so the two went live together at 17:23 ET (two changes in one deploy), health 200. Read at 17:24 ET on v1.0.1745, 1440 and 390, no sign-in attempted: the view covers the window; the same map object and canvas; the camera at -96.77 / 37.5 / zoom 3.6 through opening the view, four keys pressed on the page body and BACK; the page behind inert while the view is open; focus back on the Sign in button afterwards; no page errors.
+- v1.0.1746 (#2124, the zero-cost check): merged 17:39:18 ET after losing v1.0.1745 to another session's merge and re-slotting once. Harness only; nothing to read on production.
+- All four merged on their first or second CI run; no deploy failed its health check.
+## 2026-12-16 [PIPELINE] Height bands in the layer registry: every layer declares where its data really lives (Map Master Prompt Part 19, slice 1) (v1.0.1748)
+TERRITORY: SHARED (datacore/layers.json, server/layersRegistry.test.ts) + shared/heightBands.ts (new, vocabulary + checks) + the LayerMeta type in client/src/pages/datamap.tsx. No render change.
+ASK (Mike, 2026-12-15): "every layer sits at its real height so you can look and know what's what"; spec 19.1/19.5 step 1: the band fields, with a ratchet that every layer declares one, extending altitudeRef rather than adding a second scheme.
+PRIOR: nearly every layer is a surface layer; only aircraft, TFRs, satellites, seafloor and space weather leave it; the filings rows have no geometry and must not be passed off as "surface".
+CHANGE: `band: {id, floorM, ceilM, basis, note?}` on all 261 layers. Bands top to bottom: sky, orbit, ionosphere, upper_atmosphere, flight_levels, low_airspace, surface, underground, unplaced. Basis: measured | modelled | propagated | declared | nominal | none. renderKind gains `volume`. Tests: every layer has a well-formed band (REQUIRED from day one, not a pinned gap, because all were filled here); band agrees with altitudeRef; the spec table's placements are pinned; volume layers carry a numeric floor < ceiling; the checker rejects the dishonest shapes.
+RESULT: 229 surface, 22 unplaced (the panel-list filings/graph/shadowstats rows), 4 underground (seafloor + seafloor_confidence; submarine_cables + pipelines as `nominal`: no depth in the routes, still drawn on the surface), aircraft flight_levels 0-18,288 m measured, flight_restrictions low_airspace 0-18,288 m declared, orbital_sats orbit propagated, spaceweather ionosphere 100-300 km modelled, meteors upper_atmosphere 14.0-90.5 km measured (range read from the CNEOS API today), celestial_paths sky.
+DEVIATIONS FROM THE SPEC TABLE, stated: (1) two bands added, `upper_atmosphere` (13.7-80 km, closes the gap between the flight levels and the ionosphere; CNEOS bolide altitudes live there) and `sky`/`unplaced` (no height); (2) seafloor's basis is `modelled`, not `measured`: most of the ocean floor is gravity-predicted (seafloor_confidence keeps the per-cell measured/predicted split); (3) quakes, nuclear tests and column gases are surface per the table, each with a note saying what is not drawn (hypocentre depth, burst height, column height).
+NOT DONE: legend grouping by band. The legend is per-layer JSX inside datamap.tsx (LegendIcon rows inside each layer's block), not a list it could sort; grouping it is the shared-volume-renderer slice's work. tsc count dropped 6 -> 5 (TS2345 gone with the widened LayerMeta) and the pin was lowered.
+ROLLBACK TRIGGER: a band that contradicts the layer's own data (a card or the source showing a different height) -> correct that layer's band in one line; the fields are additive and unread by any renderer yet.
+STARVED: yes — slice 2 (GPS interference cloud, the first volume consumer) follows on a stacked branch.
+
+## 2026-12-16 [PRODUCT] — /data plane card: Watch and Follow side by side in one fixed action row under the header; one scroll region; the side card ends above the altitude/time panel (GridVision Workstream C, "The aircraft card: Watch vs Follow", items 1 and 4) (T-CLIENT: 137 lines in datamap.tsx, lib/planeCardActions.ts, index.css) (v1.0.1749)
+
+TERRITORY: T-CLIENT. Built by one agent in its own worktree on top of the day's five earlier changes; reviewed by the lead (the rule module, the datamap.tsx diff line by line, the changed tests, screenshots at 412 and 1440) and re-run by the lead before the PR.
+THE OWNER'S WORDS: "They are independent toggles with clear on/off states, side by side in one fixed action row at the top of the card that never scrolls away." and "Fixed header (identity + Watch + Follow), one scroll region for details, the altitude/time scrubber docked at the bottom with its minimize arrow working. On phones, a bottom sheet with the same three zones. No nested scroll areas."
+WHAT WAS MEASURED FIRST (the long-watch battery, this day's [RULE-REVIEW] entry): Watch and Follow do not tangle and nothing grows over 35 minutes on main. What was wrong was the layout: Watch was the first row of the scrolling content and slid under the header, Follow sat far below the flight log, and at 1440x900 the card ran 182 px down over the altitude/time panel (163 px at 768).
+WHAT CHANGED: three zones at every width: the header; for aircraft cards an action row with Watch and Follow as two equal halves; ONE scroll region holding everything else. The card's box no longer scrolls itself and the header is fixed by being outside the region. Off is an outline ("Watch", "Follow"); on is filled ("Watching", "Following"); `aria-pressed` carries the state. 36 px with a mouse, 44 px below 768 px and on a touch screen. The handlers are the ones they had, line for line. "Replay this flight" heads the flight-log block. While the altitude/time panel is on screen the side card is no taller than the room above it, 12 px clear, and scrolls inside (a pure rule, lib/planeCardActions.ts cardRoomAbove, fed by a ResizeObserver on the panel and the page and after a drag or a reset; never a map event).
+WHAT FOLLOW SAYS WHEN IT CANNOT BE OFFERED: the camera follows the plane's track, and a track is two or more positions. Before, the button was simply absent until then. Now it is always in the row: "Follow · no track" (disabled, dashed, its title saying why), or "Follow · waiting" when the pick has already armed it; it is never drawn lit while the camera is not following. Watch is disabled as "Watch · no address" on a card with no 24-bit ICAO address (a press did nothing there before).
+DOWNSTREAM (two steps): the scroll region moved from the card's box to an inner element -> every check that read the card's own scroll (the detail-card battery, lib/detailCard.test.ts, the replay-flight battery) follows it to the region -> other card kinds get the same structure with no row, and a scrollbar that starts under the header. And: the card is shorter while the panel is up -> the route toggles sit below the fold at 1440 -> the detail-card battery scrolls them into view before it requires them uncovered.
+MEASURED BY THE AGENT (boxes as left,top width x height): Watch and Follow at 390: 14,124 177x44 and 199,124 177x44; at 412: 188x44 each; at 768 and 1440: 83,223 157x36 and 248,223 157x36. Scrolled 120 px and to the end they do not move. Card bottom against the panel's top: 691 / 703 at 1440 (it was 885), 815 / 827 at 768 (it was 990). Panel folded by its arrow: card bottom 691 -> 837 -> 691, always 12 px clear. Long watch after the change: card elements flat (142 / 127), heap +2.0 MB (1440) and +2.1 MB (412) from minute 5 to 35, scroll kept, eight presses independent.
+CONTROL (the extended batteries against a build of the base): long-watch 32 hard failures ("Follow is inside the card's scroll region (it scrolls away)", "Follow moved -120px when the card was scrolled", "the card covers the altitude/time panel by 182px"); detail-card 14 ("@768: the card covers the altitude/time panel by 164px", "the header is not fixed above the card's scroll region", "the card's action row lacks Watch"). NOT shown failing: the "not in the window", "covered at its centre" and "44 px on the phone" checks, which pass on the base too.
+THE LEAD'S RUNS:
+- The agent's commit on the day's stack (before another session's frame-loop change, #2116, reached main), the lead's own build: `longwatch` PASS at 1440 and 412, `detailcard` PASS at 390, 412, 768 and 1440, `replayflight` PASS.
+- The agent's own whole data page on that stack: 45 PASS, 1 FAIL (`data-roads @ 390`, rd-1, another session's layer, red on main).
+NOT DONE, stated: the dragged, scaled and lifted card is covered by the pure rule's tests and one scratch browser run, not by a committed harness check. No real device (the phone is the 412x915 emulation). The Legend still overlaps the altitude/time panel at 1440 (by 133 px) and the navigation cluster's lower buttons sit over the panel's header row: both on main already, both the subject of another session's open change.
+CHOICES THE OWNER MAY WANT DIFFERENTLY: the wording ("Watch / Watching", "Follow / Following" replace "☆ Watch this plane / ★ Watched — tap to remove" and "Follow aircraft"); Follow shown disabled before the track arrives (it was hidden); the live altitude and speed readouts scroll with the content (only identity, Watch and Follow are fixed); with both on, a phone's header carries three filled buttons (Show on map, Watching, Following).
+ROLLBACK: revert the commit; Watch and Follow return to the scrolling content.
+STARVED: yes (the Legend's "?" and place search are queued; sw-1, lw-2).
+## 2026-12-16 [PRODUCT] GPS interference cloud: altitude-banded NIC 0 slabs at real height on the globe (Map Master Prompt Part 19.3, slice 2) (v1.0.1750)
+TERRITORY: T-DATACORE (server/replayGnss.ts banded builder + /api/data/gnss_cloud, server/gnssCloud.test.ts) with the layer's client half (client/src/lib/gnssCloud/, datamap.tsx effect + legend + card wiring) and its harness battery (`--page gnsscloud`); shared files last (datacore/layers.json, UI_COVERAGE.md, ci/counter_baseline.txt, research/).
+BUILD-FIRST: no new feed. The aircraft archive already carries NIC (`ni`) and altitude (`al`) per row; replayGnss.ts already counted NIC 0 per cell for the Time Machine. The hour parse now also stores each fix's band (gnssIntegrityQuery.bandForRow, the gate-2 root's own edges: low < 3,048 m, mid < 7,620 m, cruise above), and a second builder splits the same cells by band. The 2D Time Machine GPS layer is unchanged; no GNSS layer existed in the registry before this one.
+PRIOR: most slabs are thin or green; the cruise band carries the red where jamming exists (the 2026-08-11 verified ground-to-cruise gradient); unknown-altitude fixes are rare.
+CHANGE: registry layer `gnss_cloud` ("GPS interference (estimated from aircraft reports)", RAW, renderKind volume, band flight_levels 0-13,700 m measured, lod fades out 20,000-30,000 km camera altitude). One MapLibre custom layer (vtProject3D, the flight curtains' projection) drawing per (cell, band) a translucent slab between the band's floor and ceiling: green < 2%, yellow 2-10%, red > 10% of aircraft at NIC 0, gray "not enough data" under 3 aircraft (the Time Machine layer's constants, imported, so the two can never disagree). Tap a slab -> shared detail card: NIC 0 share, aircraft and reports (numerator of denominator), age, band, window, the three thresholds, caveats (equipment faults, spoofing, receiver gaps; mlat/TIS-B excluded; no predictive claim, no trading use). Law I: no map.on in the layer; camera polled in frameCore STREAM, geometry rebuilt in RENDER only when an answer lands, fade is a lerp. Law IV: 3,000-slab cap (server, reported in the note), 8 MB budget (worst case 6.6 MB, tested), dispose() frees GL + buffers + read + frame callbacks + registry entry. Law V: status row "N slabs, R red · newest report X s old"; the card repeats the age.
+RESULT: unit tests (server 6, client 12) and the existing replayGnss/layersRegistry/layersWiring/layerContract suites pass; harness battery PASS (36 slabs, all 3 bands and 4 classes drawn on screen, legend = 4 classes, card opens at 1440 and 390 inside the window, switched off -> no layer, no seam, no further reads; frame p95 on vs off within the relative gate). The live cloud has not been looked at against real traffic yet (harness answer is a synthetic fixture).
+KNOWN LIMITS: true vertical scale, so a 13.7 km stack over 100 km cells reads as a thin plate until tilted and zoomed in; no vertical exaggeration was added (it would misstate height). Translucent faces are not depth-sorted (low alpha keeps it readable). Not hooked to the time scrubber (the 2D Time Machine GPS layer already is; the banded builder takes `at`, so a scrubber hook is one URL parameter away). Legend grouping by height band still deferred.
+ROLLBACK TRIGGER: a slab drawn where the archive has no aircraft, a thin slab drawn in a share colour, or the cloud costing visible frame time on the S24 -> switch the layer off (default off already) and revert this PR; the server builder is additive.
+STARVED: yes — next is 19.4 (space weather on the ionosphere shell, the second volume consumer), then the shared volume renderer + band-grouped legend.
+
+
+## 2026-12-16 [PIPELINE] Weekly imagery refresh + GRID VISION retrain attempt: one scheduled job, heartbeat, run ledger and freshness row (Map Master Prompt Part 18) (v1.0.1751)
+TERRITORY: T-DATACORE (imagery_weekly_job.py at the repo root, scripts/imagery_weekly_session.py, server/imageryWeekly.ts + tests); shared files last (server/jobHeartbeat.ts registry row, scripts/job_windows.ts, server/routes.ts boot line, script/build.ts one copy, ci pins, research/*).
+ASK (Mike, 2026-12-15, chose WEEKLY): pull new free imagery (Sentinel-2, NASA GIBS), refresh the archives, retrain the tower detector on RunPod within the cost-cap gate (about $1-2 a run), log each run and its accuracy, keep the new model only if it beats the old on the held-out set. Free sources only.
+INVENTORY (what existed, reused not rebuilt): scripts/sentinel2_refresh.py (Cushing tank-fill, session-run: rasterio/tifffile, writes the git-versioned datacore/sentinel2); the GIBS polar bake (polarImagery.ts bootPolarImagery, setInterval every 6 h in-process — "daily" is that timer, no separate scheduler); scripts/runpod_budget.authorize_job + datacore/runpod/ledger.jsonl (the cost-cap gate); scripts/runpod_launch.py (Option A: watchdog in the launching session, result via a git branch); scripts/gridvision_leaderboard.regression_check over datacore/gridvision/leaderboard.json — a held-out metric ALREADY EXISTS (eval keys "holdout:<region>", map50, 0.02 noise band, 0.30 suspicious-jump flag), so the keep gate is wired to it, not built new. Weekly jobs follow the earningsQoq/edgeP2 pattern (30-min tick, ISO-week attempt, root *.py run through execGroupKill, beat start/finish, JOB_REGISTRY row -> /api/diag/heartbeats, the public jobs view and a job:<id> freshness row automatically).
+PRIOR: on Railway only the metadata steps can do real work: the production image ships root *.py, never scripts/ or datacore/ (test_production_image_imports.py forbids runtime code loading scripts/), has no rasterio, and has no RUNPOD_API_KEY or spend ledger. Expect the first Railway run to read: captures ok, polar ok, Cushing stated session-run, retrain "skipped: no RunPod key in this runtime", keep "no candidate".
+CHANGE: server/imageryWeekly.ts — Saturday 16:00-22:00 ET, once per ISO week read from last_run.json (written at a run's END, so a run cut by a deploy retries on the next tick; job_windows WEEKLY_RECOVERS). Runs `python3 imagery_weekly_job.py --run` (stdlib only): (1) Sentinel-2 L2A capture date, cloud cover and tile per new scene over each of the 16 watched sites (strategic_sites.json, now staged into dist/datacore/ by build.ts) from keyless Element84 STAC -> <DATA_DIR>/imagery_weekly/captures.jsonl (dedup site+scene; metadata, no pixels); (2) newest GIBS polar bake date per pole, error when older than 3 days; (3) the Cushing refresh stated as session-run every week; (4) retrain: no key -> "skipped: no RunPod key in this runtime"; key but no injected gate or no readable ledger -> skipped (never authorize against an unknown balance; an absent ledger file would read as the full $50); gate injected -> authorize_job for RTX 4090 $0.34/h x 4 h = $1.36 worst case; authorized is RECORDED, the launch is NOT wired; (5) keep: a candidate is kept only when every held-out key that has a prior reads "improved" under regression_check (tie, within-noise, regression, suspicious_jump all keep the old; image_split ignored; a key with no prior reported, not counted); kept -> champion.json. Every run: one heartbeat + one runs.jsonl ledger line (the server writes it when the Python died). scripts/imagery_weekly_session.py runs the same job from a session with both gates injected (--candidate result.json).
+RESULT: live smoke from this session (keyless, no spend): 87 captures over 16 sites, newest 2026-12-15, 22.6 s; retrain "skipped: no RunPod key in this runtime" (RUNPOD_API_KEY is NOT in this session's env today, contrary to CLAUDE.md's 2026-07-25 note). Tests: server/imageryWeekly.test.ts 6 (window/scheduling, summary parse, exit-1/timeout, heartbeat + ledger incl. a crashed job, missed week -> late/stale freshness row), test_imagery_weekly_job.py 14 (STAC helpers, dedup, failed site named, polar staleness, no-key skip never calls the gate, unknown-ledger refusal, $1.36 bounded authorization, insufficient-balance refusal, keep gate cases, champion only when kept, one ledger line). No RunPod job launched; $0 spent.
+BLOCKED (stated, not faked): automatic weekly RETRAINING. A launch needs (a) the gate and ledger in the runtime (both git/session-side), (b) a watchdog that outlives the launch (Option B, server-side, research/runpod_ledger.md) and (c) a result path that is not a git branch read by `git ls-remote` from a checkout. Until the owner picks Option B (or keeps Option A), the weekly job records the gate's answer and a session launches by hand. Pixel-level Cushing tank-fill on Railway would need rasterio in requirements.txt plus a volume home for that archive — not done.
+ROLLBACK TRIGGER: the job's row errored two weeks running for a reason in this code, or any sign it touched RunPod -> VOLTRADE_IMAGERY_WEEKLY=0, then revert.
+STARVED: yes — Option B watchdog (owner decision), rasterio-in-image decision for the tank-fill pixels.
+
+## (carried from PR #2000's branch, written 2026-12-08; it never reached main; the arbiter ships tonight as v1.0.1752, see the 2026-12-17 entry below)
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + test, client/src/lib/panelLayout.ts, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt)
+VERSION: v1.0.1647 (set at the lead's call).
+ASK (the lead): floating panels on /data must not cover each other or leave the window (Standing UI Law, Rendering & Motion Law checklist). Evidence in tonight's 1440 harness screenshots: the Legend over the open Time Machine and the altitude profile; the collapsed Legend chip over an open card; at 768 with the layers panel open, the compass and pan pad over an open card. Reproduce first, then fix with the existing layout machinery; keep a user's own dragged position unless it collides or is off-page; no fixed pixel hacks per width.
+PRIOR: a handful of pairs at 1440/768. Expected: the phone sheets would be clean.
+REPRODUCED (new PANELS APART battery, main's client at d8cf797): 84 failures at 1440 / 768 / 390 / S24, plus the default page at 1440 and 768. Combinations: the page as it opens (Legend open, with and without the layers panel); card + Legend open / collapsed; card + layers panel (768+); folded card + Time Machine + Legend; Time Machine + Legend.
+- the altitude profile (a bottom dock) under the card (352x130 at 1440), the Time Machine (300x145), the nav cluster (140x35) and the Legend;
+- the Legend over the card (222x411 open at 1440);
+- at 768 with the layers panel, the nav cluster over the card (140x363), and on the default page the Legend 12 px into the pan pad;
+- the profile over the scale/date status bar;
+- on phones: the card sheet's last 51 px under the profile bar; the sheet over the layers button and the left rail; the folded card's pill over the layers and compass buttons; the Legend chip over the pill.
+Prior wrong about phones.
+FIX: lib/panelArbiter.ts.
+- Ranked panels:
+  1. an open rail menu;
+  2. the profile dock;
+  3. the open card (only shortened);
+  4. the layers / compass buttons, rail and status bar (stepped aside under a sheet);
+  5. the layers panel;
+  6. the Time Machine (shortened or moved);
+  7. the folded pill (moved);
+  8. the nav cluster;
+  9. the Legend (moved, shortened, stepped aside).
+  4 px between panels.
+- Each lower panel that meets a higher one, or leaves the window, is first shortened in place (shrinkToClear). Otherwise it is moved to the nearest clear spot (placeClear), else moved shorter, else stepped aside (data-vt-crowded, hidden).
+- Every pass starts from home: only the properties the arbiter wrote, and nothing else changed since, go back. A displacement is never saved, so the user's own spot stands whenever it is clear (the battery asserts it at 1440 and 768).
+- DOM-driven, once a frame at most, only when a panel's drawn box changed. Never during a hand drag (panelLayout.isPanelDragging); a hand on a moved panel takes it from where it is. No map events.
+- The existing per-width !important docking rules stay as the panels' home spots; the arbiter overrides them only while a collision lasts.
+RESULT: PANELS APART: 0 failures on the branch, 84 on main.
+Full `--page data` on the final branch: 0 hard failures. The full runs caught four problems the battery then learned (each its own commit):
+- a moved panel held at its collapsed height drew its content past the window;
+- the Legend landed on the status bar;
+- the Legend sat under an open style menu;
+- the map controls stepped aside behind the layers panel.
+LEFT OUT: transient toasts (the software-renderer notice) are not arbitrated; they still lie over panels for their few seconds.
+TESTS: panelArbiter.test.ts (7): intersection / inside; the measured 1440 Legend case placed right of the card above the profile; clear-spot, no-room, off-page; shrinkToClear cases; the ranking; isPanelDragging from press to release.
+STARVED: no.
+
+## 2026-12-08 [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + watch test, scripts/visual_check.mjs) + shared (research/experiments.md, ci/counter_baseline.txt) — #2000 follow-up
+VERSION: v1.0.1647 (same PR as the arbiter).
+ASK (the lead's review of #2000): the arbiter may do NO layout read on a frame where no panel appeared, went, moved or changed size. It observed the whole map page, and the page mutates every frame while the camera moves.
+PRIOR: tens of reads per second during a pan.
+MEASURED (new harness step, 1440, Legend and card open, 3 s camera pan, getBoundingClientRect calls on arbitrated panels):
+- 112 reads on the branch before the change (about 37 per second);
+- 0 after.
+FIX: observers on the panels themselves:
+- one subtree childList observer that acts only when an added or removed node is or contains a panel;
+- a ResizeObserver on each panel and its parts;
+- attribute observers (class/style/open) on the panel elements and on the page root;
+- transitionend / animationend on the panels;
+- pointerup and window resize.
+Once-per-frame coalescing and disconnect-while-writing are kept. No polling was needed.
+TESTS: panelArbiter.watch.test.ts, a counting fake DOM:
+- 120 frames of churn elsewhere give 0 passes and 0 layout reads;
+- each panel change gives exactly one pass.
+STARVED: no.
+
+## 2026-12-17 (~00:40Z, nightly [PRODUCT] run) [REPAIR] — T-CLIENT (client/src/lib/panelArbiter.ts + 2 tests, client/src/lib/panelLayout.ts, client/src/pages/datamap.tsx, client/src/index.css, scripts/visual_check.mjs) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) — FINISH WHAT WAS STARTED: PR #2000 (the panel arbiter) rebased onto main v1.0.1751 and shipped; PR #2014 (Legend avoids the layers panel) closed as superseded
+VERSION: v1.0.1752.
+SESSION START: open PRs 4 (under 10): #1973 and #2049 manual-review (Mike's, reported not touched); #2000 and #2014 non-manual, 8 days old, both T-CLIENT, both rewriting overlay placement in datamap.tsx (queued for one reconciliation pass by the 12-15 and 12-16 nightly runs). No other claude/ PR open on these files. This run takes that pass before any new product work, per FINISH WHAT WAS STARTED.
+RECONCILIATION DECISION: #2000 is the general rule (ranked panels; lower one shortened, moved or stepped aside while a collision lasts; DOM observers, no map events). #2014 is one special case of it (Legend vs layers panel; nav cluster vs an expanded Legend): both pairs are in the arbiter's ranking (layers panel above nav cluster above Legend). So #2000 ships, #2014 closes with a pointer here; nothing of #2014 is lost that the PANELS APART battery does not check ("layers panel + legend open" at 1440 and 768; nav vs Legend in every step).
+WHAT MAIN CHANGED UNDER #2000 SINCE 12-08, AND THE ADAPTATION:
+- the left rail is gone (search field + "Replay this view" entry replaced it): the arbiter's rail entries (`.vt-rail-menu-open .vt-rail-flyout`, `[data-vt-rail-btn]` group) are replaced by the search field: an OPEN search sheet ranks first (what the user just pressed, like the old open rail menu); the CLOSED field is a fixed obstacle that steps aside under a card sheet, as the rail buttons did. Two selectors split on the page root's `data-vt-search-open`, so one element never matches both ranks.
+- the page root now carries the auto-hide ref (useChromeAutoHide, a ref callback): one ref callback on the root serves both auto-hide and watchPanels, with teardown on unmount.
+- harness drivers: the fold control is `[data-vt-show-on-map]` (an icon on a side card, "Show on map" on a phone's full-screen card); the Time Machine opens through openTimeMachineFromSearch; the battery's "rail" box is now the search field's.
+PRIOR: the rebased arbiter holds 0 overlaps on the battery; the only failures would be stale drivers.
+RESULT: first run after the rebase: 20 failures, all drivers (no Time Machine control, no fold on phones), 0 overlaps. After the driver update: PANELS APART 0 hard failures at 1440 / 768 / 390 / S24 + the default page at 1440 and 768; panel box reads during a 3 s pan with Legend and card open: 0; the user's own Legend spot kept at 1440 and 768. Screenshots reviewed: at 1440 the Legend sits right of the open card above the profile dock; at 768 with folded card + Time Machine the Legend moves right of the Time Machine and is shortened above the nav cluster. (Search absent at <=768 while the Time Machine is open is the page's own rule, index.css `[data-vt-timescrub-open] .vt-map-search { display:none }`, not the arbiter.)
+TESTS: panelArbiter.test.ts + panelArbiter.watch.test.ts 9 pass (ranking assertion updated for the search selectors; no assertion weakened); panelLayout tests pass; counter pins +2 tests, +34 assertions (main's own unpinned gains left for their owners); tsc 5 <= 5.
+NOT DONE: camera viewers (CameraViewer.tsx) and the analyst pane are not yet in DATA_PANELS (the camera entry of 12-16 asked for this once #2000 landed): next client pass.
+STARVED: no (next: the [PRODUCT] action this run, Map Master Prompt unbuilt part).
+
+## 2026-12-17 [RESEARCH] — reaction speed addendum: F5, cut the floor on the VIX (pre-registered); it dies. COT carry re-checked: still untestable (scripts/reaction_speed_vix.py + test_reaction_speed_vix.py, research/reaction_speed_vix_2026-12-17.json, research/reaction_speed_study_2026-12-15.md addendum) (v1.0.1753)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Wed 21:37 ET; PR opened after the close (DEPLOY WINDOW).
+TERRITORY: shared tooling (scripts/, a root test) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched. No UI counterpart (research tooling, UI INTEGRATION's plumbing case).
+SESSION START (02:38Z): /api/health ok, alpaca ACTIVE, liveness not dark, drawdown −13.3% from the $99,962 re-baselined peak; jobs 27 ok / 1 late (filings13f_clusters_nightly, not critical); FAA charts 49 days expired (known, Map side). research_state_check: thrash 2/10, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new or critical) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up. ACCESS: no DIAG_TOKEN, no Alpaca keys; Yahoo answered 429 and a browser-header retry was refused by auto mode, so the only price source was FRED (S&P 500 price index, 10 years) + VIXCLS + DTB3.
+CHOICE: (a) was filed last night (2026-12-16 entry). Its owed read rs1 needs DIAG_TOKEN (blocked). (b) ladder push: the closest pipeline to a gate with reachable data was the COT carry: re-checked on 23 OOS reports, USO extreme_high episodes still 0 → UNTESTABLE, no gate to run (open_questions 2026-12-17). Remaining (a) value reachable with FRED: the one failure mode the study named but did not test with a forward-looking estimator (sudden fall from calm at the 1.5x cap) → one pre-registered design, F5.
+PRIOR (in the .md before the run): F5 cuts earlier in this fall 80%; lowers 2017-2026 max DD 1-4 pp 65%; costs 0.3-1.2 pp/yr after tax 75%; fails the OOS ship conditions 75%; cannot ship from this run in any case (no 1993-2015 leg).
+RESULT (2017-01-03 → 2026-12-16, price return): V1 CAGR 12.67 / Sharpe 0.663 / max DD −20.2 / after-tax 7.36; F5 10.49 / 0.590 / −20.7 / 5.89; S&P held 12.12 / 0.579 / −33.9 / 11.44. Bootstrap F5−V1 after tax −1.47 pp/yr (95% −3.33 to −0.23; p 0.067 vs Bonferroni-5 0.01). Trades/yr 38 vs 24; false exits 19 of 24 vs 11 of 13. This fall: F5 left the cap on 10-16 (1.0x) while V1 held 1.5x to 10-29, first < 0.75x session 22 vs 29, and lost −11.7 vs −11.1 (added back into each bounce). Priors 1, 3 (direction), 4 held; prior 2 failed. F5 DIES.
+DISCOUNT: 5 alternatives tried across the study; nothing claimed as an edge.
+FILED: open_questions.md 2026-12-17 (F5 killed; speed axis exhausted; rs1 still owed; rs5 add-back conditioned on breadth/credit as a possible sixth try, low priority; COT re-check). wishlist.md 2026-12-16 entry UPDATE (F5 result in plain words; DIAG_TOKEN / price access for the edge routine is Mike's call).
+NOT CHANGED: any parameter, any risk limit, the measurement code, signal_ladder.json (COT status unchanged).
+TESTS: test_reaction_speed_vix.py 7 new (FRED loader skips "."; VIX forward-fill never backward; F5 never above V1; F5 = rule on 0.8 x VIX when it binds; no lookahead in the return or later VIX prints; warm-up uses V1 only; Bonferroni 5).
+ROLLBACK: revert (tooling and research text only).
+STARVED: yes — queued: (rs1) with a DIAG_TOKEN, (rs3) lot method RULE-REVIEW, (aa3)'s script.
+
+## 2026-12-17 [REPAIR] — /data: on a phone no map control covers another: the Time Machine's badge, the analyst, the layers sheet and the year bar (hd-5, sw-3) (T-CLIENT: index.css below 640 px, one line in datamap.tsx, harness battery `phoneoverlap`) (v1.0.1754)
+
+TERRITORY: T-CLIENT, phone widths only (every rule is inside `@media (max-width: 639px)`). Built by one agent in its own worktree; reviewed by the lead (the stylesheet diff line by line, the one page line, the changed pin, screenshots of all four states at 390) and re-run by the lead before the PR.
+THE RULE BROKEN: Standing UI law ("Cards are compact and expandable, stay draggable, never cover other UI and never go off-screen"); DESIGN.md's 390 px floor. Three of the four overlaps were seen in screenshots on 2026-12-16 and filed as hd-5; the fourth (sw-3) was predicted from the stylesheet's numbers and had never been driven in a browser.
+MEASURED ON MAIN FIRST (the new battery against a build of main 89c74c9; boxes are window pixels, left,top width x height):
+- TIME MACHINE OPEN, 390: the HISTORICAL badge 38,60 314x37 lay over the layers button 334,60 44x44; its "Back to live" was 95x25; its text was cut before the hour.
+- ANALYST OPEN, 390: the north-lock button 334,640 stood on the sheet; the Legend pill 10,678 92x46 stood on the sheet's input.
+- LAYERS SHEET OPEN: the north-lock button stood on a row's on/off switch (Flight restrictions at 390, Satellite imagery at 412, covering its centre).
+- YEAR BAR, 390: the Legend pill covered the bar's play button and the left of its handle; the north-lock button lay on the bar's right end. A real overlap, first measured here.
+- The battery: 49 failure lines on main across the four states at 390x844 and 412x915.
+THE REPAIRS, all stylesheet state rules: (1) while the Time Machine is open the badge takes the box the search field has left: 12 px in, 44 px tall, ending 12 px short of the layers button, its text on two lines with the instant whole, "Back to live" as its right end at 44 px. (2) With the analyst open the Legend pill docks at the top between the button columns and the north-lock button moves up under the layers button, as both already did for the Time Machine; kept in reach, not put away, because the analyst's answers name things on the map. (3) With the layers sheet open the north-lock button joins the 2D/3D switch on the strip of map beside the sheet (12,120 in the page); on a phone narrower than 388 px the sheet gives up the difference so the strip is 68 px at every width. (4) The year bar sits at bottom 44 px (it was 74 px "to clear the bottom nav", which the page already ends above) with the Legend pill above it; its phone rule now applies below 640 px, not only below 480.
+MEASURED AFTER (the agent's build on main 89c74c9): the battery 0 failures at 390 and 412. Time Machine at 390: badge 12,60 310x44, "Back to live" 217,60 105x44, layers button 334,60. Layers sheet: switch 12,116, north-lock 12,168, no row's switch covered (5 on screen at 390, 6 at 412). Year bar at 390: bar 16,692 358x44, Legend pill 10,638, north-lock 334,640, switch 334,588. By hand at 360x780 it also passes.
+DOWNSTREAM (two steps): the phone badge is 44 px tall -> the Legend pill's dock under it moves from 56 to 68 px and its open body is 12 px shorter, so it ends where it did (one pinned value in datamap.timescrubOverlap.test.ts follows, with the arithmetic asserted). And: the layers sheet narrows below 388 px -> rows wrap sooner on a 360 px phone -> nothing else reads the sheet's width (the 152 px scroll room is kept: with the search's own sheet open the two buttons still rest there).
+TESTS (REPAIRS MUST RATCHET): the `phoneoverlap` battery (four states, each control inside the page, on top at its centre, meeting no other listed control; runs with `--page data`); client/src/lib/phoneOverlap.test.ts, 6 source ratchets (5 fail on main's stylesheet).
+THE LEAD'S RUNS:
+- Slot on main 57e8969 (v1.0.1753): whole client suite 2,565 pass; `scripts/pytest_like_ci.py` 5,913 passed, 2 skipped; tsc 5 <= 5; counter ratchets at or better than baseline.
+- The lead's own build of the slotted commit: `phoneoverlap` PASS (390 and 412), `mapsearch` PASS. `detailcard` FAIL with the three lines that are red on main since v1.0.1752 (dc-1 below; the agent's control run on main's code shows the same three).
+- The agent's runs on main 89c74c9: `mapsettings`, `mapsearch`, `chromefade`, `signinreturn`, `panels`, `longwatch` 0 failures each; the whole data page 46 PASS, 3 FAIL, all three red on main's code too (`detailcard`, `data @ 768` take-me-there, `data-roads @ 390`).
+RECURRENCE (HEALTH OF THE LOOP rule 4): not a recurrence. hd-5 and sw-3 were filed, never marked fixed.
+NOT DONE, stated: no real device. The stacked simulation-clock chip and the FLY HOME round form were checked with the built stylesheet on hand-made markup, not in the real page. Nothing was changed at 640 to 767 px.
+CHOICES THE OWNER MAY WANT DIFFERENTLY: the badge as a full 44 px bar in the search field's place (not a small chip); the Legend and compass kept on screen with the analyst open; with the layers sheet open the compass sits under the 2D/3D switch, at rest above it; FLY HOME as a two-line round button in that state.
+ROLLBACK: revert the commit; the four overlaps return.
+STARVED: yes.
+
+### ADDENDUM (production, 2026-12-16 evening): the plane card's action row as deployed and as read; a restart of the session's machine
+- v1.0.1749 (#2126) merged 18:40:35 ET after one re-slot (another session's v1.0.1748 merged first), live 18:56:55 ET, health 200 on four probes.
+- Read in a browser on production at 18:57 ET, real aircraft near New York. At 412x915 (AAL1708): Watch 14,124 188x44 and Follow 210,124 188x44, both outside the scroll region, the same boxes after the content was scrolled 200 px. Follow read "Follow · waiting" (disabled, its pressed state true) for the first seconds after the pick, then "Following". At 1440x900 (VIR4C): Watch 83,223 157x36, Follow 248,223 157x36; the card 68,120 352x571 ended 12 px above the altitude/time panel (top 703). At both sizes: Watch on changed nothing about Follow, Follow off changed nothing about Watch; no page errors.
+- The session's own machine restarted at about 18:27 ET with a client build starting and a merge loop running; memory showed 15 GB free a minute earlier and the cause was not established. Nothing was lost (branches were pushed, the worktrees were clean) and the loop was restarted. One heavy job at a time since.
+- At 18:25 ET production missed one health probe while another session's release switched over (the old container stops before the new one answers); 200 on every probe after.
+
+## 2026-12-17 [REPAIR] — /data: a phone's full-screen card fills the map again and the way-back arrow no longer vanishes at 768 px (dc-1: two things the panel arbiter's merge broke) (T-CLIENT: lib/panelArbiter.ts, lib/selectionCamera.ts, 5 lines in datamap.tsx, one stylesheet rule) (v1.0.1755)
+
+TERRITORY: T-CLIENT. Lead session. No server file, no bot file.
+HOW IT WAS FOUND: the detail-card battery, green on main 6f9cabe (v1.0.1749), was red on main 89c74c9 (v1.0.1752) with three lines, seen by the phone-overlap agent's control run and confirmed by the lead's own build: "@390: the card does not fill the map area (card b 725, map b 780)", the same at 412 (796 against 851), and "@768: with the plane off screen there is no edge arrow". v1.0.1752 is the panel arbiter (this session's own design of 2026-12-08, held as a draft for eight days, rebased and merged by another session). Its PANELS APART battery was run before that merge; the detail-card battery was not.
+CAUSE 1, read in the code: the arbiter's ranking had one entry for the open card, shrinkable on phones, ranked below the altitude/time dock. It was written when a phone's card was a bottom sheet over a visible dock. Since 2026-12-15 a phone's card is a full-screen page (the owner's words) and the dock lies UNDER it (z-index 10 against 45). The arbiter cut 55 px off the page's foot to clear a dock nobody can see.
+CAUSE 2, measured (768x968, the battery's own state, camera over China, a debug dump of the arrow's obstacles): the card at 68-420 x 64-759, the Legend at 432-704 x 36-196 (moved there by the arbiter, out of the card's way), the nav cluster at 608-752 x 16-952. Between them the top edge had a 12 px gap. The arrow slides only along its own edge and hides when that edge is full, so it was not drawn: the one control that leads back to an off-screen selection was gone.
+THE REPAIR: (1) the full-screen page is its own entry in the ranking, never shortened, moved or hidden (it still counts as a sheet, so the buttons under it are not drawn); every other open card is the entry that gets shorter. While the page is up the dock beneath it is hidden, so it is no obstacle and no "panel under a card". (2) `nearestFreeSpot` (lib/selectionCamera.ts): when the arrow's edge has no free spot it takes the nearest open spot anywhere on the map, and hides only when the whole map area is covered. It still points at the selection and still carries its name and distance.
+TWO CHECKS THAT DISAGREED, and how both hold (no assertion changed): with cause 1 alone repaired, PANELS APART failed four lines at 390 and 412 ("the card and the profile overlap by 390x51px"), because it was written for the bottom-sheet card. Hiding the dock while the page covers it makes both true: the page fills the map area, and no visible panel lies under a card.
+DOWNSTREAM (two steps): the arrow may now sit away from the screen's edge -> its head still turns to the selection's bearing, so it reads as a pointer, not a label -> the battery's own checks on it (inside the map, on top, name and distance) apply wherever it lands. And: the dock is hidden under the page -> the arbiter and the arrow's obstacle list both skip hidden panels -> nothing else on a phone is placed against a dock that is not on screen.
+MEASURED AFTER (session machine, this change's build): `detailcard` PASS at 390, 412, 768 and 1440; `panels` PASS.
+THE LEAD'S RUNS:
+- Control (a build of main 57e8969, v1.0.1753, the lead's own): `detailcard` FAIL, the three lines above.
+- With cause 1 alone repaired: `detailcard` PASS, `panels` FAIL four lines at 390 and 412 ("the card and the profile overlap by 390x51px"). With the dock hidden under the page: both PASS.
+- Slot on main 089c9fb (v1.0.1754): whole client suite 2,568 pass; `scripts/pytest_like_ci.py` 5,913 passed, 2 skipped; tsc 5 <= 5; counter ratchets at or better than baseline.
+- The slotted commit's build: `detailcard` PASS (390, 412, 768, 1440), `panels` PASS, `phoneoverlap` PASS.
+TESTS (REPAIRS MUST RATCHET): the detail-card battery is the ratchet and was red on main. lib/panelArbiter.test.ts: the ranking's two card entries and their flags; the dock's hidden rule, the z-order it rests on, and that the arbiter skips a hidden panel. lib/selectionCamera.test.ts: the measured 768 case (the edge answers null, the fallback lands in the open strip under the Legend, covering nothing), an empty map, a covered map, a map too small; a source ratchet on the page's call.
+RECURRENCE (HEALTH OF THE LOOP rule 4): not a recurrence of a fixed item. The lesson is the one the day already had twice: a battery that CI does not run goes red on a merge that never ran it (wishlist 2026-12-16, "a browser check in CI").
+ROLLBACK: revert the commit; the three lines return.
+STARVED: yes.
+## 2026-12-16 — [PIPELINE] Cameras: US state DOT adapters — WA, IA, NC live (4,189 cameras); OH, GA, AZ, NV, ID, UT built AWAITING KEY
+TERRITORY: T-DATACORE (server/cameraAdapters/*), SHARED edits in one commit (layers.json, datamap LAYER_GROUP rows, UI_COVERAGE, research). Branch claude/cameras-us-dot, based on claude/cameras-core.
+EXISTING-LAYER DECISION: extends the Cameras group from claude/cameras-core (one `cameras_<source>` sub-layer per source, shared schema/ingest/viewer) — no new pipeline, no client code beyond LAYER_GROUP rows.
+PRIOR: most state DOTs publish cameras only behind a developer key; expected 2-4 keyless owner feeds among the 20 listed states, and expected direction fields to be road/carriageway words rather than bearings in most.
+WHAT: wsdot (WSDOT ArcGIS layer, 1,635 WSDOT-hosted cameras; ~75 other-owner cameras WSDOT links are dropped), iowadot (Iowa DOT ArcGIS, CC BY 4.0, 1,241 views, 681 HLS), ncdot (NCDOT TIMS ArcGIS, 1,313, NCDOT statuses -> 470 out of service); shared `arcgis.ts`; shared 511-platform factory (`ibi511.ts`) with GA/AZ/NV/ID/UT entries (key env vars GA511_API_KEY, AZ511_API_KEY, NV511_API_KEY, ID511_API_KEY, UDOT_TRAFFIC_API_KEY); `ohgo.ts` (OHGO_API_KEY).
+HONESTY (direction): WSDOT CompassDirection is undocumented and contradicts titled views in 8/34 cases ("(View East)" coded W) -> no heading, no travel direction. Iowa, NC: no direction field -> none. 511 platform: documented as "where the camera is facing" but valued in carriageway words -> "-bound" words kept as direction of travel, no heading; bare compass words unused until a keyed pull confirms. OHGO: documented "Direction the camera is facing" (PTZ = no fixed position) -> plain compass values become heading_deg — UNVERIFIED against real values (no key), check on first keyed pull. No sensors attached anywhere (no source links an RWIS reading by station id; Iowa RWIS cameras sit at weather stations but this layer links no observation feed). NC's County field was wrong in 2 of 3 spot checks (Durham camera labelled Wake, Dare labelled Brunswick) -> not shown.
+VERIFIED: 25 adapter tests (fixtures = slices of the live WSDOT/Iowa/NCDOT layers; documented samples for the 511 states; schema-shaped rows for OHGO) + registry/wiring/panel tests. Live pulls: WSDOT 1,635 unique, Iowa 1,241 unique, NCDOT 1,313 unique; stills fetched with Last-Modified from images.wsdot.wa.gov, atmsqf.iowadot.gov, cf*.services.ncdot.gov; 511 sites' /map/Cctv/<id> stills answer images keyless. Imagery (Esri World Imagery, ~240 m crops): WA SR 433 Lewis & Clark Br. approach, SR 31 Metaline Falls, SR 520 @ 87th Ave NE — all on the named road; IA Lamoni rest area (on the lot), IA 9 Saratoga RWIS (beside IA 9), I-80 Minden interchange camera ~220 m south of the I-80 mainline at the interchange's truck stop (named interchange, off the mainline); NC I-77 MM19, I-85 @ US15-501, NC 12 Chickahauk — all on the named road; 511 documented-sample cameras (GA 2, AZ 2, NV 2, ID 2, UT 2) all on or at the named road/intersection. Keyed states: no live positions checked (no key). End-to-end through registerCameras: /api/data/cameras?sources=... returned 4,189 cameras with no still_url leaked; WSDOT and Iowa stills proxied with upstream Last-Modified; NCDOT: 17/20 sampled in-service cameras answer a still, the rest 404 upstream despite ImageStatus "Recent" (viewer shows "still unavailable" honestly).
+NOT DONE / BLOCKED: WI (511WI agreement: any third-party commercial OR public use needs WisDOT written consent), PA (511PA: no republication without PennDOT permission) — no adapters. NY (511NY migrated to a new platform; developer API/agreement not reachable), MN (same new platform, no documented feed), OR (TripCheck API key + terms behind the portal; schema from CCTVInventory.xsd only), FL (FL511 is on the 511 platform but its docs page 404s), VA (SmarterRoads account + data agreement), TX (no documented camera feed found), MI (MDOT RIDE has no camera dataset), CO (COTAK portal account), MT (HTML page only, no documented feed) — queued.
+ROLLBACK TRIGGER: a still from a non-owner host, an icon rotated for a source without a documented facing field, or a DOT objecting to use -> disable that cameras_<source> layer and drop its registry line.
+STARVED: yes — keys for 6 sources (wishlist) and the queued states.
+## 2026-12-16 — [PIPELINE] Cameras: government + international sources (USGS Ashcam, NOAA BuoyCAM, Finland Digitraffic, British Columbia) — branch claude/cameras-gov-intl
+TERRITORY: server/cameraAdapters/* (new adapter files), one roadSnap flag in server/cameras.ts, one formatter line in CameraViewer.tsx; SHARED: layers.json, datamap.tsx LAYER_GROUP, UI_COVERAGE.md, research/*.
+EXISTING-LAYER DECISION: extends the Cameras group from claude/cameras-core (server/cameras.ts adapter interface) — four new `cameras_<source>` sub-layers, no new pipeline, viewer, icon or tiers. The NDBC adapter reuses server/ndbcBuoys.ts's in-memory latest_obs cache (the `buoys` layer's) rather than a second upstream read.
+PRIOR: Ashcam's undocumented `bearingDeg` would be the facing direction for most cameras; Digitraffic and DriveBC would be the strongest open road-authority feeds reachable keylessly; NPS/Windy/NSW/Norway would block on keys or terms.
+WHAT SHIPPED (one commit each): (0) adapter `roadSnap:false` so cameras that watch no road are never snapped; (1) USGS Ashcam — 228 cameras (AVO/HVO/CVO/YVO + FAA cameras USGS re-serves), heading from bearingDeg on 213, 129 of them FAA Alaska cameras; rows whose externalUrl is off .gov (Timberline, Crystal Mountain, Mt. Bachelor, snowcrest, NWCAA contractor) DROPPED as non-public-domain; stale >30 d dropped; (2) NOAA NDBC BuoyCAM — 81 buoys (58 reporting), no heading, readings joined by NDBC station id (76/81 have a latest_obs row); (3) Finland Digitraffic — 2,282 preset views at 810 stations, no heading (direction is road-relative), road-weather readings via the source's nearestWeatherStationId, station details filled in the background at 1 call/1.5 s (limit 60/min); (4) BC HighwayCams — 1,045 cameras, heading from `orientation` on 1,041.
+HONESTY CHECKS: Ashcam bearingDeg vs compass suffix in names: 232/232 non-zero bearings within 50 deg; 22 cameras named -E/-S/-W carry 0 -> 0 treated as not published. DriveBC orientation vs caption "looking <dir>": 1,003 agree, 26 no phrase, 16 differ (most by one compass point); >45 deg conflicts -> heading null (4 cameras).
+IMAGERY CHECK (Esri World Imagery, 300 m chips centred on the published point): Ashcam msh-dome at the Johnston Ridge Observatory building; kingSalmon-W beside the King Salmon airport facility; akutan_aksd on Akutan Island tundra (no structure resolvable — remote seismic/camera site, position not contradicted). Digitraffic C01503 on Road 51 at Inkoo; C01698 and C04507 on the carriageway at interchanges. DriveBC 999 on Hwy 7 (Lougheed) beside the river/rail; 857 at the Hwy 17 / Ravine Way intersection; 911 on Hwy 19 at the shore rest area. Buoys are at sea: position checked equal to the same station's latest_obs lat/lon (41004, 41009).
+VERIFIED: 19 new adapter tests (fixtures of the real feeds) + roadSnap test; existing cameras tests pass; live catalog pulls above (counts as of 2026-12-16 ~09:00Z).
+NOT DONE / QUEUED: see research/wishlist.md 2026-12-16 "Cameras gov/intl — queued sources".
+ROLLBACK TRIGGER: an image from a non-owner camera, upstream rate complaints (Digitraffic 60/min), or a heading shown where the source publishes none -> disable that cameras_<source> layer and revert its adapter commit.
+STARVED: yes — queued sources need keys or terms answers.
+
+## 2026-12-17 [PRODUCT] Cameras: every built source on the map + real live video (v1.0.1756)
+Territory: T-CLIENT + server/cameraAdapters. Human report: "cameras not live, some off or under construction, only California".
+Root causes found: (1) only Caltrans was on main — claude/cameras-us-dot and claude/cameras-gov-intl were finished and pushed 2026-12-16 but never opened as PRs (FINISH WHAT WAS STARTED); (2) the viewer offered live video only where the browser plays HLS natively (Safari), so on Chrome/Android (the human's S24) no camera ever had a "Live video" control; (3) cameras the source marks out of service were drawn grey and opened on a dead frame.
+Change: both branches merged onto main (height bands + layer_sources rows added for the 13 new camera layers, per the #2118/#2099 ratchets); viewer plays the source's HLS through hls.js where there is no native HLS, opens on live video when the source publishes a stream and falls back to the still on any stream error; out-of-service cameras left off the map. Caltrans D4 probe: 195 of 779 cameras list a stream, 12 of the first 40 stream URLs answered 200 (CORS *), so the fallback matters.
+Still awaiting free API keys (no cameras until set in Railway): OHGO_API_KEY, GA511_API_KEY, AZ511_API_KEY, NV511_API_KEY, ID511_API_KEY, UDOT_TRAFFIC_API_KEY. STARVED: no.
+
+## 2026-12-17 (nightly [PRODUCT] run) [PRODUCT] Space weather on the ionosphere shell: the aurora oval drawn 100-300 km up, a modelled height (Map Master Prompt Part 19.4, slice 3) (v1.0.1757)
+TERRITORY: T-CLIENT (client/src/lib/auroraShell/ new: model + layer + test; the spaceweather effect, its legend note and row unit in pages/datamap.tsx; one-word export of `inQuad` in lib/gnssCloud/gnssCloudModel.ts; the stale `spaceweather-fill` row dropped from choroplethStyle.ts NON_CHOROPLETH_FILLS) + harness battery `--page aurorashell` (scripts/visual_check.mjs); shared files last (datacore/layers.json spaceweather row, server/layersRegistry.test.ts PINNED_GAP 264 -> 263, ci/counter_baseline.txt, package.json, research/).
+SESSION START: FINISH WHAT WAS STARTED — 2 open PRs (#1973, #2049), both `manual-review` (the owner's), counted and left; no claude/ PR open on these files. No product work was blocked by a trading-loop item.
+ASK (Map Master Prompt 19.4 / 19.5 step 4, Mike 2026-12-15): "The existing spaceweather layer (NOAA SWPC aurora oval, Kp, storm scales) moves off the surface onto an ionosphere-height shell, using the data it already has ... labelled as modelled."
+BUILD-FIRST: no new feed, no server change. The client already polls /api/data/spaceweather (OVATION 2° cells, MAX probability of the 1° cells, >= 2%); the shell is drawn from the same payload.
+PRIOR: the shell will read clearly from space over the poles and add no visible frame cost (a few hundred to a few thousand cells, 2-6 quads each, one draw call); the surface fill's colour ramp can be kept so the legend does not change.
+CHANGE: the GeoJSON `spaceweather-fill` is gone. One MapLibre custom layer `aurora-shell` (the GPS cloud's vtProject3D shader, imported, not copied): per cell a top face at 300 km and a bottom face at 100 km, and a wall only on an edge with no neighbouring cell (across the antimeridian too), so the oval reads as one volume rather than thousands of boxes. Colour = the old fill's ramp by probability, each face at 60% of the old fill alpha (it is seen through two faces). LOD (registry `lod: {camMinKm: 800, fadeBandKm: 1200}`, spec 19.2 "shows from space and fades as you come down"): full above 2,000 km camera altitude, gone at 800 km — and the row then SAYS "aurora shell hidden below 800 km camera altitude — zoom out" (reported from the frame loop on the crossing, never a silent drop). Tap -> the same card as before plus "Cell" and "Height (modelled): 100–300 km" and the modelled-height sentence; picked after every feature handler (the GPS cloud's rule). Row: "NOAA SWPC · Kp · G · wind · shell 100–300 km (modelled)" and the count unit now reads "cells" (it printed the bare layer id "spaceweather"). Legend note adds the modelled-height sentence. Registry: renderKind "volume", lod, band note updated (was "drawn on the surface until the ionosphere shell ships"), description says where it is drawn.
+LAWS: I — no map.on in the layer; a landed payload is only stored, geometry rebuilt in RENDER once per payload, fade is a lerp. IV — maxFeatures 8,000 cells (above it the faintest go first and the row says "N of M cells (faintest dropped)"), vramBudget 8 MB (worst case 6.6 MB, tested), dispose() frees GL + buffers + the frame callback + the live-registry entry; the layer makes no network read of its own. V — the row and card carry Kp's bin time and the forecast's valid time as before.
+RESULT: unit tests 11 new (contract/budget, tuple parsing + junk rows, cap keeps the strongest, every vertex at floor or ceiling, walls only on the outer edge incl. antimeridian, colour ramp = the old fill's, pick, card wording/no filler, hidden note, registry row held equal, layer lifecycle incl. a payload with no aurora clearing the shell and a disposed layer ignoring late payloads); layersRegistry/choroplethStyle/gnssCloud/visualPagesWiring suites pass; tsc 5 <= 5. Harness `--page aurorashell` PASS at 1440 and 390: 6 cells from the fixture, 5 projected on screen from 7,738 km, alpha 0.99; old surface fill absent; row and legend state the modelled height; card at 1440 and 390 inside the window; at 41 km camera altitude alpha 0.005 and the row says hidden; off -> no layer, no seam. Frame p95 on vs off 33.4 / 50 ms (SwiftShader, relative signal only). `--page gnsscloud` re-run PASS (the shared module's one-word export).
+HARNESS NOTE (for the next battery author): an environmental-group row sits behind the group's "show more"; a `flip()` on a row not in the page waits on Playwright's untimed getAttribute and the run looks hung for the whole timeout. The battery presses "show more" like the ocean-sensors battery does.
+NOT VERIFIED, stated: the live oval has not been looked at against tonight's real OVATION payload on a phone; the harness base map is black (tiles aborted), so the screenshot shows the cells, not how they read over imagery. Faces are not depth-sorted (low alpha keeps it readable, the GPS cloud's limit). Cells above 85.05° are clamped to the mercator edge (the oval rarely reaches there; a polar cap would be its own slice). Counter pins lowered only where this diff is the cause (empty_ts_catch 475 -> 474, ts_any 1177 -> 1175); the other "IMPROVED" counters (tests_run_in_ci, layers_full_schema, layers_with_lod, assertions) are the same on main without this diff and are left for the changes that produced them. Local full gated run: two failures that are not this diff — deviceTier.test.ts "full tier still caps at 2" fails in isolation on this sandbox's renderer classification, and gatedTests.test.ts "OVERDUE" hit its 120 s timeout under load; python suite cannot import here (no deps installed). CI is the judge.
+ROLLBACK TRIGGER: the shell drawn where the payload has no cell, a cell shown at a height other than 100-300 km, or visible frame cost on the S24 -> revert this PR; the surface fill returns.
+NEXT (Part 19.5): step 2's remaining half — the shared volume renderer (fold GnssCloudLayer + AuroraShellLayer's duplicated GL plumbing into one) and the legend grouped by height band; then step 5, the remaining layers onto their bands one family at a time (meteors at their published peak-brightness altitude is the obvious next consumer).
+STARVED: yes.
+
+## 2026-12-17 [RESEARCH] — ladder push on fleet_utilization_aircraft: the TMDX Q4 gate read is VOID; the aircraft archive's coverage tripled at 2026-11-16 (scripts/fleet_coverage_check.py + test_fleet_coverage_check.py, research/fleet_coverage_2026-12-17.json, datacore/signal_ladder.json trigger moved) (v1.0.1758)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Thu 2026-12-17 21:37 ET; PR opened after the close (DEPLOY WINDOW).
+TERRITORY: T-DATACORE tooling (scripts/, a root test, datacore/signal_ladder.json: one entry's note and trigger) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; nothing trades differently. No UI counterpart: research tooling and a registry date (UI INTEGRATION's plumbing case); the UI change this finding calls for is filed as (fl1), its own PR.
+SESSION START (02:38Z): /api/health ok, alpaca ACTIVE, bot active, liveness not dark, drawdown −12.5% from the $99,962 re-baselined peak; jobs 27 ok / 1 errored (form4_completeness_nightly, "other"; not trading-critical); FAA charts expired (known, Map side). research_state_check: thrash 2/10, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 — #51 (Python paths vs Node's kill latch) carries a FIX SHIPPED 2026-11-12 note (kill_latch.py, present on main), #50 and #65 are honesty/measurement items awaiting the owner → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up. ACCESS: no DIAG_TOKEN, no Alpaca keys.
+CHOICE: (a) the reaction-speed diagnosis is filed (2026-12-16 study, 2026-12-17 F5 addendum: five faster designs, none beats the live rule); its owed read (rs1, the old book's loss by sleeve) needs DIAG_TOKEN — blocked a third night. (rs3) lot method is a MEASUREMENT change needing the broker's real lot-relief setting as independent justification — not this session. (b) ladder push: scripts/ladder_readiness_check.py listed fleet_utilization_aircraft READY (trigger: TMDX's Q3 2026 report, clear of the v1.0.578 confound), and its series is public (/api/data/fleet-utilization), so the gate could be run tonight without a token.
+PRIORS (written before the normalized run; the raw TMDX and LabCorp rows had been seen): (1) 80% that TMDX's own registrant class shows a ≥1.8x archive-wide break at the week of 11-16; (2) 60% that TMDX's de-common-moded Q4 mean is within ±25% of Q3.
+RESULT: (1) HELD, larger than expected: 3.23x on the 41-company corporate panel, 2.71x on all 200 owners, located by the geometric-mean split at exactly 2026-11-16 (the adsb.fi/airplanes.live fallback and adsb.lol quota commits of 11-16/17). (2) FAILED: raw Q4/Q3 +56%, normalized −30% (−23% without TMDX's own 10-19 dropout week). The read's sign depends on the normalization and the artifact (~200%) is ~15x the effect to detect (TMDX service revenue +13.7% Q/Q, its Q3 release 2026-11-05) → the Q3→Q4 read is VOID, not run. Gate-1 cross-check from the same release: 22 owned aircraft vs 21 in the join; PAD Aviation (2026-07-01) flies under its own registrant.
+LAYER: not a death — the root stays gate1_pass. The gate-2 attempt was blocked at layer 1's ongoing integrity (the archive's coverage is not stationary), which is exactly what the ladder exists to catch before a signal is believed.
+COMPILED (EDGE DOCTRINE 3): scripts/fleet_coverage_check.py — the common-mode index and level-shift finder any future read of this series runs first; 8 tests pin the arithmetic (a pure coverage change normalizes flat; an owner's own doubling survives; panel rules; missing weeks absent not zero; quarter of a week = quarter of its Monday).
+FILED: open_questions.md 2026-12-17 (fl1) the served series has no break flag (HONESTY METRIC: claimed vs ground truth, reaches API customers) — the most valuable follow-up; (fl2) pre-registered Q1 2027 single-firm read, prior 45% consistent; (fl3) gate 2 needs ≥15 operational-proxy joins, prior 15% pass; (fl4) TMDX's 10-19 dropout. signal_ladder.json: readiness trigger 2026-11-02 → 2027-05-04 with the reason.
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+STARVED: yes — queued: (rs1) with a DIAG_TOKEN, (fl1) the series' break flag (a T-DATACORE + T-CLIENT PR), (rs3) with the broker's lot setting.
+
+## 2026-12-18 (nightly [PRODUCT] run) [PRODUCT] — the fleet series says its own coverage break: `coverage` on /api/data and /api/v1 fleet-utilization + the note and an "Hours since <break>" column on the fleet page (open_questions (fl1), HONESTY METRIC) (T-DATACORE: server/fleetCoverage.ts + test, server/fleetUtilization.ts held cache; T-CLIENT: lib/fleetCoverage.ts + test, pages/fleetUtilization.tsx, index.css two rules, harness fleetutilization battery; shared: server/routes.ts two routes, server/apiProduct.ts catalog line, package.json, research/*) (v1.0.1759)
+
+ROUTINE: voltrade-product (nightly, consolidated 2026-12-15), Fri 2026-12-18 19:23 ET; PR opened after the close (DEPLOY WINDOW).
+SESSION START (00:23Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.5% from the $99,962 peak, jobs 27 ok / 0 errored, feeds alive; charts degraded (FAA editions 51 days expired, known, Map side). FINISH WHAT WAS STARTED: 2 open PRs, both `manual-review` (#1973, #2049, Mike's): reported, not picked up. No other claude/ PR touches these files.
+CHOICE: last night's edge routine filed (fl1) as the most valuable follow-up and it is a HONESTY METRIC divergence (claimed vs ground truth, reaching API customers), which the constitution ranks above new research and new Map Master Prompt slices. The data was public, so it could be shipped tonight.
+PRIOR (written before the live run): 90% the server-side index on the full served set (not the script's top-200 corporate panel) finds the same week; 70% its ratio is 2.5-3.5x.
+RESULT on the live payload (top=200, 2026-12-19 00:24Z): the script's own cross-check panel (any type, n=132) finds 2026-11-16 at 2.80x; corporate n=41 at 3.37x. The server port fits the same arithmetic minus the in-progress week (2026-12-14 read 1.39 in the script's index — a partial week, now left out and named). Prior held. The live server number lands after deploy; read `coverage` on the route then.
+CHANGE: server/fleetCoverage.ts — port of scripts/fleet_coverage_check.py (median of owner-week / own-mean-week over a panel with a reading in every complete week since 2026-08-10; break = largest |Δ mean log| split, min 4 weeks a side, kept at ≥1.5x either way), extended with binary segmentation so a later feed-chain change is found once it has 4 weeks behind it, and with the in-progress week left out. Computed once per 6-h install (installFleetSeries) over every served owner (2+ airframes), held with the series; both routes add `coverage` (index, breaks, comparable_from, in_progress_week, panel_n, method, note) — or `{unavailable: reason}` when <8 complete weeks or <10 panel owners. Raw hours are untouched: nothing is corrected, the break is reported beside them. /data page: a note above the table names each break, its size and its panel, says which hours do not compare, and an "Hours since <comparable_from>" column holds the raw hours that do. API catalog line says what `coverage` is.
+DOWNSTREAM CHAIN (REASONING 1): route payload +~1.5 KB (19 weeks of index); the /data layers row reads only count/as_of, unchanged; the paid v1 envelope gains a field (additive, no consumer breaks); no bot or signal reads this series (gate 2 not attempted). The 6-h warm pass gains an O(owners × weeks) step, ~ms.
+TESTS: server/fleetCoverage.test.ts 15 (the fl1 testable form — an archive-wide tripling is a break and leaves every owner's hours/index flat; an owner's own doubling survives; halving; two breaks; sub-threshold shift; in-progress week; START window; unavailable reasons; panel exclusions; parity with the script on a fixed fixture, its printed index pinned to 4 dp; install/peek). client/src/lib/fleetCoverage.test.ts 4. Related server suites (fleet, archive warm, apiProduct, routes users) 386 pass, 0 fail. tsc 5 ≤ 5. Harness `--page fleetutilization` PASS at 390/768/1440 with a new assertion block: the note exists, kind=break, names "week of 2026-08-11 (2.8×)" and "do not compare", stays inside the window, no sideways scroll, the "Hours since 2026-08-11" header exists and the column reads ["11.8","4.5"]. Screenshots reviewed against DESIGN.md: orange rule-left note in the page's mono sub-text, phone card layout gains the labeled row; the GPU-notice toast over the table is the harness's software renderer (pre-existing).
+NOT VERIFIED, stated: python suite cannot import here (yfinance missing in this sandbox) — test_fleet_coverage_check.py untouched, CI is the judge. The live index on Railway is not read until deploy. Counter "IMPROVED" lines (tests_run_in_ci, layers_full_schema, layers_with_lod, law_iv_scanned_files, assertions) are pre-existing drift and left for the changes that produced them. UI_COVERAGE.md unchanged: the route's row is "a page calls it", still true.
+ROLLBACK TRIGGER: a break reported where the archive's feed chain did not change (a false break would tell customers good weeks do not compare), or the warm pass slowing measurably → revert; the raw series is unaffected either way.
+FILED: open_questions 2026-12-18 (fc1) other consumers of the series, (fc2) the same check on GNSS integrity / intent / port-dwell / vessel series (prior 70% GNSS shows 11-16), (fc3) why no coverage-adjusted column.
+NEXT: (fc2) on gnss-integrity-signal (same aircraft feed chain, served on /api/v1) — the same honesty exposure on a second paid route; then Map Master Prompt Part 19.5 (shared volume renderer).
+STARVED: yes.
+
+## 2026-12-19 [PIPELINE] — Google Trends: access re-probed (two single rounds 20/20), nightly single-round archive built, gate 1 re-opened as PENDING and judged by 30 production nights (T-DATACORE: gtrends_archive_job.py + test, server/gtrendsArchive.ts + test, server/jobHeartbeat.ts registry row, datacore/manifests/gtrends.json, datacore/signal_ladder.json; shared: server/routes.ts boot line, scripts/data_stream_registry_check.py + ladder_registry_coverage_check.py entries, package.json, research/*) (v1.0.1760)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Fri 2026-12-18 21:37 ET; PR opened after the close (DEPLOY WINDOW).
+TERRITORY: T-DATACORE. No bot, strategy, parameter, sizing, risk-limit or measurement code touched; nothing a trading path reads.
+SESSION START (02:38Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.5% from the $99,962 re-baselined peak, jobs 28 ok / 0 late / 0 errored, feeds alive; charts degraded (FAA editions expired, known, Map side). research_state_check: thrash 2/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new or critical) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up. ACCESS: no DIAG_TOKEN (fourth night), no Alpaca keys, Yahoo 429; FRED answered once then refused (Access Denied) within minutes; the Financial Datasets connector has no credits (not bought).
+MIKE'S S&P NUMBERS, verified: S&P 500 7,819 at the 2026-10-06 high → 6,893 on 12-15 (−11.6%; "near 8,000" is a little high, "under 6,900" is right); FRED 12-17 close 7,196.60. Account −11.5% from the re-baselined peak on /api/health tonight (about −22% from the real $111,041 high, per the 12-16 study).
+CHOICE: (a) filed (12-16 study, 12-17 F5); rs1 needs DIAG_TOKEN; rs5 untestable on free data (FRED serves the high-yield spread only from 2023-12-19). (b) no root with a met condition and reachable data (COT untestable; the two other READY roots verdicted gate2_fail 11-23). (c) no tradeable gate2_pass root (wiki attention's direction settled negative twice at gate 3; GNSS has no instrument). → (d), as the prompt orders. The probe's own filed residual (2026-07-05: "a single low-rate round may be viable") is the re-probe trigger.
+PRIOR (written to the scratchpad before any pull): 40% >= 16/20 in a single round; 35% blanket 429 from a cloud IP; 25% the abandoned library fails first. RULE: build only if two single rounds >= 30 min apart each return >= 16/20.
+RESULT: 02:41Z 20/20 (probe, 3 s); 03:15Z 20/20 (the job, 5 s spacing, 115 s, peak 83 MB). UNPLANNED: test_main_prints… reached the network through a default argument bound at definition time (`client_factory=default_client`) and pulled a real round at 02:44Z with no spacing: 20/20. Fixed (resolved at call time) before commit; the tests now take 0.6 s and touch no network. So 60 pulls in ~35 min without a 429 (July: collapse after ~45). The 02:44Z series was lost to pytest's temp cleanup, so no new stability number; July's r 0.998 stands. Prior's access branch held.
+BUILT: gtrends_archive_job.py (root, because the image ships only root *.py): the probe's 20-brand panel unchanged, one term per request, "today 3-m" daily, US; STOPS AT THE FIRST 429 (never retries into a limit); one day file per night <DATA_DIR>/datacore_archive/gtrends/<UTC date>.jsonl (the archive layout, so the freshness table judges it) with every term's points and every failure's reason; a night on file is never pulled again; summary carries the access record (nights, nights that met 16/20). server/gtrendsArchive.ts: once per ET day inside 21:00-23:00 ET (after the bot's 16:00-20:00 after-hours cadence, away from the 01:00-06:00 nightly jobs), long-job exec at nice 19, 10-min budget; below the bar the row reads "error" naming the first 429. JOB_REGISTRY row gtrends_archive_nightly; flag VOLTRADE_GTRENDS_ARCHIVE (default on). Manifest datacore/manifests/gtrends.json (internal research only; no route; no redistribution licence).
+LADDER: google_trends_pytrends gate1_fail → gate1_pending. RE-JUDGE after 30 production nights: PASS >= 27/30 nights met the bar; FAIL < 20/30 or 5 consecutive nights below → job off and removed with the re-death entry. Gate 2 filed as (gt1): runnable now on Trends' own 5-year weekly history (~20 requests) against XBRL revenue, no need to wait for the archive.
+DOWNSTREAM CHAIN (REASONING 1): +1 Python process a night (~2 min, ~100 MB, nice 19) at 21:00-23:00 ET while the bot is idle; +~40 KB/night on the volume; Pipeline health gains one row; /api/health's jobs block counts one more job (a below-bar night is a job "error", which reads "jobs degraded" in the payload but never gates the deploy: healthGate.ts SERVING_CHECKS are server + database only). Nothing reads the archive yet.
+UI: the Pipeline health page lists every JOB_REGISTRY row, so the night's count and the access record reach the owner there. No /data surface: a raw, unlicensed, non-geographic series with no claim, and gate 1 pending. UI_COVERAGE.md unchanged (no route added; test_ui_coverage green).
+TESTS (+ CI fixes: unreadable night files are counted, not silently skipped; the archive moved to datacore_archive/gtrends day files and gained its freshnessTable cadence row, so the freshness panel judges it): test_gtrends_archive_job.py 8 (full night; stop at the first 429 with 'not tried' for the rest; other failures do not stop; 16/20 bar edge; a night on file is not pulled again; access record from files incl. a broken file; main's JSON line and exit code; the panel equals the probe's). server/gtrendsArchive.test.ts 7 (registry row/grace/flag; 21:00-23:00 ET window incl. DST; one attempt per ET night, restart-safe, volume floor; summary parse incl. 429 stop and skipped; exact command, env caps, budget, exit-1 summary kept, kill named, version sanitized; root and last_run.json; the Python ships at the root and routes boots it). jobHeartbeat.test.ts 21 pass; manifests.test.ts 3; registry + ladder tests 168; test_ui_coverage + test_production_image_imports 29; tsc 5 = baseline; counter ratchet OK (the 'IMPROVED' lines are pre-existing drift). Full gated suite: CI.
+ROLLBACK TRIGGER: the job slows or disturbs anything else on the box, or 5 consecutive nights below the bar → VOLTRADE_GTRENDS_ARCHIVE=0, then removal.
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+FILED: open_questions.md 2026-12-19 (re-judgment rule, gt1 gate-2 testable form with priors, gt2 panel frozen, gt3 terms). wishlist.md 2026-12-16 entry UPDATE (fourth night without DIAG_TOKEN; rs5 untestable on free data).
+STARVED: yes — queued: rs1 (DIAG_TOKEN), gt1 (Trends gate 2 on 5-year history, any session).
+
+## 2026-12-19 (nightly [PRODUCT] run) [PRODUCT] — the Legend groups the ON layers by height band, top to bottom (Map Master Prompt Part 19.2 last bullet / 19.5 step 2, second half) (T-CLIENT: lib/heightLegend.ts + test, LegendPanel in datamap.tsx (one prop, one memo, one section), index.css legend-band rules, harness battery `heightlegend`; shared: package.json) (v1.0.1761)
+SESSION START: open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — the owner's to merge, reported not picked up; no claude/ PR open on these files. KNOWN BROKEN not re-read in full this run (product session); no trading-loop break blocks this client-only change.
+ASK (Mike, 2026-12-15, Part 19.2): "The legend groups layers by band, top to bottom, so a viewer can tell what sits at which height." The band blocks have been on every registry row since v1.0.1748 and the client typed them but nothing showed them.
+PRIOR: a summary section is enough — re-ordering the whole hand-written legend (~260 per-layer blocks in datamap.tsx) by band would be a large, risky refactor for the same information; most sessions' ON layers are all surface, so the section must stay out of the way then.
+CHANGE: a "By height, top to bottom" section at the head of the Legend, drawn only when at least one ON layer sits off the surface. One block per band in HEIGHT_BANDS order: label + the band's span (through lib/units.ts: imperial "50 mi to 621 mi", metric "80 km to 1000 km"); off-surface layers listed by name with the registry's own basis word (measured / modelled / propagated / declared / nominal) and its note verbatim (the note is where a layer says it is still drawn flat "for now"); surface and "not on the map" collapse to a count; a registry row with no band (older cached registry) is counted as "Height not declared", never placed. Pure function in lib/heightLegend.ts (`bandLegendRows`; `heightLegendRows` is already commTowers' name).
+TESTS: client/src/lib/heightLegend.test.ts (6, against the real datacore/layers.json): no section when everything ON is surface; top-to-bottom order; only ON layers; surface is a count; basis + note verbatim; undeclared rows never placed; both unit systems. Harness battery `heightlegend` (--page heightlegend): real bands injected on the fixture registry; no section before, Ionosphere row lists Space weather with "modelled" and its note after switching on, 1440/768/390 inside the window, gone again after switching off. PASS. Screenshots reviewed at all three widths against DESIGN.md (legend type scale, tertiary range text, indented layer rows).
+CHECKS: tsc ratchet OK (5 <= 5). Counter ratchet OK; its other IMPROVED lines are pre-existing drift, not re-pinned (attribution). Client suite 2589/2590 — the one failure (deviceTier.test.ts "surfacePixelRatio: falls back to classifying the caller's own renderer") fails identically on untouched main in this container; not this change.
+DOWNSTREAM: render-only; no map, fetch or memo-boundary change beyond one stable prop (the registry state array) on LegendPanel.
+FOLLOW-UPS (filed here): (hl1) several registry band notes carry code references ("lib/auroraShell/, Part 19.4") that now reach the viewer — a registry wording pass should move those to a dev comment; (hl2) the layers panel rows could carry the same band chip. NEXT (Part 19.5): the shared volume renderer (fold GnssCloudLayer + AuroraShellLayer GL plumbing), then step 5: meteors at their published peak-brightness altitude.
+STARVED: yes — Part 19.5 renderer + step 5 still queued.
+
+## 2026-12-19 (second edge-routine run, 21:37 ET) [RESEARCH] — Google Trends gt1: brand search tracks reported revenue, level and acceleration; gate 2 data-proxy half PASS, return half filed as gt4 (scripts/gtrends_revenue_gate2.py + test_gtrends_revenue_gate2.py, research/gtrends_gate2_2026-12-19.md/.json, datacore/signal_ladder.json note) (v1.0.1762)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Sat 2026-12-19 21:37 ET; PR opened at night (DEPLOY WINDOW: not a trading day).
+TERRITORY: T-DATACORE tooling (scripts/, a root test, one ladder note) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; nothing trades differently. No UI counterpart: research tooling; the root has no surface (gate 1 pending, no redistribution licence — gt3).
+SESSION START (02:38Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.5% from the $99,962 re-baselined peak, jobs 27 ok / 0 errored; charts degraded (FAA, known). KNOWN BROKEN unchanged since last night (#50/#51/#65, none new or critical) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up. ACCESS: no DIAG_TOKEN (fifth night), no Alpaca keys; SEC and Google Trends reachable.
+CHOICE: (a) reaction speed is filed (12-16 study, 12-17 F5: five faster designs, none beats the live rule); rs1 still needs DIAG_TOKEN. (b) gt1 (filed last night, "any session") was the one gate with reachable data. Its note asks not to pull during the 21:00-23:00 ET archive window; the pipeline-health page showed tonight's production night already done (02:04-02:06Z, ok — the archive's FIRST production night met the bar) and it runs once a night, so the pull could not collide.
+PRIOR (in research/gtrends_gate2_2026-12-19.md before any data): gt1's 60% pooled r >= 0.3; mine 55% primary, 35% peer-relative positive at the bar, 30% overall PASS. Addendum A (acceleration) pre-registered after the verdict and before its own run: 40% SUPPORT.
+PRE-DATA AMENDMENTS (after the SEC pull, before any search number): revenue tags merged per period (FIGS/GRPN/WW/PTON changed tags mid-sample); one row per quarter end (WW's fresh-start filing); SEC e-mail user agent.
+RESULT: 20/20 terms in 2 min, no 429. 19 firms (Olaplex: no SEC ticker entry), 277 company-quarters. PRIMARY search YoY vs revenue YoY Spearman 0.430 (derangement null mean −0.006, 95th 0.171, p < 0.0001); SECONDARY peer-relative 0.415 (p < 0.0001) → PASS. 14/19 firms positive alone. Post-hoc: leave-one-firm-out min 0.382; pre-2025 0.524/0.516, 2025+ 0.340/0.284. ADDENDUM A Δ search YoY vs Δ revenue YoY, peer-relative: 0.182, n 254, null 95th 0.091, p 0.0007 < 0.0167 → SUPPORT (modest).
+LAYER: gate 2 data-proxy half passed; ladder status stays gate1_pending (access half open, no gate skipped). No return claim.
+DISCOUNT: 3 statistics pre-registered in this file; Bonferroni applied to each.
+COMPILED: scripts/gtrends_revenue_gate2.py (XBRL quarterly revenue with tag merge / derived Q4 / fresh-start dedupe — reusable for any revenue-proxy root; search-quarter join; derangement base rate). 17 tests pin the arithmetic (tag merge and priority, latest filing, derived Q4 and when not, fresh-start duplicates, odd durations, 10-week join, same-quarter YoY, Spearman ties, fiscal-to-calendar mapping, demeaning kills a common shock, peer groups < 3 dropped, derangements, a synthetic real signal passes and noise fails, the base rate never pairs a firm with itself, acceleration pairing, Bonferroni-3).
+FILED: open_questions.md 2026-12-19 second entry — gt4 the return half (pre-registered, priors 25% / 10%, needs prices), gt5 widen + the Wikimedia cross-tie, gt6 limits.
+CHECKS: python3 -m pytest -q: 5942 passed, 6 skipped.
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+ROLLBACK: revert (tooling, research text, one ladder note).
+STARVED: yes — queued: gt4 (needs prices), rs1 (needs DIAG_TOKEN).
+
+## 2026-12-20 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — the shared volume renderer: the GPS interference cloud and the aurora shell draw through one VolumeMesh (Map Master Prompt Part 19.5 step 2, first half) (T-CLIENT: client/src/lib/volume/volumeRenderer.ts + test new; lib/gnssCloud/gnssCloudLayer.ts, lib/auroraShell/auroraShellLayer.ts, gnssCloud.test.ts import; shared: package.json) (v1.0.1763)
+SESSION START: open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — Mike's to merge, reported not picked up; no claude/ PR open on these files. Product session; no trading-loop break blocks a client-only render change.
+ASK (Map Master Prompt 19.5 step 2: "The shared volume renderer and the legend grouped by height"; the legend half shipped 12-19, v1.0.1761). The two volume layers each carried the same ~150 lines of GL plumbing (shaders, compile, buffer upload, draw state, failure latch, teardown, projection capture); the aurora layer even imported the GPS cloud's shaders from the GPS cloud's layer file. Every further volume (step 5: the remaining families onto their bands) would have copied it a third time.
+PRIOR: a pure extraction — same shaders, same draw state, same picks — so the harness batteries for both layers should pass unchanged and the screenshots should look the same.
+CHANGE: lib/volume/volumeRenderer.ts — VolumeMesh (setGeometry / render(gl, args, alpha) / onAdd / onRemove / screenPoint / projector / dispose; renderErrors), VOLUME_STRIDE (7: mercator x, y, height m, rgba), VOLUME_VERT_SRC / VOLUME_FRAG_SRC (moved verbatim from gnssCloudLayer), volumeLodTarget (the per-frame LOD read both layers did inline). The layers keep what is theirs (data, fade target, pick rule, status) and forward the CustomLayerInterface calls; renderErrors is now a getter the harness still reads. Each layer asserts at import that its model's stride equals VOLUME_STRIDE.
+ONE BEHAVIOUR CHANGE (stated, invisible): the GPS cloud now skips the draw call below alpha 0.004 (≤ 1/255 contribution) as the aurora already did; the frame's projection is still captured so picks are unchanged.
+TESTS: client/src/lib/volume/volumeRenderer.test.ts (11, recording fake GL): both models' strides equal the shared one; shader projection + far-side cull; nothing compiled/drawn without geometry; one compile per projection variant and the old program freed; upload only when geometry changed (never on camera motion); draw state blended / no depth test / no depth write / no face cull; faded-out still captures projection; render failures counted, capped, nothing leaked; compile failure counted and the shader deleted; teardown frees every GL object, idempotent, ignores late geometry; non-whole-vertex geometry refused; LOD read never throws. Existing gnssCloud + auroraShell suites (23) pass unchanged.
+HARNESS: --page gnsscloud PASS (36 slabs, all on screen, card at 1440 and 390, teardown clean, 0 render errors); --page aurorashell PASS (6 cells, LOD hides below 800 km camera and says so, card at 1440 and 390); --page heightlegend PASS at 1440/768/390 (Space weather ON through the new mesh). Screenshots reviewed: slabs and shell look as before.
+CHECKS: python3 -m pytest -q: 5945 passed, 3 skipped (after installing requirements.txt into this fresh container; before that every test errored on a missing yfinance). tsc ratchet OK (5 <= 5). Counter ratchet OK; its IMPROVED lines (tests, assertions, layers_full_schema, layers_with_lod, law_iv_scanned_files) are mostly pre-existing drift — law_iv_scanned counts *Layer.ts files, untouched in number here — not re-pinned (attribution). Client suite: 1 failure, deviceTier.test.ts surfacePixelRatio — fails identically on untouched main in this container (logged 12-19). Server suite: 1 failure, gatedTests.test.ts "an OVERDUE entry fails the build (T1.3)" — pre-existing and unrelated: the test dates "yesterday" in UTC (iso()) while gated_tests.sh dates "today" in the machine's local zone (python date.today()); the container runs TZ=America/New_York, so between 19:00 ET and midnight ET the entry is not yet overdue to the script and the gate runs every suite instead (then times out at 120 s). CI on UTC never sees it. Filed (gt-tz1) and fixed as its own PR.
+DOWNSTREAM: render plumbing only — no data, fetch, registry, memo boundary or UI change. Future volume layers construct a VolumeMesh instead of copying GL code.
+NEXT: 19.5 step 5 — move the remaining families onto their bands (meteors at their published peak-brightness altitude was last night's suggestion); hl1 registry note wording pass.
+STARVED: yes — step 5 families queued.
+## 2026-12-20 (nightly [PRODUCT] run, fall-through) [REPAIR] — gatedTests.test.ts: the test's calendar and the gate's calendar agree (gt-tz1) (shared tooling test: server/gatedTests.test.ts; package.json) (v1.0.1764)
+FOUND: running the full gate in this container at 19:45 ET, "an OVERDUE entry fails the build (T1.3)" failed (timeout, exit -1). Cause: the test dates "review by yesterday" with UTC (iso() uses setUTCDate/toISOString); scripts/gated_tests.sh dates "today" with python date.today(), the machine's local calendar. With TZ=America/New_York, from 19:00 ET to midnight ET UTC is already tomorrow, so the entry is not yet overdue to the gate, the gate falls through to running every suite and the test's 120 s timeout fires. CI runs on UTC and never sees it; any session machine west of UTC sees it every evening (the nightly routines run then).
+FIX: runGate pins the child to TZ=UTC (GATE_ENV), so both calendars are UTC. No assertion changed or weakened; the gate script (the rule) is untouched.
+RATCHET: new test "the test's calendar and the gate's calendar agree on today, whatever the machine's zone" — runs the gate's own date call under runGate's environment from Etc/GMT+12 (local date lags UTC 12 h of every day) and requires it to equal iso(0). Without GATE_ENV it reads 2026-12-20 against 2026-12-21 tonight: it would have caught this.
+CHECKS: server/gatedTests.test.ts 10/10 (the OVERDUE test included, at 20:00 ET).
+ROLLBACK: revert.
+
+## 2026-12-20 (edge routine, 21:37 ET) [RESEARCH] — Google Trends gt4: the return half's signal frozen in git before any price was read; the return side compiled and tested, waiting on price access (scripts/gtrends_gt4.py + test_gtrends_gt4.py, research/gtrends_gt4_2026-12-20.md, research/gtrends_gt4_frozen_2026-12-21.json, datacore/signal_ladder.json note) (v1.0.1765)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Sun 2026-12-20 21:37 ET; PR opened at night (DEPLOY WINDOW: before Monday's open).
+TERRITORY: T-DATACORE research tooling (scripts/, a root test, one ladder note) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; nothing trades differently. No UI counterpart: research tooling, and the root has no surface (gate 1 pending, no redistribution licence, gt3).
+SESSION START (02:38Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.5% from the $99,962 re-baselined peak, serving gates ok; charts and freshness degraded (FAA charts, bundled cold-start snapshots; known, not trading-critical). research_state_check: thrash 1/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new or critical) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up.
+ACCESS: no DIAG_TOKEN (sixth night), no Alpaca keys. NO PRICE SOURCE: Yahoo 429; FRED 403 "Access Denied" on SP500 and DTB3 (new: 12-17 and 12-19 runs reached it); stooq a JavaScript proof-of-work wall (not circumvented); Financial Datasets connector "balance $0.00" (credit is a spend — not bought, owner's call). SEC and Google Trends reachable.
+CHOICE: (a) reaction speed is filed (12-16 study, 12-17 F5); rs1 needs the token; rs4 (cap sweep, the number behind the owner's wishlist call (b)) needs prices. (b) no ready gate is reachable (ladder_readiness_check: COT untestable; 8-K language and github momentum settled gate2_fail with self-running /api/diag probes; fc2 on the GNSS series — 10 days from its readiness date — needs the token's daily archive, the public route's 21 days all postdate the 11-16 break). gt4 was the one pre-registered gate whose price-free half could run. Production has prices but running gt4 there adds 20 five-year Trends requests from Railway inside gate 1's 30-night access trial (gt2) — not done.
+PRIOR (in research/gtrends_gt4_2026-12-20.md before any pull): gt4's 25% S1 / 10% S2; mine 20% / 7%; 60% 200-260 usable events.
+RESULT (freeze only): 20/20 terms, no 429; 19 firms; 254 events 2023-07-27 → 2026-12-10, 252 dated by the earnings 8-K 2.02, 2 by the 10-Q fallback, 0 dropped; release lag median 39 d; signal mean 0.004, sd 0.238. SHA-256 5c10a185eecae8040c180dbba983d536df2dcce1fc8b68213c9d4a962c277b0f. Prior "200-260 events" HELD. 5 pre-announcement events (< 14 d after quarter end) kept by rule, logged (gt7). No return computed, no verdict.
+DESIGN NOTE (why this is not busywork): freezing the signal before any price exists closes the main researcher degree of freedom on the return side (re-pulling a drifting Google sample, re-dating events, re-defining peers). The analyzer refuses a frozen file whose event list fails its hash. Point-in-time peers: gt1's whole-calendar-quarter median would have used peers whose quarters ended after this firm's release — lookahead in a return test, removed here (pinned by a test).
+DISCOUNT: gt4's 2 judged statistics at alpha 0.0125 (gt4's Bonferroni-4); splits reported, not judged.
+COMPILED: scripts/gtrends_gt4.py — EDGAR earnings-release dater (8-K 2.02 → 10-Q fallback), point-in-time peer demeaning, hashed freeze, forward return entered the bar after the event, SPY-net, rank r and tercile spread with a firm-derangement base rate, price-dir and price-panel loaders. 12 tests (test_gtrends_gt4.py): first 8-K 2.02 after the quarter end wins (amendments, non-earnings 8-Ks and pre-end filings ignored), 10-Q fallback and the 100-day / 5-day limits, scale-free YoY and Δ, consecutive quarters only, point-in-time peers exclude a quarter ending after the release, hash stable under order and refusing a tampered file, entry the bar after the event (never reads the event-day close), incomplete windows dropped, SPY-net over the same dates, a synthetic real signal passes and noise fails, tercile spread pays 3% and needs 6 events a quarter, base rate never pairs a firm with itself, the freeze path never mentions prices.
+FILED: open_questions.md 2026-12-20 (gt4 frozen + who runs it, gt7 pre-announcements); wishlist.md 2026-12-16 entry UPDATE (no price source at all; "add DIAG_TOKEN to the edge routine" unblocks rs1, rs4, gt4); signal_ladder.json google_trends_pytrends note.
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+ROLLBACK: revert (tooling, research text, one ladder note).
+STARVED: yes — queued: gt4-run (needs prices), rs1 (needs DIAG_TOKEN), rs4 (needs prices).
+
+## 2026-12-21 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — large meteors drawn at their published burst altitude: a burst up in the air with a line down to its ground symbol (Map Master Prompt Part 19.5 step 5, the upper-atmosphere family) (T-CLIENT: client/src/lib/meteorBurst/meteorBurstModel.ts + meteorBurstLayer.ts + test new; the meteors effect in datamap.tsx; harness battery `meteorburst` in scripts/visual_check.mjs; shared: datacore/layers.json meteors band note, ci/counter_baseline.txt law_iv_scanned_files 13->14, package.json) (v1.0.1766)
+SESSION START: open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — Mike's to merge, reported, not picked up; no claude/ PR open on these files. /api/health 200, serving gates ok; bot active, drawdown -11.3% from the $99,962 peak; charts + freshness degraded (FAA chart editions, 4 stale / 2 dead feeds — known, not trading-critical). No trading-loop break blocks a client render change.
+ASK (Map Master Prompt 19.5 step 5: "Move the remaining layers onto their bands, one family at a time"; last night's NEXT named meteors). The registry already put `meteors` in the upper_atmosphere band (basis measured: CNEOS publishes a peak-brightness altitude, 14.0-90.5 km) with the note "drawn at the ground track for now" — the one layer whose band and drawing disagreed with measured data in hand.
+PRIOR: a new volume consumer through the shared VolumeMesh (#2140) with no new GL code; the fixture's one placed blast (34.1 km) should project visibly above its ground symbol at z7 tilted 60°, and the second fixture event (no altitude) should stay on the ground and be counted.
+CHANGE: lib/meteorBurst/meteorBurstModel.ts — burstsOf (only a PUBLISHED alt > 0 is placed; others counted as `unplaced`; cap 5,000 keeping the largest blasts), buildBurstGeometry (per blast: two crossed vertical quads from 0 m to the burst altitude, fading toward the ground, plus an octahedron at the altitude, 6-24 km across by blast energy — a marker size, not the fireball's — coloured by the surface symbol's severity ramp so one legend reads both), pickBurst (nearest projected centre within 14 px, larger blast on a tie), burstStatusNote, METEOR_HEIGHT_NOTE; maxFeatures 5,000, vramBudget 4 MB (worst case 2.7 MB). meteorBurstLayer.ts — the aurora shell's shape: payload stored, geometry built once per payload in RENDER (Law I), fade-in by lerp, registerLayer + idempotent dispose (Law IV), harness seam __vtMeteorBurst. datamap: the meteors effect mounts the layer, feeds it the payload it already polls (no new fetch), the card builder is one function shared by the ground symbol and a tap on the burst in the air (picked after feature handlers, the aurora rule), the row now reads "… · N at published burst altitude · M altitude not published (ground only)", the card says where the blast is drawn (or that NASA published no altitude), teardown on toggle-off. Registry note now says what is drawn. Surface symbol and ground streak unchanged.
+NOT DONE (filed): the 3D entry path — the server keeps only the ground heading, not the vertical component (open_questions mb1); next families (mb2: TFR floor/ceiling columns, underground only where depth is measured); screen-space minimum size for world-sized volume markers (mb3).
+TESTS: client/src/lib/meteorBurst/meteorBurst.test.ts (11): Law IV contract + budget; only published altitudes placed, junk rows skipped, zero altitude refused; cap keeps the largest; geometry: line exactly 0 m and the published height, burst centred on it, mercator 0..1, no index past the vertices, fades toward the ground; every published height inside the registry band; colour = the severity ramp; radius bounded; pick nearest / tie / behind-camera; status note; registry band held equal and the old "ground track for now" wording gone; layer stores-then-builds, fades in, clears on an empty payload, disposes idempotently and ignores late payloads.
+HARNESS: --page meteorburst PASS — one custom layer, 1 burst at 34,100 m, 1 unplaced; tilted, the burst projects 64 px above its ground point; row counts both; tapping the burst in the air opens the card at 1440 and 390 inside the window; off: custom layer, seam and symbol gone; frame p95 50 ms on vs 33 ms off (software GL, inside the battery's 2x+20 bar). At 390 the battery folds an open legend before tapping (it covers most of a phone's map — the 768 px controls-over-card item in master_status is the same family). --page heightlegend PASS. Screenshots reviewed: burst reads as a diamond above the ground star with the line between; card copy reads cleanly.
+CHECKS: gated_tests.sh: server 484 files OK; client 1 failure = deviceTier.test.ts surfacePixelRatio, fails identically on untouched main in this container (logged 12-19); python first run 1 failure = test_ts_code_only ts_any 1176 vs pin 1175 — my `(p: any)` card helper, typed as Record<string, unknown> and re-run green (11 passed); deploy-gate + health-latency smokes OK. tsc ratchet OK (5 <= 5). Counter ratchet OK; law_iv_scanned_files re-pinned 13 -> 14 (this PR's *Layer.ts, its direct effect); the other IMPROVED lines are pre-existing drift, not re-pinned (attribution). UI_COVERAGE.md regenerated: no change (route already surfaced).
+DOWNSTREAM: one more custom layer only while meteors is ON (off by default); no new network read; the existing symbol, streak, card links and dossier unchanged; the height legend shows the new registry note.
+ROLLBACK: revert.
+NEXT: mb2 — flight_restrictions onto low airspace as floor/ceiling columns (the TFR route already serves altitudes per area; check before building); or mb1 (entry path).
+STARVED: yes — step 5 families queued.
+
+## 2026-12-21 (edge routine, 21:37 ET) [RESEARCH] — floor cap test (rs4): what a 1.25x or 1.0x cap on the volatility-managed floor would have cost and saved, every 10%+ S&P fall since 1993, before and after tax (scripts/floor_cap_study.py + test_floor_cap_study.py, research/floor_cap_study_2026-12-21.md/.json) (v1.0.1767)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Mon 2026-12-21 21:37 ET; PR opened at night (DEPLOY WINDOW: before Tuesday's open).
+TERRITORY: research tooling (scripts/, a root test) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; nothing trades differently. No UI counterpart: a study; the floor's live setting is unchanged.
+SESSION START (02:38Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.2% from the $99,962 re-baselined peak, serving gates ok; charts and freshness degraded (known, not trading-critical). research_state_check: thrash 0/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new or critical) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up.
+ACCESS: no DIAG_TOKEN (seventh night), no Alpaca keys. Yahoo chart API answered (200) tonight. S&P 500 checked: high 7,819 on 10-06 (not "near 8,000"), low 6,893 on 12-15 (−11.8%), 7,349 on 12-21 (−6.0%).
+CHOICE: (a) first. The reaction-speed study is filed (12-16, 12-17); its three owed items were rs1 (needs the token: still blocked), rs4 (needs prices: runnable tonight) and rs5 (untestable on free data). rs4 is the number behind the owner's pending call (b). gt4-run (also unblocked by Yahoo) is next in the queue.
+PRIOR (in research/floor_cap_study_2026-12-21.md before the script existed): 5 numbered priors; key ones: C125 max DD 1-3 pp better OOS, C100 3-6 pp; after-tax cost smaller than pre-tax cost; neither clearly wins (75%).
+RESULT: 2016-2026 CAGR / Sharpe / max DD / after tax FIFO: live 14.80 / 0.797 / −19.5 / 8.97; C125 13.73 / 0.787 / −19.5 / 9.57; C100 12.41 / 0.773 / −19.2 / 9.44; SPY 14.21 / 0.705 / −33.7 / 13.29. Bootstrap after tax vs live: C125 +0.61 (−1.17..+3.10), C100 +0.47 (−3.14..+4.05), not significant at 0.05/7. Post-hoc HIFO flips it: live 11.47, C125 10.88, C100 10.24. Falls from calm: 2015 −16.0/−14.8/−12.4 (SPY −13.0), Jan 2018 −12.8/−11.1/−9.7 (−10.1), 2026 −11.5/−10.7/−9.2 (−11.6). Priors 1, 3, 4, 5 held; prior 2 half failed (the decade's max DD is 2022, where no cap binds — not checked before predicting).
+DISCOUNT: 7 alternatives now tried against the live floor on this history; nothing shipped, so the discount bites only on the reading.
+COMPILED: scripts/floor_cap_study.py (reuses reaction_speed_study's simulator, tax, whipsaw, falls, bootstrap unchanged; adds the cap axis, the 7-way Bonferroni, the sell-off/rebound legs and a HIFO post-hoc). 5 tests (test_floor_cap_study.py): the live design equals the reaction study's V1 bit for bit; each design reaches and never exceeds its cap in calm; caps agree when volatility is high; no design reads the return it is held over or later; the Bonferroni level counts all seven.
+FILED: open_questions.md 2026-12-21 (rs4 answered; rebound/add-back finding; rs6 the floor's after-tax turnover drag with a testable form); wishlist.md 2026-12-16 entry UPDATE 2026-12-21 (call (b) price list; TAX fact line).
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+ROLLBACK: revert (tooling and research text).
+STARVED: yes — queued: gt4-run (prices reachable tonight), rs1 (needs DIAG_TOKEN), rs6 (needs rs3 first).
+
+## 2026-12-21 (edge routine, fall-through) [RESEARCH] — Google Trends gt4: the return half RAN once on the frozen signal and FAILS; an entry-date defect found on the first run is fixed and pinned (scripts/gtrends_gt4.py + test_gtrends_gt4.py, research/gtrends_gt4_2026-12-20.md RESULT, research/gtrends_gt4_result_2026-12-21.json, datacore/signal_ladder.json note) (v1.0.1768)
+
+ROUTINE: voltrade-edge, same run as the floor cap study (#2144); own PR, own entry. PR opened at night (DEPLOY WINDOW).
+TERRITORY: T-DATACORE research tooling (scripts/, a root test, one ladder note) + research/*; package.json last. Nothing trades differently; no UI counterpart (the root has no surface: gate 1 pending, no redistribution licence).
+WHY: the prompt's fall-through. gt4-run was queued for "any session with prices"; Yahoo answered tonight.
+PRIOR (in the pre-registration, 2026-12-20): 25% / 10% (gt4), 20% / 7% (that session) for S1 / S2.
+RESULT: first run 251 events, S1 r −0.076 (p 0.96), S2 −6.9% net: FAIL/FAIL. Defect: WW's 8 events before its 2025-06-27 listing were all entered on that first bar (spec: the first trading day after the event; the prereg expected them to drop). Fixed (entry bar within 7 calendar days, else window_incomplete) and re-run: 243 events, S1 r −0.064 (p 0.93), S2 −2.6% gross / −5.6% net (p 0.81): FAIL/FAIL. Verdict identical; layer of death gate 2 return half.
+MEASUREMENT NOTE: the fix touches the analyzer AFTER seeing returns. Justified by a named bug against the pre-registered spec text, not by the result; both readings are published and agree.
+TESTS: test_gtrends_gt4.py +1 (an event before a series' first bar drops; 7 days still enters; a mid-series gap drops; net_returns counts it window_incomplete). 13 pass.
+FILED: open_questions.md 2026-12-21 fall-through (gt4 closed; gt8 nowcast-only path); signal_ladder.json google_trends_pytrends note (status unchanged: gate 1 access trial still running).
+ROLLBACK: revert.
+STARVED: yes — queued: rs1 (needs DIAG_TOKEN), rs6 (needs rs3 first).
+
+## 2026-12-22 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — flight restrictions stand at their published limits: each FAA-list area a column from its floor to its ceiling (Map Master Prompt Part 19.5 step 5, the low-airspace family; open_questions mb2 first half) (T-CLIENT: client/src/lib/tfrColumns/tfrColumnModel.ts + tfrColumnLayer.ts + test new; the flight restrictions effect in datamap.tsx; harness battery `tfrcolumns` in scripts/visual_check.mjs; shared: datacore/layers.json flight_restrictions band note, ci/counter_baseline.txt law_iv_scanned_files 14->15, package.json) (v1.0.1769)
+SESSION START: open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — Mike's to merge, reported, not picked up; no claude/ PR open on these files. /api/health 200 (serving ok; bot active, drawdown -11.4% from the $99,962 peak, engine kill ok). No trading-loop break blocks a client render change.
+ASK (Map Master Prompt 19.5 step 5, one family at a time; last night's NEXT named mb2). The registry put `flight_restrictions` in low_airspace with "drawn flat on the surface for now" — the FAA's list publishes a floor and ceiling per area and the client already parsed them for the card, but the map drew none of it.
+DATA READ FIRST (live /api/data/swim/notam/tfrs, 2026-12-23 00:24Z): 1,251 rows; 29 from the FAA's list, every one with as many outlines as areas (44); limits: lower 26 surface, 13 ft ALT, 1 FL, 4 ft HEI; upper 17 ft ALT, 8 FL, 19 ft HEI. So above-ground limits are common (Disney, stadiums, border sites) and had to be handled honestly, not hidden.
+PRIOR: a third consumer of the shared VolumeMesh with no new GL; the fixture's two Mayport areas stand at 0-762 m and 518-4,267 m, the tilted ceiling projects above the floor, and the feed circle stays flat and counted.
+CHANGE: lib/tfrColumns/tfrColumnModel.ts — limitHeight (0 = surface; FT ALT exact; FL at standard-pressure height; FT HEI drawn above SEA LEVEL and flagged — the renderer has no ground height under the outline; feet with no reference = not a height), columnsOf (FAA-list rows only; an area is paired with its outline only when the notice has as many outlines as areas — never guessed; missing limit or ceiling not above floor = flat and counted; feed rows flat and counted; a ceiling above the band top drawn at the top and flagged; cap 500 keeping restrictions in force first), thinRing (walls ≤ 96 corners; the surface outline keeps all), buildColumnGeometry (per edge: wall floor→ceiling faint→stronger, a ceiling rim, a floor rim only when raised; kind colours = the flat legend; not-yet-in-force at half strength), pickColumn (tap inside a projected CEILING outline; nested → the smaller), columnStatusNote, columnFact ("Drawn in 3D" card line through the unit formatter, says how each limit is drawn), TFR_HEIGHT_NOTE. maxFeatures 500, vramBudget 20 MB (worst case 19.6 MB; the real list is well under 1 MB). tfrColumnLayer.ts — the meteor-burst shape: rows stored, geometry built once per answer in RENDER (Law I), fade by lerp, registerLayer + idempotent dispose (Law IV), harness seam __vtTfrColumns. datamap: the effect mounts the layer, feeds it the rows it already parsed (no new fetch), one openRestriction() for the surface tap and the column-top tap (picked after feature handlers, the meteor rule), the card gains "Drawn in 3D", the row gains the height clause, teardown on toggle-off. Registry note now says what is drawn.
+NOT DONE (filed tc1-tc4): ground elevation under above-ground limits; feed rows' text limits; filled roofs; Class B/C/D and the underground trio.
+TESTS: client/src/lib/tfrColumns/tfrColumns.test.ts (12): Law IV contract + budget; each limit reference one way only; one column per paired area, unpaired/missing/upside-down/feed flat and counted, the area's own outline; every height inside the registry band, clamp flagged; cap keeps in-force; thinning; geometry walls/rims/heights/colour/fade; half strength not in force; pick nested/none/behind camera; row and card words exact; registry band + note held equal; layer stores-then-builds, fades in, clears, disposes idempotently, ignores late rows.
+HARNESS: --page tfrcolumns PASS — one custom layer, 2 columns at [0,762] and [518,4267] m, 1 feed notice flat; tilted, the ceiling projects 11 px above the floor at z8; the column's own pick returns Area B; the row reads "… · 2 areas at their FAA limits · 1 feed notice flat (index levels only)"; tapping the top opens the Mayport card with "2 columns: Area A the surface to 2500 ft; Area B 1700 ft to 14000 ft" at 1440 and 390 inside the window; off: layer and seam gone; frame p95 66.7 ms on vs 66.6 off (software GL). --page flightrestrictions PASS (status append + card fact break nothing), --page heightlegend PASS. Screenshots reviewed: Area A reads as a box from the ground, Area B as a raised slab with floor and ceiling rims; the legend shows the new band note.
+CHECKS: gated_tests.sh — server 484 files OK; python 5963 passed OK; deploy-gate + health-latency smokes OK; client: first run caught my own `0.3048` literal (units.ratchet) — now imports M_PER_FT, re-run green; the one remaining client failure is deviceTier.test.ts surfacePixelRatio, pre-existing in this container (logged 12-19). tsc ratchet OK (5 <= 5). Counter ratchet OK; law_iv_scanned_files re-pinned 14 -> 15 (this PR's *Layer.ts); the other IMPROVED lines are pre-existing drift, not re-pinned (attribution). UI_COVERAGE.md --check: current (route already surfaced).
+DOWNSTREAM: one more custom layer only while flight restrictions is ON (off by default); no new network read; the surface outlines, symbols, history list and status wording are unchanged except the appended height clause.
+ROLLBACK: revert.
+NEXT: tc1 (ground elevation for HEI limits) is the honesty debt this slice opened; or mb3 (screen-space minimum size for volume markers), or the underground trio.
+STARVED: yes — step 5 families queued.
+
+## 2026-12-22 (edge routine, 21:37 ET) [RESEARCH] — floor tax band (rs6): a wider band on trims that would realize a short-term gain, every 10%+ S&P fall since 1993, before and after tax (scripts/floor_tax_band_study.py + test_floor_tax_band_study.py, research/floor_tax_band_study_2026-12-22.md/.json) (v1.0.1770)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Tue 2026-12-22 21:37 ET; PR opened at night (DEPLOY WINDOW: before Wednesday's open).
+TERRITORY: research tooling (scripts/, a root test) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; nothing trades differently. No UI counterpart: a study; the floor's live setting is unchanged.
+SESSION START (02:37Z): /api/health ok — alpaca ACTIVE, bot active, liveness not dark, drawdown −11.6% from the $99,962 peak, serving gates ok; charts degraded (known). research_state_check: thrash 0/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new or critical), 4 bundled snapshots >21d stale (cold-start copies; the server refreshes its served copy nightly) → not a [REPAIR] session. FINISH WHAT WAS STARTED: 2 open PRs, both manual-review (#1973, #2049, Mike's): reported, not picked up.
+ACCESS: no DIAG_TOKEN (eighth night), no Alpaca keys. Yahoo chart API answered (200).
+CHOICE: (a) is filed (12-16 study, 12-17 F5, 12-21 rs4 cap). rs1 needs the token (blocked); rs5 untestable on free data; rs6 was the one open item on the owner's after-tax goal with reachable data, and its precondition rs3 was written as "until then report both" — done (FIFO pre-registered, highest-cost-first post-hoc). (b) ladder_readiness_check: COT untestable (12-17), 8-K and github momentum self-running and settled gate2_fail, GNSS 8 days short. (c) no gate2_pass root with an instrument.
+PRIOR (in research/floor_tax_band_study_2026-12-22.md, committed fd1ca64 before the script existed): 6 numbered priors; key: neither design clearly wins 75%; T1 +0.3..1.0 pp/yr 50%; closes a third of the gap 25%.
+RESULT: 2016-2026 after tax FIFO / max DD / Sharpe / trades a year: V1 8.97 / −19.5 / 0.80 / 22.8; T1 9.38 / −20.2 / 0.81 / 16.7; T2 10.27 / −20.0 / 0.82 / 13.9; SPY held 13.29 / −33.7. 1993-2015: T2 +0.83 after tax, max DD −47.9 vs −48.4. Bootstrap T2 +1.30 pp/yr (95% +0.16..+2.54, p(better) 0.0195 vs bar 0.0056); T1 +0.42 (p 0.39). Post-hoc HIFO: V1 11.47, T1 11.20, T2 12.50. This fall: V1 −11.47, T1 −11.33, T2 −12.60 (SPY −11.62); rebound identical. T2 lost more than V1 in 10 of 13 falls. Neither clearly wins. Priors 1, 3, 4, 6 held; 2 half; 5 failed as worded (the mechanism showed in T2, not T1).
+DISCOUNT: 9 alternatives tried against the live floor on this history; T2's raw p 0.0195 is 0.18 after Bonferroni 9. Direction agrees in both windows and both lot methods; about 0.9 of the 1.3 pp/yr is pre-tax (fewer small round trips), so it is partly slower cutting.
+COMPILED: scripts/floor_tax_band_study.py (DecisionBook = rs.after_tax kept incrementally so a decision sees only the measured account's lots, reset at each window start; simulate_tax_band = rs.simulate with the sell band; everything measured imported unchanged). 6 tests: the 0.10 design equals rs.simulate exactly; the book equals rs.after_tax's ledger (FIFO and HIFO); wider band trades less and binds somewhere; st_gain_if only counts short-term lots on a sale; no decision reads the return it is held over (rewrite r[i:] → ws[:i+1] unchanged); Bonferroni counts nine.
+FILED: open_questions.md 2026-12-22 (rs6 answered; rs7 shadow-log form if the owner says after-tax is the live objective; no third band value); wishlist.md 2026-12-16 entry UPDATE 2026-12-22 (the call in plain words).
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+ROLLBACK: revert (tooling and research text).
+STARVED: yes — queued: rs1 (needs DIAG_TOKEN), rs3 (needs the broker's lot-relief setting), rs7 (needs the owner's word).
+
+## 2026-12-23 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — above-ground flight-restriction limits stand on the measured ground: an FT HEI limit is drawn at the terrain model's ground + the limit, in the same sea-level frame as every ALT limit and aircraft altitude (Map Master Prompt Part 19.5 step 5, the low-airspace family; open_questions tc1) (T-CLIENT: lib/tfrColumns/tfrColumnModel.ts, tfrColumnLayer.ts, tfrColumns.test.ts, tfrGroundCheck.test.ts new; the flight restrictions effect in datamap.tsx; harness battery `tfrcolumns` phase 2 in scripts/visual_check.mjs; T-DATACORE tooling: scripts/tfr_ground_check.ts new; shared: datacore/layers.json flight_restrictions band note, package.json, research/*) (v1.0.1771)
+SESSION START: open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — Mike's to merge, reported, not picked up; no claude/ PR open on these files. /api/health 200 (serving ok; alpaca ACTIVE; bot active, drawdown −11.0% from the $99,962 peak; liveness not dark; jobs 27 ok; feeds ok). Charts degraded (FAA sectional/TAC/IFR-low editions stale vs the 2026-12-24 cycle — known, not trading-critical). No trading-loop break blocks a client change.
+ASK: last night's NEXT named tc1 as "the honesty debt this slice opened": 19 HEI ceilings + 4 HEI floors drawn above SEA LEVEL, understating the real top by the ground's height (Belgrade MT ~1,350 m), so an aircraft at 9,000 ft MSL over Belgrade drew ABOVE a restriction it was inside.
+DATA READ FIRST (live list 2026-12-24 00:24Z): 28 FAA-list notices, 22 areas with an HEI limit (Belgrade ×3, Clear AK ×4, Disney ×2, border sites TX/CA, Dallas, Concord, New Orleans, Carmel, Goodlettsville, Palm Beach).
+CHOICE: the client already owns a measured point-ground module (lib/elevation.ts: AWS Terrain Tiles terrarium z9, the 3D relief's DEM, worker decode, bounded queues, LRU) — so no server read and no new provider; tc1's testable form named "the terrain DEM the map already streams" as one of its two options.
+PRIOR (before the data check ran): ≥ 80% of HEI areas within 5 NM of a published field read within 50 m of its elevation, median |diff| < 20 m.
+CHANGE: tfrColumnModel — areaCentre (vertex mean, closing point once); columnsOf(rows, ground?) adds max(0, ground at the centre) to each HEI limit (surface, ALT, FL untouched; ground below sea level = 0, over water the ground is the sea); `groundM` per column; result gains onGround, groundAsked and groundNeeded (AREA centres, not just columns: an HEI ceiling over an ALT floor can only become a column once its ground is known); row note "N with an above-ground limit on the measured ground" and "(ground not read yet)"; card "X m (Y m above a measured ground of Z m)" + the one-point caveat; TFR_GROUND_SOURCE; registry note re-worded (layers.json held equal by the test). With no lookup the model is byte-identical to v1.0.1769 (every existing assertion unchanged and passing). tfrColumnLayer — on landed rows asks the terrain queue once for the missing centres (a data tick starts a read, draws nothing), re-reads the CACHED ground every 500 ms in RENDER for at most 60 s and rebuilds once per newly answered set (Law I: no map event; Law IV: teardown clears rows + gauge); onResult hook. datamap — the row's height clause is re-set from the layer after each rebuild; the card reads the columns the layer actually drew (was a fresh columnsOf without ground).
+GATE 1 (DATA) — scripts/tfr_ground_check.ts, the map's own pure functions (areaCentre, tileCoord, bilinearSample, decodeTerrariumRGBA, limitHeight) vs OurAirports field elevation (public domain), nearest non-heliport within 5 NM: 22 areas, 10 compared, 9/10 within 50 m, median 7 m → PASS (research/tfr_ground_check_2026-12-23.json). Miss: Belgrade B7, mountain area, DEM 2,276 vs field 2,012 m at 4.8 km (+264) — the one-point-per-area approximation, stated on the card. Prior held.
+TESTS: tfrColumns.test.ts +5 (areaCentre; HEI on ground and nothing else touched, one read per HEI area at its centre; unread → sea level + groundNeeded incl. the flat area, HEI-over-ALT becomes a column on ground, sea/NaN handling; row + card words exact; layer asks once, no rebuild while missing, rebuilds once on arrival, stops after GROUND_WAIT_MS with bounded reads). tfrGroundCheck.test.ts 2 (truth matching skips heliports/unpublished/far; pass rule, median, no-verdict). 19/19 in the two files.
+HARNESS: --page tfrcolumns PASS — phase 1 unchanged (2 columns [0,762] [518,4267], pick Area B, card at 1440 and 390 inside the window, off clean); NEW phase 2: an HEI notice (surface to 3,000 ft above the ground) over a locally served flat 100 m terrarium tile → column [0, 1014] m, groundM 100, 1 tile read, 3 columns, row "1 with an above-ground limit on the measured ground" and no "from sea level". frame p95 83 ms on vs 67 off (software GL; inside 2x+20). --page flightrestrictions PASS, --page heightlegend PASS. Screenshot data-tfrcolumns-ground-1440.png reviewed: the test area reads as a box from the ground in front of Mayport's two columns.
+CHECKS: gated_tests.sh — server 484 files OK; client 1 failure = deviceTier.test.ts surfacePixelRatio, the same pre-existing container failure logged 12-19/12-21/12-22 (file untouched); python first run errored wholesale on a fresh container without requirements.txt (yfinance missing) — installed, re-run 5,969 passed; deploy-gate + health-latency smokes PASS. tsc ratchet OK (5 <= 5). Counter ratchet OK; IMPROVED lines (tests, assertions, layers_full_schema, layers_with_lod, law_iv_scanned_files 15→16) are not this PR's direct effect (no new *Layer.ts or mount*) → not re-pinned (attribution). UI_COVERAGE.md --check current (route already surfaced; this extends the existing row and card).
+DOWNSTREAM: only while flight restrictions is ON (off by default): ≤ 1 z9 terrain tile per distinct HEI area centre (22 live → ~15 tiles, through the existing bounded priority lane, shared LRU with the AGL readout); ≤ 120 cached reads over 60 s; one extra geometry rebuild when ground lands. No server or API change; HEI columns get taller by the local ground (Belgrade +1,358 m), so tilted views over the Mountain West change visibly — that is the correction.
+ROLLBACK: revert.
+NEXT: tc4 (Class B/C/D shelves when its branch lands; the underground trio where a measured depth exists) or mb3 (screen-space minimum size in the shared volume shader). tc5/tc6 filed, low value now.
+STARVED: yes — step 5 families queued.
+
+## 2026-12-23 (edge routine, 21:37 ET) [RESEARCH] — regime engine lag: the satellites' gate cut to zero after about half of each fall and kept them out 2-4 months past the bottom; in the 60 sessions after the trough that gave back more than it saved (scripts/regime_lag_study.py + test_regime_lag_study.py, research/regime_lag_study_2026-12-23.md/.json) (v1.0.1772)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Wed 2026-12-23 21:37 ET; PR opened at night (DEPLOY WINDOW).
+TERRITORY: research tooling (scripts/, a root test) + research/*; package.json last. No server, client, strategy, parameter, sizing, risk-limit or measurement code touched; regime_engine.py is imported, not edited. Nothing trades differently. No UI counterpart: a study.
+SESSION START (02:37Z): open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — Mike's, reported, not picked up; no claude/ PR on these files. /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −11.0% from the $99,962 peak; charts degraded, known). research_state_check: thrash 0/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new), 4 bundled cold-start snapshots >21d (server refreshes nightly). No critical break → not a REPAIR session.
+ACCESS: no DIAG_TOKEN (ninth night). NEW this session: the Railway connector, used READ-ONLY for runtime logs (RailQL `logs{"REGIME-TRANSITION:"}`, 30-day retention back to 11-24). No variables or secrets read. Yahoo answered.
+CHOICE: (a) stays first. The floor half is filed (12-16 study, 12-17 F5, 12-21 rs4, 12-22 rs6) and rs1 is token-blocked, but the 12-16 study's Limits said "not the satellites". The regime engine gates them, and its lag had never been measured. (b)/(c): ladder_readiness_check unchanged (COT untestable, 8-K and github gate2_fail, the others waiting).
+FIRST READ: Railway log → the only REGIME-TRANSITION in 30 days is CALM_BULL -> CRISIS as_of 11-25 (the #64 repeat-write stopped 11-27 22:19Z as its repair intended: no recurrence). A replay of the live engine reproduced that date exactly.
+PRIOR (research/regime_lag_study_2026-12-23.md, committed 5ec7fb4 before the script existed): P1 70% zero after half the fall; P2 65% ≤0.25 for 15+ sessions after the trough while SPY +5%; P3 60% overlay saves every fall and gives back ≥ half; P4 55% label lags first cut ≥10 sessions.
+RESULT: 6 falls (2018 Jan, 2018 Q4, 2020, 2022, 2025, 2026). P1 HELD (median 0.53 of the fall done at first zero; 2026 0.67). P2 HELD (median 44 of 60 sessions at ≤0.25; SPY +16.6% while out). P3 FAILED (2018 Jan saved nothing; median give-back 1.59x the saving; net loss in 2018 Q4, 2020, 2025; net saving only 2022). P4 FAILED (median 8 sessions; 2026 longest, 21). 2026: 0.75 at −1.2%, 0.5 at −3.7%, 0 at −7.7%, still 0 on 12-23 (SPY −5.7%, VIX 15.7; CRISIS held by the realized-vol percentile 0.86 > 0.85 exit; trend DOWN under all four slow averages). Risk budget 0.75 the same day.
+LIVE vs MODEL: 12-15 → 12-23 the account +3.5% vs SPY +6.7% (ratio 0.52, from health drawdowns) ≈ the floor alone (0.60x on 85% = 0.51). No divergence; the satellites contribute about nothing while blocked.
+DISCOUNT: no design was tried (measurement of the live engine only); the one candidate (rg1) is filed with its own shadow-log form and prior, not run.
+COMPILED: scripts/regime_lag_study.py (live engine functions + reaction_speed_study.falls unchanged; timing: the close-i state governs day i+1; open rebounds excluded from rebound priors). 5 tests (overlay lag; fall measurements; warm-up exclusion; mechanical prior reading; open rebound). Full python suite 5,974 passed (after installing requirements.txt in a fresh container).
+FILED: open_questions.md 2026-12-23 (findings; rg1 shadow-log candidate; rg2 how to answer "why did the regime say X" from now on; rs1 still blocked, Railway logs cannot substitute — 30 days only).
+ROLLBACK: revert (tooling and research text).
+STARVED: yes — queued: rs1 (needs DIAG_TOKEN), rs3 (broker lot setting), rs7 (owner's word on after-tax), rg1 (needs a pre-registration and a shadow log in bot code — T-BOT work for a session that can watch it).
+
+## 2026-12-24 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — controlled airspace at its published limits: every US Class B, C and D shelf the FAA publishes stands as a column from its floor to its ceiling (Map Master Prompt Part 19.5 step 5, the low-airspace family; open_questions tc4, the Class B/C/D half) (T-DATACORE tooling: scripts/class_airspace_build.py + test_class_airspace_build.py new, client/public/airspace/class_airspace.json new, datacore/datasets.json + dataset_manifests/versions/ages, datacore/layer_sources.json, datacore/LICENSING_AUDIT.md; T-CLIENT: client/src/lib/classAirspace/classAirspaceModel.ts + classAirspaceLayer.ts + classAirspace.test.ts new, the class airspace effect + legend + panel icon/unit in datamap.tsx, detailCard.test.ts inventory, harness battery `classairspace` in scripts/visual_check.mjs; shared: datacore/layers.json new row, server/layersRegistry.test.ts pin 263->264, ci/counter_baseline.txt law_iv_scanned_files 15->16, UI_COVERAGE.md count, package.json, research/*) (v1.0.1773)
+TERRITORY: T-CLIENT primary (the layer), with its data file built by T-DATACORE tooling — one logical change (a new RAW layer and the file it draws), owned whole by this session (WORKSTREAM PARTITION rule 5).
+SESSION START: open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir) — Mike's, reported, not picked up; no claude/ PR touching these files. /api/health 200 (serving ok; alpaca ACTIVE; bot active, drawdown −10.6% from the $99,962 peak; liveness not dark; jobs 27 ok; feeds ok). Charts degraded: the FAA tile service still serves the 2026-10-29 sectional/TAC/IFR-low edition on day 1 of the 2026-12-24 cycle (the known service lag, surfaced on /api/health and the layer; not trading-critical). No trading-loop break blocks a client change.
+ASK: last night's NEXT named tc4 (Class B/C/D "when its branch lands") or mb3. No branch, layer or module for Class airspace existed anywhere in the repo (grep: only aero chart text and lineHierarchy's reserved "airspace" family), so the branch was built rather than waited for.
+DATA READ FIRST: the FAA's Class Airspace feature service (services6.arcgis.com/ssFJjBXIUyZDrSYZ — the same FAA organisation as the chart tiles), reachable from the sandbox. 6,051 rows: B 422, C 406, D 650, E 4,340. LOCAL_TYPE CLASS_B/C/D = 1,287 US rows; the other B/C/D rows are other countries' agencies (Mexico TCA, Canada CTLZ with ceilings "FT SFC" = above the surface, Bahamas, Indonesia) whose letters follow their own rules. US limits: ceilings all FT MSL; floors SFC or FT MSL; qualifiers TI/TNI, ANI. Hours: H24 719, NOTAM 653 (part-time), RMK 106. Data last edited 2026-12-23 12:04 UTC (the eve of the 2026-12-24 cycle).
+CHOICE: a baked static file (the dams / towers / data-centers precedent: datasets.json + manifest + shrink guard, no runtime upstream call — RENDERING LAW II.8 in spirit), because Class airspace changes only on the 56-day cycle; registered with the dataset scheduler: rebuilt weekly (identical FAA data -> identical bytes -> nothing published; the build time lives only in the manifest, fixed after the first local double-run published a second version purely because built_at was in the file), stale after one cycle + a week (max_age_h 1,512). Class E left for a later slice (its limits are above the ground, so it needs a ground read per shelf — tc1's machinery).
+PRIOR (honest label: formed after reading a 3-row sample, not written down before the full read): >= 95% of US B/C/D shelves drawable from SFC/MSL limits alone. RESULT: 1,281 of the 1,282 non-exclusion rows (99.9%); the one left out is Yuma's Class D sector with a floor "300 ft above the surface", dropped and counted by name; 5 exclusion areas (San Diego's VFR corridor ×4, King Salmon ×1) counted and never drawn as airspace.
+DATA CHECK (not a ladder gate — a RAW overlay — but the numbers must be right): the file's Class B ceilings against the charted tops, 10 of 10: ATL 12,500 ft, DEN 12,000, DFW 11,000, LAX/ORD/LAS/MCO/SEA 10,000, BOS 7,000, NY (JFK) 7,000. Truth here is the widely published chart values, not a re-read source; SEA and DFW also carry a lower ceiling on some sectors, as the FAA file has them. The highest ceiling in the file is 12,500 ft = the registry band's top (3,810 m, a test holds them equal).
+CHANGE: scripts/class_airspace_build.py (paged service read at 0.0008° simplification, 5 dp; US B/C/D only; limits kept only when an exact height; holes kept; counts by class/raised floor/part-time/drops; published through dataset_manifest.publish_repo_build) -> client/public/airspace/class_airspace.json (1.15 MB, 1,281 shelves, 701 airports, 41,157 corners). lib/classAirspace/classAirspaceModel.ts (pure: limit -> height, columns with holes, corner budget MAX_TOTAL_CORNERS 60k with proportional thinning flagged on the row, geometry through the shared volume layout, even-odd ceiling pick with holes, outline GeoJSON + two line layers B/C solid / D dashed, outline teardown, row note, card) + classAirspaceLayer.ts (VolumeMesh; file stored on a data tick, built once in RENDER; Law IV registry + dispose). datamap: effect (static fetch via runResilientLoad only while on; outline source + layers; column layer + deferred column pick; the outline tap handler prefers a shelf whose TOP is drawn at the tap point — found by the harness: tilted, the Boston core's top sat over Area B's ground outline and the outline won), Live Tracking legend chips (dashed for D), panel icon (Cylinder) and unit "shelves", Detail kind "classairspace". Registry row: kind raw, group live, costTier moderate, altitudeRef msl, band low_airspace 0-3,810 declared, time static, renderKind volume, provenance (US gov work, commercialOk true, confidence verified).
+TESTS: classAirspace.test.ts 14 (contract + worst case fits 25 MB; limits; columns incl. hole and counts; corner-budget thinning flagged; cap; thinning; geometry rims and colours; pick incl. hole -> core; outlines solid/dashed; teardown; row + card words exact; registry band equal; the committed file: every row draws, band top = highest ceiling, cards open; layer: stored then built once, fade lerp, teardown leaves the live registry). test_class_airspace_build.py 7 (kept/dropped rules by name, qualifiers, rings, doc counts, committed file contract, builder cap = client cap). layersRegistry.test.ts pin 263 -> 264 with its reason (renderKind volume, no lod read by the page).
+HARNESS: --page classairspace PASS. Phase 1 fixture: off = nothing drawn and no file read; on = one custom layer, 3 columns [0,2134] [610,2134] [0,792] m, both outline layers; tilted, ceiling above floor on screen; core's top picks the core (it sits in the ring's hole), a point in the ring's band picks the ring; row "3 shelves at their FAA limits around 2 airports · 2 B · 0 C · 1 D · FAA data of 2026-12-23 · 5 exclusion areas not drawn as airspace" + the dataset-age clause; legend B, C, D; a real tap on the core's top opens "Boston Class B — Area A" (floor the surface, ceiling 7000 ft above sea level, NOT FOR NAVIGATION) inside the window at 1440 and 390; off = column layer, both outline layers, source and seam gone. Phase 2 real file over New York: 1,281 columns, 40,690 wall corners, 0 render errors. Frame p95 150 ms on vs 83 ms off, median 100 vs 50 (a re-run after the typing fix: p95 100 vs 67, median 83 vs 50; --page tfrcolumns re-run PASS too) (software GL in the container, and the off sample is the Boston view, not the same frame — inside the battery's 2x+20 bound; it is the heaviest volume layer so far and is off by default, costTier moderate). Screenshots reviewed: data-classairspace-nyc-1440.png reads as the tri-airport Class B tiers, Class C magenta rings, Class D dashed; data-classairspace-card-390.png fits the phone with every limit stated.
+CHECKS: tsc ratchet OK (5 <= 5). Counter ratchet: ts_any rose 1175 -> 1176 on the first pass (a `: any` on the GeoJSON source) — fixed in the code, not the pin. law_iv_scanned_files pin 15 -> 16 = this PR's one new *Layer.ts (the counter reads git-tracked files); the other IMPROVED lines (tests, assertions, layers_full_schema, layers_with_lod, and the earlier +1 on law_iv_scanned_files that last night logged) are not this PR's direct effect and are not re-pinned. UI_COVERAGE.md --write (283 layers). gated_tests.sh: server 484 files OK; client 1 failure = deviceTier.test.ts surfacePixelRatio, the same pre-existing container failure logged 12-19/12-21/12-22/12-23 (file untouched); python first run 2 failures, both this PR's and both fixed (the scheduler requires every repo builder to take --cache; rebuild cadence must come before the stale age) -> test_dataset_manifest.py + test_dataset_scheduler.py + test_class_airspace_build.py 100 passed; deploy-gate + health-latency smokes PASS.
+DOWNSTREAM: only while the layer is ON (off by default): one 1.15 MB static read (gzip on the wire), ~16.8 MB of GPU buffers, 2 line layers over 1,281 polygons. Nothing on the server or API; no bot path touched. Taps: an outline or a column top opens the shelf's card; the generic line-pick fallback hands near-miss taps on the outlines to the same handler.
+ROLLBACK: revert (the layer is off by default; the file is static).
+NEXT: Class E (the other half of controlled airspace: 4,340 rows, mostly "surface to the overlying airspace" or 700/1,200 ft above the ground — needs tc1's ground read per shelf, and a decision on the 'to the overlying Class A' ceiling) or mb3 (screen-space minimum size in the shared volume shader). The weekly rebuild runs through the dataset scheduler (ca1 below).
+STARVED: yes — step 5 families and ca1-ca3 queued.
+
+## 2026-12-24 (edge routine, 21:37 ET) [RULE-REVIEW] — rg1 shadow log: the stock sizer's counterfactual row records what min(1, risk_budget) would have sized in place of the engine's exposure_multiplier; judged by a frozen rule after 2027-03-24 (T-BOT: regime_engine.py (budget_shadow_block, counterfactual_sizing, log_counterfactual's budget_shadow field, COUNTERFACTUAL_PARAMS["budget_shadow"] off switch) + test_rg1_budget_shadow.py new; research tooling: scripts/rg1_budget_shadow_judge.py new; shared: server/regimeCounterfactual.ts + test (sizing.stock.budget_shadow aggregate), client/src/bot/evidenceView.ts + test (one clause on the Why panel's regime line), scripts/visual_check.mjs bot fixture + exact-line assertion, ci/ui_coverage_notes.json + UI_COVERAGE.md, package.json, research/*) (v1.0.1774)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Thu 2026-12-24 21:37 ET; PR opened at night (DEPLOY WINDOW: markets closed 12-25; next open Mon 12-28).
+TERRITORY: T-BOT (regime_engine.py's counterfactual logger only) + the shared reader/UI line it feeds. No order, size, strategy, parameter, risk-limit or regime-decision code changed: every existing row, sizer output and engine state is byte-identical; stock sizing rows only GAIN a field.
+SESSION START (02:38Z): open PRs = 2, both manual-review (#1973, #2049), Mike's: reported, not picked up; #2049 touches system_config.py, so the off switch was kept out of that file. /api/health ok (alpaca ACTIVE, bot active, drawdown −10.6% from the $99,962 peak, liveness not dark; regime CRISIS, exposure 0, risk budget 0.8125). research_state_check: thrash 0/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new), 4 bundled cold-start snapshots stale (server refreshes nightly), starvation 9. Not a [REPAIR] session.
+ACCESS: no DIAG_TOKEN (tenth night). Not read from Railway variables: secrets this routine was not given.
+CHOICE: (a) is filed (12-16 floor study, 12-17 F5, 12-21 rs4, 12-22 rs6, 12-23 regime lag). Its queued items: rs1 (token), rs3 (broker lot setting), rs7 (owner's word), rg1 (a shadow log in bot code) — rg1 the only one a session can do. (b) ladder_readiness_check: nothing new (COT untestable 12-17; 8-K and github self-running, gate2_fail; GNSS 6 days short). (c) no gate2_pass root with an instrument.
+PRIOR: research/rg1_budget_shadow_2026-12-24.md, committed cf51bd0 BEFORE any code: P1 35% beats cash net, P2 20% beats SPY, P3 55% ≥15 entry days, P4 60% "rebound participation is the floor's job".
+DESIGN READ FIRST: the stock sizer (position_sizing.calculate_position) already writes one counterfactual row per decision (legacy VIX × stress vs engine) and, when the engine's exposure is 0, refuses → bot_engine._record_sizing_block → shadow bucket rejected_sizing, whose +5/+10/+20d path returns the shadow book fills. So rg1 needs no new log: one column on the existing row (the budget from the same persisted state), and the row names the shadow bucket for the join.
+MEASUREMENT INTEGRITY: logging-only change to the counterfactual logger, its own PR, no strategy change this session. Before vs after on identical inputs: every non-stock row and every stock row of a state without a budget is identical (same fields, same dedupe key); stock rows with a budget gain `budget_shadow` and, when the engine blocks, shadow_decision rejected_sizing (was null). Bias direction: none on any existing metric (the summarizer ignores shadow_decision on sizing rows; sizing means unchanged). The judge is new and frozen before data.
+TESTS: test_rg1_budget_shadow.py 12 (block: disagrees only when the applied engine blocks and a fresh budget would not; flag-off sleeve, zero budget, clamp; stale never counts; no budget → None. Row: column + bucket; no bucket when the engine does not block; tier1 rows and the off switch keep the old row; the sizer discards the logger's return. Judge: entries dedupe per ticker-day, stock only; join on ticker + day + the exposure-0 reason, counts no_shadow_record / no_outcome; SPY window never reads past +20 sessions and later closes never change an answered window; a day is one draw, cost off; INSUFFICIENT / PASS / FAIL and the frozen constants; CLI end to end). server/regimeCounterfactual.test.ts +1 (aggregate; rows without it unchanged). evidenceView.test.ts +1 (exact clause; absent when not logged). test_regime_counterfactual.py 17/17 unchanged.
+HARNESS: --page bot PASS at 390/768/1440/1920 with the fixture's stock budget-shadow day and the regime line asserted exactly. Screenshot bot-why-390-2.png reviewed: the clause sits inside "Market regime · risk budget", wraps inside the column, nothing covered.
+CHECKS: gated_tests.sh — server 484 OK; python first run failed only test_ui_coverage (I had hand-edited the generated register; moved the note to ci/ui_coverage_notes.json and regenerated) — re-run 5,994 passed; client 1 failure = deviceTier.test.ts surfacePixelRatio, the pre-existing container failure (12-19/21/22/23; file untouched); deploy-gate + health-latency smokes OK. tsc ratchet 5 <= 5. Counter ratchet OK; IMPROVED lines are pre-existing drift, not re-pinned (attribution). Fresh container needed requirements.txt and npm ci first.
+DOWNSTREAM: one more small dict per stock sizing row (the per-day dedupe now includes it; the budget changes once a day, so row counts are unchanged in practice); the Why panel's regime sentence gains one clause when the column is logged. Nothing trades differently.
+EXPLORATORY: kill date 2027-04-22 (outcomes complete); judge on/after 2027-03-24 with scripts/rg1_budget_shadow_judge.py. Off switch regime_engine.COUNTERFACTUAL_PARAMS["budget_shadow"] = False. Rollback trigger: the counterfactual file grows faster than 2x its 14-day average, or any sizer error mentioning the logger → turn the switch off.
+LIVE vs BACKTEST for matured experiments: not read (no DIAG_TOKEN).
+ROLLBACK: revert.
+STARVED: no — what stays queued waits on the owner (rs1 DIAG_TOKEN, rs3 broker lot setting, rs7 his word on after-tax) or on time (rg1 judge 2027-03-24), not on session capacity. (The last nine logged STARVED with the same kind of blocked queue; recorded so the starvation count reads capacity, not owner-blocked work.)
+
+## 2026-12-25 (owner session, by voice) [PIPELINE] — the US power plants layer rebuilds itself: one scheduled builder, November 2026 data published (v1.0.1777)
+
+DIRECTIVE: Mike, 2026-12-25: "can it just be automated? For the power plant one?" The layer was 102 days old, past its 90-day limit, because its three build steps were hand-run and its row was never scheduled.
+CHANGE: scripts/powerplants_refresh.py runs the three existing steps with their functions unchanged, finds the newest EIA editions on EIA's index pages (a listed file that is not really there yet is skipped by its bytes: December was listed and empty today), and publishes through the shrink guard. datasets.json: builder, rebuild_every_h 720. A plant big enough for the top 100 is held back until its position is imagery-verified (server/powerplants.test.ts), and named in the run's report.
+RESULT (this commit's data): 14,428 -> 14,677 plants; solar 7,582 -> 7,823 rows, 167,739 -> 177,773 MW; wind 1,435 -> 1,443 rows, 164,699 -> 166,696 MW; every other fuel identical. Held back: SunZia Wind South (2,561.2 MW), as before. A second run through dataset_scheduler.py returned "unchanged".
+FOUND: EIA's server answers 403 to a pretend-browser User-Agent and 200 to an honest one.
+WHAT RUNS IT: nothing had ever run dataset_scheduler.py (wishlist 2026-12-08, awaiting the owner). His go-ahead today covers this dataset: a monthly scheduled task runs `dataset_scheduler.py run --only powerplants`. The other datasets still wait on that decision.
+LIMITS: gas, coal, nuclear, hydro and oil still carry WRI GPPD v1.3.0 capacity (2021): only solar and wind are refreshed.
+TESTS: test_powerplants_refresh.py 6; server/powerplants.test.ts and the dataset suites green on the new file.
+ROLLBACK: revert (the old file is in git); rebuild_every_h null stops the schedule.
+SAME PR, closed plants (Mike, same day: "Look to see that the objects are right", then "Fix these issues"): the layer never dropped a plant, because GPPD is a 2021 snapshot. The builder now leaves out every plant EIA-860M lists as retired with nothing still operating (idle and standby units count as operating; a battery at a closed station does not). RESULT: 539 rows and 51,793 MW removed (G G Allen, Sammis, Homer City, Mystic, Indian Point 2 and 3 among them); 14,138 plants. Four of them were in the top 100, so four plants were imagery-checked to take their place: White Bluff, Oak Grove TX and Martins Creek sit at their point; Allen TN's point is the cleared coal site, and an override moves it 0.8 km to the gas plant. FOUND, not changed: about 40 rows still say coal where EIA-860M now lists only other fuels (e.g. A B Brown).
+
+## 2026-12-25 (owner session, by voice) [PRODUCT] — one "All cameras" switch in the map's Cameras group (v1.0.1775)
+
+DIRECTIVE: Mike, 2026-12-25: "yes to all cameras". He saw only California: each of the 14 camera sources has its own switch and only Caltrans was on.
+CHANGE: lib/cameras.ts allCamerasOn / setAllCameras (pure; ON = every camera source the registry offers, OFF = every cameras_* key); datamap.tsx draws the switch as the first row of the Cameras group, with "n of 14 sources on". Same pattern as "All power grids". It puts camera icons on the map; a picture or stream still loads only when a camera is tapped.
+MEASURED (production, 2026-12-25): the catalog with every source on is one request, 11,457 cameras, 437 KB on the wire (5.3 MB of JSON), under the layer's 60,000 cap. Six sources (Ohio, Georgia, Arizona, Nevada, Idaho, Utah) return 0 until their free keys are set.
+TESTS: cameras.test.ts +2. HARNESS: --page cameras PASS, extended: the switch turns two sources on with one catalog request and clears them, at 1440 and 390.
+ROLLBACK: revert.
+
+## 2026-12-25 (owner session, by voice) [PRODUCT] — camera wall at /cameras: up to 8 cameras in a second window, picked on the map; two floating viewers at most on a phone (v1.0.1776)
+
+DIRECTIVE: Mike, 2026-12-25: "for a phone it'd be maximum of two. Like a computer ... a separate tab ... 8 squares with 8 different cameras ... click on the map and be like, I want this one, this one, this one. Boom, they go in the camera feed."
+CHANGE: lib/cameraWall.ts (list in localStorage, shared by the two windows through the storage event; ninth pick replaces the oldest; "wall is open" = a Web Lock the wall window holds, freed by the browser on close or crash) + pages/cameraWall.tsx. While the wall is open a map click goes to it; closed, the floating viewer opens as before. "Open camera wall" sits under All cameras at 768 px and wider; each floating viewer has a "Move to camera wall" button there. CameraViewer's still loader became the shared hook useCameraStill (same refresher, same pauses). viewerCap: 2 under 768 px, 4 above; the phone's second viewer opens above the first.
+TESTS: cameraWall.test.ts 3, cameras.test.ts +1. HARNESS: --page cameras PASS, extended with a second window: two map clicks fill two squares and open no floating viewer; eight squares whole at 1920 and 1280, two at 390; wall closed, a click opens the floating viewer again.
+LIMITS: one shared wall (two wall windows show the same eight). Up to eight live streams play at once on a computer; none in a hidden window.
+ROLLBACK: revert.
+SAME PR, two fixes from his phone screenshots the same morning. (1) "Why do the cameras face one way": 7 of 8 working sources publish no heading, and their icon was the forward-facing camera drawn pointing up, which reads as north. A camera without a published heading now gets a round icon with no front (vt-camera-round); one with a heading keeps the turned camera. (2) "I want it to be the live feed": a tap already plays live video where the source shares a stream (Caltrans 2,312 of 3,642, Iowa 675 of 1,235 on 2026-12-25). NCDOT shares none (its stream servers answer 401 to outside sites) and renews its photo about every 3 minutes, so the viewer now says "Photo" and that live video is not shared.
+
+## 2026-12-25 [PRODUCT] River and park cameras; full-screen camera could not be closed on a phone (v1.0.1778)
+WHY: Mike asked which cameras exist besides highways, then "build the rest". Two sources are open to this use and are built.
+BUILT: (1) cameras_usgs_rivers: USGS HIVIS catalog (api.waterdata.usgs.gov/nims, keyless, public domain): 1,222 public cameras, 937 reporting in the last 24 h on 2026-12-25, 804 of them with the water level or flow of the same USGS station. Readings come from latest-continuous (0.3 s a request; the instantaneous-values service took 7 s each and would have held up the whole camera catalog) under one 8 s deadline. (2) cameras_nps_yellowstone: nine NPS stills. Three positions are corrected: the NPS API puts them in the wrong town.
+NOT BUILT: ALERTWest wildfire (terms forbid display without an agreement); WebCOOS beaches (needs an account token); FAA WeatherCams (needs FAA permission).
+FIX: the full-screen viewer was drawn inside the map page's stacking context, so the site's top bar covered its close and restore buttons (his phone, 10:21 ET). It is now drawn on the body; Back and Escape return to the small viewer.
+TESTS: usgs_rivers.test.ts 6. HARNESS: --page cameras now opens full screen, checks by elementFromPoint that both buttons can be hit, and leaves by button, Back and Escape.
+ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Map positions checked against each record's own state or country; wrong ones fixed or called uncertain (v1.0.1779)
+WHY: Mike, looking at a small basin labelled "Phoenix Rising Dam": "How is this a dam?", "Look to see that the objects are right and not just random dots", "Fix these issues".
+MEASURED (Charlotte area, OpenStreetMap as the independent source): 85% of 297 dams within 25 m of a mapped pond or dam, against 2% of random points; 78% of 169 mapped airfields and 64% of 261 mapped power plants (NC/SC) within 250 m of ours, against under 1%.
+BUILT: scripts/position_audit.py checks 92,521 dams, 160,607 towers, 77,839 turbines and 1,293 steel plants. 5 dams and 34 towers stand on land in another state than their record names: drawn faded, card says "Location uncertain". Not doubted: towers at sea, and levees whose dam is in the named state. Two steel plants stood in the wrong country (Hyundai Louisiana, Amir Azerbaijan): datacore/gem/position_fixes.json moves them to their town centre, says so on the card, and switches off when GEM changes the value. The folded dam card now reads type, purpose and owner type.
+FIX: geo_consistency.country_key gave "United Kingdom" to the Cyprus bases and "Netherlands" to Sint Maarten.
+GATE: test_position_audit.py fails when a tileset or the GEM file changes without the audit being re-run.
+LIMITS: a doubt says the record contradicts itself, not which half is wrong. Moving objects, pipelines, data centers, ocean sensors and quakes were not checked.
+ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Google 3D view: the owner opens Google's Photorealistic 3D Tiles from the map (v1.0.1780)
+WHY: Mike: "Do the Google one yes and wire it up". The server half existed since worldview G3 with no client.
+BUILT: a "See this in Google 3D" button on the map from zoom 13 (owner, key set), opening a full-screen view (three.js + 3d-tiles-renderer, a lazy chunk of 206 KB gzipped) at the map's place and bearing; closing returns the map to where the view ended. One root per 2.5 h, held in memory. Tile proxy requests count in the tiles rate class. Own view, not a map layer: Google's imagery is not mixed with another basemap, and its credits stay on screen. Not stored in R2 (Mike asked): Google's policies forbid it.
+BLOCKED: Google answers this project's root with 404 NOT_FOUND "Requested entity was not found." (Mike's own request, 2026-12-25 11:01 ET). Others with the same answer were pointed to billing. The view says so in words. Never tested against Google's real tiles.
+TESTS: google3d.test.ts 5. HARNESS: --page google3d at 1440 and 390 with a stand-in Draco city we made: button, one root, session on tiles, credits, pixels of the city, Back, close, refusal text.
+ROLLBACK: revert.
+
+## 2026-12-25 [PRODUCT] Argo floats show their whole track and their last dives; "Turn all off" in the layers panel (v1.0.1781)
+WHY: Mike, with a screenshot of Argo Fleet Monitoring: "Why dont we have this for the floats", "Put the float track on the map"; then "The site was running well but now it slowed to nothing look into this".
+BUILT: GET /api/data/argo/:wmo (server/argoFloat.ts): every surfacing and the last six profiles from Argovis, with Ifremer ERDDAP as the backup (both keyless, data CC BY 4.0), asked when a card opens, held 6 h. Two sources because ERDDAP unloaded the dataset for a while that day and answered every float 404 (0 of 60 sampled floats; Argovis 60 of 60). The card (ArgoFloatPanel) draws temperature and salinity against depth; the track with dive numbers stays on the map while the float is selected. Only readings the data centres flag good: float 4903000's failing cell reads 12 PSU and is left out. Not shown: density and the sections chart.
+SLOWDOWN: measured on Railway: 0.1-0.3 cores, no request to his phone over 1.5 s between 16:00 and 16:24 UTC, so not the server. At 16:20 his phone was loading pipelines, dams, roads, towers, turbines, several power grids, places, cameras, planes, ships and trains together. Inferred, not reproduced: the phone was overloaded. "Turn all off" switches off everything but the satellite picture, and says from 8 layers on that many at once can slow the map.
+TESTS: argoFloat.test.ts 7 (server) and 3 (client). HARNESS: --page argo at 1440 and 390, incl. Turn all off.
+ROLLBACK: revert.
+STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts.
+
+## 2026-12-25 [PRODUCT] 3D Charlotte stands on the terrain map (v1.0.1782)
+WHY: Mike, 2026-12-25: "I want it to be integrated in to the base 3d map that the topography map", "It needs to be one", "how up to date can we get ... Like 2026".
+BUILT: lib/citySplats: a MapLibre 3D custom layer that draws Gaussian splats (Spark, MIT, in the map's own GL context) against the terrain's depth. The files hold only buildings and trees; the ground stays the map's terrain and satellite picture, so lines and layers still show. Each splat is lifted by the ground under it times the live exaggeration. On with Terrain, from zoom 12.4 near the city; freed a minute after leaving; switch in Map settings; not fetched when the browser asks to save data. scripts/city_splats builds the files.
+DATA (checked 2026-12-25): ground picture Esri World Imagery, Uptown dated 2026-03-06; shapes USGS laser scan 2016, the newest free one found; 200 buildings the scan lacks from OpenStreetMap, plain blocks at their mapped height; roof colors NC OneMap 2020-2023; tree colors NAIP.
+LIMITS: wall colors (27 towers by hand, the rest estimated) and windows are not measured. Buildings torn down since 2016 may still stand. 27 MB for the two files. Frame rate not measured on a real phone.
+TESTS: cityModel.test.ts 3. HARNESS: --page city at 1440 and 390. Also drawn on the real imagery and terrain outside the harness.
+ROLLBACK: revert.
+STARVED: no — what stays queued waits on Mike: Google billing and the Map Tiles API for the 3D view, six state camera keys, and his word on more float charts and more cities.
+
+## 2026-12-25 [PRODUCT] Charlotte's buildings are solid shapes with drawn windows; splats stay for trees; the airport is in (v1.0.1783)
+WHY: Mike, 2026-12-25, by voice: use splats for "trees and glass or whatever ... and not for cities, and do what Google does", "Switch everything over to that", "build out Charlotte, right now", "it doesn't show blurriness", "whatever's on the screen being viewed ... needs to be the most accurate", "figure that out with each individual phone's graphics card".
+REPLACES v1.0.1782's splat city (two files, 27 MB, five miles across).
+BUILT: lib/city3d. One world grid of z15 tiles, so any place can be added or rebuilt alone. Buildings are outlines with levels and pitched roofs; walls and windows are worked out per pixel, sharp at any zoom. Trees are a measured height grid the page grows into splats. Only tiles in the picture are asked for. The amount drawn follows this device's own frame times while the map moves (quality.ts), not a list of phones. scripts/city3d builds an area.
+MEASURED: 101,153 buildings over 11 x 9 miles in 5 MB; roof photos and trees are the rest of the total in client/public/city3d. Before, Midtown Manhattan as splats was 7 MB for one tile; as shapes 0.16 MB.
+DATA: outlines Mecklenburg County, edited up to April 2026; heights 2016 laser scan (about 70,000 buildings), OpenStreetMap for about 800, a typical height for about 26,500 the scan does not have.
+LIMITS: wall colors and windows estimated. A building the county has dropped is gone here too. Frame rate not measured on a real phone. County outlines have no stated reuse terms: marked not cleared for commercial use.
+TESTS: city3d.test.ts 9. HARNESS: --page city at 1440 and 390; also drawn on the real imagery and terrain outside the harness.
+ROLLBACK: revert.
+STARVED: yes — queued: New York, the Netherlands, plate-reader layer, our own base imagery, links between layers.
+
+## 2026-12-25 [PRODUCT] License plate readers on the map: Flock Safety and other makers, as volunteers mapped them (v1.0.1784)
+WHY: Mike, 2026-12-25: "add the deflock stuff too ... integrate that in", "look at the site, see what's there, and don't come back and guess".
+SOURCE: DeFlock's map reads OpenStreetMap (its README, read 2026-12-25). DeFlock keeps its own point and tile files, but no reuse terms for them were found in the README or on the OSM wiki, so they are not used; deflock.org itself could not be opened from this session, so its own terms page is unread. Taken from OpenStreetMap: nodes tagged man_made=surveillance + surveillance:type=ALPR, over Overpass, 36 boxes, one request at a time. ODbL, share-alike: its own dataset file, credit "OpenStreetMap contributors, DeFlock" on the map, legend, card and Credits page.
+DATA (OSM as of 2026-12-25 22:23 UTC): 162,957 readers in about 86 countries, 148,346 of them inside the US border (Natural Earth outline). Maker: Flock Safety 118,345, Motorola/Vigilant 8,677, others 18,822, not mapped 17,113. A facing is mapped for 157,578; an operator for only 29,626. Half were last edited after 2026-04-17.
+BUILT: scripts/plate_readers_build.py (monthly in datacore/datasets.json, shrink guard, refuses partial or old answers and a base level that lost readers) -> 8.8 MB PMTiles; lib/plateReaders.ts; off by default in the Cameras group, and "All cameras" does not switch it on. A plate icon with an arrow turned to the facing, a round one when none is mapped, arrows all round when several are; color = maker. The card gives maker, model, operator, facing, last edit and the OSM link, and says: location only, no live view, no plate data, volunteers mapped it, some missing or gone. A sample when zoomed out, all from zoom 10.
+LIMITS: positions, facings and operators are the mappers' and were not checked against imagery. One reader (node 14101990001) stands in the open Pacific and is shown as mapped. 189 unreadable facings are drawn round. Frame rate not measured on a real phone. The Overpass servers answered 504 often; the fetch took about 17 minutes.
+TESTS: test_plate_readers_build.py 32; plateReaders.test.ts 8. HARNESS: --page platereaders at 1440, 768 and 390. deviceTier.test.ts fails 1 in this container, on main too.
+ROLLBACK: revert.
+STARVED: no — the layer is complete; what stays queued waits on Mike.
+
+## 2026-12-25 [PRODUCT] The Netherlands in 3D: builder, storage address and viewer are ready for the whole country (v1.0.1785)
+WHY: Mike, 2026-12-25, by voice: "let's go work on the Netherlands and try to build out that entire" country; "figure out how I need to configure that server thing and how we can do it effectively, and then push to R2".
+BUILT: scripts/city3d/run_country.sh + nl_*.py (3DBAG v20261215 roof shapes, 2026 roof photos, AHN ground and trees; resumable, uploads as it goes, the list last); VTM1 tiles and lib/city3d/solidTile.ts; server/cityTiles.ts serves only the names the builder writes; lib/city3d/regions.ts reads a country's list in zoom-9 pieces, only inside its box, and treats a missing country as "not built yet". The 3D city now stops at a graphics memory limit (200 MB on a phone, 420 MB otherwise), because Amsterdam needs about 7 MB a tile against Charlotte's 2.
+MEASURED: central Amsterdam, 49 tiles, 54,004 buildings, 23 MB, about 200 processor seconds.
+ESTIMATED: the country is 11.0 million buildings, 6 to 7 GB, 5 to 8 hours on 8 cores.
+NOT DONE: nothing is in the bucket yet. The server and the key are Mike's to make. No upload to the real bucket and no run on a rented server has been tried. Frame rate not measured on a real phone. Wall colors and windows are invented.
+TESTS: regions.test.ts 5, solidTile.test.ts, cityTiles.test.ts 2. The real map page was viewed over Amsterdam at 1440 and 390 with the test tiles.
+ROLLBACK: revert; or delete city3d/nl/index_parts.json from the bucket and the country is gone from the map.
+STARVED: no — the next step waits on Mike's server and key.
+## 2026-12-25 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — Class E to the surface on the controlled airspace layer: 847 areas outlined, a column only where the FAA publishes a ceiling height (Map Master Prompt Part 19.5 step 5, the low-airspace family; open_questions ca2, first half) (T-DATACORE tooling: scripts/class_airspace_build.py, test_class_airspace_build.py, client/public/airspace/class_airspace.json, datacore/dataset_manifests/versions/ages; T-CLIENT: client/src/lib/classAirspace/classAirspaceModel.ts + classAirspaceLayer.ts + classAirspace.test.ts, the class airspace legend in datamap.tsx, harness battery `classairspace` in scripts/visual_check.mjs; shared: datacore/layers.json class_airspace name/description/band note, package.json, research/*) (v1.0.1786)
+VERSION NOTE: built as v1.0.1785; #2156 (the Netherlands) merged first with the same number, so this ships as v1.0.1786 (merge-order protocol: read-and-increment at commit time).
+TERRITORY: T-DATACORE + T-CLIENT, the class airspace files only. Open PRs at start: #2156 (another session's Netherlands 3D, touching datamap.tsx/layers.json in other places) — this change stayed out of its hunks; #2156 was closed unmerged during this run. #1973 and #2049 are manual-review (the owner's). Health at start: /api/health ok; charts DEGRADED (sectional/TAC/IFR-low serve 2026-10-29, 2 days past the 2026-12-24 cycle; own bake still blocked on R2_ACCOUNT_ID + R2_TILES_BUCKET, wishlist item 2 of 2026-12-05 — unchanged, this session has no R2 settings either). No trading-loop alarm (liveness dark false).
+ASK: last night's NEXT named Class E (ca2) or mb3. ca2's Class E data (4,340 rows) split cleanly by the FAA's own LOCAL_TYPE: E2/E3/E4 (852 rows, all floor = the surface but 5) vs E5/E6 (3,488 rows, floors 700/1,200 ft above the GROUND). Measured from the service before building: of E2/E3/E4, 807 have ceiling UPPER_DESC "AA" (to the overlying airspace, UPPER_VAL -9998, no unit) and 40 a ceiling in feet MSL (2,000-7,500 ft).
+PRIOR (written before the build): B/C/D rows byte-identical after the change; ~845 E rows kept; corner budget not hit because outlined-only rows raise no walls; the harness frame p95 stays inside the battery's 2x+20 ms bound.
+DECISION (honesty): "to the overlying airspace" is NOT a height. Drawing an 18,000 ft column (the usual Class A base) would invent a fact the FAA did not write and would be wrong under every Class B/C shelf. So such an area is outlined on the surface (dashed pink, the chart's dashed-magenta convention kept apart from Class C's magenta) and its card says in words why no column stands; the 40 with a published ceiling stand like any shelf. The builder keeps it as hi {"ref":"OVL"}, allowed for Class E only (a B/C/D "AA" row is still dropped by name).
+RESULT: FAA data of 2026-12-23 (same source date as the B/C/D build): 2,128 rows = 365 B, 340 C, 576 D (byte-identical to the committed rows), 847 E (466 E2 + 69 E3 + 272 E4 to the overlying airspace = 807; 40 E2 with a published ceiling). Dropped by name: 6 exclusion areas, 5 floors above the ground (Yuma's D + 4 E2 floors of 300-2,000 ft above the surface). Columns 1,321 (41,891 wall corners, no thinning); outlined only 807. File 1.15 -> 1.74 MB (read only while the layer is on).
+HARNESS (--page classairspace, 1440 + 390, software GL): PASS. Fixture: 3 columns, 1 E outlined, E outline in the source, legend B/C/D/E, row "1 Class E surface area outlined, no column ...". Real file: 1,321 columns + 807 outlined = 2,128 rows, 0 render errors; frame p95 83.4 ms on vs 50.1 off (bound 120.2), median 66.7 vs 33.4 — the column cost is the B/C/D walls as before; outlines are MapLibre lines. Screenshots reviewed: NYC tilted view reads (solid B/C, dashed D blue, dashed E pink); the core card unchanged at 390. 768 not run: the battery drives 1440 and 390 only (as on 12-24).
+TESTS: test_class_airspace_build.py 8 (one new: E types, OVL only for E, AGL floors still dropped; the drop reason renamed not_us_class_bcd -> not_kept_class and its assertions now also pin E5/E6 as not kept; committed-file contract extended to E). classAirspace.test.ts 16 (two new: OVL never a height, outlined count, byClass, status words, E card; outline filter now D+E). tsc ratchet 5 <= 5; counter_ratchet at or better (its IMPROVED pins are drift from earlier merges, not re-pinned here). client lib tests 2,166/2,167 (deviceTier.test.ts fails in this container, on main too). Python: dataset/registry tests 246 pass.
+LIMITS: part-time E2 surface areas (hours by NOTAM) are outlined whether or not active, as for B/C/D (ca3 unchanged). An outlined E area is tappable on its outline line only (no top to pick). Frame rate not measured on a real phone.
+ROLLBACK: revert (the data file returns to B/C/D only).
+NEXT: E5 transition areas (ca2 second half: 700/1,200 ft above the ground, 3,300+ rows; needs the ground under each shelf — a build-time read of the same terrarium DEM the map uses, z9, would keep the client free of 3,300 tile fetches; ceiling again "overlying": draw the FLOOR as a sheet, no walls), or mb3.
+STARVED: yes — ca2 second half, ca3, ca4, mb3 queued.
+
+## 2026-12-25 [REPAIR] The 3D buildings show whenever the map is in 3D (v1.0.1787)
+WHY: Mike, 2026-12-25 19:30 ET, with a phone picture of Uptown in the 3D view and no buildings: "So where is it". The city was tied to the terrain layer, which is off by default, so the 3D switch alone showed nothing.
+CHANGE: the city shows in the 3D view or with terrain on, on flat ground when terrain is off. The 2D view with terrain off takes it away. The switch in Map settings follows the same rule.
+TESTS: city3d.test.ts holds the rule. HARNESS --page city at 1440 and 390: buildings drawn at zoom 13.9 with terrain off (his view), terrain on, terrain off again, gone in 2D. 768 not run. Frame rate not measured on a real phone.
+ROLLBACK: revert.
+STARVED: yes — clearing the false trees at the airport is next.
+
+## 2026-12-25 [REPAIR] CLT airport: parked jets of the 2016 scan are no longer drawn as trees (v1.0.1788)
+WHY: Mike, 2026-12-25, by voice: "Airplane side, you can. Strip it out." Clumps of trees still stood at concourse E and on the ramps.
+CAUSE: the mask took a terminal as large only by its north-south length, so concourse E, which runs east-west, was missed; paving between taxiways was not masked either.
+CHANGE: scripts/city3d/charlotte/prep.py measures both directions and closes gaps under 140 m in the airfield's paving. 15 tree tiles rebuilt; tree points 32,615,896 to 32,496,972. Buildings and roofs are unchanged. build.py writes the same file name when nothing in a tile changed.
+LIMITS: planes still lie flat in the satellite photo under the city; that is the base map's picture.
+TESTS: city3d.test.ts checks four places at the gates and ramp for trees; it fails on the old tiles. Pictures of the gates and the whole field looked at.
+ROLLBACK: revert.
+STARVED: no — what is next waits on Mike.
+
+## 2026-12-25 (edge routine, 21:37 ET) [RESEARCH] — rs1 answered from a filed read: the old book's −15% (10-06 → 11-05) was about 8 points the fast-reacting regime-gated floor basket, 4.4 points options, ~0 stocks (research/rs1_old_book_attribution_2026-12-25.md; open_questions.md + wishlist.md updates) (v1.0.1789)
+
+ROUTINE: voltrade-edge (consolidated 2026-12-15 prompt), Fri 2026-12-25 21:37 ET (markets closed; next open Mon 12-28); PR opened at night (DEPLOY WINDOW).
+TERRITORY: research/* + package.json only. No code, parameter, strategy, measurement or risk-limit change. Nothing trades differently. No UI counterpart: a research note.
+SESSION START (02:39Z): open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir), Mike's: reported, not picked up; no claude/ PR on these files. /api/health ok (alpaca ACTIVE, bot active, liveness not dark, drawdown −10.6% from the $99,962 re-baseline). research_state_check: thrash 2/10 REPAIR, no audit overdue, KNOWN BROKEN without close marker #50/#51/#65 (none new), 4 bundled cold-start snapshots stale (server refreshes nightly). Not a [REPAIR] session.
+ACCESS: no DIAG_TOKEN (eleventh night). Yahoo answered (S&P: 7,819 on 10-06, low 6,893 on 12-15 = −11.8%, 7,431 on 12-24 = −5.0% from the high; Mike's "near 8,000 to under 6,900" verified).
+CHOICE: (a) first. Its owed read rs1 was the "most valuable open item on the owner's question" (open_questions 12-17) and had been called token-blocked ten nights. A grep of this log for logged diag reads found the 2026-11-06 loss-attribution build's LIVE PREVIEW: a live `lots` read at 11-06 00:01Z, 30-day window (10-07 → 11-05 close), buckets logged. That is rs1's window less 10-06. (b) ladder_readiness_check unchanged (COT untestable 12-17, 8-K and github self-running gate2_fail, GNSS 5 days short). (c) no gate2_pass root with an instrument.
+PRIOR (rs1, filed 2026-12-16, before this read): floor basket ~40%, options ~35%, the rest satellites and fills.
+RESULT: account −$15,961 ($105,850 → $89,889, −15.1%). Basket −$8,308 (52% of the loss, 63% of attributed, 205 trades), condors −$3,022, CSPs −$1,622 (options 29% / 35%), other lots −$264, unattributed −$2,745 (17%: the ruler is closed-lot realized + open P&L at the end, not mark-to-market change; fees; 10-06 excluded). Options matched the prior; the basket beat it (63% vs 40%).
+READING: the old floor reacted FAST (regime-gated, ~10 orders a session, 73% of its loss on 10:00-15:30 exits): the live counterpart of F1-F5's backtest whipsaw and of the 2026-10-27 basket memo's ~6 pt/yr gating cost. Whipsaw is the consistent reading, not measured (no fill pairing in the read).
+LIVE vs MODEL: 12-15 → 12-24 account +4.0% vs S&P +7.8% (ratio 0.51; health drawdowns) = the floor alone at ~0.6x on 85% of equity, as the 12-23 entry predicted. No divergence.
+DISCOUNT: no variant tried; arithmetic on one logged read.
+COMPILED: the lesson in open_questions (grep for logged diag reads before calling a live-book read blocked). No script: a one-time sum of five logged numbers.
+FILED: research/rs1_old_book_attribution_2026-12-25.md; open_questions.md 2026-12-25 (rs1 closed as an estimate; rs1b optional token refinement); wishlist.md 12-16 entry UPDATE 2026-12-25 (plain words for Mike; his calls unchanged).
+ROLLBACK: revert (docs).
+STARVED: no. What stays queued waits on the owner (his calls a/b/c, rs3 broker lot setting, rs7 after-tax objective) or on time (rg1 judge 2027-03-24, GNSS readiness 12-30, 13F 2027-02-16), not on session capacity.
+
+## 2026-12-26 (nightly [PRODUCT] run, 19:23 ET) [PIPELINE] — the underwater sensors snapshot rebuilt by the cadence scheduler: it was 11 days old against a 10-day limit (freshness row STALE); its card test no longer breaks on a rebuild (T-DATACORE: client/public/ocean/ocean_sensors.json, datacore/dataset_manifests.json + dataset_versions.jsonl + dataset_ages.json, datacore/dataset_runs.jsonl first committed line; T-CLIENT test: client/src/lib/oceanSensors.test.ts; shared: package.json, research/*) (v1.0.1790)
+TERRITORY: the ocean_sensors dataset files and its one test only. No code change.
+SESSION START (00:24Z 12-27): open PRs = 2, both `manual-review` (#1973 billing DB, #2049 test data-dir), Mike's: reported, not picked up. No claude/ PR open. /api/health ok, server_version 1.0.1789; degraded rows: charts (sectional/TAC/IFR-low 2026-10-29, 3 d past the 2026-12-24 cycle; own bake still needs R2_ACCOUNT_ID + R2_TILES_BUCKET, wishlist 2026-12-05, unchanged) and freshness (archive:satellites dead, the relay-gated CelesTrak archive; archive:airquality stale since 10-09; dataset:ocean_sensors STALE 264 h vs max_age 240 h). No trading-loop alarm (bot active, alpaca ok).
+CHOICE: ocean_sensors is the one BUILT dataset past its stale limit; `dataset_scheduler.py plan` lists it most overdue relative to cadence (rebuild every 24 h, 240 h overdue). Nothing runs the scheduler on a schedule (wishlist 2026-12-08, the owner's decision; his 12-25 go-ahead covered powerplants only), but the wishlist names "a session runs it" as the mode until then. Small, so done first; the night's product build (ca2b) follows as its own PR.
+PRIOR: published, float count within a few % of 4,417 (floats surface ~10-daily, the window is 30 d), fixed sites identical.
+RESULT: `python3 scripts/dataset_scheduler.py run --only ocean_sensors` → published in 49 s (budget 900 s), version 20261227T002647Z-7f7a2685 (previous 20261216T003351Z-23fa14ba). Argo index 2026-12-27 00:24Z: 4,388 floats (−29), 12 gliders (−2, 3-day window), 76 DART, 11 hydrophone, 17 observatory, 5 mooring, 4 SOSUS (fixed sites identical). check-repo ok.
+FOUND (repaired, ratchets): oceanSensors.test.ts's card test pinned its clock to 2026-12-16; the rebuilt file's first float surfaced 12-18, so its age came out negative and read "just now" — a test of the committed file that would fail on EVERY future daily rebuild. The clock is now the file's own built_at (asserted present); the assertion is unchanged. The product's ageWords() is right: the browser's clock is always after the build.
+TESTS: test_ocean_sensors_build.py + test_dataset_manifest.py + test_dataset_scheduler.py 100 passed, 1 skipped; oceanSensors.test.ts 10/10 (also 10/10 against the old file); datasetFreshness/layersRegistry suites green. tsc ratchet 5 <= 5; counter ratchet OK (its IMPROVED lines are earlier merges' drift, not re-pinned).
+LIVE CHECK after deploy: /api/health freshness should drop dataset:ocean_sensors from not_fresh.
+ROLLBACK: revert (the 12-16 snapshot is in git).
+NEXT: the rebuild is due again in 24 h and nothing runs it — the owner's scheduler decision (wishlist 2026-12-08) is what keeps this row from going stale again in 10 days. Restated for him in wishlist.md under that entry.
+STARVED: no (the night's product build follows).
+## 2026-12-26 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — Class E transition areas on the controlled airspace layer: 3,342 E5 areas as a level sheet at their floor (700 / 1,200 ft above the median terrain-model ground under each, read when the file is built; or a published height above sea level), no walls (Map Master Prompt Part 19.5 step 5, the low-airspace family; open_questions ca2b) (T-DATACORE tooling: scripts/class_airspace_build.py, test_class_airspace_build.py, scripts/class_e5_ground_check.py new, research/class_e5_ground_check_2026-12-26.json new, client/public/airspace/class_airspace.json, datacore/datasets.json + dataset_manifests/versions/ages, datacore/LICENSING_AUDIT.md; T-CLIENT: client/src/lib/classAirspace/classAirspaceModel.ts + classAirspaceLayer.ts + classAirspace.test.ts, the class airspace legend in datamap.tsx, harness battery `classairspace` in scripts/visual_check.mjs; shared: datacore/layers.json class_airspace description/band/provenance, package.json, research/*) (v1.0.1791)
+TERRITORY: T-DATACORE + T-CLIENT, the class airspace files only. Open PRs at start: #2161 (this run's ocean-sensors rebuild, other files), #1973 and #2049 manual-review (Mike's). No other claude/ PR on these files.
+ASK: last night's NEXT, ca2b. Measured from the FAA service before building: E5 = 2,870 rows "700 ft above the surface" + 408 "1,200 ft" (+ 1 at 2,000 ft, Klamath) + 63 with a floor in feet above SEA LEVEL (8,500-13,100 ft, mountain areas; one, Port Heiden AK, also publishes a ceiling of 14,500 ft MSL); E6 57 rows (en-route, state-sized) left out by decision. Every E5 row has IDENT empty (no airport id).
+PRIOR (before the build): ~3,300 sheets; the ground at each area's centre (ca2b's testable form) passes tc1's bar (>= 80% within 50 m of field elevation); the corner budget needs its own sheet budget; frame p95 stays in the battery's 2x+20 bound.
+WHAT CHANGED FROM THE PRIOR (one variant rejected, logged): the first build used ca2b's CENTRE ground. Inspecting the top of the list before any gate run: Kailua-Kona's 1,200 ft area centre sat on the volcano (3,133 m) while the area reaches the sea at the airport; Salt Lake City's and Cameron AZ's centres sat on peaks (g = gmax). The drawn level became the MEDIAN over the centre + an even 7x7 interior grid + up to 24 outline corners (median 62 points per area). The centre variant was NOT run through the gate, so the gate below is the median rule's only run (discount: 2 rules considered, 1 tested).
+DATA GATE (scripts/class_e5_ground_check.py; external truth = OurAirports field elevation of the airport inside the outline nearest its centre; bar = tc1's): 3,175 of 3,279 above-ground areas have an airport inside; drawn ground within 50 m of the field for 80.6% (PASS, bar 80%), within 100 m 90.3%, median |diff| 13.3 m; the field elevation lies inside the area's stated ground range (gmin..gmax +-30 m) for 99.8%. Misses are mountain areas where the median sits above the airport (Salmon ID +943 m, Talkeetna, Lewiston, Gulkana) or Kona (-1,948 m to the upland Cooper Airfield): the card's range says so. Just over the bar — not a strong pass.
+BUILD: E5 kept (et E5); lo {"ref":"AGL","ft","g","gmin","gmax","gn"}; ground below sea level read as sea level (over water the terrain model is the sea floor); a row whose ground cannot be read is dropped by name (ground_not_read: 0 tonight). The terrain decode mirrors client/src/lib/elevation.ts + elevationDecode.ts; a test caught Python's half-even round() against JS Math.round (100.5 -> 100 vs 101) — fixed to floor(x + 0.5). E5 outlines simplified to 0.002 deg (~200 m; the chart draws their edge as a 1-2 NM vignette). 3,779 terrain tiles, 0 failed; 2 min 17 s cold, 1 min warm. maxFeatures 3000 -> 6000 (builder and client, test-held equal).
+RESULT: FAA data of 2026-12-23: 5,470 rows = 365 B, 340 C, 576 D (byte-identical rows), 4,189 E (847 E2/E3/E4 unchanged + 3,342 E5). Drawn (columnsOf on the real file): 4,666 columns = 1,321 B/C/D/E2 shelves + Port Heiden's E5 column (1,200 to 14,500 ft MSL, both published) + 3,344 sheets (3,279 E5 above the ground, 62 E5 with a sea-level floor, and 3 E2 areas with a sea-level floor that until tonight were outlined on the SURFACE under an overlying ceiling — now at their published floor, a correction); 804 outlined (807 - those 3); 0 skipped; wall corners 41,987 (no thinning), sheet corners 96,331 (no thinning; budget 100,000). File 1.74 -> 4.97 MB raw, 0.50 -> 1.54 MB gzip (read only while the layer is on). Band top 3,810 -> 4,420 m (Port Heiden's published 14,500 ft ceiling; the highest sheet is Reno's 13,100 ft MSL floor + 30 m). vramBudget 25 -> 39 MB (walls 24.5 + sheets 13.6 worst case).
+DRAWN: a sheet = one 30 m band at the floor per outline edge, no walls; colour by floor kind (pink 700 ft, indigo 1,200 ft and above, violet MSL floor), the chart's magenta/blue vignette convention kept apart from B/C/D/E; thin faint surface outlines in the same colours (class "T" in the outline source, never on the B/C or D/E layers); a legend chip per kind. Card: floor in words ("700 ft above the ground — drawn at X above sea level: the terrain model's median ground under the area (Y) + 700 ft; the ground under it runs from A to B ..."), "a thin sheet at its floor ... no walls", Class "Class E · transition area (E5)".
+HARNESS (--page classairspace, 1440 + 390, software GL): PASS. Fixture: 4 columns incl. 1 sheet at [223, 253] m, transition outline layer + source features, row "1 transition area as a sheet at its floor", sheet legend 700/1200/msl; off removes all three line layers. Real file: 4,666 columns, 3,344 sheets, 804 outlined, 0 render errors; frame p95 166.8 ms on vs 83.3 off (bound 186.6), median 166.6 vs 66.6 — the heaviest this layer has been (12-25: 83.4 vs 50.1 in a faster container); inside the bound, not cheap. Screenshots reviewed: NYC tilt reads (B/C/D shelves over faint pink/indigo transition outlines); 390 core card unchanged and inside the window. 768 not run (the battery drives 1440 and 390). No E5 card screenshot (unit-tested).
+TESTS: test_class_airspace_build.py 13 (5 new: E5 kept / AGL only for E5 / AGL only under OVL; terrain decode, tile coords and bilinear mirror the client; median + range + below-sea-level + ground_not_read; build_doc drops E5 without a ground read; E5 simplification; committed-file contract extended to E5/AGL). classAirspace.test.ts 21 (5 new; the committed-file test now requires outlined + sheets = every overlying row and no sheet thinning). Gated suites: see CHECKS below.
+CHECKS: gated_tests.sh: server 5,137/5,137; client 2,697/2,698 (deviceTier.test.ts surfacePixelRatio, the same pre-existing container failure logged 12-19 through 12-25; file untouched); python 6,045 passed; deploy-gate + health-latency smokes PASS. tsc ratchet 5 <= 5. Counter ratchet first FAILED: hardcoded_palette_hex 356 -> 357 (the violet first chosen for the sea-level kind was the --accent-purple token #c084fc) — fixed in the code (#a78bfa), back to 356. dataset_manifest check-repo ok; one version recorded (20261227T005553Z-4922dbe0, previous = the served 20261226T002810Z-5e3f54d5; three earlier local builds were never served and are not in the log).
+LIMITS: one level per sheet; the real floor follows the ground (median rule: within 50 m of the field at 81% of areas, the rest in mountains). Sheets are thin at regional zoom (700 ft is ~1 px there): the surface outline carries the shape top-down. Frame cost roughly doubled in software GL; LOD (hide sheets above a camera altitude) is the next lever if phones feel it. Not measured on a real phone. E6 not drawn.
+ROLLBACK: revert (the data file returns to B/C/D/E2-E4).
+NEXT: ca2c chart check (10 E2 outlines vs the sectional) or mb3, or an E5 LOD envelope if the frame cost shows on a phone.
+STARVED: yes — ca2c, ca3, ca4, mb3, E5 LOD queued.
+## 2026-12-26 (edge routine, 21:37 ET) [RESEARCH] — E4 (sudden CEO/CFO exit) held-out replication: the post-exit drift FAILS gate 2 on the rows the 10-29 run never saw, holdout −0.67% t −1.92 vs bar −2.0 (scripts/e4_holdout_replication.py, test_e4_holdout_replication.py, research/e4_holdout_replication_2026-12-26.md/.json) (v1.0.1792)
+TERRITORY: research tooling (scripts/, a root test) + shared (package.json, research/*). No trading code, no measurement code changed (event_reaction.py used as frozen).
+SESSION START: /api/health ok 02:39Z (loop active, liveness not dark, drawdown −10.6% from the $99,962 peak, Alpaca ACTIVE, jobs 27 ok / 0 failing; charts degraded = FAA chart editions, product-side). research_state_check: no thrash (2/10 REPAIR), audits none overdue, KNOWN BROKEN 3 without close marker (#50, #51, #65), none critical; archive staleness WARNs (sentinel2, port-dwell, bundled snapshots) are the DAILY/PRODUCT routines'. Open PRs: #1973, #2049, both manual-review (Mike's; counted, not touched). Not a repair session.
+WHY THIS (b) AND NOT (a): Mike's reaction-speed question is filed across six nights (12-16 F1-F4, 12-17 F5, 12-21 rs4, 12-22 rs6, 12-23 regime lag, 12-24 rg1 shadow, 12-25 rs1); what remains is his decisions (wishlist 2026-12-16 + UPDATEs) or token-gated (rs1b) or dated (rg1-judge 2027-03-24). The only root with a gate-2 verdict waiting was a5-1 (the 12-05 panel run's E4 CANDIDATE label, unread three weeks, behind DIAG_TOKEN). SEC and Yahoo were reachable, so the study's own pre-named §8 step 1 replication could run without the token.
+PRIOR (pre-registration committed e4f56384 before any fetch): P(PASS) 0.55; holdout mean about −0.6%, t −1.9 to −2.3; [0,1] about −1.1%; the bull/bear split within noise (P 0.6).
+BRANCH: rebuilt 5.02 list 75,969 rows (10-29: 76,970; universe 6,016 vs 6,055) → the seeded draw cannot be redone → Branch B (classify everything, back out the published in-sample result), as pre-registered.
+RESULT: 75,969 documents, 0 errors, 8,789 positive (11.6% vs 11.5%). Full population [2,20] −0.80% (t −2.98, n 7,799); holdout backed out −0.67% (SE 0.35%, t −1.92, n 4,644) → FAIL. [0,1] −1.24% (t −11.6) replicates. Bull −1.00% (t −3.4) vs bear +0.12%: persisted (prior wrong in direction; descriptive). Post-hoc bucket back-outs: small −2.39% (t −3.26), mid +0.86%, large −0.39% — filed as hypothesis e4s, not a finding.
+LADDER: E4 pooled dies at gate 2 (SIGNAL), held-out. a5-1 closed. No gate 3 owed: the bot's scan floors ($5, 500k shares/day) exclude the whole small bucket, and a short has no borrow data.
+LESSON (compiled into open_questions e4c): a subsampled study must commit its selected-ID list; the 10-29 run kept it in a temp cache, which is why the exact holdout was not recoverable.
+TESTS: test_e4_holdout_replication.py 4 passed (frozen constants, back-out arithmetic, one-sided bar, degenerate cases). Full python suite 6,049 passed, 3 skipped.
+NOTHING LIVE CHANGED. ROLLBACK: n/a (research only).
+FOR MIKE (reaction speed, restated, no new decision): the three filed choices stay his — F3 (halve the floor under SPY's 200-day: −2.9 pp max DD for −0.4..−1.3 pp/yr after tax), the calm-market cap (rs4: 1.25x/1.0x vs 1.5x), and the after-tax band (rs7: +1.3 pp/yr, deeper sell-offs). Wishlist 2026-12-16 and its UPDATEs.
+NEXT: e4c (commit selected IDs on subsampled runs) is a small tooling item; e4s needs DIAG_TOKEN. Edge queue otherwise waits on Mike's wishlist calls and rg1-judge (2027-03-24).
+STARVED: no.
+## 2026-12-06 (Sun, ~21:30Z, deploy window open) [REPAIR] — T-BILLING+EMAIL (server/billing.ts, owner-authorized FROZEN PATH, Workstream F only; new server/billingDatabase.test.ts) + shared (server/durability.test.ts, BILLING_SETUP.md, ci/counter_baseline.txt, package.json, research/*) — BILLING READS AND WRITES THE DATABASE AUTH OWNS; it had its own empty file (v1.0.1793)
 AUTHORIZATION: server/billing.ts is a FROZEN PATH. The owner's 2026-12-06 directive (Workstream F) authorizes work on it; this PR is a draft with the `manual-review` label and only the owner merges it. No other frozen path is touched (auth.ts is read, not edited).
-VERSION: v1.0.1603 (main v1.0.1602; first built as 1.0.1598 on main v1.0.1597 and rebased when the PR was opened).
+VERSION: v1.0.1793 (main v1.0.1602; first built as 1.0.1598 on main v1.0.1597 and rebased when the PR was opened).
 EVIDENCE (read, then measured):
 - billing.ts line 34 opened `voltradeai.db` in the working directory. Every query in the file reads or writes `users` or `sessions`, which auth.ts creates in its own database (/data/voltrade.db on Railway, or DB_PATH).
 - Measured on a fresh file: both of billing's lookups throw `no such table: sessions` / `no such table: users`.

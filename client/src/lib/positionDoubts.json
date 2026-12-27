@@ -1,0 +1,67 @@
+{
+ "_doc": "Written by scripts/position_audit.py; do not edit. A listed marker stands on land in a different state than its own record names: drawn faded, card says the location is uncertain.",
+ "inputs": {
+  "client/public/tiles/dams.pmtiles": "438b62e34863e638",
+  "client/public/tiles/comm_towers.pmtiles": "78580b6eadddc009",
+  "client/public/tiles/wind_turbines.pmtiles": "b2caec74bdab0df5",
+  "datacore/gem/iron_steel_plants.json": "097b37b5e6280df7"
+ },
+ "checked": {
+  "dams": 92521,
+  "comm_towers": 160607,
+  "wind_turbines": 77839,
+  "iron_steel_plants": 1293
+ },
+ "doubts": {
+  "dams": {
+   "TX05573": "TX",
+   "TX06381": "TX",
+   "TX06748": "TX",
+   "VT00385": "VT",
+   "WV02502": "WV"
+  },
+  "comm_towers": {
+   "1000165": "IN",
+   "1007240": "NY",
+   "1008878": "NC",
+   "1009400": "AZ",
+   "1018142": "GA",
+   "1029242": "KS",
+   "1035480": "IL",
+   "1043234": "TX",
+   "1053434": "NC",
+   "1054426": "AL",
+   "1060771": "GA",
+   "1203835": "AR",
+   "1204978": "TX",
+   "1205908": "CA",
+   "1207975": "TX",
+   "1210082": "TX",
+   "1210593": "IA",
+   "1210940": "KY",
+   "1211117": "IN",
+   "1218104": "IN",
+   "1221238": "LA",
+   "1221998": "CA",
+   "1225472": "GA",
+   "1234018": "KY",
+   "1234281": "OH",
+   "1242531": "IN",
+   "1248742": "GA",
+   "1249001": "KY",
+   "1250340": "WV",
+   "1250534": "NC",
+   "1260660": "KY",
+   "1274354": "NC",
+   "1275204": "KY",
+   "1281291": "MO"
+  },
+  "wind_turbines": {}
+ },
+ "gem": {
+  "iron_steel_plants": {
+   "P100001064479": "Amir Azerbaijan Steel plant",
+   "P100001047682": "Hyundai Steel Louisiana plant"
+  }
+ }
+}

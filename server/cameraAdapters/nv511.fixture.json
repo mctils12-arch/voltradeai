@@ -1,0 +1,45 @@
+{
+ "_fixture_note": "documented JSON sample from the site's /help/endpoint/cameras page, read 2026-12-16 (a trailing comma in the published sample removed); no developer key in the session, so NOT a live pull",
+ "cameras": [
+  {
+   "Id": 1206,
+   "Source": "Cameleon",
+   "SourceId": "8841",
+   "Roadway": "Ann Rd & Commerce St",
+   "Direction": "Unknown",
+   "Latitude": 36.26138,
+   "Longitude": -115.14415,
+   "Location": null,
+   "SortOrder": 0,
+   "Views": [
+    {
+     "Id": 2362,
+     "Url": "https://www.nvroads.com/map/Cctv/2362",
+     "Status": "Enabled",
+     "Description": "",
+     "VideoUrl": "https://d1wse1.its.nv.gov:443/vegasxcd01/e2095a9e-bdc1-4dd2-95ba-bdf4bdb11f6e_lvflirxcd01_eoc.stream/playlist.m3u8"
+    }
+   ]
+  },
+  {
+   "Id": 1207,
+   "Source": "Cameleon",
+   "SourceId": "8842",
+   "Roadway": "Bermuda & George Crockett",
+   "Direction": "Unknown",
+   "Latitude": 36.0611,
+   "Longitude": -115.1545,
+   "Location": null,
+   "SortOrder": 0,
+   "Views": [
+    {
+     "Id": 2363,
+     "Url": "https://www.nvroads.com/map/Cctv/2363",
+     "Status": "Enabled",
+     "Description": "",
+     "VideoUrl": "https://d1wse1.its.nv.gov:443/vegasxcd01/357af00e-104a-4053-b688-dd4ba6ad5b6b_lvflirxcd01_eoc.stream/playlist.m3u8"
+    }
+   ]
+  }
+ ]
+}

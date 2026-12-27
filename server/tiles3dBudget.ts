@@ -29,10 +29,10 @@ export interface RootRow { day: string; month: string; at: string; note?: string
 // Still durable: DATA_DIR/"/data" on the Railway volume, /tmp fallback locally
 // — process.cwd() alone is wiped on every redeploy, which would silently
 // reset this guard's caps.
-function tiles3dStateDir(env: NodeJS.ProcessEnv = process.env): string {
+export function tiles3dStateDir(env: NodeJS.ProcessEnv = process.env): string {
   return env.DATA_DIR || (fs.existsSync("/data") ? "/data/voltrade" : "/tmp");
 }
-const LEDGER = path.join(tiles3dStateDir(), "tiles3d_root_ledger.jsonl");
+export const LEDGER = path.join(tiles3dStateDir(), "tiles3d_root_ledger.jsonl");
 
 /** UTC calendar day "YYYY-MM-DD" for a timestamp (ms). Pure. */
 export function utcDay(ms: number): string {

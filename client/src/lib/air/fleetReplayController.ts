@@ -24,6 +24,25 @@
 //    FULL-fidelity archived tracks, and flies the camera to their midpoint;
 //    pairs inside the minima at the playhead get a connector + a live
 //    separation readout (≈, from the displayed interpolation).
+//  - ONE-TRACK FOCUS (focusTrack, 2026-12-06, for "Replay this flight"):
+//    the same highlight + dim and full-LOD priority for a single track, and
+//    a camera flight to its head at the playhead. Exclusive with the pair
+//    focus: setting either clears the other.
+//  - THE FOCUSED FLIGHT IS ALWAYS THERE (2026-12-08, "Replay this flight"):
+//    the window read only holds a track's fixes INSIDE the camera's query
+//    box (server/aircraftWindow.ts clips by bbox, decimates by step and keeps
+//    the busiest hexes), so a long flight is cut to the part on screen — or
+//    missing — once the camera flies to its head. A focused aircraft track is
+//    therefore read on its own over the whole replay range (the single-hex
+//    track endpoint, receive-stamped like the window, max 2000 fixes) and
+//    held as an override: every later window read keeps it whole, placed
+//    ahead of the fleet so the feature cap can never drop it.
+//  - THE FOCUSED SHIP TOO (2026-12-10, "Replay this voyage"): a vessels
+//    focus reads the ship's own archived track over the range the same way
+//    (GET /api/data/track/vessels/:mmsi?from=&to=, our vessel archive only,
+//    newest 2000 fixes), with the vessel archive's own gap rule
+//    (VESSEL_TRACK_GAP_SEC): a coverage hole stays a hole on screen. Before
+//    this a vessels focus highlighted only what the window read clipped.
 //
 // Law I: NO map.on(...) subscriptions at all — the camera is polled inside
 // the one rAF loop. Law IV: dispose() unregisters frame callbacks, aborts
@@ -34,6 +53,7 @@ import type maplibregl from "maplibre-gl";
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
+import { M_PER_NM } from "../units.ts";
 import {
   cameraQueryBBox, cameraEye, needsRefetch, bboxParam, metersPerPixel, CameraTargetTracker,
   type BBox, type CameraPose, type QueryBoxes,
@@ -41,7 +61,7 @@ import {
 import {
   prepareFleet, trackFromPoints, spliceOverride, headAt, assignLods, fixIndexAtOrBefore, eyeDistanceKm, trackScore,
   decimateIdx, buildFleetVerts, pointsPerTrack, fleetBudgetForTier, headColor, mercX, mercY,
-  FLEET_FETCH_MAX, FLEET_TRAIL_SEC, HEAD_STRIDE, CURTAIN_BELOW_TERRAIN_M,
+  FLEET_FETCH_MAX, FLEET_TRAIL_SEC, HEAD_STRIDE, CURTAIN_BELOW_TERRAIN_M, FLEET_GAP_SEC, VESSEL_TRACK_GAP_SEC,
   LOD_FULL, LOD_THIN, LOD_HEAD, LOD_HIDDEN,
   type FleetTrack, type Head, type WindowHexIn, type FleetBudget,
 } from "./fleetModel.ts";
@@ -80,6 +100,12 @@ export interface ReplayState {
   lod: { full: number; thin: number; headOnly: number; hidden: number; tracks: number };
   focusKey: string | null;
   focusFullRes: "loading" | "ok" | "failed" | null;
+  /** archived fixes held for a focused aircraft or vessel track over the
+   *  whole range (focusTrack's own read); null when none is held */
+  focusTrackFixes?: number | null;
+  /** the focused track's read hit the server's 2000-fix cap (a vessel read
+   *  keeps the NEWEST 2000, so the start of the range is not drawn) */
+  focusTrackCapped?: boolean;
   playing: boolean;
 }
 
@@ -107,6 +133,8 @@ const LOD_TICK_MS = 250;
 const MIN_FETCH_INTERVAL_MS = 400;
 const STATE_THROTTLE_MS = 120;
 const FULLRES_PAD_SEC = 1800;
+/** the single-track read's server cap (routes.ts / aircraftFlightTrack.ts) */
+const TRACK_READ_MAX = 2000;
 const CONN_WIDTH_PX = 2.5;
 interface GeomCacheEntry { key: string; verts: Float32Array }
 
@@ -116,6 +144,23 @@ export interface FleetReplayDebug {
   failed(): boolean;
   draws(): { drawnFrames: number; failStreak: number };
   lod(): ReplayState["lod"];
+  /** the one-track focus as drawn: id, its slot and the highlight uniform,
+   *  whether it is in the fleet, and the fixes/time span the fleet holds */
+  focus(): FocusDebug;
+}
+
+export interface FocusDebug {
+  id: string | null;
+  slot: number | null;
+  hlA: number;
+  inFleet: boolean;
+  fixes: number;
+  firstT: number | null;
+  lastT: number | null;
+  /** the whole-range read: wanted | loading | ok | empty | failed | null */
+  load: string | null;
+  /** honest gaps in the focused track as drawn (holes never bridged) */
+  gaps: number;
 }
 
 /** soft failures the replay tolerates (teardown races, style reloads, a
@@ -179,8 +224,14 @@ export class FleetReplayController {
   private lastEmittedTarget = NaN;
 
   private focus: CloseApproachEntry | null = null;
+  /** the one-track focus (focusTrack); exclusive with `focus` */
+  private focusTrackId: string | null = null;
+  /** focusTrack asked for a flight before the track was in the fleet */
+  private pendingTrackFly = false;
   private focusFullRes: ReplayState["focusFullRes"] = null;
   private focusAc: AbortController | null = null;
+  /** focusTrack's whole-range read of the focused aircraft track */
+  private trackLoad: { id: string; kind: ReplayKind; from: number; to: number; state: "wanted" | "loading" | "ok" | "empty" | "failed" } | null = null;
   private connShown = false;
   private labelRoot: HTMLDivElement | null = null;
   private labelPool: HTMLDivElement[] = [];
@@ -231,6 +282,7 @@ export class FleetReplayController {
       failed: () => this.layer.getRenderFailed(),
       draws: () => this.layer.getDrawStats(),
       lod: () => this.state.lod,
+      focus: () => this.focusDebug(),
     };
     if (opts.debugHook !== false) {
       (globalThis as { __vtFleetReplay?: FleetReplayDebug }).__vtFleetReplay = dbg;
@@ -260,6 +312,7 @@ export class FleetReplayController {
     this.fetched = null;
     this.forceFetch = true;
     if (kindChanged) this.clearFocus();
+    else if (this.focusTrackId != null) this.wantTrackLoad(this.focusTrackId);
     this.playing = false;
     this.playTarget = this.playValue = q.toSec;
     this.emitPlayhead(true);
@@ -294,6 +347,15 @@ export class FleetReplayController {
    *  fidelity tracks for the pair, camera to their midpoint */
   focusApproach(ca: CloseApproachEntry | null): void {
     if (!ca) { this.clearFocus(); return; }
+    const hadTrack = this.focusTrackId != null;
+    this.focusTrackId = null;
+    this.pendingTrackFly = false;
+    this.trackLoad = null;
+    if (hadTrack && this.overrides.size) {
+      // the focused flight's whole-range track was not window data: drop it
+      this.overrides.clear();
+      this.rebuildFleet();
+    }
     this.focus = ca;
     this.playing = false;
     const tSec = ca.t / 1000;
@@ -307,7 +369,46 @@ export class FleetReplayController {
     this.lastPlayValueDrawn = NaN; // re-color heads + connectors next frame
   }
 
+  /**
+   * Focus ONE track ("Replay this flight"): it is highlighted, every other
+   * track is dimmed, it keeps full detail whatever the budget, and (unless
+   * `fly: false`) the camera flies to its head at the playhead — once the
+   * track is in the fleet if it is not yet. `id` is the track id the window
+   * read returns (the ICAO hex for aircraft, the MMSI for vessels), matched
+   * case-insensitively. null clears. Clears a close-approach focus.
+   */
+  focusTrack(id: string | null, opts: { fly?: boolean } = {}): void {
+    if (!id) { this.clearFocus(); return; }
+    if (this.focus) this.clearFocus();
+    const prev = this.focusTrackId;
+    this.focusTrackId = this.resolveTrackId(id);
+    if (prev != null && prev !== this.focusTrackId && this.overrides.size) {
+      // another track was focused: its whole-range override goes
+      this.focusAc?.abort();
+      this.overrides.clear();
+      this.rebuildFleet();
+    }
+    this.wantTrackLoad(this.focusTrackId);
+    const st = this.trackLoad?.state;
+    this.patchState({
+      focusKey: `track:${this.focusTrackId}`,
+      focusFullRes: st == null ? null : st === "ok" ? "ok" : st === "empty" || st === "failed" ? "failed" : "loading",
+    });
+    this.pendingTrackFly = opts.fly !== false;
+    if (this.pendingTrackFly) this.tryFlyToTrack();
+    this.applyHighlight();
+    this.geometryDirty = true;
+    this.lastLodTick = -Infinity;
+    this.lastPlayValueDrawn = NaN; // re-color heads next frame
+  }
+
+  /** the focused track id, or null (a pair focus is not a track focus) */
+  getFocusedTrack(): string | null { return this.focusTrackId; }
+
   clearFocus(): void {
+    this.focusTrackId = null;
+    this.trackLoad = null;
+    this.pendingTrackFly = false;
     this.focus = null;
     this.focusAc?.abort();
     this.focusAc = null;
@@ -317,7 +418,7 @@ export class FleetReplayController {
       this.rebuildFleet();
     }
     this.layer.setUniforms({ hlA: -1, hlB: -1 });
-    this.patchState({ focusKey: null, focusFullRes: null });
+    this.patchState({ focusKey: null, focusFullRes: null, focusTrackFixes: null, focusTrackCapped: false });
     this.geometryDirty = true;
     this.lastLodTick = -Infinity;
     this.lastPlayValueDrawn = NaN;
@@ -358,9 +459,16 @@ export class FleetReplayController {
     return { widthPx: el.clientWidth || 1, heightPx: el.clientHeight || 1 };
   }
 
-  /** STREAM: camera TARGET → query box → (maybe) one abortable window read */
+  /** STREAM: the window read, then a wanted whole-range track read (after
+   *  it, so a focus set with the query never delays the fleet's own read) */
   private streamTick(now: number): void {
     if (this.disposed || !this.query) return;
+    this.streamWindow(now);
+    if (this.trackLoad?.state === "wanted") this.startTrackLoad();
+  }
+
+  /** camera TARGET → query box → (maybe) one abortable window read */
+  private streamWindow(now: number): void {
     const pose = this.readPose();
     let target = this.tracker.update(pose, now);
     if (this.forceFetch) target = target ?? pose;
@@ -494,8 +602,11 @@ export class FleetReplayController {
       merged.push(o ?? tr);
       seen.add(tr.id);
     }
-    this.overrides.forEach((o, id) => { if (!seen.has(id)) merged.push(o); });
-    this.tracks = merged.slice(0, maxFeatures);
+    // an override the window read does not hold (a focused flight outside the
+    // query box) goes FIRST, so the feature cap below can never drop it
+    const extra: FleetTrack[] = [];
+    this.overrides.forEach((o, id) => { if (!seen.has(id)) extra.push(o); });
+    this.tracks = extra.concat(merged).slice(0, maxFeatures);
     this.idIndex = new Map(this.tracks.map((tr, i) => [tr.id, i]));
     for (const tr of this.tracks) {
       if (!this.slotOf.has(tr.id)) this.slotOf.set(tr.id, this.nextSlot++);
@@ -510,10 +621,56 @@ export class FleetReplayController {
     const live = new Set(this.tracks.map((tr) => tr.id));
     this.geomCache.forEach((_v, k) => { if (!live.has(k.split("|")[0])) this.geomCache.delete(k); });
     setGauge("fleetReplay.tracks", this.tracks.length);
+    // a track focus set before its track was in the fleet: resolve the id's
+    // spelling, highlight its slot, and take the camera flight now
+    if (this.focusTrackId != null) {
+      this.focusTrackId = this.resolveTrackId(this.focusTrackId);
+      this.tryFlyToTrack();
+      this.applyHighlight();
+    }
   }
 
   private isFocused(id: string): boolean {
+    if (this.focusTrackId != null) return id === this.focusTrackId;
     return !!this.focus && (this.focus.a === id || this.focus.b === id);
+  }
+
+  /** a focus of either kind is on: the rest of the fleet is dimmed */
+  private hasFocus(): boolean {
+    return !!this.focus || this.focusTrackId != null;
+  }
+
+  /** the fleet's own spelling of a track id (window ids are as served) */
+  private resolveTrackId(id: string): string {
+    if (this.idIndex.has(id)) return id;
+    const lo = id.toLowerCase();
+    for (const k of this.idIndex.keys()) if (k.toLowerCase() === lo) return k;
+    return lo;
+  }
+
+  /** fly to the focused track's head at the playhead, once it is in the fleet */
+  private tryFlyToTrack(): void {
+    if (!this.pendingTrackFly || this.focusTrackId == null) return;
+    const id = this.resolveTrackId(this.focusTrackId);
+    const i = this.idIndex.get(id);
+    if (i == null) return; // not in the fleet yet: rebuildFleet retries
+    this.focusTrackId = id;
+    const tr = this.tracks[i];
+    const h = this.heads[i] ?? headAt(tr, this.playTarget);
+    const k = fixIndexAtOrBefore(tr, this.playTarget);
+    const lat = h ? h.lat : k >= 0 ? tr.lat[k] : tr.lat[0];
+    const lon = h ? h.lon : k >= 0 ? tr.lon[k] : tr.lon[0];
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    this.pendingTrackFly = false;
+    const zoom = Math.max(this.map.getZoom(), 9);
+    const pitch = Math.max(this.map.getPitch(), 55);
+    const bearing = this.map.getBearing();
+    const duration = 1400;
+    this.tracker.setExplicitTarget({ lon, lat, zoom, pitch, bearing }, this.loop.now(), duration + 200);
+    const offset = framingOffset(this.map.getContainer(), this.getObstruction?.() ?? null);
+    try {
+      this.map.easeTo({ center: [lon, lat], zoom, pitch, bearing, duration, offset, easing: (x: number) => springEase(x) });
+    } catch (e) { noteSoftFailure("easeTo", e); }
   }
 
   /** returns true when class membership changed */
@@ -621,6 +778,10 @@ export class FleetReplayController {
   }
 
   private applyHighlight(): void {
+    if (this.focusTrackId != null) {
+      this.layer.setUniforms({ hlA: this.slotOf.get(this.focusTrackId) ?? -1, hlB: -1 });
+      return;
+    }
     if (!this.focus) { this.layer.setUniforms({ hlA: -1, hlB: -1 }); return; }
     this.layer.setUniforms({
       hlA: this.slotOf.get(this.focus.a) ?? -1,
@@ -634,7 +795,7 @@ export class FleetReplayController {
     if (this.headInst.length < need) this.headInst = new Float32Array(Math.max(need, HEAD_STRIDE * 64));
     const { altScale } = this.terrainState();
     const lift = 30 * altScale;
-    const hlOn = !!this.focus;
+    const hlOn = this.hasFocus();
     let c = 0;
     for (let i = 0; i < n && c < this.budget.heads; i++) {
       if (this.lods[i] > LOD_HEAD) continue;
@@ -772,8 +933,8 @@ export class FleetReplayController {
     // ~30 km apart: frame BOTH positions at that instant (and at t), with room
     const a60 = ia != null ? headAt(this.tracks[ia], tSec - 60) : null;
     const b60 = ib != null ? headAt(this.tracks[ib], tSec - 60) : null;
-    const sep60M = a60 && b60 ? liveSeparation(a60, b60).horizNm * 1852 : 0;
-    const spanM = Math.max(30_000, 1.8 * Math.max(sep60M, ca.horizNm * 1852));
+    const sep60M = a60 && b60 ? liveSeparation(a60, b60).horizNm * M_PER_NM : 0;
+    const spanM = Math.max(30_000, 1.8 * Math.max(sep60M, ca.horizNm * M_PER_NM));
     // zoom whose viewport width spans spanM: mpp(z) = mpp(0) / 2^z
     const zoom = Math.max(5, Math.min(13, Math.log2((metersPerPixel(ca.lat, 0) * vp.widthPx) / spanM)));
     const pitch = 55;
@@ -789,6 +950,74 @@ export class FleetReplayController {
     } catch (e) { noteSoftFailure("easeTo", e); }
   }
 
+  /** ask for the focused track (a plane, or a ship) over the whole replay
+   *  range (once per id + kind + range; the read starts on the next STREAM tick) */
+  private wantTrackLoad(id: string): void {
+    const q = this.query;
+    if (!q || (q.kind !== "aircraft" && q.kind !== "vessels")) { this.trackLoad = null; return; }
+    const t = this.trackLoad;
+    if (t && t.id === id && t.kind === q.kind && t.from === q.fromSec && t.to === q.toSec && t.state !== "failed") return;
+    this.trackLoad = { id, kind: q.kind, from: q.fromSec, to: q.toSec, state: "wanted" };
+  }
+
+  private startTrackLoad(): void {
+    const tl = this.trackLoad;
+    if (!tl) return;
+    tl.state = "loading";
+    this.focusAc?.abort();
+    const ac = new AbortController();
+    this.focusAc = ac;
+    this.patchState({ focusFullRes: "loading" });
+    // aircraft — time=receive: the window tracks carry the archive's receive
+    // stamps; max=2000: the server's limit, evenly thinned past it (takeoff
+    // and the newest fix always kept — server/aircraftFlightTrack.ts).
+    // vessels — the archive row time, as the vessel window read uses; the
+    // server keeps the NEWEST 2000 fixes (server/aircraftTrips.ts fullTrackAsync).
+    const url = tl.kind === "vessels"
+      ? `/api/data/track/vessels/${encodeURIComponent(tl.id)}?from=${tl.from}&to=${tl.to}`
+      : `/api/data/track/aircraft/${encodeURIComponent(tl.id)}?from=${tl.from}&to=${tl.to}&time=receive&max=2000`;
+    this.fetchImpl(url, { signal: ac.signal })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`track ${r.status}`))))
+      .then((d: { points?: Array<{ t: number; la: number; lo: number; al?: number | null }> }) => {
+        if (this.disposed || ac.signal.aborted || this.trackLoad !== tl) return;
+        const id = this.resolveTrackId(tl.id);
+        const base = this.baseTracks.find((tr) => tr.id === id);
+        const pts = (Array.isArray(d.points) ? d.points : []).filter((p) =>
+          Number.isFinite(p.t) && Number.isFinite(p.la) && Number.isFinite(p.lo) && p.t >= tl.from && p.t <= tl.to);
+        const tr = pts.length ? trackFromPoints(id, base?.label || id, pts, tl.kind === "vessels" ? VESSEL_TRACK_GAP_SEC : FLEET_GAP_SEC) : null;
+        if (!tr || tr.n === 0) {
+          // nothing archived in the range: keep the window's own track (if any) and say so
+          tl.state = "empty";
+          this.patchState({ focusFullRes: "failed", focusTrackFixes: 0, focusTrackCapped: false });
+          return;
+        }
+        tl.state = "ok";
+        this.overrides.clear();
+        this.overrides.set(id, tr);
+        this.rebuildFleet();
+        this.applyHighlight();
+        this.patchState({ focusFullRes: "ok", focusTrackFixes: tr.n, focusTrackCapped: tl.kind === "vessels" && (d.points?.length ?? 0) >= TRACK_READ_MAX });
+      })
+      .catch((e: unknown) => {
+        if ((e as { name?: string })?.name === "AbortError" || this.disposed || this.trackLoad !== tl) return;
+        tl.state = "failed";
+        noteSoftFailure("trackLoad", e);
+        this.patchState({ focusFullRes: "failed" });
+      });
+  }
+
+  private focusDebug(): FocusDebug {
+    const id = this.focusTrackId;
+    const i = id != null ? this.idIndex.get(id) : undefined;
+    const tr = i != null ? this.tracks[i] : null;
+    return {
+      id, slot: id != null ? this.slotOf.get(id) ?? null : null, hlA: this.layer.getUniforms().hlA,
+      inFleet: !!tr, fixes: tr ? tr.n : 0, firstT: tr && tr.n ? tr.t[0] : null, lastT: tr && tr.n ? tr.t[tr.n - 1] : null,
+      load: this.trackLoad ? this.trackLoad.state : null,
+      gaps: tr ? tr.gapBefore.reduce((n, g) => n + g, 0) : 0,
+    };
+  }
+
   private loadFullRes(ca: CloseApproachEntry): void {
     const q = this.query;
     if (!q || q.kind !== "aircraft") return;
@@ -801,7 +1030,10 @@ export class FleetReplayController {
     const from = Math.max(q.fromSec, tSec - FULLRES_PAD_SEC);
     const to = Math.min(q.toSec, tSec + FULLRES_PAD_SEC);
     const one = (hex: string, label: string | undefined) =>
-      this.fetchImpl(`/api/data/track/aircraft/${encodeURIComponent(hex)}?from=${from}&to=${to}`, { signal: ac.signal })
+      // time=receive: these fixes are spliced into the window tracks, which carry
+      // the archive's receive stamps; max=2000: the full-res hour is not thinned
+      // to the card's default (server/aircraftFlightTrack.ts, 2026-12-06)
+      this.fetchImpl(`/api/data/track/aircraft/${encodeURIComponent(hex)}?from=${from}&to=${to}&time=receive&max=2000`, { signal: ac.signal })
         .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`track ${r.status}`))))
         .then((d: { points?: Array<{ t: number; la: number; lo: number; al?: number | null }> }) =>
           trackFromPoints(hex, label || hex, Array.isArray(d.points) ? d.points : []));

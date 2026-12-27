@@ -91,7 +91,7 @@
   ],
   "GET /api/data/plates/cycle/:cycle/:airport/:pdf": [
    "surfaced",
-   "the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06"
+   "the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06; since 2026-12-09 every answer carries X-Not-For-Navigation (and the PDF and redirect X-FAA-Cycle + X-FAA-Cycle-Effective), and the selected procedure shows 'NOT FOR NAVIGATION · d-TPP <cycle> · effective <from> – <to>' beside View plate / Open PDF (data-vt-plate-notice)"
   ],
   "GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef": [
    "surfaced",
@@ -105,21 +105,9 @@
    "plumbing",
    "internal scope list for the world feed"
   ],
-  "GET /api/data/3dtiles/status": [
-   "plumbing",
-   "3D tiles proxy status (key-gated provider, not enabled)"
-  ],
-  "GET /api/data/3dtiles/root": [
-   "plumbing",
-   "as above"
-  ],
-  "GET /api/data/3dtiles/proxy": [
-   "plumbing",
-   "as above"
-  ],
   "GET /api/data/aircraft/hexes": [
    "plumbing",
-   "internal lookup"
+   "internal lookup for scripts/build_entity_spine.py; built in the background, 503 warming until the first archive pass"
   ],
   "GET /api/data/query": [
    "partial",
@@ -184,6 +172,14 @@
   "GET /api/data/aircraft/track/:hex": [
    "partial",
    "A plane's flown track with altitude, speed and vertical rate at each point. Built for the mobile app (contract section 3). CORRECTED 2026-11-20 (was 'missing'): the web draws a plane's track from the older /api/data/track route. Not shown on the web: this route's per-point vertical rate, which altitude each point is, and its list of coverage gaps."
+  ],
+  "GET /api/data/polar/status": [
+   "plumbing",
+   "What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10)."
+  ],
+  "GET /api/data/disruptions": [
+   "missing",
+   "RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet."
   ]
  },
  "probes": {
@@ -245,7 +241,7 @@
   ],
   "regime_counterfactual": [
    "surfaced",
-   "What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual."
+   "What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual. Since 2026-12-24 (rg1) the same line counts the stock sizing decisions blocked at exposure 0 that the risk budget would have sized (a shadow test, judged after 2027-03-24)."
   ],
   "tax": [
    "surfaced",
@@ -417,7 +413,7 @@
   ],
   "form4_completeness": [
    "partial",
-   "Per-day completeness of the Form 4 archive. CORRECTED 2026-11-21: the Form 4 page has shown each filed day against EDGAR's index since 2026-11-18 (complete / partial / sample, through /api/data/insider/history). Not on a page: the nightly pass's own last run and the refill's progress. 2026-11-24: `poll` gained `via_submission` and `first_error` (counts and a file-and-status wording, no filing named); probe only. Placement: one line under the Form 4 page header."
+   "Per-day completeness of the Form 4 archive. CORRECTED 2026-11-21: the Form 4 page has shown each filed day against EDGAR's index since 2026-11-18 (complete / partial / sample, through /api/data/insider/history). Not on a page: the nightly pass's own last run and the refill's progress. 2026-11-24: `poll` gained `via_submission` and `first_error` (counts and a file-and-status wording, no filing named); probe only. 2026-12-10: a day EDGAR published no form index for is read from its company index; days and ledger rows carry `index_source`, and the detail names \"index: form/company\" and \"N day(s) not published yet\"; probe only. Placement: one line under the Form 4 page header."
   ],
   "xbrl_frames": [
    "surfaced",
@@ -425,7 +421,15 @@
   ],
   "filings13f_completeness": [
    "partial",
-   "13F page: since 2026-11-21 the page asks by filed day and each day's line states it against EDGAR's index (complete / partial / sample, through /api/data/filings13f/history). Not on a page: the nightly pass's own last run and how far back the archive is complete. Placement: one line under the 13F page header."
+   "13F page: since 2026-11-21 the page asks by filed day and each day's line states it against EDGAR's index (complete / partial / sample, through /api/data/filings13f/history). Not on a page: the nightly pass's own last run and how far back the archive is complete. 2026-12-10: a day EDGAR published no form index for is read from its company index (proven row-equal); ledger rows carry `index_source` and the detail names \"index: form/company\" and \"N day(s) not published yet\"; probe only. Placement: one line under the 13F page header."
+  ],
+  "r2_archive": [
+   "plumbing",
+   "An operator's independent check of the R2 cold tier: a LIST diffed both ways against the offload and permanent-tier ledgers, and a sha256 and line-count read-back of up to 5 objects. It gates storage-rule changes; the user-facing figure (what R2 holds) is already in the /data map's Data quality view (client/src/pages/qualityDashboard.tsx) through /api/data/archive/offload-status."
+  ],
+  "vessel_history": [
+   "plumbing",
+   "An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature."
   ],
   "archive_day_counts": [
    "partial",

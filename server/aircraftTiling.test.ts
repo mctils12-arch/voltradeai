@@ -392,7 +392,8 @@ test("express e2e: bbox tiles the viewport, no bbox stays a single legacy query"
 // ── wiring pins: routes.ts actually runs on these building blocks ──────────
 
 test("routes.ts wiring: aircraft route uses planDiscs/fetchDiscs/tilingEnvelope with the bbox opt-in gate", () => {
-  const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
+  const src = fs.readFileSync(path.join(here, "routes.ts"), "utf8")
+    + "\n" + fs.readFileSync(path.join(here, "aircraftViewportRoute.ts"), "utf8"); // the aircraft viewport route moved to aircraftViewportRoute.ts (2026-12-06): both files are read
   assert.ok(src.includes('from "./aircraftTiling"'), "tiling module not imported");
   assert.ok(src.includes("planDiscs(lamin, lamax, lomin, lomax, tiled ? MAX_DISCS_PER_REFRESH : 1)"),
     "fetchAircraft must plan discs, capped for tiled requests and single for legacy");

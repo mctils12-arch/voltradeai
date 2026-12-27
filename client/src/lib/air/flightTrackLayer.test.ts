@@ -178,7 +178,7 @@ test('tail builder emits the same layout from one from→to pair', () => {
 
 test('shader contract pins: projectTileFor3D, GLOBE far-side fragment discard, wall rim exemption', () => {
   const vs = FT_VERT_SRC('/*prelude*/', '#define GLOBE');
-  assert.ok(vs.includes('projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y))'), 'true-altitude projection');
+  assert.ok(vs.includes('vtProject3D(a_pos.xy, a_pos.z)'), 'true-altitude projection');
   assert.ok(vs.includes('0.998001'), 'far-side cull constant (OCCLUSION_RADIUS²)');
   assert.ok(vs.includes('v_cull'), 'cull flagged to the fragment stage, vertices never snapped');
   assert.ok(FT_FRAG_SRC.includes('discard'), 'fragment discard');
@@ -186,7 +186,7 @@ test('shader contract pins: projectTileFor3D, GLOBE far-side fragment discard, w
   const mvs = FT_MARKER_VERT_SRC('/*prelude*/', '');
   assert.ok(mvs.includes('mix(u_groundZ, u_altZ, a_altFrac)'), 'marker drop line spans ground→altitude');
   // 2026-10-13: the replay glyph follows the projected 3D path like airLayer
-  assert.ok(mvs.includes('projectTileFor3D(u_anchor + stepXY, vtProjElev(baseZ + stepZ, u_anchor.y + stepXY.y))'),
+  assert.ok(mvs.includes('vtProject3D(u_anchor + stepXY, baseZ + stepZ)'),
     'marker nose = projected path direction (heading + climb)');
   assert.ok(mvs.includes('u_climbZ * a_altFrac'), 'climb lifts the ahead point at the glyph end only');
   assert.ok(mvs.indexOf('fwd = vec2(sin(u_rot), cos(u_rot))') > mvs.indexOf('fwd = normalize(dScr)'),
@@ -350,4 +350,17 @@ test('selected track at EVERY zoom: no depth test on either path; ribbons never 
   const vs = FT_VERT_SRC('', '');
   assert.match(vs, /uniform float u_minWidthPx;/);
   assert.match(vs, /float widthPx = max\(a_ext\.z, u_minWidthPx\);/);
+});
+
+test('withoutRepaint: tail and marker updates inside it ask MapLibre for no frame; outside it they do (2026-12-15)', () => {
+  const layer = new FlightTrackLayer();
+  let repaints = 0;
+  (layer as unknown as { map: { triggerRepaint(): void } }).map = { triggerRepaint: () => { repaints++; } };
+  layer.setMarker(null);
+  assert.equal(repaints, 1);
+  layer.withoutRepaint(() => { layer.setMarker(null); layer.setTail(null); });
+  assert.equal(repaints, 1, 'riding the frames the map draws anyway: no frame requested');
+  assert.throws(() => layer.withoutRepaint(() => { throw new Error('x'); }));
+  layer.setTail(null);
+  assert.equal(repaints, 2, 'the hold is released even when the update throws');
 });

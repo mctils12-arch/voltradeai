@@ -16,6 +16,26 @@ export interface InteractiveMap {
   getCanvas(): { style: { cursor: string } };
 }
 
+// CLICK-TARGET REGISTRY (2026-12-10, "click a line and it tells you what it
+// is"): every layer handler bound here is also recorded per map, so the
+// tolerant line picker (lib/linePick.ts) can hand a near-miss on a 1px line
+// to the SAME handler an exact hit would have reached — one card per layer,
+// never a second describer drifting from the first.
+const clickTargets = new WeakMap<object, Map<string, (e: unknown) => void>>();
+
+/** record `handler` as the click target for `layerId` on `map` */
+export function registerClickTarget(map: object, layerId: string, handler: (e: unknown) => void): () => void {
+  let m = clickTargets.get(map);
+  if (!m) { m = new Map(); clickTargets.set(map, m); }
+  m.set(layerId, handler);
+  return () => { if (m!.get(layerId) === handler) m!.delete(layerId); };
+}
+
+/** the click handler a layer registered, or undefined */
+export function clickTargetFor(map: object, layerId: string): ((e: unknown) => void) | undefined {
+  return clickTargets.get(map)?.get(layerId);
+}
+
 export function attachLayerInteractions(
   map: InteractiveMap,
   layerIds: string | string[],
@@ -39,12 +59,15 @@ export function attachLayerInteractions(
   };
   const onEnter = () => { map.getCanvas().style.cursor = "pointer"; };
   const onLeave = () => { map.getCanvas().style.cursor = ""; };
+  const unregister: Array<() => void> = [];
   for (const id of ids) {
     map.on("click", id, guardedClick);
     map.on("mouseenter", id, onEnter);
     map.on("mouseleave", id, onLeave);
+    unregister.push(registerClickTarget(map, id, guardedClick));
   }
   return () => {
+    unregister.forEach((u) => u());
     for (const id of ids) {
       try {
         map.off("click", id, guardedClick);

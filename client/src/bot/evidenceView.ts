@@ -304,8 +304,12 @@ export interface RegimeCfView {
   sizeCuts: number; relabelled: number;
   /** tier-1 sizing on the newest day that has it: the old rule's multiplier and the engine's */
   tier1: { date: string; legacy: number; engine: number; n: number } | null;
+  /** rg1 shadow test (2026-12-24): stock sizing decisions the engine's exposure 0 blocked, and how many of them the risk budget would have sized */
+  budgetShadow: { blocked: number; wouldSize: number } | null;
   note: string | null;
 }
+/** When the rg1 shadow test is judged (research/rg1_budget_shadow_2026-12-24.md). */
+export const RG1_JUDGE_DAY = "2027-03-24";
 export const GUARD_WORDS: Readonly<Record<string, string>> = { rs: "weak against the market", knife: "falling knife", vrp: "option premium too thin" };
 /** GET /api/bot/regime-counterfactual → period totals of its daily counts; null on an unknown shape. */
 export function parseRegimeCounterfactual(raw: unknown): RegimeCfView | null {
@@ -314,6 +318,7 @@ export function parseRegimeCounterfactual(raw: unknown): RegimeCfView | null {
   const guards = new Map<string, number>();
   let decisions = 0, differs = 0, blocked = 0, sizeCuts = 0, relabelled = 0;
   let tier1: RegimeCfView["tier1"] = null;
+  let bsBlocked = 0, bsWould = 0, bsSeen = false;
   for (const d of o.by_day) {
     const x = obj(d);
     if (!x) continue;
@@ -325,6 +330,8 @@ export function parseRegimeCounterfactual(raw: unknown): RegimeCfView | null {
       for (const [g, n] of Object.entries(obj(s.blocks_by_guard) ?? {})) guards.set(g, (guards.get(g) ?? 0) + (numOf(n) ?? 0));
     }
     relabelled += numOf(obj(x.label)?.differs) ?? 0;
+    const bs = obj(obj(obj(x.sizing)?.stock)?.budget_shadow);
+    if (bs) { bsSeen = true; bsBlocked += numOf(bs.engine_blocks) ?? 0; bsWould += numOf(bs.disagrees) ?? 0; }
     const t1 = obj(obj(x.sizing)?.tier1);
     const date = str(x.date);
     if (t1 && date && numOf(t1.mean_legacy_multiplier) !== null && numOf(t1.mean_engine_multiplier) !== null && (!tier1 || date > tier1.date)) {
@@ -333,18 +340,20 @@ export function parseRegimeCounterfactual(raw: unknown): RegimeCfView | null {
   }
   return {
     days: numOf(o.days), since: str(o.since), rows: numOf(o.rows) ?? 0, decisions, differs, blocked, sizeCuts, relabelled, tier1,
+    budgetShadow: bsSeen ? { blocked: bsBlocked, wouldSize: bsWould } : null,
     blocks: [...guards.entries()].map(([guard, n]) => ({ guard, n })).filter((b) => b.n > 0).sort((a, b) => b.n - a.n), note: str(o.note),
   };
 }
 /** One line for the regime section: counts only — the report carries no P&L, and the line says so. */
 export function regimeCfSentence(v: RegimeCfView): string {
   const span = v.days !== null ? `the last ${v.days} days` : v.since ? `since ${day(v.since)}` : "the logged period";
-  if (!v.decisions && !v.relabelled && !v.tier1) return `Against the old rule, ${span}: no decision point logged yet.`;
+  if (!v.decisions && !v.relabelled && !v.tier1 && !v.budgetShadow?.blocked) return `Against the old rule, ${span}: no decision point logged yet.`;
   const parts: string[] = [];
   if (v.decisions) parts.push(`${v.differs.toLocaleString("en-US")} of ${plural(v.decisions, "entry decision")} came out differently`);
   if (v.blocked) parts.push(`${plural(v.blocked, "entry", "entries")} blocked${v.blocks.length ? ` (${v.blocks.slice(0, 3).map((b) => `${GUARD_WORDS[b.guard] ?? b.guard} ${b.n}`).join(", ")}; one entry can trip several)` : ""}`);
   if (v.sizeCuts) parts.push(`${plural(v.sizeCuts, "option entry", "option entries")} cut in size`);
   if (v.tier1) parts.push(`tier 1 sized at ${v.tier1.engine.toFixed(2)}× against ${v.tier1.legacy.toFixed(2)}× under the old rule on ${day(v.tier1.date)}`);
+  if (v.budgetShadow?.blocked) parts.push(`${plural(v.budgetShadow.blocked, "stock sizing decision")} blocked at regime exposure 0, ${v.budgetShadow.wouldSize.toLocaleString("en-US")} of which the risk budget would have sized (a shadow test, no orders; judged after ${day(RG1_JUDGE_DAY)})`);
   return `Against the old rule, ${span}: ${parts.join("; ")}. Counts only: what the blocked names went on to do is not in this report.`;
 }
 

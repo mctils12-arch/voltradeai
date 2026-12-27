@@ -36,7 +36,6 @@
  */
 import fs from "fs";
 import path from "path";
-import zlib from "zlib";
 import readline from "readline";
 import { archiveBaseDir } from "./datacoreArchive";
 import { gridDemandEnabled, RESPONDENTS } from "./gridDemand";
@@ -52,6 +51,7 @@ export const REGION_LABEL: Record<string, string> = {
   NYIS: "New York (NYISO)", ISNE: "New England (ISO-NE)", FPL: "Florida (FPL)",
   SE: "Southeast", NW: "Northwest", SW: "Southwest",
 };
+import { openFileStream } from "./gunzipStream";
 
 export interface DailyDemandAgg {
   peak: number | null;
@@ -82,8 +82,8 @@ export async function foldRegionsDailyAsync(
     // per respondent for THIS day: period -> {d, df}
     const perResp = new Map<string, Map<string, { d?: number; df?: number }>>();
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(path.join(dir, f));
-      if (f.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(path.join(dir, f));
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (line) => {
         if (!line) return;

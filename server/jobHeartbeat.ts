@@ -329,6 +329,34 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_FAA_TFR_LIST off, or the FAA notice feed is not configured",
   },
   {
+    // chokepointTransits.ts bootChokepointTransits: first pass 3 min after
+    // boot, then every 10 min, day and night: up to 6 closed vessel hours
+    // per pass counted against the six S-23 strait gate lines (a 30-day
+    // backfill on first boot, then one or two hours a pass).
+    id: "chokepoint_transits", label: "Strait gate-line crossings from the vessel archive (every 10 min)",
+    source: "server/chokepointTransits.ts", kind: "interval", window: { kind: "always" },
+    cadenceMs: 10 * MIN, graceMs: 20 * MIN, maxRunMs: 15 * MIN,
+    enabledWhen: (env) => {
+      const v = String(env.VOLTRADE_CHOKEPOINTS ?? "").trim().toLowerCase();
+      return !(v === "off" || v === "0" || v === "false" || v === "no");
+    },
+    disabledReason: "VOLTRADE_CHOKEPOINTS off",
+  },
+  {
+    // disruptionEvents.ts bootDisruptionEvents: first pass 4 min after boot,
+    // then every 10 min: up to 6 closed aircraft hours a pass (1 during the
+    // US session) summarized into 2-degree GPS integrity cell counts for the
+    // disruption rules' baselines (a 16-day backfill on first boot).
+    id: "gnss_cells_hourly", label: "Hourly GPS integrity cell counts for the disruption rules (every 10 min)",
+    source: "server/disruptionEvents.ts", kind: "interval", window: { kind: "always" },
+    cadenceMs: 10 * MIN, graceMs: 20 * MIN, maxRunMs: 15 * MIN,
+    enabledWhen: (env) => {
+      const v = String(env.VOLTRADE_DISRUPTIONS ?? "").trim().toLowerCase();
+      return !(v === "off" || v === "0" || v === "false" || v === "no");
+    },
+    disabledReason: "VOLTRADE_DISRUPTIONS off",
+  },
+  {
     // firesCompleteness.ts bootFiresCompleteness: first tick 2 min after boot,
     // then every 30 min; one pass per UTC day from 06:00 UTC (the day is kept
     // in the job's ledger, so a restart does not run it again). Asks NASA
@@ -407,6 +435,51 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
       return v === "1" || v === "true" || v === "on" || v === "yes";
     },
     disabledReason: "VOLTRADE_SNAPSHOT_REFRESH off",
+  },
+  {
+    // gtrendsArchive.ts bootGtrendsArchive (2026-12-19): 20-min tick, one run
+    // per ET day started inside 21:00-23:00 (gtrends_archive_job.py: 20 Google
+    // Trends pulls 5 s apart, stops at the first 429, ~2 min). "error" when
+    // fewer than 16/20 terms came back: that night failed the gate-1 access
+    // bar. A day whose run finished before a restart is not run again.
+    id: "gtrends_archive_nightly", label: "Google Trends archive, 20 consumer brands (nightly, 21:00-23:00 ET)",
+    source: "server/gtrendsArchive.ts", kind: "daily", tz: "America/New_York", dueMin: 21 * 60,
+    graceMs: 150 * MIN, maxRunMs: 15 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_GTRENDS_ARCHIVE;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_GTRENDS_ARCHIVE off",
+  },
+  {
+    // nasrRefresh.ts bootNasrRefresh (2026-12-06): 20-min tick, one run per ET
+    // day inside 00:00-01:00 ET; builds the FAA NASR cycle in effect and the
+    // next one (nasr_refresh_job.py). The detail names each cycle's state.
+    id: "nasr_refresh_nightly", label: "FAA NASR cycle refresh: fixes, airways, ATC frequencies (nightly, 00:00-01:00 ET)",
+    source: "server/nasrRefresh.ts", kind: "daily", tz: "America/New_York", dueMin: 0,
+    graceMs: 90 * MIN, maxRunMs: 20 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_NASR_REFRESH;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_NASR_REFRESH off",
+  },
+  {
+    // procCycleRollover.ts (2026-12-09 replay): 5-min tick; staging the next
+    // AIRAC cycle's d-TPP + CIFP and the R2 plate pre-warm run only inside
+    // 00:00-04:00 ET, and the first tick of each night beats once. The detail
+    // names the staging, the pre-warm and any shrink-guard refusal.
+    id: "plate_rollover_nightly", label: "FAA d-TPP plates + CIFP: next-cycle staging and plate pre-warm (nightly, 00:00-04:00 ET)",
+    source: "server/procCycleRollover.ts", kind: "daily", tz: "America/New_York", dueMin: 0,
+    graceMs: 90 * MIN, maxRunMs: 30 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_PLATE_ROLLOVER;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_PLATE_ROLLOVER off",
   },
   {
     // dtccTrsPanel.ts bootDtccTrsPanel: 20-min tick, acts 20:00-04:00 ET only
@@ -491,6 +564,22 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
       return v === "1" || v === "true" || v === "on" || v === "yes";
     },
     disabledReason: "VOLTRADE_EVENT_STUDY off",
+  },
+  {
+    // imageryWeekly.ts bootImageryWeekly (Map Master Prompt Part 18, 2026-12-16):
+    // 30-min tick, acts Saturday 16:00-22:00 ET once per ISO week (read from
+    // last_run.json, written at a run's end, so a cut run retries) — Sentinel-2
+    // capture dates per watched site, the GIBS polar bake date, and the
+    // tower-detector retrain asked of the cost-cap gate (skipped without a key).
+    id: "imagery_weekly", label: "Imagery refresh + GRID VISION retrain attempt (weekly, Sat 16:00-22:00 ET)",
+    source: "server/imageryWeekly.ts", kind: "interval", window: { kind: "always" },
+    cadenceMs: 7 * 24 * HOUR, graceMs: 2 * 24 * HOUR, maxRunMs: 1 * HOUR,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_IMAGERY_WEEKLY;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_IMAGERY_WEEKLY off",
   },
 ];
 

@@ -42,6 +42,13 @@
 // read again. The ledger is the record a reader uses to tell a complete day
 // from a sampled one. Off switch for the older days only:
 // VOLTRADE_FORM4_REFILL=0.
+//
+// INDEX FALLBACK ([REPAIR] 2026-12-10). EDGAR published no form index for
+// 2026-12-07..12-09 (only company.<day>.idx and index.<day>.json); both
+// passes now read a day through edgarDailyIndex.readDailyIndex: the form
+// index, else the company index (proven row-for-row equal on 2026-12-01),
+// recorded as `index_source`. A day with neither is "not published", not a
+// refusal; a refusal is EDGAR's block page or 429.
 
 import fs from "fs";
 import path from "path";
@@ -49,6 +56,7 @@ import zlib from "zlib";
 import { archiveBaseDir } from "./datacoreArchive";
 import { FORM4_ARCHIVE_START, archiveFilings, fetchForm4Document, form4PollStats, type Form4Filing } from "./edgarForm4";
 import { beat, heartbeatDir, zonedParts } from "./jobHeartbeat";
+import { filingsOfForms, formIndexUrl, indexSourcesDetail, parseFormIndex, readDailyIndex, type DailyIndexRead, type IndexSource } from "./edgarDailyIndex";
 
 const ET = "America/New_York";
 const DAY_MS = 86_400_000;
@@ -81,6 +89,9 @@ export const FORM4_REFILL_MAX_ATTEMPTS = 3;
 /** This many older days in a row answering "no index" is EDGAR refusing the
  *  index reads, not holidays (no three weekdays in a row are closed). */
 export const FORM4_REFILL_NO_INDEX_STOP = 3;
+/** The older-day walk stops after this many weekdays in a row that EDGAR
+ *  says have neither a form nor a company index (2 requests each). */
+export const FORM4_REFILL_UNPUBLISHED_WALK_STOP = 10;
 export const FORM4_DAY_LEDGER_FILENAME = "voltrade_form4_day_ledger.json";
 
 const SEC_UA = { "User-Agent": "voltradeai-datacore/1.0 (research@voltradeai.com)" };
@@ -104,34 +115,18 @@ export interface IndexFiling {
 
 /** URL of EDGAR's daily form index for a YYYY-MM-DD day. */
 export function dailyFormIndexUrl(day: string): string {
-  const [y, m, d] = day.split("-");
-  const quarter = Math.floor((Number(m) - 1) / 3) + 1;
-  return `https://www.sec.gov/Archives/edgar/daily-index/${y}/QTR${quarter}/form.${y}${m}${d}.idx`;
+  return formIndexUrl(day);
 }
 
-const INDEX_LINE = /^(4|4\/A)\s{2,}.*\s(\d{1,10})\s+(\d{8})\s+edgar\/data\/\d+\/(\d{10}-\d{2}-\d{6})\.txt\s*$/;
+const FORMS_4 = ["4", "4/A"] as const;
 
 /** The Form 4 and Form 4/A filings of a daily form index, one per accession
  *  (the index repeats an accession once per filer: issuer and each owner).
- *  The form type is matched exactly — "424B2", "40-F", "425" are not Form 4. */
+ *  The form type is matched exactly — "424B2", "40-F", "425" are not Form 4.
+ *  (The passes read through edgarDailyIndex.readDailyIndex, which falls back
+ *  to the company index when EDGAR has not published the form index.) */
 export function parseDailyFormIndex(text: string): IndexFiling[] {
-  const seen = new Set<string>();
-  const out: IndexFiling[] = [];
-  for (const line of text.split("\n")) {
-    const m = INDEX_LINE.exec(line);
-    if (!m) continue;
-    const accession = m[4];
-    if (seen.has(accession)) continue;
-    seen.add(accession);
-    const ymd = m[3];
-    out.push({
-      accession,
-      form: m[1] as "4" | "4/A",
-      cik: m[2],
-      filedAt: `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`,
-    });
-  }
-  return out;
+  return filingsOfForms(parseFormIndex(text), FORMS_4);
 }
 
 /** The filing's directory, the same one the live feed's index link points into. */
@@ -212,6 +207,12 @@ export interface DayCompleteness {
   /** "checked": index read and compared; "no_index": EDGAR has no index for
    *  the day (holiday, or not published yet); "error": the index read failed */
   status: "checked" | "no_index" | "error";
+  /** the daily index the day was read from: "form", or "company" when EDGAR
+   *  did not publish the form index */
+  index_source?: IndexSource;
+  /** "no_index" only: EDGAR answered that neither the form nor the company
+   *  index exists (a holiday, or not published yet), rather than an unclear 403 */
+  not_published?: boolean;
   /** distinct Form 4 + 4/A accessions in EDGAR's index */
   index_form4: number;
   /** of those, held as parsed rows before this run */
@@ -240,6 +241,27 @@ export interface CompletenessRun {
   capped: boolean;
   /** EDGAR answered 403/429 to several filings in a row and the pass stopped */
   refused: boolean;
+}
+
+/** A day's index read, folded into its record. Returns the rows, or null
+ *  when the day has none to compare (status and detail say why). */
+function applyIndexRead(read: DailyIndexRead, rec: DayCompleteness): IndexFiling[] | null {
+  if (read.kind === "ok") {
+    rec.index_source = read.source;
+    return filingsOfForms(read.rows, FORMS_4);
+  }
+  rec.status = read.kind === "missing" || read.kind === "unclear" ? "no_index" : "error";
+  if (read.kind === "missing") rec.not_published = true;
+  rec.detail = (read.kind === "missing" ? `not published: ${read.detail}` : read.detail).slice(0, 240);
+  return null;
+}
+
+/** "; index: form 2, company 3; 1 day(s) not published yet" */
+function sourcesDetail(days: DayCompleteness[]): string {
+  const sources: Record<IndexSource, number> = { form: 0, company: 0 };
+  for (const d of days) if (d.status === "checked" && d.index_source) sources[d.index_source]++;
+  const notPublished = days.filter((d) => d.not_published).length;
+  return indexSourcesDetail(sources) + (notPublished ? `; ${notPublished} day(s) not published yet` : "");
 }
 
 export interface CompletenessDeps {
@@ -345,17 +367,11 @@ export async function runForm4Completeness(deps: CompletenessDeps): Promise<Comp
   for (const day of candidateDays(startedMs, deps.lookbackDays)) {
     const rec: DayCompleteness = { day, status: "checked", index_form4: 0, held_before: 0, backfilled: 0, unparsed: 0, failed: 0, deferred: 0, complete: false };
     days.push(rec);
-    let indexText: string;
-    try {
-      indexText = await getText(deps.fetch, dailyFormIndexUrl(day), 60_000);
-    } catch (e) {
-      // EDGAR answers 403 or 404 for a day it has no index for.
-      const status = e instanceof HttpStatusError ? e.status : 0;
-      rec.status = status === 403 || status === 404 ? "no_index" : "error";
-      rec.detail = e instanceof Error ? e.message.slice(0, 160) : String(e).slice(0, 160);
-      continue;
-    }
-    const listed = parseDailyFormIndex(indexText);
+    // the form index, else (EDGAR says it does not exist) the company index
+    const read = await readDailyIndex(deps.fetch, day, { pauseMs: deps.delayMs ?? FORM4_COMPLETENESS_DELAY_MS });
+    const listed = applyIndexRead(read, rec);
+    if (read.kind === "refused") { budget.refused = true; break; } // EDGAR's block page or 429
+    if (!listed) continue;
     const held = heldParsedAccessions(dir, day, ymd(now()));
     const missing = listed.filter((f) => !held.has(f.accession));
     rec.index_form4 = listed.length;
@@ -384,6 +400,7 @@ export async function runForm4Completeness(deps: CompletenessDeps): Promise<Comp
   const detail =
     `${checked.length} day(s) checked; index ${totals.index_form4}, held ${totals.held_before}, backfilled ${totals.backfilled}` +
     `, unparsed ${totals.unparsed}, failed ${totals.failed}, deferred ${totals.deferred}` +
+    sourcesDetail(days) +
     (refused ? "; stopped: EDGAR refused requests" : capped ? "; stopped at the per-run cap" : "") +
     (indexErrors ? `; ${indexErrors} index read(s) failed` : "");
   return { started_at: new Date(startedMs).toISOString(), finished_at: new Date(now()).toISOString(), status, detail, days, totals, capped, refused };
@@ -395,6 +412,9 @@ export async function runForm4Completeness(deps: CompletenessDeps): Promise<Comp
 export interface LedgerDay {
   day: string;
   status: DayCompleteness["status"];
+  /** the daily index the day was read from (absent before 2026-12-10, when
+   *  every day was read from the form index) */
+  index_source?: IndexSource;
   /** distinct Form 4 + 4/A accessions in EDGAR's index */
   index_form4: number;
   /** of those, held as parsed rows after the latest check */
@@ -446,18 +466,21 @@ export function writeDayLedger(ledger: DayLedger, file = ledgerPath()): void {
 }
 
 /** Folds one night's result for a day into the ledger. */
-export function noteLedgerDay(ledger: DayLedger, rec: DayCompleteness, nowMs: number): LedgerDay {
+export function noteLedgerDay(ledger: DayLedger, rec: DayCompleteness, nowMs: number, opts: { unpublishedRun?: boolean } = {}): LedgerDay {
   const prior = ledger.days[rec.day];
   const attempts = (prior?.attempts ?? 0) + (rec.status === "error" ? 0 : 1);
   const held = rec.held_before + rec.backfilled;
   const complete = rec.status === "checked" && held === rec.index_form4;
   const retriesSpent = attempts >= FORM4_REFILL_MAX_ATTEMPTS;
+  // a day inside a run of weekdays EDGAR published no index for is never
+  // settled as "closed": it is read again each night
   const settled =
     rec.status === "checked" ? complete || (rec.deferred === 0 && (rec.failed === 0 || retriesSpent))
-      : rec.status === "no_index" ? retriesSpent
+      : rec.status === "no_index" ? retriesSpent && !opts.unpublishedRun
         : false;
   const next: LedgerDay = {
-    day: rec.day, status: rec.status, index_form4: rec.index_form4, held,
+    day: rec.day, status: rec.status, ...(rec.index_source ? { index_source: rec.index_source } : {}),
+    index_form4: rec.index_form4, held,
     unparsed: rec.unparsed, failed: rec.failed, deferred: rec.deferred,
     complete, settled, attempts, checked_at: new Date(nowMs).toISOString(),
   };
@@ -473,7 +496,8 @@ export function noteRecentLedgerDay(ledger: DayLedger, rec: DayCompleteness, now
   const held = rec.held_before + rec.backfilled;
   const complete = rec.status === "checked" && held === rec.index_form4;
   const next: LedgerDay = {
-    day: rec.day, status: rec.status, index_form4: rec.index_form4, held,
+    day: rec.day, status: rec.status, ...(rec.index_source ? { index_source: rec.index_source } : {}),
+    index_form4: rec.index_form4, held,
     unparsed: rec.unparsed, failed: rec.failed, deferred: rec.deferred,
     complete, settled: complete, attempts: 0, checked_at: new Date(nowMs).toISOString(),
   };
@@ -554,31 +578,43 @@ export async function runForm4Refill(deps: RefillDeps): Promise<RefillRun> {
   const budget: FetchBudget = { tried: 0, max: deps.maxPerRun ?? FORM4_REFILL_MAX_PER_RUN, consecutiveRefusals: 0, refused: false, capped: false };
   const totals = { index_form4: 0, held_before: 0, backfilled: 0, unparsed: 0, failed: 0, deferred: 0 };
   let indexErrors = 0;
+  let unpublishedStop = false;
 
   if (open.length) {
     const held = await heldParsedAccessionsAll(filingsDir(deps.baseDir));
     let noIndexRun: DayCompleteness[] = [];
+    let unclearRun = 0, missingRun = 0;
+    // One or two weekdays without an index are holidays; a longer run of
+    // days EDGAR says it published no index for is recorded, never settled.
+    const closeNoIndexRun = () => {
+      const unpublishedRun = noIndexRun.length >= FORM4_REFILL_NO_INDEX_STOP;
+      for (const r of noIndexRun) noteLedgerDay(ledger, r, now(), { unpublishedRun });
+      noIndexRun = [];
+    };
     for (const day of open) {
-      if (budget.refused || budget.capped) break;
+      if (budget.refused || budget.capped || unpublishedStop) break;
       const rec: DayCompleteness = { day, status: "checked", index_form4: 0, held_before: 0, backfilled: 0, unparsed: 0, failed: 0, deferred: 0, complete: false };
-      let indexText: string;
-      try {
-        indexText = await getText(deps.fetch, dailyFormIndexUrl(day), 60_000);
-      } catch (e) {
-        const status = e instanceof HttpStatusError ? e.status : 0;
-        rec.status = status === 403 || status === 404 ? "no_index" : "error";
-        rec.detail = e instanceof Error ? e.message.slice(0, 160) : String(e).slice(0, 160);
+      const read = await readDailyIndex(deps.fetch, day, { pauseMs: deps.delayMs ?? FORM4_COMPLETENESS_DELAY_MS });
+      const listed = applyIndexRead(read, rec);
+      if (read.kind === "refused") { days.push(rec); budget.refused = true; break; } // EDGAR's block page or 429
+      if (!listed) {
         days.push(rec);
-        if (rec.status === "error") { indexErrors++; noIndexRun = []; continue; }
-        // A lone "no index" is a federal holiday. Several weekdays in a row
-        // is EDGAR refusing us: none of them is recorded as a holiday.
+        if (read.kind === "error") { indexErrors++; closeNoIndexRun(); unclearRun = 0; missingRun = 0; continue; }
         noIndexRun.push(rec);
-        if (noIndexRun.length >= FORM4_REFILL_NO_INDEX_STOP) budget.refused = true;
+        if (read.kind === "missing") {
+          unclearRun = 0;
+          if (++missingRun >= FORM4_REFILL_UNPUBLISHED_WALK_STOP) unpublishedStop = true;
+        } else {
+          // an unclear 403 (not EDGAR's missing-file answer): several weekdays
+          // in a row is EDGAR refusing us, none recorded as a holiday
+          missingRun = 0;
+          if (++unclearRun >= FORM4_REFILL_NO_INDEX_STOP) budget.refused = true;
+        }
         continue;
       }
-      for (const r of noIndexRun) noteLedgerDay(ledger, r, now());
-      noIndexRun = [];
-      const listed = parseDailyFormIndex(indexText);
+      closeNoIndexRun();
+      unclearRun = 0;
+      missingRun = 0;
       const missing = listed.filter((f) => !held.has(f.accession));
       rec.index_form4 = listed.length;
       rec.held_before = listed.length - missing.length;
@@ -587,8 +623,9 @@ export async function runForm4Refill(deps: RefillDeps): Promise<RefillRun> {
       rec.complete = rec.held_before + rec.backfilled === rec.index_form4;
       noteLedgerDay(ledger, rec, now());
     }
-    // Trailing "no index" days (fewer than the stop) with no refusal: holidays.
-    if (!budget.refused) for (const r of noIndexRun) noteLedgerDay(ledger, r, now());
+    // Trailing "no index" days with no refusal: holidays, or (a longer run)
+    // not published.
+    if (!budget.refused) closeNoIndexRun();
   }
 
   for (const d of days) {
@@ -609,7 +646,9 @@ export async function runForm4Refill(deps: RefillDeps): Promise<RefillRun> {
   const detail =
     `older days: ${days.length} read, backfilled ${totals.backfilled}, unparsed ${totals.unparsed}, failed ${totals.failed}` +
     `, deferred ${totals.deferred}; ${remaining} of ${all.length} weekday(s) not settled` +
-    (budget.refused ? "; stopped: EDGAR refused requests" : budget.capped ? "; stopped at the per-run cap" : "") +
+    sourcesDetail(days) +
+    (budget.refused ? "; stopped: EDGAR refused requests" : budget.capped ? "; stopped at the per-run cap"
+      : unpublishedStop ? `; stopped after ${FORM4_REFILL_UNPUBLISHED_WALK_STOP} weekdays in a row not published` : "") +
     (indexErrors ? `; ${indexErrors} index read(s) failed` : "");
   return {
     started_at: new Date(startedMs).toISOString(), finished_at: new Date(now()).toISOString(),
@@ -700,7 +739,7 @@ export function form4CompletenessStatus(env: Record<string, string | undefined> 
     probe: "form4_completeness",
     enabled: form4CompletenessEnabled(env),
     rule: `Nightly ${FORM4_COMPLETENESS_WINDOW_START_MIN / 60}:00-${FORM4_COMPLETENESS_WINDOW_END_MIN / 60}:00 ET: for each weekday of the last ${FORM4_COMPLETENESS_LOOKBACK_DAYS} days, EDGAR's daily form index (types 4 and 4/A, exact) minus the accessions the archive holds as parsed rows is fetched and appended with form + backfilledAt. At most ${FORM4_COMPLETENESS_MAX_PER_RUN} filings a night.`,
-    truth_source: "https://www.sec.gov/Archives/edgar/daily-index/ form.<yyyymmdd>.idx",
+    truth_source: "https://www.sec.gov/Archives/edgar/daily-index/ form.<yyyymmdd>.idx, else company.<yyyymmdd>.idx",
     latest: readCompletenessState(statePath(env)),
     // The 15-minute poll's latest feed page: how many filings on it were
     // Form 4 by exact type and how many were other forms the prefix let in.

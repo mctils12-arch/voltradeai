@@ -10,6 +10,7 @@ import {
   summarizePipelineHealth,
   summarizeWindow,
   resetHealthHistoryThrottleForTest,
+  MAX_LINES_PER_DAY, DEFAULT_MIN_INTERVAL_MS,
 } from "./pipelineHealthHistory";
 
 const OK_CHECKS = {
@@ -154,4 +155,24 @@ test("summarizeWindow: filters to the trailing N hours before summarizing", () =
   assert.equal(s24.sample_count, 2, "the 30h-old row falls outside a 24h window");
   const s48 = summarizeWindow(rows, 48, now);
   assert.equal(s48.sample_count, 3);
+});
+
+// ── ph-1 ([RULE-REVIEW] 2026-12-10) ─────────────────────────────────────────
+
+test("a day file is bounded: one line per 5-min window, whoever asks (the hourly sampler goes through the same throttle)", () => {
+  assert.equal(MAX_LINES_PER_DAY, 288);
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "ph-bound-"));
+  resetHealthHistoryThrottleForTest();
+  const day = Date.parse("2026-12-10T00:00:00Z");
+  let written = 0;
+  // a request every 30 s all day, plus the hourly sample: the throttle holds the file to the bound
+  for (let ms = 0; ms < 86_400_000; ms += 30_000) {
+    if (recordHealthSnapshot(OK_CHECKS, base, day + ms)) written++;
+    if (ms % 3_600_000 === 0 && recordHealthSnapshot(OK_CHECKS, base, day + ms)) written++;
+  }
+  assert.ok(written <= MAX_LINES_PER_DAY, `${written} lines`);
+  assert.equal(written, 86_400_000 / DEFAULT_MIN_INTERVAL_MS);
+  const bytes = fs.statSync(path.join(base, "pipeline_health", "2026-12-10.jsonl")).size;
+  assert.ok(bytes / written < 400, `${(bytes / written).toFixed(0)} bytes a line`);
+  assert.ok(bytes < MAX_LINES_PER_DAY * 400, `${bytes} bytes a day`);
 });

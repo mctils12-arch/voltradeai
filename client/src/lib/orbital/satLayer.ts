@@ -48,7 +48,7 @@ import { SAT_STRIDE, readSatAt } from './satBuffer.js';
 import { cameraFromClippingPlane, type Vec3 } from './occlusion.js';
 import type { SatPositionsMessage } from './satWorker.js';
 import { metersPerPixel } from '../lod.js';
-import { VT_PROJ_ELEV_GLSL } from '../glElev.js';
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition } from '../glElev.js';
 import { isOverloaded } from '../deviceTier.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -294,6 +294,7 @@ export const VERT_SRC = (prelude: string, define: string): string => `#version 3
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec4 a_data;            // x=mercX(0..1) y=mercY(0..1) z=altMeters w=classCode
 in vec3 a_vel;             // GLIDE: d/dt of (mercX, mercY, altMeters) per second
 in float a_shape;          // SYMBOLS NOT DOTS: 0=unidentified(dot) 1=payload 2=rocket body 3=debris
@@ -359,7 +360,7 @@ void main() {
     }
   }
 #endif
-  gl_Position = projectTileFor3D(g_xy, vtProjElev(g_alt, g_xy.y));
+  gl_Position = vtProject3D(g_xy, g_alt);
   // identified objects draw as type glyphs and need more pixels to read
   gl_PointSize = a_shape > 0.5 ? u_size * 2.6 : u_size;
   v_color = cls < 0.5 ? u_colorLEO : (cls < 1.5 ? u_colorMEO : u_colorGEO);
@@ -495,6 +496,8 @@ export class SatLayer implements CustomLayerInterface {
   private lastClippingPlane: [number, number, number, number] | null = null;
   private lastTransition = 0;
   private lastMainMatrix: Float32Array | null = null;
+  /** this frame's projection as drawn (band-blended), for CPU picks */
+  private readonly frame = new FrameProjection();
 
   private pointSize: number;
   // LOD envelope fade (EARTH TWIN A1): 1 = fully visible. At 0 render()
@@ -606,7 +609,10 @@ export class SatLayer implements CustomLayerInterface {
     this.lastClippingPlane = [
       pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3],
     ];
-    this.lastTransition = pd.projectionTransition;
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    const trans = customLayerTransition(this.map, pd);
+    this.lastTransition = trans;
+    this.frame.capture(pd, trans);
     // O6 pick fix: cache this frame's projection matrix so CPU picking can
     // project candidates EXACTLY like the shader (including altitude — a
     // MEO object renders far from its ground point; ground-mercator picking
@@ -632,7 +638,7 @@ export class SatLayer implements CustomLayerInterface {
         pd.clippingPlane[3],
       );
     }
-    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, pd.projectionTransition);
+    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, trans);
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
 
     // Style uniforms.
@@ -971,9 +977,10 @@ export class SatLayer implements CustomLayerInterface {
   /** Mercator-mode complement of getGlobeProjection — screen picking must
    *  work there too (tilted terrain views: objects render displaced from
    *  their ground point by altitude; ground picking misses them). */
-  getMercatorProjection(): Float32Array | null {
+  getMercatorProjection(): Float32Array | FrameProjection | null {
     if (!this.lastMainMatrix || this.lastTransition > 0.999) return null;
-    return this.lastMainMatrix;
+    // inside the globe→mercator band: the whole frame (the shader's blend)
+    return this.lastTransition > 0 ? this.frame : this.lastMainMatrix;
   }
 
   getGlobeProjection(): Float32Array | null {

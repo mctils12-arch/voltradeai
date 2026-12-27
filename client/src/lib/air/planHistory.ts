@@ -12,6 +12,7 @@
 // fix names, altitudes and its own reasons. Distances stay in the server's
 // nautical miles until the component formats them through lib/units.
 
+import { fmtClock, type TimeMode } from "../timeDisplay.js";
 const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -120,10 +121,11 @@ export function parsePlanHistory(raw: unknown): PlanHistoryView | null {
   };
 }
 
-/** "21:07Z" — aviation time for a change; the title carries the basis. */
-export function zulu(ms: number): string {
+/** "21:07Z" / "4:07 PM EST" — a change's time in the site-wide time
+ *  setting (lib/timeDisplay.ts, Part 16); the title carries the basis. */
+export function zulu(ms: number, mode?: TimeMode): string {
   const d = new Date(ms);
-  return Number.isNaN(d.getTime()) ? "—" : `${d.toISOString().slice(11, 16)}Z`;
+  return Number.isNaN(d.getTime()) ? "—" : fmtClock(ms, { mode });
 }
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 

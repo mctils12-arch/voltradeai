@@ -1,0 +1,110 @@
+// GOOGLE PHOTOREALISTIC 3D TILES, the client half (server half: server/tiles3dRoutes.ts).
+//
+// Every request goes through our own routes: the server adds the key and counts the one billable
+// request, the ROOT. A root answers for up to three hours of tiles, so the page keeps it in memory
+// and re-opening the view costs nothing until it runs out. Google's policies forbid storing the
+// tiles themselves (developers.google.com/maps/documentation/tile/policies): nothing is written to
+// disk, to R2 or to browser storage.
+
+export const GOOGLE_ROOT = "https://tile.googleapis.com/v1/3dtiles/root.json";
+export const ROOT_TTL_MS = 2.5 * 3600_000; // Google allows 3 h; leave room for a long look
+export const CITY3D_MIN_ZOOM = 13;         // below this the map itself is the better view
+
+interface TileNode { content?: { uri?: string; url?: string }; contents?: Array<{ uri?: string }>; children?: TileNode[] }
+
+/** The session token Google puts on the first content link of a root answer. */
+export function sessionOf(root: { root?: TileNode } | null | undefined): string | null {
+  const stack: TileNode[] = root?.root ? [root.root] : [];
+  while (stack.length) {
+    const t = stack.pop()!;
+    for (const c of [t.content, ...(t.contents ?? [])]) {
+      const uri = c && ("uri" in c ? c.uri : undefined);
+      const q = uri?.split("?")[1];
+      const s = q ? new URLSearchParams(q).get("session") : null;
+      if (s) return s;
+    }
+    stack.push(...(t.children ?? []));
+  }
+  return null;
+}
+
+/** Our proxy's address for one Google tile, with the session it belongs to. */
+export function tileProxyUrl(googleUrl: string, session: string | null): string {
+  const u = new URL(googleUrl);
+  u.searchParams.delete("key");
+  if (session && !u.searchParams.get("session")) u.searchParams.set("session", session);
+  return `/api/data/3dtiles/proxy?u=${encodeURIComponent(u.toString())}`;
+}
+
+/** Google's refusal in words the owner can act on. */
+export function refusalWords(status: number, body: { error?: string; reason?: string; google?: { http?: number; status?: string | null; reason?: string | null; message?: string | null } } | null): string {
+  if (status === 401) return "Sign in again to open Google 3D.";
+  if (status === 403) return "Google 3D is open to the site owner only.";
+  if (status === 429) return "Google 3D has reached its free limit for now. It opens again when the limit resets.";
+  if (status === 503) return "The Google Maps key is not set on the server.";
+  const g = body?.google;
+  if (g) {
+    const said = [g.status, g.reason, g.message].filter(Boolean).join(" · ");
+    return `Google refused the request (${g.http ?? "no code"})${said ? `: ${said.replace(/\.$/, "")}` : ""}. ${g.http === 404 ? "In Google Cloud, check that this project has active billing and that Map Tiles API is on" : "Check that Map Tiles API is on for this key in Google Cloud"}.`;
+  }
+  return `Google 3D did not load (${body?.error ?? status}).`;
+}
+
+export class Google3dRefused extends Error {}
+
+interface Root { json: unknown; session: string | null; at: number }
+let held: Root | null = null;
+let asking: Promise<Root> | null = null; // a remount while the first answer is on its way must not buy a second
+export function __clearRoot(): void { held = null; asking = null; }
+
+/** The root answer: held in memory while its session lasts, else one billable request. */
+export function googleRoot(fetchImpl: typeof fetch, nowMs: number): Promise<Root> {
+  if (held && nowMs - held.at < ROOT_TTL_MS) return Promise.resolve(held);
+  asking ??= (async () => {
+    try {
+      const r = await fetchImpl("/api/data/3dtiles/root", { credentials: "same-origin" });
+      if (!r.ok) throw new Google3dRefused(refusalWords(r.status, await r.json().catch(() => null)));
+      const json = await r.json();
+      held = { json, session: sessionOf(json as { root?: TileNode }), at: nowMs };
+      return held;
+    } finally { asking = null; }
+  })();
+  return asking;
+}
+
+/** The renderer's fetch hook: root from memory or our route, every tile through our proxy. */
+export function google3dFetch(fetchImpl: typeof fetch, onRefused: (words: string) => void) {
+  return async (url: string, options: RequestInit = {}): Promise<Response> => {
+    try {
+      const root = await googleRoot(fetchImpl, Date.now());
+      if (url.startsWith(GOOGLE_ROOT)) return new Response(JSON.stringify(root.json), { headers: { "content-type": "application/json" } });
+      return await fetchImpl(tileProxyUrl(url, root.session), { ...options, credentials: "same-origin" });
+    } catch (e) {
+      if (e instanceof Google3dRefused) onRefused(e.message);
+      throw e;
+    }
+  };
+}
+
+/** Every data provider on screen, most used first, once each (Google asks for one line). */
+export class Copyrights {
+  private n = new Map<string, number>();
+  change(line: string | undefined, by: 1 | -1): void {
+    for (const c of (line ?? "").split(";").map((s) => s.trim()).filter(Boolean)) {
+      const v = (this.n.get(c) ?? 0) + by;
+      if (v > 0) this.n.set(c, v); else this.n.delete(c);
+    }
+  }
+  toString(): string { return Array.from(this.n).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c).join("; "); }
+}
+
+/** Camera distance (m) that shows about what a map at this zoom shows, inside what 3D is good for. */
+export function rangeForZoom(zoom: number, lat: number, viewportH: number): number {
+  const mPerPx = (40075016.7 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** zoom);
+  return Math.min(6000, Math.max(450, mPerPx * viewportH));
+}
+/** The map zoom that matches a camera distance, for the way back. */
+export function zoomForRange(rangeM: number, lat: number, viewportH: number): number {
+  const z = Math.log2((40075016.7 * Math.cos((lat * Math.PI) / 180) * viewportH) / (512 * Math.max(1, rangeM)));
+  return Math.min(18, Math.max(3, z));
+}

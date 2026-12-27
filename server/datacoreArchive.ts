@@ -29,6 +29,7 @@ import readline from "readline";
 import { pipeline } from "stream/promises";
 import { intentOf, IntentArchiveEncoder } from "./aircraftIntent";
 import { registerHeapGauge } from "./heapDiag";
+import { gunzipStream } from "./gunzipStream";
 
 // 7 -> 30 (human directive 2026-08-11: "store all the data some how for up
 // to a month for all planes... this should be for all thing track like
@@ -206,6 +207,15 @@ export interface VesselPoint {
   cog: number | null;
   shiptype?: number | null;  // AIS ship-type code when broadcast
   destination?: string | null;
+  /** AIS navigational status 0-14 (1 at anchor, 5 moored); 15 / absent = not
+   *  defined. Archived as `ns` from 2026-12-16 (port anchorage waits). */
+  nav_status?: number | null;
+}
+
+/** Only ITU-R M.1371 defined codes 0-14 are archived; 15 ("not defined")
+ *  and anything else is left off the line rather than stored as a value. */
+export function navStatusOrUndefined(v: number | null | undefined): number | undefined {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 14 ? v : undefined;
 }
 
 export function archiveBaseDir(): string {
@@ -503,6 +513,7 @@ export function archiveVessels(points: VesselPoint[], sites: SitePoint[],
       v: p.sog == null ? undefined : Math.round(p.sog * 10) / 10,
       h: p.cog == null ? undefined : Math.round(p.cog),
       st: p.shiptype ?? undefined, de: p.destination || undefined,
+      ns: navStatusOrUndefined(p.nav_status),
     }));
   }
   try { appendLines("vessels", lines, base, new Date(now)); } catch (e: any) {
@@ -984,7 +995,9 @@ export function streamJsonlLines(fp: string, isGz: boolean, onLine: (line: strin
   return new Promise<boolean>((resolve) => {
     let src: fs.ReadStream;
     try { src = fs.createReadStream(fp); } catch { resolve(false); return; }
-    const input = isGz ? src.pipe(zlib.createGunzip()) : src;
+    // pipeline, never .pipe() (server/gunzipStream.ts): a failure of either stream destroys both and
+    // reaches `input`'s 'error' (bail below); src keeps its own listener for the plain-file case
+    const input = isGz ? gunzipStream(src) : src;
     const rl = readline.createInterface({ input, crlfDelay: Infinity });
     // Return value: true = the file streamed to completion with no error;
     // false = it bailed partway (corrupt/truncated gz, vanished file) — a

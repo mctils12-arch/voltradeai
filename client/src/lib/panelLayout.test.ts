@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseLayout,
+  layersPanelInitiallyOpen,
   clampPos,
   mergePrefs,
   clampScale,
@@ -158,4 +159,16 @@ test("legendNoteIsCut: only a note taller than its box is cut (phone legend, 202
   // a hidden legend (display:none while the layers panel is up) measures 0 x 0: not cut
   assert.equal(legendNoteIsCut(0, 0), false);
   assert.equal(legendNoteIsCut(Number.NaN, 32), false);
+});
+
+test("layers panel at first paint: closed with nothing saved, a saved choice wins both ways (2026-12-11)", () => {
+  assert.equal(layersPanelInitiallyOpen({}), false, "a fresh visitor: closed, at every width");
+  assert.equal(layersPanelInitiallyOpen({ min: false }), true, "left open: open");
+  assert.equal(layersPanelInitiallyOpen({ min: true }), false, "left closed: closed");
+  assert.equal(layersPanelInitiallyOpen({ pos: { x: 10, y: 10 } } as never), false, "a saved position alone is not a choice to open");
+  // the round trip through the stored layout: an open is saved, not only a close
+  const opened = mergePrefs({}, "layers-panel", { min: false });
+  assert.equal(layersPanelInitiallyOpen(parseLayout(JSON.stringify(opened))["layers-panel"] ?? {}), true);
+  const closed = mergePrefs(opened, "layers-panel", { min: true });
+  assert.equal(layersPanelInitiallyOpen(parseLayout(JSON.stringify(closed))["layers-panel"] ?? {}), false);
 });

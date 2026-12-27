@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import {
-  foldLine, distinctArchivedAircraft, archivedAircraftCached,
+  foldLine, distinctArchivedAircraft,
   loadEntitySpine, entityForHex, _resetAircraftEntityCache,
   type HexSummary,
 } from "./aircraftEntities";
@@ -79,18 +79,6 @@ test("distinctArchivedAircraft resolves (never crashes the process) on a truncat
 
 test("distinctArchivedAircraft: missing dir is empty, never throws", async () => {
   assert.deepEqual(await distinctArchivedAircraft("/nonexistent/base"), []);
-});
-
-test("archivedAircraftCached: scans once per TTL window", async () => {
-  const base = tmpArchive();
-  fs.writeFileSync(path.join(base, "aircraft", "2026-07-01-00.jsonl"), line({ t: 1, i: "aaa111" }) + "\n");
-  const first = await archivedAircraftCached(base);
-  assert.equal(first.hexes.length, 1);
-  // new data arrives; within TTL the cached view is served (stale-ok contract)
-  fs.writeFileSync(path.join(base, "aircraft", "2026-07-01-01.jsonl"), line({ t: 2, i: "bbb222" }) + "\n");
-  const second = await archivedAircraftCached(base);
-  assert.equal(second.hexes.length, 1, "TTL window serves the cached scan");
-  assert.equal(second.as_of, first.as_of);
 });
 
 test("RATCHET [REPAIR 2026-07-05]: spine serves WITHOUT datacore/ on disk (runtime Docker image never ships it)", () => {

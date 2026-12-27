@@ -1,5 +1,5 @@
 {
- "_doc": "GPPD ids whose positions were verified against Esri World Imagery (facility visibly present at the coordinate). Method: scripts/plant verification sheets, 2026-07-04 session; 100/100 passed after EIA-860-2024 coordinate correction (2 borderline cases resolved at z15/z16 close-up: Bath County intake works, Ravenswood station).",
+ "_doc": "GPPD ids whose positions were verified against Esri World Imagery (facility visibly present at the coordinate). Method: scripts/plant verification sheets, 2026-07-04 session; 100/100 passed after EIA-860-2024 coordinate correction (2 borderline cases resolved at z15/z16 close-up: Bath County intake works, Ravenswood station). 2026-12-25: four closed plants (Sammis, Homer City, Mystic, Wansley) left the layer; the four that moved into the top 100 were checked the same way (White Bluff, Oak Grove TX, Martins Creek at the point; Allen TN after its position override).",
  "verified_on": "2026-07-04",
  "ids": [
   "USA0006163",
@@ -34,7 +34,6 @@
   "USA0006103",
   "USA0008042",
   "USA0006090",
-  "USA0002866",
   "USA0003921",
   "USA0006022",
   "USA0006023",
@@ -53,7 +52,6 @@
   "USA0002410",
   "USA0006146",
   "USA0000620",
-  "USA0001588",
   "USA0006076",
   "USA0006026",
   "USA0006099",
@@ -76,13 +74,11 @@
   "USA0000026",
   "USA0000869",
   "USA0000880",
-  "USA0003122",
   "USA0006014",
   "USA0007710",
   "USA0001713",
   "USA0003118",
   "USA0006168",
-  "USA0006052",
   "USA0001702",
   "USA0003403",
   "USA0000645",
@@ -101,6 +97,10 @@
   "USA0003895",
   "USA0003459",
   "USA0002594",
-  "USA0006641"
+  "USA0006641",
+  "USA0006009",
+  "USA0006180",
+  "USA0003148",
+  "USA0003393"
  ]
 }

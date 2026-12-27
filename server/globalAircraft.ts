@@ -69,12 +69,15 @@ import { createSweepFailover, FAILOVER_DEMAND_WINDOW_MS, FAILOVER_ORIGIN, type S
 import { laddRegistry, learnLaddFromRows, type LaddRegistry } from "./laddRegistry";
 import { startOpenSkyGlobal, type OpenSkyHandle } from "./openskyGlobal";
 import { complianceAuditTick } from "./providerCompliance";
+import { aircraftMode, commercialModeReadout } from "./providers/aircraft/index";
+import { clearAircraftSourceReader, licenceRefusals, setAircraftSourceReader } from "./providers/aircraft/licenceGate";
 import { PLAN_RADIUS_NM, TRAFFIC_MASK } from "./globalDiscPlan";
 import { setPlanLiveLookup } from "./flightPlans";
 import { IntentStore, type IntentView } from "./aircraftIntent";
 import { foldIntentDays, intentDailyInventory } from "./aircraftIntentDaily";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
+import { registerAircraftGroupRoute } from "./aircraftGroupFind";
 
 export const GLOBAL_EVICT_TICK_MS = 30_000;
 /** sweep/OpenSky archive floor — 2x the shared MIN_FREE_BYTES (1 GiB) */
@@ -133,6 +136,8 @@ export interface AircraftLiveLookup {
   byHex(hex: string, nowMs: number): AircraftLiveState | null;
   /** the freshest live row whose registration field equals `reg` (upper case) */
   byReg(reg: string): SnapRow | null;
+  /** every row the snapshot holds inside a box (the viewport route's first rows) */
+  inBbox(bbox: BBox): SnapRow[];
 }
 let liveLookup: AircraftLiveLookup | null = null;
 /** The registered worldwide snapshot's lookup; null before the routes are
@@ -232,8 +237,12 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       }
       return best;
     },
+    inBbox: (bbox) => snapshot.rows({ bbox }),
   };
   liveLookup = lookup;
+  // the health block's "what commercial mode costs" counts this snapshot's rows by provider
+  const sourceReader = (): Record<string, number> => snapshot.summary(now()).rows_by_source;
+  setAircraftSourceReader(sourceReader);
 
   const sweep = startGlobalSweep({
     env, fetchImpl: deps.fetchImpl, typeCounts: () => snapshot.typeCounts(),
@@ -456,6 +465,15 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
         sweep_failover: sweepFailover.status(t),
         opensky: osStatus,
         sources,
+        // THE LICENCE MODE and what it costs (provider registry, 2026-12-06):
+        // which providers commercial mode does not ask, how many of the rows
+        // held right now come from them, and the requests not sent because of
+        // it since boot (provider -> path -> count)
+        licence: {
+          mode: aircraftMode(env).mode,
+          ...commercialModeReadout(summary.rows_by_source, env),
+          requests_not_sent: licenceRefusals(),
+        },
         snapshot: { ...summary, evict_after_s: snapshot.evictMs / 1000, cap: snapshot.cap },
         archive: {
           enabled: archiveOn,
@@ -500,6 +518,10 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
     res.send(body);
   });
 
+  // "Take me there" on an airline: a callsign prefix over this snapshot only
+  // (no upstream request, no demand mark — aircraftGroupFind.ts)
+  registerAircraftGroupRoute(app, { snapshot, now, onRequest: complianceAuditTick });
+
   // ONE aircraft's live row — the SELECTED/WATCHED aircraft's lookup + fast
   // lane (field bugs 2026-09-30: a watched plane opened off-viewport got a
   // false "not currently broadcasting" card; a selected plane zoomed out
@@ -516,7 +538,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   // for is asked of adsb.fi. An injected fetch (tests) gets its own filler
   // so no test ever reaches the real network through the shared one.
   const filler = deps.fetchImpl
-    ? createGapFiller({ fetchImpl: deps.fetchImpl, now, enabled: gapFillEnabled(env) })
+    ? createGapFiller({ fetchImpl: deps.fetchImpl, now, enabled: gapFillEnabled(env), env })
     : gapFiller();
   const fastLane = createFastLane({
     snapshotGet: (hex) => snapshot.get(hex),
@@ -579,6 +601,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
     snapshot, sweep, sweepFailover, opensky, intent, onBatch,
     stop: () => {
       if (liveLookup === lookup) liveLookup = null;
+      clearAircraftSourceReader(sourceReader);
       unsubscribe();
       clearInterval(evictTimer);
       clearTimeout(foldBoot);

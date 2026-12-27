@@ -249,6 +249,21 @@ test("regime engine vs the old rule: the daily counts added up, the newest tier-
   assert.equal(parseRegimeCounterfactual({ rows: 3 }), null);
 });
 
+test("regime vs the old rule: the rg1 budget shadow adds one clause only when the stock sizer logged it", () => {
+  const v = parseRegimeCounterfactual({
+    days: 14, since: "2026-12-15", rows: 40, by_day: [
+      { date: "2026-12-28", sizing: { stock: { n: 6, budget_shadow: { n: 6, engine_blocks: 6, disagrees: 5, stale: 0 } } } },
+      { date: "2026-12-29", sizing: { stock: { n: 3, budget_shadow: { n: 3, engine_blocks: 3, disagrees: 3, stale: 0 } } } },
+    ],
+  })!;
+  assert.deepEqual(v.budgetShadow, { blocked: 9, wouldSize: 8 });
+  assert.equal(
+    regimeCfSentence(v),
+    "Against the old rule, the last 14 days: 9 stock sizing decisions blocked at regime exposure 0, 8 of which the risk budget would have sized (a shadow test, no orders; judged after Mar 24). Counts only: what the blocked names went on to do is not in this report.",
+  );
+  assert.equal(parseRegimeCounterfactual(REGIME_CF)!.budgetShadow, null);
+});
+
 test("option quote feed: indicative is said plainly, an inconclusive check is not turned into a claim", () => {
   const ind = parseOptionsFeed({ feed: "indicative", opra: "not_entitled", indicative: "entitled", checked_at: "2026-11-20T10:04:54.963Z" })!;
   assert.equal(ind.tone, "warn");

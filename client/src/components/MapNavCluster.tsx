@@ -41,6 +41,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
 import { isOverloaded } from "@/lib/deviceTier";
+import { VIEW_SWITCH_OPTIONS, viewSwitchView, type ViewSwitchState } from "@/lib/viewSwitch";
 import {
   RIG_DAMPING_PER_S,
   RIG_DRAG_ROTATE_DEG_PX,
@@ -108,6 +109,11 @@ interface MapNavClusterProps {
    *  (the space frame's Escape behavior, given a button so the controls
    *  never "go away when you zoom out" — live report 2026-07-20). */
   onSuspendedReset?: () => void;
+  /** the 2D / 3D view switch (lib/viewSwitch; owner's layout 2026-12-16: the
+   *  switch is "folded into" the navigation cluster). Given by a page whose
+   *  map has the two projections; left out, nothing is drawn and no slot is
+   *  kept for it. */
+  viewSwitch?: ViewSwitchState & { onToggle: () => void };
 }
 
 type HoldFn = (dt: number) => void;
@@ -127,6 +133,7 @@ export default function MapNavCluster({
   onSuspendedZoom,
   onSuspendedReset,
   dragScheme = false,
+  viewSwitch,
 }: MapNavClusterProps) {
   const ringRef = useRef<SVGGElement | null>(null);
   const rigRef = useRef<Rig>({
@@ -172,7 +179,8 @@ export default function MapNavCluster({
   }, [followActive, map, mapReady]);
   // phone: NO cluster at all (human 2026-07-20: "mobile does not need the
   // new controls just the north lock … it just too much for mobile") — CSS
-  // hides the cluster <640px and shows one compass button instead.
+  // hides the cluster <640px and shows one compass button instead (and,
+  // since 2026-12-16, the 2D / 3D view switch under it: viewSwitchBtn).
   // layout memory (human 2026-07-20): the cluster is draggable by its grip,
   // minimizable to a chip, lockable, and the placement/state is remembered.
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -684,23 +692,48 @@ export default function MapNavCluster({
     </div>
   );
 
+  // THE 2D / 3D VIEW SWITCH (lib/viewSwitch). One control, drawn in whichever
+  // form of the cluster is on screen: a wide pill in the cluster ("cluster"),
+  // a button in the minimized chip ("chip"), and a round button under the
+  // north-lock button ("fab") wherever CSS folds the cluster to that button
+  // (below 640px, and the mid-width cases index.css lists beside
+  // .vt-nav-fab). Both views are written on it and the one the map is drawn
+  // in is lit. It carries the .vt-nav-fab class in its round form, so every
+  // rule that shows, hides or lifts the north-lock button applies to it too.
+  const vs = viewSwitch ? viewSwitchView(viewSwitch) : null;
+  const viewSwitchBtn = (form: "cluster" | "chip" | "fab") => vs && (
+    <button type="button" data-vt-globe={form}
+            className={form === "fab" ? "vt-nav-fab vt-nav-viewfab"
+              : `vt-nav-btn vt-nav-view${form === "cluster" ? " vt-nav-wide vt-nav-card" : " vt-nav-view-chip"}`}
+            aria-label={vs.ariaLabel} aria-pressed={vs.pressed} disabled={vs.disabled} title={vs.title}
+            onClick={viewSwitch!.onToggle}>
+      {VIEW_SWITCH_OPTIONS.map((v) => (
+        <span key={v} className="vt-nav-view-opt" data-on={v === vs.view ? "" : undefined} aria-hidden>{v}</span>
+      ))}
+    </button>
+  );
+
   if (minChipActive) {
     // minimized: one compass chip, still draggable/remembered; click restores
     return (
-      <div ref={rootRef} className="vt-nav-cluster" data-vt-nav data-vt-nav-min>
-        <div className="vt-nav-card vt-nav-chiprow" {...navDrag}
-             style={{ cursor: navLocked ? "default" : "grab", touchAction: "none" }}
-             title={navLocked ? "Position locked" : "Drag to move · click the compass to restore"}>
-          <span className="vt-card-grip" aria-hidden>⠿</span>
-          <button className="vt-nav-btn" data-vt-nav-restore aria-label="Show map controls"
-                  title="Show map controls" onClick={() => setNavMinimized(false)}>
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M15.5 8.5 13 13l-4.5 2.5L11 11z" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
+      <>
+        {viewSwitchBtn("fab")}
+        <div ref={rootRef} className="vt-nav-cluster" data-vt-nav data-vt-nav-min>
+          <div className="vt-nav-card vt-nav-chiprow" {...navDrag}
+               style={{ cursor: navLocked ? "default" : "grab", touchAction: "none" }}
+               title={navLocked ? "Position locked" : "Drag to move · click the compass to restore"}>
+            <span className="vt-card-grip" aria-hidden>⠿</span>
+            <button className="vt-nav-btn" data-vt-nav-restore aria-label="Show map controls"
+                    title="Show map controls" onClick={() => setNavMinimized(false)}>
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M15.5 8.5 13 13l-4.5 2.5L11 11z" fill="currentColor" stroke="none" />
+              </svg>
+            </button>
+            {viewSwitchBtn("chip")}
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -731,6 +764,7 @@ export default function MapNavCluster({
                 onClick={() => onSuspendedReset?.()}>
           FLY HOME
         </button>
+        {viewSwitchBtn("fab")}
         <div ref={rootRef} className="vt-nav-cluster" data-vt-nav role="group" aria-label="Space view navigation">
         {gripRow}
         <div className="vt-nav-lbl">ZOOM</div>
@@ -746,6 +780,7 @@ export default function MapNavCluster({
             </button>
           </div>
         </div>
+        {viewSwitchBtn("cluster")}
         <button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset
                 title="Fly home to the live map" onClick={() => onSuspendedReset?.()}>
           FLY HOME
@@ -783,6 +818,7 @@ export default function MapNavCluster({
           </g>
         </svg>
       </button>
+      {viewSwitchBtn("fab")}
       <div ref={rootRef} className="vt-nav-cluster" data-vt-nav role="group" aria-label="Map navigation">
         {gripRow}
         <div className="vt-nav-compass" data-vt-nav-compass title="Drag to rotate · click N to reset"
@@ -837,6 +873,7 @@ export default function MapNavCluster({
                   {...holdProps("pans", holdPan(0, 1))}><Icon d="M12 5v14M5 12l7 7 7-7" size={14} sw={2.4} /></button>
           <span />
         </div>
+        {viewSwitchBtn("cluster")}
         <button className="vt-nav-btn vt-nav-wide vt-nav-card" data-vt-nav-reset title="Reset view" onClick={resetView}>
           RESET VIEW
         </button>

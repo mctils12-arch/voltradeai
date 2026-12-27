@@ -15,6 +15,8 @@ import cookieParser from "cookie-parser";
 // reads each from the dist/datacore/ copy script/build.ts stages, on first
 // use, memoized (A7, 2026-11-03 memory audit; VOLTRADE_LAZY_ASSETS=0 preloads).
 import datacoreLayers from "../datacore/layers.json";
+import datacoreDatasets from "../datacore/datasets.json";
+import { getTilesets, declaredTilesetIds } from "./tilesetPointers";
 import datacoreSites from "../datacore/sites/strategic_sites.json";
 import datacoreSiteChips from "../datacore/sentinel2/site_latest_index.json";
 import { LAZY_TABLES } from "./lazyAssets";
@@ -24,17 +26,19 @@ import { jodiOilStocksView } from "./jodiOil";
 import { unComtradeView } from "./unComtrade";
 import { railTrafficView } from "./railTraffic";
 import { guardedRefresh } from "./crashSafeRefresh";
-import { pipeWebBody } from "./streamSafety";
+import { tilesR2Handler, tileRangeCache } from "./tilesR2Proxy";
+import { cityTilesHandler } from "./cityTiles";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
 import {
-  archiveAircraft, archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
+  archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
   recentTrackCached, archiveStats, archiveBaseDir,
 } from "./datacoreArchive";
 import { fullTrackAsync, splitTrips, tripsCoverage } from "./aircraftTrips";
+import { aircraftFlightTrack, rangeRead } from "./aircraftFlightTrack";
 import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CAP, TRACKED_POLL_MS, TRACKED_FAST_POLL_MS, TRACKED_ACTIVE_WINDOW_MS, TRACKED_MAX_REQ_PER_MIN } from "./trackedPlanes";
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { registerAircraftFindRoute } from "./aircraftFind";
@@ -44,6 +48,8 @@ import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
 import { startGlobalScopes, GLOBAL_SCOPES, GLOBAL_POLL_MS } from "./globalScopes";
 import { registerGlobalAircraftRoutes } from "./globalAircraft";
+import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
+import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
@@ -52,8 +58,11 @@ import { nearestAirport } from "./airportsIndex";
 import { registerArchiveOffloadRoutes } from "./archiveOffload";
 import { registerReplayWindowRoute, replayWindowAnswer } from "./replayWindow";
 import { registerReplayGnssRoute } from "./replayGnss";
+import { bootChokepointTransits } from "./chokepointTransits";
+import { bootDisruptionEvents, registerDisruptionsRoute, disruptionsAnswer } from "./disruptionEvents";
 import { registerReplayTfrRoute } from "./replayTfr";
 import { registerReplayGridRoute } from "./replayGrid";
+import { registerReplayChokepointsRoute } from "./replayChokepoints";
 import { attachAeroChartEditions, registerAeroChartRoutes } from "./aeroCharts";
 import { registerFlightPlanRoutes, resolveFlightPlan, getFlightPlanContext } from "./flightPlans";
 import { registerFlightPlanHistoryRoutes } from "./flightPlanHistory";
@@ -61,19 +70,23 @@ import { registerProcedureRoutes } from "./procedures";
 import { readHealthHistory, summarizeWindow } from "./pipelineHealthHistory";
 import { publicEdgarPollView } from "./edgarPollHealth";
 import { applyViewport } from "./viewport";
-import { budgetStatus as tiles3dBudgetStatus, loadLedger as loadTiles3dLedger, authorizeRoot as tiles3dAuthorizeRoot, recordRoot as tiles3dRecordRoot } from "./tiles3dBudget";
-import { is3dTilesUrl, withKey as tiles3dWithKey, ROOT_URL as TILES3D_ROOT_URL } from "./tiles3dProxy";
+import { registerTiles3dRoutes } from "./tiles3dRoutes";
+import { registerArgoRoutes } from "./argoFloat";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed } from "./vesselStream";
 import { mapDigitrafficAis, freshAisFixes, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
+import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
+import { vesselFindHandler } from "./vesselFind";
+import { cableShipsHandler } from "./cableShips";
 import { complianceAuditTick, setComplianceAuditWriter } from "./providerCompliance";
 import { mapDigitraffic, mapEntur, ENTUR_VEHICLES_QUERY, trainsBackgroundDue, TRAINS_BG_TICK_MS } from "./trainsFeed";
 import { computeShadowStatsAsync } from "./shadowFleet";
 import { setFoldMismatchHook } from "./vesselArchiveFold";
 import { computePortDwellAsync, portsFromSites } from "./portDwell";
+import { registerPortAnchorage } from "./portAnchorage";
 import { cachedGraphSync, bootGraphPoll, neighborhood, resolveEntityId, setGraphPollAuditWriter } from "./entityGraph";
 import { cachedGemMethaneProximity, MATCH_RADIUS_KM } from "./gemMethaneProximity";
 import { cachedGemCoalMineFeatures } from "./gemCoalMineFeatures";
@@ -103,7 +116,8 @@ import {
 import shadowZones from "../datacore/shadow_zones.json";
 import { bootForm4Poll, latestForm4Filings } from "./edgarForm4";
 import { form4History } from "./edgarForm4FiledHistory";
-import { archivedAircraftCached, entityForHex, loadEntitySpine } from "./aircraftEntities";
+import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
+import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
@@ -137,10 +151,12 @@ import { bootReactorStatusPoll, latestReactorStatus } from "./nrcReactorStatus";
 import { bootAttentionPoll, latestAttention, lastAttentionCycle, lookupTickerHistory, readAggregateHistory, ARTICLES as WIKI_ARTICLES } from "./wikiAttention";
 import { computeWikiAttentionSignal } from "./wikiAttentionSignal";
 import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts";
-import { bootFaaPoll, latestFaaStatus } from "./faaStatus";
+import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
+import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
+import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
-import { fleetSeriesCached, preserveWeeklyBeforeRollup } from "./fleetUtilization";
+import { peekFleetSeries, preserveWeeklyBeforeRollup, servedOwners } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
 import { siteTimelineCached, type SiteRef } from "./siteTimeline";
 import { queryWindowCached, querySnapshot } from "./queryEngine";
@@ -159,6 +175,9 @@ import { bootLazyPricesBackfill } from "./lazyPricesBackfill";
 import { bootEarningsQoq } from "./earningsQoq";
 import { bootFilings13fClusters } from "./filings13fClusters";
 import { bootSnapshotRefresh } from "./snapshotRefresh";
+import { bootGtrendsArchive } from "./gtrendsArchive";
+import { bootImageryWeekly } from "./imageryWeekly";
+import { bootNasrRefresh } from "./nasrRefresh";
 import { bootDtccTrsPanel } from "./dtccTrsPanel";
 import { bootDtccTrsGate2 } from "./dtccTrsGate2";
 import { bootGithubGate2 } from "./githubGate2";
@@ -175,9 +194,7 @@ import {
 import { boot13FPoll, latest13FFilings, trimHoldings, FOCUSED_MAX_HOLDINGS } from "./edgar13f";
 import { filings13fHistory } from "./edgar13fFiledHistory";
 import { bootFredPoll, latestFredSeries, buildMacroPayload, fredEnabled } from "./fredMacro";
-import { raceDeadline, slotExpired, makeSlot, swrDecision, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
-import { planDiscs, fetchDiscs, tilingEnvelope, MAX_DISCS_PER_REFRESH, type DiscProvider } from "./aircraftTiling";
-import { gapFiller } from "./coverageGapFill";
+import { raceDeadline, slotExpired, makeSlot, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
 import { bootContractsPoll, latestContracts } from "./usaSpending";
 import { bootFdaPoll, latestFdaEvents } from "./fdaEvents";
 import { bootClinicalTrialsPoll, latestClinicalTrials } from "./clinicalTrials";
@@ -185,9 +202,11 @@ import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
 import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, readGithubActivityAggregateHistory } from "./githubOrgActivity";
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
-import { bootGdeltPoll, latestGdeltEvents } from "./gdeltEvents";
+import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
-import { attachLayerFreshness } from "./layerFreshness";
+import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
+import { attachLayerContracts, layerHealthList } from "./layerContract";
+import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
 import {
   buildStreamHealthSummary as buildQualityStreamHealth,
   buildArchiveSummary as buildQualityArchive,
@@ -207,6 +226,7 @@ import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
 import { idleTtlMap } from "./idleTtl"; // memory audit 2026-11-03 A3
 import { flightRestrictionHistoryAnswer } from "./swimCapture";
+import { bootPolarImagery, registerPolarImageryRoutes } from "./polarImagery";
 
 const execAsync = promisify(exec);
 
@@ -454,30 +474,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // buffered — a 100KB range read costs ~0 heap. Name is allowlist-shaped
   // (power/seafloor/places pmtiles only) so this can't proxy arbitrary keys.
   const R2_TILES_BASE = process.env.R2_PUBLIC_URL || "https://pub-4d65a892936747ada1c67a1f00e286c8.r2.dev";
-  app.get("/tiles-r2/:name", async (req, res) => {
+  // The handler (allow-list, ranges, cache headers by name class, the small range cache for
+  // content-named archives, pipeWebBody streaming) lives in server/tilesR2Proxy.ts.
+  const r2TileHandler = tilesR2Handler({ base: R2_TILES_BASE });
+  app.get("/tiles-r2/:name", (req, res) => {
     const name = String(req.params.name || "");
     if (!/^[a-z0-9_]+\.pmtiles$/.test(name)) { res.status(400).json({ error: "bad tile name" }); return; }
-    try {
-      const headers: Record<string, string> = {};
-      if (req.headers.range) headers.range = String(req.headers.range);
-      const up = await fetch(`${R2_TILES_BASE}/tiles/${name}`, { headers });
-      if (!up.ok && up.status !== 206) { res.status(up.status === 404 ? 404 : 502).end(); return; }
-      res.status(up.status);
-      for (const h of ["content-type", "content-length", "content-range", "accept-ranges", "etag"]) {
-        const v = up.headers.get(h);
-        if (v) res.setHeader(h, v);
-      }
-      res.setHeader("cache-control", "public, max-age=86400, immutable");
-      if (!up.body) { res.end(); return; }
-      // 2026-11-05 REPAIR: pipeWebBody (stream.pipeline), never a bare .pipe()
-      // of the fetch body — .pipe() leaves the upstream body with no error
-      // listener, so a connection dying mid-tile (undici's TypeError:
-      // terminated) was an uncaught exception that restarted the container;
-      // a visitor leaving mid-tile now cancels the upstream fetch too.
-      pipeWebBody(up.body as any, res);
-    } catch {
-      res.status(502).end();
-    }
+    return r2TileHandler(req, res);
+  });
+  // 3D city files of whole countries (server/cityTiles.ts): same bucket, only the names the builder writes.
+  app.get("/tiles-r2/city3d/:place/:name", cityTilesHandler({ base: R2_TILES_BASE }));
+
+  // ── which version of each baked tileset is served (tileset contract, research/tileset_contract.md) ──
+  // The pointers live beside the archives in the tiles bucket; server/tilesetPointers.ts reads them over
+  // the bucket's public url, cached, keeping the last good manifest when a read fails. No keys.
+  app.get("/api/data/tilesets", async (_req, res) => {
+    const state = await getTilesets(declaredTilesetIds(datacoreDatasets), R2_TILES_BASE);
+    res.setHeader("cache-control", "public, max-age=60");
+    res.json(state);
   });
 
   // ── DATACORE BOUNDARY (/api/data/*) ──────────────────────────────────────
@@ -486,47 +500,41 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // never calls external data sources directly. Layers registry is static
   // metadata from datacore/layers.json; overlay routes land one per slice.
   app.get("/api/data/layers", (_req, res) => {
-    const layers = ((datacoreLayers as any).layers || []).map((l: any) =>
-      // vessels/fires go live automatically the moment their key exists
-      l.id === "vessels"
-        // [repair 2026-08-06] same defect class as the trains override
-        // below: key-presence alone claimed "live" through socket outages.
-        ? (() => {
-            // [repair 2026-08-11] healthy branch previously returned the
-            // STATIC entry — whose registry value is "awaiting_key" — so a
-            // healthy keyed feed showed "needs API key". Decision extracted
-            // to vesselLayerStatus (pure, tested).
-            const enabled = vesselStreamEnabled();
-            const vh = enabled
-              ? vesselFeedHealth(vesselSocket?.readyState ?? null, vesselLastMsgAt, Date.now(), undefined, vesselSocketUp)
-              : null;
-            const never = enabled && vesselNeverFramed(vesselFrames, vesselFirstConnectAt, Date.now());
-            return { ...l, ...vesselLayerStatus(enabled, vh, never) };
-          })()
-      : l.id === "fires"
-        ? { ...l, status: firmsEnabled() ? "live" : "awaiting_key" }
+    // Status is DERIVED at runtime (server/layerRuntimeStatus.ts, 2026-12-16):
+    // the registry declares the steady state and the key a layer needs
+    // (`requiresEnv`); a missing key reads awaiting_key with the variable
+    // named, and the feed-specific health checks below may say "down". The
+    // static string alone never reaches the panel (vessels/fires sat on a
+    // stale "awaiting_key" for months with their keys set).
+    const layers = applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env, {
+      // [repair 2026-08-06 / 08-11] vessels: key presence alone claimed
+      // "live" through socket outages; vesselLayerStatus (pure, tested)
+      // decides live/down from the socket's health.
+      vessels: () => {
+        const vh = vesselFeedHealth(vesselSocket?.readyState ?? null, vesselLastMsgAt, Date.now(), undefined, vesselSocketUp);
+        const never = vesselNeverFramed(vesselFrames, vesselFirstConnectAt, Date.now());
+        return vesselLayerStatus(vesselStreamEnabled(), vh, never);
+      },
       // [REPAIR 2026-07-05, audit defect #2] trains health override: the
       // registry statically claimed "live" through the entire trains
       // outage — a dead feed advertising live is the exact "empty feed
       // that claims live status" failure mode. The eager archive tick
       // refreshes trainsCache every 10 min, so a cache >45 min old (or
       // both sources erroring) means the feed is genuinely down.
-      : l.id === "trains"
-        ? (() => {
-            const fresh = trainsCache && Date.now() - trainsCache.at < 45 * 60_000;
-            const anyOk = (trainsCache?.data?.sources || []).some((s: any) => s.status === "ok");
-            return fresh && anyOk ? l : { ...l, status: "down", status_note: "feed outage — sources unreachable; auto-recovers" };
-          })()
-        : l
-    );
-    // Per-layer freshness (Phase 5, wishlist.md): joins the already-computed
-    // streams-inventory health (zero incremental IO — same cache the
-    // Streams tab reads) onto every layer this session can honestly map to
-    // one archived stream (server/layerFreshness.ts's hand-verified
-    // LAYER_TO_STREAM). Absent entirely — never a fabricated `freshness` —
-    // for layers backed by static reference data, derived joins, or ones
-    // not yet mapped.
-    const freshLayers = attachAeroChartEditions(attachLayerFreshness(layers, getStreamsInventoryCached()?.streams || []));
+      trains: () => {
+        const fresh = trainsCache && Date.now() - trainsCache.at < 45 * 60_000;
+        const anyOk = (trainsCache?.data?.sources || []).some((s: any) => s.status === "ok");
+        return fresh && anyOk ? null : { status: "down", status_note: "feed outage — sources unreachable; auto-recovers" };
+      },
+    });
+    // Per-layer freshness CONTRACT (2026-12-15, server/layerContract.ts):
+    // every layer gets a verdict from the ONE freshness table via
+    // datacore/layer_sources.json, so a stale source is flagged on the layer
+    // itself, not only on the Data quality page. (The older per-layer
+    // `freshness` join, layerFreshness.ts, judged 16 layers by a second
+    // ruler; removed 2026-12-16, its traced rows live on in the contract.)
+    const freshRows = (() => { try { return liveFreshnessTable(null).rows; } catch (e) { console.error("[layers] freshness:", e instanceof Error ? e.message : e); return []; } })();
+    const freshLayers = attachLayerContracts(attachAeroChartEditions(layers), freshRows);
     // server_version lets the client detect an OPEN-TAB VERSION SKEW: a
     // long-lived tab that remounts the /data page re-fetches this registry
     // (new layer rows) while still running an old bundle (no effects for
@@ -566,18 +574,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch {}
   });
   complianceAuditTick();
-  // memory audit 2026-11-03 A3: entries unused for VOLTRADE_IDLE_TTL_MIN are
-  // dropped (idleTtl.ts); the 20-entry cap eviction below is unchanged.
-  const aircraftCache = idleTtlMap<string, { at: number; data: any }>("routes.aircraftCache");
-  trackMap("routes.aircraftCache", aircraftCache, 20); // memory audit 2026-11-03 A0
-  const aircraftInflight: Map<string, InflightSlot<any>> = new Map();
+  // one audit line per provider state change (backoff entered / left, daily
+  // quota spent, viewport feed unavailable / back): providerEvents.ts
+  setProviderAuditWriter((type, message) => {
+    db.prepare("INSERT INTO audit_log (time, type, message) VALUES (?, ?, ?)").run(new Date().toISOString(), type, message.slice(0, 500));
+  });
+  // GET /api/data/aircraft (the live aircraft feed for one map view) is in
+  // aircraftViewportRoute.ts since 2026-12-06, so it can be mounted in a test
+  // with stand-in providers. The backoff table below stays here: the trains
+  // and AIS feeds share it.
   const feedBackoff: Record<string, { failures: number; until: number }> = {};
-  // [SPEED WAVE 1 S-A1] fresh-serve window before a background refresh is
-  // triggered; staleWarn is the outer bound past which the client is told
-  // the payload may be outdated (a full missed refresh cycle, not routine
-  // handoff) — see swrDecision's doc comment in routeGuards.ts.
-  const AIRCRAFT_TTL_MS = 30_000;
-  const AIRCRAFT_STALE_WARN_MS = 60_000;
 
   const backoffActive = (p: string) => (feedBackoff[p]?.until || 0) > Date.now();
   const backoffBump = (p: string) => {
@@ -587,151 +593,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   };
   const backoffClear = (p: string) => { feedBackoff[p] = { failures: 0, until: 0 }; };
 
-  async function fetchAircraft(lamin: number, lamax: number, lomin: number, lomax: number, tiled = false) {
-    const UA = { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" };
-    const time = Math.floor(Date.now() / 1000);
-
-    // All providers share the point+radius API shape (hard max 250nm) — one
-    // request can never cover a wide viewport. VIEWPORT TILING (human
-    // directive 2026-07-16, "the whole visible range"): with an explicit
-    // client bbox (tiled=true) the bbox is covered by a minimal grid of
-    // 250nm discs, capped at MAX_DISCS_PER_REFRESH=8 for provider
-    // politeness, deduped by hex id and merged into one snapshot; the
-    // envelope's `tiling` block states TRUE coverage. Without a bbox
-    // (tiled=false) behavior is the legacy single point-query around view
-    // center. Three independent networks so one flaking doesn't kill the
-    // layer — the 2026-07-03 prod incident was a single provider's egress
-    // flake exponentially backing off = zero aircraft for fresh bboxes.
-    // Chain walk, backoff, mapping and stagger live in aircraftTiling.ts.
-    const plan = planDiscs(lamin, lamax, lomin, lomax, tiled ? MAX_DISCS_PER_REFRESH : 1);
-    const PROVIDERS: DiscProvider[] = [
-      { key: "adsblol", label: "adsb.lol (ADS-B, community)", arr: "ac", url: (la, lo, r) => `https://api.adsb.lol/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}` },
-      { key: "airplaneslive", label: "airplanes.live (ADS-B, community)", arr: "ac", url: (la, lo, r) => `https://api.airplanes.live/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${r}` },
-      { key: "adsbfi", label: "adsb.fi (ADS-B, community)", arr: "aircraft", url: (la, lo, r) => `https://opendata.adsb.fi/api/v2/lat/${la.toFixed(3)}/lon/${lo.toFixed(3)}/dist/${r}` },
-    ];
-    const fetched = await fetchDiscs(plan, {
-      providers: PROVIDERS, headers: UA,
-      backoffActive, backoffBump, backoffClear,
-    });
-    const { sources, discsOk } = fetched;
-    // COVERAGE GAP-FILL (2026-10-14): a zoomed-in view also gets the hexes
-    // adsb.fi sees and the primary answer is blind to (e.g. the CLT surface:
-    // adsb.lol 0 on the ground, adsb.fi 9). Provenance stays adsbfi.
-    const filled = await gapFiller().fillDisc(plan, fetched.aircraft, sources);
-    const aircraft = filled.aircraft;
-    if (filled.added && !sources.some((x) => /adsb\.fi/i.test(x))) sources.push("adsb.fi (coverage gap-fill)");
-
-    // Feed the permanent archive (adaptive thinning inside; fire-and-forget).
-    try { archiveAircraft(aircraft, ARCHIVE_SITES); } catch {}
-
-    // tilingEnvelope keeps the legacy coverage/coverage_note contract and
-    // adds { tiling: { discs, needed, cappedAt, bboxCovered } } so the
-    // layers panel can state true coverage.
-    return { source: sources.join(" + "), kind: "raw", time, ...tilingEnvelope(plan, discsOk, !tiled), count: aircraft.length, aircraft };
-  }
-
-  // Shared in-flight-deduped fetch: the route's cold path awaits this via
-  // raceDeadline; the SWR warm path fires it without awaiting (background
-  // refresh) — one slot per bbox key either way, so concurrent visitors
-  // and a background refresh can never double-hit the upstreams.
-  function getOrStartAircraftFetch(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean): Promise<any> {
-    let slot = aircraftInflight.get(key);
-    if (slotExpired(slot, Date.now())) {
-      slot = makeSlot(() => fetchAircraft(lamin, lamax, lomin, lomax, tiled), Date.now(), (self) => {
-        if (aircraftInflight.get(key) === self) aircraftInflight.delete(key);
-      });
-      aircraftInflight.set(key, slot);
-    }
-    return slot!.p;
-  }
-
-  function setAircraftCache(key: string, data: any) {
-    aircraftCache.set(key, { at: Date.now(), data });
-    if (aircraftCache.size > 20) {
-      const oldest = Array.from(aircraftCache.entries()).sort((a, b) => a[1].at - b[1].at)[0];
-      if (oldest) aircraftCache.delete(oldest[0]);
-    }
-  }
-
-  // [SPEED WAVE 1 S-A1] Fire-and-forget refresh for an expired-but-present
-  // cache entry — the route already responded from cache by the time this
-  // settles; failures are swallowed (the next poll's swrDecision will just
-  // try again, same as any other missed refresh cycle).
-  function refreshAircraftInBackground(key: string, lamin: number, lamax: number, lomin: number, lomax: number, tiled: boolean) {
-    getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled)
-      .then((data) => setAircraftCache(key, data))
-      .catch(() => {});
-  }
-
-  app.get("/api/data/aircraft", async (req, res) => {
-    complianceAuditTick();
-    // SCALE S1(b): short shared cache — tabs/users on the same (rounded)
-    // bbox within one poll interval reuse the response at the HTTP layer.
-    res.set("Cache-Control", "public, max-age=10");
-    const num = (v: any, lo: number, hi: number, dflt: number) => {
-      const n = parseFloat(String(v));
-      return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
-    };
-    // GLOBAL defaults; rounded to 1dp so panning re-hits the shared cache.
-    const lamin = Math.round(num(req.query.lamin, -85, 85, -85) * 10) / 10;
-    const lamax = Math.round(num(req.query.lamax, -85, 85, 85) * 10) / 10;
-    const lomin = Math.round(num(req.query.lomin, -180, 180, -180) * 10) / 10;
-    const lomax = Math.round(num(req.query.lomax, -180, 180, 180) * 10) / 10;
-    // VIEWPORT TILING is opt-in by presence of a full explicit bbox — any
-    // param absent/garbage = legacy single point-query (backward compat).
-    const tiled = [req.query.lamin, req.query.lamax, req.query.lomin, req.query.lomax]
-      .every((v) => v !== undefined && Number.isFinite(parseFloat(String(v))));
-    const key = `${lamin},${lamax},${lomin},${lomax}|${tiled ? "t" : "1"}`;
-    const hit = aircraftCache.get(key);
-    if (hit) {
-      // [SPEED WAVE 1 S-A1] Any existing snapshot — even past its TTL —
-      // answers immediately; never block the response on the upstream
-      // fetch (measured cold-cache TTFB 3.8s vs 0.21s warm). A due-for-
-      // refresh entry kicks a fire-and-forget background fetch so the
-      // NEXT poll finds fresh data waiting; only a fully missed refresh
-      // cycle (staleWarn) tells the client the payload may be outdated.
-      // fresh=1 (round 17→18, followed-craft freshness): a client actively
-      // tracking one aircraft tightens the refresh window to 4s for its
-      // stream — upstream hits stay bounded (one background fetch per
-      // cache key per window; the rate limiter guards the ceiling, and
-      // adsb.lol's own cadence caps how fresh real fixes can be anyway).
-      const ttlMs = String(req.query.fresh || "") === "1" ? Math.min(4_000, AIRCRAFT_TTL_MS) : AIRCRAFT_TTL_MS;
-      const { refresh, stale } = swrDecision(Date.now() - hit.at, ttlMs, AIRCRAFT_STALE_WARN_MS);
-      if (refresh) refreshAircraftInBackground(key, lamin, lamax, lomin, lomax, tiled);
-      // Delta support: if the client already holds this snapshot, don't
-      // re-send the payload.
-      if (String(req.query.since || "") === String(hit.data.time)) {
-        return res.json({ unchanged: true, time: hit.data.time, count: hit.data.count });
-      }
-      // SCALE S1(a): optional ?bbox= viewport filter (scale_program.md).
-      // Absent/invalid bbox = payload unchanged; helper lives in viewport.ts
-      // so this handler body (and the raceDeadline guard window) is untouched.
-      return res.json(applyViewport(
-        { ...hit.data, cached: true, ...(stale ? { stale: true, stale_at: hit.at } : {}) },
-        req.query.bbox, "aircraft", (a: any) => [a.lon, a.lat],
-      ));
-    }
-    try {
-      // No cache entry at all for this bbox key (first hit, or long since
-      // evicted) — this is the only path that still blocks on the
-      // upstream. In-flight dedup: concurrent visitors on the same bbox
-      // share ONE upstream request (rate-limit protection is server-wide,
-      // not per-tab). Same stuck-slot defense as trains ([REPAIR
-      // 2026-07-05]): a slot older than the expiry is abandoned, no
-      // request waits past the route deadline (falls to the 502 below),
-      // and a late-settling orphan can't clobber its replacement.
-      const data = await raceDeadline(getOrStartAircraftFetch(key, lamin, lamax, lomin, lomax, tiled), ROUTE_DEADLINE_MS, "aircraft");
-      setAircraftCache(key, data);
-      if (String(req.query.since || "") === String(data.time)) {
-        return res.json({ unchanged: true, time: data.time, count: data.count });
-      }
-      res.json(applyViewport(data, req.query.bbox, "aircraft", (a: any) => [a.lon, a.lat]));
-    } catch (e: any) {
-      // No cache existed to fall back on (the SWR branch above already
-      // handles every case where one does) — an honest outage response.
-      res.set("Cache-Control", "no-store"); // never let an edge cache an outage
-      res.status(502).json({ error: `aircraft feed unavailable: ${e?.message || e}`, aircraft: [] });
-    }
+  const { fetchAircraft } = registerAircraftViewportRoute(app, {
+    sites: ARCHIVE_SITES, backoffActive, backoffBump, backoffClear,
+    backoffUntil: (p) => feedBackoff[p]?.until ?? 0,
   });
 
   // Live vessels (RAW) — aisstream.io AIS websocket, key-gated. Without
@@ -740,7 +604,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // key, a lazy singleton subscriber keeps an in-memory latest-positions map
   // (US coastal boxes, PositionReports only), pruned for staleness and
   // capped in size. The frontend polls this route only (boundary rule).
-  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number }> = new Map();
+  const vesselPositions: Map<string, { lat: number; lon: number; sog: number | null; cog: number | null; name: string; at: number; ns?: number | null }> = new Map();
   // Static data (ship type, destination) arrives in separate AIS messages —
   // kept in a side map and merged into position reads.
   const vesselStatics: Map<string, { shiptype: number | null; destination: string | null; name: string | null }> = new Map();
@@ -782,9 +646,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const meta = vesRes && vesRes.ok ? await vesRes.json().catch(() => null) : null;
       const fixes = freshAisFixes(mapDigitrafficAis(await locRes.json(), meta, nowSec), nowSec);
       for (const f of fixes) {
-        vesselPositions.set(f.mmsi, {
+        // never write an older fix over a newer one (aisstream may hold a newer fix of this ship)
+        if (newerVesselFix(vesselPositions.get(f.mmsi)?.at, f.at * 1000)) vesselPositions.set(f.mmsi, {
           lat: f.lat, lon: f.lon, sog: f.sog, cog: f.cog,
-          name: f.name || f.mmsi, at: f.at * 1000,
+          name: f.name || f.mmsi, at: f.at * 1000, ns: f.navStatus,
         });
         if (f.name || f.shiptype != null || f.destination) {
           vesselStatics.set(f.mmsi, { shiptype: f.shiptype, destination: f.destination, name: f.name });
@@ -857,7 +722,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             lat, lon,
             sog: pos.Sog ?? null, cog: pos.Cog ?? null,
             name: String(meta.ShipName || "").trim() || mmsi,
-            at: Date.now(),
+            at: Date.now(), ns: pos.NavigationalStatus ?? null,
           });
           // bound memory: prune stale (>20min) when large, then cap hard
           if (vesselPositions.size > 20_000) {
@@ -957,6 +822,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
+  // Cable ships, RAW overlay (2026-12-08, server/cableShips.ts): the vessel maps above filtered to the
+  // committed MMSI list (datacore/cable_ships.json). No upstream request; a few KB; ?since= like /api/data/vessels.
+  app.get("/api/data/cable_ships", cableShipsHandler({ enabled: vesselStreamEnabled, positions: vesselPositions, statics: vesselStatics }));
+  // A ship by name or MMSI for the map's search (2026-12-11, server/vesselFind.ts): the same maps, no upstream, no socket redial.
+  app.get("/api/data/vessels/find", vesselFindHandler({ enabled: vesselStreamEnabled, positions: vesselPositions, statics: vesselStatics }));
+
   // ── PERMANENT POSITION ARCHIVE (ARCHIVE EVERYTHING directive) ────────────
   // Vessels: snapshot the in-memory position map into the archive every 60s
   // (adaptive thinning happens inside archiveVessels). Aircraft archive on
@@ -992,7 +863,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         const st = vesselStatics.get(mmsi);
         pts.push({ mmsi, name: st?.name || v.name, lat: v.lat, lon: v.lon,
                    sog: v.sog, cog: v.cog, shiptype: st?.shiptype ?? null,
-                   destination: st?.destination ?? null });
+                   destination: st?.destination ?? null, nav_status: v.ns ?? null });
       });
       archiveVessels(pts, ARCHIVE_SITES);
     } catch (e: any) { console.error("[archive] vessel tick:", e?.message || e); }
@@ -1127,6 +998,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const id = String(req.params.id || "").slice(0, 24);
     if (!id) return res.status(400).json({ error: "id required" });
     try {
+      // 2026-12-06 (owner report: the watched plane's logged section loses its
+      // start): an aircraft gets its WHOLE flight, evenly thinned, fix times,
+      // labelled altitude (server/aircraftFlightTrack.ts). Same path, same
+      // fields plus new ones; vessels and trains keep the read below.
+      if (kind === "aircraft") {
+        const hex = id.toLowerCase();
+        if (!/^[0-9a-f~]{6,7}$/.test(hex)) return res.status(400).json({ error: "icao24 hex required" });
+        return res.json(await aircraftFlightTrack(hex, req.query as Record<string, unknown>, { nearest: (la, lo) => nearestAirport(la, lo, 6, ["L", "M", "S", "W"]) }));
+      }
       // plane-tracking T2: ?from=&to= (unix sec) replays a SPECIFIC archived
       // trip over the whole raw window — the default path keeps the legacy
       // 48h/500-point recent read untouched.
@@ -1135,12 +1015,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (Number.isFinite(fromSec) && Number.isFinite(toSec) && toSec > fromSec) {
         const fixes = await fullTrackAsync(kind, id, archiveBaseDir(),
           { fromSec, toSec, maxPoints: 2000 });
-        return res.json({ kind, id, points: fixes.map((f) => ({ t: f.t, la: f.la, lo: f.lo, al: f.al ?? undefined })),
-                          count: fixes.length, range: { from: fromSec, to: toSec },
+        const pts = fixes.map((f) => ({ t: f.t, la: f.la, lo: f.lo, al: f.al ?? undefined }));
+        // vessels: one MMSI can be two transmitters — the track sanity filter splits them (server/vesselTrackSanity.ts)
+        const vs = kind === "vessels" ? vesselTrackPayload(pts, vesselStatics.get(id)?.shiptype) : null;
+        return res.json({ kind, id, points: vs ? vs.points : pts, ...(vs ? { other_transmitters: vs.other_transmitters, sanity: vs.sanity } : {}),
+                          count: vs ? vs.points.length : fixes.length, range: { from: fromSec, to: toSec },
                           note: fixes.length === 0 ? "no archived positions in this range (raw fixes retained 7 days)" : undefined });
       }
-      const points = await recentTrackCached(kind, id);
-      res.json({ kind, id, points, count: points.length,
+      const raw = await recentTrackCached(kind, id);
+      const vs = kind === "vessels" ? vesselTrackPayload(raw, vesselStatics.get(id)?.shiptype) : null;
+      const points = vs ? vs.points : raw;
+      res.json({ kind, id, points, count: points.length, ...(vs ? { other_transmitters: vs.other_transmitters, sanity: vs.sanity } : {}),
                  note: points.length === 0 ? "no archived positions yet for this id (archive began 2026-07-03)" : undefined });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || "track read failed" });
@@ -1243,7 +1128,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const hit = tripsCache.get(hex);
     if (hit && Date.now() - hit.at < 300_000) return res.json(hit.data);
     try {
-      const fixes = await fullTrackAsync("aircraft", hex, archiveBaseDir(), {});
+      // 2026-12-06: the same fix-time-corrected, de-duplicated series the
+      // track route splits (aircraftFlightTrack.rangeRead), so a trip's
+      // start_t / end_t / fixes match the flight the track route returns
+      const fixes = await rangeRead(hex, archiveBaseDir());
       // QC-2: verify endpoints against the OurAirports catalog (fixed-wing
       // fields only — proximity to a heliport is not a landing)
       const trips = splitTrips(fixes, undefined, undefined, undefined,
@@ -1275,9 +1163,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerArchiveOffloadRoutes(app); // R2 cold tier: offload + rolling replay window + /api/data/archive/offload-status
   registerReplayWindowRoute(app); // GET /api/data/replay/window: per-layer source URL, held range and gaps for one window (server/replayWindow.ts)
   registerReplayGnssRoute(app); // GET /api/data/replay/gnss: GPS integrity cells as of the playhead, from the aircraft archive (server/replayGnss.ts)
+  bootChokepointTransits(); // hourly strait gate-line crossings from the vessel archive -> <archive>/chokepoints (server/chokepointTransits.ts)
+  bootDisruptionEvents(); // hourly GPS integrity cell counts -> <archive>/gnss_cells_hourly, the disruption rules' baseline (server/disruptionEvents.ts)
+  registerDisruptionsRoute(app); // GET /api/data/disruptions: RAW disruption detections (GPS onset, strait drop, FAA programs) (server/disruptionEvents.ts)
   registerReplayTfrRoute(app); // GET /api/data/replay/tfr: the FAA flight restrictions our record held as of the playhead (server/replayTfr.ts)
   registerReplayGridRoute(app); // GET /api/data/replay/grid: EIA-930 demand and forecast per balancing authority as of the playhead (server/replayGrid.ts)
+  registerReplayChokepointsRoute(app); // GET /api/data/replay/chokepoints: strait gate-line crossings as of the playhead, from the record (server/replayChokepoints.ts)
   registerAeroChartRoutes(app); // FAA chart base views: /tiles/aero/:chart/:z/:x/:y read-through cache + /api/data/aero/status (server/aeroCharts.ts)
+  bootPolarImagery(registerPolarImageryRoutes(app)); // GET /api/data/polar/:pole + /status: the globe's pole caps, NASA Blue Marble + VIIRS daily baked every 6 h (server/polarImagery.ts)
 
   // Fires × facilities cross-tie (worldview-globe Pillar 6, backend inference).
   // Joins live NASA active-fire detections to our strategic-facility archive:
@@ -1363,59 +1256,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
-  // Google Photorealistic 3D Tiles cost-guard status (worldview-globe G3). Safe,
-  // NO-SPEND: reports the daily/monthly root-request budget so the client and a
-  // health check can see headroom before 3D mode is ever activated. The actual
-  // key-holding root proxy (which spends a billable root request) ships WITH the
-  // deck.gl deep-zoom client, gated by authorizeRoot() — same discipline as the
-  // RunPod budget shipping before the launcher.
-  app.get("/api/data/3dtiles/status", (_req, res) => {
-    try {
-      const keyed = !!(process.env.GOOGLE_MAPS_API_KEY || "").trim();
-      res.json({
-        enabled: keyed,
-        awaiting_key: !keyed,
-        note: keyed
-          ? "3D Tiles available; activates only at deep zoom, root requests capped in the free tier"
-          : "GOOGLE_MAPS_API_KEY not set — 3D Tiles inactive",
-        budget: tiles3dBudgetStatus(loadTiles3dLedger(), Date.now()),
-      });
-    } catch (e: any) { res.status(500).json({ error: e?.message }); }
-  });
-
-  // 3D Tiles ROOT — the one BILLABLE request (starts a session). Key-gated,
-  // guard-gated (authorizeRoot refuses past the daily/monthly free-tier cap), and
-  // ledgered on success. Returns Google's tileset JSON; the client's loader then
-  // fetches children through /proxy (below), so the key never leaves the server.
-  app.get("/api/data/3dtiles/root", async (_req, res) => {
-    const key = (process.env.GOOGLE_MAPS_API_KEY || "").trim();
-    if (!key) return res.status(503).json({ enabled: false, awaiting_key: true, error: "GOOGLE_MAPS_API_KEY not set" });
-    const decision = tiles3dAuthorizeRoot(loadTiles3dLedger(), Date.now());
-    if (!decision.authorized) return res.status(429).json({ error: decision.detail, reason: decision.reason, budget: decision });
-    try {
-      const r = await fetch(tiles3dWithKey(TILES3D_ROOT_URL, key), { signal: AbortSignal.timeout(15000) });
-      if (!r.ok) return res.status(502).json({ error: `google 3dtiles root ${r.status}` });
-      const json = await r.json();
-      tiles3dRecordRoot(Date.now(), "root"); // ledger only on a real, successful spend
-      res.json(json);
-    } catch (e: any) { res.status(502).json({ error: e?.message || "root fetch failed" }); }
-  });
-
-  // 3D Tiles CHILD PROXY — free within the session. Streams a Google 3D-tiles
-  // child (json/glTF/glb) with the key appended server-side. Tight allowlist
-  // (is3dTilesUrl) so this can never become an open proxy / SSRF vector.
-  app.get("/api/data/3dtiles/proxy", async (req, res) => {
-    const key = (process.env.GOOGLE_MAPS_API_KEY || "").trim();
-    if (!key) return res.status(503).end();
-    const u = String(req.query.u || "");
-    if (!is3dTilesUrl(u)) return res.status(400).json({ error: "url not allowed" });
-    try {
-      const r = await fetch(tiles3dWithKey(u, key), { signal: AbortSignal.timeout(20000) });
-      if (!r.ok) return res.status(502).end();
-      res.setHeader("content-type", r.headers.get("content-type") || "application/octet-stream");
-      res.setHeader("cache-control", "public, max-age=3600");
-      res.end(Buffer.from(await r.arrayBuffer()));
-    } catch { res.status(502).end(); }
+  // Google Photorealistic 3D Tiles (worldview-globe G3): /status (public, no
+  // spend), /root (the billable request) and /proxy (child tiles). In
+  // tiles3dRoutes.ts since 2026-12-09 (3d-1): root and proxy answer to the
+  // owner's session or the diag token only, a failed root carries Google's
+  // scrubbed reason, /status reports the last root attempt, and the proxy
+  // forwards Google's caching headers. The audit line goes to audit_log.
+  registerArgoRoutes(app);
+  registerTiles3dRoutes(app, {
+    ownerGate: requireOwner,
+    audit: (type, message) => {
+      try {
+        db.prepare("INSERT INTO audit_log (time, type, message) VALUES (?, ?, ?)").run(
+          new Date().toISOString(), type, message.slice(0, 500)
+        );
+      } catch (e: unknown) {
+        console.error("[tiles3d] audit row:", (e as Error)?.message || e);
+      }
+    },
   });
 
   // Streams inventory (DATACORE MAXIMUS Phase 4, 2026-07-06): one call =
@@ -1439,6 +1297,21 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // the archive-growth scan, and the imagery-verification registries —
   // zero new pollers, zero new network calls. Cache-only / sync reads, same
   // event-loop discipline as the routes it composes.
+  // G.3 (2026-12-06): the freshness table, the same one /api/health carries
+  // (server/freshnessTable.ts); the Data quality panel renders it. Caches only.
+  app.get("/api/data/freshness", (_req, res) => {
+    try {
+      let jobs: ReturnType<typeof publicJobsReport>["jobs"] | null = null;
+      try { jobs = publicJobsReport().jobs; } catch (e: unknown) { console.error("[freshness] jobs:", e instanceof Error ? e.message : e); }
+      res.setHeader("Cache-Control", "no-store");
+      const table = liveFreshnessTable(jobs);
+      // per-layer verdicts (server/layerContract.ts) for the Data health list
+      res.json({ ...table, layers: layerHealthList(((datacoreLayers as any).layers || []) as { id: string; name: string }[], table.rows) });
+    } catch (e: unknown) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "freshness table failed" });
+    }
+  });
+
   app.get("/api/data/quality-dashboard", (_req, res) => {
     try {
       const inv = getStreamsInventoryCached();
@@ -1488,6 +1361,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         warming_up: rows.length === 0,
         jobs,
         edgar,
+        // the /tiles-r2 range cache (server/tilesR2Proxy.ts): counters only, to see it working
+        tile_range_cache: tileRangeCache.stats(),
         window_24h: summarizeWindow(rows, 24),
         window_7d: summarizeWindow(rows, 24 * 7),
       });
@@ -1499,10 +1374,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // FAA build script consumes; 6h-cached scan, stale served during refresh).
   // /entity/:hex = identity from the committed spine artifact, evidence
   // envelope included; degrades to entity:null until the artifact ships.
-  app.get("/api/data/aircraft/hexes", async (_req, res) => {
+  // 2026-12-09 cold-scan [REPAIR]: the list is built in the background by
+  // aircraftArchiveWarm.ts (one pass shared with the fleet series); this
+  // route never starts a scan. Until the first pass: 503 + Retry-After.
+  bootAircraftArchiveWarm();
+  app.get("/api/data/aircraft/hexes", (_req, res) => {
     try {
+      const held = peekAircraftHexes();
+      if (!held) { sendWarming(res); return; }
+      const { hexes, as_of } = held;
       res.set("Cache-Control", "public, max-age=3600");
-      const { hexes, as_of } = await archivedAircraftCached();
       res.json({ kind: "raw", count: hexes.length, as_of, hexes });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
@@ -1521,7 +1402,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (10-min cached). Never hardcoded — grows as the system grows.
   app.get("/api/data/platform/stats", async (_req, res) => {
     try {
-      const s = await platformStats((datacoreLayers as any).layers || []);
+      // runtime status (key gate), not the static registry string
+      const s = await platformStats(applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env));
       // 2026-11-05: an answer without a count (the first count still running)
       // is never cached — the hero retries within seconds.
       res.set("Cache-Control", s.observations === null ? "no-store" : "public, max-age=300");
@@ -1841,6 +1723,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // serve the newer of that copy and the bundled one. VOLTRADE_SNAPSHOT_REFRESH=0
   // stops the job and the readers' use of the volume copies.
   bootSnapshotRefresh();
+  // Nightly Google Trends archive (server/gtrendsArchive.ts, 2026-12-19): one
+  // round of 20 brand terms per ET day inside 21:00-23:00, stops at the first
+  // 429; each night is also the gate-1 access record. VOLTRADE_GTRENDS_ARCHIVE=0
+  // disables.
+  bootGtrendsArchive();
+  // Weekly imagery refresh + GRID VISION retrain attempt (server/imageryWeekly.ts,
+  // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
+  // VOLTRADE_IMAGERY_WEEKLY=0 disables.
+  bootImageryWeekly();
+  // FAA NASR cycle refresh (2026-12-06, server/nasrRefresh.ts): nightly build of the
+  // cycle in effect and the next; the readers switch at the 0901Z rollover.
+  // VOLTRADE_NASR_REFRESH=0 stops the job and the readers' use of the volume.
+  bootNasrRefresh();
   // The event panel of the registered DTCC equity-swap gate-2 test, built on
   // the volume from the vendor's dated files (server/dtccTrsPanel.ts): oldest
   // days first until it is whole, then one run a night; only 20:00-04:00 ET,
@@ -1974,6 +1869,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       buoys: hit.obs,
     });
   });
+
+  registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
 
   // SEC 8-K Item 2.02 earnings-language (RAW as-filed exhibit display —
   // NEW DATA ROOTS #1 in research/open_questions.md: EDGAR is
@@ -2112,6 +2009,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // city/ADM-approximate (stated); CAMEO can't see industrial accidents
   // (FIRMS is the fire sensor). Attribution required by license.
   bootGdeltPoll();
+  // the change-written gdelt archive is judged on its poller's heartbeat (gdelt cursor [REPAIR] 2026-12-10)
+  setHeartbeatSource("gdelt", () => gdeltPollHeartbeat());
   app.get("/api/data/facility-events", (_req, res) => {
     const hit = latestGdeltEvents();
     if (!hit) {
@@ -2269,12 +2168,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // ORDER 3 #1; gate 1 join accuracy PASSED 20/20, experiments.md
   // v1.0.120). Owners are FAA REGISTRANTS — trustee/leasing shells hide
   // beneficial owners; hours are lower bounds under adaptive sampling.
-  app.get("/api/data/fleet-utilization", async (req, res) => {
+  app.get("/api/data/fleet-utilization", (req, res) => {
     try {
+      // built in the background (aircraftArchiveWarm.ts); never scans here
+      const held = peekFleetSeries();
+      if (!held) { sendWarming(res); return; }
+      const { series, as_of, coverage } = held;
       res.set("Cache-Control", "public, max-age=1800");
-      const { series, as_of } = await fleetSeriesCached();
       const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
-      const kept = series.filter((s) => s.n_airframes >= 2).slice(0, top);
+      const kept = servedOwners(series).slice(0, top);
       res.json({
         kind: "derived",
         source: "voltradeai aircraft position archive x FAA entity spine",
@@ -2282,7 +2184,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         as_of,
         owners_total: series.length,
         count: kept.length,
-        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded from this payload (top= caps at 200)",
+        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded from this payload (top= caps at 200); `coverage` is the archive-wide coverage index per week and its breaks — weeks either side of a break do not compare",
+        // (fl1, 2026-12-18) the archive's own coverage, beside the raw hours
+        coverage,
         owners: kept,
       });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
@@ -3869,6 +3773,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Ground stops / GDPs / delays / closures; an empty list is a real
   // state (clear NAS), not an error.
   bootFaaPoll();
+  // the pipeline-health history's hourly sample: one /api/health request over
+  // loopback (server/pipelineHealthSampler.ts; ph-1, 2026-12-10). The bot's
+  // handler writes the line; VOLTRADE_HEALTH_SAMPLER=0 turns this off.
+  bootHealthSampler(httpServer);
+  // the freshness row judges the change-written faastatus archive on this poller's heartbeat ([RULE-REVIEW] 2026-12-09)
+  setHeartbeatSource("faastatus", () => faaPollHeartbeat());
   app.get("/api/data/airport-status", (_req, res) => {
     const hit = latestFaaStatus();
     if (!hit) {
@@ -4439,6 +4349,27 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // Disruption events, keyed (World Replay B3, 2026-12-06): the same answer
+  // the public /api/data/disruptions gives (server/disruptionEvents.ts),
+  // behind the datacore API boundary. RAW detections, not a signal.
+  app.get("/api/v1/disruptions", (req, res) => {
+    const auth = requireApiKey(req, res);
+    if (!auth) return;
+    try {
+      const out = disruptionsAnswer(req.query as Record<string, unknown>);
+      if (out.status !== 200) {
+        res.status(out.status).json(out.body);
+        meterUsage({ key: auth.key, endpoint: "/api/v1/disruptions", status: out.status, tier: auth.tier });
+        return;
+      }
+      res.json(v1Envelope("disruptions", out.body, Date.parse(out.body.generated_at)));
+      meterUsage({ key: auth.key, endpoint: "/api/v1/disruptions", status: 200, tier: auth.tier });
+    } catch (e: unknown) {
+      res.status(500).json({ error: e instanceof Error ? e.message : "disruption events read failed" });
+      meterUsage({ key: auth.key, endpoint: "/api/v1/disruptions", status: 500, tier: auth.tier });
+    }
+  });
+
   // Port dwell analytics (RAW) — arrival/departure detection + dwell
   // distributions per imagery-verified port geofence, from OUR OWN AIS
   // archive (fusion directive 2026-07-04). Anomaly FLAGS are 3x-median,
@@ -4482,6 +4413,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.set("Cache-Control", "public, max-age=300");
     res.json({ ...dwellCache.data, generated_at: new Date(dwellCache.at).toISOString() });
   });
+  // PORT CONGESTION upgrade (2026-12-16): ships waiting at anchor per port (server/portAnchorage.ts)
+  registerPortAnchorage(app, portsFromSites((datacoreSites as any).sites || []), guardedRefresh);
 
   // GNSS INTEGRITY SIGNAL — the first root to reach the "gated-SIGNAL
   // /data surface" milestone (research/open_questions.md's
@@ -5531,9 +5464,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // Corporate-fleet utilization keyed mirror — the last of the two
   // "shipped-data-no-v1-API" gaps session #14 named (DTCC swaps closed
-  // above). Reuses the existing fleetSeriesCached() the RAW
-  // /api/data/fleet-utilization route already populates — no new
-  // computation, no new poller. GATE 1 (join accuracy) PASSED 2026-07-05
+  // above). Reads the same held series the RAW
+  // /api/data/fleet-utilization route serves (built in the background by
+  // aircraftArchiveWarm.ts) — no computation of its own. GATE 1 (join accuracy) PASSED 2026-07-05
   // (20/20 stratified hexes matched an independent adsbdb registration
   // exactly, experiments.md v1.0.120) — GATE 2 (utilization x earnings) not
   // attempted, so this stays descriptive, never a trading signal. Same
@@ -5541,17 +5474,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (both derived from the same adsb.lol-sourced position archive) — the
   // MONETIZATION TRIPWIRE condition on that lineage (a sold surface must
   // derive from adsb.lol alone) applies here unchanged.
-  app.get("/api/v1/data/fleet-utilization", async (req, res) => {
+  app.get("/api/v1/data/fleet-utilization", (req, res) => {
     const auth = requireApiKey(req, res);
     if (!auth) return;
     try {
-      const { series, as_of } = await fleetSeriesCached();
+      const held = peekFleetSeries();
+      if (!held) {
+        sendWarming(res);
+        meterUsage({ key: auth.key, endpoint: "/api/v1/data/fleet-utilization", status: 503, tier: auth.tier });
+        return;
+      }
+      const { series, as_of, coverage } = held;
       const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
-      const kept = series.filter((s) => s.n_airframes >= 2).slice(0, top);
+      const kept = servedOwners(series).slice(0, top);
       res.json(v1Envelope("data/fleet-utilization", {
         owners_total: series.length,
         count: kept.length,
-        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded (top= caps at 200)",
+        note: "owners are FAA registrants (trustee/leasing entities hide beneficial owners); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without coverage are absent, not zero; single-airframe registrants excluded (top= caps at 200); `coverage` is the archive-wide coverage index per week and its breaks — weeks either side of a break do not compare",
+        coverage,
         owners: kept,
       }, as_of ? Date.parse(as_of) : undefined));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/fleet-utilization", status: 200, tier: auth.tier });

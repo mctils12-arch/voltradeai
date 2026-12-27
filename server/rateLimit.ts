@@ -51,7 +51,7 @@ export const GLOBAL_LIMITS: Record<string, RouteClassLimit> = {
 
 export function routeClass(path: string): keyof typeof GLOBAL_LIMITS {
   if (path.startsWith("/api/auth/")) return "auth";
-  if (path.startsWith("/tiles")) return "tiles";
+  if (path.startsWith("/tiles") || path === "/api/data/3dtiles/proxy") return "tiles"; // a 3D city is hundreds of small tiles
   if (path.startsWith("/api")) return "api";
   return "default";
 }

@@ -197,6 +197,10 @@ test('refreshTrackedSignals: fetches only when nothing was published recently; o
 
 // ── 2026-12-04: no ADS-B -> the FAA-filed plan and its ETA ──
 import { filedPlanSentence } from './planeFind.ts';
+import { setTimeMode } from '../timeDisplay.ts';
+// these assertions pin the Zulu rendering; the site-wide time setting
+// (Part 16, 2026-12-15) defaults to Local, tested in timeDisplay.test.ts
+setTimeMode('zulu');
 
 test('no ADS-B + a filed plan: route, ETD and ETA in Zulu with relative times, labeled as filed — never a position', () => {
   const plan = {

@@ -72,7 +72,18 @@ Last updated: 2026-10-29 ~06:00 UTC (master-plan session, overnight push). The d
 - **ML honesty:** with the leaks removed, AUC is about 0.50 for both the current model and the v3 candidate. The current "58% accuracy" comes from the leak.
 
 ## In flight
+- 2026-12-16 ~14:05 UTC (09:05 ET), overnight completion sweep, Mike's 2026-12-15 directive. UPDATED HAND-OFF. Merged tonight: cables #2092, underwater sensors #2093, legend #2095, layer freshness contract #2099, one freshness ruler #2100, wind turbines #2102, dams #2104, comm towers #2105, data centers #2109, time formatters #2111, unit constants #2112, audit #2107. OPEN, waiting on CI and on the DEPLOY WINDOW sweep: #2116 (rAF loops onto frameCore, v1.0.1742) and #2118 (height bands, v1.0.1743, based directly on main). If #2116 merges first, #2118 needs its package.json version rebased. PUSHED WITHOUT A PR (the 09:30 ET window closed before their turn). The 16:47 ET routine should ship them after #2118, in this order:
+  1. `claude/gps-interference-cloud-v2`: Part 19.3 GPS interference cloud, stacked on #2118's branch. Run `git rebase --onto origin/main <#2118 head> <branch>` once #2118 merges, then set the version to main+1 on its own experiments header. Check it on real traffic after deploy; the harness fixture is synthetic.
+  2. `claude/weekly-imagery-refresh-v2`: the weekly imagery job, stacked on the GPS branch. It is server-only, and the retrain is blocked (wishlist 2026-12-16).
+  Any layer added to the registry before these merge needs a `band` (the #2118 ratchet) and a `datacore/layer_sources.json` entry (the #2099 ratchet). Tonight that covered roads and cameras_caltrans from the other session's PRs.
+- NOT DONE (blocked, in wishlist.md 2026-12-16): the Africa + Oceania power grid (no R2 write credentials in the session; the extracts are reachable), the RunPod retrain (no RUNPOD_API_KEY in the session, and the server-side watchdog needs Mike's decision), the splat city integration and Charlotte/NYC 3D from lidar (not started tonight), and space weather on an ionosphere shell (Part 19.4, next).
 Nothing queued from the master-plan session (as of 2026-10-29 ~06:10 UTC). Routines: new work starts from the "Waiting on me" and "Parked" lists below.
+
+### Road network (item 21) — queued remainder (2026-12-16)
+US shipped as layer `roads` (FHWA HPMS, scripts/roads_build.py). Queued, same client layer (lib/roads.ts) and the same tile schema (cls/ref/name/lanes/oneway/fac/spd):
+- Other countries: OpenStreetMap motorway/trunk/primary (+secondary at z9) through a reachable extract (Overpass and Geofabrik are blocked from the build shell); `lanes` "not tagged" where absent. One subagent per region: Canada, Mexico, Europe, Asia, rest.
+- Direction-of-travel arrows: only from a source that states the direction (OSM oneway=* digitised in the travel direction). HPMS does not publish it, so the US layer draws a one-way stripe without a direction.
+- Ramps and collectors at deep zoom (HPMS facility type 4, functional systems 5-6), if the owner wants them.
 
 ## Waiting on me (Mike)
 
@@ -95,3 +106,43 @@ Nothing queued from the master-plan session (as of 2026-10-29 ~06:10 UTC). Routi
 | Edge P1 dealer gamma | Hold short premium when gamma is low | Gate 1: own GEX (Alpaca OI) vs SqueezeMetrics; then gate 3 rule sim | after gate 1 |
 | Event history (dossier) | Context only — no signal | E4 replication on the untouched 61% of 5.02; E2 1.01+(3.02/2.03) pre-reg; rerun on the delisting-inclusive panel | open questions |
 | IV-spread put screen (P3) | Rank puts to sell | 52-week forward read | 2027-10 |
+
+## HAND-OFF — /data map parallel build, 2026-12-16 (02:07–09:05 ET session)
+
+Landed this session (merged to main, one PR each): #2093 ocean sensors (finished), #2096 choropleth cap
+(steel overlay), #2097 ship-track two-transmitter fix, #2101 freshness contract (v3 delta over #2099),
+#2103 runtime layer status, #2106 geodesic curved cables, #2108 line hierarchy + tap-to-trace,
+#2110 port anchorage waits, #2114 US roads (HPMS), #2115 Cameras group + floating viewer + Caltrans.
+
+**For the 16:47 ET after-close routine / nightly product routine — branches pushed, reviewed by builders,
+NOT yet PR'd (the deploy window closed). Land ONE AT A TIME in this order** (fresh branch from main,
+cherry-pick the branch's own commits, version read-and-increment, regenerate UI_COVERAGE.md with
+`python3 scripts/ui_coverage.py --write`, add each layer's datacore/layer_sources.json row — the rows are
+written in each branch's experiments.md entry):
+1. claude/severe-storms — SPC storm reports + Day-1 outlook (new `storm_reports`), NWS tornado/svr warning styling in `alerts`.
+2. claude/hurricanes — NHC tracks/cones/wind radii (new `hurricanes`). Stacked on line-hierarchy (merged): take only its own 5 commits.
+3. claude/wildfire-perimeters — WFIGS perimeters (new `fire_perimeters`).
+4. claude/lightning — GOES-18/19 GLM flashes (new); adds h5py to requirements.txt.
+5. claude/airport-weather — METAR/TAF for 5,064 stations (new), tied to faa_airports card.
+6. claude/tide-gauges — CO-OPS 302 stations (new).
+7. claude/air-quality — AirNow hourly files, ~2,273 monitors (new `air_monitors`); OpenAQ awaits key.
+8. claude/snow-depth — SNOTEL 919 stations (new `snow_depth`).
+9. claude/rivergauges-national — extends `rivergauges` to 10,634 USGS sites, corridor kept as a filter.
+10. claude/sea-surface-temp — GIBS GHRSST MUR (new `sst`).
+11. claude/refineries — EIA-820, 129 refineries (new).
+12. claude/critical-minerals — USGS critical-mineral deposits v3.0, 1,271 (new).
+13. claude/altitude-bands-schema (another session's branch, shared/heightBands.ts) THEN claude/airspace-3d — FAA Class B/C/D volumes (new `faa_airspace`).
+14. claude/rail-network — FRA/BTS NARN, 296k segments, 43.9 MB pmtiles (new `rail_network`); stacked on line-hierarchy: own commits only.
+15. claude/cameras-us-dot — WA 1,635 / IA 1,241 / NC 1,313 live; OH, GA, AZ, NV, ID, UT built awaiting keys.
+16. claude/cameras-gov-intl — USGS Ashcam 228, NOAA BuoyCAM 81, Finland Digitraffic 2,282, BC DriveBC 1,045.
+Expect small conflicts in datamap.tsx (Detail kind list, legend condition, PINNED_GAP, layer counts) — keep both sides.
+bench:layers was not run on most new layers (the bench reads the deployed registry) — run it after each deploy.
+
+**Queued (not built):** cameras snapped to roads + roads registered via lineHierarchy.registerLineStyle +
+tap a road to list its cameras (both modules on main; wire `lib/roads.ts snapToRoad/segmentsAlongRoad` into the
+camera ingest snap hook); road one-way direction arrows (HPMS has no direction — needs OSM); roads and rail
+outside North America (Overpass/Geofabrik blocked from sessions); pipelines geodesic re-bake (needs Overpass);
+FAA WeatherCams (401 — wishlist asks FAA); NPS (no live frames), Windy (NC), NY/MN/OR/FL/VA/CO/TX/MI/MT DOT feeds,
+NZ/NO/NSW/ON/AB/QC cameras; WI and PA DOT blocked by terms; SUA volumes (activation unknowable); hurricane
+forecast wind radii; roads_us.pmtiles (82 MB) to R2 once a session has R2 write credentials; the 768 px map
+controls drawn over the left detail card (seen by every builder).

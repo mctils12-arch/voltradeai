@@ -3,6 +3,9 @@
 // maplibre delivers them (geojson properties: numbers may arrive as numbers,
 // nested arrays arrive JSON-stringified). The caveat is the SERVER's own
 // honesty text (portDwell.ts), passed through verbatim — never rewritten here.
+// 2026-12-16: the PORT CONGESTION upgrade appends the waiting-at-anchor
+// section (portAnchorageView.ts) when the feature carries `anchorage`.
+import { anchorageCardPart, type AnchoragePortRow } from "./portAnchorageView";
 
 export interface PortAnomalyExample {
   mmsi: string;
@@ -15,6 +18,8 @@ export interface PortCardText {
   title: string;
   subtitle: string;
   body: string;
+  /** stat chips (present when the port has anchorage data) */
+  stats?: Array<{ label: string; value: string }>;
 }
 
 export function formatPortDetail(p: Record<string, any>): PortCardText {
@@ -22,9 +27,13 @@ export function formatPortDetail(p: Record<string, any>): PortCardText {
   let anomalies: PortAnomalyExample[] = [];
   try { anomalies = JSON.parse(p.anomaly_examples || "[]"); } catch { /* malformed → show count only */ }
   const anomalyCount = Number(p.anomaly_count) || 0;
+  let anch: AnchoragePortRow | null = null;
+  try { anch = p.anchorage ? JSON.parse(p.anchorage) : null; } catch { anch = null; /* malformed → no anchorage section */ }
+  const part = anch ? anchorageCardPart(anch, p.anchorage_rule || undefined, p.anchorage_caveat || undefined, p.anchorage_at || undefined) : null;
   return {
     title: p.name || "Port",
-    subtitle: `${p.in_port_now ?? 0} vessels in port now` + (days ? ` · ${days}d window` : ""),
+    subtitle: `${p.in_port_now ?? 0} vessels in port now` +
+      (anch ? ` · ${anch.waiting_now} waiting at anchor` : "") + (days ? ` · ${days}d window` : ""),
     body: [
       `Completed calls: ${p.visits_completed ?? 0}` +
         (p.unique_vessels != null ? ` (${p.unique_vessels} unique vessels)` : ""),
@@ -38,7 +47,9 @@ export function formatPortDetail(p: Record<string, any>): PortCardText {
           anomalies.slice(0, 2).map((a) =>
             `  ${a.name || `MMSI ${a.mmsi}`}: ${a.dwell_h}h vs ${a.median_h}h median`).join("\n")
         : "No dwell anomalies flagged in the window",
+      part ? `\n${part.lines.join("\n")}` : null,
       p.caveat ? `\n${p.caveat}` : null,
     ].filter(Boolean).join("\n"),
+    ...(part ? { stats: [...part.stats, { label: "IN PORT", value: String(p.in_port_now ?? 0) }] } : {}),
   };
 }

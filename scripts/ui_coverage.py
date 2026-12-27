@@ -194,6 +194,14 @@ def render(b):
     w(f"Map layers: {len(layers)} in `datacore/layers.json` ({live} live). The /data layers panel, the legend and")
     w("the layer cards are drawn from that file, so a layer in the registry is on the map by construction;")
     w("layers are not listed one by one here.")
+    # region-split families (client/src/lib/regionPicker.ts REGION_FAMILY_STEMS: group `grid` or
+    # `grid_<2-3 letters>`): one panel row per family; the regions are chosen in the region picker
+    fam = [l for l in layers if l.get("status") == "live" and re.fullmatch(r"grid(_[a-z]{2,3})?", l.get("group") or "")]
+    if fam:
+        groups = sorted({l["group"] for l in fam})
+        w(f"Of those, {len(fam)} are per-region layers of one family (power grid; groups {', '.join('`' + g + '`' for g in groups)}).")
+        w("The panel shows the family as one row, and its regions are chosen on a map in the region picker")
+        w("(`client/src/components/RegionPicker.tsx`, rules in `client/src/lib/regionPicker.ts`).")
     w("")
     for status, title in (("missing", "Missing: user-relevant, no UI yet"), ("partial", "Partial"), ("legacy", "Legacy: removal candidates, not UI gaps")):
         sel = [r for r in rows if r[3] == status]

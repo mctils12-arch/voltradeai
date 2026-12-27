@@ -1,0 +1,31 @@
+{
+ "id": "charlotte",
+ "name": "Charlotte",
+ "bbox": [
+  -80.975,
+  35.15,
+  -80.78,
+  35.275
+ ],
+ "near": [
+  [
+   -80.868,
+   35.205,
+   -80.822,
+   35.243
+  ],
+  [
+   -80.965,
+   35.195,
+   -80.925,
+   35.235
+  ]
+ ],
+ "ept": "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/USGS_LPC_NC_Phase4_Mecklenburg_2016_LAS_2019/",
+ "ept_crs": 3857,
+ "far_depth": 8,
+ "near_depth": 9,
+ "photo_year": 2023,
+ "scan_year": 2016,
+ "thin_scan": true
+}

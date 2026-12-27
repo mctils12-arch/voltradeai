@@ -18,19 +18,23 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 287 | 5 | 1 | 27 | 11 |
-| Diagnostic probes (token-gated) | 38 | 18 | 1 | 12 | 0 |
+| HTTP routes | 305 | 5 | 2 | 25 | 11 |
+| Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 258 in `datacore/layers.json` (255 live). The /data layers panel, the legend and
+Map layers: 286 in `datacore/layers.json` (285 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
+Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
+The panel shows the family as one row, and its regions are chosen on a map in the region picker
+(`client/src/components/RegionPicker.tsx`, rules in `client/src/lib/regionPicker.ts`).
 
-## Missing: user-relevant, no UI yet (2)
+## Missing: user-relevant, no UI yet (3)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/bot/stream` | `server/bot.ts` | Live event stream (SSE) of the bot's actions. No page listens to it: the AI Engine page polls. Placement: feed the existing activity log on the AI Engine page from the stream so it updates without a refresh. |
+| route | `GET /api/data/disruptions` | `server/disruptionEvents.ts` | RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
 ## Partial (27)
@@ -56,8 +60,8 @@ layers are not listed one by one here.
 | probe | `dtcc_trs_gate2` | `server/bot.ts /api/diag/dtcc_trs_gate2` | The weekly job is on Pipeline health with every other scheduled job (its row says whether a look was taken and what it read), and Signal strength shows the DTCC equity-swap root's ladder position. Not on a page: the registered test's counts (how many events found a dated symbol and a price series, how many passed the filter) and, once a look is taken, its statistic and verdict. Until a session has read the look and recorded it on the ladder, the reading is unvalidated and stays behind the token (ladder gate 2). Placement after the first look is recorded: the evidence section of the DTCC swaps page, with the verdict, the tested count and what the test could not see. |
 | probe | `archive_day_counts` | `server/bot.ts /api/diag/archive_day_counts` | A session's count of what the day files of three archives hold (hourly grid generation, hourly grid demand, Wikipedia page views): rows, groups and null values per day, and the compressed days that carry the signature of the overwrite fault repaired on 2026-11-26. Not on a page: it is the instrument that names the days to read again from the source, and its first reading has not been taken. Placement once it has: one line per archive on Pipeline health saying how many days were found incomplete and how many have been read again. |
 | probe | `github_gate2` | `server/bot.ts /api/diag/github_gate2` | as above |
-| probe | `form4_completeness` | `server/bot.ts /api/diag/form4_completeness` | Per-day completeness of the Form 4 archive. CORRECTED 2026-11-21: the Form 4 page has shown each filed day against EDGAR's index since 2026-11-18 (complete / partial / sample, through /api/data/insider/history). Not on a page: the nightly pass's own last run and the refill's progress. 2026-11-24: `poll` gained `via_submission` and `first_error` (counts and a file-and-status wording, no filing named); probe only. Placement: one line under the Form 4 page header. |
-| probe | `filings13f_completeness` | `server/bot.ts /api/diag/filings13f_completeness` | 13F page: since 2026-11-21 the page asks by filed day and each day's line states it against EDGAR's index (complete / partial / sample, through /api/data/filings13f/history). Not on a page: the nightly pass's own last run and how far back the archive is complete. Placement: one line under the 13F page header. |
+| probe | `form4_completeness` | `server/bot.ts /api/diag/form4_completeness` | Per-day completeness of the Form 4 archive. CORRECTED 2026-11-21: the Form 4 page has shown each filed day against EDGAR's index since 2026-11-18 (complete / partial / sample, through /api/data/insider/history). Not on a page: the nightly pass's own last run and the refill's progress. 2026-11-24: `poll` gained `via_submission` and `first_error` (counts and a file-and-status wording, no filing named); probe only. 2026-12-10: a day EDGAR published no form index for is read from its company index; days and ledger rows carry `index_source`, and the detail names "index: form/company" and "N day(s) not published yet"; probe only. Placement: one line under the Form 4 page header. |
+| probe | `filings13f_completeness` | `server/bot.ts /api/diag/filings13f_completeness` | 13F page: since 2026-11-21 the page asks by filed day and each day's line states it against EDGAR's index (complete / partial / sample, through /api/data/filings13f/history). Not on a page: the nightly pass's own last run and how far back the archive is complete. 2026-12-10: a day EDGAR published no form index for is read from its company index (proven row-equal); ledger rows carry `index_source` and the detail names "index: form/company" and "N day(s) not published yet"; probe only. Placement: one line under the 13F page header. |
 | probe | `squeeze_gex` | `server/bot.ts /api/diag/squeeze_gex` | Dealer-gamma readings. The Analyze page shows a GEX figure; the condor filter's decisions are in the decision journal. Placement: none further. |
 | probe | `gamma` | `server/bot.ts /api/diag/gamma` | as above (dealer-gamma readings; the Analyze page shows a GEX figure) |
 | strategy | `strategies/momentum.py` | `strategies/momentum.py` | scoring module; its results show under its sleeve in expectancy-by-sleeve, not by strategy name |
@@ -99,13 +103,11 @@ layers are not listed one by one here.
 | route | `POST /api/bot/refresh-signals` | operator action |
 | route | `GET /api/data/aircraft/plan-status` | flight-plan pipeline status; belongs in Pipeline health if anywhere |
 | route | `GET /api/data/aircraft/intent-coverage` | coverage counters for the intent join |
+| route | `GET /api/data/polar/status` | What each pole's baked image is (date, daily-pass share, colour match) per variant, for operators. The map reads the same facts from the image's own X-Polar-Date / X-Polar-Daily-Fraction headers and states them in the imagery date's hover note (2026-12-10). |
 | route | `GET /api/data/procedures/status` | procedures loader status |
 | route | `GET /robots.txt` | crawler file |
 | route | `GET /api/data/aircraft/global_scopes` | internal scope list for the world feed |
-| route | `GET /api/data/3dtiles/status` | 3D tiles proxy status (key-gated provider, not enabled) |
-| route | `GET /api/data/3dtiles/root` | as above |
-| route | `GET /api/data/3dtiles/proxy` | as above |
-| route | `GET /api/data/aircraft/hexes` | internal lookup |
+| route | `GET /api/data/aircraft/hexes` | internal lookup for scripts/build_entity_spine.py; built in the background, 503 warming until the first archive pass |
 | route | `GET /api/debug/finnhub-insider/:ticker` | debug route for one data provider |
 | route | `GET /api/debug/ml-diagnostics` | debug route for the model |
 | route | `POST /api/ml/toggle` | operator action |
@@ -123,16 +125,21 @@ layers are not listed one by one here.
 | probe | `volume` | disk volume |
 | probe | `bars_coverage` | price-bar coverage |
 | probe | `price_panel` | price panel build |
+| probe | `r2_archive` | An operator's independent check of the R2 cold tier: a LIST diffed both ways against the offload and permanent-tier ledgers, and a sha256 and line-count read-back of up to 5 objects. It gates storage-rule changes; the user-facing figure (what R2 holds) is already in the /data map's Data quality view (client/src/pages/qualityDashboard.tsx) through /api/data/archive/offload-status. |
+| probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (331)
+## Surfaced (349)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
 | route | `GET /tiles/aero/:chart/:z/:x/:y` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aero/status` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
+| route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
+| route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
 | route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
+| route | `GET /api/data/argo/:wmo` | `server/argoFloat.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/register` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/logout` | `server/auth.ts` | a page calls it |
@@ -185,6 +192,8 @@ layers are not listed one by one here.
 | route | `POST /api/bot/run-now` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/diagnostics` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/insight` | `server/bot.ts` | a page calls it |
+| route | `GET /api/data/cameras` | `server/cameras.ts` | a page calls it |
+| route | `GET /api/data/cameras/still/:id` | `server/cameras.ts` | a page calls it |
 | route | `GET /api/data/fires/completeness` | `server/firesCompleteness.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan-history/:hex` | `server/flightPlanHistory.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan/:hex` | `server/flightPlans.ts` | a page calls it |
@@ -192,15 +201,20 @@ layers are not listed one by one here.
 | route | `GET /api/data/aircraft/live/:hex` | `server/globalAircraft.ts` | a page calls it |
 | route | `GET /api/newsletter/issues` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/newsletter/issues/:slug` | `server/newsletter.ts` | a page calls it |
+| route | `GET /api/data/polar/:pole` | `server/polarImagery.ts` | a page calls it |
+| route | `GET /api/data/portdwell/anchorage` | `server/portAnchorage.ts` | a page calls it |
+| route | `GET /api/data/portdwell/anchorage/areas` | `server/portAnchorage.ts` | a page calls it |
 | route | `GET /api/data/procedures/runway` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/flight/:callsign` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/procedures/:airport/:procId/path` | `server/procedures.ts` | a page calls it |
-| route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf` | `server/procedures.ts` | the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06 |
+| route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf` | `server/procedures.ts` | the plate card and the plate on the map open it: the client uses the chart.url the procedures response hands out, verbatim (FlightProcedures.tsx); the URL names its d-TPP cycle since 2026-12-06; since 2026-12-09 every answer carries X-Not-For-Navigation (and the PDF and redirect X-FAA-Cycle + X-FAA-Cycle-Effective), and the selected procedure shows 'NOT FOR NAVIGATION · d-TPP <cycle> · effective <from> – <to>' beside View plate / Open PDF (data-vt-plate-notice) |
 | route | `GET /api/data/plates/:airport/:pdf` | `server/procedures.ts` | a page calls it |
 | route | `GET /api/data/plates/cycle/:cycle/:airport/:pdf/georef` | `server/procedures.ts` | the plate on the map: plateGeorefUrl (client/src/lib/air/procedures.ts) appends /georef to the handed-out chart.url |
 | route | `GET /api/data/plates/:airport/:pdf/georef` | `server/procedures.ts` | a page calls it |
+| route | `GET /api/data/replay/chokepoints` | `server/replayChokepoints.ts` | a page calls it |
 | route | `GET /api/data/replay/gnss` | `server/replayGnss.ts` | a page calls it |
+| route | `GET /api/data/gnss_cloud` | `server/replayGnss.ts` | a page calls it |
 | route | `GET /api/data/replay/grid` | `server/replayGrid.ts` | a page calls it |
 | route | `GET /api/data/replay/tfr` | `server/replayTfr.ts` | a page calls it |
 | route | `GET /api/data/replay/window` | `server/replayWindow.ts` | a page calls it |
@@ -211,9 +225,12 @@ layers are not listed one by one here.
 | route | `GET /api/insights/:ticker` | `server/routes.ts` | a page calls it |
 | route | `GET /api/research/:ticker` | `server/routes.ts` | a page calls it |
 | route | `GET /tiles-r2/:name` | `server/routes.ts` | a page calls it |
+| route | `GET /tiles-r2/city3d/:place/:name` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/tilesets` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/layers` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/aircraft` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vessels` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/cable_ships` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/vessels/find` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/aircraft/tracked` | `server/routes.ts` | a page calls it |
 | route | `POST /api/data/aircraft/tracked/:reg` | `server/routes.ts` | a page calls it |
 | route | `DELETE /api/data/aircraft/tracked/:reg` | `server/routes.ts` | a page calls it |
@@ -225,6 +242,7 @@ layers are not listed one by one here.
 | route | `GET /api/data/plants-near-rivergauges` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/plants-under-alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/streams` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/freshness` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/quality-dashboard` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-ladder` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/pipeline-health-dashboard` | `server/routes.ts` | a page calls it |
@@ -337,6 +355,7 @@ layers are not listed one by one here.
 | route | `GET /api/v1/stats/shadow` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/stats/archive` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/replay/window` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
+| route | `GET /api/v1/disruptions` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/data/portdwell` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/gnss-integrity-signal` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-products` | `server/routes.ts` | a page calls it |
@@ -414,6 +433,9 @@ layers are not listed one by one here.
 | route | `GET /api/data/swim/notam/tfrs` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /api/data/swim/notam/tfrs/history` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /terms` | `server/terms.ts` | a page calls it |
+| route | `GET /api/data/3dtiles/status` | `server/tiles3dRoutes.ts` | a page calls it |
+| route | `GET /api/data/3dtiles/root` | `server/tiles3dRoutes.ts` | a page calls it |
+| route | `GET /api/data/3dtiles/proxy` | `server/tiles3dRoutes.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals` | `server/xbrlFrames.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals/company` | `server/xbrlFrames.ts` | a page calls it |
 | probe | `audit` | `server/bot.ts /api/diag/audit` | AI Engine activity log (/api/bot/audit) |
@@ -428,7 +450,7 @@ layers are not listed one by one here.
 | probe | `daily_line` | `server/bot.ts /api/diag/daily_line` | Overview: daily line |
 | probe | `regime` | `server/bot.ts /api/diag/regime` | regime card |
 | probe | `flows` | `server/bot.ts /api/diag/flows` | flows estimate card |
-| probe | `regime_counterfactual` | `server/bot.ts /api/diag/regime_counterfactual` | What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual. |
+| probe | `regime_counterfactual` | `server/bot.ts /api/diag/regime_counterfactual` | What the regime engine changed versus the old rule (counts, no P&L). Since 2026-11-20 a line in the Why panel's regime section, through /api/bot/regime-counterfactual. Since 2026-12-24 (rg1) the same line counts the stock sizing decisions blocked at exposure 0 that the risk budget would have sized (a shadow test, judged after 2027-03-24). |
 | probe | `tax` | `server/bot.ts /api/diag/tax` | tax card |
 | probe | `sleeves` | `server/bot.ts /api/diag/sleeves` | expectancy by sleeve |
 | probe | `floor_tracking` | `server/bot.ts /api/diag/floor_tracking` | The base holding against its own rule. Since 2026-11-20 the Why panel's 'Base holding' section shows the sentence, the per-session table, the rollback line and turnover, through /api/bot/floor-tracking. Since 2026-11-22 the rollback line's sentence also carries the account's drawdown against its limit (the trigger's second leg); the page shows the server's sentence as it is. |

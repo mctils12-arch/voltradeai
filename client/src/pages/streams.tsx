@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Database, RefreshCw, Search } from "lucide-react";
 import { parseSwimFeeds, feedAge, feedCounts, feedsSentence, FEED_STATE_WORDS, type FeedsView, type FeedState } from "@/lib/swimFeeds";
+import { FRESH_LABEL, type FreshStatus } from "@/lib/freshnessView";
 
 interface StreamRow {
   stream: string;
@@ -29,13 +30,22 @@ interface StreamRow {
   latest_peek: string | null;
   peek_note: string | null;
   health: "live" | "recent" | "stale" | "no-data";
+  /** the freshness table's word (server/freshnessTable.ts); absent from an
+   *  older deploy, null when the keyword fallback judged an unlisted stream */
+  status?: FreshStatus | null;
   health_note: string;
 }
 interface Inventory { time?: number; count: number; streams: StreamRow[]; warming_up?: boolean; }
 
+// 2026-12-16: health is the freshness table's verdict (server/streamsInventory.ts
+// judgeStreamHealth), bucketed: fresh -> live, late or stale -> stale, shown-not-
+// judged (event, session, off season) -> recent, no record -> no-data. The
+// labels say what each bucket now holds, in the table's words.
 const HEALTH_LABEL: Record<StreamRow["health"], string> = {
-  live: "live", recent: "recent", stale: "stale", "no-data": "no data",
+  live: "fresh", recent: "not judged", stale: "late or stale", "no-data": "no data",
 };
+/** the chip: the table's own word when the server sent one */
+const chipLabel = (s: StreamRow): string => (s.status ? FRESH_LABEL[s.status] : HEALTH_LABEL[s.health]);
 const HEALTH_COLOR: Record<StreamRow["health"], string> = {
   live: "var(--accent-green)",
   recent: "var(--accent-blue, #4d9fff)",
@@ -176,8 +186,8 @@ export default function StreamsView({ onBack }: { onBack: () => void }) {
                       onClick={() => setOpen((o) => ({ ...o, [s.stream]: !o[s.stream] }))}>
                 <span className="vt-streams-name">{s.stream}</span>
                 <span className="vt-streams-chip" style={{ color: HEALTH_COLOR[s.health], borderColor: HEALTH_COLOR[s.health] }}
-                      title={s.health_note}>
-                  {HEALTH_LABEL[s.health]}
+                      title={s.health_note} data-status={s.status ?? undefined}>
+                  {chipLabel(s)}
                 </span>
                 <span className="vt-streams-age">{fmtAge(s.age_hours)}</span>
               </button>

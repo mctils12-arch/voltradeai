@@ -6,13 +6,18 @@
 // kind, (3) imagery-verification coverage for sites/ports/plants — the
 // PREMIUM EXPERIENCE STANDARD's "every number visibly carries freshness,
 // provenance, and confidence" clause applied at the platform level rather
-// than the per-layer level (that's streams.tsx / layerFreshness.ts).
+// than the per-stream level (streams.tsx) or the per-layer one (the layer
+// panel's contract chip, server/layerContract.ts).
 // Mobile-first (390px primary). DESIGN.md-governed: reuses the
 // .vt-filings-* shell + theme tokens only.
+import { fmtAgeH, layerHealthSummary, shownLayerRows, SOURCE_LABEL, type LayerHealthEntry } from "@/lib/layerContractView";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
 import { archiveRows, fmtBytes, offsiteLines, type ArchiveStats, type OffloadStatus } from "@/lib/archiveView";
+import {
+  FRESH_ALARM, FRESH_COLOR, FRESH_LABEL, FRESH_GROUP_LABEL, fmtCadence, fmtHours, fmtUtc, freshnessSummary, isFreshnessTable, shownFreshRows, type FreshnessTable,
+} from "@/lib/freshnessView";
 
 interface StreamHealthSummary {
   total: number;
@@ -39,8 +44,10 @@ const HEALTH_COLOR: Record<"live" | "recent" | "stale" | "no_data", string> = {
   stale: "var(--accent-orange)",
   no_data: "var(--text-tertiary)",
 };
+// the Feed health buckets hold the freshness table's verdicts (2026-12-16,
+// server/streamsInventory.ts judgeStreamHealth), so they are named in its words
 const HEALTH_LABEL: Record<"live" | "recent" | "stale" | "no_data", string> = {
-  live: "live", recent: "recent", stale: "stale", no_data: "no data",
+  live: "fresh", recent: "not judged", stale: "late or stale", no_data: "no data",
 };
 
 function pct(verified: number, total: number): number {
@@ -65,6 +72,25 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
   const [offload, setOffload] = useState<OffloadStatus | null>(null);
   const [archiveError, setArchiveError] = useState({ stats: false, offload: false });
   const [allArchives, setAllArchives] = useState(false);
+  // Freshness (G.3, 2026-12-06): one table for every archive, FAA cycle and
+  // scheduled job, the same one /api/health carries. Its own read.
+  const [fresh, setFresh] = useState<FreshnessTable | null>(null);
+  const [freshError, setFreshError] = useState(false);
+  const [allFresh, setAllFresh] = useState(false);
+  const [allLayers, setAllLayers] = useState(false);
+  const loadFresh = async () => {
+    try {
+      const r = await fetch("/api/data/freshness");
+      if (!r.ok) throw new Error(String(r.status));
+      const body: unknown = await r.json();
+      // a 200 that is not the table (a bare {} did this, 2026-12-07) is "did not load", never a crash
+      if (!isFreshnessTable(body)) throw new Error("not a freshness table");
+      setFresh(body);
+      setFreshError(false);
+    } catch {
+      setFreshError(true);
+    }
+  };
   const loadArchive = async () => {
     const get = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
     const [st, off] = await Promise.allSettled([get("/api/data/archive/stats"), get("/api/data/archive/offload-status")]);
@@ -98,7 +124,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
       setRefreshing(false);
     }
   };
-  useEffect(() => { void load(); void loadChecks(); void loadArchive(); }, []);
+  useEffect(() => { void load(); void loadChecks(); void loadArchive(); void loadFresh(); }, []);
   const rows = useMemo(() => archiveRows(stats, offload, Date.now()), [stats, offload]);
   const shownRows = allArchives ? rows : rows.slice(0, ARCHIVES_SHOWN);
 
@@ -133,7 +159,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
               : error ? "dashboard unavailable — retry below" : "loading…"}
           </div>
         </div>
-        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { void load(); void loadChecks(); void loadArchive(); }}
+        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { void load(); void loadChecks(); void loadArchive(); void loadFresh(); }}
                 style={{ marginLeft: "auto" }} disabled={refreshing}>
           <RefreshCw size={15} className={refreshing ? "vt-spin" : undefined} />
         </button>
@@ -169,12 +195,122 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                 ))}
               </div>
               <div className="vt-filings-sub vt-streams-foot">
-                Health is derived from newest-file age vs. each stream's cadence — see the full{" "}
+                Each stream is judged by the same freshness table shown below — see the full{" "}
                 <a href="#/data/streams" onClick={(e) => { e.preventDefault(); window.location.hash = "#/data/streams"; }}>
                   streams inventory
                 </a> for a per-stream breakdown.
               </div>
             </section>
+
+            <section className="vt-quality-section" data-vt-quality-freshness>
+              <div className="vt-quality-section-head">
+                <span>Freshness</span>
+                <span className="vt-quality-section-sub">
+                  every archive, FAA cycle, scheduled job and built map dataset against its own expected cadence
+                </span>
+              </div>
+              {freshError && !fresh && <div className="vt-filings-sub">The freshness table did not load. Refresh asks again.</div>}
+              {!freshError && !fresh && <div className="vt-filings-sub">Loading…</div>}
+              {fresh && (
+                <>
+                  <div className="vt-filings-sub" data-vt-fresh-summary>
+                    {freshnessSummary(fresh)}
+                    {fresh.missing_inputs.length > 0 && ` · not yet read: ${fresh.missing_inputs.join("; ")}`}
+                  </div>
+                  <div className="vt-filings-tablewrap vt-tablewrap-flow">
+                    <table className="vt-filings-table">
+                      <thead>
+                        <tr><th>Source</th><th>Kind</th><th>Newest record</th><th className="num">Expected</th><th className="num">Age</th><th>Status</th></tr>
+                      </thead>
+                      <tbody>
+                        {shownFreshRows(fresh, allFresh).map((r) => (
+                          <tr key={r.id} data-vt-fresh={r.id} data-vt-fresh-status={r.status} title={r.note ?? undefined}>
+                            <td data-l="Source">
+                              {r.label}
+                              {/* a problem row says why, readable without hover (390 px has none) */}
+                              {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                            </td>
+                            <td data-l="Kind">{FRESH_GROUP_LABEL[r.group]}</td>
+                            <td data-l="Newest record" style={{ whiteSpace: "nowrap" }}>{fmtUtc(r.newest)}</td>
+                            <td data-l="Expected" className="num" style={{ whiteSpace: "nowrap" }}>{fmtCadence(r.cadence_h)}</td>
+                            <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtHours(r.age_h)}</td>
+                            <td data-l="Status" style={{ color: FRESH_COLOR[r.status], whiteSpace: "nowrap" }}>{FRESH_LABEL[r.status]}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {fresh.rows.length > shownFreshRows(fresh, false).length && (
+                    <button type="button" className="vt-pua-more" data-vt-fresh-more onClick={() => setAllFresh((v) => !v)}>
+                      {allFresh ? "Show the problems and the first rows only" : `Show all ${fresh.rows.length} sources`}
+                    </button>
+                  )}
+                  <div className="vt-filings-sub vt-streams-foot">
+                    Late means older than twice the source's expected cadence, stale five times. An FAA source is fresh on the
+                    cycle in effect and stale once a rollover is a day old. Sources written only when something happens, or
+                    by a session rather than the server, are shown with their age and not judged. A built map dataset (cables,
+                    platforms, pipelines, baked tilesets) is stale once its data, dated by its oldest source, is older than the
+                    limit it declares; its expected column is how often it should be rebuilt, and hovering its row gives the
+                    version, the limit and any refused rebuild. A serving row is a data route's share of
+                    requests answered with a server error over the last hour: late above 5%, stale above 25%; the counters start again
+                    with each deploy, a route's own &quot;warming up&quot; answer in the first 15 minutes after a start is not an error,
+                    and a request lost in a deploy switchover never reaches the server to be counted. A problem row
+                    shows its reason under its name. Read at {fmtUtc(fresh.evaluated_at)}.
+                  </div>
+                </>
+              )}
+            </section>
+
+            {/* Map layers (2026-12-15, server/layerContract.ts): every layer's verdict from the
+                table above, through datacore/layer_sources.json — the same verdict its layer row shows */}
+            {fresh && Array.isArray((fresh as { layers?: unknown }).layers) && (() => {
+              const layers = (fresh as unknown as { layers: LayerHealthEntry[] }).layers;
+              return (
+                <section className="vt-quality-section" data-vt-quality-layers>
+                  <div className="vt-quality-section-head">
+                    <span>Map layers</span>
+                    <span className="vt-quality-section-sub">every /data layer against the source that feeds it</span>
+                  </div>
+                  <div className="vt-filings-sub" data-vt-layers-summary>{layerHealthSummary(layers)}</div>
+                  <div className="vt-filings-tablewrap vt-tablewrap-flow">
+                    <table className="vt-filings-table">
+                      <thead><tr><th>Layer</th><th>Fed by</th><th className="num">Age</th><th>Status</th></tr></thead>
+                      <tbody>
+                        {shownLayerRows(layers, allLayers).map((l) => {
+                          return (
+                            <tr key={l.id} data-vt-layer-health={l.id} data-vt-layer-status={l.status} title={l.note}>
+                              <td data-l="Layer">
+                                {/* one flex item: on a phone the cell is a label/value flex row, and a
+                                    bare name beside its note was squeezed into a one-word column */}
+                                <div style={{ minWidth: 0, textAlign: "left" }}>
+                                  {l.name}
+                                  {(l.alarm || l.status === "unjudged") && <div className="vt-filings-sub" style={{ maxWidth: "60ch" }}>{l.note}</div>}
+                                </div>
+                              </td>
+                              <td data-l="Fed by">{l.row ?? SOURCE_LABEL[l.source] ?? l.source}</td>
+                              <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtAgeH(l.age_h) || "—"}</td>
+                              <td data-l="Status" style={{ whiteSpace: "nowrap", color: l.status === "unjudged" ? "var(--text-tertiary)" : FRESH_COLOR[l.status as keyof typeof FRESH_COLOR] }}>
+                                {l.status === "unjudged" ? "not judged" : FRESH_LABEL[l.status as keyof typeof FRESH_LABEL] ?? l.status}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {layers.length > shownLayerRows(layers, false).length && (
+                    <button type="button" className="vt-pua-more" data-vt-layers-more onClick={() => setAllLayers((v) => !v)}>
+                      {allLayers ? "Show the flagged layers and the first rows only" : `Show all ${layers.length} layers`}
+                    </button>
+                  )}
+                  <div className="vt-filings-sub vt-streams-foot">
+                    A layer is judged by the freshness row of the archive, dataset or FAA cycle that feeds it; a flagged layer is
+                    also dimmed and labelled on its row in the layers panel. A layer the browser fetches straight from its provider,
+                    a bundled reference file, or the basemap is listed as not judged, with its provider named, rather than shown as fresh.
+                  </div>
+                </section>
+              );
+            })()}
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">

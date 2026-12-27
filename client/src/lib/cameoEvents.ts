@@ -38,6 +38,7 @@
 // root; it returns null and the page shows the raw code.
 
 import strategicSites from "../../../datacore/sites/strategic_sites.json";
+import { EARTH_RADIUS_KM } from "../../../shared/geodesic.ts";
 
 export interface GdeltEventRow {
   id: string;
@@ -234,7 +235,8 @@ export function siteInfo(id: string | null | undefined): SiteInfo | null {
   return SITE_BY_ID.get(String(id ?? "")) ?? null;
 }
 
-const R_EARTH_KM = 6371.0088;
+// one source of truth for the mean Earth radius in km (D11 dup_precise_literal)
+const R_EARTH_KM = EARTH_RADIUS_KM;
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const rad = Math.PI / 180;

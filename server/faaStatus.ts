@@ -245,9 +245,28 @@ export function backfillFaaEventsFromArchive(baseDir?: string, nowMs?: number, d
 
 let cache: { at: number; update_time: string; events: FaaEvent[] } | null = null;
 let polling = false;
+/** [RULE-REVIEW] 2026-12-09: the archive writes only when a program starts or
+ *  changes, so its age cannot tell a quiet airspace from a dead poller. These
+ *  two are the poller's own heartbeat for the freshness table: when the last
+ *  poll SUCCEEDED (a disk backfill on a failed poll is not one) and what it
+ *  saw. In memory only: after a restart they are null until the first poll. */
+let lastOkPollAt: number | null = null;
+let lastOkStanding: number | null = null;
+const moduleLoadedAt = Date.now();
+export const FAA_POLL_INTERVAL_MS = 15 * 60_000;
 
 export function latestFaaStatus() {
   return cache;
+}
+
+/** The poller's heartbeat (pure read; no fetch). */
+export function faaPollHeartbeat(nowBootMs = moduleLoadedAt): { lastOkMs: number | null; bootMs: number; pollEveryMs: number; standing: string | null } {
+  return {
+    lastOkMs: lastOkPollAt,
+    bootMs: nowBootMs,
+    pollEveryMs: FAA_POLL_INTERVAL_MS,
+    standing: lastOkStanding == null ? null : lastOkStanding === 0 ? "no programs standing (a clear airspace)" : `${lastOkStanding} program${lastOkStanding === 1 ? "" : "s"} standing`,
+  };
 }
 
 export async function refreshFaaStatus(fetchImpl: FetchFn = fetch as any, nowMs?: number): Promise<void> {
@@ -265,6 +284,8 @@ export async function refreshFaaStatus(fetchImpl: FetchFn = fetch as any, nowMs?
     }
     // an empty NAS (no programs anywhere) is a real, publishable state
     cache = { at: Date.now(), update_time: events[0]?.update_time || "", events };
+    lastOkPollAt = nowMs ?? Date.now();
+    lastOkStanding = events.length;
     archiveFaaEvents(events, undefined, nowMs);
     gzipOldFaaDays(undefined, nowMs);
   } catch (e: any) {
@@ -274,12 +295,14 @@ export async function refreshFaaStatus(fetchImpl: FetchFn = fetch as any, nowMs?
 
 export function _resetFaaCacheForTests(): void {
   cache = null;
+  lastOkPollAt = null;
+  lastOkStanding = null;
 }
 
 /** Delay programs are intraday phenomena — 15-min poll (96 light
  *  requests/day) so program churn lands in the archive. Eager boot per
  *  KNOWN BROKEN #9. */
-export function bootFaaPoll(intervalMs = 15 * 60_000): void {
+export function bootFaaPoll(intervalMs = FAA_POLL_INTERVAL_MS): void {
   if (polling) return;
   polling = true;
   refreshFaaStatus();

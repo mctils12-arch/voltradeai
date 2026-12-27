@@ -14,6 +14,7 @@
 import { SENTINEL_SKIP } from './satBuffer.js';
 import { earthOccludes, mercatorToSphere, mercatorZFromAltitude, type Vec3 } from './occlusion.js';
 import type { GpRecord } from './tle.js';
+import { FrameProjection, projectFrameClip } from '../glElev.js';
 
 export interface PickResult {
   index: number;
@@ -170,11 +171,15 @@ export function pickNearestSatelliteScreen(
  * other side of the planet); passing the camera applies the same physics
  * filter. Null (pure mercator) = no cull, the flat world map's whole sky.
  */
+const _pickClip = new Float64Array(3);
+
 export function pickNearestSatelliteScreenMercator(
   positions: ArrayLike<number>,
   stride: number,
   gp: GpRecord[],
-  matrix: ArrayLike<number>, // column-major mat4, the frame's mainMatrix
+  // column-major mat4, the frame's mainMatrix — or, inside the globe→mercator
+  // band, the layer's whole FrameProjection (the shader's blend, glElev)
+  matrix: ArrayLike<number> | FrameProjection,
   clickX: number,
   clickY: number,
   width: number,
@@ -191,13 +196,22 @@ export function pickNearestSatelliteScreenMercator(
     if (positions[base + 3] === SENTINEL_SKIP) continue; // not rendered
     const px = positions[base];
     const py = positions[base + 1];
-    // pd.mainMatrix consumes MERCATOR-unit z, never meters (occlusion.ts
-    // mercatorZFromAltitude — empirically pinned 2026-07-20)
-    const pz = mercatorZFromAltitude(positions[base + 2], py);
-    const w = matrix[3] * px + matrix[7] * py + matrix[11] * pz + matrix[15];
-    if (!(w > 0)) continue; // behind the camera
-    const cx = (matrix[0] * px + matrix[4] * py + matrix[8] * pz + matrix[12]) / w;
-    const cy = (matrix[1] * px + matrix[5] * py + matrix[9] * pz + matrix[13]) / w;
+    let w: number, cx: number, cy: number;
+    if (matrix instanceof FrameProjection) {
+      const c = projectFrameClip(matrix, px, py, positions[base + 2], _pickClip);
+      w = c[2];
+      if (!(w > 0)) continue; // behind the camera
+      cx = c[0] / w;
+      cy = c[1] / w;
+    } else {
+      // pd.mainMatrix consumes MERCATOR-unit z, never meters (occlusion.ts
+      // mercatorZFromAltitude — empirically pinned 2026-07-20)
+      const pz = mercatorZFromAltitude(positions[base + 2], py);
+      w = matrix[3] * px + matrix[7] * py + matrix[11] * pz + matrix[15];
+      if (!(w > 0)) continue; // behind the camera
+      cx = (matrix[0] * px + matrix[4] * py + matrix[8] * pz + matrix[12]) / w;
+      cy = (matrix[1] * px + matrix[5] * py + matrix[9] * pz + matrix[13]) / w;
+    }
     const dx = ((cx + 1) / 2) * width - clickX;
     const dy = ((1 - cy) / 2) * height - clickY;
     const d2 = dx * dx + dy * dy;

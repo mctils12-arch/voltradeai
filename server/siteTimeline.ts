@@ -23,6 +23,7 @@ import path from "path";
 import zlib from "zlib";
 import readline from "readline";
 import { archiveBaseDir } from "./datacoreArchive";
+import { openFileStream } from "./gunzipStream";
 
 export interface SiteRef { id: string; name: string; lat: number; lon: number }
 
@@ -123,8 +124,8 @@ function foldPositions(kind: "aircraft" | "vessels", field: "a" | "v", sites: Si
   } catch { return Promise.resolve(); }
   const chain = files.sort().map((f) => () => new Promise<void>((resolve) => {
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(path.join(dir, f));
-      if (f.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(path.join(dir, f));
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => {
         if (!l.trim()) return;

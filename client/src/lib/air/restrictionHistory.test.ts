@@ -10,6 +10,10 @@ import {
   parseRestrictionHistory, historyHeadWords, historyRow, historyRows, betweenWords, placeOf, HISTORY_FOOT,
   RESTRICTION_HISTORY_DAYS, RESTRICTION_HISTORY_MAX_ROWS, RESTRICTION_HISTORY_REFRESH_MS, RESTRICTION_HISTORY_URL, READ_GAP_MS,
 } from "./restrictionHistory.ts";
+import { setTimeMode } from '../timeDisplay.js';
+// these assertions pin the Zulu rendering; the site-wide time setting
+// (Part 16, 2026-12-15) defaults to Local, tested in timeDisplay.test.ts
+setTimeMode('zulu');
 
 const NOW = Date.UTC(2026, 10, 24, 9, 10);
 const M = 60_000, H = 3600_000, D = 86_400_000;

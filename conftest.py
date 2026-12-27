@@ -23,9 +23,143 @@ collect_ignore = [
 ]
 
 import os
+import atexit
+import shutil
+import tempfile
+
+# A TEST NEVER TOUCHES THE MACHINE'S REAL STATE (2026-12-09). Measured on main
+# faee40d with DATA_DIR unset: 34 test files wrote under /data/voltrade (the kill
+# switch, the drawdown peak, the option fill ledger, the health log...) because
+# storage_config.py and system_config.py pick /data/voltrade whenever /data
+# exists, and modules that read DATA_DIR from the environment fall back to the
+# same. The per-module fixtures below each closed one such path; this closes the
+# class WITHOUT editing the bot's modules: this file imports storage_config and
+# system_config itself, first, and repoints their path values at a throwaway
+# directory before pytest collects (imports) any test module.
+#
+# WHY HERE AND NOT IN A FIXTURE: both modules compute every path once, at import,
+# and test modules import them (directly, by `from storage_config import X`, or
+# through bot_engine & co.) while pytest COLLECTS them, before any fixture runs.
+# This file is imported before any test module, so a module that imports a name
+# afterwards gets the repointed value. The session fixture below asserts they
+# still point there. A run that sets VOLTRADE_TEST_DATA_DIR itself keeps it.
+if not os.environ.get("VOLTRADE_TEST_DATA_DIR"):
+    _TEST_DATA_DIR = tempfile.mkdtemp(prefix="voltrade-test-data-py-")
+    os.environ["VOLTRADE_TEST_DATA_DIR"] = _TEST_DATA_DIR
+    atexit.register(shutil.rmtree, _TEST_DATA_DIR, True)
+if not os.environ.get("DATA_DIR"):
+    # modules that read DATA_DIR from the environment at call time (dtcc_trs_panel_job, lazy_prices_*, ...)
+    os.environ["DATA_DIR"] = os.environ["VOLTRADE_TEST_DATA_DIR"]
+
+import storage_config as _storage_config  # noqa: E402  (first import of the bot's path table)
+import system_config as _system_config  # noqa: E402
+
+# storage_config: every UPPER-case string that is DATA_DIR itself, under it, or the /tmp alt cache. All are
+# computed at import (the module has no functions); none is read lazily from DATA_DIR. Listed by value, not by a
+# hand-kept list, so a path added to storage_config later is covered too.
+_REAL_DATA_DIR = _storage_config.DATA_DIR
+_REAL_ROOTS = (_REAL_DATA_DIR, "/tmp/voltrade_alt_cache")
+
+
+def _rebased(value):
+    d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    if value == _REAL_DATA_DIR or value.startswith(_REAL_DATA_DIR.rstrip("/") + "/"):
+        return d + value[len(_REAL_DATA_DIR.rstrip("/")):]
+    if value.startswith("/tmp/voltrade_alt_cache"):
+        return os.path.join(d, "alt_cache") + value[len("/tmp/voltrade_alt_cache"):]
+    return value
+
+
+REPOINTED_STORAGE_NAMES = sorted(
+    k for k, v in vars(_storage_config).items()
+    if k.isupper() and isinstance(v, str) and v.startswith(_REAL_ROOTS))
+# what each name was before the repoint: the one sure description of "the machine's real state"
+ORIGINAL_STORAGE_VALUES = {k: getattr(_storage_config, k) for k in REPOINTED_STORAGE_NAMES}
+
+
+def is_real_state(value, original, real_dir, session_dir):
+    """Is `value` (a repointed name's current value) back on the machine's real state?
+
+    Its original value always is. Anything else under the real data directory is too, but only where that directory
+    can be told from a temp directory. Where /data does not exist (a CI runner) the real directory is /tmp itself,
+    the parent of the session's directory and of every pytest tmp_path, so a prefix test would call another test's
+    own temp path "real" (CI on #2048, 2026-12-09: dealer gamma's per-test decisions file). There only the original
+    value and the fixed /tmp alt cache count."""
+    if value == original:
+        return True
+    if value == session_dir or value.startswith(session_dir.rstrip("/") + "/"):
+        return False
+    if value.startswith("/tmp/voltrade_alt_cache"):
+        return True
+    real = real_dir.rstrip("/")
+    real_is_an_ancestor_of_temp = session_dir.startswith(real + "/")
+    return (not real_is_an_ancestor_of_temp) and (value == real or value.startswith(real + "/"))
+
+
+def names_on_real_state():
+    """The repointed storage_config names that are on real state right now ({} when none)."""
+    d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    return {k: getattr(_storage_config, k) for k in REPOINTED_STORAGE_NAMES
+            if is_real_state(getattr(_storage_config, k), ORIGINAL_STORAGE_VALUES[k], _REAL_DATA_DIR, d)}
+
+
+for _k in REPOINTED_STORAGE_NAMES:
+    setattr(_storage_config, _k, _rebased(getattr(_storage_config, _k)))
+os.makedirs(_storage_config.DATA_DIR, exist_ok=True)
+os.makedirs(_storage_config.CACHE_DIR, exist_ok=True)
+
+# system_config: DATA_DIR is read lazily by load_config_overrides() (config_overrides.json). The module already
+# applied that file once at import, so `cfg` is rebuilt in place (same dict object, so every module holding it
+# sees the change) from BASE_CONFIG and the overrides in the throwaway directory (none).
+_system_config.DATA_DIR = os.environ["VOLTRADE_TEST_DATA_DIR"]
+_system_config.cfg.clear()
+_system_config.cfg.update(_system_config.BASE_CONFIG.copy())
+_system_config.cfg.update(_system_config.load_config_overrides())
 
 import pytest
 from unittest.mock import MagicMock, patch
+
+# Module-level caches that name a fixed /tmp path (not storage_config) and are
+# read at call time: redirected for the session by _hermetic_tmp_caches below.
+_TMP_CACHE_ATTRS = {
+    "macro_data": ("CACHE_PATH", "voltrade_macro_cache.json"),
+    "etf_analyzer": ("CACHE_DIR", "voltrade_etf_cache"),
+    "etf_data_sources": ("CACHE_DIR", "voltrade_etf_cache"),
+    "social_data": ("CACHE_DIR", "alt_cache"),
+}
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _hermetic_data_dir():
+    """Every test sees the session's throwaway data directory (set at the top of
+    this file, before collection) and never the machine's /data/voltrade."""
+    import storage_config
+    import system_config
+
+    d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    assert storage_config.DATA_DIR == d and system_config.DATA_DIR == d, (storage_config.DATA_DIR, system_config.DATA_DIR)
+    yield d
+    # at session end: nothing put a repointed name back on a real root
+    back = names_on_real_state()
+    assert not back and system_config.DATA_DIR == d, f"a test put the real directory back: {back} {system_config.DATA_DIR}"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _hermetic_tmp_caches():
+    """The four modules that keep a cache at a fixed /tmp path get one in the
+    session's data directory instead (they read the attribute at call time).
+    A module not yet imported is imported first, so the redirect holds for
+    tests that import it later."""
+    import contextlib
+    import importlib
+
+    d = os.environ["VOLTRADE_TEST_DATA_DIR"]
+    # a `with` stack, not `.start()`, for the same patch.stopall() reason as the fixtures below
+    with contextlib.ExitStack() as stack:
+        for mod_name, (attr, leaf) in _TMP_CACHE_ATTRS.items():
+            mod = importlib.import_module(mod_name)  # a module that fails to import fails the run, loudly
+            stack.enter_context(patch.object(mod, attr, os.path.join(d, leaf)))
+        yield
 
 
 def _empty_yf_ticker(*_a, **_kw):

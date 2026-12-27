@@ -32,6 +32,14 @@
 // for "which 13F-HRs exist". No signal claim is made here.
 //
 // Off switch: VOLTRADE_13F_COMPLETENESS=0.
+//
+// INDEX FALLBACK ([REPAIR] 2026-12-10). EDGAR published no form index for
+// 2026-12-07..12-09 (only company.<day>.idx and index.<day>.json), and the
+// pass stopped every morning with "EDGAR refused requests". The day is now
+// read through edgarDailyIndex.readDailyIndex: the form index, else the
+// company index (proven row-for-row equal on 2026-12-01), recorded as
+// `index_source`. A day with neither is "not published yet", not a refusal;
+// a refusal is EDGAR's block page or 429.
 
 import fs from "fs";
 import path from "path";
@@ -39,7 +47,8 @@ import zlib from "zlib";
 import { promisify } from "util";
 import { archiveBaseDir } from "./datacoreArchive";
 import { FILINGS13F_ARCHIVE_START, archive13FFilings, fetch13FFilingDocs, readTextCapped, type Filing13F } from "./edgar13f";
-import { dailyFormIndexUrl, filingDirUrl, type CompletenessFetch } from "./edgarForm4Completeness";
+import { filingDirUrl, type CompletenessFetch } from "./edgarForm4Completeness";
+import { filingsOfForms, indexSourcesDetail, parseFormIndex, readDailyIndex, type IndexSource } from "./edgarDailyIndex";
 import { beat, heartbeatDir, zonedParts } from "./jobHeartbeat";
 
 const ET = "America/New_York";
@@ -58,9 +67,15 @@ export const FILINGS13F_COMPLETENESS_MAX_PER_RUN = 600;
 export const FILINGS13F_COMPLETENESS_DELAY_MS = 400;
 /** This many filings in a row answered 403/429 = EDGAR is refusing us; stop. */
 export const FILINGS13F_COMPLETENESS_REFUSAL_STOP = 5;
-/** This many weekdays in a row answering "no index" is EDGAR refusing the
- *  index reads, not holidays (no three weekdays in a row are closed). */
+/** This many weekdays in a row answering an UNCLEAR 403 (not EDGAR's own
+ *  missing-file answer, not its block page) is EDGAR refusing the index
+ *  reads, not holidays (no three weekdays in a row are closed). A run this
+ *  long of days with neither index published is never settled as closed. */
 export const FILINGS13F_COMPLETENESS_NO_INDEX_STOP = 3;
+/** The walk stops after this many weekdays in a row that EDGAR says have
+ *  neither a form nor a company index (2 requests each): two weeks of an
+ *  unpublished index is not worth walking past every night. Not an error. */
+export const FILINGS13F_COMPLETENESS_UNPUBLISHED_WALK_STOP = 10;
 /** Nights a day's failed filings are retried before the day is settled with
  *  its failures stated. */
 export const FILINGS13F_COMPLETENESS_MAX_ATTEMPTS = 3;
@@ -89,29 +104,14 @@ export interface Index13F {
   filedAt: string;
 }
 
-const INDEX_LINE = /^(13F-HR|13F-HR\/A)\s{2,}.*\s(\d{1,10})\s+(\d{8})\s+edgar\/data\/\d+\/(\d{10}-\d{2}-\d{6})\.txt\s*$/;
+const FORMS_13F = ["13F-HR", "13F-HR/A"] as const;
 
 /** The 13F-HR and 13F-HR/A filings of a daily form index, one per accession.
  *  The form type is matched exactly: "13F-NT" (a notice, no holdings) and
- *  "13F-NT/A" are not holdings reports. */
+ *  "13F-NT/A" are not holdings reports. (The pass itself reads through
+ *  edgarDailyIndex.readDailyIndex, which falls back to the company index.) */
 export function parseDailyFormIndex13F(text: string): Index13F[] {
-  const seen = new Set<string>();
-  const out: Index13F[] = [];
-  for (const line of text.split("\n")) {
-    const m = INDEX_LINE.exec(line);
-    if (!m) continue;
-    const accession = m[4];
-    if (seen.has(accession)) continue;
-    seen.add(accession);
-    const ymd = m[3];
-    out.push({
-      accession,
-      form: m[1] as Index13F["form"],
-      cik: m[2],
-      filedAt: `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`,
-    });
-  }
-  return out;
+  return filingsOfForms(parseFormIndex(text), FORMS_13F);
 }
 
 // ── what the archive holds ───────────────────────────────────────────────────
@@ -180,6 +180,10 @@ export function filings13fCompletenessEnabled(env: Record<string, string | undef
 export interface Ledger13FDay {
   /** "checked": index read and compared; "no_index": EDGAR has no index for the day */
   status: "checked" | "no_index";
+  /** which of EDGAR's daily indexes the day was read from: "form", or
+   *  "company" when EDGAR did not publish the form index (absent on rows
+   *  written before 2026-12-10, which were all read from the form index) */
+  index_source?: IndexSource;
   /** distinct 13F-HR + 13F-HR/A accessions in EDGAR's index */
   index_13f: number;
   /** of those, in the archive after the latest night that read the day */
@@ -251,6 +255,10 @@ export interface Completeness13FRun {
   capped: boolean;
   /** EDGAR refused filings or index reads and the pass stopped */
   refused: boolean;
+  /** days read from each daily index (absent on runs before 2026-12-10) */
+  index_sources?: Record<IndexSource, number>;
+  /** weekdays EDGAR said had neither a form nor a company index this night */
+  not_published_days?: number;
 }
 
 export interface Completeness13FDeps {
@@ -292,42 +300,59 @@ export async function run13FCompleteness(deps: Completeness13FDeps): Promise<Com
   const today = Date.parse(`${zonedParts(startedMs, ET).date}T00:00:00Z`);
   const totals = { index_13f: 0, held_before: 0, backfilled: 0, unparsed: 0, failed: 0, deferred: 0 };
   let tried = 0, consecutiveRefusals = 0, refused = false, capped = false, indexErrors = 0, daysRead = 0;
+  let unpublishedStop = false, notPublished = 0;
+  const sources: Record<IndexSource, number> = { form: 0, company: 0 };
+  // weekdays in a row without an index; `unclearRun` counts those whose 403
+  // was not EDGAR's own "no such file" answer
   let noIndexRun: string[] = [];
-  const settleNoIndex = (day: string) => {
+  let unclearRun = 0, missingRun = 0;
+  const settleNoIndex = (day: string, run: number) => {
+    // One or two weekdays without either index are holidays, settled once
+    // old enough. A longer run is EDGAR not publishing: recorded, never
+    // settled as "closed", read again each night.
     const old = (today - Date.parse(`${day}T00:00:00Z`)) / DAY_MS >= FILINGS13F_NO_INDEX_SETTLE_AFTER_DAYS;
     ledger.days[day] = {
       status: "no_index", index_13f: 0, held: 0, unparsed: 0, failed: 0, deferred: 0,
-      attempts: (ledger.days[day]?.attempts ?? 0) + 1, complete: false, settled: old,
+      attempts: (ledger.days[day]?.attempts ?? 0) + 1, complete: false,
+      settled: old && run < FILINGS13F_COMPLETENESS_NO_INDEX_STOP,
       checked_at: new Date(now()).toISOString(),
     };
+  };
+  const closeNoIndexRun = () => {
+    for (const d of noIndexRun) settleNoIndex(d, noIndexRun.length);
+    noIndexRun = [];
   };
 
   let held: Set<string> | null = null;
   for (const day of weekdaysBack(startedMs, deps.archiveStart)) {
-    if (refused || capped) break;
+    if (refused || capped || unpublishedStop) break;
     if (ledger.days[day]?.settled) continue;
-    let indexText: string;
-    try {
-      indexText = await getText(deps.fetch, dailyFormIndexUrl(day), 60_000);
-    } catch (e) {
-      // EDGAR answers 403 or 404 for a day it has no index for, and 403 when
-      // it refuses us: one or two in a row are holidays, three are a refusal.
-      const status = e instanceof HttpStatusError ? e.status : 0;
-      if (status === 403 || status === 404) {
-        noIndexRun.push(day);
-        if (noIndexRun.length >= FILINGS13F_COMPLETENESS_NO_INDEX_STOP) refused = true;
-      } else {
-        indexErrors++;
-        noIndexRun = [];
-      }
+    const read = await readDailyIndex(deps.fetch, day, { pauseMs: delayMs });
+    if (read.kind === "refused") { refused = true; break; }
+    if (read.kind === "error") { indexErrors++; closeNoIndexRun(); unclearRun = 0; missingRun = 0; continue; }
+    if (read.kind === "unclear") {
+      // a 403 that is not EDGAR's missing-file answer: one or two in a row
+      // are holidays, three are a refusal (the rule before the fallback)
+      noIndexRun.push(day);
+      missingRun = 0;
+      if (++unclearRun >= FILINGS13F_COMPLETENESS_NO_INDEX_STOP) refused = true;
       continue;
     }
-    for (const d of noIndexRun) settleNoIndex(d);
-    noIndexRun = [];
+    if (read.kind === "missing") {
+      noIndexRun.push(day);
+      notPublished++;
+      unclearRun = 0;
+      if (++missingRun >= FILINGS13F_COMPLETENESS_UNPUBLISHED_WALK_STOP) unpublishedStop = true;
+      continue;
+    }
+    closeNoIndexRun();
+    unclearRun = 0;
+    missingRun = 0;
     daysRead++;
+    sources[read.source]++;
     held ??= await held13FAccessions(filings13fDir(deps.baseDir));
     const heldNow = held;
-    const listed = parseDailyFormIndex13F(indexText);
+    const listed = filingsOfForms(read.rows, FORMS_13F);
     const missing = listed.filter((f) => !heldNow.has(f.accession));
     const rec = { backfilled: 0, unparsed: 0, failed: 0, deferred: 0 };
     let batch: Filing13F[] = [];
@@ -376,7 +401,7 @@ export async function run13FCompleteness(deps: Completeness13FDeps): Promise<Com
     const attempts = (ledger.days[day]?.attempts ?? 0) + 1;
     const heldAfter = heldBefore + rec.backfilled;
     ledger.days[day] = {
-      status: "checked", index_13f: listed.length, held: heldAfter,
+      status: "checked", index_source: read.source, index_13f: listed.length, held: heldAfter,
       unparsed: rec.unparsed, failed: rec.failed, deferred: rec.deferred, attempts,
       complete: heldAfter === listed.length,
       settled: rec.deferred === 0 && (rec.failed === 0 || attempts >= FILINGS13F_COMPLETENESS_MAX_ATTEMPTS),
@@ -391,7 +416,7 @@ export async function run13FCompleteness(deps: Completeness13FDeps): Promise<Com
   }
   // A trailing run of no-index days that did not reach the refusal count
   // (the walk ended on a holiday) is recorded; a refusal records nothing.
-  if (!refused) for (const d of noIndexRun) settleNoIndex(d);
+  if (!refused) closeNoIndexRun();
 
   const status: Completeness13FRun["status"] =
     refused || (daysRead === 0 && indexErrors > 0) ? "error"
@@ -400,11 +425,14 @@ export async function run13FCompleteness(deps: Completeness13FDeps): Promise<Com
   const detail =
     `${daysRead} day(s) read; index ${totals.index_13f}, held ${totals.held_before}, backfilled ${totals.backfilled}` +
     `, unparsed ${totals.unparsed}, failed ${totals.failed}, deferred ${totals.deferred}` +
-    (refused ? "; stopped: EDGAR refused requests" : capped ? "; stopped at the per-run cap" : "") +
+    indexSourcesDetail(sources) +
+    (notPublished ? `; ${notPublished} day(s) not published yet` : "") +
+    (refused ? "; stopped: EDGAR refused requests" : capped ? "; stopped at the per-run cap"
+      : unpublishedStop ? `; stopped after ${FILINGS13F_COMPLETENESS_UNPUBLISHED_WALK_STOP} weekdays in a row not published` : "") +
     (indexErrors ? `; ${indexErrors} index read(s) failed` : "");
   return {
     started_at: new Date(startedMs).toISOString(), finished_at: new Date(now()).toISOString(),
-    status, detail, days_read: daysRead, totals, capped, refused,
+    status, detail, days_read: daysRead, totals, capped, refused, index_sources: sources, not_published_days: notPublished,
   };
 }
 
@@ -453,8 +481,8 @@ export function filings13fCompletenessStatus(env: Record<string, string | undefi
   return {
     probe: "filings13f_completeness",
     enabled: filings13fCompletenessEnabled(env),
-    rule: `Nightly ${FILINGS13F_COMPLETENESS_WINDOW_START_MIN / 60}:00-${FILINGS13F_COMPLETENESS_WINDOW_END_MIN / 60}:00 ET: for each weekday from yesterday back to ${FILINGS13F_ARCHIVE_START} that the ledger has not settled, newest first, EDGAR's daily form index (types 13F-HR and 13F-HR/A, exact) minus the accessions the archive holds is fetched and appended with form + backfilledAt. At most ${FILINGS13F_COMPLETENESS_MAX_PER_RUN} filings a night. A day is settled when every missing filing was tried and none is left failed, or after ${FILINGS13F_COMPLETENESS_MAX_ATTEMPTS} nights.`,
-    truth_source: "https://www.sec.gov/Archives/edgar/daily-index/ form.<yyyymmdd>.idx",
+    rule: `Nightly ${FILINGS13F_COMPLETENESS_WINDOW_START_MIN / 60}:00-${FILINGS13F_COMPLETENESS_WINDOW_END_MIN / 60}:00 ET: for each weekday from yesterday back to ${FILINGS13F_ARCHIVE_START} that the ledger has not settled, newest first, EDGAR's daily form index (types 13F-HR and 13F-HR/A, exact) minus the accessions the archive holds is fetched and appended with form + backfilledAt. At most ${FILINGS13F_COMPLETENESS_MAX_PER_RUN} filings a night. A day is settled when every missing filing was tried and none is left failed, or after ${FILINGS13F_COMPLETENESS_MAX_ATTEMPTS} nights. When EDGAR has not published a day's form index, its company index (same rows, sorted by company) is read instead and the day is recorded with index_source "company".`,
+    truth_source: "https://www.sec.gov/Archives/edgar/daily-index/ form.<yyyymmdd>.idx, else company.<yyyymmdd>.idx",
     latest: readJson<Completeness13FRun>(statePath(env), "state"),
     ledger: ledger13FSummary(read13FLedger(ledgerPath(env)), Date.now()),
   };

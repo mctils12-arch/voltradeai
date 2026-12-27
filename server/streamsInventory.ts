@@ -15,11 +15,14 @@
  * gunzips newest files for peeks) runs on a timer + eager boot, fully
  * async, one stream at a time.
  *
- * HEALTH HONESTY: "health" is DERIVED from newest-file age vs. a cadence
- * keyword heuristic (a weekly stream 3 days quiet is healthy; an hourly
- * stream 3 days quiet is stale). The raw age is always reported alongside
- * so the derivation can be second-guessed. Streams with no archive dir
- * report "no-data" (key-gated, warming, or never landed) — never hidden.
+ * HEALTH HONESTY: "health" is judged by the ONE freshness ruler
+ * (freshnessTable.ts: STREAM_CADENCE + cadenceStatus, the same rows
+ * /api/data/freshness serves), so a stream can never read "live" here and
+ * "late" on the freshness table ([RULE-REVIEW] 2026-12-16). `status` carries
+ * the table's own word; `health` is its four-bucket reading for the Streams
+ * filters and the quality dashboard tiles. The raw age is always reported
+ * alongside so the verdict can be second-guessed. Streams with no archive
+ * dir report "no-data" (key-gated, warming, or never landed) — never hidden.
  */
 import fs from "fs";
 import path from "path";
@@ -29,6 +32,9 @@ import { archiveBaseDir, coldDayFilesHeldInR2, newestDataFile } from "./datacore
 import { repoDataPath } from "./repoFiles";
 import { snapshotStreams, type SnapshotStamp } from "./snapshotStreams";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
+// A cycle with freshnessTable.ts (it reads this module's cache): both sides use
+// the other's exports only inside functions, never at module load.
+import { STREAM_CADENCE, archiveRows, heartbeatsNow, type FreshStatus, type Heartbeat } from "./freshnessTable";
 
 const gunzip = promisify(zlib.gunzip);
 
@@ -71,6 +77,9 @@ export interface StreamInventoryEntry {
   latest_peek: string | null; // last record of newest file, truncated
   peek_note: string | null; // why a peek is absent, when it is
   health: "live" | "recent" | "stale" | "no-data";
+  /** the freshness table's word for this stream (freshnessTable.ts), or null
+   *  when the stream has no STREAM_CADENCE entry and the keyword fallback judged it */
+  status: FreshStatus | null;
   health_note: string;
 }
 
@@ -94,9 +103,13 @@ function readManifests(manifestDir: string): Record<string, any> {
   return out;
 }
 
-// Cadence keyword → stale threshold in hours. Derived-health heuristic
-// (see header); the default is deliberately generous — false "stale" on a
-// slow stream is noise, false "live" on a dead one is a lie.
+// FALLBACK ONLY: cadence keyword → stale threshold in hours. Used solely for a
+// stream with no STREAM_CADENCE entry in freshnessTable.ts (the table's
+// ratchet requires one per manifest, so in production this is reached only by
+// a manifest added without its cadence, and by test fixtures). Every listed
+// stream is judged by the table's ruler in judgeStreamHealth below. The
+// default is deliberately generous — false "stale" on a slow stream is noise,
+// false "live" on a dead one is a lie.
 function staleThresholdHours(cadence: string): number {
   const c = (cadence || "").toLowerCase();
   // 2026-11-02: rare-event sources ("failures as they occur") write a file
@@ -113,7 +126,7 @@ function staleThresholdHours(cadence: string): number {
   return 8 * 24; // unknown cadence: generous
 }
 
-function deriveHealth(ageHours: number | null, cadence: string): { health: StreamInventoryEntry["health"]; note: string } {
+function heuristicHealth(ageHours: number | null, cadence: string): { health: StreamInventoryEntry["health"]; note: string } {
   if (ageHours === null) {
     return { health: "no-data", note: "no archive files yet — key-gated, warming up, or first write pending" };
   }
@@ -121,6 +134,39 @@ function deriveHealth(ageHours: number | null, cadence: string): { health: Strea
   if (ageHours <= Math.min(stale, 26)) return { health: "live", note: `newest file ${ageHours.toFixed(1)}h old` };
   if (ageHours <= stale) return { health: "recent", note: `newest file ${ageHours.toFixed(1)}h old (within cadence ~${Math.round(stale)}h)` };
   return { health: "stale", note: `newest file ${ageHours.toFixed(1)}h old — exceeds cadence-derived threshold ~${Math.round(stale)}h` };
+}
+
+/** The freshness table's word → this inventory's four buckets. late is an
+ *  alarm on the table, so it lands with stale (never in a calm bucket);
+ *  event-, session-written, off-season and not-yet-polled streams are shown,
+ *  not judged, so they land in "recent" (the Streams page labels that bucket
+ *  "not judged"). */
+export const STATUS_TO_HEALTH: Readonly<Record<FreshStatus, StreamInventoryEntry["health"]>> = {
+  fresh: "live", late: "stale", stale: "stale", dead: "no-data",
+  event: "recent", session: "recent", off: "recent", idle: "recent",
+};
+
+/** One stream's health. A stream listed in STREAM_CADENCE is judged by the
+ *  freshness table's own row builder (archiveRows: cadence, heartbeat and
+ *  season rules included) on the same 0.1 h-rounded age the table sees; only
+ *  an unlisted stream falls back to the cadence-prose keyword heuristic. */
+export function judgeStreamHealth(
+  stream: string, ageHours: number | null, cadence: string, now: number, heartbeats: Readonly<Record<string, Heartbeat>> = {},
+): { health: StreamInventoryEntry["health"]; status: FreshStatus | null; note: string } {
+  if (!STREAM_CADENCE[stream]) return { ...heuristicHealth(ageHours, cadence), status: null };
+  const age = ageHours === null ? null : Math.round(ageHours * 10) / 10;
+  const row = archiveRows([{ stream, age_hours: age, newest_file: null }], now, heartbeats)[0];
+  // An empty archive is "no-data" whatever the table's mode: the table shows an
+  // event- or session-written stream (and judges a heartbeat one on its
+  // poller) without a record, but this inventory never lets an empty archive
+  // sit in a calm bucket.
+  const health = age === null ? "no-data" : STATUS_TO_HEALTH[row.status];
+  const ageText = age === null
+    ? "no archive files yet — key-gated, warming up, or first write pending"
+    : `newest file ${age.toFixed(1)}h old`;
+  const rule = row.cadence_h != null && row.status !== "off" && row.status !== "idle"
+    ? `; cadence ${row.cadence_h}h (fresh <= ${2 * row.cadence_h}h, late <= ${5 * row.cadence_h}h)` : "";
+  return { health, status: row.status, note: `${row.status}: ${ageText}${rule}${row.note ? `; ${row.note}` : ""}` };
 }
 
 async function peekNewest(dir: string, newest: string | null): Promise<{ peek: string | null; records: number | null; note: string | null }> {
@@ -174,6 +220,7 @@ export async function buildStreamsInventory(
   now: number = Date.now(),
   snapshots: Record<string, SnapshotStamp> = snapshotStreams(),
   volumeFiles: Record<string, string> = defaultVolumeFiles(),
+  heartbeats: Readonly<Record<string, Heartbeat>> = heartbeatsNow(),
 ): Promise<{ time: number; count: number; manifest_dir_found: boolean; note?: string; streams: StreamInventoryEntry[] }> {
   const base = baseDir || archiveBaseDir();
   const mdir = manifestDir || MANIFEST_DIR_DEFAULT;
@@ -250,13 +297,13 @@ export async function buildStreamsInventory(
         volNote = "single keyed volume file; age = last successful write";
       }
     }
-    let { health, note } = deriveHealth(ageHours, m.cadence || "");
+    let { health, status, note } = judgeStreamHealth(name, ageHours, m.cadence || "", now, heartbeats);
     if (volNote) note += `; ${volNote}`;
     if (snap) {
       note = snap.built
-        ? `${snap.origin === "refreshed" ? "snapshot refreshed by the server's nightly job, built" : "bundled snapshot built"} ${snap.built.slice(0, 10)} (${ageHours!.toFixed(1)}h ago); ${note.replace(/^newest file /, "")}`
+        ? `${snap.origin === "refreshed" ? "snapshot refreshed by the server's nightly job, built" : "bundled snapshot built"} ${snap.built.slice(0, 10)} (${ageHours!.toFixed(1)}h ago); ${note.replace("newest file ", "")}`
         : "bundled snapshot with no embedded build time — age unknown";
-      if (!snap.built) health = "no-data";
+      if (!snap.built) { health = "no-data"; if (status) status = "dead"; }
     }
     // A manifest with "peek": false never has a record shown (2026-11-06:
     // squeeze_gex — this public route served SqueezeMetrics' latest raw row
@@ -286,6 +333,7 @@ export async function buildStreamsInventory(
       latest_peek: peek,
       peek_note: peekNote,
       health,
+      status,
       health_note: note,
     });
   }

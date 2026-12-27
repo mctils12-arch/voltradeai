@@ -37,6 +37,8 @@ import {
 } from "@/lib/air/planRouteController";
 import type { PlanSeam } from "@/lib/air/planCurtainLayer";
 import { groundElevationSync } from "@/lib/elevation";
+import { EtaSmoother, etaProvenance, flightEta } from "@/lib/air/flightEta";
+import { fmtEta, getTimeMode, subscribeTimeMode, zoneAt } from "@/lib/timeDisplay";
 
 export interface UsePlannedRouteOpts {
   mapRef: { current: unknown };
@@ -54,9 +56,19 @@ export interface UsePlannedRouteOpts {
   getSeam: () => PlanSeam | null;
   /** datamap's context-restore registry (re-added after a GL restore). */
   registry?: Map<string, unknown> | null;
+  /** the plane's DRAWN position and broadcast ground speed, for the ETA
+   *  (Part 16); null = no live fix, no ETA */
+  getEtaPos?: () => { lat: number; lon: number; gsKt: number | null; onGround: boolean } | null;
+  /** the other half of the card's two-option route control (owner
+   *  2026-12-15): the actual flown track, shown or hidden on the map. */
+  flown?: { shown: boolean; onToggle: () => void } | null;
 }
 
-export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element | null; store: PlanRouteStore } {
+/** The ETA readout for the selected plane, shared by the card row and the
+ *  destination label (one computation, one smoothing). */
+export interface EtaReadout { text: string; provenance: string; filed: boolean }
+
+export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element | null; store: PlanRouteStore; eta: EtaReadout | null } {
   const hex = opts.hex && HEX_RE.test(opts.hex) ? opts.hex.toLowerCase() : null;
   // default ON per selection: the user's OFF applies to that plane only
   const [offFor, setOffFor] = useState<string | null>(null);
@@ -72,11 +84,12 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   optsRef.current = opts;
 
   const active = !!hex && on && !opts.suppressed && opts.mapReady;
+  const handleRef = useRef<{ setEtaText(t: string | null): void } | null>(null);
   useEffect(() => {
     if (!active || !hex) return;
     const map = optsRef.current.mapRef.current as PlanMapLike | null;
     if (!map) return;
-    const h = startPlanRoute({
+    const h = handleRef.current = startPlanRoute({
       map,
       hex,
       store,
@@ -87,29 +100,58 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
       registry: optsRef.current.registry ?? null,
       demGround: groundElevationSync,
     });
-    return () => h.stop();
+    return () => { h.stop(); if (handleRef.current === h) handleRef.current = null; };
   }, [active, hex, store]);
+
+  // ETA (Part 16, 2026-12-15): 1 Hz while a plan with a destination is on
+  // screen — remaining route distance at the current ground speed, smoothed,
+  // in the site-wide time setting; the same text goes on the destination label
+  const st = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const mode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
+  const smootherRef = useRef(new EtaSmoother());
+  const [eta, setEta] = useState<EtaReadout | null>(null);
+  const plan = st.status === "ok" ? st.plan : null;
+  useEffect(() => {
+    if (!active || !plan || !hex) { setEta(null); smootherRef.current.reset(); handleRef.current?.setEtaText(null); return; }
+    const destZone = plan.destination ? zoneAt(plan.destination.lat, plan.destination.lon) : null;
+    const tick = () => {
+      const pos = optsRef.current.getEtaPos?.() ?? null;
+      const now = Date.now();
+      const e = pos ? flightEta(plan, pos, now) : null;
+      if (!e) { setEta(null); handleRef.current?.setEtaText(null); return; }
+      const shown = smootherRef.current.update(`${hex}|${e.destCode ?? ""}|${e.destLat},${e.destLon}`, e.etaMs, now);
+      const text = fmtEta(shown, now, { destZone });
+      const r = { text, provenance: etaProvenance(e), filed: e.filed };
+      setEta((prev) => (prev && prev.text === r.text && prev.provenance === r.provenance ? prev : r));
+      handleRef.current?.setEtaText(e.filed ? text : `${text} · est.`);
+    };
+    tick();
+    const iv = window.setInterval(tick, 1000);
+    return () => window.clearInterval(iv);
+  }, [active, plan, hex, mode]);
 
   const row = hex ? (
     <PlannedRouteRow
       store={store}
+      eta={eta}
       on={on}
       suppressed={!!opts.suppressed}
       onToggle={() => setOffFor(on ? hex : null)}
+      flown={opts.flown ?? null}
     />
   ) : null;
   // the store rides out too (read-only use: FlightProcedures reads the
   // plan's airports from it — one plan fetch, never a second one)
-  return { row, store };
+  return { row, store, eta };
 }
 
-const isPhone = () => typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 639px)").matches;
-
-function PlannedRouteRow({ store, on, suppressed, onToggle }: {
+function PlannedRouteRow({ store, eta, on, suppressed, onToggle, flown }: {
   store: PlanRouteStore;
+  eta: EtaReadout | null;
   on: boolean;
   suppressed: boolean;
   onToggle: () => void;
+  flown: { shown: boolean; onToggle: () => void } | null;
 }) {
   const st = useSyncExternalStore(store.subscribe, store.get, store.get);
   const [, setTick] = useState(0);
@@ -169,31 +211,64 @@ function PlannedRouteRow({ store, on, suppressed, onToggle }: {
         {wasReplanned(plan) && " · re-planned"}
         {" · "}{fmtAgeShort(age)} old{st.refreshFailed && " · refresh failed"}
       </div>,
-      <div key="b" style={line}>
-        {estAlt ? "est. altitudes · " : ""}{plan.label}
-      </div>,
+      eta ? (
+        <div key="eta" style={line} data-testid="plane-eta" title={eta.provenance}>
+          <span style={{ color: "var(--flight-ink)", fontWeight: 600 }}>{eta.text}</span>
+          {" · "}{eta.provenance}
+        </div>
+      ) : (
+        <div key="b" style={line}>
+          {estAlt ? "est. altitudes · " : ""}{plan.label}
+        </div>
+      ),
     ];
   }
 
+  // TWO-OPTION ROUTE CONTROL (owner 2026-12-15: "make sure there's no overlap
+  // between the buttons for the flight-plan route they filed with the FAA and
+  // the actual route they flew"): the two toggles share one row as equal
+  // halves of a grid with a fixed gap — they can never overlap each other —
+  // and the plan's provenance lines sit on their OWN full-width line below,
+  // never squeezed beside a button. Each half is a finger-sized (44 px on a
+  // phone) two-line button: what it draws, and where that comes from.
   return (
-    <div data-testid="planned-route-row"
-         style={{ padding: "10px 14px 0", flex: "0 0 auto", display: "flex", gap: 10, alignItems: "flex-start" }}>
-      <button
-        className={`vt-flight-follow${on ? " on" : ""}`}
-        aria-pressed={on}
-        data-vt-plan-toggle
-        style={{ margin: 0, flex: "0 0 auto", padding: "0 12px", minHeight: isPhone() ? 44 : 32 }}
-        title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = FAA flight plan · PREDICTED = estimated route)"
-        onClick={onToggle}
-      >
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
-          <path d="M4 18c4-1 5-8 9-9s5 3 7-3" strokeDasharray="3 3" /><circle cx="20" cy="6" r="2" />
-        </svg>
-        {on ? "Planned route" : "Planned route · off"}
-      </button>
+    <div data-testid="planned-route-row" className="vt-route-row">
+      <div className="vt-route-seg" role="group" aria-label="Routes drawn on the map">
+        <button
+          className={`vt-route-opt vt-route-opt-plan${on ? " on" : ""}`}
+          aria-pressed={on}
+          data-vt-plan-toggle
+          title="Planned route — gray 3D curtain from where the aircraft is now to its destination (FILED = FAA flight plan · PREDICTED = estimated route)"
+          onClick={onToggle}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+            <path d="M4 18c4-1 5-8 9-9s5 3 7-3" strokeDasharray="3 3" /><circle cx="20" cy="6" r="2" />
+          </svg>
+          <span className="vt-route-opt-text">
+            <span className="vt-route-opt-l">{on ? "Planned route" : "Planned route · off"}</span>
+            <span className="vt-route-opt-s">FAA filed plan</span>
+          </span>
+        </button>
+        {flown && (
+          <button
+            className={`vt-route-opt vt-route-opt-flown${flown.shown ? " on" : ""}`}
+            aria-pressed={flown.shown}
+            data-vt-flown-toggle
+            title="Flown track — the colored curtain of where this aircraft actually flew (our own ADS-B archive + live fixes)"
+            onClick={flown.onToggle}
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden>
+              <path d="M3 17c4 0 5-9 9-9s5 6 9 6" />
+            </svg>
+            <span className="vt-route-opt-text">
+              <span className="vt-route-opt-l">{flown.shown ? "Flown track" : "Flown track · off"}</span>
+              <span className="vt-route-opt-s">our ADS-B archive</span>
+            </span>
+          </button>
+        )}
+      </div>
       {lines.length > 0 && (
-        <div data-vt-plan-provenance title={tip}
-             style={{ flex: "1 1 auto", minWidth: 0, fontFamily: "var(--font-mono)", fontSize: 10.5, lineHeight: 1.4, color: "var(--flight-ink-dim)" }}>
+        <div data-vt-plan-provenance title={tip} className="vt-route-prov">
           {lines}
         </div>
       )}

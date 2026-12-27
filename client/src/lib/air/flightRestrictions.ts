@@ -53,6 +53,8 @@
 
 import { destinationPoint } from "../../../../shared/flightPlanGeometry.js";
 import { zuluAt } from "./airportTraffic.js";
+import { noteSourceData, writeSourceData } from "../sourceWrite.js";
+import { KM_PER_NM, M_PER_FT } from "../units.js";
 
 const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -72,7 +74,6 @@ export const FLIGHT_RESTRICTIONS_HEAP_BUDGET_BYTES = 48 * 1024 * 1024;
 export const CIRCLE_POINTS = 64;
 /** a connected feed with no notice for this long is "quiet" (same figure as the Streams block) */
 export const NOTICE_FEED_QUIET_MS = 5 * 60_000;
-const NM_TO_KM = 1.852;
 const FL_TO_M = 30.48;
 
 export type RestrictionKind = "security" | "hazard" | "space" | "event" | "icao_temporary" | "not_cited";
@@ -433,13 +434,12 @@ export function limitWords(fl: number | null, u: UnitWords): string {
   return `FL${String(Math.round(fl)).padStart(3, "0")} (${u.meters(fl * FL_TO_M)})`;
 }
 
-const FT_TO_M = 0.3048;
 /** an FAA-file limit in words: "surface" / "4,000 ft above sea level" / "3,000 ft above the ground" / "FL430 (43,000 ft)" */
 export function faaLimitWords(l: FaaLimit | null, u: UnitWords): string {
   if (!l) return "not given";
   if (l.value === 0) return "surface";
   if (l.uom === "FL") return `FL${String(Math.round(l.value)).padStart(3, "0")} (${u.meters(l.value * FL_TO_M)})`;
-  return `${u.meters(l.value * FT_TO_M)} ${l.ref === "HEI" ? "above the ground" : l.ref === "ALT" ? "above sea level" : "(reference not given)"}`;
+  return `${u.meters(l.value * M_PER_FT)} ${l.ref === "HEI" ? "above the ground" : l.ref === "ALT" ? "above sea level" : "(reference not given)"}`;
 }
 /** the same limit for a chip, as the FAA's file writes it: "surface" / "4000ft" / "FL430" / "n/a" */
 export function faaLimitChip(l: FaaLimit | null): string {
@@ -458,7 +458,10 @@ export function limitChip(fl: number | null): string {
 export function chipTime(ms: number | null, nowMs: number): string {
   if (ms === null) return "n/a";
   const full = zuluAt(ms, nowMs);
-  return full.length <= 6 ? full : full.slice(0, full.lastIndexOf(" "));
+  // another day: just the day ("Nov 22"); the same day: the clock, in the
+  // site-wide time setting ("22:45Z" / "4:45 PM EST") — lib/timeDisplay.ts
+  const m = /^([A-Z][a-z]{2} \d{1,2}) /.exec(full);
+  return m ? m[1] : full;
 }
 
 /** "in force until 22:45Z" / "starts 23:10Z, until Nov 22 04:59Z" / "in force, no end published" */
@@ -487,7 +490,7 @@ export function restrictionCard(r: FlightRestriction, nowMs: number, u: UnitWord
     ? `an outline read from the notice's text${areas}; the notice sent no geometry. Circles and arcs are drawn as short straight sides`
       + (r.unreadAreas ? `. ${r.unreadAreas} more area${r.unreadAreas === 1 ? "" : "s"} in the text could not be read and ${r.unreadAreas === 1 ? "is" : "are"} not drawn` : "")
       + (r.uncutAreas ? `. The text excludes ${r.uncutAreas} area${r.uncutAreas === 1 ? "" : "s"} that could not be cut out of this outline: the restriction is smaller than drawn there` : "")
-    : `a circle of ${u.km((r.radiusNm ?? 0) * NM_TO_KM, 1)} around the notice's index point. It encloses the restriction and is larger than it; the outline itself was not sent as geometry`;
+    : `a circle of ${u.km((r.radiusNm ?? 0) * KM_PER_NM, 1)} around the notice's index point. It encloses the restriction and is larger than it; the outline itself was not sent as geometry`;
   const cls = r.classification ? CLASSIFICATION_WORDS[r.classification.toUpperCase()] ?? r.classification : null;
   // how far a text-drawn outline can be trusted: the server's own running check of that reader, not a claim about this notice
   const checked = r.shape === "text" ? textCheckWords(list, nowMs) : null;
@@ -620,10 +623,15 @@ export function drawRestrictions(map: RestrictionMap, rows: FlightRestriction[])
   const fc = restrictionFeatures(rows);
   const areas = map.getSource(RESTRICTION_SOURCES[0]) as { setData(d: unknown): void } | undefined;
   const pts = map.getSource(RESTRICTION_SOURCES[1]) as { setData(d: unknown): void } | undefined;
-  if (areas && pts) { areas.setData(fc.areas); pts.setData(fc.points); return false; }
+  // a refresh that brought the same restrictions writes nothing (sourceWrite.ts): the feed is
+  // read each minute and the list changes a few times an hour, and every write re-tiles the
+  // source and, with 3D terrain on, re-bakes the terrain under it
+  if (areas && pts) { writeSourceData(areas, fc.areas); writeSourceData(pts, fc.points); return false; }
   removeRestrictions(map); // a half-added set (one source without the other) starts clean
   map.addSource(RESTRICTION_SOURCES[0], { type: "geojson", data: fc.areas });
   map.addSource(RESTRICTION_SOURCES[1], { type: "geojson", data: fc.points });
+  noteSourceData(map.getSource(RESTRICTION_SOURCES[0]), fc.areas);
+  noteSourceData(map.getSource(RESTRICTION_SOURCES[1]), fc.points);
   const faint = (on: number, off: number) => ["case", ["get", "in_force"], on, off];
   map.addLayer({
     id: "flight-restrictions-fill", type: "fill", source: RESTRICTION_SOURCES[0],

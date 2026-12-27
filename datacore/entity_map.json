@@ -7,8 +7,8 @@
     "datacore/powerplants/us_power_plants.json (owner field, top-100-by-capacity_mw plants)"
   ],
   "coverage": {
-    "total": 70,
-    "mapped": 44,
+    "total": 71,
+    "mapped": 45,
     "unmapped": 26
   },
   "entities": [
@@ -428,6 +428,13 @@
       "ticker": "TLN",
       "confidence": "high",
       "note": "Talen re-listed on Nasdaq (TLN) after its 2022 Chapter 11 emergence. Verified via WebSearch 2026-07-05.",
+      "parent": "Talen Energy Corp."
+    },
+    {
+      "operator": "TalenEnergy Martins Creek LLC",
+      "ticker": "TLN",
+      "confidence": "high",
+      "note": "Talen operating subsidiary, same family as TalenEnergy Susquehanna LLC. Added 2026-12-25 when Martins Creek moved into the top 100 plants.",
       "parent": "Talen Energy Corp."
     },
     {

@@ -1,0 +1,60 @@
+{
+ "built": "2026-12-16",
+ "as_of": "2026-12-16",
+ "release": "V9.1",
+ "release_date": "2026-09-28",
+ "api": "https://energy.usgs.gov/api/uswtdb/v1/turbines",
+ "attribution": "U.S. Wind Turbine Database (USGS, LBNL, ACP), public domain",
+ "citation": "Hoen, B.D., Diffendorfer, J.E., Rand, J.T., Kramer, L.A., Garrity, C.P., and Hunt, H.E., 2018, United States Wind Turbine Database: U.S. Geological Survey, American Clean Power Association, and Lawrence Berkeley National Laboratory data release, https://doi.org/10.5066/F7TX3DN0",
+ "kind_order": [
+  "onshore",
+  "offshore",
+  "unconfirmed"
+ ],
+ "capacity_class_order": [
+  "lt1",
+  "1to2",
+  "2to3",
+  "3to4",
+  "4to6",
+  "ge6",
+  "unk"
+ ],
+ "zoom": {
+  "min": 2,
+  "max": 12,
+  "all_from": 10,
+  "drop_rate": 2.2
+ },
+ "max_features": 120000,
+ "rows_read": 77839,
+ "rows_dropped_bad_position": 0,
+ "summary": {
+  "count": 77839,
+  "by_kind": {
+   "onshore": 77012,
+   "offshore": 112,
+   "unconfirmed": 715
+  },
+  "by_capacity_class": {
+   "lt1": 3164,
+   "1to2": 26178,
+   "2to3": 34473,
+   "3to4": 5277,
+   "4to6": 3259,
+   "ge6": 432,
+   "unk": 5056
+  },
+  "by_location_confidence": {
+   "1": 625,
+   "2": 90,
+   "3": 77124,
+   "none": 0
+  },
+  "states": 47,
+  "year_min": 1982,
+  "year_max": 2026,
+  "rated_capacity_mw": 159587
+ },
+ "tiles_bytes": 9680375
+}

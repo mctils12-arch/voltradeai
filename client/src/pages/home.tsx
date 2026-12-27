@@ -18,6 +18,8 @@ import TradeBackdrop from "@/components/TradeBackdrop";
 import { getActiveTicker, setActiveTicker, subscribeActiveTicker } from "@/lib/activeTicker";
 import { paneIdFromHash } from "../bot/popout";
 import LoginPage from "./login";
+import { SignInOverMap } from "../components/SignInOverMap";
+import { keepsShellUnderSignIn, tabAfterSignIn } from "../lib/signInReturn";
 
 type TabId = "analyze" | "research" | "scanner" | "news" | "watchlist" | "data" | "planner" | "taxes" | "forecast" | "brain" | "dossier" | "bot";
 
@@ -366,7 +368,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
     if (sessionNotice) void queryClient.invalidateQueries();
     setSessionNotice(null);
     setShowLogin(false);
-    setActiveTab(pendingTab || "bot");
+    setActiveTab(tabAfterSignIn(pendingTab, activeTab, "bot"));
     setPendingTab(null);
   };
 
@@ -383,31 +385,44 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // (lib/activeTicker). The tab only says which panel to open.
   const isTradeTab = MENU_TABS.trade.has(activeTab);
 
-  // Login overlay
-  if (showLogin) {
+  // Sign-in view. On the Data tab it is drawn OVER the shell, so the map is
+  // never torn down (owner report 2026-12-06, lib/signInReturn.ts): the open
+  // card, Follow and the camera are all still there behind it. On every other
+  // tab it replaces the shell, as it always has.
+  const signInOverMap = showLogin && keepsShellUnderSignIn(activeTab);
+  const signInView = showLogin ? (
+    <>
+      <div style={{ position: "fixed", top: 16, left: 16, zIndex: 9990 }}>
+        <button
+          onClick={() => { setShowLogin(false); setSessionNotice(null); }}
+          style={{
+            display: "flex", alignItems: "center", gap: 6,
+            padding: "8px 16px", borderRadius: 3,
+            background: dark ? "rgba(0, 20, 40, 0.9)" : "rgba(255, 255, 255, 0.9)",
+            border: dark ? "1px solid rgba(77, 159, 255, 0.3)" : "1px solid rgba(0, 80, 120, 0.3)",
+            color: dark ? "#4d9fff" : "#0a1628", fontSize: 12, fontWeight: 500,
+            fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.05em",
+            textTransform: "uppercase", cursor: "pointer",
+            boxShadow: "0 0 12px rgba(77, 159, 255, 0.1)",
+          }}
+        >
+          <X size={14} /> BACK
+        </button>
+      </div>
+      <LoginPage onLogin={handleLoginSuccess} notice={sessionNotice} />
+    </>
+  ) : null;
+  if (showLogin && !signInOverMap) {
     return (
       <div className={dark ? "dark" : "light"} style={{ minHeight: "100dvh", background: dark ? "#050a13" : "#e8ecf1" }}>
-        <div style={{ position: "fixed", top: 16, left: 16, zIndex: 9990 }}>
-          <button
-            onClick={() => { setShowLogin(false); setSessionNotice(null); }}
-            style={{
-              display: "flex", alignItems: "center", gap: 6,
-              padding: "8px 16px", borderRadius: 3,
-              background: dark ? "rgba(0, 20, 40, 0.9)" : "rgba(255, 255, 255, 0.9)",
-              border: dark ? "1px solid rgba(77, 159, 255, 0.3)" : "1px solid rgba(0, 80, 120, 0.3)",
-              color: dark ? "#4d9fff" : "#0a1628", fontSize: 12, fontWeight: 500,
-              fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.05em",
-              textTransform: "uppercase", cursor: "pointer",
-              boxShadow: "0 0 12px rgba(77, 159, 255, 0.1)",
-            }}
-          >
-            <X size={14} /> BACK
-          </button>
-        </div>
-        <LoginPage onLogin={handleLoginSuccess} notice={sessionNotice} />
+        {signInView}
       </div>
     );
   }
+  // While the sign-in view is over the map, the shell's own controls take no
+  // pointer, focus or assistive-technology input. (React 18 passes the
+  // attribute through as written; "" is the HTML spelling of a set boolean.)
+  const shellInert: Record<string, unknown> = signInOverMap ? { inert: "" } : {};
 
   if (paneId && authenticated && isOwner) {
     return <div className="dark" style={{ minHeight: "100dvh", background: "var(--bg-primary)" }}><BotDashboard /></div>;
@@ -420,8 +435,12 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       color: dark ? "#c8d6e5" : "#0a1628",
     }}>
 
+      {signInOverMap && (
+        <SignInOverMap>{signInView}</SignInOverMap>
+      )}
+
       {/* ── Desktop top nav bar (hidden on mobile) ── */}
-      <nav className="tab-nav desktop-nav" style={dark ? {} : { background: 'rgba(232, 236, 241, 0.92)' }}>
+      <nav className="tab-nav desktop-nav" style={dark ? {} : { background: 'rgba(232, 236, 241, 0.92)' }} {...shellInert}>
         <div className="tab-nav-logo">
           <Logo />
         </div>
@@ -553,7 +572,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       </nav>
 
       {/* ── Mobile top bar (shown only on mobile) ── */}
-      <nav className="mobile-top-bar" style={dark ? {} : { background: 'rgba(232, 236, 241, 0.92)', borderBottomColor: 'rgba(0, 80, 120, 0.12)' }}>
+      <nav className="mobile-top-bar" style={dark ? {} : { background: 'rgba(232, 236, 241, 0.92)', borderBottomColor: 'rgba(0, 80, 120, 0.12)' }} {...shellInert}>
         <div className="tab-nav-logo">
           <Logo />
         </div>
@@ -585,7 +604,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       {isTradeTab && <TradeBackdrop />}
 
       {/* ── Page content ── */}
-      <main className="page-container tab-page">
+      <main className="page-container tab-page" {...shellInert}>
         {isTradeTab && (
           <TradePage tab={activeTab as "analyze" | "research" | "scanner" | "news" | "watchlist" | "planner" | "taxes"} section={analyzeSection} authenticated={authenticated} isOwner={!!isOwner} />
         )}
@@ -663,7 +682,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
         return (
           <>
             {mobileMoreOpen && (
-              <div className="mobile-more-backdrop" onClick={() => setMobileMoreOpen(false)}>
+              <div className="mobile-more-backdrop" onClick={() => setMobileMoreOpen(false)} {...shellInert}>
                 <div className="mobile-more-sheet" role="dialog" aria-label="More sections"
                      onClick={(e) => e.stopPropagation()}>
                   <div className="mobile-more-grip" aria-hidden="true" />
@@ -681,7 +700,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                 </div>
               </div>
             )}
-            <nav className="mobile-bottom-bar">
+            <nav className="mobile-bottom-bar" {...shellInert}>
               {primary.map(tab => (
                 <button
                   key={tab.id}

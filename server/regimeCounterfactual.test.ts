@@ -64,3 +64,20 @@ test("the probe is whitelisted and wired in bot.ts", () => {
   assert.ok(bot.includes('case "regime_counterfactual"'));
   assert.ok(bot.includes("regimeCounterfactualBody(regimeDataDir(process.env), new Date(), req.query.days)"));
 });
+
+test("rg1 budget shadow: stock rows carrying it are counted (engine blocks, rg1 entries, stale), rows without it are unchanged", () => {
+  const crisis = { as_of: "2026-12-23", composite: "CRISIS", stale: false };
+  const blocked = { multiplier: 0, applied: true, stale: false };
+  const out = summarizeRegimeCounterfactual([
+    { date: "2026-12-28", kind: "sizing", sleeve: "stock", legacy: { multiplier: 0.5 }, engine: blocked, regime: crisis,
+      shadow_decision: "rejected_sizing", budget_shadow: { multiplier: 0.8, budget: 0.8, stale: false, would_block: false, engine_blocks: true, disagrees: true } },
+    { date: "2026-12-28", kind: "sizing", sleeve: "stock", legacy: { multiplier: 0.5 }, engine: blocked, regime: crisis,
+      shadow_decision: "rejected_sizing", budget_shadow: { multiplier: 0.6, budget: 0.6, stale: true, would_block: false, engine_blocks: true, disagrees: false } },
+    { date: "2026-12-28", kind: "sizing", sleeve: "stock", legacy: { multiplier: 0.5 }, engine: blocked, regime: crisis },
+    { date: "2026-12-28", kind: "sizing", sleeve: "tier1", legacy: { multiplier: 0.85 }, engine: { multiplier: 0.25, applied: true }, regime: crisis },
+  ]);
+  const s = out[0].sizing as Record<string, Record<string, unknown>>;
+  assert.deepEqual(s.stock.budget_shadow, { n: 2, engine_blocks: 2, disagrees: 1, stale: 1, mean_budget_multiplier: 0.7 });
+  assert.equal(s.stock.n, 3);
+  assert.equal("budget_shadow" in s.tier1, false);
+});

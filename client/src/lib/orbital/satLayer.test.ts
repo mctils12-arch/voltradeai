@@ -176,7 +176,7 @@ test('GLIDE shader contract: a_vel + u_dtSec exist OUTSIDE the GLOBE guard; posi
   assert.ok(src.includes('fract(a_data.x + a_vel.x * u_dtSec)'), 'X glides and wraps via fract');
   assert.ok(src.includes('clamp(a_data.y + a_vel.y * u_dtSec, 0.0, 1.0)'), 'Y glides and clamps at the poles');
   assert.ok(src.includes('float g_alt = a_data.z + a_vel.z * u_dtSec;'), 'altitude glides too');
-  assert.ok(src.includes('projectTileFor3D(g_xy, vtProjElev(g_alt, g_xy.y))'), 'the DRAWN position is the glided one');
+  assert.ok(src.includes('vtProject3D(g_xy, g_alt)'), 'the DRAWN position is the glided one');
   assert.ok(!src.includes('projectTileFor3D(a_data.xy'), 'no path draws the un-glided position anymore');
 });
 

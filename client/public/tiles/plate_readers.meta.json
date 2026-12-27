@@ -1,0 +1,92 @@
+{
+ "built": "2026-12-25",
+ "osm_base": "2026-12-25T22:23:33Z",
+ "attribution": "© OpenStreetMap contributors, DeFlock (ODbL)",
+ "licence": "ODbL 1.0",
+ "maker_order": [
+  "flock",
+  "motorola",
+  "other",
+  "none"
+ ],
+ "zoom": {
+  "min": 2,
+  "max": 10,
+  "all_from": 10,
+  "drop_rate": 2.2
+ },
+ "max_features": 400000,
+ "summary": {
+  "count": 162957,
+  "by_maker": {
+   "flock": 118345,
+   "motorola": 8677,
+   "other": 18822,
+   "none": 17113
+  },
+  "facing": {
+   "one": 142426,
+   "several": 11192,
+   "arc": 3960,
+   "none": 5190,
+   "unreadable": 189
+  },
+  "with_operator": 29626,
+  "us48_box": 150793,
+  "top_other_makers": [
+   [
+    "Genetec",
+    4862
+   ],
+   [
+    "Axis Communications",
+    3175
+   ],
+   [
+    "Leonardo",
+    1601
+   ],
+   [
+    "Axon Enterprise",
+    1037
+   ],
+   [
+    "Rekor",
+    1015
+   ],
+   [
+    "PlateSmart/CyclopsTchnlgs",
+    803
+   ],
+   [
+    "Neology, Inc.",
+    789
+   ],
+   [
+    "Ubicquia, Inc.",
+    568
+   ],
+   [
+    "Ekin Box Spotter",
+    531
+   ],
+   [
+    "Hikvision",
+    325
+   ],
+   [
+    "Avigilon",
+    293
+   ],
+   [
+    "Kapsch",
+    293
+   ]
+  ],
+  "edited_first": "2011-01-16",
+  "edited_last": "2026-12-25",
+  "edited_median": "2026-04-17",
+  "dropped": 0
+ },
+ "tiles_bytes": 8828023
+}

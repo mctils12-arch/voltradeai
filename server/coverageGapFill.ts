@@ -21,6 +21,8 @@
 
 import { mapPointAircraft, type DiscPlan } from "./aircraftTiling";
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
+import { licenceGate, type LicencePath } from "./providers/aircraft/licenceGate";
+import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 
 /** viewports wider than this (one disc) are not gap-filled */
 export const GAPFILL_MAX_RADIUS_NM = 60;
@@ -56,6 +58,8 @@ export function mergeMissing<T extends { icao24?: string | null }>(primary: T[],
 export interface GapFillStats {
   disc_requests: number; hex_requests: number; rows_added: number;
   skipped_rate: number; errors: number; last_error: string | null;
+  /** fills not asked because adsb.fi's licence is non-commercial and the mode is commercial */
+  skipped_licence: number;
 }
 
 export interface GapFiller {
@@ -78,17 +82,41 @@ export function createGapFiller(deps: {
   headers?: Record<string, string>;
   timeoutMs?: number;
   enabled?: boolean;
+  /** where the licence mode is read (default process.env) */
+  env?: NodeJS.ProcessEnv;
+  /** May this path ask adsb.fi? Default: the registry's licence gate, read
+   *  at every call (commercial mode: no, and no request is sent). */
+  licence?: (path: LicencePath) => boolean;
+  /** adsb.fi's shared request budget (providers/aircraft/budget.ts): a fill
+   *  takes a turn only if one is free now, else it is skipped (counted as
+   *  skipped_rate). Default: the process-wide budget, EXCEPT when `fetchImpl`
+   *  is injected (tests), where the filler keeps its own 1,100 ms slot. */
+  budget?: ProviderBudget | null;
 } = {}): GapFiller {
   const enabled = deps.enabled ?? gapFillEnabled();
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   const headers = deps.headers ?? { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" };
   const timeoutMs = deps.timeoutMs ?? GAPFILL_TIMEOUT_MS;
+  const licence = deps.licence ?? ((path: LicencePath) => licenceGate(GAPFILL_PROVIDER, path, deps.env));
   let lastAt = -Infinity;
-  const s: GapFillStats = { disc_requests: 0, hex_requests: 0, rows_added: 0, skipped_rate: 0, errors: 0, last_error: null };
+  const s: GapFillStats = { disc_requests: 0, hex_requests: 0, rows_added: 0, skipped_rate: 0, errors: 0, last_error: null, skipped_licence: 0 };
+  /** the licence before the rate slot: a refusal must not use up the slot */
+  const allowed = (path: LicencePath): boolean => {
+    if (licence(path)) return true;
+    s.skipped_licence++;
+    return false;
+  };
 
-  const takeSlot = (): boolean => {
+  const budget = deps.budget !== undefined ? deps.budget : (deps.fetchImpl ? null : providerBudget(GAPFILL_PROVIDER));
+  const takeSlot = (path: LicencePath): boolean => {
     const t = now();
+    // one budget for every path that asks adsb.fi; a viewer's fill does not wait for a turn, it is skipped
+    if (budget) {
+      if (budget.tryTake(t, path, "fg")) return true;
+      s.skipped_rate++;
+      return false;
+    }
     if (t - lastAt < GAPFILL_MIN_INTERVAL_MS) { s.skipped_rate++; return false; }
     lastAt = t;
     return true;
@@ -109,7 +137,7 @@ export function createGapFiller(deps: {
 
   return {
     async fillDisc(plan, primary, providersUsed) {
-      if (!enabled || !shouldGapFill(plan, providersUsed) || !takeSlot()) return { aircraft: primary, added: 0 };
+      if (!enabled || !shouldGapFill(plan, providersUsed) || !allowed("gapfill") || !takeSlot("gapfill")) return { aircraft: primary, added: 0 };
       s.disc_requests++;
       const c = plan.centers[0];
       const raw = await get(adsbFiDiscUrl(c.lat, c.lon, plan.radiusNm));
@@ -130,7 +158,7 @@ export function createGapFiller(deps: {
       return { aircraft: merged, added };
     },
     async fetchHex(hex) {
-      if (!enabled || !takeSlot()) return [];
+      if (!enabled || !allowed("selected") || !takeSlot("selected")) return [];
       s.hex_requests++;
       const raw = await get(adsbFiHexUrl(hex));
       if (!raw) return [];

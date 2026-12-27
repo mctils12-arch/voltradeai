@@ -4,6 +4,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parsePlanHistory, planChangesHeadline, changeWords, originNote, offRouteLine, positionWords, zulu, fetchPlanHistory, type FetchLike } from "./planHistory.ts";
+import { setTimeMode } from '../timeDisplay.js';
+// these assertions pin the Zulu rendering; the site-wide time setting
+// (Part 16, 2026-12-15) defaults to Local, tested in timeDisplay.test.ts
+setTimeMode('zulu');
 
 const T = Date.UTC(2026, 10, 20, 21, 0, 0);
 const geo = (changed: boolean, nm: number | null) => ({ changed, firstDifferingLeg: null, maxLateralNm: nm, lateralEstimated: false, note: null });

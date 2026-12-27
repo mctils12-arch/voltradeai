@@ -97,8 +97,8 @@ test('shader contract: constant-pixel extrusion by w/viewport, width uniform, cu
   const src = ARC_VERT_SRC('/* prelude stub */', '#define GLOBE');
   // extrusion: both endpoints projected at TRUE altitude, ribbon extruded in
   // screen space and scaled back by w so the width is pixel-constant
-  assert.ok(src.includes('projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y))'), 'this endpoint at REAL altitude');
-  assert.ok(src.includes('projectTileFor3D(a_other.xy, vtProjElev(a_other.z, a_other.y))'), 'other endpoint projected for the screen direction');
+  assert.ok(src.includes('vtProject3D(a_pos.xy, a_pos.z)'), 'this endpoint at REAL altitude');
+  assert.ok(src.includes('vtProject3D(a_other.xy, a_other.z)'), 'other endpoint projected for the screen direction');
   assert.ok(src.includes('uniform float u_width'), 'default width is a uniform');
   assert.ok(src.includes('uniform vec2 u_viewport'), 'viewport uniform for px→NDC');
   assert.ok(src.includes('(widthPx * 0.5) * 2.0 / u_viewport'), 'half-width in px converted via viewport');

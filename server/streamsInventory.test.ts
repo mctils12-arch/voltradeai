@@ -15,7 +15,10 @@ import {
   _resetStreamsInventoryForTests,
   MANIFEST_DIR_DEFAULT,
   defaultVolumeFiles,
+  judgeStreamHealth,
+  STATUS_TO_HEALTH,
 } from "./streamsInventory";
+import { STREAM_CADENCE, archiveRows } from "./freshnessTable";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
 import { setColdDayFileSource } from "./datacoreArchive";
 
@@ -359,4 +362,64 @@ test("a snapshot served from the nightly job's volume copy says so; a bundled on
   const by = Object.fromEntries(inv.streams.map((s) => [s.stream, s]));
   assert.match(by.snaprefreshed.health_note, /^snapshot refreshed by the server's nightly job, built 2026-11-25 \(5\.7h ago\)/);
   assert.match(by.snapbundled.health_note, /^bundled snapshot built 2026-11-24/);
+});
+
+// ── ONE RULER ([RULE-REVIEW] 2026-12-16): a stream listed in the freshness
+// table's STREAM_CADENCE is judged by that table here too, so /api/data/streams
+// and the quality dashboard's Feed health tiles can never call a stream "live"
+// while the freshness table calls it "late".
+test("ONE RULER: every listed stream's health is the freshness table's verdict, at every age", () => {
+  const now = Date.parse("2026-07-15T12:00:00Z"); // in season for every seasonal stream
+  const hb = { lastOkMs: now - 10 * 60_000, bootMs: now - 86_400_000, pollEveryMs: 15 * 60_000, standing: null };
+  const heartbeats = Object.fromEntries(Object.entries(STREAM_CADENCE).filter(([, c]) => c.heartbeat).map(([k]) => [k, hb]));
+  for (const stream of Object.keys(STREAM_CADENCE)) {
+    for (const age of [0.4, 3, 30, 100, 500, 3000, null]) {
+      const got = judgeStreamHealth(stream, age, "hourly", now, heartbeats);
+      const table = archiveRows([{ stream, age_hours: age, newest_file: null }], now, heartbeats)[0];
+      assert.equal(got.status, table.status, `${stream} @ ${age}h`);
+      assert.equal(got.health, age === null ? "no-data" : STATUS_TO_HEALTH[table.status], `${stream} @ ${age}h`);
+      assert.ok(got.note.startsWith(`${table.status}: `), `${stream}: the note names the table's word first`);
+    }
+  }
+});
+
+test("a late stream is never in a calm bucket: aircraft 3 h quiet reads late/stale (the keyword heuristic called it live)", async () => {
+  const mdir = tmp(); const base = tmp();
+  writeManifest(mdir, "aircraft", "live; 60s poll");
+  fs.mkdirSync(path.join(base, "aircraft"));
+  const NOW = Date.parse("2026-12-16T12:00:00Z");
+  const f = path.join(base, "aircraft", "2026-12-16.jsonl");
+  fs.writeFileSync(f, JSON.stringify({ hex: "a1" }) + "\n");
+  fs.utimesSync(f, new Date(NOW - 3 * 3.6e6), new Date(NOW - 3 * 3.6e6));
+  let row = (await buildStreamsInventory(base, mdir, NOW, {}, {}, {})).streams[0];
+  assert.equal(row.status, "late");
+  assert.equal(row.health, "stale");
+  assert.match(row.health_note, /^late: newest file 3\.0h old; cadence 1h \(fresh <= 2h, late <= 5h\)/);
+  fs.utimesSync(f, new Date(NOW - 1.5 * 3.6e6), new Date(NOW - 1.5 * 3.6e6));
+  row = (await buildStreamsInventory(base, mdir, NOW, {}, {}, {})).streams[0];
+  assert.equal(row.status, "fresh");
+  assert.equal(row.health, "live");
+});
+
+test("table rules the heuristic never knew: a heartbeat stream is judged on its poller, a seasonal one is off out of season", () => {
+  const now = Date.parse("2026-01-15T12:00:00Z");
+  // faastatus writes only on change: a 30-day-old file with a poll that succeeded 5 min ago is fresh
+  const fa = judgeStreamHealth("faastatus", 720, "", now, { faastatus: { lastOkMs: now - 300_000, bootMs: now - 86_400_000, pollEveryMs: 900_000, standing: null } });
+  assert.equal(fa.status, "fresh");
+  assert.equal(fa.health, "live");
+  // USDA crop progress is silent December-March: 60 days quiet in January is off season, not stale
+  const crop = judgeStreamHealth("cropconditions", 60 * 24, "weekly", now);
+  assert.equal(crop.status, "off");
+  assert.equal(crop.health, "recent");
+  // an event-written stream is shown, not judged, however long it is quiet
+  const fdic = judgeStreamHealth("fdicfailures", 68 * 24, "", now);
+  assert.equal(fdic.status, "event");
+  assert.equal(fdic.health, "recent");
+});
+
+test("a stream missing from STREAM_CADENCE falls back to the cadence keyword heuristic, with status null", () => {
+  const r = judgeStreamHealth("not_a_listed_stream", 3, "hourly", Date.now());
+  assert.equal(r.status, null);
+  assert.equal(r.health, "live");
+  assert.equal(r.note, "newest file 3.0h old");
 });

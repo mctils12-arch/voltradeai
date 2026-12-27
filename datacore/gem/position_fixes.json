@@ -1,0 +1,25 @@
+{
+ "_doc": "Corrections for GEM plants whose published coordinates contradict their own country (found by scripts/position_audit.py). Applied by server/gemIronSteelPlants.ts only while the release still carries the 'from' string, so a corrected release switches the fix off. 'to' is a town centre from OpenStreetMap (ODbL), never a surveyed plant position.",
+ "fixes": {
+  "P100001047682": {
+   "name": "Hyundai Steel Louisiana plant",
+   "from": "30.5191000, 91.5209000",
+   "to": [
+    30.1052,
+    -90.9876
+   ],
+   "place": "Donaldsonville, Louisiana",
+   "evidence": "GEM's longitude lacks its minus sign, and the flipped point is only a rough mid-state one. Louisiana Economic Development places the plant at RiverPlex MegaPark, Donaldsonville, Ascension Parish (opportunitylouisiana.gov/hyundai-steel)."
+  },
+  "P100001064479": {
+   "name": "Amir Azerbaijan Steel plant",
+   "from": "46.8436970, 46.8436970",
+   "to": [
+    37.8429,
+    46.834
+   ],
+   "place": "Bostanabad, East Azerbaijan, Iran",
+   "evidence": "GEM's latitude repeats its longitude. GEM's own municipality is Bostan Abad, East Azerbaijan."
+  }
+ }
+}

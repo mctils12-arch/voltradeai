@@ -12,9 +12,11 @@ import NewsletterPage from "@/pages/newsletter";
 import NewsletterIssuePage from "@/pages/newsletter-issue";
 import CareersPage from "@/pages/careers";
 import ContactPage from "@/pages/contact";
+import CreditsPage from "@/pages/credits";
 import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
+import CameraWallPage from "@/pages/cameraWall";
 import { Component, ReactNode, useState, useEffect } from "react";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
@@ -150,6 +152,7 @@ function AppShell() {
       <Route path="/newsletter" component={NewsletterPage} />
       <Route path="/careers" component={CareersPage} />
       <Route path="/contact" component={ContactPage} />
+      <Route path="/credits" component={CreditsPage} />
       <Route path="/developers" component={DevelopersPage} />
       {/* Single-segment path deliberately: vite.config.ts's base:"./" bakes
           relative asset URLs into index.html, so any route with 2+ path
@@ -160,6 +163,7 @@ function AppShell() {
           the same reason; keep new ones flat too. */}
       <Route path="/apikeys" component={ApiKeysPage} />
       <Route path="/admin" component={AdminPage} />
+      <Route path="/cameras" component={CameraWallPage} />
       <Route path="/app" component={AppDashboard} />
       <Route path="/app/:rest*" component={AppDashboard} />
       {/* Fallback — anything else returns to landing */}

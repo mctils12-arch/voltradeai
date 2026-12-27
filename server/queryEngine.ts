@@ -29,6 +29,7 @@ import readline from "readline";
 import { archiveBaseDir, RAW_RETENTION_DAYS, streamJsonlLines } from "./datacoreArchive";
 import { parseBbox, filterByViewport } from "./viewport";
 import { registerHeapGauge } from "./heapDiag";
+import { openFileStream } from "./gunzipStream";
 
 // ── layers ───────────────────────────────────────────────────────────────────
 // Exactly the archives that exist on disk today (datacoreArchive position
@@ -186,8 +187,8 @@ function scanPositionLayer(dir: string, provenance: string, q: NormalizedQuery,
   } catch { /* absent archive dir -> zero result, never a throw */ }
   const chain = files.sort().map((f) => () => new Promise<void>((resolve) => {
     try {
-      let stream: NodeJS.ReadableStream = fs.createReadStream(path.join(dir, f));
-      if (f.endsWith(".gz")) stream = stream.pipe(zlib.createGunzip());
+      // gunzip joined by stream.pipeline (server/gunzipStream.ts): a read failing part-way is an 'error' on `stream`, never uncaught
+      const stream = openFileStream(path.join(dir, f));
       const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
       rl.on("line", (l) => {
         if (!l.trim()) return;

@@ -30,6 +30,7 @@
 import fs from "fs";
 import path from "path";
 import { archiveBaseDir, streamJsonlLines } from "./datacoreArchive";
+import { sanitizeWindowVesselPoints } from "./vesselTrackSanity";
 import {
   findCloseApproachesAsync, CA_DEFAULTS,
   type CloseApproach, type CloseApproachOptions, type CloseApproachTrack,
@@ -94,6 +95,10 @@ export interface WindowHex {
    *  gap and a real signal loss is never bridged by the client's per-frame
    *  interpolation. Omitted when there are none. */
   gaps?: number[];
+  /** vessels only (track sanity, 2026-12-16): rows left out of this MMSI's
+   *  replay because another transmitter reported the same MMSI (its rows
+   *  cannot be the same ship: shared/trackSanity.ts). Omitted when none. */
+  other_transmitter_rows?: number;
 }
 
 /** honest-gap threshold for replay interpolation/curtains (client never
@@ -196,6 +201,8 @@ interface Accum {
   pts: Array<[number, number, number, number | null]>;
   rg?: string; c?: string; ty?: string;
   rgT: number; cT: number; tyT: number;
+  /** vessels: AIS ship-type code (archive `st`), last seen — sets the track-sanity speed cap */
+  st?: number;
 }
 
 /**
@@ -316,6 +323,7 @@ export async function readWindow(opts: {
       if (typeof r.rg === "string" && r.t > a.rgT) { a.rg = r.rg; a.rgT = r.t; }
       if (typeof r.c === "string" && r.t > a.cT) { a.c = r.c; a.cT = r.t; }
       if (typeof r.ty === "string" && r.t > a.tyT) { a.ty = r.ty; a.tyT = r.t; }
+      if (kind === "vessels" && typeof r.st === "number") a.st = r.st;
     });
   }
   if (files.length === 0) scannedFrom = from;
@@ -328,9 +336,10 @@ export async function readWindow(opts: {
   // approach scan (decimated points would break its ±90 s real-fix rule).
   const caTracks: CloseApproachTrack[] = [];
   const wantCA = kind === "aircraft" && opts.closeApproaches !== false;
+  let vesselCollisions = 0;
   for (const [i, a] of Array.from(acc.entries())) {
     a.pts.sort((p, q) => p[0] - q[0]);
-    const dedup: Array<[number, number, number, number | null]> = [];
+    let dedup: Array<[number, number, number, number | null]> = [];
     for (const p of a.pts) {
       const last = dedup[dedup.length - 1];
       if (last && last[0] === p[0]) {
@@ -338,6 +347,17 @@ export async function readWindow(opts: {
         continue;
       }
       dedup.push(p);
+    }
+    // vessels: one MMSI can be two transmitters, and single fixes can jump
+    // impossibly far — replay only the main transmitter's sailable track
+    // (shared/trackSanity.ts; the owner's 2026-12-16 zigzag report)
+    let otherRows = 0;
+    if (kind === "vessels") {
+      const sv = sanitizeWindowVesselPoints(dedup, a.st);
+      dedup = sv.rows;
+      otherRows = sv.otherTransmitterRows;
+      if (otherRows > 0) vesselCollisions++;
+      if (dedup.length === 0) continue;
     }
     if (wantCA) caTracks.push({ i, c: a.c, points: dedup });
     let kept = dedup;
@@ -374,6 +394,7 @@ export async function readWindow(opts: {
       i, rg: a.rg, c: a.c, ty: a.ty,
       points: kept, raw_count: dedup.length, truncated,
       ...(gaps.length ? { gaps } : {}),
+      ...(otherRows ? { other_transmitter_rows: otherRows } : {}),
     });
   }
 
@@ -401,6 +422,9 @@ export async function readWindow(opts: {
   const noun = kind === "vessels" ? "vessels" : "aircraft";
   if (hexesSeen > returned.length) {
     notes.push(`returned ${returned.length} of ${hexesSeen} ${noun} in this window — zoom in or narrow the time range`);
+  }
+  if (vesselCollisions > 0) {
+    notes.push(`${vesselCollisions} vessel(s) had positions from a second transmitter on the same MMSI: only the transmitter heard most recently is replayed`);
   }
   if (!complete) {
     notes.push(`scan budget hit: window scanned back to ${new Date(scannedFrom * 1000).toISOString()} (newest-first), not the full requested range`);

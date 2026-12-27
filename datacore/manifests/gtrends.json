@@ -1,0 +1,23 @@
+{
+ "stream": "gtrends",
+ "storage": "one day file per night, <DATA_DIR>/datacore_archive/gtrends/<UTC date>.jsonl, holding one JSON line (every term's 90-day daily series as served, every failure's reason) + _last_run.json beside it; ~40 KB a night",
+ "written_by": "gtrends_archive_job.py (repo root), run by server/gtrendsArchive.ts once per ET night inside 21:00-23:00 ET",
+ "source": "Google Trends interest-over-time, US, timeframe 'today 3-m', one term per request (no shared normalisation), via the unofficial endpoint the abandoned pytrends library calls; 20 requests 5 s apart, stops at the first HTTP 429",
+ "license": "No public redistribution licence (Google Terms of Service). INTERNAL RESEARCH ONLY: not served on /api/data or /api/v1; any sold surface needs its own terms check first (MONETIZATION TRIPWIRE)",
+ "attribution": "Google Trends (trends.google.com)",
+ "schema_version": 1,
+ "field_map": {
+  "terms.<term>.points": "[YYYY-MM-DD, value 0-100, is_partial] for the 90 days ending the night it was pulled; Google re-normalises every window to its own maximum, so nights overlap and are kept whole, never stitched here",
+  "terms.<term>.ticker": "label only: the probe's panel pairs each consumer brand word with the listed company that owns it (scripts/gtrends_probe.py PANEL)",
+  "errors.<term>": "why a term is missing that night; 'not tried (stopped at the first 429)' for every term after a rate-limit stop",
+  "met_bar": "true when >= 16 of 20 terms came back: the gate-1 ACCESS bar from the 2026-07-05 probe",
+  "pulled_at / code_version / spacing_s": "when, by which build, at what spacing"
+ },
+ "confidence_model": "RAW search-interest index, no signal claim. The root (google_trends_pytrends) died at gate 1 on 2026-07-05 for ACCESS (round 3 of the probe fell to 6/20 on 429s; stability r 0.998 passed). Re-probe 2026-12-19: two single rounds 20/20. This archive is ALSO the gate-1 access record from production: gate 1 is re-judged after 30 nights (pass = >= 27 of 30 nights met the bar). Gate 2 (search inflections vs reported revenue) is filed, not run.",
+ "geo_fields": [],
+ "entity_key": "term + pull date",
+ "sentiment": null,
+ "started": "2026-12-19",
+ "cadence": "nightly, one round; a night already on file is never pulled again",
+ "_note": "EDGE DOCTRINE #1 standing example (Google Trends, small caps). Accumulation: daily-resolution history is only served for short windows, so nightly 90-day snapshots build a daily record a single later request cannot reproduce at the same resolution over years."
+}

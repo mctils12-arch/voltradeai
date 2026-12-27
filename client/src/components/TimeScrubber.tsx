@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert, Zap } from "lucide-react";
+import { Play, Pause, X, Clock, AlertTriangle, ChevronDown, ChevronUp, Satellite, ShieldAlert, Zap, Ship } from "lucide-react";
 import type maplibregl from "maplibre-gl";
 // EARTH TWIN E1: this panel IS the global time axis's UI — every committed
 // scrub publishes the instant so dated layers (GIBS imagery) follow the same
@@ -7,6 +7,7 @@ import type maplibregl from "maplibre-gl";
 // LIVE. (lib/timeAxis; datamap subscribes.)
 import { setTimeAxis } from "@/lib/timeAxis";
 import { subscribeUnits } from "@/lib/units";
+import { fmtDateTime, subscribeTimeMode } from "@/lib/timeDisplay";
 import {
   FleetReplayController, type ReplayState,
 } from "@/lib/air/fleetReplayController";
@@ -21,6 +22,10 @@ import {
 } from "@/lib/replay/gnssReplay";
 import { TfrReplayFollower, tfrStatusLine, tfrKind, type TfrFollowerState } from "@/lib/replay/tfrReplay";
 import { GridReplayFollower, gridStatusLine, gridRegionLine, type GridFollowerState } from "@/lib/replay/gridReplay";
+import {
+  StraitsReplayFollower, straitsStatusLine, straitLine, COVERAGE_COLOR, COVERAGE_LABEL, UNDER_REVIEW_COLOR, UNDER_REVIEW_LABEL, type StraitsFollowerState,
+} from "@/lib/replay/straitsReplay";
+import { subscribeOpenReplay, takePendingReplay, replayLine, focusTrackLine, type PendingReplay } from "@/lib/replay/openReplay";
 import { RESTRICTION_KIND_COLOR, RESTRICTION_KIND_LABEL, RESTRICTION_KIND_ORDER } from "@/lib/air/flightRestrictions";
 import {
   fmtSeparation, fmtUtcTime, sideLabel, approachKey, confidenceText,
@@ -111,10 +116,10 @@ interface SnapshotEnvelope {
   note: string; error?: string;
 }
 
-function fmtUtc(iso: string): string {
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return iso;
-  return d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
+/** a date + clock in the site-wide Local / Zulu setting (lib/timeDisplay.ts) */
+function fmtAt(iso: string): string {
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? fmtDateTime(ms) : iso;
 }
 
 /** Law V: how old the drawn window read is */
@@ -141,6 +146,10 @@ export default function TimeScrubber({ map, onClose }: {
   // Window-mode state — owned by the fleet replay controller.
   const [windowSec, setWindowSec] = useState(DEFAULT_WINDOW_SEC);
   const [stepSec, setStepSec] = useState(DEFAULT_STEP_SEC);
+  // OPEN REPLAY (2026-12-06): a range asked for from a card or the search
+  // sheet (lib/replay/openReplay) fixes the window's END; without one the
+  // window ends "now" as before
+  const [fixed, setFixed] = useState<PendingReplay | null>(null);
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const [playhead, setPlayhead] = useState<{ value: number; target: number; playing: boolean } | null>(null);
   const ctrlRef = useRef<FleetReplayController | null>(null);
@@ -148,6 +157,8 @@ export default function TimeScrubber({ map, onClose }: {
   const followersRef = useRef<FleetReplayController[]>([]);
   const [followerStates, setFollowerStates] = useState<Array<ReplayState | null>>([]);
   const axisRef = useRef<number | null>(null);
+  // the asked-for replay whose track focus (and camera flight) was applied
+  const focusSeqRef = useRef<number | null>(null);
   const axisPubAtRef = useRef(0);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [, setUnitsTick] = useState(0);
@@ -165,6 +176,9 @@ export default function TimeScrubber({ map, onClose }: {
   // layer 4: EIA-930 grid demand per balancing authority (a panel reading)
   const [gridOn, setGridOn] = useState(false);
   const [grid, setGrid] = useState<GridFollowerState | null>(null);
+  // layer 3: strait gate-line crossings from our own vessel archive's record
+  const [straitsOn, setStraitsOn] = useState(false);
+  const [straits, setStraits] = useState<StraitsFollowerState | null>(null);
   const [nowTick, setNowTick] = useState(Date.now());
 
   const [playing, setPlaying] = useState(false);
@@ -319,20 +333,72 @@ export default function TimeScrubber({ map, onClose }: {
     return () => { fol.dispose(); setGrid(null); };
   }, [map, isWindowMode, isWorld, gridOn]);
 
+  // strait crossings: the same clock; the six gate lines styled by coverage
+  useEffect(() => {
+    if (!map || !isWindowMode || !straitsOn) return;
+    const fol = new StraitsReplayFollower({
+      map,
+      clock: () => ctrlRef.current?.getPlayhead() ?? { value: Math.floor(nowRef.current / 1000), target: Math.floor(nowRef.current / 1000) },
+      onState: (s) => setStraits(s),
+    });
+    return () => { fol.dispose(); setStraits(null); };
+  }, [map, isWindowMode, isWorld, straitsOn]);
+
   // window/step/kind → the controller's query (it re-reads from the CURRENT
   // camera target; the cursor starts at the window's end, i.e. "now")
   useEffect(() => {
     if (!isWindowMode) return;
-    const to = Math.floor(nowRef.current / 1000);
+    const to = fixed ? fixed.toSec : Math.floor(nowRef.current / 1000);
+    const from = fixed ? fixed.fromSec : to - windowSec;
     const ks = replayKindsFor(layer);
-    if (ks.length) ctrlRef.current?.setQuery({ kind: ks[0], fromSec: to - windowSec, toSec: to, stepSec });
+    if (ks.length) ctrlRef.current?.setQuery({ kind: ks[0], fromSec: from, toSec: to, stepSec });
     followersRef.current.forEach((f, i) => {
       const k = ks[i + 1];
-      if (k) f.setQuery({ kind: k, fromSec: to - windowSec, toSec: to, stepSec });
+      if (k) f.setQuery({ kind: k, fromSec: from, toSec: to, stepSec });
     });
+    // an asked-for range plays from its start; "now" windows start at their end
+    if (fixed) ctrlRef.current?.setPlayheadTarget(from);
+    // "Replay this flight" (2026-12-08): a request naming a plane or ship
+    // focuses its track AFTER setQuery (which clears a focus when the kind
+    // changes). The camera flies to it once per request; a step change
+    // re-applies the focus without a second flight. "Back to now", another
+    // layer or another window length (each clears `fixed`) drop it.
+    const c = ctrlRef.current;
+    if (c) {
+      if (fixed?.id && fixed.kind === ks[0]) {
+        c.focusTrack(fixed.id, { fly: focusSeqRef.current !== fixed.seq });
+        focusSeqRef.current = fixed.seq;
+      } else if (focusSeqRef.current != null) {
+        focusSeqRef.current = null;
+        if (c.getFocusedTrack() != null) c.clearFocus();
+      }
+    }
     setTimeAxis({ mode: "live" });
     axisRef.current = null;
-  }, [layer, isWindowMode, windowSec, stepSec, map]);
+  }, [layer, isWindowMode, windowSec, stepSec, map, fixed]);
+
+  // OPEN REPLAY: take a request made before this panel loaded, then apply
+  // each later one while open (subscribe, not a map event: Law I holds)
+  useEffect(() => {
+    const apply = (p: PendingReplay) => {
+      setPlaying(false);
+      setLayer(p.kind === "world" ? WORLD_CHOICE : p.kind);
+      setStepSec(p.stepSec);
+      setWindowSec(p.toSec - p.fromSec);
+      setFixed(p);
+    };
+    const first = takePendingReplay();
+    if (first) apply(first);
+    return subscribeOpenReplay(() => { const p = takePendingReplay(); if (p) apply(p); });
+  }, []);
+
+  // frame the asked-for area once per request (a camera command, not a
+  // reaction to a map event)
+  useEffect(() => {
+    if (!map || !fixed?.bbox) return;
+    const [w, s, e, n] = fixed.bbox;
+    try { map.fitBounds([[w, s], [e, n]], { padding: 48, maxZoom: 11 }); } catch (err: unknown) { console.warn("[timescrub] frame replay:", err instanceof Error ? err.message : err); }
+  }, [map, fixed?.seq]);
 
   // one manifest read per window/step/kind (never per frame or per drag):
   // coverage is per archive hour, so the view at the moment of asking only
@@ -345,11 +411,12 @@ export default function TimeScrubber({ map, onClose }: {
     if (gnssOn) ks.push("gnss");
     if (tfrOn) ks.push("tfr");
     if (gridOn) ks.push("grid");
-    const to = Math.floor(nowRef.current / 1000);
+    if (straitsOn) ks.push("chokepoints");
+    const to = fixed ? fixed.toSec : Math.floor(nowRef.current / 1000);
     let url: string;
     try {
       const b = map.getBounds();
-      url = replayManifestUrl(ks, to - windowSec, to, manifestBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), map.getZoom(), stepSec);
+      url = replayManifestUrl(ks, fixed ? fixed.fromSec : to - windowSec, to, manifestBbox(b.getWest(), b.getSouth(), b.getEast(), b.getNorth()), map.getZoom(), stepSec);
     } catch { return; } // style not ready — the strip simply stays off
     const ac = new AbortController();
     fetch(url, { signal: ac.signal })
@@ -357,10 +424,12 @@ export default function TimeScrubber({ map, onClose }: {
       .then((d) => { if (!ac.signal.aborted) setManifest(asReplayManifest(d)); })
       .catch(() => { /* no strip is better than a wrong one; the replay itself is unaffected */ });
     return () => ac.abort();
-  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn]);
+  }, [map, isWindowMode, layer, windowSec, stepSec, gnssOn, tfrOn, gridOn, straitsOn, fixed]);
 
   // units preference re-renders the separation readouts
   useEffect(() => subscribeUnits(() => setUnitsTick((v) => v + 1)), []);
+  // the Local / Zulu setting re-renders the clocks, the gap titles and the close-approach times
+  useEffect(() => subscribeTimeMode(() => setUnitsTick((v) => v + 1)), []);
   // Law V age readout refresh
   useEffect(() => {
     if (!isWindowMode) return;
@@ -412,18 +481,22 @@ export default function TimeScrubber({ map, onClose }: {
   };
 
   const data = replay?.data ?? null;
-  const toSec = Math.floor(nowRef.current / 1000);
-  const fromSec = toSec - windowSec;
+  const toSec = fixed ? fixed.toSec : Math.floor(nowRef.current / 1000);
+  const fromSec = fixed ? fixed.fromSec : toSec - windowSec;
   const winPlaying = !!playhead?.playing;
   const atIso = new Date(nowRef.current - hoursBack * 3600_000).toISOString();
   const cursorValue = playhead?.value ?? toSec;
   const cursorIso = new Date(cursorValue * 1000).toISOString();
-  const atLive = isWindowMode ? cursorValue >= toSec - 1 && !winPlaying : hoursBack === 0;
+  const atLive = isWindowMode ? !fixed && cursorValue >= toSec - 1 && !winPlaying : hoursBack === 0;
+  const windowOptions = WINDOW_OPTIONS_SEC.some((o) => o.value === windowSec) ? WINDOW_OPTIONS_SEC
+    : [...WINDOW_OPTIONS_SEC, { value: windowSec, label: windowSec < 86400 ? `${+(windowSec / 3600).toFixed(1)}h` : `${+(windowSec / 86400).toFixed(1)}d` }];
   const hasAircraft = kinds[0] === "aircraft";
   const approaches: CloseApproachEntry[] = (hasAircraft && data?.closeApproaches) || [];
   const caMeta = hasAircraft ? data?.closeApproachesMeta : undefined;
   const followerData = followerStates.map((s) => s?.data ?? null);
-  const focusKey = replay?.focusKey ?? null;
+  // a pair focus (close approach); a track focus ("Replay this flight") is
+  // "track:<id>" and has its own line under the Replaying note
+  const focusKey = replay?.focusKey && !replay.focusKey.startsWith("track:") ? replay.focusKey : null;
   const lod = replay?.lod;
   // collapsed by default (the panel shares the left edge with the Legend
   // card); a focused approach keeps it open
@@ -439,7 +512,7 @@ export default function TimeScrubber({ map, onClose }: {
       </div>
 
       <select className="vt-timescrub-layer" data-vt-timescrub-layer value={layer}
-              onChange={(e) => { setPlaying(false); setLayer(e.target.value); }}>
+              onChange={(e) => { setPlaying(false); setFixed(null); setLayer(e.target.value); }}>
         {LAYERS.map((l) => <option key={l.value} value={l.value}>{l.label}</option>)}
       </select>
 
@@ -447,14 +520,28 @@ export default function TimeScrubber({ map, onClose }: {
         <div className="vt-timescrub-window-row" data-vt-timescrub-window-row>
           <select className="vt-timescrub-layer" data-vt-timescrub-window value={windowSec}
                   aria-label="Replay window length"
-                  onChange={(e) => setWindowSec(Number(e.target.value))}>
-            {WINDOW_OPTIONS_SEC.map((o) => <option key={o.value} value={o.value}>{o.label} window</option>)}
+                  onChange={(e) => { setFixed(null); setWindowSec(Number(e.target.value)); }}>
+            {windowOptions.map((o) => <option key={o.value} value={o.value}>{o.label} window</option>)}
           </select>
           <select className="vt-timescrub-layer" data-vt-timescrub-step value={stepSec}
                   aria-label="Replay time step"
                   onChange={(e) => setStepSec(Number(e.target.value))}>
             {STEP_OPTIONS_SEC.map((o) => <option key={o.value} value={o.value}>{o.label} step</option>)}
           </select>
+        </div>
+      )}
+
+      {isWindowMode && fixed && (
+        <div className="vt-timescrub-cov-note" data-vt-timescrub-replaying style={{ display: "flex", gap: 8, alignItems: "center", justifyContent: "space-between" }}>
+          <span>
+            {replayLine(fixed)}
+            {fixed.id && (fixed.kind === "aircraft" || fixed.kind === "vessels") && replay?.focusKey === `track:${fixed.id}` && (
+              <span className="vt-timescrub-focus-line" data-vt-timescrub-focus-line>
+                {focusTrackLine(fixed.kind, replay)}
+              </span>
+            )}
+          </span>
+          <button className="vt-timescrub-chip" data-vt-timescrub-replay-clear onClick={() => setFixed(null)}>Back to now</button>
         </div>
       )}
 
@@ -478,11 +565,16 @@ export default function TimeScrubber({ map, onClose }: {
                   onClick={() => setGridOn((v) => !v)}>
             <Zap size={13} /> Grid
           </button>
+          <button className="vt-timescrub-chip" data-vt-timescrub-straits aria-pressed={straitsOn}
+                  title="Strait crossings: vessels crossing six strait limit lines at the playhead, counted from our vessel archive"
+                  onClick={() => setStraitsOn((v) => !v)}>
+            <Ship size={13} /> Straits
+          </button>
         </div>
       )}
 
       <div className="vt-timescrub-date">
-        {atLive ? "Now" : isWindowMode ? fmtUtc(cursorIso) : fmtUtc(atIso)}
+        {atLive ? "Now" : isWindowMode ? fmtAt(cursorIso) : fmtAt(atIso)}
       </div>
 
       <div className="vt-timescrub-controls">
@@ -522,16 +614,16 @@ export default function TimeScrubber({ map, onClose }: {
             <div key={l.layer} className="vt-timescrub-cov-row" data-vt-timescrub-cov-row={l.layer}>
               <span className="vt-timescrub-cov-label">{coverageRowLabel(l)}</span>
               <div className="vt-timescrub-cov-bar" role="img"
-                   aria-label={coverageLine(l) ?? `${coverageRowLabel(l)}: recorded through the whole window`}>
+                   aria-label={coverageLine(l, manifest.window) ?? `${coverageRowLabel(l)}: recorded through the whole window`}>
                 {coverageSegments(l, manifest.window.from, manifest.window.to).map((g) => (
                   <span key={`${g.state}-${g.from}`} className={`vt-timescrub-cov-seg vt-cov-${g.state}`}
                         style={{ left: `${g.left}%`, width: `${g.width}%` }}
-                        title={`${g.state === "held" ? "recorded" : g.state === "expired" ? "past the replay retention" : "nothing recorded"}: ${fmtUtc(new Date(g.from * 1000).toISOString())} to ${fmtUtc(new Date(g.to * 1000).toISOString())}`} />
+                        title={`${g.state === "held" ? "recorded" : g.state === "expired" ? "past the replay retention" : "nothing recorded"}: ${fmtDateTime(g.from * 1000)} to ${fmtDateTime(g.to * 1000)}`} />
                 ))}
               </div>
             </div>
           ))}
-          {manifest.layers.map((l) => coverageLine(l)).filter((t): t is string => !!t).map((t) => (
+          {manifest.layers.map((l) => coverageLine(l, manifest.window)).filter((t): t is string => !!t).map((t) => (
             <div key={t} className="vt-timescrub-cov-note" data-vt-timescrub-cov-note>{t}</div>
           ))}
         </div>
@@ -589,6 +681,34 @@ export default function TimeScrubber({ map, onClose }: {
           )}
           <div className="vt-timescrub-cov-note">
             EIA-930 hourly demand as our archive first received it (EIA revises later), against the same hour 24 h earlier. No forecast: the archived day-ahead forecast is incomplete. Balancing authorities are not drawn on the map.
+          </div>
+        </div>
+      )}
+
+      {isWindowMode && straitsOn && (
+        <div className="vt-timescrub-gnss" data-vt-timescrub-straits-panel>
+          <div className="vt-timescrub-gnss-line" data-vt-timescrub-straits-status>
+            {straits?.error ? <span className="vt-timescrub-error">Strait crossings: {straits.error}</span> : straitsStatusLine(straits?.data ?? null, !!straits?.loading)}
+          </div>
+          {straits?.data && (
+            <ul className="vt-timescrub-grid-list" data-vt-timescrub-straits-list>
+              {straits.data.gates.map((g) => (
+                <li key={g.id} data-vt-strait={g.id} className={g.traffic_reading ? undefined : "vt-timescrub-grid-stale"}>
+                  {straitLine(g, straits.playheadSec || playhead?.value || straits.data!.at, straits.data!.at)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="vt-timescrub-gnss-legend" data-vt-timescrub-straits-legend>
+            {(["covered", "partial", "thin"] as const).map((c) => (
+              <span key={c}><i style={{ background: COVERAGE_COLOR[c] }} />{COVERAGE_LABEL[c]}</span>
+            ))}
+            {straits?.data?.gates.some((g) => g.under_review) && (
+              <span key="review"><i style={{ background: UNDER_REVIEW_COLOR }} />{UNDER_REVIEW_LABEL}</span>
+            )}
+          </div>
+          <div className="vt-timescrub-cov-note" data-vt-timescrub-straits-source>
+            Distinct vessels crossing each line in our terrestrial AIS archive, per hour; raw counts, not official transits. Coverage is the share of hours in the last 7 days with at least two vessels seen on EACH side of the line. Gate lines: {straits?.data?.source ?? "IHO S-23 (1953); digitized by Sieger 2012, doi:10.1594/PANGAEA.777975, CC BY 3.0"}.
           </div>
         </div>
       )}

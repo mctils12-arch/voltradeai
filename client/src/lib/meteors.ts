@@ -9,6 +9,7 @@
 // browser (plain deep link, no API); news/video are prefilled searches.
 
 import tzlookup from "@photostructure/tz-lookup";
+import { fmtAltitudeCompact } from "./units";
 
 export interface MeteorSeverity {
   key: "minor" | "moderate" | "major";
@@ -163,8 +164,7 @@ export function meteorCoverageLinks(
 
 export function fmtBlastAlt(altKm: number | null, system: "imperial" | "metric"): string {
   if (altKm == null) return "—";
-  if (system === "imperial") return `${Math.round(altKm * 3280.84 / 1000)}k ft`;
-  return `${Math.round(altKm)} km`;
+  return fmtAltitudeCompact(altKm * 1000, system);
 }
 
 export function fmtEntrySpeed(velKms: number | null, system: "imperial" | "metric"): string {

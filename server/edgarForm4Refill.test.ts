@@ -147,7 +147,7 @@ test("REGRESSION 2026-09-15 (63 of 511 held): an older day is refilled to the in
   assert.equal(zlib.gunzipSync(fs.readFileSync(path.join(base, "filings", `${day}.jsonl.gz`))).toString("utf8").trim().split("\n").length, 40);
   assert.deepEqual(
     { ...ledger.days[day], checked_at: undefined },
-    { day, status: "checked", index_form4: 511, held: 511, unparsed: 0, failed: 0, deferred: 0, complete: true, settled: true, attempts: 1, checked_at: undefined },
+    { day, status: "checked", index_source: "form", index_form4: 511, held: 511, unparsed: 0, failed: 0, deferred: 0, complete: true, settled: true, attempts: 1, checked_at: undefined },
   );
 });
 

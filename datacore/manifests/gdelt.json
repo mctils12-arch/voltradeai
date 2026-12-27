@@ -1,6 +1,6 @@
 {
  "stream": "gdelt",
- "storage": "volume JSONL <archive>/gdelt/YYYY-MM-DD.jsonl(.gz)",
+ "storage": "volume JSONL <archive>/gdelt/YYYY-MM-DD.jsonl(.gz), one file per INGEST day; <archive>/gdelt/_cursor.json holds the slot of the last export resolved, the slots read out of order, and every slot recorded absent upstream (since 2026-12-10)",
  "written_by": "server/gdeltEvents.ts archiveGdeltEvents",
  "source": "GDELT 2.0 Events 15-min stream (export.CSV.zip via lastupdate.txt pointer). HTTP ONLY — data.gdeltproject.org serves an invalid HTTPS cert (verified 2026-07-05); integrity risk acknowledged for public event data.",
  "license": "GDELT Project: free for unlimited academic/commercial/governmental use, redistribution permitted. Attribution REQUIRED: 'The GDELT Project' + https://www.gdeltproject.org/.",
@@ -18,13 +18,16 @@
   "lon": "ActionGeo longitude (col 57)",
   "site": "matched tracked-facility id within ~0.5 deg (join key to the Everything Graph)",
   "url": "SOURCEURL (col 60)",
-  "rt": "as-seen UTC timestamp of the 15-min file"
+  "rt": "the 15-min export file's own UTC time (its slot), for live and backfilled rows alike (since 2026-12-10; before, the time the poll fetched it)"
  },
  "confidence_model": "raw geo-tagged event MENTIONS from world media; GDELT geocoding is approximate. CAMEO captures strikes/protests/unrest, NOT clean industrial accidents (FIRMS/AIS are the physical sensors). Burst -> own-sensor confirmation is the gate-2 signal; this archive is the alert-trigger raw material only.",
- "geo_fields": ["lat", "lon"],
+ "geo_fields": [
+  "lat",
+  "lon"
+ ],
  "entity_key": "id (GlobalEventID) / site (facility join)",
  "sentiment": "tone (GDELT AvgTone of covering articles)",
  "started": "2026-07-05",
- "cadence": "15-min poll of lastupdate.txt; identical republished files skipped; CAMEO x facility-bbox filter at ingest keeps the archive KB-scale; dedup by GlobalEventID",
+ "cadence": "15-min poll: lastupdate.txt, then the newest export, then every 15-min export after the durable cursor, oldest first, at most 24 per poll (https first, http only on a TLS failure); a 404 is asked again on later polls and recorded absent upstream after 6 h once a later file reads; first run starts 30 days back; CAMEO x facility-bbox filter at ingest; dedup by GlobalEventID",
  "_note": "Universal archive envelope (approved 2026-07-04): dataset-level manifest; datum-level fields where information varies per record. Append-only JSONL unless stated; readers pick field_map from here."
 }

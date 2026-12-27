@@ -25,13 +25,20 @@ const SCRIPT = path.join(repoRoot, "scripts", "gated_tests.sh");
 const QUARANTINE = path.join(repoRoot, "ci", "quarantine.txt");
 const MAX_FILE = path.join(repoRoot, "ci", "quarantine_max.txt");
 
+/** The gate dates "today" with the machine's local calendar (python
+ *  date.today()); iso() below dates with UTC. Pin the child to UTC so the two
+ *  calendars agree — on a machine west of UTC they otherwise disagree every
+ *  evening (2026-12-20: TZ=America/New_York after 19:00 ET made "review by
+ *  yesterday" read as "today" to the gate, which then ran every suite). */
+const GATE_ENV: Record<string, string> = { TZ: "UTC" };
+
 /** Run the gate with a synthetic quarantine/pin, returning exit code + output. */
 function runGate(env: Record<string, string>): { code: number; out: string } {
   try {
     const out = execFileSync("bash", [SCRIPT], {
       cwd: repoRoot,
       encoding: "utf8",
-      env: { ...process.env, ...env },
+      env: { ...process.env, ...GATE_ENV, ...env },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 120_000,
     });
@@ -58,6 +65,16 @@ const iso = (offsetDays: number): string => {
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
 };
+
+test("the test's calendar and the gate's calendar agree on today, whatever the machine's zone", () => {
+  // the gate's own date call, run in the environment runGate gives the gate,
+  // from the westernmost zone (local date lags UTC for 12 hours of every day)
+  const gateToday = execFileSync("python3", ["-c", "import datetime; print(datetime.date.today())"], {
+    encoding: "utf8",
+    env: { ...process.env, TZ: "Etc/GMT+12", ...GATE_ENV },
+  }).trim();
+  assert.equal(gateToday, iso(0));
+});
 
 test("the committed quarantine is within its pin and every entry is dated", () => {
   const entries = fs.readFileSync(QUARANTINE, "utf8")
@@ -172,4 +189,28 @@ test("the gate runs the deploy probe (KNOWN BROKEN #41) as a required suite", ()
   assert.match(smoke, /killSwitch: true/, "the smoke must boot with the kill switch latched — the Sept-10 state");
   assert.match(smoke, /HEALTHCHECK_TIMEOUT_S = 60/, "the window must match railway.json's healthcheckTimeout");
   assert.match(smoke, /last\.status === 200/, "only HTTP 200 passes — a 503 is Railway's rejection");
+});
+
+test("the gate also times the health answer with the broker silent (KNOWN BROKEN #67) as a required suite", () => {
+  // 2026-12-15: a listening container answered no probe in Railway's window and the site went down
+  // for 8 minutes. The deploy probe above cannot see that (no broker key: Alpaca refuses at once).
+  const raw = fs.readFileSync(SCRIPT, "utf8");
+  const code = raw.split("\n").filter((l) => !/^\s*#/.test(l)).join("\n");
+  assert.match(code, /run_suite "health-latency smoke[^"]*"\s*\\?\s*\n?\s*node scripts\/health_latency_smoke\.mjs/,
+    "gated_tests.sh must run scripts/health_latency_smoke.mjs through run_suite (so a failure sets fail=1)");
+  // after the deploy probe, whose build it reuses
+  assert.ok(code.indexOf("deploy_gate_smoke.mjs") < code.indexOf("health_latency_smoke.mjs"));
+  const smoke = fs.readFileSync(path.join(repoRoot, "scripts", "health_latency_smoke.mjs"), "utf8");
+  // 10 s: under the broker read's own 15 s limit (what an unbounded wait costs), over the 3 s deadline
+  // plus the event-loop stalls of a process that has just booted (the first budget, 5 s, failed a runner once)
+  assert.match(smoke, /BUDGET_MS = 10_000/, "each answer must come inside 10 s");
+  const budget = 10_000;
+  assert.ok(budget < 15_000 && budget > 3_000, "the budget must separate a bounded answer from a wait on the broker's limit");
+  assert.match(smoke, /r\.status !== 200 \|\| r\.ms > BUDGET_MS/, "a late answer and a non-200 answer both fail");
+  assert.match(smoke, /no answer within/, "the run must prove the stall took: the payload has to say the read was given up");
+  const stall = fs.readFileSync(path.join(repoRoot, "scripts", "health_latency_stall.cjs"), "utf8");
+  assert.match(stall, /paper-api\.alpaca\.markets\/v2\/account/, "the preload stalls the account read the handler makes");
+  // the URL the preload stalls is the one bot.ts asks: if the base moves, this fails instead of the smoke passing on nothing
+  const bot = fs.readFileSync(path.join(repoRoot, "server", "bot.ts"), "utf8");
+  assert.match(bot, /const ALPACA_BASE = "https:\/\/paper-api\.alpaca\.markets"/);
 });

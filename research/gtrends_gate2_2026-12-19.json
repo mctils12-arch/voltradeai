@@ -1,0 +1,157 @@
+{
+ "firms": 19,
+ "primary": {
+  "r": 0.4298309900188466,
+  "n": 277,
+  "p": 9.999000099990002e-05,
+  "n_perm": 10000,
+  "null_mean": -0.005967655695120181,
+  "null_p95": 0.1710036146251732
+ },
+ "secondary_peer_relative": {
+  "r": 0.415413098689047,
+  "n": 277,
+  "p": 9.999000099990002e-05,
+  "n_perm": 10000,
+  "null_mean": -0.02172177318757512,
+  "null_p95": 0.16492667177843098
+ },
+ "per_firm": {
+  "BARK": {
+   "n": 15,
+   "r": 0.854
+  },
+  "BYND": {
+   "n": 15,
+   "r": -0.139
+  },
+  "CAVA": {
+   "n": 8,
+   "r": 0.548
+  },
+  "CHWY": {
+   "n": 15,
+   "r": 0.261
+  },
+  "CROX": {
+   "n": 15,
+   "r": 0.529
+  },
+  "DNUT": {
+   "n": 15,
+   "r": 0.55
+  },
+  "ELF": {
+   "n": 15,
+   "r": 0.386
+  },
+  "FIGS": {
+   "n": 15,
+   "r": -0.129
+  },
+  "GRPN": {
+   "n": 15,
+   "r": 0.586
+  },
+  "LOVE": {
+   "n": 15,
+   "r": -0.443
+  },
+  "PRPL": {
+   "n": 15,
+   "r": 0.407
+  },
+  "PTON": {
+   "n": 15,
+   "r": 0.654
+  },
+  "REAL": {
+   "n": 15,
+   "r": 0.836
+  },
+  "SFIX": {
+   "n": 15,
+   "r": 0.654
+  },
+  "SG": {
+   "n": 15,
+   "r": -0.2
+  },
+  "WEN": {
+   "n": 15,
+   "r": 0.136
+  },
+  "WRBY": {
+   "n": 15,
+   "r": 0.357
+  },
+  "WW": {
+   "n": 14,
+   "r": -0.068
+  },
+  "YETI": {
+   "n": 15,
+   "r": 0.029
+  }
+ },
+ "per_firm_positive_share": 0.7368421052631579,
+ "rule": "PASS iff primary r>=0.3 and p<0.025 and secondary r>0 and p<0.025",
+ "verdict": "PASS",
+ "addendum_a_acceleration": {
+  "r": 0.18236791036578667,
+  "n": 254,
+  "p": 0.0006999300069993001,
+  "n_perm": 10000,
+  "null_mean": -0.01837311372706968,
+  "null_p95": 0.09124144117754751,
+  "rule": "SUPPORT iff r>0 and p<0.0167",
+  "verdict": "SUPPORT"
+ },
+ "coverage": {
+  "revenue": [
+   "BARK",
+   "BYND",
+   "CAVA",
+   "CHWY",
+   "CROX",
+   "DNUT",
+   "ELF",
+   "FIGS",
+   "GRPN",
+   "LOVE",
+   "PRPL",
+   "PTON",
+   "REAL",
+   "SFIX",
+   "SG",
+   "WEN",
+   "WRBY",
+   "WW",
+   "YETI"
+  ],
+  "search": [
+   "BARK",
+   "BYND",
+   "CAVA",
+   "CHWY",
+   "CROX",
+   "DNUT",
+   "ELF",
+   "FIGS",
+   "GRPN",
+   "LOVE",
+   "OLPX",
+   "PRPL",
+   "PTON",
+   "REAL",
+   "SFIX",
+   "SG",
+   "WEN",
+   "WRBY",
+   "WW",
+   "YETI"
+  ],
+  "terms_pulled": 20,
+  "of": 20
+ }
+}

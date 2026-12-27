@@ -69,6 +69,9 @@ import { haversineNm, worldPlan, type PlanDisc } from "./globalDiscPlan";
 import { MAX_DISC_AGE_MS, SweepScheduler, UA, sweepEnabled, unrefTimer } from "./globalSweep";
 import { majorAirportPoints } from "./airportsIndex";
 import { billingActive } from "./providerCompliance";
+import { legacyCallAllowed } from "./providers/aircraft/index";
+import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
 import type { AircraftPoint } from "./datacoreArchive";
 
 /** The bus origin of a failover disc (snapshot `via`, archive decision). */
@@ -153,6 +156,12 @@ export function failoverOffReason(env: NodeJS.ProcessEnv = process.env): string 
   if (failoverRpsFromEnv(env) <= 0) return "SWEEP_FAILOVER_RPS=0";
   if (!sweepEnabled(env)) return "the world sweep itself is off (GLOBAL_SWEEP_ENABLED=0)";
   if (billingActive(env)) return "billing is active: adsb.fi and airplanes.live are non-commercial";
+  // commercial mode without a billing signal (AIRCRAFT_MODE=commercial): the
+  // same rule, from the provider registry. Off unless a provider it could
+  // ask is cleared for commercial use (neither is, 2026-12-06).
+  if (!FAILOVER_PROVIDERS.some((p) => legacyCallAllowed(p.key, env))) {
+    return "commercial mode (AIRCRAFT_MODE=commercial): adsb.fi and airplanes.live are non-commercial";
+  }
   return null;
 }
 
@@ -205,6 +214,8 @@ export interface FailoverStatus {
   /** seconds spent active since boot (the current stretch included) */
   active_s_total: number;
   rps_per_provider: number;
+  /** steps not taken because a provider's shared budget had no free turn */
+  budget_skips_total: number;
   requests_total: number;
   ok_total: number;
   failed_total: number;
@@ -283,6 +294,11 @@ export function createSweepFailover(deps: {
   lastDemandAt?: () => number | null;
   /** false = build it without starting the timer loop (tests drive tick()) */
   start?: boolean;
+  /** A provider's shared request budget (providers/aircraft/budget.ts), or
+   *  null when it has none. The failover is a BACKGROUND caller: it takes a
+   *  turn only when one is free and no viewer is queued, else it comes back.
+   *  Default: the process-wide budgets, EXCEPT when `fetchImpl` is injected. */
+  budgets?: (providerKey: string) => ProviderBudget | null;
 } = {}): SweepFailover {
   const env = deps.env ?? process.env;
   const governor = deps.governor ?? adsbLolGovernor;
@@ -290,6 +306,9 @@ export function createSweepFailover(deps: {
   const publish = deps.publish ?? publishFixes;
   const now = deps.now ?? Date.now;
   const demand = deps.demand ?? (() => true);
+  const budgets = deps.budgets ?? (deps.fetchImpl ? () => null : (key: string) => providerBudget(key));
+  /** steps not taken because the provider's shared budget had no free turn */
+  let budgetSkips = 0;
   const offReason = failoverOffReason(env);
   const rps = failoverRpsFromEnv(env);
   const gapMs = rps > 0 ? Math.ceil(1000 / rps) : Number.POSITIVE_INFINITY;
@@ -422,6 +441,16 @@ export function createSweepFailover(deps: {
     if (!s) return null;
     const job = scheduler.next(t);
     if (!job || job.kind !== "disc") return null;
+    // the provider's ONE budget, shared with the viewport chain, the gap-fill
+    // and the tracked backup. No free turn: nothing is sent, the disc stays
+    // first in the queue, and this provider is looked at again when a
+    // background turn can be free.
+    const budget = budgets(s.p.key);
+    if (budget && !budget.tryTake(t, "sweep-failover", "bg")) {
+      budgetSkips++;
+      s.nextAt = t + Math.max(50, budget.backgroundWaitMs(t));
+      return null;
+    }
     const d = job.state.disc;
     s.nextAt = t + gapMs;
     s.requests++;
@@ -447,11 +476,13 @@ export function createSweepFailover(deps: {
         if (status === 401 || status === 403) s.refused++;
         s.last_error = `${s.p.key} ${status}`;
         s.backoffUntil = at + failoverBackoffMs(status, s.failures, retryAfterMs);
+        noteBackoff(s.p.key, "sweep-failover", s.backoffUntil, String(status), at);
         discFailed(status, at);
         res = { provider: s.p.key, ok: false, status, count: 0, error: s.last_error };
       } else {
         const aircraft = mapPointAircraft(raw, s.p.arr, s.p.key) as AircraftPoint[];
         s.ok++; s.failures = 0; s.backoffUntil = 0; s.last_ok_at = at; s.last_error = null;
+        noteRecovered(s.p.key, "sweep-failover", at);
         s.aircraft_total += aircraft.length;
         publish({
           provider: s.p.key, origin: FAILOVER_ORIGIN, aircraft, fetchedAt: at,
@@ -470,6 +501,7 @@ export function createSweepFailover(deps: {
       s.last_status = 0;
       s.last_error = errMsg(e);
       s.backoffUntil = at + failoverBackoffMs(0, s.failures, null);
+      noteBackoff(s.p.key, "sweep-failover", s.backoffUntil, s.last_error, at);
       discFailed(0, at);
       res = { provider: s.p.key, ok: false, status: 0, count: 0, error: s.last_error };
     }
@@ -529,6 +561,8 @@ export function createSweepFailover(deps: {
         activations_total: activations,
         active_s_total: Math.round((activeMsDone + (activeSince != null ? t - activeSince : 0)) / 1000),
         rps_per_provider: rps,
+        // steps not taken because a provider's shared budget had no free turn (viewers first)
+        budget_skips_total: budgetSkips,
         requests_total: provs.reduce((n, s) => n + s.requests, 0),
         ok_total: provs.reduce((n, s) => n + s.ok, 0),
         failed_total: provs.reduce((n, s) => n + s.failed, 0),

@@ -482,7 +482,7 @@ test('GL state matches the live curtain: depth write OFF, cull OFF, full depth r
 
 test('shader pins: live-curtain projection + far-side cull, crossfade alpha, dashing', () => {
   const vs = PC_VERT_SRC('/*prelude*/', '#define GLOBE');
-  assert.match(vs, /projectTileFor3D\(a_pos\.xy, vtProjElev\(a_pos\.z, a_pos\.y\)\)/);
+  assert.match(vs, /vtProject3D\(a_pos\.xy, a_pos\.z\)/);
   assert.match(vs, /0\.998001/, 'same far-side occlusion radius² as every custom layer');
   assert.match(vs, /u_projection_transition > 0\.0 && u_projection_clipping_plane\.w < 0\.0/, 'whole-transition cull');
   assert.match(vs, /a_color\.a \* u_alpha/, 'crossfade multiplies alpha');

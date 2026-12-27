@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { bandProblem, bandAgreesWithAltitudeRef, HEIGHT_BANDS, type LayerBand } from "../shared/heightBands.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const registry = JSON.parse(
@@ -215,7 +216,7 @@ test("seafloor_confidence layer: GEBCO TID attribution + measured-vs-predicted h
 const V2_ALTITUDE_REFS = new Set(["surface", "agl", "msl", "orbit", "depth", "underground"]);
 const V2_TIME_MODES = new Set(["live", "dated-daily", "dated-subdaily", "archive", "static"]);
 const V2_CONFIDENCES = new Set(["verified", "derived", "estimated", "inferred", "placeholder"]);
-const V2_RENDER_KINDS = new Set(["point-symbol", "raster-field", "vector", "track", "grid", "custom"]);
+const V2_RENDER_KINDS = new Set(["point-symbol", "raster-field", "vector", "track", "grid", "custom", "volume"]);
 
 test("registry v2: altitudeRef, when present, is a known vertical datum", () => {
   for (const l of registry.layers) {
@@ -311,7 +312,7 @@ test("LICENSE RATCHET: no layer ships with a declared non-commercial license (mo
 // PR consciously updates the pin — silent drift in either direction fails.
 test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration gap is pinned, not silent", () => {
   const missing = registry.layers.filter((l) => !("renderKind" in l) || !("lod" in l));
-  const PINNED_GAP = 257; // lower this in the SAME PR that migrates a layer; a rise means a new/edited layer shipped without the v2 fields it should now carry
+  const PINNED_GAP = 264; // lower this in the SAME PR that migrates a layer; a rise means a new/edited layer shipped without the v2 fields it should now carry
   // 248 -> 249: new "grid_generation" layer, a non-rendered RAW tabular
   // root (respondent leaderboard, no map geometry) — same class as its own
   // sibling "grid_demand" and "treasury_dts", both of which also carry
@@ -364,6 +365,52 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // altitudeRef, time and provenance, and no `lod`: at most 2,000 areas
   // drawn at every zoom, and nothing in the page reads an lod block for a
   // GeoJSON layer, so a declared envelope would gate nothing.
+  // 257 -> 258: new "offshore_platforms" layer (a MapLibre symbol layer,
+  // renderKind "point-symbol", altitudeRef, time, provenance). No `lod`:
+  // a fixed ~5,400-point static file whose density rule is zoom-based symbol
+  // collision (icon-allow-overlap off below z7, lib/offshorePlatforms.ts),
+  // and nothing in the page reads an lod block for a GeoJSON layer.
+  // 258 -> 259: new "pipelines" layer (a MapLibre LINE layer over zoom-gated
+  // PMTiles, renderKind "vector", altitudeRef, time, provenance). No `lod`:
+  // its detail rule is baked into the tiles (major lines from z0, trunk from
+  // z4, local from z7, distribution from z9, scripts/pipelines_build.py), and
+  // nothing in the page reads an lod block for this layer.
+  // 259 -> 260: new "ocean_sensors" layer (a MapLibre symbol layer, renderKind
+  // "point-symbol", altitudeRef, time, provenance). No `lod`: a capped
+  // ~4,500-point static file whose density rule is zoom-gated symbol
+  // collision (lib/oceanSensors.ts), and nothing in the page reads an lod
+  // block for a GeoJSON layer.
+  // 260 -> 261: new "wind_turbines" layer (a MapLibre SYMBOL layer over
+  // PMTiles, renderKind "point-symbol", altitudeRef, time, provenance). No
+  // `lod`: its density rule is baked into the tiles (thinned below z10, every
+  // turbine from it, scripts/wind_turbines_build.py) plus zoom-gated symbol
+  // collision (lib/windTurbines.ts), and nothing in the page reads an lod
+  // block for this layer.
+  // 261 -> 262: new "dams" layer (a MapLibre symbol layer over zoom-gated
+  // PMTiles, renderKind "vector", altitudeRef, time, provenance). No `lod`:
+  // its density rule is baked into the tiles (biggest dams from z0, large
+  // from z4, High/Significant hazard from z6, every dam from z9,
+  // scripts/dams_build.py), and nothing in the page reads an lod block for it.
+  // 262 -> 263: new "comm_towers" layer (a MapLibre symbol layer over
+  // zoom-gated PMTiles, renderKind "point-symbol", altitudeRef, time,
+  // provenance). No `lod`: its density rule is baked into the tiles (by
+  // height: >= 1,000 ft from z0, >= 500 ft from z3, >= 200 ft from z6, all
+  // from z9, scripts/comm_towers_build.py) plus symbol collision, and nothing
+  // in the page reads an lod block for this layer.
+  // 263 -> 264: new "data_centers" layer (a MapLibre symbol layer, renderKind
+  // "point-symbol", altitudeRef, time, provenance). No `lod`: a capped static
+  // point file whose density rule is zoom-gated symbol collision below z5
+  // (lib/dataCenters.ts), and nothing in the page reads an lod block for a
+  // GeoJSON layer.
+  // 264 -> 263: "spaceweather" migrated (Map Master Prompt Part 19.4): the
+  // aurora oval moved onto the ionosphere shell, renderKind "volume", with
+  // the shell's camera-altitude envelope as its lod (lib/auroraShell/).
+  // 263 -> 264: new "class_airspace" layer (renderKind "volume": the FAA's
+  // Class B/C/D shelves as columns through the shared volume renderer, plus
+  // two MapLibre line layers for their outlines; altitudeRef, band, time,
+  // provenance). No `lod`: nothing in the page reads an lod block for this
+  // layer — a column is world-sized and shrinks with distance on its own,
+  // and its memory is capped by the model's corner budget instead.
   assert.equal(
     missing.length,
     PINNED_GAP,
@@ -386,4 +433,66 @@ test("registry v2 exemplars: the five annotated layers keep their contract (E0-1
   const smap: any = byId.get("soilmoisture");
   assert.ok(smap?.time?.latencyDays >= 5,
     "soilmoisture must declare its ~6-day processing lag so the time axis defaults honestly");
+});
+
+// ── HEIGHT BANDS (Map Master Prompt Part 19, 2026-12-16) ──
+// Every layer sits at the height its data really lives at. Unlike the v2
+// fields above this one is REQUIRED from day one: the band was filled in for
+// every existing layer in the same PR, so a new layer without one fails here.
+test("height bands ratchet: every layer declares a well-formed band", () => {
+  const bad: string[] = [];
+  for (const l of registry.layers) {
+    if (!("band" in l)) { bad.push(`${l.id}: no band`); continue; }
+    const p = bandProblem(l.band);
+    if (p) bad.push(`${l.id}: ${p}`);
+  }
+  assert.deepEqual(bad, [], `every layer must declare its height band (shared/heightBands.ts):\n${bad.join("\n")}`);
+});
+
+test("height bands: band agrees with altitudeRef (one scheme, not two)", () => {
+  for (const l of registry.layers) {
+    assert.ok(bandAgreesWithAltitudeRef(l.altitudeRef, l.band as LayerBand),
+      `${l.id}: band ${l.band?.id}/${l.band?.basis} contradicts altitudeRef ${l.altitudeRef}`);
+  }
+});
+
+test("height bands: the honest placements hold (spec 19.1 table)", () => {
+  const band = (id: string): LayerBand => registry.layers.find((l: { id: string }) => l.id === id)?.band;
+  assert.equal(band("orbital_sats").id, "orbit");
+  assert.equal(band("orbital_sats").basis, "propagated");
+  assert.equal(band("aircraft").id, "flight_levels");
+  assert.equal(band("aircraft").floorM, 0, "aircraft span the ground through the flight levels");
+  assert.equal(band("seafloor").id, "underground");
+  assert.equal(band("spaceweather").id, "ionosphere");
+  assert.equal(band("spaceweather").basis, "modelled", "the aurora oval's height is a modelled band (19.4)");
+  for (const id of ["submarine_cables", "pipelines"]) {
+    assert.equal(band(id).id, "underground");
+    assert.equal(band(id).basis, "nominal", `${id}: no depth in the data, so the basis is nominal, never measured`);
+  }
+  // a layer with no map geometry is "unplaced", never silently "surface"
+  for (const id of ["insider", "cot", "treasury_dts", "graph"]) assert.equal(band(id).id, "unplaced");
+  // every band the legend will group by is a known one, top to bottom
+  assert.equal(HEIGHT_BANDS[0].id, "sky");
+  assert.equal(HEIGHT_BANDS[HEIGHT_BANDS.length - 1].id, "unplaced");
+});
+
+test("height bands: volume layers carry a real floor and ceiling", () => {
+  for (const l of registry.layers) {
+    if (l.renderKind !== "volume") continue;
+    assert.ok(typeof l.band?.floorM === "number" && typeof l.band?.ceilM === "number" && l.band.ceilM > l.band.floorM,
+      `${l.id}: a volume layer draws slabs between floorM and ceilM, so both must be numbers with ceil > floor`);
+  }
+});
+
+test("height bands: the checker rejects the dishonest shapes it exists to catch", () => {
+  assert.match(bandProblem({ id: "surface", floorM: 0, ceilM: 10, basis: "measured" })!, /0\.\.0/);
+  assert.match(bandProblem({ id: "orbit", floorM: 0, ceilM: 1000, basis: "propagated" })!, /below the orbit band/);
+  assert.match(bandProblem({ id: "unplaced", floorM: 0, ceilM: 0, basis: "none" })!, /no height/);
+  assert.match(bandProblem({ id: "surface", floorM: 0, ceilM: 0, basis: "none" })!, /only for unplaced/);
+  assert.match(bandProblem({ id: "stratosphere", floorM: 0, ceilM: 0, basis: "measured" })!, /band\.id/);
+  assert.equal(bandProblem({ id: "low_airspace", floorM: 0, ceilM: 3048, basis: "measured" }), null);
+  // a surface-referenced layer may sit underground only as nominal
+  assert.equal(bandAgreesWithAltitudeRef("surface", { id: "underground", floorM: -10, ceilM: 0, basis: "measured" }), false);
+  assert.equal(bandAgreesWithAltitudeRef("surface", { id: "underground", floorM: -10, ceilM: 0, basis: "nominal" }), true);
+  assert.equal(bandAgreesWithAltitudeRef("msl", { id: "surface", floorM: 0, ceilM: 0, basis: "measured" }), false);
 });

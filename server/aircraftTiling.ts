@@ -48,6 +48,8 @@ import { adsbLolGovernor, adsbLolKeyHeader, GOVERNED_PROVIDER_KEY, parseRetryAft
 import { providerClockMs, publishFixes } from "./aircraftFixBus";
 import { attachIntent, parseReadsbIntent } from "./aircraftIntent";
 import { markLaddRow, rawRowIsLadd } from "./laddRegistry";
+import { licenceGate } from "./providers/aircraft/licenceGate";
+import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
 
 /** adsb.lol / airplanes.live / adsb.fi point-query hard radius cap (nm). */
 export const DISC_RADIUS_MAX_NM = 250;
@@ -55,6 +57,11 @@ export const DISC_RADIUS_MAX_NM = 250;
 export const MAX_DISCS_PER_REFRESH = 8;
 /** Stagger between sub-query launches (ms) — spreads the burst. */
 export const DISC_SPACING_MS = 175;
+/** How long one viewport disc waits for its turn in a provider's shared
+ *  budget (providers/aircraft/budget.ts) before it goes to the next provider.
+ *  Eight discs queue 1,112 ms apart on a 1-request-a-second provider, so the
+ *  eighth waits 7.8 s; the route's own deadline is 15 s. */
+export const VIEWPORT_BUDGET_WAIT_MS = 9_000;
 /** Legacy per-request floor (nm) — tiny viewports still ask for a useful disc. */
 export const DISC_RADIUS_MIN_NM = 50;
 
@@ -306,7 +313,8 @@ export interface TiledFetchDeps {
   headers?: Record<string, string>;
   fetchImpl?: typeof fetch;
   backoffActive?: (key: string) => boolean;
-  backoffBump?: (key: string) => void;
+  /** `error` is the failure in its own words (the audit line of a backoff quotes it) */
+  backoffBump?: (key: string, error?: string) => void;
   backoffClear?: (key: string) => void;
   spacingMs?: number;
   timeoutMs?: number;
@@ -314,8 +322,24 @@ export interface TiledFetchDeps {
   /** shared adsb.lol governor (records only — never blocks this chain);
    *  null disables accounting (tests). Default: the process singleton. */
   governor?: UpstreamGovernor | null;
-  /** where ADSBLOL_API_KEY is read (default process.env) */
+  /** where ADSBLOL_API_KEY and the licence mode are read (default process.env) */
   env?: NodeJS.ProcessEnv;
+  /** May this chain ask the provider? Default: the registry's licence gate
+   *  (providers/aircraft/licenceGate.ts): in commercial mode a provider that
+   *  is not cleared for commercial use is passed over, with no request sent. */
+  licence?: (providerKey: string) => boolean;
+  /** The provider's shared request budget, or null when it has none. Default:
+   *  the process-wide budgets, EXCEPT when `fetchImpl` is injected (a test's
+   *  fetch must not queue behind, or use up, the real process's turns). */
+  budgets?: (providerKey: string) => ProviderBudget | null;
+  /** how long a disc waits for its turn (default VIEWPORT_BUDGET_WAIT_MS) */
+  budgetWaitMs?: number;
+  /** the clock the budget's turns are counted on (default Date.now; a replay test injects virtual time) */
+  now?: () => number;
+  /** Called once per disc as it settles, centre disc first: true = it
+   *  answered. The route uses it to answer with first rows instead of waiting
+   *  for every disc (aircraftViewportFirst.ts). */
+  onDisc?: (ok: boolean) => void;
 }
 
 export interface TiledFetchResult {
@@ -350,6 +374,11 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
     timeoutMs = 12000,
     sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
     governor = adsbLolGovernor,
+    licence = (key: string) => licenceGate(key, "viewport", deps.env),
+    budgets = deps.fetchImpl ? () => null : (key: string) => providerBudget(key),
+    budgetWaitMs = VIEWPORT_BUDGET_WAIT_MS,
+    now = Date.now,
+    onDisc,
   } = deps;
   // adsb.lol's key goes to adsb.lol only
   const governedHeaders = { ...headers, ...adsbLolKeyHeader(deps.env) };
@@ -358,11 +387,23 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
 
   async function oneDisc(c: DiscCenter): Promise<any[] | null> {
     for (const p of providers) {
+      // the licence comes first: a provider commercial mode does not ask is
+      // passed over before anything else is looked at, and nothing is sent
+      if (!licence(p.key)) { errs.push(`${p.key} not asked in commercial mode (licence)`); continue; }
       if (backoffActive(p.key)) { errs.push(`${p.key} in backoff`); continue; }
       const governed = p.key === GOVERNED_PROVIDER_KEY;
       const gov = governed ? governor : null;
       // daily quota spent, or kept for the watched planes: the next provider, at once
       if (gov && !gov.admit("viewport", Date.now())) { errs.push(`${p.key} held by its daily quota`); continue; }
+      // the provider's ONE budget, shared with every other path that asks it:
+      // this disc takes the next free turn and waits for it. No turn within
+      // the wait = the next provider, with nothing sent and no backoff bumped
+      // (the provider did nothing wrong; we are simply at its ceiling).
+      const budget = governed ? null : budgets(p.key);
+      if (budget && !(await budget.acquire("viewport", budgetWaitMs, sleep, now))) {
+        errs.push(`${p.key} has no free turn within ${Math.round(budgetWaitMs / 1000)} s (shared budget)`);
+        continue;
+      }
       let statusNoted = false;
       try {
         gov?.noteRequest("fg", Date.now());
@@ -391,7 +432,7 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
         return mapped;
       } catch (e: any) {
         if (!statusNoted) gov?.noteResult("fg", 0, Date.now()); // network error / timeout
-        backoffBump(p.key);
+        backoffBump(p.key, String(e?.message || e));
         const cause = e?.cause?.code || e?.cause?.message || "";
         errs.push(`${p.key}: ${e?.message}${cause ? ` (${cause})` : ""}`);
       }
@@ -400,11 +441,17 @@ export async function fetchDiscs(plan: DiscPlan, deps: TiledFetchDeps): Promise<
   }
 
   const first = await oneDisc(plan.centers[0]);
+  onDisc?.(first != null);
   if (first == null) throw new Error(errs.join(" | ") || "all providers failed");
 
   const rest = await Promise.all(
     plan.centers.slice(1).map((c, i) =>
-      (async () => { await sleep(spacingMs * (i + 1)); return oneDisc(c); })()),
+      (async () => {
+        await sleep(spacingMs * (i + 1));
+        const rows = await oneDisc(c);
+        onDisc?.(rows != null);
+        return rows;
+      })()),
   );
   const ok = [first, ...rest].filter((x): x is any[] => x != null);
   return { aircraft: dedupeByHex(ok), sources: Array.from(sources), discsOk: ok.length, errs };

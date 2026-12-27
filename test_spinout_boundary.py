@@ -62,6 +62,12 @@ ALLOWED_BOT_IMPORTERS = {"routes.ts"}
 BOT_IMPORT_RE = re.compile(
     r"""(?:from\s+|require\()\s*['"]\./bot(?:\.js)?['"]"""
 )
+# Modules in a folder under server/ (first one: server/providers/, the
+# aircraft provider registry, 2026-12-06) reach bot.ts through "../": the
+# same rule, any depth. None may; there is no allowlist for them.
+NESTED_BOT_IMPORT_RE = re.compile(
+    r"""(?:from\s+|require\()\s*['"](?:\.\./)+bot(?:\.js)?['"]"""
+)
 
 # Direction 2: the live trading-logic files (CLAUDE.md CODEBASE MAP /
 # MUTABLE section) that must never reference datacore/ directly.
@@ -106,6 +112,25 @@ class TestSpinoutBoundaryDirection1(unittest.TestCase):
             "adds the import; if it is a data/pipeline module reaching "
             "into the orchestrator, that is the violation this test exists "
             "to catch.",
+        )
+
+
+    def test_no_module_in_a_server_subfolder_imports_bot_ts(self):
+        server_dir = os.path.join(REPO_ROOT, "server")
+        scanned, importers = 0, []
+        for path in sorted(glob.glob(os.path.join(server_dir, "**", "*.ts"), recursive=True)):
+            rel = os.path.relpath(path, server_dir)
+            if os.sep not in rel:
+                continue  # top-level files are the test above
+            scanned += 1
+            with open(path, "r", encoding="utf-8", errors="ignore") as fh:
+                if NESTED_BOT_IMPORT_RE.search(fh.read()):
+                    importers.append(rel)
+        self.assertGreater(scanned, 0, "server/ has subfolder modules (server/providers/); the scan found none")
+        self.assertEqual(
+            importers, [],
+            "A module in a folder under server/ imports server/bot.ts. Data and "
+            "feed modules stay on the map side of the line (SPINOUT-READY DATA LAYER).",
         )
 
 

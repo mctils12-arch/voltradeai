@@ -62,7 +62,7 @@ let lastRegimeStaleFallbacks = 0;   // REGIME ENGINE step 6: audit once per NEW 
 let lastEngineKill: EngineKillSnapshot | null = null;
 let lastEngineKillAuditAtMs = 0;
 let lastRiskBudgetAuditKey = "";     // 2026-11-06 regime risk budget: one RISK-BUDGET line per (as_of, band, applied)
-import { readArchiveDay, oldestRawHour, archiveDayFiles, archiveFileTimestampRanges, rowInBbox } from "./datacoreArchive";
+import { readArchiveDay, oldestRawHour, archiveDayFiles, archiveFileTimestampRanges, rowInBbox, archiveBaseDir } from "./datacoreArchive";
 import { listChainDays, iv30ForDays, IV30_MAX_COMPUTE_PER_CALL } from "./chainIv";
 import { cspEntryForDays, CSP_ENTRY_MAX_COMPUTE_PER_CALL } from "./chainCspEntry";
 import { vsForDays, vsGate1Summary, VS_MAX_COMPUTE_PER_CALL } from "./chainVs";
@@ -82,6 +82,8 @@ import { filings13fClustersStatus } from "./filings13fClusters";
 import { dtccTrsPanelStatus } from "./dtccTrsPanel";
 import { dtccTrsGate2Status } from "./dtccTrsGate2";
 import { archiveDayCounts } from "./archiveDayCounts";
+import { r2ArchiveProbe, getR2ProbeSource } from "./r2ArchiveVerify";
+import { vesselHistoryProbe } from "./vesselHistory";
 import { githubGate2Status } from "./githubGate2";
 import { form4CompletenessStatus } from "./edgarForm4Completeness";
 import { filings13fCompletenessStatus } from "./edgar13fCompleteness";
@@ -95,6 +97,8 @@ import { aggregateSiteReport, liveSiteReport } from "./siteReport";
 import { EMAIL_FROM } from "./emailSender";
 import { observeFeedDeadAir } from "./feedDeadAir";
 import { aeroChartHealth } from "./aeroCharts";
+import { aircraftProvidersHealth } from "./providers/aircraft/health";
+import { freshnessHealthBlock, liveFreshnessTable } from "./freshnessTable";
 import { readGnssIntegrityWindow, type Bbox } from "./gnssIntegrityQuery";
 import { loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
 import { computePortDwellAsync, computePortDwellAsyncTimed, portsFromSites } from "./portDwell";
@@ -138,7 +142,7 @@ import { cleanupOrphanedTempFiles, TMP_CLEANUP_INTERVAL_MS, TMP_CLEANUP_AUDIT_TH
 import { isSlowDbWrite, formatSlowWriteMessage } from "./dbWriteTiming";
 import { tier2Disabled, tier3Disabled } from "./bisectionFlags";
 import { shouldDispatchTierAction, tierDeferAuditMessage } from "./tierDispatchGate";
-import { healthHttpCode, servingVerdict } from "./healthGate";
+import { healthHttpCode, servingVerdict, withHealthDeadline } from "./healthGate";
 import { beat, noteJobError, withJobBeat, evaluate as evaluateHeartbeats, heartbeatStore, healthJobsBlock, publicJobsView, type PublicJobsView, JOB_REGISTRY, zonedParts } from "./jobHeartbeat";
 import { tier2ScanDecision, closedDayScansEnabled, closedDayAuditLine } from "./tier2SessionGate"; // closed-day gate 2026-11-15
 import {
@@ -2185,10 +2189,18 @@ print(json.dumps(data))
       checks.status = "degraded";
     }
     
+    // Checks 3 and 4 are not serving checks: they may not hold the answer
+    // (healthGate.ts HEALTH_CHECK_DEADLINE_MS, KNOWN BROKEN #67: a probe that
+    // waited on the 15 s account read failed a deploy and took the site down).
+    // Both start now and each gets the deadline; a late one reports "error".
+    const healthAcctP = withHealthDeadline(alpaca("/v2/account"), "the Alpaca account read");
+    const healthPythonP = withHealthDeadline(execPythonSerialized('python3 -c "print(\'ok\')"', { timeout: 5000 }), "the Python start");
+    healthPythonP.catch(() => undefined); // awaited below; never an unhandled rejection while Check 3 is read first
+
     // Check 3: Alpaca API
     let healthAcctEquity: unknown = null;
     try {
-      const acct = await alpaca("/v2/account");
+      const acct = await healthAcctP;
       healthAcctEquity = acct.equity;
       checks.checks.alpaca = { status: "ok", account_status: acct.status };
     } catch (err: any) {
@@ -2198,7 +2210,7 @@ print(json.dumps(data))
     
     // Check 4: Python engine
     try {
-      const { stdout } = await execPythonSerialized('python3 -c "print(\'ok\')"', { timeout: 5000 });
+      const { stdout } = await healthPythonP;
       checks.checks.python = { status: stdout.trim() === "ok" ? "ok" : "error" };
     } catch (err: any) {
       checks.checks.python = { status: "error", detail: err?.message };
@@ -2352,6 +2364,28 @@ print(json.dumps(data))
       checks.checks.charts = aeroChartHealth();
     } catch (err: unknown) {
       checks.checks.charts = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
+    }
+
+    // Check 5f: AIRCRAFT PROVIDERS (2026-12-06, provider registry). For the
+    // enabled provider: used vs ceiling per minute and per day, its tier and
+    // licence; for the others: why each is off. Same contract as `feeds`/
+    // `jobs`/`charts`: never the top-level status or the HTTP code. Booleans
+    // and counts only (the API key is never read here).
+    try {
+      checks.checks.aircraft_providers = aircraftProvidersHealth();
+    } catch (err: unknown) {
+      checks.checks.aircraft_providers = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
+    }
+
+    // Check 5g: FRESHNESS TABLE (2026-12-06, GridVision overhaul G.3). One
+    // row per archive stream, FAA cycle source and scheduled job: newest
+    // record, cadence, age, status (server/freshnessTable.ts). Same contract
+    // as `feeds`/`jobs`/`charts`: informational, never the top-level status
+    // or the HTTP code. Reads caches only.
+    try {
+      checks.checks.freshness = freshnessHealthBlock(liveFreshnessTable(publicJobsReport().jobs));
+    } catch (err: unknown) {
+      checks.checks.freshness = { status: "unknown", detail: err instanceof Error ? err.message : String(err), gates_top_level_status: false };
     }
 
     // Check 6: data-provider licensing (monetization tripwire, CLAUDE.md
@@ -5230,6 +5264,22 @@ print(json.dumps(insider_cusum_probe.run_probe()))
           // — counts, days and public group codes; read-only, one file at a time.
           const q = req.query as Record<string, unknown>;
           return res.json(sanitizeDiag(await archiveDayCounts({ stream: q.stream, day: q.day, to: q.to, days: q.days, scan: q.scan })));
+        }
+        case "r2_archive": {
+          // ADDED 2026-12-06 (owner addendum: "confirm uploads to voltrade-archive
+          // are actually landing" before any storage-rule change): LISTs and reads
+          // R2 itself and compares it with the offload and permanent-tier ledgers
+          // (server/r2ArchiveVerify.ts). ?prefix= (archive/ or permanent/) or
+          // ?key= (at most 5). Read-only; the bucket NAME only, never a credential.
+          const q = req.query as Record<string, unknown>;
+          return res.json(sanitizeDiag(await r2ArchiveProbe({ prefix: q.prefix, key: q.key })));
+        }
+        case "vessel_history": {
+          // ADDED 2026-12-08 (Part 3 item 6 / sc-3): permanent vessel summaries by MMSI
+          // (server/vesselHistory.ts) — bounded (5 MMSIs x 60 days), read-only, one day at a time.
+          const q = req.query as Record<string, unknown>;
+          return res.json(sanitizeDiag(await vesselHistoryProbe({ mmsi: q.mmsi, from: q.from, to: q.to, points: q.points },
+            { baseDir: archiveBaseDir(), client: getR2ProbeSource()?.client ?? null })));
         }
         case "github_gate2": {
           // ADDED 2026-11-12 ([PIPELINE]): read-only status of the weekly

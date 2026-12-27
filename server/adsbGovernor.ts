@@ -76,22 +76,43 @@
 //   - UNKNOWN (no quota header seen yet): as before.
 //
 // Pure + clock-injectable (every method takes `now`), so tests never sleep.
+//
+// THE NUMBERS COME FROM THE PROVIDER REGISTRY (2026-12-06). Our pacing toward
+// adsb.lol (the shares, the thresholds, the two rates, the User-Agent, the key
+// header) is declared once in server/providers/aircraft/adsblol.ts, next to
+// adsb.lol's published tiers and licence. The constants below keep their
+// names and their values (aircraftProviderRegistry.test.ts pins each), so no
+// caller changed.
+
+import { ADSB_LOL } from "./providers/aircraft/adsblol";
+import { noteBackoff, noteRecovered, providerAuditWrite } from "./providers/aircraft/providerEvents";
+import type { AircraftProviderSpec, GovernorPolicy } from "./providers/aircraft/types";
+
+/** adsb.lol's pacing rules, from the registry (a spec without them fails at load, not with a silent default) */
+const POLICY: GovernorPolicy = (() => {
+  if (!ADSB_LOL.governor) throw new Error("provider registry: adsb.lol declares no governor policy");
+  return ADSB_LOL.governor;
+})();
 
 /** adsb.lol's daily limit at or over which the world sweep may use it */
-export const QUOTA_FULL_MIN_DAILY = 5000;
+export const QUOTA_FULL_MIN_DAILY = POLICY.quotaFullMinDaily;
 /** share of the daily limit the world sweep may spend ("full" mode) */
-export const SWEEP_QUOTA_SHARE = 0.6;
+export const SWEEP_QUOTA_SHARE = POLICY.sweepQuotaShare;
 /** share of the daily limit the tracked-planes poller may spend ("watched_only" mode) */
-export const TRACKED_QUOTA_SHARE = 0.4;
+export const TRACKED_QUOTA_SHARE = POLICY.trackedQuotaShare;
 /** ... and in "full" mode, where the sweep and the scopes share the limit with it */
-export const TRACKED_QUOTA_SHARE_FULL = 0.25;
+export const TRACKED_QUOTA_SHARE_FULL = POLICY.trackedQuotaShareFull;
 /** share of the daily limit the mil/ladd/pia scopes may spend ("full" mode) */
-export const SCOPES_QUOTA_SHARE = 0.1;
+export const SCOPES_QUOTA_SHARE = POLICY.scopesQuotaShare;
 /** the sweep's disc lane asks adsb.lol only from this daily limit */
-export const DISC_LANE_MIN_DAILY = 20000;
+export const DISC_LANE_MIN_DAILY = POLICY.discLaneMinDaily;
 /** how long the suspended sweep sleeps between looks at the quota mode */
 export const QUOTA_RECHECK_MS = 60_000;
 const DAY_MS = 86_400_000;
+/** the window usage().minute counts over */
+export const USAGE_MINUTE_MS = 60_000;
+/** hard bound on the response times kept for it */
+const USAGE_RECENT_MAX = 5_000;
 
 export type QuotaMode = "unknown" | "watched_only" | "full";
 /** who is asking adsb.lol (see laneAllowed) */
@@ -126,14 +147,14 @@ export function parseQuotaHeaders(get: (name: string) => string | null): QuotaHe
 }
 
 /** The User-Agent every request to adsb.lol carries. */
-export const ADSB_LOL_UA = "voltradeai-datacore/1.0 (+https://voltradeai.com)";
+export const ADSB_LOL_UA = POLICY.userAgent;
 
 /** `{ "x-api-key": <key> }` when ADSBLOL_API_KEY is set, else `{}`. For
  *  api.adsb.lol ONLY: never merge this into a request to another host. The
  *  key is never logged and never put in a status. */
 export function adsbLolKeyHeader(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const key = String(env.ADSBLOL_API_KEY ?? "").trim();
-  return key ? { "x-api-key": key } : {};
+  const key = String(env[POLICY.keyEnv] ?? "").trim();
+  return key ? { [POLICY.keyHeader]: key } : {};
 }
 
 /** The headers of a request to api.adsb.lol. */
@@ -164,6 +185,15 @@ export interface GovernorOptions {
   keyConfigured?: boolean;
   /** where state changes are said (the process singleton logs; tests stay quiet) */
   log?: (msg: string) => void;
+  /** told when a request fails into a backoff and when one next succeeds
+   *  (the process singleton turns the CHANGES into audit lines:
+   *  providers/aircraft/providerEvents.ts; tests stay quiet) */
+  events?: GovernorEvents;
+}
+
+export interface GovernorEvents {
+  backoff(untilMs: number, error: string, now: number): void;
+  recovered(now: number): void;
 }
 
 export type Lane = "fg" | "bg";
@@ -248,9 +278,16 @@ export class UpstreamGovernor {
   private quotaExhaustedUntilMs = 0;
   private quotaExhaustedTotal = 0;
   private requestsSkippedQuota = 0;
+  // ── responses adsb.lol gave this process (the health block's "used") ──
+  /** times of the responses of the last minute, oldest first (bounded) */
+  private answeredRecent: number[] = [];
+  /** the UTC day `answeredToday` counts (days since the epoch) */
+  private answeredDay = -1;
+  private answeredToday = 0;
   private readonly quotaModeOverride: "full" | "watched_only" | null;
   private readonly keyConfigured: boolean;
   private readonly log: ((msg: string) => void) | null;
+  private readonly events: GovernorEvents | null;
 
   constructor(o: GovernorOptions) {
     this.bgRps = Math.max(0, o.bgRps);
@@ -261,6 +298,7 @@ export class UpstreamGovernor {
     this.quotaModeOverride = o.quotaModeOverride ?? null;
     this.keyConfigured = !!o.keyConfigured;
     this.log = o.log ?? null;
+    this.events = o.events ?? null;
   }
 
   // ── daily quota ────────────────────────────────────────────────────────
@@ -276,6 +314,7 @@ export class UpstreamGovernor {
    *  is not the quota: it returns false and the caller's noteResult treats it
    *  as an ordinary failure. */
   noteQuota(headers: HeaderSource | null | undefined, now: number, status?: number): boolean {
+    this.countAnswer(now); // a response arrived, whatever it says
     if (!headers || typeof headers.get !== "function") return false;
     const q = parseQuotaHeaders((name) => headers.get(name));
     if (q.limit != null) this.quotaLimit = q.limit;
@@ -299,6 +338,53 @@ export class UpstreamGovernor {
       this.log?.(`[adsb-governor] adsb.lol daily quota spent (limit ${this.quotaLimit ?? "unknown"}/day) — no request to adsb.lol until ${new Date(this.quotaExhaustedUntilMs).toISOString()}`);
     }
     return true;
+  }
+
+  /** One response from adsb.lol (noteQuota is called for every response, by
+   *  every lane). Counting only: nothing reads these to decide anything. */
+  private countAnswer(now: number): void {
+    const day = Math.floor(now / DAY_MS);
+    if (day !== this.answeredDay) { this.answeredDay = day; this.answeredToday = 0; }
+    this.answeredToday++;
+    this.answeredRecent.push(now);
+    this.pruneAnswered(now);
+  }
+
+  private pruneAnswered(now: number): void {
+    const cut = now - USAGE_MINUTE_MS;
+    let i = 0;
+    while (i < this.answeredRecent.length && this.answeredRecent[i] <= cut) i++;
+    if (i) this.answeredRecent.splice(0, i);
+    if (this.answeredRecent.length > USAGE_RECENT_MAX) this.answeredRecent.splice(0, this.answeredRecent.length - USAGE_RECENT_MAX);
+  }
+
+  /** What was used against the ceilings, for /api/health (read-only).
+   *   - minute: responses this process received in the last 60 s, against OUR
+   *     total ceiling (ceilingRps x 60). adsb.lol publishes a per-minute
+   *     figure for keyed tiers only; the caller adds it from the registry.
+   *   - day: adsb.lol's own count where its headers state it (limit minus
+   *     remaining covers every request from this address or key, including
+   *     ones this process did not send), next to the responses this process
+   *     counted since 00:00 UTC or since boot, whichever is later. */
+  usage(now: number) {
+    this.pruneAnswered(now);
+    const day = Math.floor(now / DAY_MS);
+    const remaining = this.quotaBlocked(now) ? 0 : this.currentRemaining(now);
+    return {
+      minute: {
+        used: this.answeredRecent.length,
+        our_ceiling: Math.round(this.ceilingRps * (USAGE_MINUTE_MS / 1000)),
+        window_s: USAGE_MINUTE_MS / 1000,
+      },
+      day: {
+        utc_day: new Date(day * DAY_MS).toISOString().slice(0, 10),
+        limit: this.quotaLimit,
+        remaining,
+        used: this.quotaLimit != null && remaining != null ? Math.max(0, this.quotaLimit - remaining) : null,
+        answered_to_this_process: day === this.answeredDay ? this.answeredToday : 0,
+        reset_at: this.quotaResetAt != null && now < this.quotaResetAt ? this.quotaResetAt : null,
+      },
+    };
   }
 
   /** the last remaining figure read, while its window still runs */
@@ -464,11 +550,16 @@ export class UpstreamGovernor {
         const step = Math.min(this.maxBackoffMs, this.baseBackoffMs * 2 ** (this.bgFailures - 1));
         this.backoffUntil = Math.max(this.backoffUntil, now + Math.max(step, ra));
       }
+      // reporting only: nothing below reads it back
+      this.events?.backoff(Math.max(this.backoffUntil, this.fgPauseUntil), status === 0 ? "no response" : String(status), now);
     } else if (lane === "bg" && status >= 200 && status < 400) {
       this.failures = 0;
       this.bgFailures = 0;
       this.backoffUntil = 0;
       this.fgPauseUntil = 0;
+      this.events?.recovered(now);
+    } else if (status >= 200 && status < 400) {
+      this.events?.recovered(now); // a viewer's request was answered: adsb.lol is answering again
     }
   }
 
@@ -581,27 +672,48 @@ const envNum = (v: string | undefined, dflt: number, lo: number, hi: number): nu
 
 /** Default background rate (req/s): conservative — see globalSweep.ts for
  *  the bandwidth math. Env GLOBAL_SWEEP_RPS (clamped 0..2). */
-export const DEFAULT_GLOBAL_SWEEP_RPS = 0.4;
+export const DEFAULT_GLOBAL_SWEEP_RPS = POLICY.sweepRps;
 /** Default total ceiling across lanes (req/s). Env ADSB_TOTAL_RPS_CEILING. */
-export const DEFAULT_ADSB_TOTAL_RPS_CEILING = 1.0;
+export const DEFAULT_ADSB_TOTAL_RPS_CEILING = POLICY.totalRpsCeiling;
 
-export function governorFromEnv(env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void): UpstreamGovernor {
+/** The governor of one registry provider: its two rates come from the spec's
+ *  `governor` block (the env settings still override them, clamped as before).
+ *  Only a provider that declares the block can be governed. */
+export function governorForProvider(
+  spec: AircraftProviderSpec, env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void, events?: GovernorEvents,
+): UpstreamGovernor {
+  const policy = spec.governor;
+  if (!policy) throw new Error(`provider registry: ${spec.key} declares no governor policy`);
   return new UpstreamGovernor({
-    bgRps: envNum(env.GLOBAL_SWEEP_RPS, DEFAULT_GLOBAL_SWEEP_RPS, 0, 2),
-    ceilingRps: envNum(env.ADSB_TOTAL_RPS_CEILING, DEFAULT_ADSB_TOTAL_RPS_CEILING, 0.05, 5),
+    bgRps: envNum(env.GLOBAL_SWEEP_RPS, policy.sweepRps, 0, 2),
+    ceilingRps: envNum(env.ADSB_TOTAL_RPS_CEILING, policy.totalRpsCeiling, 0.05, 5),
     quotaModeOverride: quotaModeOverrideFromEnv(env),
-    keyConfigured: Object.keys(adsbLolKeyHeader(env)).length > 0,
+    keyConfigured: !!String(env[policy.keyEnv] ?? "").trim(),
     log,
+    events,
   });
+}
+
+export function governorFromEnv(env: NodeJS.ProcessEnv = process.env, log?: (msg: string) => void, events?: GovernorEvents): UpstreamGovernor {
+  return governorForProvider(ADSB_LOL, env, log, events);
 }
 
 /** THE process-wide adsb.lol governor (viewport chain + global sweep). It is
  *  the one that says quota changes in the log. */
-export const adsbLolGovernor: UpstreamGovernor = governorFromEnv(process.env, (msg) => console.error(msg));
+export const adsbLolGovernor: UpstreamGovernor = governorFromEnv(
+  process.env,
+  // "daily quota spent ... until <time>": said once per exhaustion, on the console and now in the audit log
+  (msg) => { console.error(msg); providerAuditWrite(msg.replace(/^\[adsb-governor\] /, "")); },
+  // one audit line when adsb.lol starts failing our requests and one when it next answers
+  {
+    backoff: (untilMs, error, now) => noteBackoff(ADSB_LOL.key, "governor", untilMs, error, now),
+    recovered: (now) => noteRecovered(ADSB_LOL.key, "governor", now),
+  },
+);
 
 /** Provider key the governor accounts for (the other chain members are
  *  separate upstreams with their own limits). */
-export const GOVERNED_PROVIDER_KEY = "adsblol";
+export const GOVERNED_PROVIDER_KEY = ADSB_LOL.key;
 
 /** Parse a Retry-After header value (seconds form; HTTP-date form too). */
 export function parseRetryAfter(v: string | null | undefined, now: number = Date.now()): number | null {

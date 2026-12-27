@@ -95,3 +95,73 @@ def test_a_carried_hex_is_resolved_again_against_the_current_registry():
     # a carried hex the registry no longer lists simply drops (never kept from the old file)
     assert sp.parse_master(MASTER_HEADER + "\n", {"a1433a"}, {}) == {}
 
+
+# ── fetch_hexes on the route's warming answer (2026-12-09, cold-scan [REPAIR]) ──
+# After a deploy /api/data/aircraft/hexes answers 503 + Retry-After until its
+# first archive pass. The script waits as told (capped), a bounded number of
+# times, and never mistakes the 503 for an empty list.
+
+class _Resp:
+    def __init__(self, body):
+        self._b = body
+
+    def read(self, *a):
+        return self._b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _http_error(code, retry_after):
+    import email.message
+    import urllib.error
+    h = email.message.Message()
+    if retry_after is not None:
+        h["Retry-After"] = retry_after
+    return urllib.error.HTTPError("http://x/api/data/aircraft/hexes", code, "x", h, None)
+
+
+def _script(monkeypatch, answers):
+    calls = []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return _Resp(a)
+    monkeypatch.setattr(sp.urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+def test_fetch_hexes_waits_out_the_warming_503_with_retry_after(monkeypatch):
+    body = b'{"kind":"raw","count":2,"hexes":[{"i":"A1433A"},{"i":"abc123"}]}'
+    calls = _script(monkeypatch, [_http_error(503, "45"), _http_error(503, "999"), _http_error(503, None), body])
+    slept = []
+    got = sp.fetch_hexes("http://x/api/data/aircraft/hexes", attempts=5, sleep=slept.append)
+    assert got == {"a1433a", "abc123"}
+    assert slept == [45, 300, 60], "Retry-After honoured, capped at 300 s, 60 s when absent"
+    assert len(calls) == 4
+
+
+def test_fetch_hexes_gives_up_after_the_bound_and_never_returns_an_empty_set(monkeypatch):
+    import urllib.error
+    _script(monkeypatch, [_http_error(503, "1")] * 3)
+    slept = []
+    with pytest.raises(urllib.error.HTTPError) as e:
+        sp.fetch_hexes("http://x", attempts=3, sleep=slept.append)
+    assert e.value.code == 503
+    assert slept == [1, 1], "two waits between three asks"
+
+
+def test_fetch_hexes_does_not_retry_other_errors(monkeypatch):
+    import urllib.error
+    _script(monkeypatch, [_http_error(500, "5")])
+    slept = []
+    with pytest.raises(urllib.error.HTTPError):
+        sp.fetch_hexes("http://x", attempts=5, sleep=slept.append)
+    assert slept == []
+

@@ -1,0 +1,93 @@
+{
+ "built": "2026-12-16",
+ "source_date": "2026-12-16",
+ "source": {
+  "url": "https://nid.sec.usace.army.mil/api/nation/gpkg",
+  "last_change": "2026-12-16T03:21:27.044Z",
+  "csv_note": "https://nid.sec.usace.army.mil/api/nation/csv returned a truncated export (14,398 rows) on 2026-12-16; not used"
+ },
+ "attribution": "U.S. Army Corps of Engineers, National Inventory of Dams (public national file)",
+ "kind_order": [
+  "embankment",
+  "concrete",
+  "arch",
+  "other"
+ ],
+ "hazard_order": [
+  "H",
+  "S",
+  "L",
+  "U"
+ ],
+ "zoom": {
+  "major": 0,
+  "large": 4,
+  "hazard": 6,
+  "all": 9,
+  "max": 9,
+  "detail": 15
+ },
+ "summary": {
+  "count": 92521,
+  "source_rows": 92523,
+  "dropped_no_position": 2,
+  "dropped_over_cap": 0,
+  "by_hazard": {
+   "H": 16956,
+   "S": 11324,
+   "L": 60195,
+   "U": 4046
+  },
+  "by_kind": {
+   "embankment": 78449,
+   "concrete": 5396,
+   "arch": 137,
+   "other": 8539
+  },
+  "by_gate": {
+   "0": 2301,
+   "4": 6127,
+   "6": 21867,
+   "9": 62226
+  },
+  "hydroelectric_purpose": 2526,
+  "federally_regulated": 5037,
+  "condition_published": 71096,
+  "by_position_decimals": {
+   "0": 57,
+   "1": 401,
+   "2": 2785,
+   "3": 5670,
+   "4": 83608
+  }
+ },
+ "_doc": {
+  "id": "NID ID",
+  "n": "dam name",
+  "on": "other names",
+  "st": "state (two-letter code)",
+  "co": "county",
+  "ci": "nearest city",
+  "rv": "river or stream",
+  "ow": "primary owner type (never a name)",
+  "pp": "primary purpose",
+  "pu": "all purposes (when more than the primary)",
+  "hy": "1 = hydroelectric among its purposes",
+  "ty": "primary dam type (NID word; the symbol class is derived from it, client/src/lib/dams.ts)",
+  "yc": "year completed",
+  "dh": "dam height, ft",
+  "nh": "NID height, ft",
+  "sto": "NID storage, acre-ft",
+  "md": "max discharge, cubic ft/s",
+  "hz": "hazard potential if the dam failed: H/S/L/U",
+  "ca": "condition assessment S/F/P/U/N (absent = not published)",
+  "cad": "condition assessment date",
+  "ins": "last inspection date",
+  "fr": "1 = federally regulated",
+  "du": "record's data-last-updated date",
+  "zg": "zoom gate",
+  "pq": "decimal places the NID published for the position (min of lat/lon, capped at 4)"
+ },
+ "tiles_bytes": 14697126,
+ "generated_at": "2026-12-16T06:05:18Z"
+}

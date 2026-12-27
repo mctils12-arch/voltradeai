@@ -47,6 +47,9 @@ import { mapPointAircraft } from "./aircraftTiling";
 import { parseRetryAfter } from "./adsbGovernor";
 import { UA } from "./globalSweep";
 import { billingActive } from "./providerCompliance";
+import { legacyCallAllowed } from "./providers/aircraft/index";
+import { providerBudget, type ProviderBudget } from "./providers/aircraft/budget";
+import { noteBackoff, noteRecovered } from "./providers/aircraft/providerEvents";
 import { failoverBackoffMs } from "./sweepFailover";
 import type { AircraftPoint } from "./datacoreArchive";
 import { activeHexes, foldTrackedRows, rawAircraftRows, upstreamBaseMs, type TrackedRegistry } from "./trackedPlanes";
@@ -62,6 +65,8 @@ export const TRACKED_BACKUP_IDLE_POLL_MS = 30_000;
 export const TRACKED_BACKUP_TIMEOUT_MS = 8_000;
 /** the loop's first request, after boot (adsb.lol's first cycle goes at once) */
 export const TRACKED_BACKUP_START_DELAY_MS = 2_000;
+/** how long one tick waits for its turn in adsb.fi's shared budget before it gives the tick up */
+export const TRACKED_BACKUP_BUDGET_WAIT_MS = 5_000;
 /** failures are logged on the 1st and then every this many: loud, not a flood */
 export const TRACKED_BACKUP_LOG_EVERY = 20;
 
@@ -89,6 +94,9 @@ export function trackedBackupOffReason(env: NodeJS.ProcessEnv = process.env): st
   const v = String(env.TRACKED_BACKUP_ENABLED ?? "1").trim().toLowerCase();
   if (v === "0" || v === "false" || v === "off" || v === "no") return "TRACKED_BACKUP_ENABLED=0";
   if (billingActive(env)) return "billing is active: adsb.fi is non-commercial";
+  // commercial mode without a billing signal (AIRCRAFT_MODE=commercial): the
+  // same rule, from the provider registry
+  if (!legacyCallAllowed(TRACKED_BACKUP_PROVIDER, env)) return "commercial mode (AIRCRAFT_MODE=commercial): adsb.fi is non-commercial";
   return null;
 }
 
@@ -120,6 +128,8 @@ export interface TrackedBackupStatus {
   planes_asked: number;
   planes_without_hex: number;
   requests_total: number;
+  /** ticks that sent nothing because adsb.fi's shared budget had no free turn */
+  skipped_budget_total: number;
   ok_total: number;
   failed_total: number;
   consecutive_failures: number;
@@ -139,7 +149,7 @@ export interface TrackedBackupStatus {
   rule: string;
 }
 
-export type TrackedBackupSkip = "off" | "backoff" | "no-hex";
+export type TrackedBackupSkip = "off" | "backoff" | "no-hex" | "budget";
 
 export interface TrackedBackupOutcome {
   /** POSITION fixes only, each tagged provider "adsbfi" */
@@ -175,12 +185,25 @@ export function createTrackedBackup(deps: {
   env?: NodeJS.ProcessEnv;
   now?: () => number;
   timeoutMs?: number;
+  /** adsb.fi's shared request budget (providers/aircraft/budget.ts). The
+   *  backup RESERVES its turn and waits for it (up to
+   *  TRACKED_BACKUP_BUDGET_WAIT_MS): one small request per tick for the
+   *  watched tails must not be starved by the sweep failover. Default: the
+   *  process-wide budget, EXCEPT when `fetchImpl` is injected (tests). */
+  budget?: ProviderBudget | null;
+  /** the wait for a reserved turn (tests inject; default a real, unref'd timer) */
+  sleep?: (ms: number) => Promise<void>;
 } = {}): TrackedBackup {
   const env = deps.env ?? process.env;
+  const budget = deps.budget !== undefined ? deps.budget : (deps.fetchImpl ? null : providerBudget(TRACKED_BACKUP_PROVIDER));
   const fetchImpl = deps.fetchImpl ?? fetch;
   const now = deps.now ?? Date.now;
   const limitMs = deps.timeoutMs ?? TRACKED_BACKUP_TIMEOUT_MS;
-  const c = { requests: 0, ok: 0, failed: 0, fixes: 0, heard: 0 };
+  const c = { requests: 0, ok: 0, failed: 0, fixes: 0, heard: 0, skipped_budget: 0 };
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => {
+    const tm = setTimeout(resolve, ms);
+    (tm as { unref?: () => void }).unref?.();
+  }));
   let failures = 0; // in a row
   let backoffUntil = 0;
   let lastAt: number | null = null;
@@ -222,6 +245,7 @@ export function createTrackedBackup(deps: {
     lastError = error;
     const wait = failoverBackoffMs(status, failures, retryAfterMs);
     backoffUntil = now() + wait;
+    noteBackoff(TRACKED_BACKUP_PROVIDER, "tracked-backup", backoffUntil, error, now());
     if (failures === 1 || failures % TRACKED_BACKUP_LOG_EVERY === 0) {
       console.error(`[tracked-backup] adsb.fi request failed (${error}, ${failures} in a row): waiting ${Math.ceil(wait / 1000)}s`);
     }
@@ -236,6 +260,15 @@ export function createTrackedBackup(deps: {
       const hexes = trackedBackupHexes(registry);
       const url = trackedBackupUrl(hexes);
       if (!url) return none("no-hex", null, null, 0);
+      // adsb.fi's ONE budget, shared with the viewport chain, the gap-fill and
+      // the sweep failover: this tick reserves the next free turn and waits
+      // for it. No turn within the wait (a long queue of viewers' discs):
+      // the tick sends nothing and the next one asks again (10 s or 30 s on).
+      if (budget) {
+        const wait = budget.reserve(nowMs, "tracked-backup", TRACKED_BACKUP_BUDGET_WAIT_MS);
+        if (wait == null) { c.skipped_budget++; return none("budget", null, null, 0); }
+        if (wait > 0) await sleep(wait);
+      }
       c.requests++;
       lastAt = nowMs;
       let status = 0;
@@ -267,6 +300,7 @@ export function createTrackedBackup(deps: {
       const points = mapPointAircraft({ ac: f.positioned }, "ac", TRACKED_BACKUP_PROVIDER) as AircraftPoint[];
       c.ok++;
       failures = 0;
+      noteRecovered(TRACKED_BACKUP_PROVIDER, "tracked-backup", now());
       backoffUntil = 0;
       lastOkAt = now();
       lastStatus = 200;
@@ -293,6 +327,7 @@ export function createTrackedBackup(deps: {
         planes_asked: asked,
         planes_without_hex: registry.planes.filter((tp) => !HEX_RE.test(String(tp.hex ?? "").trim().toLowerCase())).length,
         requests_total: c.requests,
+        skipped_budget_total: c.skipped_budget,
         ok_total: c.ok,
         failed_total: c.failed,
         consecutive_failures: failures,

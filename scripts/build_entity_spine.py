@@ -27,6 +27,8 @@ import csv
 import io
 import json
 import os
+import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
@@ -123,11 +125,23 @@ def previous_hexes(path=OUT):
     return {h.lower() for h in (doc.get("entities") or {})}
 
 
-def fetch_hexes(url):
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        doc = json.load(r)
-    return {h["i"].lower() for h in doc.get("hexes", []) if h.get("i")}
+def fetch_hexes(url, attempts=10, sleep=time.sleep):
+    """After a deploy the route answers 503 + Retry-After until its first
+    archive pass (about 7 min): wait as told (capped at 300 s), at most
+    `attempts` asks, then give up with the server's error."""
+    for n in range(1, attempts + 1):
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                doc = json.load(r)
+            return {h["i"].lower() for h in doc.get("hexes", []) if h.get("i")}
+        except urllib.error.HTTPError as e:
+            if e.code != 503 or n == attempts:
+                raise
+            ra = (e.headers.get("Retry-After") or "") if e.headers else ""
+            wait = min(int(ra), 300) if ra.isdigit() else 60
+            print(f"hexes route warming up (503), ask {n}/{attempts}; asking again in {wait} s")
+            sleep(wait)
 
 
 def main():

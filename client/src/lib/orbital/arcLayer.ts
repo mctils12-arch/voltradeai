@@ -52,7 +52,7 @@ import type {
   Map as MapLibreMap,
 } from 'maplibre-gl';
 import { ARC_GAP } from './orbitArc.js';
-import { VT_PROJ_ELEV_GLSL } from '../glElev.js';
+import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
@@ -138,6 +138,7 @@ export const ARC_VERT_SRC = (prelude: string, define: string): string => `#versi
 ${prelude}
 ${define}
 ${VT_PROJ_ELEV_GLSL}
+${VT_PROJECT_3D_GLSL}
 in vec3 a_pos;    // THIS endpoint: mercX, mercY, altMeters
 in vec3 a_other;  // the segment's OTHER endpoint
 in vec3 a_ext;    // x: side (-1|+1), y: dirSign (+1 start / -1 end), z: widthPx (0 = u_width)
@@ -166,8 +167,8 @@ void main() {
     }
   }
 #endif
-  vec4 self = projectTileFor3D(a_pos.xy, vtProjElev(a_pos.z, a_pos.y));
-  vec4 other = projectTileFor3D(a_other.xy, vtProjElev(a_other.z, a_other.y));
+  vec4 self = vtProject3D(a_pos.xy, a_pos.z);
+  vec4 other = vtProject3D(a_other.xy, a_other.z);
   // screen-space segment direction, consistent start→end for the whole
   // quad via a_ext.y; abs(w) guards a behind-camera endpoint from
   // flipping the ribbon inside out.
@@ -349,7 +350,8 @@ export class ArcLayer implements CustomLayerInterface {
       gl.uniform4f(this.uProjClip,
         pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
     }
-    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, pd.projectionTransition);
+    // B1: MapLibre's own globeness through the globe→mercator band (glElev)
+    if (this.uProjTrans) gl.uniform1f(this.uProjTrans, customLayerTransition(this.map, pd));
     if (this.uProjFallback) gl.uniformMatrix4fv(this.uProjFallback, false, pd.fallbackMatrix);
 
     if (this.uWidth) gl.uniform1f(this.uWidth, this.defaultWidthPx);

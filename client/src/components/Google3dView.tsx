@@ -1,0 +1,180 @@
+// GOOGLE 3D: Google's Photorealistic 3D Tiles, full screen, opened from the map at the place it
+// shows and closed back to the place it ends on. A view of its own, not a layer: Google's imagery
+// is never mixed with another provider's map, and its logo text and data providers stay on screen.
+// Owner only (the server's gate). lib/google3d holds the requests and their cost rules.
+//
+// Law I: one callback on the shared frame loop; the camera is the controls' own damped motion.
+// Law IV: tile memory is capped below, and closing disposes the tiles, the decoder and the context.
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { MathUtils, PerspectiveCamera, Raycaster, Scene, Vector2, Vector3, WebGLRenderer, Color } from "three";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { GlobeControls, TilesRenderer } from "3d-tiles-renderer/three";
+import { GLTFExtensionsPlugin, TilesFadePlugin } from "3d-tiles-renderer/three/plugins";
+import { Copyrights, GOOGLE_ROOT, google3dFetch, rangeForZoom, zoomForRange } from "@/lib/google3d";
+import { surfacePixelRatio } from "@/lib/deviceTier";
+import { frameCore, PRIORITY } from "@/render/frameCore";
+import "./google3dView.css";
+
+export interface Place { lat: number; lng: number; zoom: number; bearing: number }
+
+const MB = 1024 * 1024;
+const PITCH_DEG = 58; // from straight down: high enough to see roofs, low enough to see walls
+
+export default function Google3dView({ start, onClose }: { start: Place; onClose: (p: Place | null) => void }) {
+  const holder = useRef<HTMLDivElement>(null);
+  const whereRef = useRef<() => Place | null>(() => null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const [problem, setProblem] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [credits, setCredits] = useState("");
+
+  useEffect(() => {
+    const el = holder.current!;
+    let renderer: WebGLRenderer;
+    try { renderer = new WebGLRenderer({ antialias: surfacePixelRatio() < 2, powerPreference: "high-performance" }); }
+    catch { setProblem("This device could not start 3D graphics."); return; }
+    const small = renderer.capabilities.maxTextureSize < 8192 || Math.min(el.clientWidth, el.clientHeight) < 700;
+    renderer.setPixelRatio(Math.min(surfacePixelRatio(), small ? 1.5 : 2));
+    el.appendChild(renderer.domElement);
+
+    const scene = new Scene();
+    scene.background = new Color(0x9cc3e6);
+    const camera = new PerspectiveCamera(50, 1, 1, 1e8);
+    const tiles = new TilesRenderer(GOOGLE_ROOT);
+    tiles.errorTarget = small ? 28 : 16;
+    tiles.lruCache.maxBytesSize = (small ? 256 : 768) * MB;
+    tiles.lruCache.minBytesSize = (small ? 180 : 560) * MB;
+    tiles.downloadQueue.maxJobsPerOrigin = 8; // Law II: at most 8 in flight
+
+    const draco = new DRACOLoader().setDecoderPath("/draco/");
+    const copyrights = new Copyrights();
+    let creditsDirty = false;
+    tiles.registerPlugin({ name: "VOLTRADE_GOOGLE_PROXY", fetchData: google3dFetch(fetch.bind(window), setProblem) });
+    tiles.registerPlugin(new GLTFExtensionsPlugin({ dracoLoader: draco }));
+    tiles.registerPlugin(new TilesFadePlugin({ fadeDuration: 200 }));
+    tiles.addEventListener("tile-visibility-change", (ev: unknown) => {
+      const e = ev as { visible: boolean; tile?: { engineData?: { metadata?: { asset?: { copyright?: string } } } } };
+      copyrights.change(e.tile?.engineData?.metadata?.asset?.copyright, e.visible ? 1 : -1);
+      creditsDirty = true;
+    });
+    scene.add(tiles.group);
+
+    const controls = new GlobeControls(scene, camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.setEllipsoid(tiles.ellipsoid, tiles.group);
+    tiles.setCamera(camera);
+
+    // the camera looks at the map's centre along the map's bearing
+    const ell = tiles.ellipsoid;
+    const east = new Vector3(), north = new Vector3(), up = new Vector3(), target = new Vector3(), dir = new Vector3();
+    const place = (groundM: number) => {
+      const lat = MathUtils.degToRad(start.lat), lon = MathUtils.degToRad(start.lng), brg = MathUtils.degToRad(start.bearing);
+      const range = rangeForZoom(start.zoom, start.lat, el.clientHeight), tilt = MathUtils.degToRad(PITCH_DEG);
+      ell.getEastNorthUpAxes(lat, lon, east, north, up);
+      ell.getCartographicToPosition(lat, lon, groundM, target);
+      dir.copy(north).multiplyScalar(Math.cos(brg)).addScaledVector(east, Math.sin(brg));
+      camera.position.copy(target).addScaledVector(up, range * Math.cos(tilt)).addScaledVector(dir, -range * Math.sin(tilt));
+      camera.up.copy(up);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+    };
+    // ground height is unknown until tiles arrive: start from sea level, then settle once on the real ground
+    place(0);
+    let touched = false, settled = false;
+    const onTouch = () => { touched = true; };
+    renderer.domElement.addEventListener("pointerdown", onTouch);
+    renderer.domElement.addEventListener("wheel", onTouch, { passive: true });
+    const ray = new Raycaster();
+    const groundUnder = (lat: number, lon: number): number | null => {
+      const from = new Vector3(), n = new Vector3();
+      ell.getCartographicToPosition(lat, lon, 9000, from);
+      ell.getCartographicToNormal(lat, lon, n);
+      ray.set(from, n.negate());
+      const hit = ray.intersectObject(tiles.group, true)[0];
+      return hit ? 9000 - hit.distance : null;
+    };
+    tiles.addEventListener("tiles-load-end", () => {
+      setReady(true);
+      if (settled || touched) return;
+      const g = groundUnder(MathUtils.degToRad(start.lat), MathUtils.degToRad(start.lng));
+      if (g != null) { settled = true; place(g); }
+    });
+    tiles.addEventListener("load-error", (e: unknown) => { if ((e as { tile?: unknown }).tile == null) setProblem((p) => p ?? "Google 3D did not load. Check your connection and try again."); });
+
+    whereRef.current = () => {
+      const c = { lat: 0, lon: 0, height: 0 } as { lat: number; lon: number; height: number };
+      ray.setFromCamera(new Vector2(0, 0), camera);
+      const hit = ray.intersectObject(tiles.group, true)[0];
+      if (!hit) return null;
+      ell.getPositionToCartographic(hit.point, c);
+      const lat = MathUtils.radToDeg(c.lat);
+      ell.getEastNorthUpAxes(c.lat, c.lon, east, north, up);
+      camera.getWorldDirection(dir);
+      return { lat, lng: MathUtils.radToDeg(c.lon), zoom: zoomForRange(hit.distance, lat, el.clientHeight),
+        bearing: MathUtils.radToDeg(Math.atan2(dir.dot(east), dir.dot(north))) };
+    };
+
+    const size = () => {
+      const w = Math.max(1, el.clientWidth), h = Math.max(1, el.clientHeight);
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      tiles.setResolutionFromRenderer(camera, renderer);
+    };
+    size();
+    const ro = new ResizeObserver(size);
+    ro.observe(el);
+
+    let creditsAt = 0;
+    const off = frameCore().register((dt, now) => {
+      controls.update(Math.min(dt, 64) / 1000);
+      camera.updateMatrixWorld();
+      tiles.update();
+      renderer.render(scene, camera);
+      if (creditsDirty && now - creditsAt > 500) { creditsAt = now; creditsDirty = false; setCredits(copyrights.toString()); }
+    }, PRIORITY.RENDER, { label: "google3d" });
+
+    return () => {
+      off();
+      ro.disconnect();
+      whereRef.current = () => null;
+      controls.dispose();
+      tiles.dispose();
+      draco.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      renderer.domElement.remove();
+    };
+  }, [start]);
+
+  // the phone's Back button and Escape close the view instead of leaving the map
+  useEffect(() => {
+    const close = () => closeRef.current(whereRef.current());
+    window.history.pushState({ ...window.history.state, vtGoogle3d: true }, "");
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    window.addEventListener("popstate", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("popstate", close);
+      window.removeEventListener("keydown", onKey);
+      if (window.history.state?.vtGoogle3d) window.history.back();
+    };
+  }, []);
+
+  return createPortal(
+    <div className="vt-g3d" role="dialog" aria-label="Google 3D view" data-vt-google3d={problem ? "refused" : ready ? "ready" : "loading"}>
+      <div className="vt-g3d-canvas" ref={holder} />
+      <button type="button" className="vt-g3d-close" onClick={() => onClose(whereRef.current())} aria-label="Close 3D and go back to the map">✕ Map</button>
+      {problem ? (
+        <div className="vt-g3d-msg" role="alert"><b>3D is not available</b><span>{problem}</span></div>
+      ) : !ready ? (
+        <div className="vt-g3d-load" role="status">Loading Google 3D…</div>
+      ) : null}
+      <div className="vt-g3d-credit"><b translate="no">Google Maps</b>{credits && <span>{credits}</span>}</div>
+    </div>,
+    document.body,
+  );
+}

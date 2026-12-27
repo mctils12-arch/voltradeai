@@ -67,5 +67,10 @@ test("phone: the sheet sits above the status bar; the Legend pill and north-lock
   assert.ok(flat.includes("@media (max-width: 639px) { .vt-timescrub-panel { bottom: 46px; }"));
   assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float { left: 64px; top: 12px; bottom: auto; }'));
   assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"] .vt-nav-fab { top: 68px; bottom: auto; }'));
-  assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px; }'));
+  // 2026-12-17: was "{ top: 56px; }". A phone's HISTORICAL badge is 44 px tall now (12-56 px, the search field's
+  // box; it was about 37 px and lay over the layers button), so the pill docks 12 px under it, at 68 px, in the row
+  // of the two round buttons, and its open body is 12 px shorter to end where it did (24 px above the sheet).
+  assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 68px; }'));
+  assert.ok(flat.includes('.vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:has(.vt-legend-body) { max-height: calc(42% - 138px); }'));
+  assert.equal(138 - 68, 126 - 56, "the open Legend still ends where it ended under the shorter badge");
 });
