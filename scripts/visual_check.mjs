@@ -20993,7 +20993,8 @@ async function main() {
         // popover without touching the map or navigating
         // (the bar is put away over the map since 2026-12-27: its own button brings it back for this step)
         await page.evaluate(() => { if (document.body.dataset.vtBanner === "hidden") document.querySelector("[data-vt-banner-toggle]")?.click(); });
-        await page.waitForTimeout(400);
+        await page.waitForFunction(() => [...document.querySelectorAll(".desktop-nav, .mobile-top-bar")].some((b) => b.offsetHeight > 0 && b.getBoundingClientRect().top > -0.5), null, { timeout: 4000 }).catch(() => {});
+        await page.waitForTimeout(100);
         const outside = await page.evaluate(() => {
           for (const fx of [0.5, 0.42, 0.6, 0.35, 0.7]) {
             const x = Math.round(innerWidth * fx), y = 22;
@@ -21009,7 +21010,8 @@ async function main() {
           if (!(await popOpen())) failures.push(pre + "the popover did not reopen after Escape");
           // (the press on the gear put the bar away again)
           await page.evaluate(() => { if (document.body.dataset.vtBanner === "hidden") document.querySelector("[data-vt-banner-toggle]")?.click(); });
-          await page.waitForTimeout(300);
+          await page.waitForFunction(() => [...document.querySelectorAll(".desktop-nav, .mobile-top-bar")].some((b) => b.offsetHeight > 0 && b.getBoundingClientRect().top > -0.5), null, { timeout: 4000 }).catch(() => {});
+          await page.waitForTimeout(100);
           await pressAt(outside.x, outside.y);
           if (await popOpen()) failures.push(pre + "a press outside did not close the popover");
           const f = await focusOn();
