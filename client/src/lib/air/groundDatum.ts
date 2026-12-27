@@ -60,3 +60,22 @@ export function holdGroundZ(
   }
   return { g: resolved.g, held: false };
 }
+
+/** How far from the last known ground height it still stands in (degrees). */
+export const GROUND_HOLD_DEG = 0.5;
+
+/** THE GROUND UNDER A MOVING POINT, HELD ACROSS A TILE EDGE. On the flat map a
+ *  plane is drawn at its height above the ground, and that ground comes from
+ *  elevation tiles. Each time the selected plane crossed into a tile still on
+ *  its way the ground read as 0, so the plane, the end of its curtain and the
+ *  camera on it stepped up by the terrain's height (1,600 m over Denver) and
+ *  back down when the tile landed. The last known height stands in instead
+ *  while it is near; with none, 0 as before. One instance per moving thing. */
+export class GroundHold {
+  private last: { lon: number; lat: number; g: number } | null = null;
+  read(lon: number, lat: number, g: number | null): number {
+    if (g != null && Number.isFinite(g)) { this.last = { lon, lat, g }; return g; }
+    const l = this.last;
+    return l && Math.abs(l.lat - lat) <= GROUND_HOLD_DEG && Math.abs(l.lon - lon) <= GROUND_HOLD_DEG ? l.g : 0;
+  }
+}

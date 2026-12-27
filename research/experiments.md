@@ -127242,3 +127242,30 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 (Sun, market closed) [REPAIR] — T-CLIENT (client/src/components/MapNavCluster.tsx, FlightProfilePanel.tsx, pages/datamap.tsx, index.css, lib/planeCamera.ts new, lib/twoFinger.ts new, lib/air/trackModel.ts, flightTrackLayer.ts, fleetModel.ts, groundDatum.ts, lib/planeCardActions.ts, selectionCamera.ts) + shared (lib/panelArbiter.ts, ci/counter_baseline.txt + test_ts_code_only.py tightened 474 -> 466, package.json) — THE FOLLOWED PLANE STAYS IN FRAME, ITS TRAIL KEEPS ITS COLOURS, AND THE TIMELINE AND CARD STOP TAKING EACH OTHER'S ROOM (v1.0.1808)
+OWNER (Aug 11, Dec 8): the coloured curtain glitches on pan, zoom and tilt and should not change; card details hidden; the altitude/time panel should sit at the bottom without covering the scale; a selected plane stays in frame while zooming and is not jumpy up close; "past fixes overlap".
+AUTHORIZATION: owner directive 2026-12-27 to keep fixing the site. Draft with `manual-review`; only the owner merges.
+MEASURED ON PRODUCTION FIRST (v1.0.1793/1794, a real cruising flight, window 1280x529):
+- Follow on, tilt 55: zooming z9.2 -> z10.8 moved the plane's tag from y 137 to y -82, then off the page.
+- The same flight's curtain was teal on one read and violet on the next.
+- The scale line was hidden for as long as a flight's timeline was open; the card kept about 50 px of readings.
+- ALREADY FIXED, left alone: the timeline minimizes to the bottom and its arrow works; card text does not bleed onto the map; the trail stays joined to the plane on turn and tilt; scrubbing and LIVE work.
+ROOT CAUSES:
+1. The follow gave the map the plane's height as the centre's `elevation`. MapLibre's globe matrices (`vertical_perspective_transform._calcMatrices`) never read it, so the camera orbited the plane's shadow; the closer the zoom, the more pixels the height is worth. Now the view axis is made to pass through the plane and the map centre is the ground point behind it (lib/planeCamera.ts). No elevation is passed.
+2. Two camera writers: a 300 ms fallback in datamap.tsx recentred the shadow whenever a frame ran late, against the rig. Removed.
+3. The rig chased the plane with a lag, which shook at close zoom. The lock is now exact; a replay jump glides.
+4. Every follow write cancels MapLibre's own pinch. While following, the rig reads two fingers itself (lib/twoFinger.ts).
+5. Curtain colours were stretched over each flight's own lowest and highest fix, so a 75 ft wobble at cruise recoloured the whole trail. The domain is fixed, 0 to 12,500 m, one scale for one plane and the fleet, and the legend states it.
+6. Plane and curtain stepped at terrain-tile edges (one bad ground read moved both): GroundHold.
+7. Card room was computed twice, by cardRoomAbove and by the arbiter; on a short wide window the panel now docks beside the card and takes none of its height (panelBesideCard).
+8. The arbiter hid the scale line; it now moves to the nearest clear spot (`move`, `fit`).
+9. With the timeline open the lower 197 px of a 473 px map are covered, and the middle of the canvas put the followed plane under the Legend. The follow now centres on what is left above the panel (stepCover; map padding, given back on release without moving the picture).
+ALSO: the timeline's Zulu clock ticks with the local one; dragging it no longer selects text; at most about five grid lines; a full-size minimize button; the edge arrow no longer points at a plane that is in view.
+PRIOR: none was written down before the tests ran, so none is claimed.
+TESTS: planeCamera.test.ts projects through a replica of MapLibre's globe matrices and through the installed MapLibre's own GlobeTransform (the plane within 1.5 px of centre at every zoom, tilt, bearing, latitude and covered strip tried), twoFinger.test.ts, and new cases in the flight track, ground, card, arbiter, selection and timeline suites.
+TRIED ON THE LIVE MAP: the new camera run inside a production tab held the plane at y 216 to 221 from z9.9 to z11.7 and through a tilt to 71. That is the live page plus this change's camera, NOT this build.
+NOT TRIED: a pinch on a real phone; the visual harness (no browser in this environment).
+BUILT ON #2186 (satellite camera): its branch is this one's base. The rig stands down while a satellite is locked; a plane follow's lock is dropped there too.
+SHARED CODE: panelArbiter.ts is used by every map panel; only the scale line's rule changed.
+STARVED: no.
