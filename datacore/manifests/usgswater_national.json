@@ -1,0 +1,24 @@
+{
+ "stream": "usgswater_national",
+ "storage": "volume gzip JSON <archive>/usgswater_national/latest.json.gz (latest snapshot; overwritten each poll)",
+ "written_by": "server/usgsWaterNational.ts saveSnapshot",
+ "source": "USGS Water Data OGC API latest-continuous (api.waterdata.usgs.gov), keyless",
+ "license": "USGS data are public domain (U.S. Government work). Provisional readings subject to revision. Attribution: 'Data courtesy U.S. Geological Survey'.",
+ "attribution": "U.S. Geological Survey (USGS)",
+ "schema_version": 1,
+ "field_map": {
+  "at": "our fetch time (ms epoch)",
+  "meta_at": "when site names were last read (ms epoch) or null",
+  "rows": "positional: [site, name, lon, lat, flowCfs, flowT, stageFt, stageT, provisional 0|1, corridor 0|1, siteType]; times are epoch seconds; null where the site does not publish that parameter or its reading is over 7 days old"
+ },
+ "confidence_model": "Provisional readings as published, flagged per row. The corridor gauges' append-only history stays in the usgswater stream.",
+ "geo_fields": [
+  "rows[2] lon",
+  "rows[3] lat"
+ ],
+ "entity_key": "site (rows[0])",
+ "sentiment": null,
+ "started": "2026-12-27",
+ "cadence": "server poll; one national snapshot per server",
+ "_note": "Universal archive envelope (approved 2026-07-04): dataset-level manifest. NOT append-only: one file holding the latest state, overwritten in place, so a deploy can serve the last good reading at once (Law V). No history is kept beyond what field_map says; do not read this directory as a time series."
+}
