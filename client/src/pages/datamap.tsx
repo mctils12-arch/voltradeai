@@ -124,6 +124,7 @@ import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiColli
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
+import { isPhoneViewport } from "@/lib/phoneViewport";
 import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
 import { TERRAIN_BAKE, applyTerrainBakeQuality, bakeNotice, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
@@ -3295,7 +3296,7 @@ export default function DataMapPage() {
   const [legendOpen, setLegendOpen] = useState<boolean>(() => {
     const saved = getPanelPrefs("legend-float").min;
     if (saved != null) return !saved;
-    return typeof window !== "undefined" ? window.innerWidth >= 768 : true;
+    return !isPhoneViewport();
   });
   // collapse state persists (panelLayout min flag), spot remembered via drag
   const setLegendOpenPersist: React.Dispatch<React.SetStateAction<boolean>> = useCallback((v) => {
