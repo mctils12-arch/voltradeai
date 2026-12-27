@@ -127214,7 +127214,19 @@ MONETIZATION TRIPWIRE (re-run this session, as the rule requires before a billin
 DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a webhook can flip a tier and `requirePro` sees it. Checkout from the site still fails (401) until the mount-order fix; the sandbox end-to-end test stays blocked on that and on the tripwire.
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
-## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PRODUCT] — map files that have not changed are no longer asked for or downloaded again; an optional store on the visitor's device keeps terrain, Moon and layer tiles too (v1.0.1797)
+
+## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
+ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
+FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
+CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
+ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
+AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
+CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+ROLLBACK: revert.
+STARVED: no.
+## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PRODUCT] — map files that have not changed are no longer asked for or downloaded again; an optional store on the visitor's device keeps terrain, Moon and layer tiles too (v1.0.1808)
 TERRITORY: tile and data DELIVERY only: server/static.ts, server/tilesR2Proxy.ts, new server/fileVersions.ts; script/build.ts, script/fileVersions.ts, script/precompress.ts, vite.config.ts; client/src/lib/deviceStore/*, client/src/lib/fileVersions.ts, client/src/sw.ts, tilePath.ts; one row in Map settings (components/DeviceStoreRow.tsx). Address-only edits (`versioned(...)`) at 9 fetches in datamap.tsx, 3 in celestial/spaceAssets.ts, 3 in seafloorV2.ts. No trading code, no frozen path.
 WHY: the owner asked for faster tiles on phone and computer and a lower Railway bill, with the visitor's own storage as one idea to weigh. Full measurements, options and limits: research/device_tile_store_2026-12-27.md.
 MEASURED FIRST: 77% of this service's bill is memory; visitors downloaded 0.52 GB in 7 days (cents). So this change is for speed. Static map files were sent max-age=0 with a date tag that every release changes; Chrome on Windows kept no vector tile (pmtiles sets no-store there); AWS terrain tiles carry no Cache-Control; text files were compressed again on every request.
