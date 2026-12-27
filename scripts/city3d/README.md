@@ -21,6 +21,19 @@ In an empty working folder with the area's `area.json` (needs numpy, scipy, pill
 - Wall colour and windows are estimated everywhere (27 towers have their real colour set by hand).
 - The county gives no reuse terms for its outlines beyond a no-warranty notice: ask before selling this.
 
+## A place from open outlines: New York and London
+
+    python3 open_buildings.py new-york --cache FOLDER     # about 2 minutes; also: london
+
+One command, no laser scan and no rented server: Overture Maps buildings and building parts (mostly OpenStreetMap, ODbL,
+so `o` files only), read from its public bucket, on the ground of the AWS Terrain Tiles. To add a place, give it a box and
+wall colours in `PLACES` there, and its box and note in `PLACES` in `client/src/lib/city3d/regions.ts`.
+
+- New York, 215,188 buildings: 96% have a height in the source. London, 193,149: 15% have a height, 38% a floor count
+  (3.3 m a floor), 47% neither: those get the middle height of the eight nearest known buildings of their size.
+- Setbacks, spires and domes are there where OpenStreetMap has building parts. Pointed and round roofs are drawn in steps.
+- Wall colour and windows are estimated, except where the source gives a colour or material. No roof photos, no trees.
+
 ## A whole country: the Netherlands
 
 `run_country.sh nl` builds every map tile on a rented server and uploads it to the tiles bucket under `city3d/nl/`. Buildings

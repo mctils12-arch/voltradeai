@@ -127254,3 +127254,15 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 (map wish list, owner-asked; ~17:25 ET) [PRODUCT] — New York and London stand in 3D, as solid buildings from open outlines (scripts/city3d/open_buildings.py, client/src/lib/city3d/regions.ts) (v1.0.1809)
+WHY: solid 3D cities beyond Charlotte are on Mike's wish list since July; earlier New York work was splats at 7 MB for one tile, or needed a rented GPU.
+PRIOR (stated before building): 80% that Overture's outlines, parts and heights in the existing VTB2 format look right with no renderer change; 60% that both cities fit under the 60 MB test limit with Charlotte.
+BUILT: one command a city. Overture Maps buildings 2026-12-16 (mostly OpenStreetMap, ODbL) -> "o" tiles on AWS Terrain Tiles ground. New York 215,188 buildings in 316 tiles, 8.0 MB; London 193,149 in 308 tiles, 6.7 MB; the folder is 57.3 MB of the 60 the test allows, so a fourth city belongs in the tiles bucket, not the repo.
+HEIGHTS: New York 96% from the source. London 15% from the source, 38% floors x 3.3 m, 47% neither: the middle height of the eight nearest known buildings of the same size. The settings row says so while London is on screen.
+SEEN IN A REAL BROWSER before release (Chrome on a laptop, 1280x529, the live site's own address, this branch's build): Midtown, Lower Manhattan, the City, Westminster. Median frame while turning 30 to 35 ms, first look 47 ms while tiles load; Charlotte in the same session 31 ms.
+FOUND THERE AND FIXED: the London Eye was a solid wall 136 m high (its outline filled the gap between its parts). An outline now fills only up to its lowest part, and a tower with an undrawn foot gets a 20 m podium. Old civic and religious buildings no longer get glass walls.
+NOT IN IT: roof photos, trees, gabled roofs where the source does not tag them, real wall colours beyond the few the source gives.
+CHECKED: test_open_buildings.py 8, lib/city3d 23, every tile read back by the page's own reader.
+ROLLBACK: revert; or delete the two cities' tiles from client/public/city3d/index.json.
+STARVED: no.

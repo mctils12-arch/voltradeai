@@ -1,0 +1,77 @@
+"""Tests for scripts/city3d/open_buildings.py (3D city tiles from Overture Maps buildings)."""
+import gzip
+import os
+import struct
+import sys
+
+import numpy as np
+import pytest
+
+shapely = pytest.importorskip("shapely")
+pytest.importorskip("scipy")
+from shapely.geometry import box  # noqa: E402
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts", "city3d"))
+import open_buildings as B  # noqa: E402
+
+D = 1e-4  # about 11 m
+
+
+def row(id, x0, y0, x1, y1, **k):
+    return {"id": id, "geometry": shapely.to_wkb(box(x0 * D, y0 * D, x1 * D, y1 * D)), **k}
+
+
+def drawn(buildings, parts):
+    return {b["id"]: [(a, t) for _, _, a, t in draw] for b, _, draw in B.shapes(buildings, parts)[0]}
+
+
+def test_height_then_floors_then_a_guess():
+    assert B.height_of({"height": 50.0, "num_floors": 3}) == (50.0, "height")
+    assert B.height_of({"height": None, "num_floors": 10}) == (34.0, "floors")
+    assert B.height_of({"height": 0, "num_floors": 0}) == (None, "guess")
+
+
+def test_a_guess_is_the_middle_of_the_near_known_ones_of_its_size():
+    xy = np.array([[i * 20.0, 0] for i in range(12)] + [[9000.0, 0]])
+    h = B.guess_heights(xy, [300] * 13, [10.0] * 5 + [None] + [12.0] * 6 + [None])
+    assert 10 <= h[5] <= 12 and h[12] == 12.0, "nothing near: the middle of all of its size"
+
+
+def test_parts_replace_the_outline_when_they_fill_it():
+    b = row("a", 0, 0, 10, 10, height=100.0)
+    got = drawn([b], [row("p", 0, 0, 10, 10, height=40.0, building_id="a"), row("q", 3, 3, 6, 6, height=100.0, min_height=40.0, building_id="a")])
+    assert got["a"] == [(0, 40.0), (40.0, 100.0)]
+
+
+def test_a_tower_whose_foot_is_not_drawn_gets_a_podium_not_a_block_of_its_own_height():
+    got = drawn([row("a", 0, 0, 10, 10, height=200.0)], [row("p", 0, 0, 5, 10, height=200.0, building_id="a")])
+    assert got["a"] == [(0, 200.0), (0, B.PODIUM_M)]
+
+
+def test_a_wheel_on_legs_is_not_a_wall():
+    got = drawn([row("eye", 0, 0, 10, 1, height=136.5, min_height=1.5)], [row("p", 0, 0, 1, 1, height=60.0, min_height=50.0, building_id="eye"),
+                                                                            row("q", 0, 0, 1, 1, height=5.0, min_height=1.5, building_id="eye")])
+    assert max(t for a, t in got["eye"] if a == 0) == 1.5
+
+
+def test_a_spire_gets_narrower_and_ends_at_its_height():
+    s = B.slices(box(0, 0, 10, 10), 20, 50, "pyramidal", 20)
+    assert s[0][1:3] == (20, 30) and s[-1][2] == 50
+    assert all(a[0].area >= b[0].area and a[2] == pytest.approx(b[1]) for a, b in zip(s, s[1:]))
+    (p, lo, eave, ridge), = B.slices(box(0, 0, 5, 12), 0, 8, "gabled", 2)
+    c = list(p.exterior.coords)
+    assert (lo, eave, ridge) == (0, 6, 8) and abs(c[1][1] - c[0][1]) == 12, "the ridge runs along the long side"
+
+
+def test_colours_are_read_and_kept_off_the_extremes():
+    assert B.rgb("nonsense") is None and B.rgb("#12345g") is None
+    assert max(B.rgb("#ffffff")) < 230 and min(B.rgb("black")) > 40 and B.rgb("#a04438") == B.rgb("red")
+
+
+def test_a_tile_has_the_length_its_header_says():
+    face = (np.array([200, 100, 50]), .5, (1, 2, 3), 1, 7)
+    rings = [np.array([[0, 0], [320, 0], [320, 320], [0, 320]])]
+    raw = gzip.decompress(B.pack([(-3, 12, 0, 5, face, rings)] * 2, np.zeros((B.NG, B.NG)), 1e-8))
+    magic, n, _, _, parts, nr, pts = struct.unpack("<4sHHdIII", raw[:28])
+    assert (magic, n, parts, nr, pts) == (b"VTB2", 33, 2, 2, 8)
+    assert len(raw) == 28 + n * n * 2 + parts * 18 + nr * 2 + pts * 4

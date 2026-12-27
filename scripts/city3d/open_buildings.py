@@ -30,7 +30,7 @@ RELEASE = "2026-12-16.0"
 BUCKET = "overturemaps-us-west-2"
 DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
 RR, ZN, NG = 20037508.342789244, 2 ** 15, 33
-FLOOR_M, BURY_M = 3.3, 3.0
+FLOOR_M, BURY_M, PODIUM_M = 3.3, 3.0, 20
 # west, south, east, north; pal: wall colours by height class
 PLACES = {
     "new-york": {
@@ -143,14 +143,15 @@ def look(pal, r, h, area, q):
     """Wall colour, glass share, glass colour and window style: the source's own colour or material when it has one, else estimated."""
     mat = (r.get("facade_material") or "").lower()
     own = rgb(r.get("facade_color")) or rgb(MATERIAL.get(mat))
-    era = 0 if h < 24 else 1 if h < 80 or q % 3 == 0 else 2
+    old = r.get("subtype") in ("religious", "civic") or r.get("class") in ("castle", "palace", "monument", "museum", "library")
+    era = 0 if h < 24 or (old and mat != "glass") else 1 if h < 80 or q % 3 == 0 else 2
     if mat == "glass":
         era = 2
     if size_class(area) == 0 and h < 5:
         era = 3
     if r.get("subtype") in ("industrial", "transportation") and h < 20:
         era = 3
-    c = np.array(own or rgb(pal["low" if h < 24 else "mid" if h < 80 else "tall"][q % 8]), float)
+    c = np.array(own or rgb(pal["low" if h < 24 else "mid" if h < 80 or old else "tall"][q % 8]), float)
     c = np.clip(c + ((q >> 8) % 17 - 8), 0, 255)
     share = {0: .28, 1: .42, 2: .78 if mat == "glass" or q % 2 else .58, 3: 0}[era]
     return c, share, ((78, 86, 94), (88, 98, 106), (100, 126, 146), (90, 96, 100))[era], era, (q >> 16) % 256
@@ -244,8 +245,12 @@ def shapes(buildings, parts):
                 if z0 < 1:
                     low.append((g, top))
         covered = shapely.union_all([g for g, _ in low]).intersection(flat[i]).area / max(flat[i].area, 1) if low else 0
-        if covered < .75:  # the parts leave a gap: the whole outline up to the lowest of them fills it
-            draw.append((b, flat[i], b.get("min_height") or 0, min([h[i]] + [t for _, t in low])))
+        if covered < .75:  # the parts leave a gap: the whole outline fills it, up to the lowest part (a wheel or a gantry stays open)
+            top = min([h[i]] + ([t for _, t in low] or [z for _, _, z, _ in draw]))
+            if low and top > 40 and covered > .3:
+                top = PODIUM_M  # a tower is drawn and its foot is not: a typical podium, never the tower's height
+            if top > .5:
+                draw.append((b, flat[i], 0 if draw else b.get("min_height") or 0, top))
         out.append((b, flat[i], draw))
     return out, how, k
 

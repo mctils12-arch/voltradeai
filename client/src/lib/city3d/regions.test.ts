@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { originAt } from "./camera.ts";
 import { memoryFor, vramBudget } from "./cityLayer.ts";
-import { REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
+import { PLACES, placeAbout, REGIONS, RegionTiles, regionAt, type Region } from "./regions.ts";
 import type { GridIndex } from "./worldGrid.ts";
 
 const tile = (lng: number, lat: number): [number, number] => { const o = originAt(lng, lat); return [Math.floor(o.x * 2 ** 15), Math.floor(o.y * 2 ** 15)]; };
@@ -52,4 +53,16 @@ test("a country that is not built is quiet and rarely asked about; a real failur
 
 test("the city's graphics memory: a phone gets less than the phone budget of the Rendering Law, a computer the declared one", () => {
   assert.ok(memoryFor(true) <= 256e6 && memoryFor(false) === vramBudget * 1e6 && vramBudget <= 768);
+});
+
+test("New York and London: every tile with only open outlines says so in the settings row, and no other tile does", () => {
+  const { tiles } = JSON.parse(readFileSync(new URL("../../../public/city3d/index.json", import.meta.url), "utf8")) as GridIndex;
+  let open = 0;
+  for (const [key, t] of Object.entries(tiles)) {
+    const [x, y] = key.split("/").map(Number), only = !!t.o && !t.b && x !== 9013 && !(x > 9013 && x < 9040);
+    if (only) { open++; assert.match(placeAbout(x, y), /OpenStreetMap/, key); } else assert.equal(placeAbout(x, y), "", key);
+  }
+  assert.ok(open > 600, `${open}`);
+  assert.match(placeAbout(...tile(-73.9857, 40.7484)), /^New York/); assert.match(placeAbout(...tile(-0.1246, 51.5007)), /^London/); assert.equal(placeAbout(...tile(-80.8431, 35.2271)), "");
+  assert.equal(PLACES.length, 2);
 });
