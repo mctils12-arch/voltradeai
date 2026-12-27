@@ -18,6 +18,7 @@
 // feature and vertex count and says so.
 
 import { fmtAcres, getUnits, splitUnit, type UnitSystem } from "./units";
+import { fmtDateTime, type ClockOpts } from "./timeDisplay";
 
 export type PerimType = "WF" | "RX" | "other";
 export const PERIM_TYPE_ORDER: readonly PerimType[] = ["WF", "RX", "other"];
@@ -166,8 +167,8 @@ export function agoWords(iso: string | null | undefined, now: number = Date.now(
   return `${Math.round(h / 24)} d ago`;
 }
 const day = (iso: string | null | undefined): string | null => (iso ? iso.slice(0, 10) : null);
-const stamp = (iso: string | null | undefined): string | null =>
-  iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : null;
+const stamp = (iso: string | null | undefined, clock: ClockOpts): string | null =>
+  iso ? fmtDateTime(Date.parse(iso), clock) : null;
 
 export const NOT_PUBLISHED = "not published";
 
@@ -178,7 +179,7 @@ export interface PerimCard {
 }
 
 /** The click card for the perimeter at index `i` of the served response. */
-export function perimeterDetail(i: number, d: PerimResponse | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits()): PerimCard | null {
+export function perimeterDetail(i: number, d: PerimResponse | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits(), clock: ClockOpts = {}): PerimCard | null {
   const p = d?.features?.[i]?.properties;
   if (!p) return null;
   const t = perimType(p.type);
@@ -199,9 +200,9 @@ export function perimeterDetail(i: number, d: PerimResponse | null | undefined, 
   add("Mapped area (polygon)", p.gis_acres != null ? fmtAcres(p.gis_acres, units) : null);
   add("Reported incident size", p.reported_acres != null ? fmtAcres(p.reported_acres, units) : null);
   add("Percent contained", p.pct_contained != null ? `${p.pct_contained}%` : null);
-  add("Discovered", stamp(p.discovered));
-  add("Perimeter mapped", p.perimeter_at ? `${stamp(p.perimeter_at)}${age ? ` (${age})` : ""}` : null);
-  add("Record current as of", stamp(p.updated_at));
+  add("Discovered", stamp(p.discovered, clock));
+  add("Perimeter mapped", p.perimeter_at ? `${stamp(p.perimeter_at, clock)}${age ? ` (${age})` : ""}` : null);
+  add("Record current as of", stamp(p.updated_at, clock));
   add("Mapping method", p.map_method);
   add("Protecting agency", [p.agency, p.unit].filter(Boolean).join(" · ") || null);
   add("State", p.state ? p.state.replace(/^US-/, "") : null);

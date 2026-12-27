@@ -97,10 +97,10 @@ test("nominal cloud height follows the GLM lightning ellipsoid and is labelled n
 });
 
 test("card: time, satellite, area via units, quality decode, latency stated; missing values say so", () => {
-  const c = lightningDetail(0, resp([row(30)]), NOW, "imperial")!;
+  const c = lightningDetail(0, resp([row(30)]), NOW, "imperial", { mode: "zulu" })!;
   assert.equal(c.subtitle, "GOES-19 (GOES-East) · 30 s ago");
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
-  assert.equal(f["Time (first light)"], "2026-12-16 08:59:30.000 UTC (30 s ago)");
+  assert.equal(f["Time (first light)"], "2026-12-16 08:59:30Z (30 s ago)");
   assert.equal(f["Area lit"], "174 mi²");
   assert.equal(f["Quality flag"], "good");
   assert.match(f["Latency"], /2 s after its 20 s window closed; we read new files every 60 s/);

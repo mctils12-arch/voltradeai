@@ -12,7 +12,8 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/snotel.test.ts`.
 
-import { fmtCentimeters, fmtCelsius, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { fmtCentimeters, fmtCelsius, fmtMeters, getUnits, M_PER_FT, type UnitSystem } from "./units.ts";
+import { fmtDateTime, type ClockOpts } from "./timeDisplay.ts";
 
 export const SNOW_SOURCE_ID = "snow-depth";
 export const SNOW_LAYER_ID = "snow-depth";
@@ -28,7 +29,7 @@ export const SNOW_CREDIT = "USDA Natural Resources Conservation Service, Nationa
 export const PROVISIONAL_NOTE = "NRCS provisional data: as published by the station, subject to revision after quality control.";
 
 const IN_TO_CM = 2.54;
-const ftToM = (ft: number) => ft * 0.3048;
+const ftToM = (ft: number) => ft * M_PER_FT;
 const fToC = (f: number) => (f - 32) * 5 / 9;
 
 /** Depth classes in the source's inches; `max` exclusive. 0 = bare ground (a real reading). */
@@ -142,7 +143,7 @@ export function shortAge(iso: string | null | undefined, now: number = Date.now(
   return mins < 60 ? `${mins}m old` : mins < 48 * 60 ? `${Math.round(mins / 60)}h old` : `${Math.round(mins / 1440)}d old`;
 }
 
-const utcStamp = (iso: string) => `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC`;
+const stamp = (iso: string, clock: ClockOpts) => fmtDateTime(Date.parse(iso), clock);
 
 const BARS = "▁▂▃▄▅▆▇█";
 /** Unicode sparkline, oldest first; a missing day is a gap (·), never a low bar. */
@@ -169,13 +170,13 @@ export interface SnowCard {
 }
 
 /** The click card. `trend` undefined = loading; null/[] = none held yet. */
-export function snowDetail(r: SnowRow | null | undefined, trend?: DailyPoint[] | null, now: number = Date.now(), units: UnitSystem = getUnits()): SnowCard | null {
+export function snowDetail(r: SnowRow | null | undefined, trend?: DailyPoint[] | null, now: number = Date.now(), units: UnitSystem = getUnits(), clock: ClockOpts = {}): SnowCard | null {
   if (!r) return null;
   const depth = (inch: number, d = 0) => fmtCentimeters(inch * IN_TO_CM, d, units);
   const temp = (f: number) => fmtCelsius(fToC(f), 1, units);
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
-  const when = (x: Reading) => `${utcStamp(x.t)}${ageWords(x.t, now) ? ` (${ageWords(x.t, now)})` : ""}`;
+  const when = (x: Reading) => `${stamp(x.t, clock)}${ageWords(x.t, now) ? ` (${ageWords(x.t, now)})` : ""}`;
   add("Snow depth", r.snwd ? `${depth(r.snwd.v)}${r.snwd.v === 0 ? " (bare ground at the sensor)" : ""}, ${when(r.snwd)}` : "no current reading (the sensor reported nothing in the last 24 h)");
   add("Snow water equivalent", r.wteq ? `${depth(r.wteq.v, 1)}, ${when(r.wteq)}` : "no current reading");
   add("Air temperature (observed)", r.tobs ? `${temp(r.tobs.v)}, ${when(r.tobs)}` : "no current reading");
@@ -214,7 +215,7 @@ export function snowDetail(r: SnowRow | null | undefined, trend?: DailyPoint[] |
   };
 }
 
-export function snowStatusNote(doc: SnowDoc | null | undefined, now: number = Date.now()): string {
+export function snowStatusNote(doc: SnowDoc | null | undefined, now: number = Date.now(), clock: ClockOpts = {}): string {
   const rows = doc?.stations || [];
   const withDepth = rows.filter((r) => r.snwd).length;
   const bare = rows.filter((r) => r.snwd?.v === 0).length;
@@ -222,5 +223,5 @@ export function snowStatusNote(doc: SnowDoc | null | undefined, now: number = Da
   const newest = rows.reduce<string | null>((a, r) => (r.snwd && (!a || r.snwd.t > a) ? r.snwd.t : a), null);
   const fail = doc?.status?.consecutive_failures ? ` Last ${doc.status.consecutive_failures} poll(s) failed; showing the last good values.` : "";
   const partial = doc?.status?.partial_failures?.length ? ` ${doc.status.partial_failures.length} state request(s) failed this hour; their previous values stand.` : "";
-  return `${withDepth.toLocaleString("en-US")} stations with a current snow depth (${bare} bare ground), ${none} with no current reading. Newest reading ${newest ? `${utcStamp(newest)} (${ageWords(newest, now)})` : "none"}. NRCS provisional data.${fail}${partial}`;
+  return `${withDepth.toLocaleString("en-US")} stations with a current snow depth (${bare} bare ground), ${none} with no current reading. Newest reading ${newest ? `${stamp(newest, clock)} (${ageWords(newest, now)})` : "none"}. NRCS provisional data.${fail}${partial}`;
 }

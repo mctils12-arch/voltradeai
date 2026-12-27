@@ -18,11 +18,11 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 305 | 5 | 2 | 25 | 11 |
+| HTTP routes | 319 | 5 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
-Map layers: 286 in `datacore/layers.json` (285 live). The /data layers panel, the legend and
+Map layers: 297 in `datacore/layers.json` (296 live). The /data layers panel, the legend and
 the layer cards are drawn from that file, so a layer in the registry is on the map by construction;
 layers are not listed one by one here.
 Of those, 163 are per-region layers of one family (power grid; groups `grid`, `grid_as`, `grid_ca`, `grid_eu`, `grid_sa`).
@@ -129,15 +129,19 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (349)
+## Surfaced (363)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
 | route | `GET /tiles/aero/:chart/:z/:x/:y` | `server/aeroCharts.ts` | a page calls it |
 | route | `GET /api/data/aero/status` | `server/aeroCharts.ts` | a page calls it |
+| route | `GET /api/data/air-monitors` | `server/airNowMonitors.ts` | a page calls it |
+| route | `GET /api/data/air-monitors/:id/trend` | `server/airNowMonitors.ts` | a page calls it |
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
+| route | `GET /api/data/airport-wx` | `server/airportWx.ts` | a page calls it |
+| route | `GET /api/data/airport-wx/:id` | `server/airportWx.ts` | a page calls it |
 | route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
 | route | `GET /api/data/argo/:wmo` | `server/argoFloat.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
@@ -194,13 +198,18 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/bot/insight` | `server/bot.ts` | a page calls it |
 | route | `GET /api/data/cameras` | `server/cameras.ts` | a page calls it |
 | route | `GET /api/data/cameras/still/:id` | `server/cameras.ts` | a page calls it |
+| route | `GET /api/data/tide-gauges` | `server/coopsTides.ts` | a page calls it |
+| route | `GET /api/data/tide-gauges/:id` | `server/coopsTides.ts` | a page calls it |
+| route | `GET /api/data/fire-perimeters` | `server/firePerimeters.ts` | a page calls it |
 | route | `GET /api/data/fires/completeness` | `server/firesCompleteness.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan-history/:hex` | `server/flightPlanHistory.ts` | a page calls it |
 | route | `GET /api/data/aircraft/plan/:hex` | `server/flightPlans.ts` | a page calls it |
+| route | `GET /api/data/lightning` | `server/glmLightning.ts` | a page calls it |
 | route | `GET /api/data/aircraft/global` | `server/globalAircraft.ts` | a page calls it |
 | route | `GET /api/data/aircraft/live/:hex` | `server/globalAircraft.ts` | a page calls it |
 | route | `GET /api/newsletter/issues` | `server/newsletter.ts` | a page calls it |
 | route | `GET /api/newsletter/issues/:slug` | `server/newsletter.ts` | a page calls it |
+| route | `GET /api/data/hurricanes` | `server/nhcStorms.ts` | a page calls it |
 | route | `GET /api/data/polar/:pole` | `server/polarImagery.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage` | `server/portAnchorage.ts` | a page calls it |
 | route | `GET /api/data/portdwell/anchorage/areas` | `server/portAnchorage.ts` | a page calls it |
@@ -266,7 +275,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/filings13f` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/filings13f/history` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/facility-events` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/rivergauges` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/rivergauges` | `server/routes.ts` | The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot. |
 | route | `GET /api/data/alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/meteors` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/spaceweather` | `server/routes.ts` | a page calls it |
@@ -428,6 +437,9 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/market/news` | `server/routes.ts` | a page calls it |
 | route | `GET /api/orders/open` | `server/routes.ts` | a page calls it |
 | route | `GET /api/ml/status` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/snow-depth` | `server/snotelStations.ts` | a page calls it |
+| route | `GET /api/data/snow-depth/trend` | `server/snotelStations.ts` | a page calls it |
+| route | `GET /api/data/storm-reports` | `server/spcReports.ts` | a page calls it |
 | route | `GET /api/data/swim/products` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /api/data/swim/tfms/active` | `server/swimCapture.ts` | a page calls it |
 | route | `GET /api/data/swim/notam/tfrs` | `server/swimCapture.ts` | a page calls it |
@@ -436,6 +448,8 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/3dtiles/status` | `server/tiles3dRoutes.ts` | a page calls it |
 | route | `GET /api/data/3dtiles/root` | `server/tiles3dRoutes.ts` | a page calls it |
 | route | `GET /api/data/3dtiles/proxy` | `server/tiles3dRoutes.ts` | a page calls it |
+| route | `GET /api/data/rivergauges/national` | `server/usgsWaterNational.ts` | a page calls it |
+| route | `GET /api/data/rivergauges/site/:site` | `server/usgsWaterNational.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals` | `server/xbrlFrames.ts` | a page calls it |
 | route | `GET /api/data/xbrl-fundamentals/company` | `server/xbrlFrames.ts` | a page calls it |
 | probe | `audit` | `server/bot.ts /api/diag/audit` | AI Engine activity log (/api/bot/audit) |

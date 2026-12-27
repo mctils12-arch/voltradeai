@@ -70,7 +70,7 @@ test("add then remove leaves no layer or source (Law IV teardown)", () => {
 });
 
 test("card: readings as received with units, measured hour + age, operator, elevation via units.ts, preliminary", () => {
-  const c = monitorDetail(LINDON, undefined, NOW, "imperial")!;
+  const c = monitorDetail(LINDON, undefined, NOW, "imperial", { mode: "zulu" })!;
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(c.title, "Lindon");
   assert.match(f["Air Quality Index"], /^31, Good; highest pollutant Ozone$/);
@@ -78,7 +78,7 @@ test("card: readings as received with units, measured hour + age, operator, elev
   assert.equal(f["Ozone"], "AQI 31 (Good) · 33 ppb");
   assert.equal(f["Carbon monoxide"], "0.1 ppm");
   assert.equal(f["Sulfur dioxide"], undefined, "a pollutant the station did not report is left out, not shown as 0");
-  assert.equal(f["Measured"], "07:00–08:00 UTC, 16 Dec 2026 (40 min old)");
+  assert.equal(f["Measured"], "2026-12-16 07:00Z to 08:00Z (40 min old)");
   assert.equal(f["Trend"], "loading…");
   assert.equal(f["Monitor operator (reporting agency)"], "Utah Department of Environmental Quality");
   assert.match(f["Elevation"], /ft/);
@@ -117,13 +117,13 @@ test("age is measured from the END of the hour; window label", () => {
   assert.equal(readingAgeWords("2026-12-16T07:00:00Z", Date.UTC(2026, 11, 16, 8, 0, 20)), "just now");
   assert.equal(readingAgeWords("2026-12-16T03:00:00Z", NOW), "5 h old");
   assert.equal(readingAgeWords(null, NOW), null);
-  assert.equal(hourWindow("2026-12-16T23:00:00Z"), "23:00–00:00 UTC, 16 Dec 2026");
+  assert.equal(hourWindow("2026-12-16T23:00:00Z", { mode: "zulu" }), "2026-12-16 23:00Z to 00:00Z");
 });
 
 test("status note: counts, hour, age, failure and OpenAQ state", () => {
   const doc: MonitorDoc = { time: "2026-12-16T07:00:00.000Z", monitors: [LINDON, SILENT], status: { newest: null, fetched_at: null, consecutive_failures: 2, last_error: "x" }, openaq: { status: "awaiting_key", env: "OPENAQ_API_KEY", note: "" } };
-  const s = monitorStatusNote(doc, NOW);
-  assert.match(s, /^1 with a current AQI, 1 with no current reading\. AirNow hour 07:00–08:00 UTC, 16 Dec 2026 \(40 min old\)\. Preliminary data\./);
+  const s = monitorStatusNote(doc, NOW, { mode: "zulu" });
+  assert.match(s, /^1 with a current AQI, 1 with no current reading\. AirNow hour 2026-12-16 07:00Z to 08:00Z \(40 min old\)\. Preliminary data\./);
   assert.match(s, /Last 2 poll\(s\) failed/);
   assert.match(s, /OPENAQ_API_KEY/);
 });

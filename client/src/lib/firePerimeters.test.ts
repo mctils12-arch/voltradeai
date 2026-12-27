@@ -82,16 +82,16 @@ test("perimeters draw below the FIRMS hotspot symbols; refresh uses setData; tea
 });
 
 test("card: acres per the units setting, containment, discovery, perimeter age, agency, links", () => {
-  const imp = perimeterDetail(0, resp([props()]), NOW, "imperial")!;
+  const imp = perimeterDetail(0, resp([props()]), NOW, "imperial", { mode: "zulu" })!;
   assert.equal(imp.title, "Aspen Acres");
   assert.deepEqual(imp.stats.map((s) => s.label), ["Area acres", "Contained", "Mapped", "Hotspots in"]);
   assert.equal(imp.stats[0].value, "102,003");
   assert.equal(imp.stats[1].value, "96%");
   assert.equal(imp.stats[2].value, "136 d ago");
-  const met = perimeterDetail(0, resp([props()]), NOW, "metric")!;
+  const met = perimeterDetail(0, resp([props()]), NOW, "metric", { mode: "zulu" })!;
   assert.deepEqual(met.stats[0], { label: "Area ha", value: "41,279" });
   const f = Object.fromEntries(imp.facts.map((x) => [x.label, x.value]));
-  assert.equal(f["Discovered"], "2026-06-29 18:00 UTC");
+  assert.equal(f["Discovered"], "2026-06-29 18:00Z");
   assert.equal(f["Protecting agency"], "C&L · COPBC");
   assert.match(f["FIRMS hotspots inside"], /^3 from the latest NASA FIRMS poll/);
   assert.ok(imp.links.some((l) => /nifc/.test(l.href)));

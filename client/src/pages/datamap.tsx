@@ -17228,7 +17228,7 @@ export default function DataMapPage() {
                 >
                   <ChevronLeft size={13} />
                 </button>
-                <span className="vt-gibs-scrubber-date">{sstDate} UTC</span>
+                <span className="vt-gibs-scrubber-date">{sstDate} (UTC day)</span>
                 <button
                   aria-label="Next day"
                   disabled={sstLatest ? sstDate >= sstLatest : gibsIsLatestAvailable(sstDate, Date.now(), SST_LATENCY_DAYS)}

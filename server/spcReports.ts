@@ -30,7 +30,7 @@ export const SPC_TODAY_URL = "https://www.spc.noaa.gov/climo/reports/today_filte
 export const SPC_YESTERDAY_URL = "https://www.spc.noaa.gov/climo/reports/yesterday_filtered.csv";
 export const SPC_OUTLOOK_URL = "https://www.spc.noaa.gov/products/outlook/day1otlk_cat.nolyr.geojson";
 const UA = "voltradeai-datacore/1.0 (public-data map; contact via site)";
-export const SOURCE_LINE = "NOAA/NWS Storm Prediction Center (public domain)";
+export const SPC_SOURCE_LINE = "NOAA/NWS Storm Prediction Center (public domain)";
 
 export type ReportKind = "tornado" | "wind" | "hail";
 
@@ -195,7 +195,7 @@ export function buildPayload(): ReportsPayload | null {
   const counts: Record<ReportKind, number> = { tornado: 0, wind: 0, hail: 0 };
   for (const r of reports) counts[r.k]++;
   return {
-    kind: "raw", source: SOURCE_LINE, checked_at: new Date(lastCheck).toISOString(), ok: !lastError, ...(lastError ? { error: lastError } : {}),
+    kind: "raw", source: SPC_SOURCE_LINE, checked_at: new Date(lastCheck).toISOString(), ok: !lastError, ...(lastError ? { error: lastError } : {}),
     days, counts, reports, outlook: outlook?.o ?? null, outlook_fetched_at: outlook ? new Date(outlook.at).toISOString() : null,
   };
 }
@@ -239,7 +239,7 @@ export function payloadFromFixture(csv: string, day: string, outlookJson: unknow
   const counts: Record<ReportKind, number> = { tornado: 0, wind: 0, hail: 0 };
   for (const r of p.rows) counts[r.k]++;
   return {
-    kind: "raw", source: SOURCE_LINE, checked_at: checkedAt, ok: true, fixture: name,
+    kind: "raw", source: SPC_SOURCE_LINE, checked_at: checkedAt, ok: true, fixture: name,
     days: [{ label: "today", day, from: `${day}T12:00:00.000Z`, to: `${addDays(day, 1)}T11:59:00.000Z`, count: p.rows.length, skipped: p.skipped, fetched_at: checkedAt }],
     counts, reports: p.rows, outlook: parseOutlook(outlookJson), outlook_fetched_at: checkedAt,
   };
@@ -258,7 +258,7 @@ export function registerStormReportRoutes(app: { get(path: string, h: (req: unkn
   app.get("/api/data/storm-reports", (_req, res) => {
     const p = buildPayload();
     res.setHeader("Cache-Control", "public, max-age=120");
-    if (!p) return res.json({ kind: "raw", source: SOURCE_LINE, warming_up: true, reports: [], days: [], outlook: null });
+    if (!p) return res.json({ kind: "raw", source: SPC_SOURCE_LINE, warming_up: true, reports: [], days: [], outlook: null });
     res.json(p);
   });
 }

@@ -10,7 +10,7 @@
 // no predictive claim; the low-water barge signal stays gate-2-locked.
 
 import { downsampleByImportance } from "../render/layerContract.ts";
-import { fmtCubicMetersPerSec, fmtMeters, CFS_TO_M3S, type UnitSystem, getUnits, splitUnit } from "./units.ts";
+import { fmtCubicMetersPerSec, fmtMeters, CFS_TO_M3S, M_PER_FT, type UnitSystem, getUnits, splitUnit } from "./units.ts";
 import { fmtRelative } from "./timeDisplay.ts";
 
 // ── Law IV declaration ──────────────────────────────────────────────────────
@@ -167,11 +167,10 @@ export function trendOf(series: Array<[number, number]> | null | undefined): Tre
 }
 
 // ── card ────────────────────────────────────────────────────────────────────
-const FT_TO_M = 0.3048;
 export const fmtFlowCfs = (cfs: number | null | undefined, s: UnitSystem = getUnits()) =>
   cfs == null ? "not published" : fmtCubicMetersPerSec(cfs * CFS_TO_M3S, s);
 export const fmtStageFt = (ft: number | null | undefined, s: UnitSystem = getUnits(), digits = 2) =>
-  ft == null ? "not published" : fmtMeters(ft * FT_TO_M, digits, s);
+  ft == null ? "not published" : fmtMeters(ft * M_PER_FT, digits, s);
 
 const SITE_TYPES: Record<string, string> = {
   ST: "Stream", "ST-CA": "Canal", "ST-DCH": "Ditch", "ST-TS": "Tidal stream", LK: "Lake / reservoir",

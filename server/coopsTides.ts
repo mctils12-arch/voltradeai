@@ -43,7 +43,7 @@ const DATA = "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter";
 export const SWEEP_STEP_MS = 6_000;
 export const STATIONS_REFRESH_MS = 24 * 3600_000;
 export const PRED_REFRESH_MS = 20 * 3600_000;
-export const DETAIL_TTL_MS = 10 * 60_000;
+export const TIDE_DETAIL_TTL_MS = 10 * 60_000;
 export const DETAIL_PER_MIN = 10;
 export const TRACE_HOURS = 48;
 /** Law IV: declared cap (CO-OPS lists ~300 water-level stations). */
@@ -276,7 +276,7 @@ export async function tideDetail(id: string, f: FetchLike = defaultFetch, now = 
   const s = stations.find((x) => x.id === id);
   if (!s) return null;
   let d = details.get(id);
-  if (!d || now - d.at > DETAIL_TTL_MS) {
+  if (!d || now - d.at > TIDE_DETAIL_TTL_MS) {
     while (detailLog.length && now - detailLog[0] > 60_000) detailLog.shift();
     if (detailLog.length < DETAIL_PER_MIN) {
       detailLog.push(now);

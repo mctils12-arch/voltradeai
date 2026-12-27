@@ -62,11 +62,11 @@ test("add, refresh, remove (Law IV teardown)", () => {
 });
 
 test("card: depth/SWE/temp with time + age, elevation and temperature through units.ts", () => {
-  const imp = snowDetail(ALTA, undefined, NOW, "imperial")!;
+  const imp = snowDetail(ALTA, undefined, NOW, "imperial", { mode: "zulu" })!;
   const f = Object.fromEntries(imp.facts.map((x) => [x.label, x.value]));
-  assert.equal(f["Snow depth"], "32 in, 2026-12-16 08:00 UTC (70 min old)");
-  assert.equal(f["Snow water equivalent"], "7.6 in, 2026-12-16 08:00 UTC (70 min old)");
-  assert.equal(f["Air temperature (observed)"], "10.9 °F, 2026-12-16 08:00 UTC (70 min old)");
+  assert.equal(f["Snow depth"], "32 in, 2026-12-16 08:00Z (70 min old)");
+  assert.equal(f["Snow water equivalent"], "7.6 in, 2026-12-16 08:00Z (70 min old)");
+  assert.equal(f["Air temperature (observed)"], "10.9 °F, 2026-12-16 08:00Z (70 min old)");
   assert.equal(f["Elevation"], "11290 ft");
   assert.equal(f["Trend"], "loading…");
   assert.equal(f["Location"], "San Miguel County, CO");
@@ -103,6 +103,6 @@ test("trend: daily sparkline with gaps, values in the viewer's units", () => {
 });
 
 test("status note: counts, newest reading, partial failures", () => {
-  const s = snowStatusNote({ stations: [ALTA, SILENT, BARE], status: { hourly_at: null, daily_at: null, consecutive_failures: 0, last_error: null, partial_failures: ["WA hourly: HTTP 503"] } }, NOW);
-  assert.equal(s, "2 stations with a current snow depth (1 bare ground), 1 with no current reading. Newest reading 2026-12-16 08:00 UTC (70 min old). NRCS provisional data. 1 state request(s) failed this hour; their previous values stand.");
+  const s = snowStatusNote({ stations: [ALTA, SILENT, BARE], status: { hourly_at: null, daily_at: null, consecutive_failures: 0, last_error: null, partial_failures: ["WA hourly: HTTP 503"] } }, NOW, { mode: "zulu" });
+  assert.equal(s, "2 stations with a current snow depth (1 bare ground), 1 with no current reading. Newest reading 2026-12-16 08:00Z (70 min old). NRCS provisional data. 1 state request(s) failed this hour; their previous values stand.");
 });

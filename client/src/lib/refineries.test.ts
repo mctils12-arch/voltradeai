@@ -9,7 +9,7 @@ import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
 import { iconNames } from "./mapIcons.ts";
 import {
   REFINERY_KIND_ORDER, REFINERY_CAP_ORDER, REFINERY_KIND_ICON, REFINERY_KIND_LABEL, REFINERY_CAP_COLOR, REFINERY_CAP_LABEL,
-  REFINERY_MAX_FEATURES, REFINERY_SOURCE_ID, NOT_PUBLISHED, refineryLayerDef, refineryIconExpression,
+  REFINERY_MAX_FEATURES, REFINERY_SOURCE_ID, NOT_PUBLISHED_BY_EIA, refineryLayerDef, refineryIconExpression,
   refineryColorExpression, addRefineryLayer, removeRefineryLayer, refineryDetail, refineryStatusNote, processLabel, productionUnit,
 } from "./refineries.ts";
 
@@ -79,7 +79,7 @@ test("Baytown card: EIA's published capacities verbatim, units through the forma
   const x = facts(c);
   assert.match(x["Crude distillation, operable"], /564,500 barrels\/calendar day · 588,000 barrels\/stream day \(as of January 1, 2026\)/);
   assert.equal(x["Operator (as EIA lists it)"], "EXXONMOBIL REFINING & SUPPLY CO");
-  assert.equal(x["Throughput / utilisation"], `${NOT_PUBLISHED} per refinery`);
+  assert.equal(x["Throughput / utilisation"], `${NOT_PUBLISHED_BY_EIA} per refinery`);
   assert.match(c.body, /Cat cracking: fresh feed: 204,500 b\/cd · 220,000 b\/sd/);
   assert.match(c.body, /Sulfur: 1,828 short tons\/day/);
   assert.match(c.body, /No emissions figure is inferred/);

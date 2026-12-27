@@ -307,16 +307,16 @@ export async function fetchStorms(fetchImpl: FetchFn = fetch): Promise<StormsPay
       if (parsed) { storms.push(parsed.storm); features.push(...parsed.features); }
     }
   }
-  return { kind: "raw", source: SOURCE_LINE, checked_at: checked, ok: true, storms, features: { type: "FeatureCollection", features } };
+  return { kind: "raw", source: NHC_SOURCE_LINE, checked_at: checked, ok: true, storms, features: { type: "FeatureCollection", features } };
 }
 
-export const SOURCE_LINE = "NOAA National Hurricane Center / Central Pacific Hurricane Center (public domain)";
+export const NHC_SOURCE_LINE = "NOAA National Hurricane Center / Central Pacific Hurricane Center (public domain)";
 
 /** The archived-advisory fixture (tests + harness) → the same payload shape as a live poll. */
 export function payloadFromFixture(fx: { fixture?: string; bin?: string; layers?: Partial<Record<GisPart, FC>> } | null, checkedAt: string): StormsPayload {
   const parsed = parseStorm(fx?.layers || {}, null, fx?.bin || null);
   return {
-    kind: "raw", source: SOURCE_LINE, checked_at: checkedAt, ok: true, fixture: String(fx?.fixture || "fixture"),
+    kind: "raw", source: NHC_SOURCE_LINE, checked_at: checkedAt, ok: true, fixture: String(fx?.fixture || "fixture"),
     storms: parsed ? [parsed.storm] : [],
     features: { type: "FeatureCollection", features: parsed ? parsed.features : [] },
   };
@@ -345,7 +345,7 @@ export async function refreshStorms(fetchImpl: FetchFn = fetch): Promise<void> {
     console.error(`[datacore] nhc storms refresh FAILED (serving last good, if any): ${msg}`);
     cache = cache
       ? { ...cache, ok: false, error: msg }
-      : { kind: "raw", source: SOURCE_LINE, checked_at: null, ok: false, error: msg, storms: [], features: { type: "FeatureCollection", features: [] } };
+      : { kind: "raw", source: NHC_SOURCE_LINE, checked_at: null, ok: false, error: msg, storms: [], features: { type: "FeatureCollection", features: [] } };
   }
 }
 
@@ -364,7 +364,7 @@ export function registerHurricaneRoutes(app: { get(path: string, h: (req: unknow
   app.get("/api/data/hurricanes", (_req, res) => {
     const hit = latestStorms();
     res.setHeader("Cache-Control", "public, max-age=300");
-    if (!hit) return res.json({ kind: "raw", source: SOURCE_LINE, warming_up: true, storms: [], features: { type: "FeatureCollection", features: [] } });
+    if (!hit) return res.json({ kind: "raw", source: NHC_SOURCE_LINE, warming_up: true, storms: [], features: { type: "FeatureCollection", features: [] } });
     res.json(hit);
   });
 }

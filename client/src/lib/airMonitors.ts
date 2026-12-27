@@ -15,6 +15,7 @@
 
 import { EPA_AQI_CATEGORIES, epaAqiCategory, airNowUnitSymbol } from "./aqIndex.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { fmtClock, fmtDateTime, type ClockOpts } from "./timeDisplay.ts";
 
 export const AIR_MONITORS_SOURCE_ID = "air-monitors";
 export const AIR_MONITORS_LAYER_ID = "air-monitors";
@@ -124,15 +125,11 @@ export function shortAge(beginIso: string | null | undefined, now: number = Date
   return mins < 60 ? `${mins}m old` : mins < 48 * 60 ? `${Math.round(mins / 60)}h old` : `${Math.round(mins / 1440)}d old`;
 }
 
-const hhmm = (iso: string) => iso.slice(11, 16);
-/** "06:00–07:00 UTC, 16 Dec 2026" for the hour that begins at `iso` (AirNow's begin-hour convention). */
-export function hourWindow(iso: string): string {
+/** "2026-12-16 06:00Z to 07:00Z" (or local time, per the time setting) for the hour that begins at `iso` (AirNow's begin-hour convention). */
+export function hourWindow(iso: string, clock: ClockOpts = {}): string {
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return iso;
-  const end = new Date(t + 3_600_000).toISOString();
-  const d = new Date(t);
-  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
-  return `${hhmm(new Date(t).toISOString())}–${hhmm(end)} UTC, ${d.getUTCDate()} ${mon} ${d.getUTCFullYear()}`;
+  return `${fmtDateTime(t, clock)} to ${fmtClock(t + 3_600_000, clock)}`;
 }
 
 const BARS = "▁▂▃▄▅▆▇█";
@@ -167,7 +164,7 @@ const conc = (v: number | null, u: string | null) => v == null ? null : `${v} ${
 const aqiText = (v: number | null) => { const c = epaAqiCategory(v); return v == null || !c ? null : `AQI ${v} (${c.name})`; };
 
 /** The click card. `trend` undefined = still loading; null/[] = none held. */
-export function monitorDetail(r: MonitorRow | null | undefined, trend?: TrendPoint[] | null, now: number = Date.now(), units: UnitSystem = getUnits()): MonitorCard | null {
+export function monitorDetail(r: MonitorRow | null | undefined, trend?: TrendPoint[] | null, now: number = Date.now(), units: UnitSystem = getUnits(), clock: ClockOpts = {}): MonitorCard | null {
   if (!r) return null;
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
@@ -183,7 +180,7 @@ export function monitorDetail(r: MonitorRow | null | undefined, trend?: TrendPoi
     add("Nitrogen dioxide", both(aqiText(r.no2_aqi), conc(r.no2, r.no2_unit)));
     add("Carbon monoxide", conc(r.co, r.co_unit));
     add("Sulfur dioxide", conc(r.so2, r.so2_unit));
-    add("Measured", `${hourWindow(r.t!)}${age ? ` (${age})` : ""}`);
+    add("Measured", `${hourWindow(r.t!, clock)}${age ? ` (${age})` : ""}`);
   } else {
     add("Current reading", "none: this station reported no value in the last 3 hours");
   }
@@ -224,12 +221,12 @@ export function monitorDetail(r: MonitorRow | null | undefined, trend?: TrendPoi
 }
 
 /** Layers-panel status line: counts, newest hour, data age, provider trouble, OpenAQ state. */
-export function monitorStatusNote(doc: MonitorDoc | null | undefined, now: number = Date.now()): string {
+export function monitorStatusNote(doc: MonitorDoc | null | undefined, now: number = Date.now(), clock: ClockOpts = {}): string {
   const rows = doc?.monitors || [];
   const withAqi = rows.filter((r) => r.t != null && r.aqi != null).length;
   const none = rows.filter((r) => r.t == null).length;
   const age = readingAgeWords(doc?.time, now);
   const fail = doc?.status?.consecutive_failures ? ` Last ${doc.status.consecutive_failures} poll(s) failed; showing the last good hour.` : "";
   const openaq = doc?.openaq?.status === "awaiting_key" ? " Outside the US/Canada/Mexico only US embassy monitors are shown: OpenAQ awaits OPENAQ_API_KEY." : "";
-  return `${withAqi.toLocaleString("en-US")} with a current AQI, ${none.toLocaleString("en-US")} with no current reading. AirNow hour ${doc?.time ? hourWindow(doc.time) : "unknown"}${age ? ` (${age})` : ""}. Preliminary data.${fail}${openaq}`;
+  return `${withAqi.toLocaleString("en-US")} with a current AQI, ${none.toLocaleString("en-US")} with no current reading. AirNow hour ${doc?.time ? hourWindow(doc.time, clock) : "unknown"}${age ? ` (${age})` : ""}. Preliminary data.${fail}${openaq}`;
 }

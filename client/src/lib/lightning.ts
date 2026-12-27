@@ -17,6 +17,7 @@
 // position; the registry's altitudeRef "msl" + the card carry the height.
 
 import { fmtKm2, fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units";
+import { fmtDateTime, type ClockOpts } from "./timeDisplay";
 
 export const LIGHTNING_SOURCE_ID = "lightning";
 export const LIGHTNING_LAYER_ID = "lightning-sym";
@@ -187,16 +188,15 @@ export interface LightningCard {
   links: { label: string; href: string }[]; sourceTag: string; sourceUrl: string;
 }
 
-export function lightningDetail(i: number, d: LightningResponse | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits()): LightningCard | null {
+export function lightningDetail(i: number, d: LightningResponse | null | undefined, now: number = Date.now(), units: UnitSystem = getUnits(), clock: ClockOpts = {}): LightningCard | null {
   const r = d?.flashes?.[i];
   if (!r) return null;
   const [t, lat, lon, energy, area, qf, sat] = r;
   const eq = d?.nominal_altitude?.equator ?? 14, pole = d?.nominal_altitude?.pole ?? 6;
   const hKm = nominalCloudKm(lat, eq, pole);
   const satInfo = d?.sats?.find((s) => s.code === sat);
-  const iso = new Date(t).toISOString();
   const facts = [
-    { label: "Time (first light)", value: `${iso.slice(0, 19).replace("T", " ")}.${iso.slice(20, 23)} UTC (${ageText(t, now)})` },
+    { label: "Time (first light)", value: `${fmtDateTime(t, { seconds: true, ...clock })} (${ageText(t, now)})` },
     { label: "Seen by", value: SAT_NAME[sat] || `GOES-${sat}` },
     { label: "Position", value: `${lat.toFixed(3)}, ${lon.toFixed(3)} (energy-weighted centre of the flash)` },
     { label: "Nominal cloud height", value: `${fmtMeters(hKm * 1000, 0, units)}: GLM's assumed lightning height here (${fmtMeters(eq * 1000, 0, units)} at the equator to ${fmtMeters(pole * 1000, 0, units)} at the poles); not measured` },

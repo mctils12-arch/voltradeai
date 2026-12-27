@@ -11,7 +11,7 @@
 //
 // Hermetic (no React, no maplibre import): `npx tsx --test client/src/lib/hurricanes.test.ts`.
 
-import { fmtKm, fmtKmh, getUnits, type UnitSystem } from "./units.ts";
+import { fmtKm, fmtKmh, getUnits, KM_PER_NM, type UnitSystem } from "./units.ts";
 import { fmtClock, fmtClockDay, fmtRelative, type ClockOpts } from "./timeDisplay.ts";
 import { registerLineStyle, lineWidthExpression, type LineStyleSpec } from "./lineHierarchy.ts";
 
@@ -196,8 +196,6 @@ export function pickStormHit<T extends { properties?: Record<string, unknown> | 
   return best;
 }
 
-const KMH_PER_KT = 1.852;
-const KM_PER_NM = 1.852;
 const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export function compass(deg: number | null | undefined): string | null {
   if (deg == null || !Number.isFinite(deg)) return null;
@@ -221,13 +219,13 @@ export function stormCard(stormId: string, p: StormsPayload | null | undefined, 
   if (!s) return null;
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
-  const kt = (v: number | null) => (v == null ? null : `${v} kt (${fmtKmh(v * KMH_PER_KT, units)})`);
+  const kt = (v: number | null) => (v == null ? null : `${v} kt (${fmtKmh(v * KM_PER_NM, units)})`);
   add("Classification", `${s.classLabel}${s.classification ? ` (NHC code ${s.classification})` : ""}`);
   add("Max sustained wind", kt(s.maxWindKt) ?? "not published");
   add("Gusts", kt(s.gustKt));
   add("Central pressure", s.pressureMb != null ? `${s.pressureMb} hPa (mb)` : "not published");
   const dir = compass(s.movementDirDeg);
-  add("Movement", dir && s.movementSpeedKt != null ? `${dir} (${s.movementDirDeg}°) at ${s.movementSpeedKt} kt (${fmtKmh(s.movementSpeedKt * KMH_PER_KT, units)})`
+  add("Movement", dir && s.movementSpeedKt != null ? `${dir} (${s.movementDirDeg}°) at ${s.movementSpeedKt} kt (${fmtKmh(s.movementSpeedKt * KM_PER_NM, units)})`
     : s.movementSpeedKt === 0 ? "Stationary" : "not published");
   if (s.lat != null && s.lon != null) add("Center", `${Math.abs(s.lat).toFixed(1)}°${s.lat >= 0 ? "N" : "S"} ${Math.abs(s.lon).toFixed(1)}°${s.lon >= 0 ? "E" : "W"}`);
   const advMs = s.advisoryIso ? Date.parse(s.advisoryIso) : NaN;

@@ -14,7 +14,7 @@
 //
 // Hermetic (no React, no maplibre): `npx tsx --test client/src/lib/airportWx.test.ts`.
 
-import { fmtCelsius, fmtKm, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { fmtCelsius, fmtKm, fmtMeters, getUnits, KM_PER_MI, M_PER_FT, type UnitSystem } from "./units.ts";
 import { fmtClockDay, fmtRelative } from "./timeDisplay.ts";
 
 export type FlightCat = "VFR" | "MVFR" | "IFR" | "LIFR";
@@ -178,8 +178,6 @@ export interface AirportWxDetail {
   obs: MetarObs | null; taf: Taf | null; trend: TrendPoint[]; at: number; fileTime: string | null; tafAt: number | null; error: string | null;
 }
 
-const SM_KM = 1.609344;
-const FT_M = 0.3048;
 
 export function windWords(o: { wind: WindKind; wdir: number | null; wspd: number | null; wgst: number | null }): string {
   if (o.wind === "calm") return "Calm";
@@ -191,17 +189,17 @@ export function windWords(o: { wind: WindKind; wdir: number | null; wspd: number
 
 export function visWords(visSm: number | null, plus: boolean, units: UnitSystem = getUnits()): string {
   if (visSm == null) return NOT_PUBLISHED;
-  return `${plus ? "at least " : ""}${fmtKm(visSm * SM_KM, visSm * SM_KM < 5 ? 1 : 0, units)}`;
+  return `${plus ? "at least " : ""}${fmtKm(visSm * KM_PER_MI, visSm * KM_PER_MI < 5 ? 1 : 0, units)}`;
 }
 
 export function ceilingWords(ft: number | null, units: UnitSystem = getUnits()): string {
-  return ft == null ? "No ceiling (no broken or overcast layer)" : `${fmtMeters(ft * FT_M, 0, units)} above ground`;
+  return ft == null ? "No ceiling (no broken or overcast layer)" : `${fmtMeters(ft * M_PER_FT, 0, units)} above ground`;
 }
 
 const COVER: Record<string, string> = { SKC: "sky clear", CLR: "clear below 12,000 ft", CAVOK: "ceiling and visibility OK", FEW: "few", SCT: "scattered", BKN: "broken", OVC: "overcast", OVX: "sky obscured", NSC: "no significant cloud", NCD: "no cloud detected" };
 export function skyWords(sky: SkyLayer[], vv: number | null, units: UnitSystem = getUnits()): string {
-  const parts = sky.map((l) => `${COVER[l.cover] || l.cover}${l.baseFt != null ? ` at ${fmtMeters(l.baseFt * FT_M, 0, units)}` : ""}`);
-  if (vv != null) parts.push(`vertical visibility ${fmtMeters(vv * FT_M, 0, units)}`);
+  const parts = sky.map((l) => `${COVER[l.cover] || l.cover}${l.baseFt != null ? ` at ${fmtMeters(l.baseFt * M_PER_FT, 0, units)}` : ""}`);
+  if (vv != null) parts.push(`vertical visibility ${fmtMeters(vv * M_PER_FT, 0, units)}`);
   return parts.length ? parts.join(", ") : NOT_PUBLISHED;
 }
 
@@ -247,7 +245,7 @@ export function airportWxCard(d: AirportWxDetail, now: number = Date.now(), unit
     // knots stay knots in both unit systems (aviation convention, lib/units.ts); the unit sits in the label so the chip never cuts
     stats.push({ label: "Wind kt", value: o.wind === "calm" ? "Calm" : o.wind === "vrb" ? `VRB ${o.wspd ?? "?"}` : o.wind === "dir" ? `${String(o.wdir).padStart(3, "0")}° ${o.wspd}${o.wgst ? `G${o.wgst}` : ""}` : "—" });
     // three chips, so the wind value ("040° 18G27") fits at 768 and 390; the temperature rides in the subtitle
-    stats.push({ label: "Ceiling", value: o.ceilingFt == null ? "None" : fmtMeters(o.ceilingFt * FT_M, 0, units) });
+    stats.push({ label: "Ceiling", value: o.ceilingFt == null ? "None" : fmtMeters(o.ceilingFt * M_PER_FT, 0, units) });
     facts.push({ label: "Flight category", value: FLIGHT_CAT_LABEL[o.cat ?? "none"] });
     facts.push({ label: "Wind", value: windWords(o) });
     facts.push({ label: "Visibility", value: visWords(o.visSm, o.visPlus, units) });
@@ -287,8 +285,8 @@ export function trendSeries(trend: TrendPoint[], units: UnitSystem = getUnits())
   });
   return [
     mk("temp", "Temperature", imp ? "°F" : "°C", "#f59e0b", 2, (c) => (imp ? c * 9 / 5 + 32 : c)),
-    mk("vis", "Visibility", imp ? "mi" : "km", "#38bdf8", 3, (sm) => (imp ? sm : sm * SM_KM)),
-    mk("ceil", "Ceiling", imp ? "ft" : "m", "#a78bfa", 4, (ft) => (imp ? ft : ft * FT_M)),
+    mk("vis", "Visibility", imp ? "mi" : "km", "#38bdf8", 3, (sm) => (imp ? sm : sm * KM_PER_MI)),
+    mk("ceil", "Ceiling", imp ? "ft" : "m", "#a78bfa", 4, (ft) => (imp ? ft : ft * M_PER_FT)),
     mk("wind", "Wind", "kt", "#e2e8f0", 5, (kt) => kt),
   ].filter((s) => s.pts.length > 0);
 }

@@ -168,7 +168,7 @@ export function reportCard(i: number, p: ReportsPayload | null | undefined, now:
   const r = p?.reports?.[i];
   if (!r) return null;
   const tMs = r.t ? Date.parse(r.t) : NaN;
-  const when = Number.isFinite(tMs) ? `${fmtClockDay(tMs, now, clock)} (${reportAge(tMs, now)})` : `${r.hhmm} UTC`;
+  const when = Number.isFinite(tMs) ? `${fmtClockDay(tMs, now, clock)} (${reportAge(tMs, now)})` : `${r.hhmm} (UTC, as published)`;
   const facts: { label: string; value: string }[] = [];
   const add = (label: string, value: string | null | undefined) => { if (value) facts.push({ label, value }); };
   add("Report type", REPORT_KIND_LABEL[r.k]);
@@ -183,7 +183,7 @@ export function reportCard(i: number, p: ReportsPayload | null | undefined, now:
   const tier = tierOf(r.k, r.mag);
   return {
     title: `${REPORT_KIND_LABEL[r.k]}: ${r.loc}${r.st ? `, ${r.st}` : ""}`,
-    subtitle: `SPC preliminary report · ${Number.isFinite(tMs) ? reportAge(tMs, now) : `${r.hhmm} UTC`}`,
+    subtitle: `SPC preliminary report · ${Number.isFinite(tMs) ? reportAge(tMs, now) : `${r.hhmm} (UTC, as published)`}`,
     body: "Preliminary local storm report as SPC publishes it: unverified, may duplicate other reports, and is revised later in NOAA's Storm Data. Not for safety-of-life use.",
     stats: [
       { label: "Type", value: r.k === "tornado" ? "Tornado" : r.k === "wind" ? "Wind" : "Hail" },

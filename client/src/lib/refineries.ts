@@ -59,7 +59,7 @@ export const REFINERY_LAYER_ID = "refineries";
 export const REFINERY_DATA_URL = "/refineries/refineries.json";
 export const REFINERY_ATTRIBUTION = "US EIA Refinery Capacity Report (Form EIA-820) · EIA Energy Atlas · EPA GHGRP";
 export const REFINERY_SOURCE_URL = "https://www.eia.gov/petroleum/refinerycapacity/";
-export const NOT_PUBLISHED = "not published by EIA";
+export const NOT_PUBLISHED_BY_EIA = "not published by EIA";
 export const REFINERY_NOT_SHOWN_NOTE =
   "Throughput, outages and emissions are not shown: EIA publishes capacity, not what each plant runs.";
 
@@ -161,8 +161,8 @@ export function refineryDetail(p: RefineryProps, asOf: string | null, units: Uni
   const cd = num(p.cd), sd = num(p.sd), oc = num(p.oc), ocsd = num(p.ocsd), ic = num(p.ic), nsd = num(p.nsd);
 
   add("What it is", REFINERY_KIND_LABEL[kind]);
-  add("Operator (as EIA lists it)", str(p.co) || NOT_PUBLISHED);
-  add("Parent corporation", str(p.corp) || NOT_PUBLISHED);
+  add("Operator (as EIA lists it)", str(p.co) || NOT_PUBLISHED_BY_EIA);
+  add("Parent corporation", str(p.corp) || NOT_PUBLISHED_BY_EIA);
   add("Site", [str(p.site), str(p.st)].filter(Boolean).join(", "));
   add("PADD / refining district", [str(p.padd) ? `PADD ${str(p.padd)}` : null, str(p.rd)].filter(Boolean).join(" · ") || null);
   if (cd != null || sd != null) {
@@ -173,7 +173,7 @@ export function refineryDetail(p: RefineryProps, asOf: string | null, units: Uni
   if (oc != null || ocsd != null) add("Operating on 1 January", [oc != null ? `${bbl(oc)} b/cd` : null, ocsd != null ? `${bbl(ocsd)} b/sd` : null].filter(Boolean).join(" · "));
   if (ic != null && ic > 0) add("Idle on 1 January", `${bbl(ic)} b/cd`);
   if (nsd != null) add("Projected operable, next year", `${bbl(nsd)} b/sd (EIA-820 respondent projection)`);
-  add("Throughput / utilisation", NOT_PUBLISHED + " per refinery");
+  add("Throughput / utilisation", NOT_PUBLISHED_BY_EIA + " per refinery");
 
   const unitRows = arr(p.u).map((r) => arr(r)).filter((r) => typeof r[0] === "string");
   const prodRows = arr(p.p).map((r) => arr(r)).filter((r) => typeof r[0] === "string");
