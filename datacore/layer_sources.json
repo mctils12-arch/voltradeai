@@ -1422,6 +1422,11 @@
    "source": "server-live",
    "route": "/api/data/hurricanes",
    "note": "server/nhcStorms.ts polls NHC CurrentStorms.json every 15 min (+ the NWS tropical ArcGIS service for active bins only); payload carries checked_at and ok"
+  },
+  "fire_perimeters": {
+   "source": "server-live",
+   "route": "/api/data/fire-perimeters",
+   "note": "server/firePerimeters.ts, WFIGS shared 10-min cache; response carries fetched_at/age_s"
   }
  }
 }

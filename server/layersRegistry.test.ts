@@ -411,6 +411,10 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // provenance). No `lod`: nothing in the page reads an lod block for this
   // layer — a column is world-sized and shrinks with distance on its own,
   // and its memory is capped by the model's corner budget instead.
+  // +1: new "fire_perimeters" layer (MapLibre fill + line + symbol over a
+  // live GeoJSON, renderKind "vector", altitudeRef, time, provenance). No
+  // `lod`: at most 3,000 polygons drawn at every zoom (server cap, stated),
+  // and nothing in the page reads an lod block for a GeoJSON layer.
   assert.equal(
     missing.length,
     PINNED_GAP,
