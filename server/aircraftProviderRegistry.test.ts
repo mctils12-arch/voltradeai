@@ -145,7 +145,7 @@ test("adsb.lol's published tiers: the three free figures the governor's header r
 
 test("every provider declares ceilings, radius, endpoints, licence, coverage and where it was verified", () => {
   const keys = AIRCRAFT_PROVIDERS.map((p) => p.key);
-  assert.deepEqual(keys, ["adsblol", "airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "adsbexchange"]);
+  assert.deepEqual(keys, ["adsblol", "airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "usreports", "adsbexchange"]);
   assert.equal(new Set(keys).size, keys.length, "keys are unique");
   for (const p of AIRCRAFT_PROVIDERS) {
     assert.match(p.key, /^[a-z0-9]+$/, p.key);
@@ -182,7 +182,7 @@ test("licence classes as recorded in the compliance register (research/wishlist.
   const cls = Object.fromEntries(AIRCRAFT_PROVIDERS.map((p) => [p.key, p.licence.class]));
   assert.deepEqual(cls, {
     adsblol: "commercial", airplaneslive: "non-commercial", adsbfi: "non-commercial",
-    opensky: "licensed", flyitalyadsb: "commercial", adsbexchange: "licensed",
+    opensky: "licensed", flyitalyadsb: "commercial", usreports: "commercial", adsbexchange: "licensed",
   });
   const wish = fs.readFileSync(path.join(HERE, "..", "research", "wishlist.md"), "utf8");
   assert.ok(wish.includes("AIRCRAFT PROVIDER COMPLIANCE REGISTER"), "the register section is in wishlist.md");
@@ -226,7 +226,7 @@ test("a non-commercial provider can never be enabled while billing signals are p
       }
       const on = enabledAircraftProviders(e, allOn).map((p) => p.key);
       // CHANGED ASSERTION 2026-12-27: FlyItalyADSB joins adsb.lol: its terms, read that day, allow commercial use
-      assert.deepEqual(on, ["adsblol", "flyitalyadsb"], `with everything switched on, billing leaves only the cleared providers (${JSON.stringify(e)})`);
+      assert.deepEqual(on, ["adsblol", "flyitalyadsb", "usreports"], `with everything switched on, billing leaves only the cleared providers (${JSON.stringify(e)})`);
     }
   }
 });
@@ -238,10 +238,10 @@ test("the same provider runs with no billing signal in non-commercial mode, and 
   const d = enableDecision(fi, env({ AIRCRAFT_MODE: "commercial" }));
   assert.equal(d.enabled, false);
   assert.match(d.reason, /commercial mode/);
-  assert.deepEqual(enabledAircraftProviders(env({ AIRCRAFT_MODE: "commercial" }), allOn).map((p) => p.key), ["adsblol", "flyitalyadsb"]);
+  assert.deepEqual(enabledAircraftProviders(env({ AIRCRAFT_MODE: "commercial" }), allOn).map((p) => p.key), ["adsblol", "flyitalyadsb", "usreports"]);
   assert.deepEqual(
     enabledAircraftProviders(env(), allOn).map((p) => p.key),
-    ["adsblol", "airplaneslive", "adsbfi", "flyitalyadsb"],
+    ["adsblol", "airplaneslive", "adsbfi", "flyitalyadsb", "usreports"],
     "non-commercial mode: everything except the two that need a licence we do not hold",
   );
 });
@@ -376,7 +376,7 @@ test("each declared legacy path is a module that really names the provider's hos
 test("no new provider is called: the registry folder fetches nothing and reads no secret", () => {
   const dir = path.join(HERE, "providers", "aircraft");
   const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts"));
-  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "budget.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "licenceGate.ts", "opensky.ts", "providerEvents.ts", "types.ts"]);
+  assert.deepEqual(files.sort(), ["adsbexchange.ts", "adsbfi.ts", "adsblol.ts", "airplaneslive.ts", "budget.ts", "flyitalyadsb.ts", "health.ts", "index.ts", "licenceGate.ts", "opensky.ts", "providerEvents.ts", "types.ts", "usreports.ts"]);
   for (const f of files) {
     const src = fs.readFileSync(path.join(dir, f), "utf8");
     assert.doesNotMatch(src, /\bfetch\s*\(/, `${f} sends no request`);
@@ -425,7 +425,7 @@ test("health: used vs ceiling per minute and per day for the enabled provider", 
     utc_day: "2026-12-06", reset_at: T0 - 1_000 + 12_000_000, exhausted: false,
   });
   // every declared provider is accounted for: enabled or listed as disabled with its reason
-  assert.deepEqual(out.disabled.map((d) => d.key), ["airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "adsbexchange"]);
+  assert.deepEqual(out.disabled.map((d) => d.key), ["airplaneslive", "adsbfi", "opensky", "flyitalyadsb", "usreports", "adsbexchange"]);
   assert.deepEqual(out.disabled.filter((d) => d.legacy_path_active).map((d) => d.key), ["airplaneslive", "adsbfi"]);
   assert.deepEqual(out.legacy_uncleared, ["airplaneslive", "adsbfi"]);
   for (const d of out.disabled) assert.equal(d.reason, "declared in the registry, not enabled");

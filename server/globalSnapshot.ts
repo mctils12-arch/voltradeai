@@ -35,6 +35,8 @@ export const ALL_REFUSED_MIN_ROWS = 3;
 /** fixes this close in time are a tie → prefer the lawful provider */
 export const TIE_MS = 1_000;
 export const LAWFUL_PROVIDER = "adsblol";
+/** the US en-route position reports (server/usFlightReports.ts) */
+export const US_REPORTS_PROVIDER = "usreports";
 
 export interface SnapRow {
   hex: string;
@@ -51,7 +53,7 @@ export interface SnapRow {
   cat: string | null;
   gnd: boolean;
   reg: string | null;
-  /** provenance of this POSITION fix (adsblol | airplaneslive | adsbfi | opensky) */
+  /** provenance of this POSITION fix (adsblol | airplaneslive | adsbfi | flyitalyadsb | usreports | opensky) */
   src: string;
   /** which path delivered it (viewport | sweep-type | sweep-disc | scopes | opensky) */
   via: string;
@@ -151,8 +153,10 @@ export class GlobalSnapshot {
         const tieSameSrcNewer = Math.abs(r.seenAt - prev.seenAt) <= TIE_MS
           && r.src === prev.src && r.seenAt > prev.seenAt;
         if (!newer && !tieLawful && !tieSameSrcNewer) continue;
-        // identity carry-over (static airframe facts) — lawful-safe only
-        if (prev.src === LAWFUL_PROVIDER || prev.src === r.src) {
+        // identity carry-over (static airframe facts) — lawful-safe only. A row
+        // of the US position reports may take them from any row: it is never
+        // part of the ODbL subset, and what it holds is not passed on to one.
+        if (prev.src === LAWFUL_PROVIDER || prev.src === r.src || r.src === US_REPORTS_PROVIDER) {
           if (r.type == null) r.type = prev.type;
           if (r.reg == null) r.reg = prev.reg;
           if (r.cat == null) r.cat = prev.cat;

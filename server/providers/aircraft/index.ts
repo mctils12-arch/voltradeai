@@ -40,6 +40,7 @@ import { ADSB_LOL } from "./adsblol";
 import { AIRPLANES_LIVE } from "./airplaneslive";
 import { FLYITALY_ADSB } from "./flyitalyadsb";
 import { OPENSKY } from "./opensky";
+import { US_REPORTS } from "./usreports";
 import type { AircraftProviderSpec, ProviderTier } from "./types";
 
 export type { AircraftProviderSpec, GovernorPolicy, LicenceClass, ProviderTier, RateCeilings } from "./types";
@@ -47,7 +48,7 @@ export { ADSB_LOL };
 
 /** Every declared provider, the enabled one first. */
 export const AIRCRAFT_PROVIDERS: readonly AircraftProviderSpec[] = [
-  ADSB_LOL, AIRPLANES_LIVE, ADSB_FI, OPENSKY, FLYITALY_ADSB, ADSB_EXCHANGE,
+  ADSB_LOL, AIRPLANES_LIVE, ADSB_FI, OPENSKY, FLYITALY_ADSB, US_REPORTS, ADSB_EXCHANGE,
 ];
 
 export function aircraftProvider(key: string, specs: readonly AircraftProviderSpec[] = AIRCRAFT_PROVIDERS): AircraftProviderSpec | null {

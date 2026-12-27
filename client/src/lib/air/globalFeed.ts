@@ -263,7 +263,7 @@ const asStr = (v: unknown): string | null => (typeof v === "string" && v ? v : n
  */
 export function adaptGlobalPayload(raw: unknown): AdaptedPayload {
   const d = (raw && typeof raw === "object" ? raw : {}) as {
-    at?: unknown; fields?: unknown; rows?: unknown; coverage?: { opensky?: { enabled?: unknown } };
+    at?: unknown; fields?: unknown; rows?: unknown; coverage?: { opensky?: { enabled?: unknown }; us_reports?: { state?: unknown } };
   };
   const fields: string[] = Array.isArray(d.fields) ? d.fields.map(String) : [];
   const ix = (f: string) => fields.indexOf(f);
@@ -306,6 +306,8 @@ export function adaptGlobalPayload(raw: unknown): AdaptedPayload {
   const n = aircraft.length;
   const pct = n ? Math.round((fresh / n) * 100) : 0;
   const opensky = d.coverage?.opensky?.enabled === true;
+  // people are told when the US en-route reports (server/usFlightReports.ts) stop arriving
+  const usReportsOut = d.coverage?.us_reports?.state === "silent";
   return {
     source: "worldwide snapshot (adsb.lol sweep" + (opensky ? " + OpenSky" : "") + ")",
     kind: "raw",
@@ -315,7 +317,8 @@ export function adaptGlobalPayload(raw: unknown): AdaptedPayload {
     count: n,
     coverage: "partial",
     coverage_note: `worldwide feed (zoomed out): ${pct}% of ${n.toLocaleString()} positions updated <2 min — older ones dimmed; remote oceans may be uncovered — zoom in for the live viewport feed`
-      + (opensky ? " · includes The OpenSky Network data (opensky-network.org, non-commercial)" : ""),
+      + (opensky ? " · includes The OpenSky Network data (opensky-network.org, non-commercial)" : "")
+      + (usReportsOut ? " · US en-route position reports are interrupted" : ""),
     aircraft,
   };
 }

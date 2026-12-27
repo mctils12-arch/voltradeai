@@ -121,8 +121,8 @@ test("rule: non-commercial mode asks every provider a path names; commercial mod
   assert.match(claim.reason, /not read in its own terms/);
 });
 
-test("rule: cleared means read-in-the-terms commercial, or a held licence; today that is adsb.lol and FlyItalyADSB", () => {
-  assert.deepEqual(AIRCRAFT_PROVIDERS.filter(clearedForCommercialUse).map((p) => p.key), ["adsblol", "flyitalyadsb"]);
+test("rule: cleared means read-in-the-terms commercial, or a held licence; today that is adsb.lol, FlyItalyADSB and the US en-route reports", () => {
+  assert.deepEqual(AIRCRAFT_PROVIDERS.filter(clearedForCommercialUse).map((p) => p.key), ["adsblol", "flyitalyadsb", "usreports"]);
   assert.deepEqual(notAskedInCommercialMode().map((p) => p.key), ["airplaneslive", "adsbfi", "opensky", "adsbexchange"]);
   const os = AIRCRAFT_PROVIDERS.find((p) => p.key === "opensky")!;
   assert.equal(clearedForCommercialUse({ ...os, licence: { ...os.licence, held: true } }), true, "a held licence clears it");

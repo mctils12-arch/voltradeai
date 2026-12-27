@@ -15,7 +15,8 @@
 // persists them, so an aircraft parked at the gate with a filed plan is still
 // known from earlier flights. Gap, stated honestly: a LADD aircraft never yet
 // seen airborne by adsb.lol is unknown here. The authoritative FAA LADD
-// industry list needs a separate FAA registration (wishlist.md).
+// industry list needs a separate FAA registration (wishlist.md); once its
+// file is in place (industryLadd.ts, 2026-12-27) it is asked first.
 //
 // SECOND SOURCE (2026-11-17): the LADD bit on ordinary rows. Every readsb
 // aircraft row carries `dbFlags` from the community aircraft database
@@ -34,6 +35,7 @@
 import fs from "fs";
 import path from "path";
 import { archiveBaseDir } from "./datacoreArchive";
+import { industryLadd, type IndustryLadd } from "./industryLadd";
 
 /** how long one sighting in the LADD scope keeps an aircraft listed */
 export const LADD_MEMORY_MS = 90 * 24 * 3600_000;
@@ -73,7 +75,7 @@ export class LaddRegistry {
   private unsavedNew = false;
   private lastSave = 0;
 
-  constructor(private opts: { file?: string | null; now?: () => number } = {}) {
+  constructor(private opts: { file?: string | null; now?: () => number; industry?: () => IndustryLadd } = {}) {
     this.load();
   }
 
@@ -103,8 +105,10 @@ export class LaddRegistry {
   }
 
   /** True when this aircraft (by hex OR callsign) was seen in the LADD scope
-   *  within LADD_MEMORY_MS. Either identifier alone is enough. */
+   *  within LADD_MEMORY_MS, or is on the FAA's own list when that is in place
+   *  (industryLadd.ts). Either identifier alone is enough. */
   isLadd(hex: string | null | undefined, callsign?: string | null): boolean {
+    if (this.opts.industry?.().lists({ hex, callsign })) return true;
     const t = this.now();
     const fresh = (seen: number | undefined) => seen != null && t - seen <= LADD_MEMORY_MS;
     return (!!hex && fresh(this.hexes.get(normHex(hex))))
@@ -162,7 +166,7 @@ let shared: LaddRegistry | null = null;
 
 /** The process-wide registry, persisted next to the aircraft archive. */
 export function laddRegistry(): LaddRegistry {
-  if (!shared) shared = new LaddRegistry({ file: path.join(archiveBaseDir(), "ladd_registry.json") });
+  if (!shared) shared = new LaddRegistry({ file: path.join(archiveBaseDir(), "ladd_registry.json"), industry: industryLadd });
   return shared;
 }
 

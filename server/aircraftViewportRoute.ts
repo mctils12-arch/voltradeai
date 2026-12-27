@@ -30,7 +30,8 @@ import { gapFiller as sharedGapFiller, type GapFiller } from "./coverageGapFill"
 import { noteBackoff, noteRecovered, noteViewportOutage, noteViewportServed } from "./providers/aircraft/providerEvents";
 import { AIRCRAFT_PROVIDERS } from "./providers/aircraft/index";
 import { aircraftLiveLookup } from "./globalAircraft";
-import type { BBox, SnapRow } from "./globalSnapshot";
+import { US_REPORTS_PROVIDER, type BBox, type SnapRow } from "./globalSnapshot";
+import { US_REPORTS } from "./providers/aircraft/usreports";
 import {
   FillProgress, PARTIAL_RETRY_AFTER_MS, answerColdViewport, heldRowsForPlan, outageRetryAfterS, partialPayload, type ColdAnswer,
 } from "./aircraftViewportFirst";
@@ -146,6 +147,18 @@ export function registerAircraftViewportRoute(app: Express, deps: AircraftViewpo
 
     // Feed the permanent archive (adaptive thinning inside; fire-and-forget).
     try { archiveAircraft(aircraft, ARCHIVE_SITES); } catch {}
+
+    // US FLIGHTS FROM THE EN-ROUTE REPORTS (2026-12-27): the ones the
+    // worldwide snapshot holds and no provider above answered for. Added after
+    // the archive write: these are never stored (server/usFlightReports.ts).
+    const have = new Set(aircraft.map((a) => a.icao24));
+    const reported = heldRowsForPlan(
+      heldRows({ lamin, lamax, lomin, lomax }).filter((r) => r.src === US_REPORTS_PROVIDER && !have.has(r.hex)), plan, Date.now(),
+    );
+    if (reported.length) {
+      aircraft.push(...reported);
+      sources.push(US_REPORTS.label);
+    }
 
     // tilingEnvelope keeps the legacy coverage/coverage_note contract and
     // adds { tiling: { discs, needed, cappedAt, bboxCovered } } so the
