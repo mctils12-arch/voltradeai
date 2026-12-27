@@ -48,7 +48,9 @@ tsc_status=$?
 # Distinguish "tsc ran and found errors" (normal — it exits non-zero whenever
 # any exist) from "tsc could not run at all". Without this, a broken install
 # would produce zero matches and sail through as a PASS.
-if [ "$tsc_status" -ne 0 ] && ! printf '%s\n' "$tsc_out" | grep -q 'error TS'; then
+# (A here-string, not a pipe: `grep -q` stops at its first match, the writer
+# then dies of SIGPIPE, and pipefail turned that into "tsc did not run" at random.)
+if [ "$tsc_status" -ne 0 ] && ! grep -q 'error TS' <<<"$tsc_out"; then
   echo "FAIL: tsc did not run (exit $tsc_status). Output:" >&2
   printf '%s\n' "$tsc_out" | head -40 >&2
   exit 2

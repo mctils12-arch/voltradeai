@@ -3,6 +3,10 @@
 ## 2026-12-27 — worldwide ships after 31 December 2026 (your call; a possible spend)
 aisstream.io ends its free stream on 31 December 2026. You chose the free Norway feed, which covers Norwegian waters only, and Fintraffic covers Finnish waters. A worldwide view needs a paid source; the options and prices were given to you on 2026-12-27. Keep AISSTREAM_KEY set in Railway either way: the ship layer still opens on it.
 
+## 2026-12-16 — air-quality monitors: two small asks (NOT A SPEND REQUEST)
+1. OpenAQ API key (free): OpenAQ v3 (open-licence global monitor aggregator) answers 401 without a key. Register at explore.openaq.org, set OPENAQ_API_KEY on Railway; the air_monitors layer then adds monitors outside the US/Canada/Mexico (today only US embassy monitors there). Build-first: AirNow's public files already cover North America for free; OpenAQ is the only open-licence path for the rest of the world.
+2. AirNow notification: the AirNow Data Exchange Guidelines ask data users to make their use known to AirNow and keep contact details current (signed form to dmc@airnowtech.org). A human action; the layer already meets the display conditions (preliminary label, agency credit, values as received, EPA colours).
+
 ## ⚠ 2026-12-16 — your question "how fast should it react vs stay in": the answer, and three calls that are yours (NOT A SPEND REQUEST)
 
 WHAT WAS MEASURED (research/reaction_speed_study_2026-12-15.md, pre-registered before it ran): every 10%+ S&P fall since 1993, the live floor rule against four faster designs, before and after tax, 1993-2015 and 2016-2026 separately.
@@ -5868,6 +5872,8 @@ PROPOSED FIX (its own PR, draft + `manual-review`; billing.ts is a FROZEN PATH a
 - AFTER, option B: split billing.ts into `registerBillingWebhook(app)` (stays where it is) and `registerBillingRoutes(app)` (called after the parsers). Cleaner; touches index.ts as well.
 - Either way: a test that mounts the app in index.ts's real order and requires 200 for a signed-in status call and a JSON `plan` that is honoured.
 RECOMMENDATION: option A. One file, and it cannot be undone by someone reordering index.ts later.
+
+**UPDATE 2026-12-06 (later the same day): BUILT as option A, awaiting the owner's merge** (draft PR, `manual-review`, v1.0.1599, stacked on the database fix). The four routes read their own cookie; the three that take a body parse it after the session check, capped at 10 kB; the webhook is unchanged. server/billingMountOrder.test.ts mounts the app in index.ts's order: 2 of 7 pass before, 7 of 7 after, and its first test reads index.ts and routes.ts so a reorder there fails it.
 
 ## 2026-12-27 — adsb.fi's disc endpoint moves to /v3 [T-DATACORE] [data]
 adsb.fi's README marks `/v2/lat/{lat}/lon/{lon}/dist/{nm}` as deprecated in favour of `/v3/lat/{lat}/lon/{lon}/dist/{nm}`. Our disc requests (server/coverageGapFill.ts `adsbFiDiscUrl`, server/aircraftViewportRoute.ts) still use /v2, which answers today. Before switching: one request to each for the same disc, and compare the list's key (`aircraft` against `ac`), the units of `now` and the row fields that mapPointAircraft reads. Its own PR.
