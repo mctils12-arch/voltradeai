@@ -51,6 +51,8 @@ export interface UsePlannedRouteOpts {
    *  number whose FILED route is drawn until a live fix arrives (2026-12-27) */
   filedIdent?: string | null;
   /** once per card, when that filed route is first drawn */
+  /** the same, read at the moment of a request (the prop is one render behind) */
+  getFiledIdent?: () => string | null;
   onFiledRoute?: (plan: FlightPlan) => void;
   /** true while an archived-trip replay owns the curtain — the CURRENT
    *  plan next to a past trip would mislead, so it is hidden. */
@@ -94,7 +96,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
   optsRef.current = opts;
 
   const active = !!sel && on && !opts.suppressed && opts.mapReady;
-  const handleRef = useRef<{ setEtaText(t: string | null): void } | null>(null);
+  const handleRef = useRef<{ setEtaText(t: string | null): void; refetch(reason?: string): void } | null>(null);
   useEffect(() => {
     if (!active || !sel) return;
     const map = optsRef.current.mapRef.current as PlanMapLike | null;
@@ -106,7 +108,7 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
       getLive: () => optsRef.current.getLive(),
       getCallsign: () => optsRef.current.getCallsign?.() ?? null,
       getSeam: () => optsRef.current.getSeam(),
-      getFiledIdent: () => optsRef.current.filedIdent ?? null,
+      getFiledIdent: () => (optsRef.current.getFiledIdent ? optsRef.current.getFiledIdent() : optsRef.current.filedIdent ?? null),
       onFiledRoute: (p) => optsRef.current.onFiledRoute?.(p),
       doc: typeof document !== "undefined" ? document : null,
       registry: optsRef.current.registry ?? null,
@@ -114,6 +116,13 @@ export function usePlannedRoute(opts: UsePlannedRouteOpts): { row: JSX.Element |
     });
     return () => { h.stop(); if (handleRef.current === h) handleRef.current = null; };
   }, [active, sel, hex, store]);
+  // the signal was lost, or is back (lib/air/signalGap): the other plan now, not at the next minute's refresh
+  const askedForRef = useRef<{ sel: string | null; ident: string | null }>({ sel: null, ident: null });
+  useEffect(() => {
+    const was = askedForRef.current;
+    askedForRef.current = { sel, ident: filedIdent };
+    if (was.sel === sel && was.ident !== filedIdent) handleRef.current?.refetch("signal");
+  }, [sel, filedIdent]);
 
   // ETA (Part 16, 2026-12-15): 1 Hz while a plan with a destination is on
   // screen — remaining route distance at the current ground speed, smoothed,

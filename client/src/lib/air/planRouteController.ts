@@ -576,6 +576,7 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
     if (stopped) return;
     const ident = filedIdentNow();
     if (!hex && !ident) return; // nothing to ask about
+    const askedBefore = askedFiled;
     askedFiled = !!ident;
     inFlight?.abort();
     const ac = new AbortController();
@@ -594,11 +595,15 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
       (p) => {
         if (stopped || ac.signal.aborted) return;
         inFlight = null;
+        // a plane that WAS live and went quiet with nothing on file: the plan
+        // it was flying stays drawn (never replaced by nothing)
+        if (ident && !planDrawable(p) && plan && !plan.filed && planDrawable(plan)) { store.set({ refreshFailed: false }); return; }
         apply(p);
       },
       (err: unknown) => {
         if (stopped || ac.signal.aborted) return;
         inFlight = null;
+        askedFiled = askedBefore; // a failed switch to the live plan is tried again
         reportPlanError('fetch', err); // counted + logged once, never silent
         // Law V: a failed refresh keeps the last plan drawn and says so
         if (plan) store.set({ refreshFailed: true });
@@ -646,7 +651,11 @@ export function startPlanRoute(deps: PlanRouteDeps): PlanRouteHandle {
 
   return {
     layer,
-    refetch: (reason = 'manual') => doFetch(reason),
+    refetch: (reason = 'manual') => {
+      // 'signal': only when the first request is out and it asked the other question
+      if (reason === 'signal' && (kick != null || askedFiled === !!filedIdentNow())) return;
+      doFetch(reason);
+    },
     setEtaText(text) {
       const e = labelEl?.querySelector('[data-vt-plan-dest-eta]') as HTMLElement | null | undefined;
       if (!e) return;

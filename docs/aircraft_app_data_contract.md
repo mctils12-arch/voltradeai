@@ -317,6 +317,12 @@ not live: it holds no position. LADD aircraft answer `NONE` with
 `privacy: "LADD"`. A flight filed under an operator's flight number is also
 found by its tail when the FAA's message names the tail.
 
+When to switch (the site's rule, `client/src/lib/air/signalGap.ts`): up to
+120 s after the last fix keep flying the plane on at its last speed and track
+(section 8), marked an estimate after 30 s. Past 120 s, and only if it was last
+seen airborne, ask for its filed route. Go back to live on the first fix under
+60 s old.
+
 ## 8. Estimated position when the last fix is old (new)
 
 `GET /api/data/aircraft/estimate/:hex`

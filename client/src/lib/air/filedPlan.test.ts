@@ -106,6 +106,12 @@ test("datamap: the filed card opens from Find, folded on a phone, and a stale fi
   const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../pages/datamap.tsx"), "utf8");
   assert.match(src, /if \(d\.kind !== "live" && d\.filed && ans && ans !== "invalid"\) \{[\s\S]{0,240}openFiledPlanRef\.current\(/);
   assert.match(src, /setDetailMin\(!!\(cardFull && detail\?\.noSignal\?\.seed\)\);/);
-  assert.match(src, /if \(detailRef\.current\?\.noSignal && Date\.now\(\) - lv\.fix\.t \* 1000 > WATCH_LIVE_MAX_AGE_MS\) return null;/);
-  assert.match(src, /filedIdent: detail\?\.kind === "aircraft" \? detail\.noSignal\?\.ident \?\? null : null,/);
+  // whether it is live is signalGap's one answer: read by the plan request, the card, the bar and the ETA alike
+  assert.match(src, /if \(signalRef\.current\.ident\) return null;/);
+  assert.match(src, /getFiledIdent: \(\) => signalRef\.current\.ident,/);
+  assert.equal(src.match(/active=\{filedIdent != null\}/g)?.length, 2, "card and folded bar");
+  assert.match(src, /selectedHexLc\(\) \|\| signalRef\.current\.state === "lost"\) return null;/);
+  assert.match(src, /s\.state = nextSignalState\(was, own \?/);
+  assert.match(src, /syncSignalRef\.current\(\); \/\/ back this instant/);
+  assert.match(src, /if \(!m \|\| !b \|\| !detailRef\.current\?\.noSignal\) return;/, "the camera is moved only on a card opened for the plan");
 });

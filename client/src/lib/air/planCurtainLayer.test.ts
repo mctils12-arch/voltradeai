@@ -930,3 +930,64 @@ test('controller, address unknown: the filed route by flight number; none on fil
   assert.equal(framed, 0);
   h.stop();
 });
+
+/** a plane watched live, then lost, then heard again; `filedAns` = what the FAA lookup answers */
+async function watchedThenLost(filedAns: () => unknown) {
+  const urls: string[] = [];
+  const store = createPlanRouteStore();
+  const loop = manualLoop();
+  const st = { clock: 0, live: { lon: -121.2, lat: 36.8, altM: 11278, trkDeg: 140, callsign: 'DAL1' } as any, ident: null as string | null, fail: false };
+  const h = startPlanRoute({
+    map: fakeMap(), hex: 'ab8c8e', store, loop, now: () => st.clock,
+    getLive: () => st.live, getSeam: () => null, getFiledIdent: () => st.ident,
+    fetchImpl: (async (url: string) => {
+      urls.push(url);
+      if (st.fail) throw new Error('offline');
+      return { ok: true, status: 200, json: async () => (url.includes('/filed/') ? filedAns() : { ...filedWire, hex: 'ab8c8e' }) } as Response;
+    }) as unknown as typeof fetch,
+    setInterval: (() => 1) as any, clearInterval: (() => {}) as any,
+  });
+  await flush(); await flush();
+  assert.equal(store.get().plan?.filed, undefined);
+  const heard = st.live;
+  const lose = async () => { st.clock += 121_000; st.live = null; st.ident = 'DAL1'; h.refetch('signal'); await flush(); };
+  const back = async () => { st.clock += 5_000; st.live = heard; st.ident = null; h.refetch('signal'); await flush(); };
+  return { h, store, urls, loop, st, lose, back };
+}
+
+test('controller: a live plane that goes quiet gets its filed route, and its live plan back on the first fix', async () => {
+  const w = await watchedThenLost(() => filedNoSignal);
+  await w.lose();
+  assert.match(w.urls[1], /\/filed\/DAL1\?hex=ab8c8e/);
+  assert.ok(w.store.get().plan?.filed);
+  w.h.refetch('signal');
+  assert.equal(w.urls.length, 2, 'the same question is not asked twice');
+  await w.back();
+  assert.match(w.urls[2], /\/plan\/ab8c8e\?callsign=DAL1&lat=/);
+  assert.equal(w.store.get().plan?.filed, undefined);
+  w.h.stop();
+});
+
+test('controller: a plane that goes quiet with nothing on file keeps the plan it was flying', async () => {
+  const w = await watchedThenLost(() => noneWire);
+  const before = w.store.get().plan;
+  await w.lose();
+  assert.equal(w.urls.length, 2);
+  assert.equal(w.store.get().plan, before);
+  assert.equal(w.store.get().status, 'ok');
+  w.h.stop();
+});
+
+test('controller: the signal is back but the lookup fails: it is asked again until the live plan is in', async () => {
+  const w = await watchedThenLost(() => filedNoSignal);
+  await w.lose();
+  w.st.fail = true;
+  await w.back();
+  assert.ok(w.store.get().plan?.filed, 'the failed answer changed nothing');
+  w.st.fail = false;
+  w.st.clock += 5_000;
+  w.loop.tick(16);
+  await flush();
+  assert.equal(w.store.get().plan?.filed, undefined);
+  w.h.stop();
+});

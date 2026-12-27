@@ -23,6 +23,7 @@
 import { fmtClockDay, type TimeMode } from '../timeDisplay.js';
 import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from '../units.js';
 import type { FiledPhase, FiledTimes } from './filedPlan.js';
+import { pollWhenVisible } from '../tabResume.js';
 import { WATCH_LIVE_MAX_AGE_MS, decodeLiveRow, fmtAgeShort, type WatchedRow } from './watchedLookup.js';
 
 /** a `heard` reading this young reads "is being heard now" */
@@ -241,6 +242,32 @@ export async function fetchPlaneFind(
   } catch {
     return null; // aborted or unreachable — the caller words it, a lookup never throws
   }
+}
+
+/** how often a flight nobody has heard is looked up again while its card is open */
+export const UNHEARD_RECHECK_MS = 30_000;
+/**
+ * An open card for a flight with no signal and no known address: there is
+ * nothing to poll by, so it is searched for again until someone hears it.
+ * `onLive` fires once; the returned function stops it (card closed).
+ */
+export function watchForSignal(ident: string, onLive: (row: WatchedRow) => void, o: {
+  fetchImpl?: typeof fetch; now?: () => number; poll?: typeof pollWhenVisible;
+} = {}): () => void {
+  const ac = new AbortController();
+  let busy = false;
+  let stopPoll = () => {};
+  const stop = () => { ac.abort(); stopPoll(); };
+  stopPoll = (o.poll ?? pollWhenVisible)(async () => {
+    if (busy || ac.signal.aborted) return;
+    busy = true;
+    const ans = await fetchPlaneFind(ident, { signal: ac.signal, fetchImpl: o.fetchImpl });
+    busy = false;
+    if (ac.signal.aborted) return;
+    const d = decidePlaneFind(ident, ans, (o.now ?? Date.now)());
+    if (d.kind === 'live') { stop(); onLive(d.row); }
+  }, UNHEARD_RECHECK_MS);
+  return stop;
 }
 
 // ── the three honest signal states of a tracked / watched plane ─────────────
