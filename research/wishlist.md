@@ -1,5 +1,8 @@
 # Data / Access Wishlist — human reviews weekly
 
+## 2026-12-27 — worldwide ships after 31 December 2026 (your call; a possible spend)
+aisstream.io ends its free stream on 31 December 2026. You chose the free Norway feed, which covers Norwegian waters only, and Fintraffic covers Finnish waters. A worldwide view needs a paid source; the options and prices were given to you on 2026-12-27. Keep AISSTREAM_KEY set in Railway either way: the ship layer still opens on it.
+
 ## ⚠ 2026-12-16 — your question "how fast should it react vs stay in": the answer, and three calls that are yours (NOT A SPEND REQUEST)
 
 WHAT WAS MEASURED (research/reaction_speed_study_2026-12-15.md, pre-registered before it ran): every 10%+ S&P fall since 1993, the live floor rule against four faster designs, before and after tax, 1993-2015 and 2016-2026 separately.
