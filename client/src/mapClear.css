@@ -107,3 +107,12 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
   /* the map is in view already */
   .vt-card-part .vt-card-showmap { display: none; }
 }
+
+/* the layers sheet with many layers on: its bar (settings, close) stays in
+   reach while the list scrolls, long names start where short ones do, and on
+   a phone the search field does not lie over it */
+.vt-layer-panel > .vt-layer-panel-head { position: sticky; top: -6px; z-index: 3; background: var(--bg-secondary); }
+.vt-layer-namebtn { text-align: left; }
+@media (max-width: 639px) {
+  .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { display: none; }
+}
