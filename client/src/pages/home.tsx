@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { cloneElement, isValidElement, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "wouter";
 import { BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -56,6 +56,10 @@ const TABS: Tab[] = [
 // targets fell under the 44px minimum. Four primary tabs + a More sheet is
 // the standard phone pattern; everything stays one tap from the sheet.
 const MOBILE_PRIMARY_TABS: TabId[] = ["analyze", "research", "news", "data"];
+
+/** a menu leaf's 14 px desktop icon at the More sheet's size */
+const sheetIcon = (icon: React.ReactNode) =>
+  isValidElement<{ size?: number }>(icon) ? cloneElement(icon, { size: 20 }) : icon;
 
 function Logo() {
   return (
@@ -578,7 +582,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: "8px", marginLeft: "auto" }}>
           <a
-            href="/bot"
+            href="/#bot"
             className="theme-toggle-btn"
             aria-label="About the Bot"
             title="About the Bot"
@@ -679,6 +683,17 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
         const primary = visible.filter(t => MOBILE_PRIMARY_TABS.includes(t.id));
         const overflow = visible.filter(t => !MOBILE_PRIMARY_TABS.includes(t.id));
         const activeOverflow = overflow.find(t => t.id === activeTab);
+        // The sheet holds everything the desktop drop-downs hold (2026-12-27): it listed
+        // the overflow TABS only, so on a phone Streams, the Everything Graph, Signals and
+        // the API pages had no way in from the menu. Read from NAV_MENUS, so a leaf added
+        // there is in the sheet too; the Live Map is the bar's own Data tab.
+        const tabGroups = [
+          { heading: "Tools", tabs: overflow.filter(t => !t.requiresOwner) },
+          { heading: "AI Engine", tabs: overflow.filter(t => t.requiresOwner) },
+        ].filter(g => g.tabs.length > 0);
+        const dataLeaves = NAV_MENUS.filter(m => m.id === "data")
+          .flatMap(m => m.groups.flatMap(g => g.items))
+          .filter(i => i.key !== "data-map" && !i.soon);
         return (
           <>
             {mobileMoreOpen && (
@@ -686,16 +701,42 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                 <div className="mobile-more-sheet" role="dialog" aria-label="More sections"
                      onClick={(e) => e.stopPropagation()}>
                   <div className="mobile-more-grip" aria-hidden="true" />
-                  <div className="mobile-more-grid">
-                    {overflow.map(tab => (
-                      <button key={tab.id}
-                              className={`mobile-more-item ${activeTab === tab.id ? "active" : ""}`}
-                              onClick={() => handleTabClick(tab.id)}>
-                        {tab.mobileIcon}
-                        <span>{tab.label}</span>
-                        {tab.requiresAuth && !authenticated && <span className="mobile-tab-lock">🔒</span>}
-                      </button>
-                    ))}
+                  {tabGroups.map(g => (
+                    <section key={g.heading} className="mobile-more-group" aria-label={g.heading}>
+                      <h2 className="mobile-more-heading">{g.heading}</h2>
+                      <div className="mobile-more-grid">
+                        {g.tabs.map(tab => (
+                          <button key={tab.id}
+                                  className={`mobile-more-item ${activeTab === tab.id ? "active" : ""}`}
+                                  onClick={() => handleTabClick(tab.id)}>
+                            {tab.mobileIcon}
+                            <span>{tab.label}</span>
+                            {tab.requiresAuth && !authenticated && <span className="mobile-tab-lock">🔒</span>}
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                  <section className="mobile-more-group" aria-label="Data">
+                    <h2 className="mobile-more-heading">Data</h2>
+                    <div className="mobile-more-grid">
+                      {dataLeaves.map(item => (
+                        <button key={item.key} className="mobile-more-item"
+                                onClick={() => { setMobileMoreOpen(false); runNavAction(item.action); }}>
+                          {sheetIcon(item.icon)}
+                          <span>{item.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </section>
+                  {/* a phone on its side has no top bar (phoneLayout.css): its two buttons are here */}
+                  <div className="mobile-more-account">
+                    <a className="mobile-more-item" href="/#bot"><Info size={20} /><span>About the Bot</span></a>
+                    <button className="mobile-more-item"
+                            onClick={() => { setMobileMoreOpen(false); if (authenticated) void handleLogout(); else setShowLogin(true); }}>
+                      {authenticated ? <LogOut size={20} /> : <LogIn size={20} />}
+                      <span>{authenticated ? "Sign out" : "Sign in"}</span>
+                    </button>
                   </div>
                 </div>
               </div>

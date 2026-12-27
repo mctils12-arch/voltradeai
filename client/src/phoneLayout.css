@@ -1,0 +1,172 @@
+/* PHONE LAYOUT, second pass (2026-12-27; owner: "better UI for my site on
+   mobile with all features and the 3D implementation"). Loaded after index.css.
+   Every rule here sits inside a phone query, so nothing changes at 640 px and
+   wider with a mouse. Two parts: the phone upright, and the phone on its side.
+   Tokens only (DESIGN.md requirement 5); touch targets are 44 px or more. */
+
+/* the More sheet's groups; hidden with the sheet itself above phone width */
+.mobile-more-account { display: none; }
+
+/* ── 1 UPRIGHT ─────────────────────────────────────────────────────────── */
+@media (max-width: 639px) {
+  /* the top bar's two buttons were 32 px */
+  .mobile-top-bar .theme-toggle-btn { width: 44px; height: 44px; margin-left: 0; }
+
+  /* the sheet now lists every destination, so it scrolls inside itself and
+     never runs under the top bar */
+  .mobile-more-sheet {
+    max-height: calc(100dvh - 48px - 64px - env(safe-area-inset-bottom, 0px) - 24px);
+    overflow-y: auto; overscroll-behavior: contain;
+  }
+  .mobile-more-item { min-height: 64px; text-align: center; line-height: 1.2; text-decoration: none; padding: 6px 4px; }
+
+  /* a plane's name is never cut to make room for its data badge: the badge
+     takes the next line ("DAL1002" read "DAL1…" beside "Show on map") */
+  .vt-map-page .vt-site-card.vt-card-full .vt-site-card-title { flex-wrap: wrap; row-gap: 2px !important; }
+
+  /* the two round map buttons stood on top of the altitude chart and its fold
+     arrow: the dock keeps their column free */
+  .vt-map-page .vt-flight-profile { padding-right: 68px; }
+
+  /* the layers sheet is open: a slice of the altitude dock stood beside it and
+     the folded card stood over its last rows. Both come back when it closes. */
+  .vt-map-page[data-vt-panel-open="true"] :is(.vt-flight-profile, .vt-card-bar) { display: none; }
+
+  /* every data page's header: the decorative icon was crushed to a dot beside
+     the title, and took the title's room */
+  .vt-filings-head { padding: 8px 12px 8px 4px; gap: 4px; }
+  .vt-filings-head > svg { display: none; }
+  .vt-filings-sub { font-size: 11px; line-height: 1.45; }
+
+  /* INSIDER FILINGS: three lines a trade (it was nine label-and-value lines,
+     about 215 px each). Same cells, laid out as a card. */
+  .vt-f4-table tr.vt-f4-row {
+    display: grid; align-items: center; gap: 2px 10px; padding: 10px 4px 10px 8px;
+    grid-template-columns: minmax(0, 1fr) auto auto 44px;
+    grid-template-areas: "ticker ticker value link" "who who type link" "date shares price link";
+  }
+  .vt-f4-table .vt-f4-row td { display: block; padding: 0; min-width: 0; }
+  .vt-f4-table .vt-f4-row td::before { content: none; }
+  .vt-f4-table .vt-f4-row td[data-l="Ticker"] { grid-area: ticker; }
+  .vt-f4-table .vt-f4-row td[data-l="Insider"] { grid-area: who; }
+  .vt-f4-table .vt-f4-row td[data-l="Type"] { grid-area: type; text-align: right; }
+  .vt-f4-table .vt-f4-row td[data-l="Value"] { grid-area: value; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+  .vt-f4-table .vt-f4-row td[data-l="Shares"] { grid-area: shares; }
+  .vt-f4-table .vt-f4-row td[data-l="Shares"]::after { content: " sh"; color: var(--text-tertiary); }
+  .vt-f4-table .vt-f4-row td[data-l="Price"] { grid-area: price; }
+  .vt-f4-table .vt-f4-row td[data-l="Price"]::before { content: "@ "; padding: 0; font-size: inherit; }
+  .vt-f4-table .vt-f4-row td[data-l="Traded"] { grid-area: date; color: var(--text-tertiary); font-family: var(--font-mono); }
+  .vt-f4-table .vt-f4-row td:last-child { grid-area: link; }
+  .vt-f4-row .vt-filings-ticker { display: inline; font-size: 14px; margin-right: 8px; }
+  .vt-f4-row .vt-filings-issuername, .vt-f4-row .vt-filings-role { display: inline; }
+  .vt-f4-row td[data-l="Insider"] > span:first-child { margin-right: 6px; }
+  .vt-f4-row td[data-l="Ticker"], .vt-f4-row td[data-l="Insider"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vt-f4-row .vt-filings-seclink { width: 44px; height: 44px; padding: 0; align-items: center; justify-content: center; }
+}
+
+/* ── 2 ON ITS SIDE ─────────────────────────────────────────────────────────
+   The query is lib/phoneViewport.ts's PHONE_LANDSCAPE_QUERY, word for word.
+   The two bars become one 60 px rail on the left, so the map and every page
+   get the screen's whole height; the map's controls fold to the two round
+   buttons an upright phone has. */
+@media (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
+  .desktop-nav, .mobile-top-bar { display: none !important; }
+  .mobile-bottom-bar {
+    position: fixed; z-index: 100; top: 0; left: 0; right: auto; bottom: 0;
+    width: calc(60px + env(safe-area-inset-left, 0px)); height: auto;
+    padding: 4px 0 4px env(safe-area-inset-left, 0px);
+    display: flex; flex-direction: column; align-items: stretch; justify-content: space-around;
+    background: var(--bg-primary); border-top: 0; border-right: 1px solid var(--border);
+  }
+  .mobile-tab-btn {
+    position: relative; flex: 1 1 0; min-height: 44px; padding: 2px 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    color: var(--text-tertiary); -webkit-tap-highlight-color: transparent;
+  }
+  .mobile-tab-btn.active { color: var(--accent); }
+  .mobile-tab-label { font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; }
+  .mobile-tab-lock { position: absolute; top: 0; right: 8px; font-size: 8px; }
+
+  /* pages: beside the rail, from the top of the screen to the bottom */
+  .vt-map-page, .vt-bot-page { top: 0; bottom: 0; left: calc(60px + env(safe-area-inset-left, 0px)); }
+  .page-container {
+    max-width: none;
+    padding: 12px 12px 16px calc(72px + env(safe-area-inset-left, 0px)) !important;
+  }
+  body.vt-map-fullscreen .vt-map-page { left: 0; }
+
+  /* the More sheet opens beside the rail and scrolls inside itself */
+  .mobile-more-backdrop { position: fixed; inset: 0; z-index: 99; background: rgba(2, 6, 12, 0.55); }
+  .mobile-more-sheet {
+    position: absolute; left: calc(68px + env(safe-area-inset-left, 0px)); right: 8px; top: auto; bottom: 8px;
+    max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain;
+    background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 14px; padding: 8px 12px 12px;
+  }
+  .mobile-more-grip { display: none; }
+  .mobile-more-grid, .mobile-more-account { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .mobile-more-account { margin-top: 12px; }
+  .mobile-more-item {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    min-height: 52px; padding: 4px; border-radius: 10px; border: 1px solid var(--border-subtle);
+    background: var(--bg-card); color: var(--text-secondary); font-size: 12px; font-weight: 500; line-height: 1.2;
+    text-align: center; text-decoration: none; -webkit-tap-highlight-color: transparent;
+  }
+  .mobile-more-item.active { color: var(--accent); border-color: var(--accent); }
+
+  /* THE MAP: the cluster needs 481 px of height and there are about 300, so it
+     folds to the two round buttons, as on an upright phone */
+  .vt-map-page .vt-nav-cluster { display: none; }
+  .vt-map-page .vt-nav-fab { display: flex; }
+  .vt-map-page[data-vt-panel-open="true"] .vt-nav-fab { right: 332px; }
+  .vt-map-search { width: min(340px, calc(100% - 80px)); }
+  .vt-map-search-sheet { max-height: calc(100dvh - 76px); }
+  /* the open key stays out of the search field's and the round buttons' way */
+  .vt-legend-float { left: 12px; bottom: 40px; max-height: calc(100% - 112px); }
+
+  /* a selected item's card is a column at the left, whole height, one scroll */
+  .vt-map-page .vt-site-card:not(.vt-site-card-min):not(.vt-card-full) {
+    left: 8px; top: 8px; bottom: auto; width: min(340px, 46vw);
+    /* outranks the desktop's room-above-the-dock cap: here the dock stands beside the card, not under it */
+    max-height: calc(100% - 16px) !important; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .vt-map-page .vt-site-card :is(.vt-card-grip, .vt-lock-btn, [data-vt-scale-up], [data-vt-scale-down]) { display: none; }
+  .vt-map-page .vt-site-card .vt-icon-btn { width: 44px; height: 44px; }
+  .vt-map-page .vt-site-card-head { flex-wrap: nowrap; }
+  .vt-map-page .vt-site-card:not(.vt-card-full) > * { flex-shrink: 0; }
+  .vt-map-page .vt-site-card:not(.vt-card-full) .vt-card-detbody { max-height: none; overflow: visible; }
+  .vt-map-page .vt-site-card :is(button, a[href]) { min-height: 44px; }
+  .vt-map-page:has(.vt-site-card:not(.vt-site-card-min)) :is(.vt-map-search, .vt-legend-float, .vt-map-statusbar) { display: none; }
+  /* the altitude and time dock takes the width between the card and the round buttons */
+  .vt-map-page .vt-flight-profile { padding: 6px 12px; right: 64px; }
+  .vt-map-page .vt-flight-profile .vt-flight-legend { display: none; }
+  .vt-map-page .vt-flight-profile .vt-flight-chart { height: 64px; }
+  .vt-map-page:has(.vt-site-card:not(.vt-site-card-min):not(.vt-card-full)) .vt-flight-profile { left: calc(min(340px, 46vw) + 16px); }
+  /* the layers sheet takes the right side: the dock, the key and a folded card
+     were squeezed into what is left, so they wait until it closes */
+  .vt-map-page[data-vt-panel-open="true"] :is(.vt-flight-profile, .vt-legend-float, .vt-site-card-min) { display: none; }
+}
+
+/* EITHER WAY UP: the sheet's group headings, and the Trade page's look-up box */
+@media (max-width: 639px), (orientation: landscape) and (max-height: 500px) and (max-width: 1023px) and (pointer: coarse) {
+  .mobile-more-group + .mobile-more-group { margin-top: 12px; }
+  .mobile-more-heading {
+    margin: 0 2px 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-tertiary);
+  }
+
+  /* TRADE: the look-up box comes first and is finger-sized. It stood under
+     six tiles, 20 px tall, and the tiles say nothing until a symbol is open. */
+  .vt-bot-stack > .vt-trade-lookup { order: -1; flex-direction: row; position: sticky; top: -8px; z-index: 6; background: var(--bg-secondary); }
+  .vt-trade-lookup .vt-bot-eb { display: none; }
+  .vt-trade-lookup .vt-lookup-box { display: flex; flex: 1 1 0; min-width: 0; gap: 8px; }
+  .vt-bot-page[data-world="trade"] .vt-trade-lookup .vt-lookup-box input {
+    flex: 1 1 0; min-width: 0; width: auto; max-width: none; height: 44px; padding: 0 12px; font-size: 16px;
+  }
+  .vt-trade-lookup .vt-lookup-box button[type="submit"] {
+    width: 48px; height: 44px; font-size: 18px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--bg-card);
+  }
+  .vt-trade-lookup .vt-lookup-box .vt-help { width: 44px; min-width: 44px; height: 44px; margin: 0; border: 0; font-size: 18px; }
+  .vt-trade-lookup .vt-lookup-box button[type="submit"]:disabled { opacity: 0.5; }
+  .vt-bot-stack > .vt-bot-kpi[data-empty="true"] { display: none; }
+}
