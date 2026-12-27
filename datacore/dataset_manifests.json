@@ -1395,12 +1395,12 @@
   "pipelines": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "pipelines",
-   "version": "20261227T195543Z-47842978",
+   "version": "20261227T201552Z-6e19e565",
    "status": "published",
-   "built_at": "2026-12-27T19:55:43Z",
+   "built_at": "2026-12-27T20:15:52Z",
    "builder": {
     "script": "scripts/pipelines_build.py",
-    "git_sha": "95c356dea16e1b99d6c928801bd0a8069863ba99",
+    "git_sha": "d4fd25d48cbdc6c09a02ca69c65a27871ed4f4c4",
     "git_dirty": true
    },
    "sources": [
@@ -1443,7 +1443,7 @@
      "max_age_note": "GEM releases each tracker about twice a year and the files are downloaded by hand",
      "commercial_use": false,
      "share_alike": false,
-     "feature_count": 8717
+     "feature_count": 9793
     }
    ],
    "source_date": "2026-12-08",
@@ -1454,8 +1454,8 @@
     "by_source.eia": 12490,
     "by_source.osm": 133219,
     "by_source.sodir": 84,
-    "gem_km.eia": 314090,
-    "gem_km.osm": 157592,
+    "gem_km.eia": 318078,
+    "gem_km.osm": 217711,
     "km_by_source.eia": 566652,
     "km_by_source.osm": 980324,
     "km_by_source.sodir": 12898,
@@ -1464,23 +1464,23 @@
    "artifacts": [
     {
      "path": "client/public/tiles/pipelines.pmtiles",
-     "bytes": 20933455,
-     "sha256": "b16633db2fe01cc4405e068fb1c11d95fda868b2adc33945edad36cb9e15f12d"
+     "bytes": 21005993,
+     "sha256": "fe7766e55fd3a0248719eaa89067041b9a28085c3d003b775cc131e3916b1890"
     },
     {
      "path": "client/public/tiles/pipelines.meta.json",
-     "bytes": 2882,
-     "sha256": "0676a8ccf33e8c3006dc32fa49a8fbfd72e5b66f9754d30148ce9a1bc20a93dc"
+     "bytes": 2883,
+     "sha256": "ab17a9f779a1b76e8cddd27600ce8277c085ba66751a52ab659c18123be40bfa"
     },
     {
      "path": "client/public/tiles/pipelines_gem.json",
-     "bytes": 107477,
-     "sha256": "5e6d4949feafc4dede3197659b5ba20a348422651a4917cc5bea28a32132f411"
+     "bytes": 120607,
+     "sha256": "9da1187eccc2b947721cabee7671b23e46a791faa784e8b1ba43eda84e47f284"
     }
    ],
-   "bytes": 21043814,
-   "content_hash": "sha256:47842978055360b4e10c03c858143753edf002c2b6d2d1a8a28ddc302e091561",
-   "previous_version": "20261227T194409Z-851c710e",
+   "bytes": 21129483,
+   "content_hash": "sha256:6e19e565058e1cee98782cf4f20b2aad196b7895845fbdce23df7d6d159dd6cd",
+   "previous_version": "20261227T195543Z-47842978",
    "guard": {
     "verdict": "passed",
     "checks": [
@@ -1519,16 +1519,16 @@
      {
       "metric": "gem_km.eia",
       "previous": 314090,
-      "new": 314090,
-      "drop": 0.0,
+      "new": 318078,
+      "drop": -0.0127,
       "limit": null,
       "ok": true
      },
      {
       "metric": "gem_km.osm",
       "previous": 157592,
-      "new": 157592,
-      "drop": 0.0,
+      "new": 217711,
+      "drop": -0.3815,
       "limit": null,
       "ok": true
      },

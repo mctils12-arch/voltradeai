@@ -106,3 +106,24 @@ def test_committed_side_file():
     assert not any("unknown" in x.lower() for r in d["facts"] for x in r.get("ow", []) + r.get("pa", []))
     ns = [r for r in d["facts"] if r["n"] == "Nord Stream 2 Gas Pipeline"]
     assert ns and ns[0]["st"] == "shut_in"
+
+
+def test_every_hand_checked_name_is_a_real_gem_pipeline():
+    ix = pg.load_index()
+    for table in (pg.EIA_ALIASES, pg.OSM_ALIASES):
+        assert [k for k, v in table.items() if (k[0], v) not in ix.by_name] == []
+
+
+def test_osm_names_in_the_local_language_or_with_a_line_number():
+    ix = pg.load_index()
+    ns1 = ix.match(_line(n="Nord Stream 1"), {"Russia", "Germany"})
+    assert ns1["n"] == "Nord Stream Gas Pipeline" and ns1["st"] == "shut_in"
+    assert ix.match(_line(n="ВСТО", c="oil"), {"Russia"})["n"] == "Eastern Siberia–Pacific Ocean Oil Pipeline"
+    assert ix.match(_line(n="East-West Pipeline", c="oil"), {"Canada"}) is None   # the country still has to agree
+
+
+def test_a_line_wholly_at_sea_needs_a_built_pipeline():
+    ix = pg.GemIndex({"gas": [_row("Alpha Gas Pipeline"), _row("Beta Gas Pipeline", status="cancelled")]})
+    assert ix.match(_line(n="Alpha Pipeline"), set())["st"] == "operating"
+    assert ix.match(_line(n="Beta Pipeline"), set()) is None
+    assert ix.match(_line(n="Alpha Pipeline"), {"Norway"}) is None

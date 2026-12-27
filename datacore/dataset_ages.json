@@ -185,8 +185,8 @@
   },
   "pipelines": {
    "dataset_id": "pipelines",
-   "version": "20261227T195543Z-47842978",
-   "built_at": "2026-12-27T19:55:43Z",
+   "version": "20261227T201552Z-6e19e565",
+   "built_at": "2026-12-27T20:15:52Z",
    "source_date": "2026-12-08",
    "feature_count": 145793,
    "source_limits": [

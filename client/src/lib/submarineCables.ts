@@ -401,6 +401,13 @@ export function chipLength(km: number, units: UnitSystem = getUnits()): string {
 export const TG_RELEASE_YEAR = 2022;
 const FCC_CAPACITY_DATE = "31 Dec 2024";
 
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** "2024-06" -> "June 2024"; a bare year stays a year. */
+const monthYear = (d: string): string => {
+  const m = d.match(/^(\d{4})-(\d{2})/), name = m && MONTHS[Number(m[2]) - 1];
+  return m && name ? `${name} ${m[1]}` : d;
+};
+
 /** One cable's service state and the words the card shows, naming the source and its date. First rule that applies:
  *   1. the drawn line's own lifecycle field (disused / planned);
  *   2. a stated retirement year that has passed (OSM end date, Wikidata);
@@ -430,8 +437,8 @@ export function cableService(p: CableProps, doc: CableDoc | null | undefined, th
   if (upd) {
     const note = upd.note ? `. ${upd.note}` : "";
     const w = (a: string) => `${a}${note} (${upd.source}${upd.source_date ? `, ${upd.source_date}` : ""})`;
-    if (upd.state === "in") return { state: "in", words: w(`In service${upd.since ? ` since ${upd.since}` : ""}`), url: upd.url };
-    if (upd.state === "partial") return { state: "in", words: w(`Partly in service${upd.since ? ` since ${upd.since}` : ""}`), url: upd.url };
+    if (upd.state === "in") return { state: "in", words: w(`In service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), url: upd.url };
+    if (upd.state === "partial") return { state: "in", words: w(`Partly in service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), url: upd.url };
     if (upd.state === "cancelled") return { state: "out", words: w("Withdrawn before it was built"), url: upd.url };
     return { state: "planned", words: w(`Planned or being built${upd.expected ? `, expected ${upd.expected}` : ""}`), url: upd.url };
   }
@@ -869,7 +876,7 @@ export function cableStatusNote(doc: { count?: number; by_type?: Record<string, 
     : "";
   const ap = doc?.approximate_cables;
   const approx = ap ? ` ${ap.toLocaleString("en-US")} more cable${ap === 1 ? "" : "s"} that our map source does not chart are drawn as approximate dashed paths between published landing points (Wikidata / Wikipedia).` : "";
-  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: colour = the cable's tagged type${counts ? ` (${counts})` : ""}.${ends}${cover}${approx} Coverage skewed to Europe / NE Atlantic.`;
+  return `OpenStreetMap (ODbL)${asOf ? `, as of ${asOf}` : ""}: type from the cable's own tags${counts ? ` (${counts})` : ""}.${ends}${cover}${approx} Coverage skewed to Europe / NE Atlantic.`;
 }
 
 /** Status-line addition for the second and third sources, from the extra file's

@@ -112,6 +112,47 @@ EIA_ALIASES = {
     ("oil", "Cajun-Sibon I"): "Cajun-Sibon NGL Pipeline",
 }
 
+# OpenStreetMap names in the local language, with a line number, or spelled another way; read by hand the same way
+# (2026-12-27). Left out: names that fit two GEM pipelines (西气东输, Ухта — Торжок) or a system GEM splits.
+OSM_ALIASES = {
+    **{("gas", n): "Nord Stream Gas Pipeline" for n in ("Nord Stream 1", "Северный поток 1A", "Северный поток 1B", "Северный Поток",
+                                                         "Газопровод подключения Северного потока 1")},
+    **{("gas", n): "Nord Stream 2 Gas Pipeline" for n in ("Nordstream-2", "Nordstream-2 onshore 22")},
+    ("gas", "Сила Сибири"): "Power of Siberia Gas Pipeline",
+    ("gas", "СРТО — Торжок"): "Northern Tyumen Regions (SRTO)–Torzhok Gas Pipeline",
+    ("gas", "Ямбург — Западная граница"): "Progress Gas Pipeline",
+    **{("gas", f"Ямбург — Тула {i}"): "Yamburg-Tula Gas Pipeline" for i in (1, 2)},
+    **{("gas", f"Ямбург — Елец {i}"): "Yamburg-Yelets Gas Pipeline" for i in (1, 2)},
+    ("gas", "Ямбург — Поволжье"): "Yamburg-Volga Region Gas Pipeline",
+    **{("gas", f"Уренгой — Центр {i}"): "Urengoy-Center Gas Pipeline" for i in (1, 2)},
+    ("gas", "Уренгой — Помары — Ужгород"): "Urengoy-Pomary-Uzhgorod Gas Pipeline",
+    **{("gas", f"Пунга — Ухта — Грязовец {i}"): "Punga-Ukhta-Gryazovets Gas Pipeline" for i in (1, 2, 3, 4)},
+    **{("gas", f"Грязовец — Выборг {i}"): "Gryazovets-Vyborg Gas Pipeline" for i in (1, 2)},
+    **{("gas", f"СРТО — Урал {i}"): "SRTO-Ural Gas Pipeline" for i in (1, 2)},
+    ("gas", "Gasoducto Bolivia-Brasil"): "GASBOL Gas Pipeline",
+    ("gas", "Gasoducto Nor Andino"): "NorAndino Gas Pipeline",
+    ("gas", "KKBMPL GAIL Pipeline"): "Kochi-Koottanad-Bangalore-Mangalore Gas Pipeline",
+    ("gas", "Moomba to Adelaide Pipeline System"): "Moomba Adelaide Pipeline System",
+    **{("gas", n): "NEL Gas Pipeline" for n in ("Nordeuropäische Erdgasleitung", "Nordeuropäische Erdgasleitung NEL")},
+    ("gas", "Carolina Gas Transmission"): "Carolina Gas Transmission",
+    ("gas", "Eastern Gas Transmission"): "Eastern Gas Transmission and Storage System (EGTS)",
+    **{("gas", n): "Texas Eastern Transmission (TETCO) Gas Pipeline" for n in (
+        "Texas Eastern Transmission", "Texas Eastern Transmission - Line 10", "Texas Eastern Transmission - Line 15",
+        "Texas Eastern Transmission - Line 25")},
+    **{("gas", f"TGT Main Line #{i}"): "Texas Gas Transmission Pipeline" for i in (1, 2, 3)},
+    ("gas", "Maritimes and Northeast Pipeline"): "Maritimes and Northeast Gas Pipeline",
+    ("oil", "East-West Pipeline"): "East-West Crude Oil Pipeline",   # Saudi Arabia: the country test keeps others out
+    ("oil", "ВСТО"): "Eastern Siberia–Pacific Ocean Oil Pipeline",
+    ("oil", "Дружба"): "Druzhba Oil Pipeline",
+    ("oil", "Сургут — Полоцк"): "Surgut-Gorky-Polotsk Oil Pipeline",
+    **{("oil", n): "Uzen-Atyrau-Samara (UAS) Pipeline" for n in ("Узень - Атырау", "Атырау - Самара")},
+    ("oil", "Bakü-Tiflis-Ceyhan Petrol Boru Hattı"): "Baku-Tbilisi-Ceyhan Pipeline",
+    ("oil", "Oil Pipeline Chad to Kribi"): "Chad–Cameroon Oil Pipeline",
+    ("oil", "Oleoducto Nor Peruano"): "Northern Peruvian Oil Pipeline",
+    ("oil", "North System Pipeline"): "North System Pipeline",
+    ("oil", "Moomba Sydney Ethane Pipeline"): "Moomba to Sydney Ethane Pipeline",
+}
+
 
 def _words(s):
     s = unicodedata.normalize("NFKD", str(s)).lower()
@@ -227,6 +268,8 @@ class GemIndex:
                 a = EIA_ALIASES.get((fam, nm))
                 if a:
                     return self.by_name[(fam, a)], "table"
+        elif (fam, n) in OSM_ALIASES:
+            return self.by_name[(fam, OSM_ALIASES[(fam, n)])], "table"
         # EIA's gas layers name the operator after the pipeline system and carry no pipeline name
         name = n or (op if (props.get("s") or props.get("source")) == "eia" and fam == "gas" else None)
         for k in name_variants(name) if name else []:
@@ -236,17 +279,20 @@ class GemIndex:
         return [], None
 
     def match(self, props, line_countries):
-        """The GEM facts for one drawn line, or None."""
+        """The GEM facts for one drawn line, or None. A line that touches no country runs wholly at sea: no country
+        can contradict the name, so name and fuel decide."""
         fam = FAMILY.get(props.get("c"))
         if not fam:
             return None
         cand, how = self.candidates(fam, props)
         rows = [self.rows[i] for i in cand
-                if (how == "table" or self.rows[i][2].get("Fuel") in FUELS[props["c"]]) and line_countries & {c.strip() for c in re.split(r"[;,]", str(self.rows[i][2].get("CountriesOrAreas") or ""))}]
+                if (how == "table" or self.rows[i][2].get("Fuel") in FUELS[props["c"]]) and (not line_countries or line_countries & {c.strip() for c in re.split(r"[;,]", str(self.rows[i][2].get("CountriesOrAreas") or ""))})]
         if not rows or len({nm for _, nm, _ in rows}) != 1:
             return None
         rows = [r for _, _, r in rows]
         built = [r for r in rows if r.get("Status") in BUILT]
+        if not line_countries and not built:
+            return None                        # a cancelled project is not what runs at sea under the same name
         out = {"n": _clean(rows[0]["PipelineName"]), "by": how}
         st = sorted({BUILT[r["Status"]] for r in built})
         if any(r.get("Status") == "mixed status" for r in rows) or len(st) > 1:

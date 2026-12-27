@@ -67,7 +67,7 @@ test("a cable is in or out of service only where a source says so", () => {
 });
 
 test("later news on a cable planned in 2022 replaces the 2022 answer, names its source and links it", () => {
-  assert.match(cableService(tg("live"), doc, 2026).words, /^In service since 2025-07 \(Maker: In operation, 2025-07-18\)$/);
+  assert.match(cableService(tg("live"), doc, 2026).words, /^In service since July 2025 \(Maker: In operation, 2025-07-18\)$/);
   assert.match(cableService(tg("part"), doc, 2026).words, /^Partly in service since 2024\. Only the east leg is live/);
   assert.equal(state(tg("gone")), "out");
   const c = cableDetail(tg("part"), doc);

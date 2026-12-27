@@ -100,24 +100,24 @@
    ]
   }
  },
- "tiles_bytes": 20933455,
+ "tiles_bytes": 21005993,
  "gem": {
-  "lines_matched": 8717,
-  "pipelines": 405,
+  "lines_matched": 9793,
+  "pipelines": 435,
   "max_zoom": 9,
   "km": {
    "eia": {
-    "matched": 314090,
-    "operating": 303158,
-    "no_status": 10041,
+    "matched": 318078,
+    "operating": 306848,
+    "no_status": 10338,
     "shut_in": 892
    },
    "osm": {
-    "matched": 157592,
-    "operating": 153054,
-    "no_status": 1689,
-    "shut_in": 1964,
-    "abandoned": 885
+    "matched": 217711,
+    "operating": 208222,
+    "no_status": 4031,
+    "shut_in": 3225,
+    "abandoned": 2234
    }
   },
   "releases": {
