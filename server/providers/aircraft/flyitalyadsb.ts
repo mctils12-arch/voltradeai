@@ -1,68 +1,95 @@
-// FlyItalyADSB — DECLARED, NOT ENABLED (2026-12-06). Nothing in this server
-// calls it. It is the one other provider whose own pages state that commercial
-// use is allowed on the free plan; that statement was read on the provider's
-// comparison page, NOT in a terms-of-service document (its API page answered
-// 403 to this session), so it stays off until a human has read the terms.
+// FlyItalyADSB (declared 2026-12-06; terms read and wired 2026-12-27).
+//
+// It is the one provider besides adsb.lol whose own TERMS allow commercial use,
+// on every plan, the free one included. Its terms, API documentation and FAQ
+// were read on 2026-12-27; on 2026-12-06 only its comparison page answered, so
+// the entry then said `termsRead: false` and no request path.
+//
+// `enabled` stays false: that flag is for the registry's own consumers (the
+// governor), which only adsb.lol has. The caller is the sweep failover, for
+// Europe and the Middle East (server/flyItalyFeed.ts), and only while
+// FLYITALYADSB_API_KEY is set. No key = nothing is sent.
 
 import type { AircraftProviderSpec } from "./types";
+
+/** the ADS-B Exchange v2 format: nautical miles in the path, `ac` rows, `now` in ms */
+const API = "https://api.flyitalyadsb.com/api/aircraft/v2";
 
 export const FLYITALY_ADSB: AircraftProviderSpec = {
   key: "flyitalyadsb",
   label: "FlyItalyADSB (ADS-B, community)",
   homepage: "https://flyitalyadsb.com",
-  docsUrl: "https://flyitalyadsb.com/en/dati/confronto/",
+  docsUrl: "https://flyitalyadsb.com/data/api/docs/",
   licence: {
     class: "commercial",
-    name: "CC BY-SA 4.0 (the provider's own statement)",
+    name: "CC BY-SA 4.0",
     summary:
-      "\"Commercial use is allowed on every plan, Free included, within its limits, inside apps and devices you sell too. "
-      + "One attribution line is enough (CC BY-SA 4.0).\" Reselling the data as an API or feed, an SLA, more than 25 "
-      + "watched aircraft or more volume \"are agreed case by case\": our /api/v1 product would be a resale and needs that agreement.",
-    termsUrl: "https://flyitalyadsb.com/en/dati/confronto/",
-    attribution: "FlyItalyADSB (CC BY-SA 4.0)",
+      "Commercial use is allowed on every plan, Free included, inside apps you sell too; a server of ours with a cache is "
+      + "fine, and data received may be kept while the credit stays. Share-alike covers a dataset, feed or API built from "
+      + "the data, not our code or design. Reselling it in real time as an API or feed needs a written agreement: its rows "
+      + "stay out of the archive /api/v1 sells from.",
+    termsUrl: "https://flyitalyadsb.com/terms/",
+    attribution: "Flight data: FlyItalyADSB (flyitalyadsb.com), CC BY-SA 4.0",
     held: false,
-    termsRead: false,
+    termsRead: true,
+    prohibitedUses: [
+      "Reselling or redistributing the data in real time as an API or feed for other people's products without a written agreement.",
+      "Working around the limits with several keys or IP addresses for the same use; giving the key to others for their own products.",
+      "Safety of life, air traffic control or navigation.",
+    ],
   },
   tiers: [
     {
       name: "free",
-      requires: "a free key by email",
+      requires: "a free key",
       ceilings: { perSecond: null, perMinute: 30, perHour: null, perDay: null, perMonth: 300_000 },
       price: null,
-      note: "500 km radius. Over a limit the request gets 429 (rate or monthly quota) or 403 (radius), never a charge.",
+      note: "500 km radius; also 100 a minute per IP. Over a limit the request gets 429 (rate or monthly quota) or 403 (radius), never a charge, and is not counted.",
     },
     {
       name: "pro",
-      requires: "paid plan (free for feeders, for non-commercial use)",
+      requires: "paid plan",
       ceilings: { perSecond: null, perMinute: 300, perHour: null, perDay: null, perMonth: 10_000_000 },
       price: "EUR 49 / month + VAT",
-      note: "The whole world in one request. Plans start at EUR 9 / month; the tiers between were not read.",
+      note: "The whole world in one request. Starter (EUR 9) and Production (EUR 149) are the plans either side of it.",
     },
   ],
   tier: "free",
   // 500 km on the free plan = 269.98 nm, rounded down
   maxRadiusNm: 269,
-  // base URLs api.flyitalyadsb.com/v2 (own format) and
-  // api.flyitalyadsb.com/api/aircraft/v2 (ADS-B Exchange v2 format); the
-  // request paths were not read from its documentation, so none is declared
-  endpoints: {},
-  quotaHeaders: false,
+  endpoints: {
+    disc: (lat, lon, radiusNm) => `${API}/lat/${lat.toFixed(3)}/lon/${lon.toFixed(3)}/dist/${Math.max(1, Math.min(269, Math.round(radiusNm)))}`,
+    hex: (hexes) => `${API}/icao/${hexes.join(",")}`,
+    reg: (regs) => `${API}/registration/${regs.map((r) => encodeURIComponent(r)).join(",")}`,
+    callsign: (callsign) => `${API}/callsign/${encodeURIComponent(callsign)}`,
+    scope: (scope) => `${API}/${scope}`, // "mil" | "ladd" | "pia"
+  },
+  // X-FIA-Used-Month and X-FIA-Quota-Month on every answer (read by flyItalyFeed.ts)
+  quotaHeaders: true,
   coverage: {
     good: ["North America", "Europe"],
     basis: "provider statement",
     note:
-      "Its own figures: about 3,200 receivers and about 11,000 aircraft with a position, \"mostly North America (41%) and "
-      + "Europe (45%)\"; of receivers with a declared position 36% are in the United States and 15% in Germany. Not measured by us.",
+      "Its own figures: about 3,200 receivers and about 11,000 aircraft with a position; receivers 45% in Europe, 41% in North "
+      + "America (Canada 5%), 7% in Asia with the Middle East, 5% in Australia and New Zealand, 2% in Latin America with Africa. "
+      + "The Middle East is therefore thin. Not measured by us.",
   },
   enabled: false,
-  legacy: null,
+  legacy: {
+    paths: ["server/flyItalyFeed.ts (Europe and the Middle East, asked by server/sweepFailover.ts)"],
+    gatedByEnv: ["FLYITALYADSB_API_KEY"],
+  },
   verified: {
-    on: "2026-12-06",
-    sources: ["https://flyitalyadsb.com/en/dati/confronto/ (plans, limits, commercial-use statement, coverage figures; the provider's own comparison page)"],
+    on: "2026-12-27",
+    sources: [
+      "https://flyitalyadsb.com/terms/ (version of 27 October 2026: licence, uses not allowed, plans)",
+      "https://flyitalyadsb.com/data/api/docs/commercial-use/ (commercial use on every plan, own server with a cache, credit line)",
+      "https://flyitalyadsb.com/data/api/docs/adsbx-v2/ (request paths, key header, answer format, radius per plan)",
+      "https://flyitalyadsb.com/data/api/docs/limits-and-errors/ (limits, response headers, error codes)",
+    ],
     unverified: [
-      "The terms of service themselves: the commercial-use statement is the provider's marketing page.",
-      "Request paths, authentication header and response headers (its API documentation page answered 403).",
-      "Whether CC BY-SA's share-alike reaches a database that merges its rows with ODbL rows.",
+      "Coverage: the regional shares are the provider's own; no answer of its API has been seen by us (no key yet).",
+      "The exact shape of a live answer: the parser is tested on the example in its documentation.",
     ],
   },
 };
