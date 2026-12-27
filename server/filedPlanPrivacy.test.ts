@@ -78,7 +78,7 @@ test("every place that serves a filed plan asks the rule", () => {
   assert.match(src("routes.ts"), /hold: holdUnlistedPlan, cifp:/);
   assert.match(src("flightPlans.ts"), /holdPlan: holdUnlistedPlan,/);
   assert.match(src("flightPlanHistory.ts"), /ctx\.holdPlan\?\.\(cs\)/);
-  assert.match(src("procedures.ts"), /isLadd\(null, cs\) \|\| holdUnlistedPlan\(cs\)/);
+  assert.match(src("procedures.ts"), /isLadd\(null, cs\) \|\| !!holdFor\(req, holdUnlistedPlan\)\?\.\(cs\)/);
 });
 
 test("a filed route's texts do not present the data as the FAA's (Service Access Agreement, Using our Services)", () => {

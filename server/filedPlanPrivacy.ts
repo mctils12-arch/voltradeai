@@ -21,10 +21,17 @@
 // privacy, which is not known. When the list is ready this rule steps aside and
 // the list decides; when it goes out of date the rule is back.
 //
+// THE SIGNED-IN OWNER sees every plan except a listed aircraft's (owner's choice,
+// 2026-12-27: "Only for my account"): the agreement limits public display. Who the
+// owner is, is decided by ownerAccess.ts (auth.ts's own check), and every route
+// builds the two answers apart: nothing made for the owner is kept where a
+// visitor's answer is read from, and both leave with `no-store`.
+//
 // An operator missing from the table is held back, never shown by mistake. Add
 // one only when it flies scheduled passenger or cargo service under that code.
 
 import { industryLadd } from "./industryLadd";
+import { isOwnerSession } from "./ownerAccess";
 
 export const SCHEDULED_AIRLINES: ReadonlySet<string> = new Set((
   // United States: airlines, their regional partners, cargo airlines
@@ -57,6 +64,9 @@ export function planHold(listReady: () => boolean): PlanHold {
 
 /** the server's own rule: the monthly list decides once it is in place and in date */
 export const holdUnlistedPlan: PlanHold = planHold(() => industryLadd().state().ready);
+
+/** the rule for the one asking: none for the signed-in owner */
+export const holdFor = (req: object, hold: PlanHold | undefined): PlanHold | undefined => (isOwnerSession(req) ? undefined : hold);
 
 export const PLAN_HELD_NOTE =
   "Filed plans are shown for scheduled airline flights only for now: private and charter flights are held back until the FAA's monthly privacy list is in place on this server. This says nothing about whether a plan exists.";

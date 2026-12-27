@@ -32,7 +32,7 @@ import type { Express } from "express";
 import {
   airportRefFromIdent, DeviationTracker, deviationAssessable, filedCandidate, fillFromLive, getFlightPlanContext,
   parsePlanQuery, planLiveLookup, DEVIATION_OFF_NM, DEVIATION_ON_NM, DEVIATION_CONSECUTIVE,
-  type PlanContext, type PlanRequest,
+  type PlanContext, type PlanRequest, planContextFor,
 } from "./flightPlans";
 import { laddRegistry, LADD_WITHHELD_NOTE } from "./laddRegistry";
 import { PLAN_HELD_NOTE } from "./filedPlanPrivacy";
@@ -572,7 +572,8 @@ export function registerFlightPlanHistoryRoutes(app: Express, ctx: PlanContext =
     const q = parsePlanQuery(String(req.params.hex || ""), query);
     if ("error" in q) return res.status(400).json({ error: q.error });
     try {
-      res.json(await resolvePlanHistory(q, ctx, {
+      res.set("Cache-Control", "no-store"); // the owner's answer can differ from a visitor's
+      res.json(await resolvePlanHistory(q, planContextFor(req, ctx), {
         allGeometry: String(query.geometry ?? "") === "all",
         searchArchive: String(query.archive ?? "") === "1",
       }));

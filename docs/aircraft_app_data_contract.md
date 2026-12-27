@@ -309,6 +309,8 @@ as if no filed plan were held, `honesty` says why, and `/find` answers
 `filed: "held_private"`. Do not tell the user that the owner asked for privacy:
 that is not known. Show filed plans without calling them FAA data; `FILED_FAA`
 stays as the wire value only.
+The signed-in site owner gets every plan except a LADD aircraft's, so these answers
+can differ by session: they are sent `no-store` and must not be kept or shared.
 
 ### 7a. Filed route of an aircraft with no signal (new, 2026-12-27)
 

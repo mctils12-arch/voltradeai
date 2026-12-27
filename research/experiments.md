@@ -127552,6 +127552,8 @@ CHANGE: (1) while the list is missing or out of date, a filed plan is shown only
 KEPT: the wire value FILED_FAA, which older clients read. NOT IN THIS CHANGE: the traffic-management and notices texts, which come under the same agreement and still name the FAA.
 COST, said plainly: no filed route for private, charter and fractional flights (N-numbers, NetJets) until the list is there.
 NOT KNOWN: whether the FAA reads the airline-only rule as enough. It rests on the agreement's own words for who the list covers.
+THE SIGNED-IN OWNER (owner's choice the same evening, "Only for my account"): sees every filed plan except a listed aircraft's; everyone else gets the rule above. Who the owner is comes from server/ownerAccess.ts (taken unchanged, with its line in index.ts, from the open map-tiles change #2215), which asks auth.ts's own check. The two answers are kept apart: Find's 30-second cache and its shared in-flight lookups have a key of their own for the owner, the owner has a deviation tracker of its own (a tracker remembers amendments by aircraft and shows them to the next asker), nothing of it is archived, and all five routes send no-store.
+filedPlanOwner.test.ts, 5 new, over real HTTP: owner first then visitor, visitor first, twelve at once, a wrong session, a listed aircraft, and an amendment remembered for the owner.
 TESTS: filedPlanPrivacy.test.ts 6 new, two more cases in the LADD tests of flightPlans and flightPlanVersions; expected wording updated in 8 assertions, none loosened.
 ROLLBACK: revert.
 STARVED: no.

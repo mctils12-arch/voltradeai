@@ -80,10 +80,10 @@ export function filedPlanFromSwim(
   isLadd: LaddCheck,
   now: () => number = Date.now,
   hold?: PlanHold,
-): (callsign: string, hex: string | null) => FindFiledPlan | null | "ladd" | "held" {
-  return (callsign, hex) => {
+): (callsign: string, hex: string | null, all?: boolean) => FindFiledPlan | null | "ladd" | "held" {
+  return (callsign, hex, all) => {
     const t = now();
-    const p = lookupFiledPlan(store(), isLadd, callsign, hex, t, hold);
+    const p = lookupFiledPlan(store(), isLadd, callsign, hex, t, all ? undefined : hold);
     if (p === null || p === "ladd" || p === "held") return p;
     return {
       callsign: p.callsign as string,
