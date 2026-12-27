@@ -1065,36 +1065,36 @@
   "ocean_sensors": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "ocean_sensors",
-   "version": "20261216T003351Z-23fa14ba",
+   "version": "20261227T002647Z-7f7a2685",
    "status": "published",
-   "built_at": "2026-12-16T00:33:51Z",
+   "built_at": "2026-12-27T00:26:47Z",
    "builder": {
     "script": "scripts/ocean_sensors_build.py",
-    "git_sha": "31bbabf5b257e6fda11f4fa378b0bc34e73a2243",
-    "git_dirty": true
+    "git_sha": "780a314bd9cf613525fcac0101ccba7868cd2578",
+    "git_dirty": false
    },
    "sources": [
     {
      "name": "Argo Program (GDAC index, Ifremer)",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "CC BY 4.0 (SEANOE DOI 10.17882/42182)",
      "id": "argo",
      "commercial_use": true,
      "share_alike": false,
-     "feature_count": 4417
+     "feature_count": 4388
     },
     {
      "name": "U.S. IOOS National Glider Data Assembly Center",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "Open data; per-dataset licence text (NCEI archive record CC BY 4.0)",
      "id": "ioos-gliders",
      "commercial_use": false,
      "share_alike": false,
-     "feature_count": 14
+     "feature_count": 12
     },
     {
      "name": "NOAA National Data Buoy Center, DART stations",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "US government work, public domain",
      "id": "ndbc-dart",
      "commercial_use": true,
@@ -1103,7 +1103,7 @@
     },
     {
      "name": "CTBTO Preparatory Commission, IMS hydroacoustic network",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "Official public-information publication (IMS map, May 2026); no open licence stated",
      "id": "ctbto-ims",
      "commercial_use": false,
@@ -1112,7 +1112,7 @@
     },
     {
      "name": "NSF Ocean Observatories Initiative",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "Free with acknowledgement (\"The only requirement for use of OOI data is to acknowledge OOI as its source\")",
      "id": "ooi",
      "commercial_use": false,
@@ -1121,7 +1121,7 @@
     },
     {
      "name": "MBARI MARS cabled observatory",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "Position published on MBARI's MARS page (a fact)",
      "id": "mbari",
      "commercial_use": true,
@@ -1130,7 +1130,7 @@
     },
     {
      "name": "US Navy, Commander Undersea Surveillance: Naval Facility histories",
-     "as_of": "2026-12-16",
+     "as_of": "2026-12-27",
      "licence": "US government work, public domain (history pages); positions from each facility's Wikipedia article (CC BY-SA facts)",
      "id": "us-navy-cus",
      "commercial_use": true,
@@ -1138,29 +1138,54 @@
      "feature_count": 4
     }
    ],
-   "source_date": "2026-12-16",
+   "source_date": "2026-12-27",
    "licence": "per source (see sources)",
    "attribution": "These data were collected and made freely available by the International Argo Program and the national programs that contribute to it.; U.S. IOOS Glider DAC and each glider's operator; NOAA NDBC; CTBTO Preparatory Commission, IMS map (May 2026); NSF Ocean Observatories Initiative; MBARI; US Navy CUS history pages; locations via Wikipedia",
-   "feature_count": 4544,
+   "feature_count": 4513,
    "coverage": {
     "fixed": 113,
-    "floats": 4417
+    "floats": 4388
    },
    "artifacts": [
     {
      "path": "client/public/ocean/ocean_sensors.json",
-     "bytes": 617011,
-     "sha256": "3cf3c02c4fa7abbaba5d9796888347dcaaf101e3539239c5b4db76b2d0a00b6e"
+     "bytes": 612865,
+     "sha256": "7bafa702d63515a4781a4559d439e5e8b0785d1c74b1d53c6ef31294dea320fb"
     }
    ],
-   "bytes": 617011,
-   "content_hash": "sha256:23fa14ba797681629a07ecb22728c2fd78328dff0ac61e1170fd692272055b76",
-   "previous_version": null,
+   "bytes": 612865,
+   "content_hash": "sha256:7f7a2685940f9ef46c4f14b1430a336556d0e89f2c5d836a70a7d447bdb5d364",
+   "previous_version": "20261216T003351Z-23fa14ba",
    "guard": {
-    "verdict": "first",
-    "checks": [],
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 4544,
+      "new": 4513,
+      "drop": 0.0068,
+      "limit": 0.25,
+      "ok": true
+     },
+     {
+      "metric": "fixed",
+      "previous": 113,
+      "new": 113,
+      "drop": 0.0,
+      "limit": 0.2,
+      "ok": true
+     },
+     {
+      "metric": "floats",
+      "previous": 4417,
+      "new": 4388,
+      "drop": 0.0066,
+      "limit": 0.25,
+      "ok": true
+     }
+    ],
     "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
+    "reason": null
    }
   },
   "offshore_platforms": {
@@ -7924,6 +7949,15 @@
     "override_reason": null,
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
+  }
+ },
+ "last_run": {
+  "ocean_sensors": {
+   "started_at": "2026-12-27T00:25:58Z",
+   "finished_at": "2026-12-27T00:26:47Z",
+   "outcome": "published",
+   "version": "20261227T002647Z-7f7a2685",
+   "reason": null
   }
  },
  "refused": {}

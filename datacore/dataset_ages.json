@@ -157,10 +157,10 @@
   },
   "ocean_sensors": {
    "dataset_id": "ocean_sensors",
-   "version": "20261216T003351Z-23fa14ba",
-   "built_at": "2026-12-16T00:33:51Z",
-   "source_date": "2026-12-16",
-   "feature_count": 4544
+   "version": "20261227T002647Z-7f7a2685",
+   "built_at": "2026-12-27T00:26:47Z",
+   "source_date": "2026-12-27",
+   "feature_count": 4513
   },
   "offshore_platforms": {
    "dataset_id": "offshore_platforms",
@@ -357,5 +357,13 @@
   }
  },
  "refused": {},
- "last_run": {}
+ "last_run": {
+  "ocean_sensors": {
+   "started_at": "2026-12-27T00:25:58Z",
+   "finished_at": "2026-12-27T00:26:47Z",
+   "outcome": "published",
+   "version": "20261227T002647Z-7f7a2685",
+   "reason": null
+  }
+ }
 }
