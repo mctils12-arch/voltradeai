@@ -127254,7 +127254,7 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
-## 2026-12-27 (owner-asked, 15:55 ET) [PRODUCT] — Power lines read as whole lines at every zoom: continent files that hold every mapped line, two-voltage tags read at the higher circuit, smaller lines fill in sooner (scripts/build_grid_overview.sh + grid_overview_lines.mjs + grid_overview_trunk.mjs + grid_overview_fill.mjs new; client/public/tiles/grid_{us,canada,southamerica,europe}.*; lib/gridHandoff.ts, lib/lineHierarchy.ts, datamap.tsx grid effect) (v1.0.1816)
+## 2026-12-27 (owner-asked, 15:55 ET) [PRODUCT] — Power lines read as whole lines at every zoom: continent files that hold every mapped line, two-voltage tags read at the higher circuit, smaller lines fill in sooner (scripts/build_grid_overview.sh + grid_overview_lines.mjs + grid_overview_trunk.mjs + grid_overview_fill.mjs new; client/public/tiles/grid_{us,canada,southamerica,europe}.*; lib/gridHandoff.ts, lib/lineHierarchy.ts, datamap.tsx grid effect) (v1.0.1817)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 ASK (Mike): "I was looking at it at some altitudes and its very fragmented like even the high kv ones"; and of the landing picture, "it looks like there not connected".
 CAUSE 1 (data file, not data): power_us.pmtiles (z0-7) and power_europe.pmtiles (z0-8) were cut with tippecanoe --drop-densest-as-needed. Their own metadata: 0.5M to 7.3M features dropped per zoom (US), 2.0M to 9.1M (Europe), tower points and lines alike, to fit 500 KB tiles. Share of the >=230 kV network with a line drawn within two pixels: US 50% at z5, 60% at z7; Europe 58% and 68%. Past the file's max zoom the thinned picture was stretched, so zooming in never filled the gaps.
@@ -127270,7 +127270,7 @@ VISUAL: no browser in this container, so the 390/768/1440 harness was not run he
 ROLLBACK: revert (the four old files are still in the bucket).
 STARVED: yes: TN re-extract, Asia overview.
 
-## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.1817)
+## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.1818)
 TERRITORY: T-DATACORE tooling + T-CLIENT (one file name in the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 WHY: the entry above left Tennessee short, because power_tn.pmtiles was itself thinned when it was cut and Geofabrik is out of this container's reach. The 50 other state files are whole.
 SOURCE: github.com/lyralai/global-power-lines, commit 4d13792f, geojson/US/regions: every power=line and power=minor_line way in OSM on 2026-07-05/06 (Overpass), same map and same week as our own state files. © OpenStreetMap contributors, ODbL, the credit the layer already carries.
@@ -127541,3 +127541,14 @@ LIMITS: the visual harness could not run (no browser can be installed on this ma
 NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new layers or data is built"): layers and records were real; "331 data streams recording" was not, since streams_recording adds every live layer to the archive folders. The page now shows feeds_saved, the streams inventory rows that hold data (74 of 85 live at 15:38 ET), rescanned every 5 minutes. streams_recording stays in the API answer, unused by the page.
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
+
+## 2026-12-27 (owner-asked site review, 17:35 ET) [REPAIR] — Account pages upkeep: the set-a-new-password page opens again, and look-ups wait their turn (server/accountGuards.ts, server/publicPython.ts + tests new; index.ts, routes.ts, streamsInventory.ts, App.tsx) (v1.0.1816)
+TERRITORY: T-SITE server routes outside bot.ts, and one client route. auth.ts and billing.ts are frozen and unchanged. No order, risk or schedule code touched.
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site". He okayed the release the same day.
+FOUND: the e-mailed set-a-new-password address had no page in the client router, so it opened the front page. Ticker look-ups each started their own Python process.
+CHANGED: 1 /reset opens the existing set-a-new-password form. 2 look-ups run four at a time, twelve waiting, and the same symbol asked twice shares one answer (60 s analyze, 5 min insights/research/ETF; tax and plan are never shared). A full queue answers 429 with a sentence. 3 route housekeeping on older operator and account routes; the details follow in a later entry.
+TESTS: server/accountGuards.test.ts 11 new, one new case in streamsInventory.test.ts. No assertion weakened.
+NOT CHECKED: a signed-in owner page on the live site.
+ROLLBACK: revert.
+NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
+STARVED: yes — the two batches under NEXT.
