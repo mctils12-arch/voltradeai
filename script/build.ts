@@ -49,6 +49,12 @@ async function buildAll() {
     logOverride: { "empty-import-meta": "silent" },
   });
 
+  // The plane app's own page (/planeapp/), built apart from the main site into
+  // dist/public/planeapp so neither one's file names change when the other does.
+  // After the client build, because that one empties dist/public.
+  console.log("building plane app...");
+  await viteBuild({ configFile: "vite.planeapp.config.ts" });
+
   // [REPAIR 2026-07-07] Runtime datacore files → dist/datacore/. The
   // production image ships dist/ only (frozen Dockerfile — no repo
   // datacore/ tree), so server code that READS these from disk at

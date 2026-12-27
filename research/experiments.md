@@ -127190,3 +127190,13 @@ NOT CHECKED: `npm run visual` (no browser in this container); a real phone, touc
 ROLLBACK: revert; or drop the phoneLayout.css import for the styles alone.
 NEXT: tap targets on Clinical trials, Analyze, FDA events and Signals; small inline type on eight pages.
 STARVED: yes — the two items under NEXT.
+## 2026-12-27 (owner-asked, 15:40 ET) [PRODUCT] — The plane app has its own page, /planeapp/, that a phone can add to its home screen (client/src/planeapp, client/planeapp, vite.planeapp.config.ts, script/build.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, new files only, plus one build step. The main site's bundle is unchanged. DRAFT until Mike has seen it.
+WHY: Mike ran a first test app on his S24: "Needs to run way smoother and be like what on the site map wize and planes"; then "Put it on the site", so it updates by itself.
+CAUSE OF THE STUTTER: (1) about 11,000 planes were a GeoJSON symbol source rewritten every 8 s on the main thread; (2) labels read the page's layout on every map frame; (3) the selected plane's whole track was rebuilt at every 2.5 s fix; (4) motion was capped at 30 frames a second and stepped by more than a pixel.
+FIX: feed, merge and search run in a worker; planes are one instanced draw (client/src/planeapp/fleetLayer.ts) with the site's icons, colours, sizes and 35% far-out thinning, moved by the shader and eased onto each new fix; layout is measured once; the track is rebuilt at most every 20 s with the live fixes drawn as its tail; frames are drawn when something would move an eighth of a point. Pixel ratio steps down only if frames stay over 21 ms.
+SAME AS THE SITE: imagery, colour lift, sky, borders, velocity lines, 3D shapes, track, curtain, filed route (its own modules, imported). Tap: zoom 9.2, tilt 55, follow.
+TESTS: client/src/planeapp/planeapp.test.ts, 10. Shaders compiled and linked with MapLibre's own globe and flat preludes (glslangValidator); it caught a precision mismatch that would have stopped the planes from drawing.
+LIMITS: frame rate on an S24 not measured by me. The live feeds' terms allow no paid use, so the page is noindex and not linked from the site.
+ROLLBACK: revert.
+STARVED: no.
