@@ -42,7 +42,8 @@ export function startLeadIn(deps: LeadInDeps): LeadInHandle {
     const plan = deps.store.get().plan;
     const first = samples?.[0];
     const t = terrain();
-    const k = !plan || !first ? "none"
+    // a plane with no signal (plan.filed) has its whole filed route drawn already, departure included
+    const k = !plan || !first || plan.filed ? "none"
       : `${planGeometryKey(plan)}|${first.lat.toFixed(4)},${first.lon.toFixed(4)},${Math.round(first.altM)}|${t ? t.exaggeration ?? 1 : "off"}`;
     if (k === key) return;
     key = k;

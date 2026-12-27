@@ -26,7 +26,7 @@ import { MODEL_PIXELS } from "./modelLayer";
 import {
   type Craft, type MapPose, type Viewport, type Vec,
   arcKm, between, clamp, frameAt, fromVec, groundPose, groundableTilt, lookPose, lookVec, orbitCamera, orbitPose,
-  rangeKmForZoom, readLook, toVec, zoomForRangeKm, dot,
+  rangeKmForZoom, rangeUnderKm, readLook, toVec, zoomForRangeKm, dot,
 } from "./craftPose";
 
 export type CraftMode = "craft" | "ground" | "board";
@@ -50,9 +50,14 @@ export interface CraftFrame {
   released: boolean;
 }
 
-/** MapLibre's own ceiling on this map, and the board view's (its centre is a little ahead of the craft). */
+/** The ordinary map's ceiling (also the ground lock's: its centre is on the ground, nothing is below it). */
 export const TILT_MAX = 84;
-export const BOARD_TILT_MAX = 81;
+/** Around a craft, and looking out from it, the view goes all the way: from straight down to straight up. */
+export const SWING_MAX = 180;
+/** the lock's ceiling for a centre this high: the ground's own limit at the ground, everything from 120 km up */
+const tiltMaxAt = (altKm: number): number => TILT_MAX + (SWING_MAX - TILT_MAX) * clamp(altKm / 120, 0, 1);
+/** letting go from below: swing back up to here first, then hand over */
+const SWING_BACK_TILT = 60, SWING_BACK_MS = 1300;
 const FOV_MIN = 4, FOV_MAX = 70;
 const ENGAGE_MS = 1100, BOARD_MS = 1200, GROUND_MS = 700, RELEASE_MS = 450, STAND_BACK_MS = 900;
 /** from here up a craft sees the whole Earth as a ball: framing goes by its height, not by its size on screen */
@@ -123,6 +128,8 @@ export class CraftCamera {
   private readonly board = new Fade(0);
   private hump = 0;
   private leave: { at: Craft; bearing: number; t0: number; tilt0: number; tilt1: number; t: number; ms: number; sx: number; sy: number; fov: number; to: { under: Craft; rangeKm: number; tilt: number } | null } | null = null;
+  /** let go while below the craft: the way back up */
+  private swing: { t0: number; tilt0: number } | null = null;
   private lastCam: { at: Craft; look: Vec; bearing: number } | null = null;
 
   constructor() {
@@ -130,8 +137,8 @@ export class CraftCamera {
   }
 
   get mode(): CraftMode | null { return this._mode; }
-  get active(): boolean { return this._mode != null || this.leave != null; }
-  get releasing(): boolean { return this.leave != null; }
+  get active(): boolean { return this._mode != null || this.releasing; }
+  get releasing(): boolean { return this.leave != null || this.swing != null; }
 
   // ── limits ────────────────────────────────────────────────────────────────
   private vp(fov = this.baseFov): Viewport { return { heightPx: this.view.heightPx, fovDeg: fov }; }
@@ -179,6 +186,7 @@ export class CraftCamera {
     this.view = { ...view };
     this.baseFov = view.fovDeg;
     this.leave = null;
+    this.swing = null;
     this.held = false;
     this.clock = nowMs;
     this._mode = mode;
@@ -189,7 +197,7 @@ export class CraftCamera {
     this.heading = carryBearing(this.from, craft, now.bearing);
     // arrive facing the compass bearing we left with: a glide over the pole turns the view on the way
     this.yaw.snap(0); this.yaw.setTarget((((now.bearing - this.heading) % 360) + 540) % 360 - 180);
-    this.tilt.snap(clamp(now.pitch, 0, TILT_MAX));
+    this.tilt.snap(clamp(now.pitch, 0, tiltMaxAt(this.from.altKm)));
     this.logR.snap(Math.log(r0));
     this.panX.snap(0); this.panY.snap(0);
     this.insX.snap(0); this.insY.snap(0);
@@ -222,7 +230,7 @@ export class CraftCamera {
     if (!this._mode) return;
     if (kind === "board") { this._mode = "board"; this.goBoard(nowMs); return; }
     if (this._mode === "board") { this.board.go(0, nowMs, BOARD_MS); this.logFov.setTarget(Math.log(this.baseFov)); }
-    if (kind === "ground") { this._mode = "ground"; this.ground.go(1, nowMs, GROUND_MS); return; }
+    if (kind === "ground") { this._mode = "ground"; this.ground.go(1, nowMs, GROUND_MS); this.tiltBy(0); return; }
     this._mode = "craft"; this.ground.go(0, nowMs, GROUND_MS);
     if (kind === "craft") return;
     this.panX.setTarget(0); this.panY.setTarget(0);
@@ -236,7 +244,7 @@ export class CraftCamera {
     this.lookYaw.snap(this.yaw.value);
     const alt = this.last?.altKm ?? 400;
     const horizon = (Math.asin(1 / (1 + alt / 6371)) * 180) / Math.PI;
-    this.lookTilt.snap(clamp(Math.min(this.tilt.value, horizon * 0.75), 0, BOARD_TILT_MAX));
+    this.lookTilt.snap(clamp(Math.min(this.tilt.value, horizon * 0.75), 0, SWING_MAX));
   }
 
   /** a finger or button is holding the view (true) or has let go */
@@ -255,10 +263,10 @@ export class CraftCamera {
 
   /** degrees; + turns the camera clockwise on the compass */
   rotateBy(deg: number): void { const s = this._mode === "board" ? this.lookYaw : this.yaw; s.setTarget(s.target + deg); }
-  /** degrees; + tilts toward the horizon */
+  /** degrees; + tilts toward the horizon, and past it: the camera goes under the craft (on board: it looks up) */
   tiltBy(deg: number): void {
-    if (this._mode === "board") this.lookTilt.setTarget(clamp(this.lookTilt.target + deg, 0, BOARD_TILT_MAX));
-    else this.tilt.setTarget(clamp(this.tilt.target + deg, 0, TILT_MAX));
+    if (this._mode === "board") this.lookTilt.setTarget(clamp(this.lookTilt.target + deg, 0, SWING_MAX));
+    else this.tilt.setTarget(clamp(this.tilt.target + deg, 0, this._mode === "ground" ? TILT_MAX : SWING_MAX));
   }
   /** change in log range (render/zoomInput units: + = out) */
   zoomBy(dLog: number): void {
@@ -289,6 +297,14 @@ export class CraftCamera {
     s.setTarget(s.target + d);
   }
   get bearingTarget(): number { return this.heading + (this._mode === "board" ? this.lookYaw : this.yaw).target; }
+  /** Is this spot (px from the middle of the map) on the craft as it is drawn? It never claims the whole screen:
+   *  however close the view, there is somewhere to tap off it. On board there is no craft to tap. */
+  covers(dx: number, dy: number, nowMs: number): boolean {
+    if (this._mode === "board") return false;
+    const size = MODEL_PIXELS * 2 ** (zoomForRangeKm(Math.exp(this.logR.value), 0, this.vp()) - 4.3);
+    const r = clamp(size / 2, 28, 0.35 * Math.min(this.view.widthPx, this.view.heightPx));
+    return Math.hypot(dx - this.shiftX(nowMs), dy - this.shiftY(nowMs)) <= r;
+  }
   centre(): void { this.panX.setTarget(0); this.panY.setTarget(0); }
   /** back to the plain view of it: centred, north up, the Orbit framing */
   reset(nowMs: number): void { if (!this._mode || !this.last) return; this.go("orbit", this.last, nowMs); this.faceBearing(0); }
@@ -300,7 +316,17 @@ export class CraftCamera {
    *  tilt far below its zoom floor, so the camera stands back over the point below, the craft still in view. */
   release(nowMs: number): void {
     if (!this._mode) return;
+    // below the craft, looking up at space: there is no such view on the ordinary map, and the straight way out of
+    // it runs through the craft. Swing back up around it first.
+    if (this.last && this._mode === "craft" && this.board.at(nowMs) <= 0 && this.tilt.value > TILT_MAX) {
+      this._mode = null;
+      this.swing = { t0: nowMs, tilt0: this.tilt.value };
+      return;
+    }
     this._mode = null;
+    this.letGo(nowMs);
+  }
+  private letGo(nowMs: number): void {
     const c = this.lastCam;
     if (!c) { this.leave = null; return; }
     const l = readLook(c.at, c.look, c.bearing);
@@ -317,10 +343,14 @@ export class CraftCamera {
     const t1 = groundableTilt(c.at, l.bearing, l.tilt, this.vp(), TILT_MAX - 0.5);
     const sx = this.shiftX(nowMs), sy = this.shiftY(nowMs);
     const still = Math.abs(t1 - l.tilt) < 0.01 && Math.hypot(sx, sy) < 1 && Math.abs(fov - this.baseFov) < 0.05;
-    this.leave = { at: c.at, bearing: l.bearing, t0: nowMs, tilt0: l.tilt, tilt1: t1, t: 0, ms: still ? 0 : RELEASE_MS, sx, sy, fov, to: null };
+    this.leave = { at: c.at, bearing: l.bearing, t0: nowMs, tilt0: l.tilt, tilt1: t1, t: 0, ms: still ? 0 : RELEASE_MS * clamp(Math.abs(t1 - l.tilt) / 45, 1, 3), sx, sy, fov, to: null };
   }
   /** Drop it now (the follow itself ended or the layer went). The next frame() is the last. */
-  releaseNow(nowMs: number): void { this.release(nowMs); if (this.leave) this.leave.ms = 0; }
+  releaseNow(nowMs: number): void {
+    this.release(nowMs);
+    if (this.swing && this.last) { this.swing.t0 = -Infinity; this.frame(this.last, nowMs); }
+    if (this.leave) this.leave.ms = 0;
+  }
 
   private shiftX(now: number): number { return (this.panX.value + this.insX.value) * (1 - this.board.at(now)); }
   private shiftY(now: number): number { return (this.panY.value + this.insY.value) * (1 - this.board.at(now)); }
@@ -329,23 +359,33 @@ export class CraftCamera {
 
   /** Where the camera is this frame, for a craft that is HERE this frame. Null when idle. */
   frame(craft: Craft, nowMs: number): CraftFrame | null {
+    let done = false;
     if (this.leave) return this.leaveFrame(nowMs);
-    if (!this._mode) return null;
+    if (!this._mode && !this.swing) return null;
     this.advance(nowMs);
+    if (this.swing) {
+      const k = smooth((nowMs - this.swing.t0) / SWING_BACK_MS);
+      this.tilt.snap(this.swing.tilt0 + (SWING_BACK_TILT - this.swing.tilt0) * k);
+      if (k >= 1) { this.swing = null; done = true; }
+    }
     if (this.last) this.heading = carryBearing(this.last, craft, this.heading);
     this.last = craft;
 
     const near = this.near.at(nowMs), g = this.ground.at(nowMs), b = this.board.at(nowMs);
     const aim: Craft = { lonDeg: craft.lonDeg, latDeg: craft.latDeg, altKm: Math.max(0, craft.altKm) * (1 - g) };
     const target = near < 1 && this.from ? between(this.from, aim, near) : aim;
-    const range = Math.exp(this.logR.value + (near < 1 ? this.hump * Math.sin(Math.PI * near) : 0));
+    // the distance the user set; below the craft the ground may leave less room than that, and the craft keeps
+    // the size the user gave it
+    const wanted = Math.exp(this.logR.value + (near < 1 ? this.hump * Math.sin(Math.PI * near) : 0));
     const bearing = this.heading + this.yaw.value;
-    const tilt = clamp(this.tilt.value, 0, TILT_MAX);
+    const tilt = clamp(this.tilt.value, 0, tiltMaxAt(target.altKm));
+    const range = rangeUnderKm(wanted, target.altKm, tilt);
     const fov = Math.exp(this.logFov.value);
-    const sizeZoom = zoomForRangeKm(range, 0, this.vp());
+    const sizeZoom = zoomForRangeKm(wanted, 0, this.vp());
 
     if (b <= 0) {
       this.lastCam = { ...orbitCamera(target, range, bearing, tilt), bearing };
+      if (done) this.letGo(nowMs); // back above it: from the next frame the ordinary hand-over
       return {
         pose: orbitPose(target, range, bearing, tilt, this.vp()), raised: target.altKm > 0,
         shiftX: this.shiftX(nowMs), shiftY: this.shiftY(nowMs), fovDeg: this.baseFov,
@@ -359,7 +399,7 @@ export class CraftCamera {
     const l0 = readLook(cam.at, cam.look, bearing);
     const yawB = this.heading + this.lookYaw.value;
     const turn = ((((yawB - l0.bearing) % 360) + 540) % 360) - 180;
-    const lookB = l0.bearing + turn * b, lookT = clamp(l0.tilt + (this.lookTilt.value - l0.tilt) * b, 0, BOARD_TILT_MAX);
+    const lookB = l0.bearing + turn * b, lookT = clamp(l0.tilt + (this.lookTilt.value - l0.tilt) * b, 0, SWING_MAX);
     const look = lookVec(at, lookB, lookT);
     this.lastCam = { at, look, bearing: lookB };
     return {

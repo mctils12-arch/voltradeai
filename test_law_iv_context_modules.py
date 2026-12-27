@@ -107,6 +107,11 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "procedureLayer.ts",
                 "satLayer.ts",
                 "spaceFrame.ts",
+                # 2026-12-27: the stars behind a locked satellite
+                # (lib/orbital/starLayer.ts), drawn in the map's own context;
+                # declares maxFeatures / vramBudget, dispose() frees its
+                # program and buffer
+                "starLayer.ts",
             ],
             "Law IV context-acquiring module set changed (a new mount*() module "
             "or *Layer.ts file appeared or disappeared). Update this list "

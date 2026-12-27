@@ -108,6 +108,10 @@ test("the layer: drawn from the airport, redrawn only when something changed, go
   const n = h.layer.getVertexCount();
   h.update();
   assert.equal(h.layer.getVertexCount(), n);
+  store.set({ plan: { ...plan(FILED), filed: {} as never } });
+  assert.equal(h.layer.getVertexCount(), 0, "signal lost: the filed route is drawn whole, so not twice over the same ground");
+  store.set({ plan: plan(FILED) });
+  assert.equal(h.layer.getVertexCount(), n, "heard again");
   track = null;
   h.update();
   assert.equal(h.layer.getVertexCount(), 0);

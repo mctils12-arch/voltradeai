@@ -4,14 +4,14 @@
 // writer and the installed MapLibre's own globe transform, 60 frames a second, with a craft moving at its real
 // orbital speed. Every check asks where the craft is DRAWN. The July checks read the camera's own numbers
 // (centre, height) and passed while the satellite was off the screen.
-import { test, beforeEach, after } from "node:test";
+import { test, beforeEach, after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { FrameLoop } from "../../render/frameCore";
 import { CraftCamera, carryBearing, PAN_MARGIN_PX, type CraftFrame } from "./craftCamera";
-import { CraftCameraWriter, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
+import { CraftCameraWriter, DOUBLE_TAP_MS, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
 import { CraftCameraHost } from "./craftCameraHost";
-import { projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
-import { fromVec, frameAt, type Craft, type Vec } from "./craftPose";
+import { globeHalf, projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
+import { fromVec, frameAt, modelRotation, type Craft, type Vec } from "./craftPose";
 
 import { GlobeTransform, LngLat, type TestTransform } from "./mapTransformForTests";
 
@@ -42,7 +42,8 @@ const CRAFTS = {
 type Listener = (e: object) => void;
 /** a fake DOM element: listeners by type, on the element and on window */
 class El {
-  style: Record<string, string> = {}; clientHeight = 900;
+  style: Record<string, string> = {}; clientHeight = 900; box = { left: 0, top: 0, right: 0, bottom: 0 };
+  getBoundingClientRect() { return this.box; }
   l = new Map<string, Set<Listener>>();
   addEventListener(t: string, f: Listener) { (this.l.get(t) ?? this.l.set(t, new Set()).get(t)!).add(f); }
   removeEventListener(t: string, f: Listener) { this.l.get(t)?.delete(f); }
@@ -61,7 +62,7 @@ interface TestMap extends Gestures {
 
 function rig(size: { w: number; h: number }, craftAt: (s: number) => Craft) {
   const win = new El(); (globalThis as unknown as { window: El }).window = win;
-  const el = new El(); el.clientHeight = size.h;
+  const el = new El(); el.clientHeight = size.h; el.box = { left: 0, top: 0, right: size.w, bottom: size.h };
   const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 84, renderWorldCopies: false });
   tr.resize(size.w, size.h); tr.setZoom(3.2); tr.setCenter(new LngLat(-60, 20)); tr.setZoom(3.2);
   const fired: Record<string, number> = {}; let stops = 0;
@@ -243,20 +244,21 @@ test("layers that load when the map settles hear about it once a second, not eve
 
 function hostRig(size: { w: number; h: number }, first: (s: number) => Craft) {
   const r = rig(size, first);
-  const modes: (string | null)[] = [], flights: string[] = [];
+  const modes: (string | null)[] = [], flights: string[] = []; let tapsOff = 0;
   const m = r.map;
   const easeTo = () => { flights.push("easeTo"); }, flyTo = () => { flights.push("flyTo"); };
   m.easeTo = easeTo; m.flyTo = flyTo;
   let panels: { left: number; top: number; right: number; bottom: number }[] = [];
   let at = first;
   const host = new CraftCameraHost(m as unknown as CameraMap, LngLat, {
-    now: r.now, addFrame: (f) => r.loop.register(f, 1), onMode: (x) => modes.push(x),
+    now: r.now, addFrame: (f) => r.loop.register(f, 1), onMode: (x) => modes.push(x), onTapOff: () => { tapsOff++; },
     layout: () => ({ map: { left: 0, top: 0, right: size.w, bottom: size.h }, panels }),
   });
   const craft = () => at((r.now() - 1000) / 1000);
   const run = (n: number) => { for (let i = 0; i < n; i++) { r.advance(); host.frame(craft(), r.now()); } };
   const off = () => { const c = craft(); const p = projectOnGlobe(m.transform, c.lonDeg, c.latDeg, c.altKm * 1000); return p ? Math.hypot(p.x - size.w / 2, p.y - size.h / 2) : Infinity; };
-  return { r, m, host, modes, flights, craft, run, off, easeTo, flyTo, setPanels: (p: typeof panels) => { panels = p; }, setCraft: (f: typeof first) => { at = f; } };
+  const tap = (x: number, y: number, heldMs = 60) => { r.el.emit("pointerdown", touch(1, x, y)); r.skip(heldMs); r.win.emit("pointerup", touch(1, x, y)); };
+  return { tap, tapsOff: () => tapsOff, r, m, host, modes, flights, craft, run, off, easeTo, flyTo, setPanels: (p: typeof panels) => { panels = p; }, setCraft: (f: typeof first) => { at = f; } };
 }
 
 test("the lock takes the gestures when it starts and gives everything back however it ends", () => {
@@ -270,6 +272,42 @@ test("the lock takes the gestures when it starts and gives everything back howev
     for (const g of ["scrollZoom", "dragPan", "dragRotate", "doubleClickZoom", "touchZoomRotate"]) assert.ok(h.m[g].isEnabled(), `${g} back on`);
     assert.ok(h.m.easeTo === h.easeTo && h.m.flyTo === h.flyTo, "the map's own flights are its own again");
     assert.deepEqual(h.modes, ["craft", null]);
+  }
+});
+
+test("a tap off the satellite hands the ordinary map back; on it, twice, or held, it does not", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const at = (kind: "orbit" | "inspect" | "board") => { const h = hostRig(PHONE, CRAFTS["ISS, 420 km"]); h.host.go("orbit", h.craft()); h.run(150); if (kind !== "orbit") { h.host.go(kind, h.craft()); h.run(150); } return h; };
+    const wait = () => mock.timers.tick(DOUBLE_TAP_MS + 5);
+    const mid = { x: PHONE.w / 2, y: PHONE.h / 2 };
+    for (const kind of ["orbit", "inspect", "board"] as const) {
+      const h = at(kind); const place = { ...h.m.transform.center };
+      h.tap(60, 120);
+      assert.ok(h.host.cam.mode, `${kind}: it could still be a double tap`);
+      wait(); assert.equal(h.host.cam.mode, null, `${kind}: let go`); assert.equal(h.tapsOff(), 1);
+      h.run(400); assert.ok(!h.host.active && h.m.dragPan.isEnabled() && h.m.transform.elevation === 0, `${kind}: the ordinary map again`);
+      if (kind === "orbit") assert.ok(Math.abs(h.m.transform.center.lat - place.lat) < 25, "over the same part of the world");
+    }
+    const h = at("inspect");
+    h.tap(mid.x + 20, mid.y - 20); wait(); assert.equal(h.host.cam.mode, "craft", "a tap on the craft keeps it");
+    h.host.cam.panBy(90, 0); h.run(120); h.tap(60, 120); h.r.skip(100); h.tap(62, 121); wait(); h.run(90);
+    assert.equal(h.host.cam.mode, "craft", "a double tap only centres it"); assert.ok(h.off() < 1);
+    h.tap(60, 120, 900); wait(); assert.equal(h.host.cam.mode, "craft", "a long press is not a tap");
+    h.r.el.emit("pointerdown", touch(1, 60, 300)); h.r.win.emit("pointermove", touch(1, 90, 330)); h.r.win.emit("pointerup", touch(1, 90, 330));
+    wait(); assert.equal(h.host.cam.mode, "craft", "a drag is not a tap");
+    // the same tap picked another satellite: the lock moves to that one
+    h.tap(60, 120); h.host.go("craft", h.craft(), true); wait(); assert.equal(h.host.cam.mode, "craft", "the lock moved, it did not end");
+    // the card was closed before the wait was over
+    h.tap(60, 120); h.host.drop(); wait(); assert.equal(h.tapsOff(), 0);
+  } finally { mock.timers.reset(); }
+});
+
+test("however close the view, there is somewhere to tap off the craft", () => {
+  for (const size of [DESK, PHONE]) {
+    const h = hostRig(size, CRAFTS["ISS, 420 km"]); h.host.go("inspect", h.craft()); h.host.cam.zoomBy(-9); h.run(240);
+    assert.ok(h.host.cam.covers(0, 0, h.r.now()));
+    assert.ok(!h.host.cam.covers(size.w / 2 - 20, 0, h.r.now()) && !h.host.cam.covers(0, size.h / 2 - 20, h.r.now()), `${size.w}px`);
   }
 });
 
@@ -412,4 +450,75 @@ test("the GPU read-back rests during a lock and comes back after it", () => {
   h.host.go("orbit", h.craft()); h.run(60); assert.equal(probe._measureWaitFrames, Infinity);
   h.host.leave(); h.run(60); assert.equal(probe._measureWaitFrames, 6);
   h.host.go("orbit", h.craft()); h.run(5); h.host.drop(); assert.equal(probe._measureWaitFrames, 6);
+});
+
+// ── under the craft ─────────────────────────────────────────────────────────
+
+const camKm = (t: TestTransform) => { const c = globeHalf(t)!._cameraPosition; return (Math.hypot(c[0], c[1], c[2]) - 1) * 6371.0088; };
+for (const [name, at] of Object.entries(CRAFTS)) test(`a finger can take the camera right under it and back, any way round: ${name}`, () => {
+  const r = rig(PHONE, at); r.lock(); const un = r.bind(); r.step(150);
+  const drag = (n: number, dx: number, dy: number) => {
+    r.el.emit("pointerdown", touch(1, 200, 500));
+    r.step(n, (i) => { r.win.emit("pointermove", touch(1, 200 + i * dx, 500 + i * dy)); if (i) { assert.ok(r.off() < 0.05, `off centre by ${r.off()}`); assert.ok(camKm(r.map.transform) > 40, `camera at ${camKm(r.map.transform)} km`); assert.equal(r.where()!.hidden, false); } });
+    r.win.emit("pointerup", touch(1, 200 + n * dx, 500 + n * dy)); r.step(40);
+  };
+  r.cam.tiltBy(-180); r.step(120);
+  drag(130, 1, -7); // from straight above to straight below
+  assert.ok(r.map.transform.pitch > 178, `looking up at it: ${r.map.transform.pitch}`);
+  assert.ok(camKm(r.map.transform) < r.craft().altKm - 5, "the camera is below the craft");
+  const size = r.last().sizeZoom;
+  r.cam.zoomBy(-1); r.step(90);
+  assert.ok(r.last().sizeZoom > size + 0.3 || r.last().sizeZoom >= 6.4, "zoom still brings it closer from below");
+  drag(100, 4, 0); drag(130, 0, 7);
+  assert.ok(r.map.transform.pitch < 2, "and back over the top");
+  un();
+});
+
+test("the swing under is one smooth movement: no step in the camera's path, even from far out", () => {
+  const h = rig(DESK, CRAFTS["ISS, 420 km"]); h.lock(); h.step(150); h.cam.zoomBy(1.2); h.cam.tiltBy(-180); h.step(200);
+  const path: number[] = [], range = () => { const c = h.map.transform.cameraPosition, k = h.craft(), u = frameAt(k.lonDeg, k.latDeg).up, r = 1 + k.altKm / 6371.0088; return Math.log(Math.hypot(c[0] - u[0] * r, c[1] - u[1] * r, c[2] - u[2] * r)); };
+  h.step(900, () => { h.cam.tiltBy(0.2); path.push(range()); });
+  const v = path.slice(1).map((p, i) => p - path[i]), a = v.slice(1).map((p, i) => Math.abs(p - v[i]));
+  if (process.env.VT_SHOW) console.log("swing", Math.max(...v.map(Math.abs)), Math.max(...a));
+  assert.ok(Math.max(...v.map(Math.abs)) < 0.03, "never more than 3% nearer or farther in a frame");
+  assert.ok(Math.max(...a) < 0.002, `jerk ${Math.max(...a)}`);
+});
+
+test("a ground lock and the ordinary map keep their tilt limit; letting go from below swings back up first", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(150);
+  r.cam.tiltBy(180); r.step(150); assert.ok(r.map.transform.pitch > 170);
+  r.cam.go("ground", r.craft(), r.now()); r.step(200);
+  assert.ok(r.map.transform.pitch <= 84.01, "on the ground nothing is below");
+  r.cam.go("craft", r.craft(), r.now()); r.cam.tiltBy(180); r.step(200); assert.ok(r.map.transform.pitch > 170);
+  r.cam.release(r.now());
+  const height = () => Math.log(camKm(r.map.transform));
+  let prev = height(), most = 0, n = 0;
+  while (r.cam.active && n++ < 300) { r.step(); const h = height(); most = Math.max(most, Math.abs(h - prev)); prev = h; assert.ok(camKm(r.map.transform) > 40); }
+  if (process.env.VT_SHOW) console.log("swing back", n, most);
+  assert.ok(n < 200 && most < 0.4, `the height changes by ${most} (log) in one frame at most`);
+  assert.ok(r.map.transform.pitch <= 84); assert.equal((r.map.transform as unknown as { maxPitch: number }).maxPitch, 84);
+});
+
+test("dropping the lock from below ends it on the spot, on a view the ordinary map can hold", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(150); r.cam.tiltBy(180); r.step(150);
+  r.cam.releaseNow(r.now()); r.step(); assert.equal(r.cam.active, false); assert.ok(r.map.transform.pitch <= 84);
+});
+
+test("on board the view goes from the ground up to the stars", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(120); r.cam.go("board", r.craft(), r.now()); r.step(150);
+  r.cam.tiltBy(180); r.step(150);
+  const c = r.craft(), look = r.map.transform.cameraPosition;
+  assert.ok(Math.abs((Math.hypot(...look) - 1) * 6371.0088 - c.altKm) < 1, "still at the craft"); assert.ok(r.map.transform.pitch > 170);
+});
+
+test("the model shows its top from above, its side from the side and its underside from below", () => {
+  const at = { lonDeg: 30, latDeg: 40 };
+  const rot = (bearing: number, pitch: number) => modelRotation({ lng: 30, lat: 40, bearing, pitch }, at, 90);
+  const near = (a: number[], b: number[]) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} vs ${b}`));
+  const y = (m: Float32Array) => [m[3], m[4], m[5]], z = (m: Float32Array) => [m[6], m[7], m[8]];
+  near(y(rot(0, 0)), [0, 0, 1]); near(z(rot(0, 0)), [1, 0, 0]);     // from above, north up: flying east = to the right
+  near(y(rot(0, 90)), [0, 1, 0]); near(y(rot(0, 180)), [0, 0, -1]); // level, then from below
+  near(z(rot(90, 90)), [0, 0, -1]);                                 // following it: it flies away from us
+  const m = rot(37, 120), det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4]);
+  assert.ok(Math.abs(det - 1) < 1e-6, "a turn, not a mirror");
 });

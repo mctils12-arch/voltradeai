@@ -43,6 +43,7 @@ import { startTrackedPoller, addTracked, removeTracked, normalizeReg, TRACKED_CA
 import { TRACKED_PROVIDER_NOTE, trackedSourceText } from "./trackedBackup";
 import { registerAircraftFindRoute } from "./aircraftFind";
 import { filedPlanFromSwim } from "./aircraftFindFiled";
+import { registerFiledRoute } from "./filedRoute";
 import { laddRegistry } from "./laddRegistry";
 import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
@@ -74,6 +75,7 @@ import { applyViewport } from "./viewport";
 import { registerTiles3dRoutes } from "./tiles3dRoutes";
 import { registerArgoRoutes } from "./argoFloat";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
+import { publicPython, PublicPythonBusy } from "./publicPython";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
 import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
@@ -121,6 +123,9 @@ import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
+import { registerStormReportRoutes } from "./spcReports";
+import { registerHurricaneRoutes } from "./nhcStorms";
+import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -144,6 +149,7 @@ import { bootEuLoadPoll, latestLoad, euLoadEnabled } from "./euLoad";
 import { bootEuGenerationMixPoll, latestGenMix, euGenerationMixEnabled } from "./euGenerationMix";
 import { bootEuDayAheadPricesPoll, latestPrices as latestEuPrices, euDayAheadPricesEnabled } from "./euDayAheadPrices";
 import { bootAirQualityPoll, latestAirQuality, airQualityEnabled } from "./airQuality";
+import { registerAirNowRoutes } from "./airNowMonitors";
 import { bootSatellitesPoll, satellitesResponse } from "./satellites";
 import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookupCropConditionHistory, readConditionsAggregateHistory } from "./cropConditions";
 import { bootOccPoll, latestOcc } from "./occVolume";
@@ -157,6 +163,7 @@ import { bootFaaPoll, latestFaaStatus, faaPollHeartbeat } from "./faaStatus";
 import { bootHealthSampler } from "./pipelineHealthSampler";
 import { bootBorderWaitPoll, latestBorderWaits } from "./cbpBorderWait";
 import { registerCameras } from "./cameraAdapters"; // Cameras group: GET /api/data/cameras + /still/:id (server/cameras.ts)
+import { registerFirePerimeterRoutes } from "./firePerimeters";
 import { bootOosPoll, latestOosOrders } from "./fmcsaOutOfService";
 import { peekFleetSeries, preserveWeeklyBeforeRollup, servedOwners } from "./fleetUtilization";
 import { preserveGnssIntegrityDailyBeforeRollup, loadGnssIntegrityDailyArchive } from "./gnssIntegrityDaily";
@@ -204,8 +211,9 @@ import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
 import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, readGithubActivityAggregateHistory } from "./githubOrgActivity";
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
+import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
-import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
+import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
@@ -223,6 +231,9 @@ import { bootEuMacroPoll, latestEuMacro } from "./euMacro";
 import { bootQuakesPoll, latestQuakes } from "./usgsQuakes";
 import { bootVolcanoesPoll, latestVolcanoAlerts } from "./usgsVolcanoes";
 import { bootBuoysPoll, latestBuoys } from "./ndbcBuoys";
+import { registerAirportWxRoutes } from "./airportWx";
+import { registerTideRoutes } from "./coopsTides";
+import { registerSnotelRoutes } from "./snotelStations";
 import { bootMidasPoll, latestMidas } from "./secMidas";
 import { mergeSiteImagery } from "./siteImagery";
 import { registerHeapGauge, trackMap } from "./heapDiag";
@@ -348,10 +359,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "analyze.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`analyze ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2 }
-      );
+      ), 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -361,6 +372,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -386,10 +398,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "insights.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`insights ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 90000, maxBuffer: 1024 * 1024 * 2 }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -399,6 +411,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -443,10 +456,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const cwd = path.resolve(process.cwd(), "alphadesk");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
         `python3 -m alphadesk "${ticker.toUpperCase()}" --json ${taxFlags.join(" ")}`.trim(),
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -456,6 +469,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -1016,6 +1030,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     lastArchived: async (hex) => { const pts = await recentTrackCached("aircraft", hex); return pts.length ? pts[pts.length - 1] : null; },
     filedPlan: filedPlanFromSwim(() => getFlightPlanContext().swim, (h, c) => laddRegistry().isLadd(h, c)), // a not-live tail's FAA-filed plan + ETA (never LADD)
   });
+  // GET /api/data/aircraft/filed/:ident — the FAA-filed route and times of an aircraft with no signal (server/filedRoute.ts)
+  registerFiledRoute(app, {
+    store: () => getFlightPlanContext().swim, isLadd: (h, c) => laddRegistry().isLadd(h, c), cifp: () => getFlightPlanContext().cifp?.() ?? null,
+  });
   // GET /api/data/aircraft/estimate/:hex — the last real fix and, beside it, an ESTIMATED position and path
   // (dead reckoning, then along the route), every part marked estimated (server/aircraftEstimate.ts)
   registerAircraftEstimateRoute(app, {
@@ -1446,8 +1464,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const s = await platformStats(applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env));
       // 2026-11-05: an answer without a count (the first count still running)
       // is never cached — the hero retries within seconds.
-      res.set("Cache-Control", s.observations === null ? "no-store" : "public, max-age=300");
-      res.json(s);
+      const feeds_saved = feedsWithSavedData();
+      res.set("Cache-Control", s.observations === null || feeds_saved === null ? "no-store" : "public, max-age=300");
+      res.json({ ...s, feeds_saved });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
@@ -1839,6 +1858,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
     res.json(buildFiresResponse(hit.detections, req.query.bbox, hit.at));
   });
+  // NIFC WFIGS current fire perimeters (keyless), paired with FIRMS above
+  registerFirePerimeterRoutes(app);
 
   // USGS real-time earthquakes (RAW, M2.5+, global, rolling 24h) — free-data
   // pipeline build (EDGE DOCTRINE #1: build data, don't buy it). US
@@ -1893,6 +1914,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // government public domain, keyless, single global file — boots eagerly,
   // no key gate needed (see server/ndbcBuoys.ts). Map layer shipped
   // 2026-07-11 — see datamap.tsx's "buoys" layer effect + datacore/layers.json.
+  // NRCS SNOTEL snow-depth map layer (snow_depth; RAW, provisional; hourly poll, server/snotelStations.ts)
+  registerSnotelRoutes(app);
   bootBuoysPoll();
   app.get("/api/data/buoys", (_req, res) => {
     const hit = latestBuoys();
@@ -1911,6 +1934,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
+
+  // AWC METAR/TAF for every reporting airport (RAW; server/airportWx.ts — bulk cache, one poll per server per 5 min).
+  registerAirportWxRoutes(app);
+
+  // NOAA CO-OPS water-level gauges: observed vs predicted tide (RAW; server/coopsTides.ts — slow per-server sweep).
+  registerTideRoutes(app);
 
   // SEC 8-K Item 2.02 earnings-language (RAW as-filed exhibit display —
   // NEW DATA ROOTS #1 in research/open_questions.md: EDGAR is
@@ -2075,6 +2104,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // (registry + icons + legend) ships as its own [PRODUCT] PR per the
   // legend same-PR rule. Boots eagerly.
   bootUsgsPoll();
+  // Nationwide extension (every USGS real-time gage; the corridor above is its filter).
+  registerRiverGaugesNational(app);
   app.get("/api/data/rivergauges", (_req, res) => {
     const hit = latestGauges();
     if (!hit) {
@@ -2096,7 +2127,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // official warnings displayed as-is with attribution, no predictive
   // claim. Zone-only alerts (no polygon) are COUNTED in the payload —
   // a visible cap, never silent. Boots eagerly.
+  registerStormReportRoutes(app); // SPC storm reports + Day 1 outlook: GET /api/data/storm-reports (server/spcReports.ts, one SPC poll per server)
+  registerHurricaneRoutes(app); // NHC/CPHC tropical cyclones: GET /api/data/hurricanes (server/nhcStorms.ts, one 15-min NHC poll per server)
   bootAlertsPoll();
+  // NOAA GOES GLM lightning flashes (keyless; polls only while in use)
+  registerLightningRoutes(app);
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
     if (!hit) {
@@ -2752,6 +2787,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // on GOOGLE_MAPS_API_KEY, activates on API-enable). Serves the poller's
   // cache only (event-loop rule); never fetches on request. Free-tier budget
   // guard in the module keeps polling under 150 calls/day.
+  // EPA AirNow monitors map layer (air_monitors; RAW, preliminary; hourly poll, server/airNowMonitors.ts)
+  registerAirNowRoutes(app);
   bootAirQualityPoll();
   app.get("/api/data/air-quality", (_req, res) => {
     if (!airQualityEnabled()) {
@@ -4227,7 +4264,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Waitlist capture (/developers) — email only, no billing, "coming soon".
   // The monetization tripwire stays untripped: no pricing enablement here.
   app.post("/api/waitlist", (req, res) => {
-    const result = addToWaitlist(String(req.body?.email || ""), String(req.body?.source || "developers"));
+    const result = addToWaitlist(String(req.body?.email || ""), String(req.body?.source || "developers").slice(0, 40));
     if (result === "invalid") return res.status(400).json({ ok: false, error: "valid email required" });
     res.json({ ok: true, status: result });
   });
@@ -6580,14 +6617,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const payload = Buffer.from(JSON.stringify(body)).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(null, () => execAsync(
         `python3 -m alphadesk taxes --payload "${payload}"`,
         { timeout: 30000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ));
       const out = stdout.trim();
       if (!out) return res.status(500).json({ error: "No output from tax engine." });
       return res.json(JSON.parse(out));
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       console.error("[tax] estimate error:", err?.message || err);
       return res.status(500).json({ error: "Tax estimate failed." });
     }
@@ -6606,14 +6644,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const payload = Buffer.from(JSON.stringify(body)).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(null, () => execAsync(
         `python3 -m alphadesk plan --payload "${payload}"`,
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
-      );
+      ));
       const out = stdout.trim();
       if (!out) return res.status(500).json({ error: "No output from planner." });
       return res.json(JSON.parse(out));
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       console.error("[plan] error:", err?.message || err);
       return res.status(500).json({ error: "Trade plan failed." });
     }
@@ -6634,10 +6673,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const scriptPath = path.resolve(process.cwd(), "etf_analyzer.py");
 
     try {
-      const { stdout } = await execAsync(
+      const { stdout } = await publicPython.run(`etf ${ticker.toUpperCase()}`, () => execAsync(
         `python3 "${scriptPath}" "${ticker.toUpperCase()}"`,
         { timeout: 180000, maxBuffer: 1024 * 1024 * 4 }
-      );
+      ), 5 * 60_000);
 
       const output = stdout.trim();
       if (!output) {
@@ -6647,6 +6686,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const data = JSON.parse(output);
       return res.json(data);
     } catch (err: any) {
+      if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
       if (err.stdout) {
         try {
           const data = JSON.parse(err.stdout.trim());
@@ -6777,9 +6817,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // 'broken' if any fails. Hit this after a deploy to confirm the new code
   // is actually running (vs the old version still cached).
   //
-  // Unlike ml-diagnostics, this endpoint is NOT gated by DEBUG_ENABLED
-  // because it exposes no secrets — just describes which code is running.
-  app.get("/api/bot/system-status", async (_req, res) => {
+  // Owner only since 2026-12-27: it starts a Python process and names files.
+  app.get("/api/bot/system-status", requireOwner, async (_req, res) => {
     const scriptPath = path.resolve(process.cwd(), "system_status.py");
     try {
       const { stdout } = await execAsync(
@@ -7005,10 +7044,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }
 
   // Today's filled orders with P/L enrichment
-  app.get("/api/trades/today", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/trades/today", requireOwner, async (req, res) => {
     try {
       const tradingDayStart = getTradingDayStart();
 
@@ -7107,10 +7143,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Open orders
-  app.get("/api/orders/open", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/orders/open", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/orders?status=open&limit=200`,
@@ -7128,10 +7161,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // Open positions
-  app.get("/api/positions", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/positions", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/positions`,
@@ -7149,10 +7179,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ── Intraday Shorts Dashboard API (v1.0.27) ─────────────────────────────
-  app.get("/api/shorts/dashboard", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/shorts/dashboard", requireOwner, async (req, res) => {
     try {
       const { stdout } = await execAsync(
         `python3 -c "import sys; sys.path.insert(0,'.'); from intraday_shorts import get_dashboard_data; import json; print(json.dumps(get_dashboard_data()))"`,
@@ -7172,10 +7199,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // ── Trade History (filled orders from Alpaca) ──────────────────────────
-  app.get("/api/trades/history", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.get("/api/trades/history", requireOwner, async (req, res) => {
     try {
       const response = await fetch(
         `${ALPACA_BASE_URL}/v2/orders?status=filled&limit=50&direction=desc`,
@@ -7273,7 +7297,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // NOTE: /api/bot/performance is registered in bot.ts — removed duplicate here
 
 // ── ML Model Status & Toggle ──────────────────────────────────────────────
-  app.get("/api/ml/status", async (_req, res) => {
+  app.get("/api/ml/status", requireOwner, async (_req, res) => {
     try {
       const { exec } = await import("child_process");
       const { promisify } = await import("util");
@@ -7291,10 +7315,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/ml/toggle", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.post("/api/ml/toggle", requireOwner, async (req, res) => {
     try {
       const enabled = !!(req.body?.enabled);
       const action = enabled ? "enable" : "disable";
@@ -7308,10 +7329,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.post("/api/ml/retrain", async (req, res) => {
-    // AUTH (2026-04-20 fix Bug #22)
-    const _user = _checkSession(req);
-    if (!_user) return res.status(401).json({ error: "Authentication required" });
+  app.post("/api/ml/retrain", requireOwner, async (req, res) => {
     try {
       res.json({ status: "started", message: "ML retrain started in background" });
       const { exec } = await import("child_process");

@@ -48,6 +48,15 @@ test("other gesture watchers stand aside while a satellite is locked", () => {
   assert.ok(/if \(craftCamRef\.current\?\.active\) return;/.test(pan), "a long drag does not drop the lock");
 });
 
+test("letting go gives the ordinary map back: the whole sky, the selection kept", () => {
+  const host = between(page, "const host = new CraftCameraHost", "craftCamRef.current = host;");
+  assert.ok(/onMode: \(mode\) => \{[\s\S]*lockMode = lock;[\s\S]*satRepushRef\.current\?\.\(\);/.test(host), "the other satellites come back the moment the lock is off");
+  assert.ok(/onTapOff: [^\n]*setDetailMin\(true\)/.test(host) && !/onTapOff: [^\n]*(setDetail\(null|stopFollow)/.test(host), "a tap off it folds the card, it does not clear the selection");
+  assert.equal(code(page).match(/applyFollowSolo\(\w+, soloIndex\(\)\)/g)?.length, 2, "alone on screen only while locked");
+  // from below, the way back starts with the camera near the ground, where satellites are switched off: that used to end the follow
+  assert.ok(/const op = craftCamRef\.current\?\.active \? 1 : lodOpacity/.test(page));
+});
+
 test("every camera button, key and the dial drive the locked satellite, and the rig writes nothing", () => {
   const frame = between(nav, "const frame = (now: number) => {", "const lc = map.getCenter()");
   assert.ok(/if \(craft\(\)\) \{[\s\S]*return;\s*\}/.test(frame), "the rig's frame ends before its jumpTo");

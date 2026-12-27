@@ -154,43 +154,47 @@ export function horizonPlane(cam: ArrayLike<number>): [number, number, number, n
 
 // ── tiles ───────────────────────────────────────────────────────────────────
 // MapLibre picks each tile's zoom from "distance to the centre / distance to
-// the tile", with the camera's height measured from the centre. A raised
-// centre is not on the ground: 200 km from the station, the ground is 600 km
-// away, and the stock numbers ask for imagery about 8 levels^2 too fine
-// (hundreds of tiles a frame, moving at orbital speed). The provider below
-// hands MapLibre the distance that makes its own formula come out at the
-// true ground distance.
+// the tile", reckoning the camera's height from the centre and its place from
+// the screen point the vertical runs to. A raised centre is not on the ground:
+// 200 km from the station the ground is 600 km away, and the stock numbers ask
+// for imagery about 8 levels^2 too fine (hundreds of tiles a frame, moving at
+// orbital speed). And past 90 degrees that screen point is the sky overhead.
+// So during a lock the same rule is worked out from where the camera really is.
 
 /** createCalculateTileZoomFunction's pitch weight for a field of view (covering_tiles.ts, defaults 9.314). */
 function pitchWeight(fovDeg: number): number {
   const H = 89.25 * D2R;
   return 2 * ((9.314 - 1) / Math.log2(Math.cos(H - fovDeg * D2R) / Math.cos(H)) - 1);
 }
-
-/**
- * The 2-D distance to report for a tile that is `lateral` away on the ground,
- * for a camera `dz` above the centre's level and `up` more above the ground.
- */
-export function raisedTileDistance(lateral: number, dz: number, up: number, fovDeg: number, b = pitchWeight(fovDeg)): number {
-  const z = Math.max(dz, 1e-12);
-  const d3 = Math.hypot(lateral, z + up);
-  // stock:  zoom - log2(d) + b/2*log2(z/d)          (d = the 3-D distance it is told)
-  // wanted: zoom - log2(d3) + b/2*log2((z+up)/d3)
-  const lg = (Math.log2(d3) + (b / 2) * (Math.log2(z) - Math.log2((z + up) / d3))) / (1 + b / 2);
-  const d = Math.pow(2, lg);
-  return Math.sqrt(Math.max(0, d * d - z * z));
+/** its measure of how many tiles a tilted view takes: the integral of cos(x)^p, ten steps */
+function tileSum(p: number, a: number, b: number): number {
+  const n = 10, dx = (b - a) / n;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += Math.pow(Math.cos(a + ((i + 0.5) / n) * (b - a)), p);
+  return sum * dx;
 }
 
-interface Provider { distanceToTile2d: (x: number, y: number, id: unknown, bv: unknown) => number; allowVariableZoom: (t: unknown, o: unknown) => boolean }
+interface TileOptions { calculateTileZoom?: (centerZoom: number, lateral: number) => number }
+interface Provider { distanceToTile2d: (x: number, y: number, id: unknown, bv: unknown) => number; allowVariableZoom: (t: unknown, o: TileOptions) => boolean }
 
-function raisedProvider(base: Provider, t: Vpt, e: number): Provider {
-  const cosLat = Math.max(0.05, Math.cos(t.center.lat * D2R));
-  const up = e / (2 * Math.PI * cosLat);             // metres -> mercator units at the centre
-  const dz = (Math.cos(t.pitchInRadians) * t.cameraToCenterDistance) / t.worldSize;
-  const b = pitchWeight(t.fov);
+function raisedProvider(base: Provider, t: Vpt): Provider {
+  const unit = 1 / (2 * Math.PI * Math.max(0.05, Math.cos(t.center.lat * D2R))); // Earth radii -> mercator units at the centre
+  const c = t._cameraPosition, r = Math.hypot(c[0], c[1], c[2]);
+  const camX = Math.atan2(c[0], c[2]) / (2 * Math.PI) + 0.5;
+  const lat = Math.max(-85, Math.min(85, Math.asin(c[1] / r) / D2R)) * D2R;
+  const camY = 0.5 - Math.log(Math.tan(Math.PI / 4 + lat / 2)) / (2 * Math.PI);
+  const high = Math.max(1e-9, (r - 1) * unit), range = t.cameraToCenterDistance / t.worldSize;
+  const b = pitchWeight(t.fov), half = (t.fov * D2R) / 2, top = 89.25 * D2R;
+  const hi = Math.min(top, t.pitchInRadians + half), lo = Math.min(hi, t.pitchInRadians - half);
+  const fewer = Math.log2(Math.max(1, tileSum(b - 1, lo, hi) / (2 * tileSum(b - 1, 0, half)) / 3)) / 2;
+  const zoomAt = (centerZoom: number, lateral: number) => {
+    const d = Math.hypot(lateral, high);
+    return centerZoom + Math.log2(range / d / Math.max(0.5, Math.cos(half))) + (b / 2) * Math.log2(high / d) - fewer;
+  };
   const p = Object.create(base) as Provider;
-  p.distanceToTile2d = (x, y, id, bv) => raisedTileDistance(base.distanceToTile2d(x, y, id, bv), dz, up, t.fov, b);
-  p.allowVariableZoom = () => true;
+  p.distanceToTile2d = (_x, _y, id, bv) => base.distanceToTile2d(camX, camY, id, bv);
+  // asked once per source, before its tiles are walked, with the options that walk reads its rule from
+  p.allowVariableZoom = (_t, o) => { o.calculateTileZoom = zoomAt; return true; };
   return p;
 }
 
@@ -237,8 +241,7 @@ export function installGlobeCenterElevation(transform: unknown): boolean {
   };
   proto.getCoveringTilesDetailsProvider = function () {
     const base = provider.call(this);
-    const e = raise(this);
-    return e ? raisedProvider(base, this, e) : base;
+    return raise(this) ? raisedProvider(base, this) : base;
   };
   proto.__vtRaised = true;
   return true;

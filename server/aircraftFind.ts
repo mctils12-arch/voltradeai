@@ -148,6 +148,8 @@ export interface FindFiledPlan {
   arrival_actual: boolean;
   cruise_alt_ft: number | null;
   status: string | null;
+  /** where the flight stands by its own filed times (aircraftFindFiled.ts filedPhase) */
+  phase?: "underway" | "upcoming" | "undated" | "landed" | "past";
   /** when the FAA last updated this plan (ms) */
   updated_at: number;
   source: string;

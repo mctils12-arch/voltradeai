@@ -23,6 +23,7 @@ import type {
   Map as MapLibreMap,
 } from 'maplibre-gl';
 import { buildFormMesh, rotationMat3, type FormKind, type Mesh } from './model3d.js';
+import { modelRotation } from './craftPose.js';
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, customLayerTransition } from '../glElev.js';
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -144,6 +145,7 @@ export class SatModelLayer implements CustomLayerInterface {
   private form: FormKind | null = null;
   private sizeZoom: number | null = null;
   private anchor: ModelAnchor | null = null;
+  private course: number | null = null;
   // SELF-HEALING failures (stability audit 2026-07-20; the flightTrackLayer
   // pattern — see satLayer for the full rationale): drop GL objects on a
   // throw, count a streak, re-arm on fresh anchors/minis from the worker.
@@ -263,6 +265,13 @@ export class SatModelLayer implements CustomLayerInterface {
     this.map?.triggerRepaint();
   }
 
+  /** The way the craft flies (compass degrees): it then stands in the picture
+   *  as it does over the Earth, so turning, tilting and going under it show
+   *  its other sides. Null = the old three-quarter pose. */
+  setCourse(deg: number | null): void {
+    this.course = deg;
+  }
+
   getAnchor(): ModelAnchor | null {
     return this.anchor;
   }
@@ -371,7 +380,14 @@ export class SatModelLayer implements CustomLayerInterface {
       const pitchRad = ((this.map?.getPitch() ?? 0) * Math.PI) / 180;
       // base 3/4 attitude + the camera's own bearing/pitch — drag-rotate
       // orbits the craft, tilt looks over/under it
-      if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7));
+      const c = this.map?.getCenter();
+      const rot = this.course != null && c
+        ? modelRotation(
+          { lng: c.lng, lat: c.lat, bearing: this.map?.getBearing() ?? 0, pitch: this.map?.getPitch() ?? 0 },
+          { lonDeg: anchor.mercX * 360 - 180, latDeg: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * anchor.mercY))) * 180) / Math.PI - 90 },
+          this.course)
+        : rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7);
+      if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rot);
       // zoom-to-inspect (human directive: "get really close and see it"):
       // past the focus zoom the model grows with the camera, up to a cap
       const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
