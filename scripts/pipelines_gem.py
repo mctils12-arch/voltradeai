@@ -198,7 +198,7 @@ def clean_owner(v):
         n = float(m.group(1).rstrip(".") or 0)
         return f"({n:g}%)"
     v = re.sub(r"\s*\[\s*unknown\s*%\s*\]", "", _clean(v))
-    v = "; ".join(x.strip() for x in v.split(";") if _clean(x))
+    v = "; ".join(re.sub(r"^unknown(?=\s*\[)", "not named", x.strip()) for x in v.split(";") if _clean(x))
     return re.sub(r"\[\s*([\d.]+)\s*%\s*\]", pct, v)
 
 

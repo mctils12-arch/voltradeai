@@ -203,6 +203,48 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "cable_status_updates": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "cable_status_updates",
+   "version": "20261227T195431Z-8768a98a",
+   "status": "published",
+   "built_at": "2026-12-27T19:54:31Z",
+   "builder": {
+    "script": null,
+    "git_sha": "95c356dea16e1b99d6c928801bd0a8069863ba99",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Operators', suppliers' and regulators' announcements and trade press (linked per row)",
+     "as_of": "2026-12-27",
+     "licence": "facts only, linked",
+     "id": "announcements"
+    }
+   ],
+   "source_date": "2026-12-27",
+   "licence": "facts from public announcements, in our own words; each row links its source",
+   "attribution": null,
+   "feature_count": 37,
+   "coverage": {},
+   "artifacts": [
+    {
+     "path": "client/public/cables/cable_status_updates.json",
+     "bytes": 14568,
+     "sha256": "196c5ab4c823030d1247e2c22b407852de35209bda729df3568386c103f290c7"
+    }
+   ],
+   "bytes": 14568,
+   "content_hash": "sha256:8768a98a46868e82aaac2f36e3bd86b519fc4015a7ee7e270b8460b3049f3555",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   },
+   "built_at_from": "commit"
+  },
   "cancerrates": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "cancerrates",
@@ -1353,12 +1395,12 @@
   "pipelines": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "pipelines",
-   "version": "20261227T194409Z-851c710e",
+   "version": "20261227T195543Z-47842978",
    "status": "published",
-   "built_at": "2026-12-27T19:44:09Z",
+   "built_at": "2026-12-27T19:55:43Z",
    "builder": {
     "script": "scripts/pipelines_build.py",
-    "git_sha": "f9a0a0e77bbcb7b6a3c16f9407726a521e7129d1",
+    "git_sha": "95c356dea16e1b99d6c928801bd0a8069863ba99",
     "git_dirty": true
    },
    "sources": [
@@ -1422,23 +1464,23 @@
    "artifacts": [
     {
      "path": "client/public/tiles/pipelines.pmtiles",
-     "bytes": 20917109,
-     "sha256": "1c55506a9da04a7ded16ef87a01b0ef8eb1daeb4f6ef98897290729d2b5ed9a0"
+     "bytes": 20933455,
+     "sha256": "b16633db2fe01cc4405e068fb1c11d95fda868b2adc33945edad36cb9e15f12d"
     },
     {
      "path": "client/public/tiles/pipelines.meta.json",
      "bytes": 2882,
-     "sha256": "9e4a5f04dba24394d85e3140d9c98601dacdb3011910f6769a5a1acafffb2796"
+     "sha256": "0676a8ccf33e8c3006dc32fa49a8fbfd72e5b66f9754d30148ce9a1bc20a93dc"
     },
     {
      "path": "client/public/tiles/pipelines_gem.json",
-     "bytes": 107453,
-     "sha256": "fecc7d2c3b72a6508ef0487c8494a4fea4368ea79169042e72509bce3541454c"
+     "bytes": 107477,
+     "sha256": "5e6d4949feafc4dede3197659b5ba20a348422651a4917cc5bea28a32132f411"
     }
    ],
-   "bytes": 21027444,
-   "content_hash": "sha256:851c710e15a36fdbaec08ba332164ebb579e15d23ae27b59865055acea477a0e",
-   "previous_version": "20261208-bcda3c5c",
+   "bytes": 21043814,
+   "content_hash": "sha256:47842978055360b4e10c03c858143753edf002c2b6d2d1a8a28ddc302e091561",
+   "previous_version": "20261227T194409Z-851c710e",
    "guard": {
     "verdict": "passed",
     "checks": [
@@ -1476,17 +1518,17 @@
      },
      {
       "metric": "gem_km.eia",
-      "previous": null,
+      "previous": 314090,
       "new": 314090,
-      "drop": null,
+      "drop": 0.0,
       "limit": null,
       "ok": true
      },
      {
       "metric": "gem_km.osm",
-      "previous": null,
+      "previous": 157592,
       "new": 157592,
-      "drop": null,
+      "drop": 0.0,
       "limit": null,
       "ok": true
      },
