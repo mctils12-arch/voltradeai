@@ -66,6 +66,8 @@ import { createFastLane, ICAO_HEX_LC_RE } from "./aircraftFastLane";
 import { GlobalSnapshot, ROW_FIELDS, SNAPSHOT_CAP, encodeRow, toSnapRow, type BBox, type SnapRow } from "./globalSnapshot";
 import { startGlobalSweep, unrefTimer, type SweepHandle } from "./globalSweep";
 import { createSweepFailover, FAILOVER_DEMAND_WINDOW_MS, FAILOVER_ORIGIN, type SweepFailover } from "./sweepFailover";
+import { flyItalyConfigured } from "./flyItalyFeed";
+import { FLYITALY_ADSB } from "./providers/aircraft/flyitalyadsb";
 import { laddRegistry, learnLaddFromRows, type LaddRegistry } from "./laddRegistry";
 import { startOpenSkyGlobal, type OpenSkyHandle } from "./openskyGlobal";
 import { complianceAuditTick } from "./providerCompliance";
@@ -164,10 +166,21 @@ export const GLOBAL_HONESTY =
   "aircraft with no ICAO type outside recently swept discs, can be missing. src names each row's " +
   "provider (lawful=1 → adsb.lol-only ODbL subset). altFt/gsKt carry ±2 ft / ±1 kt rounding.";
 
+/** added to the honesty line while FLYITALYADSB_API_KEY is set */
+export const FLYITALY_HONESTY =
+  " While the failover runs, Europe and the Middle East are asked of FlyItalyADSB (flyitalyadsb, CC BY-SA 4.0) instead of adsb.fi and airplanes.live.";
+
+/** providers whose fixes never go into the shared aircraft archive: /api/v1
+ *  sells from it, and FlyItalyADSB's terms forbid reselling its data as an API
+ *  or feed without an agreement. They stay on the live map (and in the owner's
+ *  own log of tracked tails, which /api/v1 does not read). */
+export const NOT_ARCHIVED_PROVIDERS: ReadonlySet<string> = new Set([FLYITALY_ADSB.key]);
+
 const SOURCE_META: Record<string, { label: string; license: string; commercial_ok: boolean }> = {
   adsblol: { label: "adsb.lol (ADS-B, community)", license: "ODbL 1.0", commercial_ok: true },
   airplaneslive: { label: "airplanes.live (viewport fallback + sweep failover)", license: "non-commercial", commercial_ok: false },
   adsbfi: { label: "adsb.fi (viewport fallback + coverage gap-fill + sweep failover)", license: "non-commercial", commercial_ok: false },
+  [FLYITALY_ADSB.key]: { label: "FlyItalyADSB (Europe and the Middle East in the sweep failover)", license: FLYITALY_ADSB.licence.name, commercial_ok: true },
   opensky: { label: "OpenSky Network states/all", license: "non-commercial (research/education; written agreement for operational use)", commercial_ok: false },
 };
 
@@ -213,6 +226,8 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   const now = deps.now ?? Date.now;
   const sites: SitePoint[] = deps.sites
     ?? ((datacoreSites as { sites?: SitePoint[] }).sites || []).map((s) => ({ lat: s.lat, lon: s.lon }));
+  const flyItalyOn = flyItalyConfigured(env); // no key: nothing about it in any answer
+  const honesty = flyItalyOn ? GLOBAL_HONESTY + FLYITALY_HONESTY : GLOBAL_HONESTY;
   const archiveOn = sweepArchiveEnabled(env); // off unless set (owner's decision 2026-11-17)
   const snapshot = new GlobalSnapshot();
   registerHeapGauge("globalAircraft.snapshot", () => ({ entries: snapshot.size, cap: SNAPSHOT_CAP })); // memory audit 2026-11-03 A0
@@ -345,6 +360,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
   };
 
   let laddFlaggedRows = 0;
+  let notArchivedByLicence = 0;
   const onBatch = (b: FixBatch) => {
     snapshot.ingest(b, now());
     try { intent.ingest(b, now()); } catch (e) { noteError("intent", e); }
@@ -357,7 +373,9 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       // a disc a viewer's map just fetched is not asked again by the failover
       try { sweepFailover.scheduler.creditViewportDisc(b.disc, now()); } catch (e) { noteError("failover-credit", e); }
     }
-    if (ARCHIVED_ORIGINS.has(b.origin) && b.aircraft.length) {
+    if (ARCHIVED_ORIGINS.has(b.origin) && NOT_ARCHIVED_PROVIDERS.has(b.provider)) {
+      notArchivedByLicence += b.aircraft.length; // counted, shown in coverage.archive
+    } else if (ARCHIVED_ORIGINS.has(b.origin) && b.aircraft.length) {
       counters.fixes_offered_total += b.aircraft.length;
       if (!archiveOn) counters.fixes_skipped_disabled_total += b.aircraft.length;
       else if (guardAllows()) {
@@ -427,7 +445,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
     const sweepStatus = sweep.status();
     const osStatus = opensky.status();
     const summary = snapshot.summary(t);
-    const sources = Object.entries(SOURCE_META).map(([k, m]) => ({
+    const sources = Object.entries(SOURCE_META).filter(([k]) => k !== FLYITALY_ADSB.key || flyItalyOn).map(([k, m]) => ({
       key: k, ...m,
       active: k === "opensky" ? !!osStatus.enabled
         // the sweep counts only while the daily quota lets it ask adsb.lol
@@ -487,6 +505,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
           free_bytes: freeBytes,
           paused: archiveOn && !sweepArchiveAllowed(freeBytes) && freeAt > 0,
           ...counters,
+          ...(flyItalyOn ? { fixes_skipped_licence_total: notArchivedByLicence } : {}),
           // the selected-aircraft lane's own writer (separate floor + bounds)
           fastlane: {
             enabled: fastArchiveOn,
@@ -506,7 +525,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
         internal_errors: { ...internalErrors },
         note: "remote oceans and polar regions may be uncovered (ground-receiver ADS-B only); aircraft without an ICAO type appear only where a disc (sweep or viewer) was fetched in the last 10 min",
       },
-      honesty: GLOBAL_HONESTY,
+      honesty,
     };
     const body = JSON.stringify(payload);
     bodyCache.set(key, { at: t, body });
@@ -576,7 +595,7 @@ export function registerGlobalAircraftRoutes(app: Express, deps: {
       // AIRCRAFT INTENT A: fresh values only (stale ones listed with age),
       // per-aircraft capability, units — null when never seen
       intent: intent.view(hex, t),
-      honesty: GLOBAL_HONESTY,
+      honesty,
     });
   });
 
