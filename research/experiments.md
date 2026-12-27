@@ -127517,7 +127517,6 @@ LIMITS: the visual harness could not run (no browser can be installed on this ma
 NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new layers or data is built"): layers and records were real; "331 data streams recording" was not, since streams_recording adds every live layer to the archive folders. The page now shows feeds_saved, the streams inventory rows that hold data (74 of 85 live at 15:38 ET), rescanned every 5 minutes. streams_recording stays in the API answer, unused by the page.
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
-
 ## 2026-12-27 (owner-asked site review, 17:35 ET) [REPAIR] — Account pages upkeep: the set-a-new-password page opens again, and look-ups wait their turn (server/accountGuards.ts, server/publicPython.ts + tests new; index.ts, routes.ts, streamsInventory.ts, App.tsx) (v1.0.1816)
 TERRITORY: T-SITE server routes outside bot.ts, and one client route. auth.ts and billing.ts are frozen and unchanged. No order, risk or schedule code touched.
 ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site". He okayed the release the same day.
@@ -127528,3 +127527,15 @@ NOT CHECKED: a signed-in owner page on the live site.
 ROLLBACK: revert.
 NEXT: same review, wrong numbers and dead controls on Trade, then error states on the data pages.
 STARVED: yes — the two batches under NEXT.
+
+## 2026-12-27 (interactive session, thread "Build what's missing from the map wish list") [PRODUCT] — power outages by US county as a map layer, with the source's old counts taken out (v1.0.1825)
+WHY: blackouts are one of the disruptions the owner asked to see on the map (December 2026) and the only one of them without a layer.
+SOURCES LOOKED AT: ODIN (US Department of Energy, ORNL) is the open government file, but on 2026-12-27 it held nothing newer than 2026-12-08 on both of its portals. EAGLE-I needs an approved account. MassOutage has a keyless API over 319 utility feeds, free to show with a linked credit; its licence does not allow redistributing live counts, so the layer is map-only: no archive, no /api/v1, no model input.
+FOUND: MassOutage fills utilities it does not read itself from ODIN. In its 22:45 UTC reading 24 utilities (Southern California Edison, National Grid in New York, Metropolitan Edison, CenterPoint and others), 13,298 of 42,709 customers, equal the December 8 file in every county. New York State Electric & Gas and Rochester Gas & Electric carry restoration times from July and August. Shown as is, 40% of the outages on the map would have been weeks old.
+CHANGE: server/powerOutages.ts reads the map and the utility rows (one shared read per 5 minutes, only while the layer is on) and ODIN once an hour. While ODIN's newest report is over a day old, a utility with 80% or more of its count equal to the file is old; so is a row whose restoration time passed more than a day ago. Old rows are left out of the counts and named in the status line. A reading over 30 minutes old is not served. lib/powerOutages.ts draws the affected counties under the shared choropleth rule, a round bolt symbol on the bigger ones, sized by the count, and the card. County shapes: the Census file the cancer-rates layer ships, on its own cached route.
+CHECK on the saved 22:40 UTC reading: 437 counties and 25,831 customers kept, 17,415 in 127 counties left out; every county matched a shape; the utility rows add up to the county totals in all 555 counties.
+LIMITS: blank is not proof of power: a utility that MassOutage cannot read and that ODIN last reported on December 8 looks the same as one without outages (the legend and the status line say so). An old count that does not come from ODIN and carries no restoration time cannot be told from a live one. If ODIN cannot be read, only the restoration times catch old rows. The API is marked early access and may change; a changed answer shows as an error, never as no outages.
+SEEN in a real Chrome on the owner's computer (the built page with the saved reading, computer and phone width): drawn, card, legend, panel row and credit right; about 1 ms a frame (10.7 against 9.6 ms, median of 72 each, layer on and off in turn).
+TESTS: server/powerOutages.test.ts (9) and client/src/lib/powerOutages.test.ts (8), on rows from the real readings.
+ROLLBACK: revert; nothing is stored.
+STARVED: no.
