@@ -127254,3 +127254,24 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-06 (Sun, ~21:50Z, deploy window open) [REPAIR] — T-BILLING+EMAIL (server/billing.ts, owner-authorized FROZEN PATH, Workstream F only; new server/billingMountOrder.test.ts) + shared (ci/counter_baseline.txt, package.json, research/*) — BILLING'S SIGNED-IN ROUTES READ THEIR OWN COOKIE AND BODY; mounted before the app's parsers, they refused every signed-in user (v1.0.1805)
+AUTHORIZATION: as the entry above (owner's 2026-12-06 directive, Workstream F; draft + `manual-review`; only the owner merges). auth.ts, index.ts and routes.ts are read, not edited.
+OWNER'S WORD TO SHIP (2026-12-27): asked about the unfinished pull requests, with this one recommended to finish, the owner answered "finish it and then close them or ship the pr off". MONETIZATION TRIPWIRE re-run the same day on today's code: airplanes.live and adsb.fi are still non-commercial providers in the chain, no Stripe key is set in production and this change sets none, so billing stays off (the routes answer 503).
+VERSION: v1.0.1805. STACKED on the database fix (v1.0.1598, branch claude/loving-gauss-fvz23c-billing-db): without that fix these routes fail on their first query, so this cannot be tested or merged ahead of it. Renumbered at rebase.
+EVIDENCE:
+- server/index.ts line 62 registers billing before express.json() (line 65) and before registerRoutes() (line 120); `app.use(cookieParser())` is the first line of registerRoutes (server/routes.ts line 223). The order exists for the webhook, which verifies a signature over the raw body.
+- Express runs handlers in registration order, so checkout, portal, status and the owner's tier override ran with no `req.cookies` and no parsed `req.body`.
+- Measured in an app mounted in that order, with a valid session: status 401, checkout 401; a route mounted after the parser 200.
+PRIOR (the expectation was written before the fix, as the recommendation in the wishlist entry of this date; no probability was written then, so none is claimed): route-level parsers on the four routes make a valid session reach them and a JSON body readable, without disturbing the webhook.
+FIX (billing.ts): `withSession = cookieParser()` on the four signed-in routes; `jsonBody = express.json({ limit: "10kb" })` on the three that take a body, placed AFTER requireAuth so nothing is parsed for a caller with no session. The webhook keeps express.raw() and gets neither. No query, Stripe call, price or gate is changed.
+RESULT (server/billingMountOrder.test.ts, the app mounted as index.ts mounts it; no network):
+- Before (the database-fix branch's billing.ts): 2 of 7 pass (the order pin and the webhook).
+- After: 7 of 7. Status answers 200 to a valid session and 401 to none or to a made-up token. Checkout sees the session AND reads the body: with only the annual price configured, `{plan:"annual"}` reaches the user lookup ("Already Pro"), while an empty body falls back to monthly and stops at "STRIPE_PRICE_ID_MONTHLY not configured". Portal and the owner's grant work; a non-owner gets 403. A signed webhook event still verifies and flips the tier; an unsigned one is refused. A 64 kB body is refused with 413 for a signed-in caller and with 401 for an anonymous one. A route mounted after the app's parsers is unaffected. No Stripe call is attempted.
+- The expectation held.
+- Mutation check: 7 single breaks (each parser removed from a route, the JSON parser put on the webhook, the limit raised to 10 MB): each turns at least one test red.
+ORDER HELD IN PLACE: the first test reads index.ts and routes.ts and fails if billing is registered after express.json(), or if index.ts gains its own cookie parser, with a message saying why the order exists.
+NOT VERIFIED: index.ts itself was not booted against a signed-in session; the test mounts the same calls in the same order. Checkout past the user lookup (the Stripe customer and session calls) is not exercised: it needs Stripe, which is the sandbox end-to-end test.
+DOWNSTREAM (two steps): owner merges both billing PRs -> a signed-in user can start a checkout and read their status, and a webhook can flip their tier -> the sandbox end-to-end test becomes possible, still subject to the licence tripwire (entry above; re-run today, unchanged). Merging does not activate billing.
+OTHER CHECKS: tsc ratchet 6 <= 6 (the three billing.ts errors are untouched; SDK update PR). Counter ratchet OK, pins raised (tests 1014 -> 1015, assertions 46140 -> 46166).
+STARVED: no (next: Sentry on the server).
