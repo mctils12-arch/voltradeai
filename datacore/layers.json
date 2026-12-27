@@ -103,7 +103,7 @@
    "group": "base",
    "costTier": "heavy",
    "source": "NOAA/NWS nowCOAST WMS (public domain)",
-   "description": "US base-reflectivity radar mosaic, refreshed ~5 min, rendered under all data layers. COVERAGE HONESTY: US + territories only — no free lawful global radar source exists (RainViewer and Open-Meteo free tiers prohibit our use). Global temp/wind fields can activate later via an OpenWeatherMap free key (human action filed).",
+   "description": "US base-reflectivity radar mosaic, refreshed ~5 min, rendered under all data layers. COVERAGE HONESTY: US + territories only — no free lawful global radar source exists (RainViewer and Open-Meteo free tiers prohibit our use).",
    "field": true
   },
   {
@@ -111,12 +111,11 @@
    "name": "Temperature (global)",
    "kind": "raw",
    "status": "live",
-   "requiresEnv": ["OPENWEATHERMAP_KEY"],
    "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "modelled", "note": "model surface (2 m) temperature field"},
    "group": "base",
    "costTier": "heavy",
-   "source": "OpenWeatherMap free tier (Weather data © OpenWeatherMap; attribution required)",
-   "description": "Global surface-temperature field, model-derived (not station truth — labeled per the licensing register). Tiles proxied server-side so the API key is never exposed and the 60-calls/min free budget is shared-cache bounded. Fresh keys take ~2h to activate on OWM's side — the layer shows a retry note, not an error, until then.",
+   "source": "NOAA Global Forecast System 0.25°, NOAA Open Data copies on AWS and Microsoft Azure (US government work, public domain)",
+   "description": "Air temperature 2 m (7 ft) above the ground, worldwide, for the current hour: colors, numbers and the freezing line. A NOAA forecast on a 0.25° grid (about 17 mi), not station readings. New model run every 6 hours, a new hour every hour. The browser reads it straight from NOAA's open-data copies, so our server does no work for it.",
    "field": true
   },
   {
@@ -124,12 +123,11 @@
    "name": "Wind (global)",
    "kind": "raw",
    "status": "live",
-   "requiresEnv": ["OPENWEATHERMAP_KEY"],
    "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "modelled", "note": "model near-surface wind field"},
    "group": "base",
    "costTier": "heavy",
-   "source": "OpenWeatherMap free tier (Weather data © OpenWeatherMap; attribution required)",
-   "description": "Global wind-speed field, model-derived (not station truth). Same proxied-key + shared-cache + fresh-key-retry behavior as the temperature layer.",
+   "source": "NOAA Global Forecast System 0.25°, NOAA Open Data copies on AWS and Microsoft Azure (US government work, public domain)",
+   "description": "Wind 10 m (33 ft) above the ground, worldwide, for the current hour: color is speed, moving arrows show where the air is going, numbers are knots. A NOAA forecast on a 0.25° grid (about 17 mi), not station readings; gusts are not shown. Same source and refresh as the temperature layer.",
    "field": true
   },
   {

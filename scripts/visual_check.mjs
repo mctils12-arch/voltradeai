@@ -35,6 +35,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, readdirSync } from 
 import { gunzipSync } from "zlib";
 import path from "path";
 import { fileURLToPath } from "url";
+import { gfsAnswer } from "./gfsFixture.mjs";
 import pngjs from "pngjs";
 import { sealClock, textsOver, skewClock, jobAgoWords, feedAgeWords, restrictionAgoWords, panelAgeWords, panelEndsWords } from "./visualFixtureClock.mjs";
 const { PNG } = pngjs;
@@ -2158,8 +2159,8 @@ const FIXTURES = {
       { id: "terrain", name: "Terrain (hillshade)", kind: "raw", status: "live", group: "base", costTier: "moderate", source: "Mapterhorn (© Mapterhorn)", description: "Global hillshade, off by default." },
       { id: "seafloor", name: "Seafloor (drain the ocean)", kind: "raw", status: "live", field: true, group: "base", costTier: "moderate", source: "NOAA ETOPO1 via Terrain Tiles on AWS", description: "Depth-tinted ocean-floor relief overlay, off by default." },
       { id: "weather", name: "Weather radar (US)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "NOAA nowCOAST (public domain)", description: "US radar mosaic, off by default." },
-      { id: "weather_temp", name: "Temperature (global)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "OpenWeatherMap (© OpenWeatherMap)", description: "Global temp field, off by default." },
-      { id: "weather_wind", name: "Wind (global)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "OpenWeatherMap (© OpenWeatherMap)", description: "Global wind field, off by default." },
+      { id: "weather_temp", name: "Temperature (global)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "NOAA GFS 0.25° (public domain)", description: "Global temp field, off by default." },
+      { id: "weather_wind", name: "Wind (global)", kind: "raw", status: "live", field: true, group: "base", costTier: "heavy", source: "NOAA GFS 0.25° (public domain)", description: "Global wind field, off by default." },
       { id: "aircraft", name: "Live aircraft (ADS-B)", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "adsb.lol/airplanes.live", description: "Live aircraft." },
       // status + note as the server DERIVES them with no key set (server/layerRuntimeStatus.ts, 2026-12-16)
       { id: "vessels", name: "Live vessels (AIS)", kind: "raw", status: "awaiting_key", status_note: "AISSTREAM_KEY not set", group: "live", costTier: "moderate", source: "aisstream.io", description: "Needs AISSTREAM_KEY." },
@@ -2514,18 +2515,7 @@ const FIXTURES = {
         geometry: { type: "LineString", coordinates: [[-110, 60], [-110, 49], [-102, 49]] } },
     ],
   },
-  "/api/data/weather/global/status": { status: "ok", note: "fixture: key active" },
   "/api/data/platform/stats": { layers_live: 18, layers_total: 19, streams_recording: 20, observations: 1284550, observations_as_of: "2026-07-05T00:00:00Z" },
-  "/api/data/weather/grid": {
-    kind: "raw", source: "OpenWeatherMap current-weather point samples (fixture)",
-    note: "sampled grid — one observation per ~310 km; arrows/labels never denser than the data",
-    spacing_km: 310, sampled: 6,
-    points: [
-      { la: 30, lo: -110, tc: 31.5, wd: 200, ws: 6.2 }, { la: 30, lo: -95, tc: 29.0, wd: 180, ws: 4.0 },
-      { la: 30, lo: -80, tc: 27.4, wd: 150, ws: 5.1 }, { la: 42, lo: -110, tc: 22.1, wd: 250, ws: 8.8 },
-      { la: 42, lo: -95, tc: 24.7, wd: 230, ws: 7.3 }, { la: 42, lo: -80, tc: 21.9, wd: 270, ws: 9.9 },
-    ],
-  },
   "/api/v1/meta": {
     version: "v1",
     auth: "x-api-key header (or ?api_key=). Keys are invite-only during the preview — join the waitlist on /developers.",
@@ -4433,24 +4423,6 @@ unsealClock();
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon" };
 
-// Deterministic weather tile standing in for the proxy's OUTPUT (alpha-
-// amplified, per owmTiles.ts): a colored gradient at the strength production
-// serves. The amplification itself is unit-tested against a real captured
-// prod tile; this fixture exercises the CLIENT half — mount, blend, opacity.
-const WX_TILE_PNG = (() => {
-  const png = new PNG({ width: 256, height: 256 });
-  for (let y = 0; y < 256; y++) {
-    for (let x = 0; x < 256; x++) {
-      const i = (y * 256 + x) * 4;
-      png.data[i] = Math.round(40 + x * 0.8);
-      png.data[i + 1] = 60;
-      png.data[i + 2] = Math.round(200 - y * 0.6);
-      png.data[i + 3] = 190; // amplified-output strength (cap 230 upstream)
-    }
-  }
-  return PNG.sync.write(png);
-})();
-
 // Mean per-channel pixel difference between two PNG buffers — the same
 // metric verify_weather_prod.mjs uses for the prod pixel proof.
 function pngMeanDiff(a, b) {
@@ -4493,10 +4465,6 @@ function startServer() {
             : todayFixture(eq, t.equity_prev_close, t.spy_pct_today, Date.now(), (min) => new Date(Date.now() - min * 60_000).toISOString(), t.spy_reason);
           return res.end(JSON.stringify({ ...base, equity: eq, ...(today ? { today } : {}) }));
         }
-      }
-      if (u.startsWith("/api/data/wxtile/")) {
-        res.writeHead(200, { "content-type": "image/png" });
-        return res.end(WX_TILE_PNG);
       }
       // TIME MACHINE v2 T-2 window fixture (2026-08-13): checked BEFORE the
       // generic FIXTURES prefix match below, which would otherwise treat
@@ -5272,6 +5240,9 @@ async function main() {
       await page.route("**/*", (route) => {
         const u = route.request().url();
         if (u.startsWith(`http://127.0.0.1:${port}`)) return route.continue();
+        // the wind and temperature layers read NOAA's files directly from the browser
+        const gfs = gfsAnswer(u, route.request().headers().range);
+        if (gfs) return route.fulfill({ ...gfs, body: Buffer.from(gfs.body) });
         return route.abort();
       });
       const errors = [];
@@ -8951,16 +8922,8 @@ async function main() {
           await page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first().click({ timeout: 4000 });
           await page.waitForTimeout(150);
         }
-        // temp VALUE LABELS sub-toggle ON too — the 2026-07-05 production
-        // bug lived exactly in this state (labels + arrows together) and
-        // the battery never exercised it: labels-off was the default.
-        // (.vt-field-controls is a SIBLING of the data-vt-layer row, so the
-        // locator anchors on the checkbox's own label text.)
-        const valueLabels = page.locator(".vt-field-check", { hasText: "value labels" }).first();
-        await valueLabels.evaluate((el) => el.scrollIntoView({ block: "center" }));
-        await page.waitForTimeout(120);
-        await valueLabels.click({ timeout: 4000 });
-        await page.waitForTimeout(150);
+        // both sets of numbers are on by default: the 2026-07-05 production
+        // bug lived exactly in that state (one set hid the other)
         // wait until tiles are loaded AND arrow symbols are actually PLACED
         // (getLayer succeeds before the SDF icon rasterizes — querying placed
         // features is the only honest "it renders" signal)
@@ -8968,8 +8931,8 @@ async function main() {
         for (let i = 0; i < 48; i++) {
           mounted = await page.evaluate(() => {
             const m = window.__vtMap;
-            if (!(m && m.getLayer("wx-temp_new") && m.getLayer("wx-wind_new") &&
-                  m.getLayer("wx-wind-arrows") && m.areTilesLoaded())) return false;
+            if (!(m && m.getLayer("wx-temp") && m.getLayer("wx-wind") &&
+                  m.getLayer("wx-wind-arrows") && m.getLayer("wx-temp-labels") && m.areTilesLoaded())) return false;
             // wait for BOTH label sets to actually place — sampling after
             // only the arrows placed raced ahead of temp-label placement at
             // 1440 (flaky false-fail seen 2026-07-05; labels were visibly
@@ -8982,43 +8945,39 @@ async function main() {
           if (mounted) break;
           await page.waitForTimeout(250);
         }
-        if (!mounted) checks.failures.push("fields-on: wx layers/tiles/arrows never rendered (status probe, tile fixture, or arrow grid broken)");
+        if (!mounted) checks.failures.push("fields-on: wx layers/tiles/arrows never rendered (NOAA fixture, worker or tile protocol broken)");
         await page.waitForTimeout(400); // settle one render pass
         const fieldChecks = await page.evaluate(() => {
           const fails = [];
           const m = window.__vtMap;
           if (!m) return ["fields-on: __vtMap hook missing"];
-          for (const l of ["wx-temp_new", "wx-wind_new"]) {
+          for (const l of ["wx-temp", "wx-wind"]) {
+            // ["interpolate", ["linear"], ["zoom"], 6.5, <the slider's value>, 10.5, <lighter over a city>]
             const op = m.getLayer(l) ? m.getPaintProperty(l, "raster-opacity") : null;
-            if (op !== 0.6) fails.push(`fields-on: ${l} raster-opacity ${op} != 0.6 default — registry default broken`);
+            const want = l === "wx-wind" ? 0.85 : 0.75;
+            if (!Array.isArray(op) || op[4] !== want) fails.push(`fields-on: ${l} raster-opacity ${JSON.stringify(op)} != ${want} default — slider default broken`);
           }
           const order = (m.getStyle().layers || []).map((l) => l.id);
-          if (order.indexOf("wx-temp_new") > order.indexOf("aircraft-sym"))
+          if (order.indexOf("wx-temp") > order.indexOf("aircraft-sym"))
             fails.push("fields-on: temp raster ABOVE aircraft symbols — live tracking obscured");
           let aircraft = 0, arrows = 0, tempLabels = 0;
           try { aircraft = m.queryRenderedFeatures({ layers: ["aircraft-sym", "aircraft-sym-lo"].filter((l) => m.getLayer(l)) }).length; } catch {}
           try { arrows = m.queryRenderedFeatures({ layers: ["wx-wind-arrows"] }).length; } catch {}
           try { tempLabels = m.queryRenderedFeatures({ layers: ["wx-temp-labels"] }).length; } catch {}
           if (!aircraft) fails.push("fields-on: no aircraft rendered with fields on — live tracking not visible");
-          if (!arrows) fails.push("fields-on: no wind arrows rendered from the sampled grid");
-          // REPAIR ratchet 2026-07-05: temp value-labels ON must NOT eat the
-          // wind arrows (production bug: collision pass split the arrow/kt
-          // pair, leaving orphaned kt text). Both label sets coexist, and
-          // the by-construction guarantees are pinned: the arrows layer sits
-          // fully outside the collision pass (both directions), and temp
-          // labels are offset above the shared grid point.
-          if (!tempLabels) fails.push("fields-on: no temp value-labels rendered with the sub-toggle on");
-          if (arrows && tempLabels) {
-            try {
-              const lo = (p) => m.getLayoutProperty("wx-wind-arrows", p);
-              if (lo("icon-ignore-placement") !== true || lo("text-ignore-placement") !== true ||
-                  lo("icon-allow-overlap") !== true || lo("text-allow-overlap") !== true)
-                fails.push("fields-on: wx-wind-arrows re-entered the collision pass — arrow/kt pair can be split again");
-              const anchor = m.getLayoutProperty("wx-temp-labels", "text-anchor");
-              if (anchor !== "bottom")
-                fails.push(`fields-on: wx-temp-labels anchor '${anchor}' != 'bottom' — label no longer dodges the arrow at shared grid points`);
-            } catch (e) { fails.push("fields-on: collision-pin probe failed — " + (e?.message || e)); }
-          }
+          if (!arrows) fails.push("fields-on: no wind arrows rendered");
+          // Both sets of numbers must coexist (2026-07-05 production bug: one
+          // hid the other). They stand on different points of the same grid,
+          // and the wind arrow itself is never hidden by anything.
+          if (!tempLabels) fails.push("fields-on: no temperature numbers rendered");
+          try {
+            const lo = (p) => m.getLayoutProperty("wx-wind-arrows", p);
+            if (lo("icon-ignore-placement") !== true || lo("icon-allow-overlap") !== true)
+              fails.push("fields-on: the wind arrows re-entered the collision pass — they can vanish behind numbers again");
+            // turn the map and the arrow must turn with it (2026-12-27: it kept its screen angle and pointed 90° wrong)
+            if (lo("icon-rotation-alignment") !== "map") fails.push("fields-on: the wind arrows are not fixed to the map — a turned map shows a wrong direction");
+          } catch (e) { fails.push("fields-on: arrow layout probe failed — " + (e?.message || e)); }
+          if (!document.querySelector('[data-vt-wind-flow]')) fails.push("fields-on: the moving-arrows canvas is not on the map");
           // v2.4 occlusion rule re-checked WITH fields on: enabling a layer
           // grows the attribution strip — it may not spread under controls
           // (the 390px defect this caught: 2-line attribution over zoom-out).

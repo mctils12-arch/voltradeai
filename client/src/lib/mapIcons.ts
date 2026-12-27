@@ -664,17 +664,19 @@ const shapes: Record<string, () => ImageData> = {
   }),
   // wind arrow: slim shaft + head, points "up"/north — icon-rotate turns it
   // to the wind bearing (direction wind blows TOWARD, so rotate = deg+180
-  // from OWM's from-direction; the caller owns that conversion)
+  // from the wind's from-direction; the caller owns that conversion)
   "vt-wind-arrow": () => draw(S, (ctx, s) => {
     const m = s / 2;
     ctx.beginPath();
-    ctx.moveTo(m, 4);                 // tip
-    ctx.lineTo(m + 6, 14);
-    ctx.lineTo(m + 2, 12.5);
-    ctx.lineTo(m + 2, s - 6);
-    ctx.lineTo(m - 2, s - 6);
-    ctx.lineTo(m - 2, 12.5);
-    ctx.lineTo(m - 6, 14);
+    // broad head, short stout shaft: still reads as an arrow lying flat on a
+    // tilted map (the slim one it replaced looked like a dash, 2026-12-27)
+    ctx.moveTo(m, 3);                 // tip
+    ctx.lineTo(m + 10, 18);
+    ctx.lineTo(m + 3.4, 15.5);
+    ctx.lineTo(m + 3.4, s - 5);
+    ctx.lineTo(m - 3.4, s - 5);
+    ctx.lineTo(m - 3.4, 15.5);
+    ctx.lineTo(m - 10, 18);
     ctx.closePath(); ctx.fill();
   }),
   // ── SPC storm reports (2026-12-16, lib/severeStorms.ts): one glyph per report kind ──

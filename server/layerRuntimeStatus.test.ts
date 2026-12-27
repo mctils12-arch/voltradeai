@@ -105,9 +105,7 @@ test("ratchet: layers whose client path shows 'awaiting API key' declare require
   const dm = fs.readFileSync(path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
   // every literal setStatus("<id>", "awaiting_key") in the map page
   const ids = new Set([...dm.matchAll(/setStatus\("([a-z0-9_]+)", "awaiting_key"\)/g)].map((m) => m[1]));
-  // the OpenWeatherMap fields set it through a loop variable (FIELDS, /api/data/weather/global/status)
-  for (const id of ["weather_temp", "weather_wind"]) ids.add(id);
-  assert.ok(ids.size >= 6);
+  assert.ok(ids.size >= 4); // 6 until 2026-12-27, when the wind and temperature layers stopped needing a key
   for (const id of ids) {
     const l = byId.get(id);
     assert.ok(l, `${id}: the map page gates it on a key but the registry has no such layer`);

@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 331 | 3 | 2 | 25 | 11 |
+| HTTP routes | 328 | 3 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -127,7 +127,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (375)
+## Surfaced (372)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -432,9 +432,6 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/v1/data/un-comtrade` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/v1/data/flight-restrictions-history` | `server/routes.ts` | keyed API: listed on /developers from the live catalog (/api/v1/meta) |
 | route | `GET /api/data/dossier` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/weather/global/status` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/weather/grid` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/wxtile/:layer/:z/:x/:y` | `server/routes.ts` | a page calls it |
 | route | `POST /api/tax/estimate` | `server/routes.ts` | a page calls it |
 | route | `POST /api/plan` | `server/routes.ts` | a page calls it |
 | route | `GET /api/etf/:ticker` | `server/routes.ts` | a page calls it |

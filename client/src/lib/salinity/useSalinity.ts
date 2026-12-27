@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import type { SalinityHeader } from "../../../../shared/salinityField.ts";
 import { versioned } from "../fileVersions";
+import type { PickedEvent } from "../tapPick";
 import { salinityCard, salinityNote, type SalinityCard } from "./salinity.ts";
 import { SalinityLayer, type SalinityLayerOptions, type SalinityStatus, type WorkerLike } from "./salinityLayer.ts";
 
@@ -37,8 +38,10 @@ export function useSalinity(o: UseSalinity): SalinityHeader | null {
     }, latest.current.pct));
     // answered after every feature on the map has had its say
     const onClick = (e: MapMouseEvent) => {
+      const found = l.at(e.lngLat.lng, e.lngLat.lat);
+      if (e.originalEvent) (e.originalEvent as PickedEvent).__vtSea = found.then((hit) => !!hit, () => false); // the weather reading waits for this
       window.setTimeout(() => {
-        l.at(e.lngLat.lng, e.lngLat.lat).then((hit) => { if (hit) latest.current.claim(e)?.(salinityCard(hit.point, hit.header)); }, (err) => console.debug("[salinity] tap skipped:", err));
+        found.then((hit) => { if (hit) latest.current.claim(e)?.(salinityCard(hit.point, hit.header)); }, (err) => console.debug("[salinity] tap skipped:", err));
       }, 0);
     };
     map.on("click", onClick);

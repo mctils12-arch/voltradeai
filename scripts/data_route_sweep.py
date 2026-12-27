@@ -58,7 +58,7 @@ ROUTE_RE = re.compile(r"\b(?:app|router)\.get\(\s*([\"'`])(/api/(?:v1/)?data/[^\
 MIDDLEWARE_GATES = {"requireOwner", "requireAuth", "requirePro", "gate", "ownerOrDiag", "adminGuard"}
 HANDLER_GATE_RE = re.compile(r"\b(requireOwner|requireAuth|requirePro|checkDiagToken|adminGuard|requireApiKey)\(")
 # what a route that may spend money or change state looks like in its handler
-SPEND_RE = re.compile(r"\bfetch\(|\bbudget\b|Budget|\bledger\b|authorizeRoot|OPENWEATHERMAP_KEY|GOOGLE_MAPS_API_KEY"
+SPEND_RE = re.compile(r"\bfetch\(|\bbudget\b|Budget|\bledger\b|authorizeRoot|GOOGLE_MAPS_API_KEY"
                       r"|ANTHROPIC|InBackground\(|lastGlobalRequestAt")
 
 # Never asked, whatever the code shows. Each entry says why.
@@ -67,8 +67,6 @@ SKIP: Dict[str, str] = {
     "/api/data/3dtiles/proxy": "proxies Google map tiles per request; owner-only",
     "/api/data/aircraft": "with no bbox it refreshes the whole world against the ADS-B provider chain, whose daily quotas are budgeted",
     "/api/data/aircraft/global": "marks the worldwide feed as wanted (lastGlobalRequestAt), which drives the failover sweep against the ADS-B providers",
-    "/api/data/weather/global/status": "calls OpenWeatherMap (free key, 60 calls/min) whenever its 5-min cache is cold",
-    "/api/data/weather/grid": "calls OpenWeatherMap per point under a shared per-minute budget (it answers 400 without a bbox, but it is a budgeted upstream)",
 }
 
 # Flagged by SPEND_RE but read-only: reviewed, with the reason.
