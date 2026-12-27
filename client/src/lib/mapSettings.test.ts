@@ -241,3 +241,8 @@ test("RATCHET: below 768 px every control in the popover is a 44 px target, and 
   assert.match(css, /(?:^|\})\s*\.vt-map-search \{\s*position: absolute; top: 12px; left: 12px;/);
   assert.equal(12 - 164, 68 - 220);
 });
+
+test("the chosen pill keeps its dark words under the pointer: a phone button stays in :hover after a tap", () => {
+  assert.match(css, /\.vt-preset-pill:not\(\.vt-preset-pill-on\):hover \{ color: var\(--accent-bright\); \}/);
+  assert.doesNotMatch(css, /\.vt-preset-pill:hover/, "it would outrank .vt-preset-pill-on: light blue words on blue");
+});
