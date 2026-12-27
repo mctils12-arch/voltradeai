@@ -1427,6 +1427,11 @@
    "source": "server-live",
    "route": "/api/data/fire-perimeters",
    "note": "server/firePerimeters.ts, WFIGS shared 10-min cache; response carries fetched_at/age_s"
+  },
+  "lightning": {
+   "source": "server-live",
+   "route": "/api/data/lightning",
+   "note": "server/glmLightning.ts, demand-driven 60 s poll of noaa-goes19/18; response carries per-satellite newest_age_s"
   }
  }
 }

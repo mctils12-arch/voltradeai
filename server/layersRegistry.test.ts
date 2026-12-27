@@ -415,6 +415,10 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // live GeoJSON, renderKind "vector", altitudeRef, time, provenance). No
   // `lod`: at most 3,000 polygons drawn at every zoom (server cap, stated),
   // and nothing in the page reads an lod block for a GeoJSON layer.
+  // +1: new "lightning" layer (MapLibre symbol layer over a live GeoJSON,
+  // renderKind "point-symbol", altitudeRef, time, provenance). No `lod`: at
+  // most 12,000 flashes drawn at every zoom (server cap, stated), and nothing
+  // in the page reads an lod block for a GeoJSON layer.
   assert.equal(
     missing.length,
     PINNED_GAP,

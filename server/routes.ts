@@ -121,6 +121,7 @@ import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
 import { registerStormReportRoutes } from "./spcReports";
 import { registerHurricaneRoutes } from "./nhcStorms";
+import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -2064,6 +2065,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerStormReportRoutes(app); // SPC storm reports + Day 1 outlook: GET /api/data/storm-reports (server/spcReports.ts, one SPC poll per server)
   registerHurricaneRoutes(app); // NHC/CPHC tropical cyclones: GET /api/data/hurricanes (server/nhcStorms.ts, one 15-min NHC poll per server)
   bootAlertsPoll();
+  // NOAA GOES GLM lightning flashes (keyless; polls only while in use)
+  registerLightningRoutes(app);
   app.get("/api/data/alerts", (_req, res) => {
     const hit = latestAlerts();
     if (!hit) {
