@@ -9826,18 +9826,18 @@ export default function DataMapPage() {
         if (!map.getSource(ASIA_FAR.source)) {
           map.addSource(ASIA_FAR.source, {
             type: "vector", url: `pmtiles://${window.location.origin}${tilePath(ASIA_FAR.file)}`,
-            attribution: "© OpenStreetMap contributors, ODbL",
+            attribution: "© OpenStreetMap contributors, ODbL · MapYourGrid (CC BY 4.0)",
           });
         }
         add({ id: `${ASIA_FAR.source}-mv`, type: "line", source: ASIA_FAR.source, "source-layer": "power",
               minzoom: 5, maxzoom: ASIA_FAR.maxzoom, filter: ["<", V, 230000],
               paint: { "line-color": "rgba(56,189,248,0.75)", "line-width": PW("mv") } });
         add({ id: `${ASIA_FAR.source}-hv`, type: "line", source: ASIA_FAR.source, "source-layer": "power",
-              maxzoom: ASIA_FAR.maxzoom, filter: [">=", V, 230000],
+              maxzoom: ASIA_FAR.maxzoom, filter: ["any", [">=", V, 230000], ["has", "rough"]], // rough: Russia, Iran, the Gulf at z0-4, a voltage band and no voltage (scripts/grid_asia_rough.mjs)
               paint: { "line-color": "rgba(250,204,21,0.9)", "line-width": PW("hv") } });
         addGrid("powergrid_asia_src", GRID_FAMILIES.as.file, { fam: "as", master: true });
         setStatus("powergrid_asia", "active", undefined,
-          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; far out, big lines are whole in South, Southeast and East Asia and still broken up in Russia, Iran, the Gulf and western Central Asia" + handoffNote("as", "per-country"));
+          "Entire Asia grid — 37 countries/regions incl. Russia (OSM, ODbL): voltage-classed; dashed = voltage untagged (never hidden); overview fidelity (z8) — per-country toggles carry full detail; far out, big lines are whole in South, Southeast and East Asia; in Russia, Iran, the Gulf and western Central Asia they are whole up to zoom 4 (simplified) and have gaps at zooms 5 and 6" + handoffNote("as", "per-country"));
       } catch { setStatus("powergrid_asia", "error"); }
     } else {
       removeGrid("powergrid_asia_src");

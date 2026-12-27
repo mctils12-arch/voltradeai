@@ -43,6 +43,8 @@ done < <(printf '%s\n' "${GRID_FILL:-}" | tr ';' '\n')
 ( cat "$W"/*.trunk.ndjson | LC_ALL=C sort -u -T "$W" > "$W/trunk_all.nd" ) & A=$!
 ( cat "$W"/*.detail.ndjson | LC_ALL=C sort -u -T "$W" > "$W/detail.nd" ) & B=$!
 wait $A; wait $B
+# far-out lines from somewhere else (scripts/grid_asia_rough.mjs), already cut to where the regions have none
+if [ -n "${GRID_EXTRA_TRUNK:-}" ]; then cat "$GRID_EXTRA_TRUNK" >> "$W/trunk_all.nd"; fi
 node --max-old-space-size=6000 "$ROOT/scripts/grid_overview_trunk.mjs" "$W/trunk_all.nd" "$W/trunk.nd"
 # one run over both sets: `t` marks the trunk copy (z0-6), rows without it are the full detail (z7+)
 tippecanoe -o "$OUT/grid_$NAME.pmtiles" -l power -r1 -pf -pk -P -q --force \

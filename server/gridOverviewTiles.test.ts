@@ -13,6 +13,7 @@ import path from "node:path";
 import { ASIA_FAR, GRID_FAMILIES } from "../client/src/lib/gridHandoff.ts";
 import { clipLine, joinLines, maxVolts, tileFeatures, tilesAtMaxZoom } from "../scripts/grid_overview_lines.mjs";
 import { oneLinePerCorridor } from "../scripts/grid_overview_trunk.mjs";
+import { roughArea } from "../scripts/grid_asia_rough.mjs";
 import { Coverage, inRing, lengthKm, missingParts } from "../scripts/grid_overview_fill.mjs";
 
 const TILES = path.join(import.meta.dirname, "..", "client", "public", "tiles");
@@ -136,4 +137,19 @@ test("Asia's far-out file: big lines whole at zooms 3 and 5, and it stops where 
   assert.equal([...tilesAtMaxZoom(file, (z: number) => z > 6)].length, 0);
   assert.equal(ASIA_FAR.maxzoom, 7);
   assert.ok(ASIA_FAR.maxzoom <= GRID_FAMILIES.as.masterMaxzoom, "the main file draws alone above it");
+});
+
+test("the simplified backbone (Russia, Iran, the Gulf) is far-out only, marked, and names no voltage", () => {
+  const rough = new Map<number, number>();
+  for (const t of tilesAtMaxZoom(path.join(TILES, ASIA_FAR.file), () => true) as Iterable<{ z: number; bytes: Buffer }>) for (const f of tileFeatures(t.bytes) as Iterable<{ props: { rough?: number; voltage?: string } }>) {
+    if (f.props.rough === undefined) { assert.ok(f.props.voltage, "every other line carries its tag"); continue; }
+    assert.equal(f.props.voltage, undefined);
+    rough.set(t.z, (rough.get(t.z) ?? 0) + 1);
+  }
+  assert.ok((rough.get(3) ?? 0) > 500 && (rough.get(4) ?? 0) > 500);
+  assert.equal(rough.get(5), undefined);
+  assert.equal(rough.get(6), undefined);
+  const world = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "datacore", "boundaries", "ne_110m_admin0.json"), "utf8")) as { features: Array<{ properties: { iso3: string } }> };
+  const wanted = roughArea(world, (f: { properties: { iso3: string } }) => f.properties.iso3) as (p: Pt) => boolean;
+  assert.deepEqual([[37.6, 55.75], [51.4, 35.7], [46.7, 24.7], [30.5, 50.45], [116.4, 39.9]].map((p) => wanted(p as Pt)), [true, true, true, false, false], "Moscow, Tehran, Riyadh; not Kyiv, not Beijing");
 });

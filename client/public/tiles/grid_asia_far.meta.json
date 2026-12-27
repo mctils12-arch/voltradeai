@@ -1,10 +1,10 @@
 {
  "file": "grid_asia_far.pmtiles",
- "bytes": 2729723,
+ "bytes": 2814955,
  "maxzoom": 6,
  "source": "© OpenStreetMap contributors, ODbL",
  "built_from": [
-  "osm_cn230.geojson",
+  "china_box_230kv.geojson",
   "power_lines_bd.geojson",
   "power_lines_id.geojson",
   "power_lines_in.geojson",
