@@ -135,8 +135,13 @@ export const MESH_STOCK = 128;
  *  it costs no download. */
 export const MESH_FINE = 240;
 
+/** Between the two, for a GPU that shares the system's memory: 2.25x the
+ *  stock triangles instead of 3.5x. */
+export const MESH_SHARED = 192;
+
 export function terrainMeshSize(b: DetailBudget): number {
-  return b.tier === "full" && !b.overloaded ? MESH_FINE : MESH_STOCK;
+  if (b.tier !== "full" || b.overloaded) return MESH_STOCK;
+  return b.sharedMemoryGpu ? MESH_SHARED : MESH_FINE;
 }
 
 /** Declared size of Esri's 256 px tiles. Declaring them smaller makes MapLibre

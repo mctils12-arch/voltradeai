@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  DAYLIGHT_SKY, MESH_FINE, MESH_STOCK, PHOTO_RELIEF_PAINT, TERRAIN_FLATTEN_ZOOM, TERRAIN_LANDING_PITCH,
+  DAYLIGHT_SKY, MESH_FINE, MESH_SHARED, MESH_STOCK, PHOTO_RELIEF_PAINT, TERRAIN_FLATTEN_ZOOM, TERRAIN_LANDING_PITCH,
   applyMeshSize, applyPhotoTileSize, applyPhotoTone, applyProjection, isPhotoBase, photoTileSize, projectionFor,
   terrainMeshSize, terrainSky, type DetailBudget,
 } from "./terrainLook";
@@ -66,7 +66,7 @@ const b = (o: Partial<DetailBudget>): DetailBudget => ({ tier: "full", overloade
 
 test("detail follows the device: full machines get more, weak or overloaded ones MapLibre's own", () => {
   assert.equal(terrainMeshSize(b({})), MESH_FINE);
-  assert.equal(terrainMeshSize(b({ sharedMemoryGpu: true })), MESH_FINE);
+  assert.equal(terrainMeshSize(b({ sharedMemoryGpu: true })), MESH_SHARED);
   for (const o of [{ tier: "reduced" }, { tier: "minimal" }, { tier: undefined }, { overloaded: true }] as Partial<DetailBudget>[]) {
     assert.equal(terrainMeshSize(b(o)), MESH_STOCK);
     assert.equal(photoTileSize(b(o)), 256);
