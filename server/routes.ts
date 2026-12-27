@@ -113,19 +113,11 @@ import { type GnssIntegritySignalSummary } from "./gnssIntegritySignal";
 import { computeGnssIntegritySignalManaged, setGnssFoldAuditWriter } from "./gnssIntegrityFold";
 import { catalogFetchPlan } from "./catalogMirror";
 import { buildDossier } from "./dossier";
-import {
-  validateWxTile, owmTileUrl, classifyOwmStatus, owmStatusNote, makeTileCache,
-  amplifyWeatherTile, TILE_TTL_MS, NEGATIVE_TTL_MS, WxLayer,
-} from "./owmTiles";
 import { createApiKeyStore, SELF_SERVE_MAX_KEYS, SELF_SERVE_TIER } from "./apiKeyAccounts";
 import {
   parseApiKeys, makeRateLimiter, meterUsage, apiMeta, agentToolSpec, openApiSpec, LICENSE_MARKS, ApiTier,
 } from "./apiProduct";
 import { addToWaitlist } from "./waitlist";
-import {
-  snapBbox, bboxKey, gridPoints, spacingKm, owmPointUrl, parseOwmPoint,
-  GRID_TTL_MS, UPSTREAM_PER_MIN_GUARD, WeatherSample,
-} from "./weatherGrid";
 import shadowZones from "../datacore/shadow_zones.json";
 import { bootForm4Poll, latestForm4Filings } from "./edgarForm4";
 import { form4History } from "./edgarForm4FiledHistory";
@@ -6555,121 +6547,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       cancerCounty,
     });
     res.json(graph ? result : { ...result, warming_up: true, note: "first graph build in progress — nearest_sites/hazards still available, graph/contracts pending" });
-  });
-
-  // ── OpenWeatherMap global weather fields (Tier-1(b) global half) ─────────
-  // Key stays server-side; tiles proxied + cached (free tier is 60 calls/min
-  // — the shared cache bounds upstream to unique-tiles-per-TTL across all
-  // visitors). Fresh-key honesty: OWM 401s until a new key activates (~2h),
-  // classified "activating" with a retry note, never a hard error.
-  const wxTileCache = makeTileCache<Buffer>(2000);
-  let wxNegativeUntil = 0; // don't hammer OWM while the key activates
-  let wxStatusCache: { at: number; data: any } | null = null;
-
-  app.get("/api/data/weather/global/status", async (_req, res) => {
-    if (wxStatusCache && Date.now() - wxStatusCache.at < 5 * 60_000) return res.json(wxStatusCache.data);
-    const key = process.env.OPENWEATHERMAP_KEY || "";
-    let http: number | null = null;
-    if (key) {
-      try {
-        const r = await fetch(owmTileUrl("temp_new", 0, 0, 0, key));
-        http = r.status;
-      } catch { http = null; }
-    }
-    const status = classifyOwmStatus(http, !!key);
-    const data = { status, note: owmStatusNote(status), attribution: "Weather data © OpenWeatherMap" };
-    wxStatusCache = { at: Date.now(), data };
-    res.json(data);
-  });
-
-  // Sampled weather grid (wind vectors + temperature labels). One shared
-  // upstream burst per snapped-viewport bucket per 10-min TTL; minute guard
-  // keeps the OWM free budget safe; stale beats spinner on guard trips.
-  const wxGridCache = new Map<string, { at: number; data: any }>();
-  let wxGridMinute = 0, wxGridMinuteCalls = 0;
-  app.get("/api/data/weather/grid", async (req, res) => {
-    const key = process.env.OPENWEATHERMAP_KEY || "";
-    if (!key) return res.status(503).json({ status: "awaiting_key", note: owmStatusNote("awaiting_key") });
-    const parts = String(req.query.bbox || "").split(",").map(Number);
-    if (parts.length !== 4 || parts.some((v) => !Number.isFinite(v))) {
-      return res.status(400).json({ error: "bbox=s,w,n,e required" });
-    }
-    const b = snapBbox(parts[0], parts[1], parts[2], parts[3]);
-    const ck = bboxKey(b);
-    const hit = wxGridCache.get(ck);
-    if (hit && Date.now() - hit.at < GRID_TTL_MS) return res.json(hit.data);
-    const minute = Math.floor(Date.now() / 60_000);
-    if (minute !== wxGridMinute) { wxGridMinute = minute; wxGridMinuteCalls = 0; }
-    const pts = gridPoints(b);
-    if (wxGridMinuteCalls + pts.length > UPSTREAM_PER_MIN_GUARD) {
-      if (hit) return res.json({ ...hit.data, stale: true }); // stale beats spinner
-      return res.status(503).json({ status: "budget", note: "shared upstream budget exhausted this minute — retry shortly" });
-    }
-    wxGridMinuteCalls += pts.length;
-    try {
-      const samples: WeatherSample[] = [];
-      const CONC = 8;
-      for (let i = 0; i < pts.length; i += CONC) {
-        const chunk = await Promise.all(pts.slice(i, i + CONC).map(async (p) => {
-          try {
-            const r = await fetch(owmPointUrl(p.la, p.lo, key));
-            if (!r.ok) return null;
-            return parseOwmPoint(p.la, p.lo, await r.json());
-          } catch { return null; }
-        }));
-        for (const s of chunk) if (s) samples.push(s);
-      }
-      const data = {
-        kind: "raw",
-        source: "OpenWeatherMap current-weather point samples (Weather data © OpenWeatherMap)",
-        note: `sampled grid — one observation per ~${spacingKm(b, pts.length)} km; arrows/labels never denser than the data`,
-        spacing_km: spacingKm(b, pts.length),
-        sampled: samples.length,
-        points: samples,
-      };
-      if (wxGridCache.size > 200) wxGridCache.delete(wxGridCache.keys().next().value as string);
-      wxGridCache.set(ck, { at: Date.now(), data });
-      res.json(data);
-    } catch (e: any) {
-      res.status(502).json({ status: "error", note: e?.message || "grid fetch failed" });
-    }
-  });
-
-  app.get("/api/data/wxtile/:layer/:z/:x/:y", async (req, res) => {
-    const key = process.env.OPENWEATHERMAP_KEY || "";
-    if (!key) return res.status(503).json({ status: "awaiting_key", note: owmStatusNote("awaiting_key") });
-    const z = Number(req.params.z), x = Number(req.params.x), y = Number(req.params.y);
-    const layer = req.params.layer;
-    if (!validateWxTile(layer, z, x, y)) return res.status(400).json({ error: "bad tile request" });
-    const ck = `${layer}/${z}/${x}/${y}`;
-    const hit = wxTileCache.get(ck);
-    if (hit) {
-      res.setHeader("content-type", "image/png");
-      res.setHeader("cache-control", "public, max-age=600");
-      return res.end(hit);
-    }
-    if (Date.now() < wxNegativeUntil) {
-      return res.status(503).json({ status: "activating", note: owmStatusNote("activating") });
-    }
-    try {
-      const r = await fetch(owmTileUrl(layer as WxLayer, z, x, y, key));
-      if (r.status === 401 || r.status === 403) {
-        wxNegativeUntil = Date.now() + NEGATIVE_TTL_MS;
-        wxStatusCache = null; // let the next status probe re-check
-        return res.status(503).json({ status: "activating", note: owmStatusNote("activating") });
-      }
-      if (!r.ok) return res.status(502).json({ status: "error", note: owmStatusNote("error") });
-      let buf = Buffer.from(await r.arrayBuffer());
-      // v1.0.69: amplify the near-invisible 1.0-palette tiles once, here,
-      // then cache the display-ready result (root cause in owmTiles.ts).
-      try { buf = amplifyWeatherTile(buf, layer as WxLayer); } catch {}
-      wxTileCache.set(ck, buf, TILE_TTL_MS);
-      res.setHeader("content-type", "image/png");
-      res.setHeader("cache-control", "public, max-age=600");
-      res.end(buf);
-    } catch {
-      res.status(502).json({ status: "error", note: owmStatusNote("error") });
-    }
   });
 
   // ── TAX ESTIMATOR ─────────────────────────────────────────────────────────

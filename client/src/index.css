@@ -2573,6 +2573,13 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-legend-sst-ticks span:first-child { transform: none; }
 .vt-legend-sst-ticks span:last-child { transform: translateX(-100%); }
 .vt-legend-sst-ticks span { position: absolute; transform: translateX(-50%); font-size: 9.5px; color: var(--text-tertiary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* wind and temperature ramps (components/WeatherLegend.tsx): the map's own colors on a labeled scale */
+.vt-wx-legend { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.vt-wx-ramp { width: 100%; min-width: 190px; max-width: 320px; padding: 0 12px; box-sizing: border-box; }
+.vt-wx-ramp-bar { height: 9px; border-radius: 3px; box-shadow: 0 0 0 1px var(--border-subtle); }
+.vt-wx-ramp-ticks { position: relative; height: 15px; font-size: 10px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.vt-wx-ramp-ticks span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.vt-wx-freeze { display: inline-block; width: 18px; height: 2px; border-radius: 1px; background: #fff; }
 
 /* ocean salinity colour bar (components/SalinityLegend.tsx) */
 .vt-sal-legend { display: grid; gap: 3px; width: 100%; }

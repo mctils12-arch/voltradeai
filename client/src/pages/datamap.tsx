@@ -6,7 +6,6 @@ import { Layers as LayersIcon, Info, X, Minus, Flag, Ship, MapPin, Satellite, Za
 // its controls render unpositioned. The JS stays dynamically imported below.
 import "maplibre-gl/dist/maplibre-gl.css";
 import { applyWheelZoomRate, baseMapMotionOptions, baseRasterPaint, IMAGERY_PIN_MAXZOOM, RASTER_FADE_MS } from "@/render/mapBaseConfig";
-import { FreshnessTracker, needsReconcile } from "@/render/freshness";
 import type { LayerBand } from "@shared/heightBands";
 import { bandLegendRows } from "@/lib/heightLegend";
 import { GnssCloudLayer, type GnssCloudState } from "@/lib/gnssCloud/gnssCloudLayer";
@@ -142,6 +141,10 @@ import { installTerrainCoordCache, type CoordTileManagerLike } from "@/lib/terra
 import { isPhoneViewport } from "@/lib/phoneViewport";
 import { DeviceMark } from "@/components/DeviceMark";
 import { type DeviceNote, classifyDevice, govInit, govStep, median, ratioOn, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { useWeather } from "@/lib/weather/useWeather";
+import { withSky, type WeatherCard } from "@/lib/weather/weatherCard";
+import type { GfsStep } from "@/lib/weather/gfs";
+import WeatherLegend from "@/components/WeatherLegend";
 import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
@@ -953,11 +956,6 @@ interface DossierCancerCounty {
   } | null;
   ready: boolean;
 }
-
-/** Law V: the weather chain's own freshness clock. Module-level so it
- *  survives effect re-runs — an age that resets whenever React re-runs the
- *  effect is not an age, it is a render counter. */
-const wxFreshness = new FreshnessTracker("weather");
 
 // a missing tile is a 404, never Esri's "Map data not yet available" (lib/baseImagery)
 const IMAGERY_TILES = ESRI_IMAGERY_TILES;
@@ -1955,6 +1953,8 @@ interface LegendPanelProps {
   firetempScanTime: string | null;
   unitSystem: UnitSystem;
   windArrows: boolean;
+  /** the forecast hour on the map; null while it loads */
+  weatherStep: GfsStep | null;
   orbitalGpRef: React.RefObject<GpRecord[] | null>;
   gpVersion: number;
   satGroup: string | null;
@@ -1995,7 +1995,7 @@ const LegendPanel = memo(function LegendPanel({
   nightlightsDate, aerosolDate, vegetationDate, soilmoistureDate, sstDate, salinity, no2Date,
   so2Date,
   floodsDate,
-  firetempScanTime, unitSystem, windArrows, orbitalGpRef, gpVersion,
+  firetempScanTime, unitSystem, windArrows, weatherStep, orbitalGpRef, gpVersion,
   satGroup, satGroupCount, satGroupOrbits, satArcInfo, applySatGroup,
   setSatGroupOrbits, onFindSat,
   seafloorConfShares,
@@ -2069,6 +2069,9 @@ const LegendPanel = memo(function LegendPanel({
                 ))}
               </div>
             </div>
+          )}
+          {(enabled.weather_temp || enabled.weather_wind) && (
+            <WeatherLegend wind={!!enabled.weather_wind} windArrows={windArrows} temp={!!enabled.weather_temp} units={unitSystem} step={weatherStep} />
           )}
           {heightRows.length > 0 && (
             <div className="vt-legend-sec" data-testid="legend-height">
@@ -2920,26 +2923,6 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.weather_temp || (enabled.weather_wind && windArrows)) && (
-            <div className="vt-legend-sec">
-              <div className="vt-legend-sec-head">Fields</div>
-              <div className="vt-legend-items">
-                {enabled.weather_wind && windArrows && (
-                  <LegendIcon icon="vt-wind-arrow" color="#eef3fb" label="Wind (Direction + kt)" />
-                )}
-                {enabled.weather_temp && (
-                  <>
-                    {([["-40", "#821692"], ["-20", "#208CEC"], ["0", "#23DDDD"],
-                       ["10", "#C2FF28"], ["20", "#FFF028"], ["30+", "#FC8014"]] as const)
-                      .map(([t, c]) => (
-                        <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {(() => { const { num, unit } = splitUnit(fmtCelsius(Number(t.replace("+", "")), 0, unitSystem)); return `${num}${t.includes("+") ? "+" : ""} ${unit ?? ""}`.trim(); })()}</span>
-                      ))}
-                    <span className="vt-legend-note">(approx — amplified for dark basemap)</span>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
           {enabled["orbital_sats"] && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Orbital</div>
@@ -3762,6 +3745,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // a new card opens where you left the last one, not back at the default.
   // The padlock stops accidental drags; double-click the grip resets.
   const detailCardRef = useRef<HTMLDivElement | null>(null);
+  const [earthFar, setEarthFar] = useState(false);
   const [cardLocked, setCardLocked] = useState<boolean>(() => !!getPanelPrefs("site-card").locked);
   const cardLockedRef = useRef(cardLocked);
   cardLockedRef.current = cardLocked;
@@ -4485,7 +4469,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // slider; default 60% so the basemap + live layers stay visible beneath
   // (directive: the field is context, never a curtain).
   const FIELD_MAP_LAYER: Record<string, string> = {
-    weather: "weather-radar", weather_temp: "wx-temp_new", weather_wind: "wx-wind_new",
+    weather: "weather-radar",
     surfacewater: "gsw-occurrence", forest: "jrc-forest", nightlights: "gibs-nightlights",
     aerosol: "gibs-aerosol",
     vegetation: "gibs-vegetation",
@@ -4513,7 +4497,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // the confidence classes ARE the content, not a backdrop — a faint tint
   // would defeat the honesty-display purpose of the layer.
   // ocean_salinity covers only open water, and its colours are the reading: 85 too.
-  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85, clouds_3d: 100 };
+  // weather_wind / weather_temp carry their own per-value transparency (calm
+  // air is clear), so their slider starts higher; lib/weather/useWeather owns it.
+  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85, clouds_3d: 100, weather_wind: 85, weather_temp: 75 };
   const [fieldOpacity, setFieldOpacityState] = useState<Record<string, number>>(() => {
     try { return JSON.parse(sessionStorage.getItem("vt-field-opacity") || "{}"); } catch { return {}; }
   });
@@ -4543,7 +4529,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         for (const r of SEAFLOOR_V2_REGIONS) {
           mapRef.current?.setPaintProperty(`seafloor-confidence-relief-${r.name}`, "color-relief-opacity", v / 100);
         }
-      } else if (id !== "ocean_salinity" && id !== "clouds_3d") { // that one eases off over a coast: useSalinity follows the slider
+      } else if (id !== "ocean_salinity" && id !== "clouds_3d" && FIELD_MAP_LAYER[id]) { // that one eases off over a coast: useSalinity follows the slider
         mapRef.current?.setPaintProperty(FIELD_MAP_LAYER[id], FIELD_OPACITY_PROP[id] ?? "raster-opacity", v / 100);
       }
     } catch {}
@@ -4583,23 +4569,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     terrainExagRef.current = terrainExag;
     try { window.localStorage.setItem(TERRAIN_EXAG_KEY, String(terrainExag)); } catch {}
   }, [terrainExag]);
-  // Wind vectors + temperature labels — sampled point grid (HONEST: OWM
-  // tiles carry no vector data; numbers come from point samples, arrows
-  // never denser than the sampling — the note shows real spacing).
+  // number labels of the wind and temperature layers, switched in the panel
   const [windArrows, setWindArrows] = useState(true);
-  const [tempLabels, setTempLabels] = useState(false);
+  const [tempLabels, setTempLabels] = useState(true);
   // site-wide unit system (imperial|metric; lib/units.ts). useSyncExternalStore
   // keeps panel JSX (legends, chips, the toggle itself) re-rendering on change;
   // click handlers read the live pref at call time through the fmt* helpers.
   const unitSystem = useSyncExternalStore(subscribeUnits, getUnits, getUnits);
   const timeMode = useSyncExternalStore(subscribeTimeMode, getTimeMode, getTimeMode);
-  // weather temp labels follow the global pref by default; its own °F/°C
-  // chip still overrides for the map-label layer specifically.
-  // ONE unit system site-wide (human 2026-07-20: "have that change all
-  // units thru the entire site when switched"): the temperature-label
-  // display follows the site setting; its layer-panel °F/°C button is
-  // just another entry point to the SAME setting (setUnits below).
-  const [wxGrid, setWxGrid] = useState<any>(null);
   useEffect(() => {
     const onHash = () => {
       setFilingsOpen(window.location.hash === "#/data/filings");
@@ -9248,7 +9225,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const oe = e.originalEvent as (MouseEvent & PickedEvent) | undefined;
     if (taken(oe) || spaceActiveRef.current) return null; // the tap picked something, or a list is up
     // a selected plane, ship or place keeps its card; open water only folds it
-    if (detailRef.current && detailRef.current.kind !== "salinity") return null;
+    if (detailRef.current && detailRef.current.kind !== "salinity" && detailRef.current.kind !== "weather") return null;
     if (oe) oe.__vtFeatClaim = true;
     return (card: SalinityCard) => setDetail(card);
   }, [setDetail]);
@@ -9258,6 +9235,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   });
   useEffect(() => { if (!enabled.ocean_salinity && detailRef.current?.kind === "salinity") setDetail(null); }, [enabled.ocean_salinity, setDetail]);
   // ── clouds and rain in 3D (RAW; NOAA's satellites and radar, read by the browser itself; lib/clouds3d) ──
+  const weatherReadRef = useRef<((lon: number, lat: number) => Promise<WeatherCard | null>) | null>(null); // set by useWeather while wind or temperature is on
   const claimCloudTap = useCallback((e: MapMouseEvent) => {
     const oe = e.originalEvent as (MouseEvent & PickedEvent) | undefined;
     if (taken(oe) || spaceActiveRef.current) return null;
@@ -9265,7 +9243,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (detailRef.current && detailRef.current.kind !== "weather") return null;
     if (oe) oe.__vtFeatClaim = true;
     setDetail((d) => d); // an open reading is replaced, not folded (the new one arrives a moment later)
-    return (card: CloudCard) => setDetail(card);
+    const seq = detailSeqRef.current;
+    return (card: CloudCard) => { // one tap, one card: the wind and temperature there go on it too
+      const read = weatherReadRef.current;
+      if (!read) return setDetail(card);
+      void read(e.lngLat.lng, e.lngLat.lat).catch(() => null).then((w) => { if (detailSeqRef.current === seq) setDetail(w ? withSky(w, card) : card); });
+    };
   }, [setDetail]);
   useClouds3d({ mapRef, mapReady, enabled: !!enabled.clouds_3d, pct: opacityOf("clouds_3d"), spaceActiveRef, units: unitSystem, clock: timeMode, setStatus, claim: claimCloudTap });
   useEffect(() => { if (!enabled.clouds_3d && detailRef.current?.kind === "weather") { setDetail(null); setDetailMin(false); } }, [enabled.clouds_3d, setDetail]);
@@ -10311,7 +10294,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           });
         }
       }
+      const wasFar = isFar;
       isFar = farNow(isFar, lodOpacity(MARKER_LOD_FALLBACK, camKm));
+      if (isFar !== wasFar) setEarthFar(isFar);
       far.set(isFar);
       if (e?.type === "idle") far.refresh();
       // the next step out is the space view: have it here before it is asked for
@@ -11729,8 +11714,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
 
   // ── weather radar (RAW; NOAA nowCOAST WMS — geospatial Tier-1(b), licensing
   // register 2026-07-04: public domain, no key, US-only. Honest gap stated in
-  // the registry: no free lawful GLOBAL radar exists; global temp/wind fields
-  // activate later if the human sets the OpenWeatherMap key. Tiles refresh on
+  // the registry: no free lawful GLOBAL radar exists. Tiles refresh on
   // a 5-min bucket — radar mosaics update every ~4-10 min upstream.) ──
   useEffect(() => {
     const map = mapRef.current;
@@ -11881,259 +11865,34 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { placesDetach.current?.(); placesDetach.current = null; };
   }, [enabled.places, mapReady, setStatus]);
 
-  // ── sampled weather grid: fetch when arrows or labels are wanted;
-  // refetch on pan (debounced) + 10-min interval; stale beats spinner ──
-  useEffect(() => {
-    const map = mapRef.current;
-    const want = (enabled.weather_wind && windArrows) || (enabled.weather_temp && tempLabels);
-    if (!want || !map || !mapReady) { setWxGrid(null); return; }
-    let stop = false;
-    let debounce: number | undefined;
-    const load = async () => {
-      try {
-        const b = map.getBounds();
-        const r = await fetch(`/api/data/weather/grid?bbox=${b.getSouth().toFixed(2)},${b.getWest().toFixed(2)},${b.getNorth().toFixed(2)},${b.getEast().toFixed(2)}`);
-        if (!r.ok) return;
-        const d = await r.json();
-        if (!stop) setWxGrid(d);
-      } catch {}
+  // ── wind and temperature (NOAA GFS, read by the browser itself): fields,
+  // moving streaks, numbers, status and tap card all live in lib/weather ──
+  const claimWeatherTap = useCallback((e: MapMouseEvent) => {
+    // LAST OF ALL: anything picked, a list to choose from, or a sea reading at this spot goes before the weather
+    const oe = e.originalEvent as (MouseEvent & PickedEvent) | undefined;
+    if (taken(oe) || spaceActiveRef.current) return null;
+    // a selected plane, ship or place keeps its card; open ground only folds it
+    if (detailRef.current && detailRef.current.kind !== "weather" && detailRef.current.kind !== "salinity") return null;
+    setDetail((d) => d); // an open reading is replaced, not folded (the new one arrives a moment later)
+    const seq = detailSeqRef.current;
+    return (card: WeatherCard) => {
+      void Promise.resolve(oe?.__vtSea).then((sea) => {
+        if (sea || taken(oe) || detailSeqRef.current !== seq) return;
+        if (oe) oe.__vtFeatClaim = true;
+        setDetail(card);
+      });
     };
-    const onMove = () => { window.clearTimeout(debounce); debounce = window.setTimeout(load, 600); };
-    load();
-    map.on("moveend", onMove);
-    const iv = pollWhenVisible(load, 10 * 60_000, { whileHidden: true });
-    return () => { stop = true; iv(); window.clearTimeout(debounce); try { map.off("moveend", onMove); } catch {} };
-  }, [enabled.weather_wind, enabled.weather_temp, windArrows, tempLabels, mapReady]);
-
-  // ── wind arrows layer (static grid — redraws on pan; no animation by
-  // design: phone budget over spectacle) ──
-  useEffect(() => {
-    const map = mapRef.current;
-    const on = enabled.weather_wind && windArrows && wxGrid?.points?.length;
-    if (!map || !mapReady) return;
-    if (!on) {
-      try {
-        if (map.getLayer("wx-wind-arrows")) map.removeLayer("wx-wind-arrows");
-        if (map.getSource("wx-grid-wind")) map.removeSource("wx-grid-wind");
-      } catch {}
-      return;
-    }
-    const fc = {
-      type: "FeatureCollection",
-      features: (wxGrid.points as any[])
-        .filter((p) => p.wd != null && p.ws != null)
-        .map((p) => ({
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [p.lo, p.la] },
-          properties: {
-            rot: (p.wd + 180) % 360,             // OWM reports FROM-direction; arrow points TO
-            kts: Math.round((p.ws || 0) * 1.944),
-            sz: Math.max(0.45, Math.min(1.0, 0.45 + (p.ws || 0) / 25)),
-          },
-        })),
-    };
-    try {
-      const src: any = map.getSource("wx-grid-wind");
-      if (src) src.setData(fc as any);
-      else {
-        map.addSource("wx-grid-wind", { type: "geojson", data: fc as any } as any);
-        map.addLayer({
-          id: "wx-wind-arrows", type: "symbol", source: "wx-grid-wind",
-          layout: {
-            "icon-image": "vt-wind-arrow",
-            "icon-rotate": ["get", "rot"],       // always-numeric (MapLibre lesson)
-            "icon-size": ["get", "sz"],
-            // Arrow + kt text are ONE unit, fully outside the collision
-            // pass in BOTH directions (never hidden, never reserving
-            // space). REPAIR 2026-07-05: temp value-labels sample the
-            // same grid points and, sitting higher in the style, won
-            // placement — the arrow/kt pair got collision-split (arrows
-            // vanished, orphaned kt survived). Density stays bounded by
-            // the server-side sampled grid, so opting out of declutter
-            // is safe; the temp label offset (see wx-temp-labels) does
-            // the visual dodge at shared points.
-            "icon-allow-overlap": true,
-            "icon-ignore-placement": true,
-            "text-field": ["concat", ["to-string", ["get", "kts"]], " kt"],
-            "text-font": ["Open Sans Semibold"],
-            "text-size": 9.5,
-            "text-offset": [0, 1.3],
-            "text-anchor": "top",
-            "text-allow-overlap": true,
-            "text-ignore-placement": true,
-          },
-          paint: {
-            "icon-color": "#eef3fb",
-            "icon-halo-color": "rgba(5,10,19,0.95)",
-            "icon-halo-width": 1.2,
-            "text-color": "#b3c2d8",
-            "text-halo-color": "rgba(5,10,19,0.95)",
-            "text-halo-width": 1.1,
-          },
-        } as any);
-      }
-    } catch {}
-  }, [wxGrid, enabled.weather_wind, windArrows, mapReady]);
-
-  // ── temperature value labels (°F default, °C toggle) ──
-  useEffect(() => {
-    const map = mapRef.current;
-    const on = enabled.weather_temp && tempLabels && wxGrid?.points?.length;
-    if (!map || !mapReady) return;
-    if (!on) {
-      try {
-        if (map.getLayer("wx-temp-labels")) map.removeLayer("wx-temp-labels");
-        if (map.getSource("wx-grid-temp")) map.removeSource("wx-grid-temp");
-      } catch {}
-      return;
-    }
-    const fc = {
-      type: "FeatureCollection",
-      features: (wxGrid.points as any[])
-        .filter((p) => p.tc != null)
-        .map((p) => ({
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [p.lo, p.la] },
-          properties: { lbl: fmtCelsius(p.tc, 0, unitSystem) },
-        })),
-    };
-    try {
-      const src: any = map.getSource("wx-grid-temp");
-      if (src) src.setData(fc as any);
-      else {
-        map.addSource("wx-grid-temp", { type: "geojson", data: fc as any } as any);
-        map.addLayer({
-          id: "wx-temp-labels", type: "symbol", source: "wx-grid-temp",
-          layout: {
-            "text-field": ["get", "lbl"],
-            "text-font": ["Open Sans Semibold"],
-            "text-size": 11,
-            // Shares grid points with the wind arrows: temp reads ABOVE
-            // the point, arrow + kt read at/below it (kt offset [0,1.3]).
-            // Still declutters against ITSELF at low zoom (allow-overlap
-            // stays false) — the arrows layer ignores placement, so the
-            // two never contend.
-            "text-anchor": "bottom",
-            "text-offset": [0, -1.2],
-            "text-allow-overlap": false,
-          },
-          paint: {
-            "text-color": "#eef3fb",
-            "text-halo-color": "rgba(5,10,19,0.95)",
-            "text-halo-width": 1.4,
-          },
-        } as any);
-      }
-    } catch {}
-  }, [wxGrid, enabled.weather_temp, tempLabels, unitSystem, mapReady]);
-
-  // ── OpenWeatherMap GLOBAL weather fields (temp/wind) — Tier-1(b) global
-  // half, unblocked when the human set OPENWEATHERMAP_KEY (2026-07-04).
-  // Tiles come through OUR proxy (/api/data/wxtile) so the key stays
-  // server-side and the 60-calls/min free budget is shared-cache bounded.
-  // FRESH-KEY RULE (human directive): while OWM activates a new key (~2h,
-  // upstream 401), the status is "activating" -> shown as LOADING with a
-  // retry note and re-probed every 10 min — never an error state. ──
-  useEffect(() => {
-    const map = mapRef.current;
-    const FIELDS: Array<{ id: "weather_temp" | "weather_wind"; owm: string }> = [
-      { id: "weather_temp", owm: "temp_new" },
-      { id: "weather_wind", owm: "wind_new" },
-    ];
-    const anyOn = FIELDS.some((f) => enabled[f.id]);
-    const removeField = (f: { id: string; owm: string }) => {
-      try {
-        if (map?.getLayer(`wx-${f.owm}`)) map.removeLayer(`wx-${f.owm}`);
-        if (map?.getSource(`wx-${f.owm}`)) map.removeSource(`wx-${f.owm}`);
-      } catch {}
-    };
-    for (const f of FIELDS) if (!enabled[f.id]) { removeField(f); setStatus(f.id, "off"); }
-    if (!anyOn) return;
-    if (!map || !mapReady) return;
-    let stop = false;
-    // LAW V ROOT-CAUSE FIX (2026-08-12) — the OpenWeatherMap non-render.
-    //
-    // These layers are added imperatively, and `setProjection()` (the
-    // globe/flat toggle) REBUILDS THE STYLE, which wipes every imperatively
-    // added source and layer. This effect's deps don't include anything a
-    // style rebuild changes, and nothing listened for `styledata` — so the
-    // ONLY thing that re-added them was the 10-minute interval below. Toggle
-    // the globe with weather on and the layer vanished for up to ten minutes
-    // while the panel still said "active". That is the non-render, and it is
-    // not fixable by a retry: the retry IS the ten-minute timer.
-    //
-    // Presence is now RECONCILED against map state (see needsReconcile) and
-    // re-applied on `styledata`. This does not violate Law I: `styledata` is
-    // a lifecycle event — the map telling us it threw our layers away — not
-    // a camera event, and re-adding is restoration, not animation. The
-    // drape-order guard already reconciles on the same event.
-    let providerOk = false;
-    const ensureField = (f: { id: "weather_temp" | "weather_wind"; owm: string }) => {
-      if (!map || !enabled[f.id] || !providerOk) return;
-      const sourcePresent = !!map.getSource(`wx-${f.owm}`);
-      const layerPresent = !!map.getLayer(`wx-${f.owm}`);
-      if (!needsReconcile({ wanted: true, providerOk, sourcePresent, layerPresent })) return;
-      try {
-        // A half-built pair (source without layer, or vice versa) draws
-        // nothing and throws on the next add — tear both down first.
-        if (layerPresent) map.removeLayer(`wx-${f.owm}`);
-        if (sourcePresent) map.removeSource(`wx-${f.owm}`);
-      } catch {}
-      try {
-        map.addSource(`wx-${f.owm}`, {
-          type: "raster",
-          tiles: [`/api/data/wxtile/${f.owm}/{z}/{x}/{y}`],
-          tileSize: 256, maxzoom: 7,
-          attribution: "Weather data © OpenWeatherMap",
-        } as any);
-        const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
-        map.addLayer({
-          id: `wx-${f.owm}`, type: "raster", source: `wx-${f.owm}`,
-          // registry-native field opacity (default 60%): tiles arrive
-          // alpha-amplified from the proxy; the slider owns the blend.
-          // Law II.1: a nonzero fade, so a re-add resolves rather than pops.
-          paint: { "raster-opacity": opacityOf(f.id) / 100, "raster-fade-duration": RASTER_FADE_MS },
-        } as any, firstMarker?.id);
-      } catch {}
-    };
-    // Re-apply after any style rebuild that discarded our layers.
-    const onStyleData = () => { if (!stop) for (const f of FIELDS) ensureField(f); };
-    map.on("styledata", onStyleData);
-    const probe = async () => {
-      for (const f of FIELDS) if (enabled[f.id]) setStatus(f.id, "loading");
-      try {
-        const r = await fetch("/api/data/weather/global/status");
-        const d = await r.json();
-        if (stop) return;
-        providerOk = d.status === "ok";
-        if (providerOk) wxFreshness.markFresh(); else wxFreshness.markFailure();
-        for (const f of FIELDS) {
-          if (!enabled[f.id]) continue;
-          if (d.status === "ok") {
-            ensureField(f);
-            // Law V: every layer surfaces its own data age.
-            setStatus(f.id, "active", undefined, `global field · ${wxFreshness.describe()} · Weather data © OpenWeatherMap`);
-          } else if (d.status === "awaiting_key") {
-            removeField(f);
-            setStatus(f.id, "awaiting_key");
-          } else if (d.status === "activating") {
-            // fresh-key delay is NOT an error: keep it in loading with the
-            // retry note; the 10-min interval below re-probes.
-            removeField(f);
-            setStatus(f.id, "loading", undefined, d.note);
-          } else {
-            removeField(f);
-            setStatus(f.id, "error", undefined, d.note || "upstream error — retrying");
-          }
-        }
-      } catch {
-        if (!stop) for (const f of FIELDS) if (enabled[f.id]) setStatus(f.id, "error");
-      }
-    };
-    probe();
-    const iv = window.setInterval(probe, 10 * 60_000);
-    return () => { stop = true; window.clearInterval(iv); map.off("styledata", onStyleData); };
-  }, [enabled.weather_temp, enabled.weather_wind, mapReady, setStatus]);
+  }, [setDetail]);
+  const weatherStep = useWeather({
+    map: mapRef.current, maplibre: glRef.current, ready: mapReady,
+    wind: !!enabled.weather_wind, temp: !!enabled.weather_temp, windLabels: windArrows, tempLabels,
+    windPct: opacityOf("weather_wind"), tempPct: opacityOf("weather_temp"),
+    terrain: !!enabled.terrain, hidden: spaceActive || earthFar, // far out every mark on the ground fades (lib/farEarth.ts); the colors stay
+    units: unitSystem, clock: timeMode, setStatus, claim: claimWeatherTap, readRef: weatherReadRef,
+  });
+  // a reading goes with its layers (lib/cardRules.ts)
+  const weatherOn = !!enabled.weather_wind || !!enabled.weather_temp;
+  useEffect(() => { if (!weatherOn && detailRef.current?.kind === "weather") { setDetail(null); setDetailMin(false); } }, [weatherOn, setDetail]);
 
   // ── generic live-points wiring (aircraft + vessels share the machinery) ──
   const wireLivePoints = useCallback((opts: {
@@ -18329,30 +18088,22 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             {l.id === "weather_wind" && (
               <label className="vt-field-check">
                 <input type="checkbox" checked={windArrows} onChange={() => setWindArrows(!windArrows)} />
-                <span>arrows (direction + kt)</span>
+                <span>speed numbers (kt)</span>
               </label>
             )}
             {l.id === "weather_temp" && (
               <>
                 <label className="vt-field-check">
                   <input type="checkbox" checked={tempLabels} onChange={() => setTempLabels(!tempLabels)} />
-                  <span>value labels</span>
+                  <span>temperature numbers</span>
                 </label>
-                {tempLabels && (
-                  // flips the SITE unit system (one setting everywhere —
-                  // the subscription above keeps this state in step)
-                  <button className="vt-field-unit" onClick={() => setUnits(unitSystem === "imperial" ? "metric" : "imperial")}
-                          aria-label="Toggle unit system (site-wide)">
-                    {unitSystem === "imperial" ? "°F" : "°C"}
-                  </button>
-                )}
+                {/* flips the SITE unit system: one setting everywhere */}
+                <button className="vt-field-unit" onClick={() => setUnits(unitSystem === "imperial" ? "metric" : "imperial")}
+                        aria-label="Toggle unit system (site-wide)">
+                  {unitSystem === "imperial" ? "°F" : "°C"}
+                </button>
               </>
             )}
-            {(l.id === "weather_wind" && windArrows) || (l.id === "weather_temp" && tempLabels) ? (
-              <span className="vt-field-note">
-                {wxGrid?.note || "sampling grid…"}
-              </span>
-            ) : null}
             {l.id === "nightlights" && (
               <div className="vt-gibs-scrubber" role="group" aria-label="Night lights date">
                 <button
@@ -20549,7 +20300,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             nightlightsDate={nightlightsDate} aerosolDate={aerosolDate}
             vegetationDate={vegetationDate} soilmoistureDate={soilmoistureDate} sstDate={sstDate} salinity={salinity}
             no2Date={no2Date} so2Date={so2Date} floodsDate={floodsDate} firetempScanTime={firetempScanTime}
-            unitSystem={unitSystem} windArrows={windArrows} setEnabled={setEnabled}
+            unitSystem={unitSystem} windArrows={windArrows} weatherStep={weatherStep} setEnabled={setEnabled}
             orbitalGpRef={orbitalGpRef} gpVersion={gpVersion}
             satGroup={satGroup} satGroupCount={satGroupCount}
             satGroupOrbits={satGroupOrbits} satArcInfo={satArcInfo}

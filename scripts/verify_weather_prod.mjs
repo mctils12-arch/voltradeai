@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * verify_weather_prod.mjs — proves the OWM temp/wind fields VISIBLY render
+ * verify_weather_prod.mjs — proves the wind and temperature fields VISIBLY render
  * on production (DESIGN.md tile-layer pixel verification).
  *
  * For each canonical width: loads voltradeai.com/app#/data, waits for the
