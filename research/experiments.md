@@ -127270,7 +127270,7 @@ VISUAL: no browser in this container, so the 390/768/1440 harness was not run he
 ROLLBACK: revert (the four old files are still in the bucket).
 STARVED: yes: TN re-extract, Asia overview.
 
-## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.1817)
+## 2026-12-27 (owner-asked, 17:15 ET) [PIPELINE] — Tennessee's power lines have no gaps: the lines its thinned file lost come back from a full OSM extract (scripts/grid_overview_fill.mjs, grid_overview_lines.mjs reads GeoJSON, grid_fill_tennessee.json; grid_us rebuilt, grid_tn new; datamap.tsx one file name) (v1.0.1818)
 TERRITORY: T-DATACORE tooling + T-CLIENT (one file name in the grid effect); shared last (layers.json, layer_sources.json, package.json, research/*).
 WHY: the entry above left Tennessee short, because power_tn.pmtiles was itself thinned when it was cut and Geofabrik is out of this container's reach. The 50 other state files are whole.
 SOURCE: github.com/lyralai/global-power-lines, commit 4d13792f, geojson/US/regions: every power=line and power=minor_line way in OSM on 2026-07-05/06 (Overpass), same map and same week as our own state files. © OpenStreetMap contributors, ODbL, the credit the layer already carries.
