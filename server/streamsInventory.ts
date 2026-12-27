@@ -355,6 +355,12 @@ export function getStreamsInventoryCached() {
   return cache; // null until first scan lands → route reports warming_up
 }
 
+/** How many feeds hold saved data, for the landing page: the inventory's rows
+ *  that are not "no-data". Null until the first scan after a start has landed. */
+export function feedsWithSavedData(inv: { streams: Pick<StreamInventoryEntry, "health">[] } | null = cache): number | null {
+  return inv ? inv.streams.filter((s) => s.health !== "no-data").length : null;
+}
+
 async function refresh(): Promise<void> {
   if (building) return;
   building = true;
