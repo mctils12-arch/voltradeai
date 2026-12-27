@@ -124,17 +124,6 @@
   </div>
 </section>
 
-<section class="block" id="limits">
-  <div class="container limits">
-    <h2>What it can&rsquo;t see</h2>
-    <ul>
-      <li><strong>Gaps in coverage.</strong> Positions come from volunteer receivers on the ground, so aircraft drop out over oceans, in remote areas and near the ground.</li>
-      <li><strong>Private aircraft.</strong> Owners can ask the FAA to keep their aircraft out of public view. When we know one has, we hide the FAA&rsquo;s data about it.</li>
-      <li><strong>Flights outside the US.</strong> Filed routes come from the FAA. Elsewhere you may see the track without the plan.</li>
-      <li><strong>Not for navigation.</strong> Don&rsquo;t use it to fly, dispatch or separate aircraft.</li>
-    </ul>
-  </div>
-</section>
 </main>
 
 <footer>
@@ -152,6 +141,7 @@
       <a href="/credits" data-route="/credits">Credits</a>
       <a href="/terms">Terms</a>
     </div>
+    <p class="foot-small">Live positions come from receivers on the ground, so a plane can drop out far from land. Filed routes come from the FAA. Not for navigation.</p>
     <p class="foot-small">&copy; 2026 VolTradeAI. Stock and options pages are information only and are not investment advice.</p>
     <a href="/api/_internal/export" style="display:none" aria-hidden="true" tabindex="-1" rel="nofollow">.</a>
   </div>

@@ -51,10 +51,10 @@ test("every picture on the page is a file we ship, with a description", () => {
   }
 });
 
-test("the planned flight-department version is worded as planned, and the limits are stated", () => {
+test("the planned flight-department version is worded as planned, and the footer states the limits", () => {
   assert.match(visible, /is planned, and it isn&rsquo;t ready yet/);
   assert.match(visible, /Not for navigation/);
-  assert.match(visible, /drop out over oceans/);
+  assert.match(visible, /can drop out far from land/);
 });
 
 test("the page asks for nothing it does not use: no location prompt, no third-party script", () => {
