@@ -5842,3 +5842,6 @@ Adapters are built and tested; each serves nothing until its key is set in Railw
 - UK National Highways, Netherlands RWS, Ireland TII: no open camera-image feed found in the time box.
 
 UPDATE 2026-12-26 (nightly product run) to the 2026-12-08 CADENCE SCHEDULER entry: the underwater sensors layer went STALE on /api/health (11 days old; it is meant to refresh daily so the Argo floats are where they last surfaced). A session rebuilt it by hand tonight (49 seconds, v1.0.1790). Without a scheduled run it goes stale again around 2027-01-06. Mike, plain words: one scheduled task that runs `python3 scripts/dataset_scheduler.py run --max 1` each night and opens a PR would keep every built map layer fresh (cable faults, cable ships, comm towers and others are past their rebuild dates too, though still inside their stale limits). Your call; no spend.
+
+## 2026-12-27 — worldwide ships after 31 December 2026 (your call; a possible spend)
+aisstream.io ends its free stream on 31 December 2026. You chose the free Norway feed, which covers Norwegian waters only, and Fintraffic covers Finnish waters. A worldwide view needs a paid source; the options and prices were given to you in the task on 2026-12-27. Keep AISSTREAM_KEY set in Railway either way: the ship layer still opens on it.
