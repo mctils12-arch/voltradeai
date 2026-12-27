@@ -1,367 +1,158 @@
-<!-- ============== NAV ============== -->
-<nav id="nav">
+<nav id="nav" aria-label="Main">
   <div class="nav-inner">
-    <a href="/" data-route="/" class="logo">
+    <a href="/" data-route="/" class="logo" aria-label="VolTradeAI home">
       <span class="vol">vol</span><span class="trade">trade</span><span class="ai">/AI</span>
     </a>
     <div class="nav-links">
-      <a href="#analyze">How it works</a>
-      <a href="#bot">The Bot</a>
-      <a href="/pricing" data-route="/pricing">Pricing</a>
-      <a href="/developers" data-route="/developers">Docs</a>
+      <a href="#flight">What you see</a>
+      <a href="#early-access">For flight departments</a>
+      <a href="#data-intel">The data</a>
     </div>
     <div class="nav-cta">
-      <a href="/login" class="btn-login" data-route="/login">Log in</a>
-      <a href="/pricing" data-route="/pricing" class="btn btn-primary">Sign up <span class="arrow">→</span></a>
+      <a href="/login" data-route="/login" class="btn btn-quiet">Log in</a>
+      <a href="/app#/data" class="btn btn-primary">Open the map</a>
     </div>
   </div>
 </nav>
 
-<!-- ============== HERO ============== -->
-<section class="hero" id="hero">
-  <div class="hero-bg">
-    <canvas id="world-canvas"></canvas>
-    <div class="cities" id="cities"></div>
-    <svg class="arcs-svg" id="arcs-svg" preserveAspectRatio="none"></svg>
+<main>
+<!-- HERO: the pictures are real screens of the live map (2026-12-27), never mockups. -->
+<header class="hero">
+  <div class="container hero-text">
+    <h1>See the flight plan.<br/><span class="accent">See the flight.</span></h1>
+    <p class="hero-sub">VolTradeAI draws an aircraft&rsquo;s filed route and its real track on one live 3D map, with the arrival time, every plan change and the ground below it.</p>
+    <div class="hero-cta">
+      <a href="/app#/data" class="btn btn-primary btn-xl">Open the live map</a>
+      <a href="#early-access" class="btn btn-line btn-xl">Get early access</a>
+    </div>
+    <p class="hero-note">Free to look around. No account needed.</p>
   </div>
-  <div class="hero-vignette"></div>
+  <div class="hero-stage">
+    <img class="hero-map" src="/landing/map-traffic.webp" width="1568" height="584" fetchpriority="high"
+      alt="The live 3D map above Atlanta: aircraft in flight with lines down to the ground, arrivals and departures fanning out from the airport" />
+    <img class="hero-card shot" src="/landing/card-route.webp" width="476" height="496"
+      alt="The card for American Airlines flight AAL620: filed Phoenix to Charlotte, on plan, arriving 2:48 PM in 12 minutes, 7 plan versions and 5 changes" />
+  </div>
+</header>
+
+<section class="block" id="flight">
   <div class="container">
-    <div class="hero-text-centered">
-      <h1 class="headline">
-        You're missing<br/>
-        <span class="accent">information</span>.<br/>
-        We're not.
-      </h1>
-      <p class="stage-sub">
-        Finance sites show you the price. Brokerages let you trade it.
-        Neither tells you whether you should — or what you're really risking.
-        The analyzer that gives you the read. And an algo that makes trades for you, automatically.
-      </p>
-      <div class="stage-cta">
-        <a href="/login" data-route="/login" class="btn btn-primary btn-xl">Sign up free <span class="arrow">→</span></a>
+    <div class="split">
+      <figure class="shot-wide shot">
+        <img src="/landing/filed-vs-flown.webp" width="1100" height="528" loading="lazy"
+          alt="Flight AAL620 descending through 23,150 feet on the 3D map: a solid band behind it shows the track flown, a dashed line ahead shows the filed route past the points CAAKE and JONZE" />
+      </figure>
+      <div class="split-text">
+        <h2>Filed against flown</h2>
+        <p>The dashed line ahead is the route filed with the FAA. The solid band behind is where the aircraft has been, drawn at its real height.</p>
+        <p>When it leaves the filed route, the card says how far off it went.</p>
       </div>
     </div>
+
+    <div class="pair">
+      <div class="pair-item">
+        <img class="shot" src="/landing/card-plan-changes.webp" width="474" height="197" loading="lazy"
+          alt="Plan changes listed for flight AAL620: cruise altitude from flight level 330 to 350 at 12:55 PM, to 310 at 1:44 PM and to 290 at 1:52 PM" />
+        <h3>Every plan change</h3>
+        <p>A new altitude or a new route shows up with the time it was made. This flight was changed five times.</p>
+      </div>
+      <div class="pair-item">
+        <img class="shot" src="/landing/card-now.webp" width="474" height="197" loading="lazy"
+          alt="Live readings for flight AAL620: 23,051 feet above sea level, 22,478 feet above the ground, 420 knots, descending 687 feet a minute" />
+        <h3>Right now, in numbers</h3>
+        <p>Height above sea level and above the ground, speed and climb, then a replay of the flight and a log of the ones we recorded.</p>
+      </div>
+    </div>
+    <p class="credit">Real screens from the live map, December 27, 2026. Imagery &copy; Esri, Maxar, Earthstar Geographics. Aircraft positions from community receivers. <a href="/credits" data-route="/credits">All sources</a></p>
   </div>
 </section>
 
-<!-- ============== PRODUCT SHOWCASE — full-width product mockup below the hero ============== -->
-<section class="s product-showcase">
-  <div class="container">
-    <div class="showcase-eyebrow-text">The read</div>
-    <h2 class="showcase-title">Look up any ticker. Get the verdict — <span class="accent">with the math behind it</span>.</h2>
-    <div class="showcase-mockup-wrap">
-      <div class="mockup-window">
-        <div class="mockup-bar">
-          <div class="mockup-dots"><span></span><span></span><span></span></div>
-          <div class="mockup-url">voltrade.ai/analyze/<strong>NVDA</strong></div>
-        </div>
-        <div class="mockup-body">
-          <div class="mockup-head">
-            <div class="mockup-sym">
-              <div class="sym-mark">NVDA</div>
-              <div>
-                <div class="sym-name">Nvidia Corp</div>
-                <div class="sym-price">$887.42 <span class="up">+12.84 (+1.47%)</span></div>
-              </div>
-            </div>
-            <div class="mockup-verdict">
-              <div class="vlabel">Our read</div>
-              <div class="vval">Cautious buy</div>
-              <div class="vsize">Size: 2.4% NAV</div>
-            </div>
-          </div>
-
-          <div class="mockup-spark">
-            <svg viewBox="0 0 320 60" preserveAspectRatio="none">
-              <path class="spark-line" d="M0,42 L20,38 L40,40 L60,32 L80,28 L100,30 L120,22 L140,25 L160,18 L180,22 L200,15 L220,18 L240,10 L260,14 L280,8 L300,12 L320,5"
-                stroke="var(--alpha)" stroke-width="1.5" fill="none"/>
-              <path class="spark-fill" d="M0,42 L20,38 L40,40 L60,32 L80,28 L100,30 L120,22 L140,25 L160,18 L180,22 L200,15 L220,18 L240,10 L260,14 L280,8 L300,12 L320,5 L320,60 L0,60 Z"
-                fill="url(#spark-grad)"/>
-              <defs>
-                <linearGradient id="spark-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="var(--alpha)" stop-opacity="0.35"/>
-                  <stop offset="100%" stop-color="var(--alpha)" stop-opacity="0"/>
-                </linearGradient>
-              </defs>
-            </svg>
-          </div>
-
-          <div class="mockup-vars">
-            <div class="mvar"><span class="mvar-l">Momentum</span><div class="mvar-track"><div class="mvar-fill" style="width:82%"></div></div><span class="mvar-v up">strong</span></div>
-            <div class="mvar"><span class="mvar-l">Valuation</span><div class="mvar-track"><div class="mvar-fill warn" style="width:38%"></div></div><span class="mvar-v warn">stretched</span></div>
-            <div class="mvar"><span class="mvar-l">Risk</span><div class="mvar-track"><div class="mvar-fill warn" style="width:56%"></div></div><span class="mvar-v warn">elevated</span></div>
-            <div class="mvar"><span class="mvar-l">Sector</span><div class="mvar-track"><div class="mvar-fill" style="width:71%"></div></div><span class="mvar-v up">tailwind</span></div>
-            <div class="mvar"><span class="mvar-l">Tax read</span><div class="mvar-track"><div class="mvar-fill" style="width:88%"></div></div><span class="mvar-v up">long-term ok</span></div>
-          </div>
-
-          <div class="mockup-foot">
-            <span class="foot-l"><strong>14 variables</strong> weighed · refreshed 14:32 ET</span>
-            <span class="foot-r">Click any row →</span>
-          </div>
-        </div>
-      </div>
+<section class="block block-raised" id="early-access">
+  <div class="container access">
+    <div>
+      <h2>For the people waiting on the airplane</h2>
+      <p class="lede">Maintenance, the ramp and the scheduler all ask the same thing: when is it really going to be here?</p>
+      <p class="lede">Today you can look up a tail or flight number on the open map. The version for flight departments is planned, and it isn&rsquo;t ready yet:</p>
+      <ul class="plan-list">
+        <li>Your own aircraft in one private list</li>
+        <li>A message when one leaves, changes its plan or is about to land</li>
+        <li>A full flight log for each tail</li>
+      </ul>
     </div>
+    <form class="access-form" id="dataintel-waitlist" novalidate>
+      <label for="di-email">Tell me when it opens</label>
+      <input type="email" id="di-email" name="email" placeholder="you@company.com" autocomplete="email" required />
+      <button type="submit" class="btn btn-primary btn-xl">Get early access</button>
+      <p class="form-msg" id="di-waitlist-msg" role="status"></p>
+      <p class="form-note">We keep your email only to write to you about early access. No card, no charge.</p>
+    </form>
   </div>
 </section>
 
-<!-- TICKER -->
-<div class="ticker">
-  <div class="ticker-track" id="ticker"></div>
-</div>
-
-<!-- PROBLEM -->
-<!-- ============== HOW IT WORKS — three-step (compact, visual) ============== -->
-<section class="s steps-section" id="analyze">
-  <div class="container">
-    <div class="steps-eyebrow">How it works</div>
-    <h2 class="steps-title">From ticker to read in <span class="accent">five seconds</span>.</h2>
-    <div class="steps-grid">
-      <div class="step-card">
-        <div class="step-num">01</div>
-        <div class="step-headline">Enter a ticker</div>
-        <p class="step-body">Type AAPL, SPY, NVDA — any U.S. listed name. The engine starts immediately. No setup, no questionnaire.</p>
-      </div>
-      <div class="step-card">
-        <div class="step-num">02</div>
-        <div class="step-headline">14 variables, weighed</div>
-        <p class="step-body">Momentum, valuation, regime, vol surface, options flow, sentiment, sector exposure, tax position, and more. Each is its own model.</p>
-      </div>
-      <div class="step-card">
-        <div class="step-num">03</div>
-        <div class="step-headline">Get the read</div>
-        <p class="step-body">One verdict. The numbers behind it. Click any variable to see its math. Disagree? Override the call — the engine learns.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============== HOW IT WORKS — single asymmetric block ============== -->
-<section class="s">
-  <div class="container">
-    <div class="prose-grid">
-      <div class="prose-eyebrow-text">Under the hood</div>
-      <h2 class="section-title">Pull up a ticker.<br/>Get the read in <span class="accent">one screen</span>.</h2>
-      <div class="prose-body">
-        <p>VolTradeAI scores every trade across <strong>14 variables</strong> &mdash; momentum, valuation, regime, options flow, retail sentiment, tax exposure, and more. Each variable is a model. Each model has its own answer. We weight them, surface the verdict, and show you exactly which variables swung the call.</p>
-        <p>Disagree with the read? Click any variable to see the math behind it. Override the call and we&rsquo;ll learn from your judgment over time.</p>
-        <p class="prose-note">The same engine runs against your portfolio in real time. So you always know what you&rsquo;re holding &mdash; not just what you&rsquo;re looking at.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============== THE BOT — single asymmetric block ============== -->
-<section class="s" id="bot">
-  <div class="container">
-    <div class="prose-grid">
-      <div class="prose-eyebrow-text">The Bot</div>
-      <h2 class="section-title">Strategies that run<br/><span class="accent">while you don&rsquo;t</span>.</h2>
-      <div class="prose-body">
-        <p>Connect your brokerage. Pick a strategy &mdash; <strong>VIX Sentinel</strong> for vol-aware equity allocation, <strong>Velocity Core</strong> for momentum + mean reversion, or <strong>Theta Engine</strong> for defined-risk options income. The bot sizes positions, manages risk, and rebalances on your schedule.</p>
-        <p>Every trade is logged with the variable read that triggered it. Every position is auditable. You can pause, override, or pull back to read-only at any time.</p>
-        <p class="prose-note">Pro tier &mdash; available alongside the free analyzer.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ============== DATA INTELLIGENCE — additive section (directive 2026-07-04)
-     Hero globe (directive 2026-07-05): #di-globe is the live rotating-globe
-     background slot, booted lazily from landing.tsx (WebGL + in-view gated);
-     without WebGL the dark backdrop simply stays — never a janky globe. ============== -->
-<section class="s" id="data-intel">
+<!-- Live globe slot (directive 2026-07-05): #di-globe boots lazily from
+     landing.tsx (WebGL + in-view gated); without WebGL the dark backdrop stays. -->
+<section class="block" id="data-intel">
   <div id="di-globe" aria-hidden="true"></div>
   <div class="di-globe-shade" aria-hidden="true"></div>
   <div class="container">
-    <div class="prose-grid">
-      <div class="prose-eyebrow-text">The Data Platform</div>
-      <h2 class="section-title">The physical economy,<br/><span class="accent">observed live</span>.</h2>
-      <div class="prose-body">
-        <p>The globe above isn&rsquo;t decoration &mdash; it&rsquo;s the product. VolTradeAI tracks <strong>live aircraft, ships, and trains</strong>, watches tank farms and ports from satellite, reads SEC filings the moment they land, and records all of it into an archive that grows every hour. History nobody can buy later, because we started recording first.</p>
-        <p>We are not a basemap competitor &mdash; same open geospatial foundation as any Earth viewer, plus what a static atlas can&rsquo;t do: live movement, entity fusion, market-validated signals, and full API access.</p>
-      </div>
+    <h2>Aircraft are one layer</h2>
+    <p class="lede">The same map carries weather, airspace, ships, satellites, power plants and more. Much of it is recorded as it happens.</p>
+    <div class="dataintel-stats" id="dataintel-stats" aria-live="polite">
+      <div class="dataintel-stat"><span class="dataintel-num" id="di-layers" data-state="loading">&mdash;</span><span class="dataintel-label">live map layers</span></div>
+      <div class="dataintel-stat"><span class="dataintel-num" id="di-streams" data-state="loading">&mdash;</span><span class="dataintel-label">data streams recording</span></div>
+      <div class="dataintel-stat"><span class="dataintel-num" id="di-samples" data-state="loading">&mdash;</span><span class="dataintel-label">archived observations</span></div>
     </div>
-    <!-- hero-refinements 2026-07-05: waitlist on the RIGHT; stats left;
-         "Open the live map" button removed per directive -->
-    <div class="di-hero-row">
-      <div class="dataintel-stats" id="dataintel-stats" aria-live="polite">
-        <div class="dataintel-stat"><span class="dataintel-num" id="di-layers" data-state="loading">&mdash;</span><span class="dataintel-label">live map layers</span></div>
-        <div class="dataintel-stat"><span class="dataintel-num" id="di-streams" data-state="loading">&mdash;</span><span class="dataintel-label">data streams recording</span></div>
-        <div class="dataintel-stat"><span class="dataintel-num" id="di-samples" data-state="loading">&mdash;</span><span class="dataintel-label">archived observations</span></div>
-      </div>
-      <form class="dataintel-waitlist" id="dataintel-waitlist" novalidate>
-        <label for="di-email" class="dataintel-waitlist-label">Want the data as an API? Join the preview waitlist &mdash; email only, no billing.</label>
-        <div class="dataintel-waitlist-row">
-          <input type="email" id="di-email" name="email" placeholder="you@company.com" autocomplete="email" required />
-          <button type="submit" class="btn btn-primary">Join waitlist</button>
-        </div>
-        <p class="dataintel-waitlist-msg" id="di-waitlist-msg" role="status"></p>
-      </form>
+    <div class="di-links">
+      <a href="/app#/data" class="btn btn-primary btn-xl">Open the live map</a>
+      <a href="/developers" data-route="/developers" class="btn btn-line btn-xl">Data for developers</a>
     </div>
-    <!-- Real facility imagery (hero-globe directive 2026-07-05): actual
-         chips pulled by our own pipelines, honestly captioned. -->
-    <div class="di-imagery" aria-label="Real facility imagery from our pipelines">
-      <figure class="di-imagery-card">
-        <img src="/facility/cushing-sar.png" alt="Sentinel-1 radar image of the Cushing, Oklahoma tank farm — metal tanks appear as bright points" loading="lazy" width="256" height="256" />
-        <figcaption>Sentinel-1 radar &middot; Cushing, OK tank farm &mdash; metal is radar-bright, through clouds and at night</figcaption>
+    <div class="di-imagery">
+      <figure>
+        <img src="/facility/cushing-sar.png" alt="Sentinel-1 radar image of the Cushing, Oklahoma tank farm, metal tanks showing as bright points" loading="lazy" width="256" height="256" />
+        <figcaption>Tank farm by radar, Cushing, Oklahoma</figcaption>
       </figure>
-      <figure class="di-imagery-card">
+      <figure>
         <img src="/facility/cushing-tanks-s2.jpg" alt="Sentinel-2 satellite view of crude oil storage tanks at Cushing, Oklahoma" loading="lazy" width="640" height="480" />
-        <figcaption>Sentinel-2 optical &middot; Cushing, OK &mdash; crude storage tanks, the WTI delivery point</figcaption>
+        <figcaption>The same tanks from above</figcaption>
       </figure>
-      <figure class="di-imagery-card">
-        <img src="/facility/baytown-refinery-s2.jpg" alt="Sentinel-2 satellite view of the Baytown, Texas refinery complex" loading="lazy" width="640" height="480" />
-        <figcaption>Sentinel-2 optical &middot; Baytown, TX refinery complex</figcaption>
+      <figure>
+        <img src="/facility/baytown-refinery-s2.jpg" alt="Sentinel-2 satellite view of the Baytown, Texas refinery" loading="lazy" width="640" height="480" />
+        <figcaption>Refinery, Baytown, Texas</figcaption>
       </figure>
-      <p class="di-imagery-credit">Pulled by our own pipelines &middot; contains modified Copernicus Sentinel data 2026</p>
     </div>
+    <p class="credit">Contains modified Copernicus Sentinel data 2026</p>
   </div>
 </section>
 
-<!-- PRICING -->
-<section class="s" id="pricing">
-  <div class="container">
-    <div class="section-eyebrow">Pricing</div>
-    <h2 class="section-title">Start free.<br/><span class="accent">Go deeper when you want to.</span></h2>
-    <p class="section-lede">
-      The variables, the context, and the decision support are free forever. The automated execution and
-      deep portfolio analytics are where the paid tier lives.
-    </p>
-
-    <div class="pricing">
-      <div class="price-card">
-        <div class="price-tag">Free</div>
-        <h3>Starter</h3>
-        <p class="sub">Everything you need to make better decisions on your own. No card required.</p>
-        <div class="price">
-          <span class="num">$0</span>
-          <span class="unit">/ forever</span>
-        </div>
-        <ul class="feat-list">
-          <li>Decision read on any ticker</li>
-          <li>Portfolio risk &amp; tax read (read-only)</li>
-          <li>Whole-market context dashboard</li>
-          <li>Watchlist alerts on regime changes</li>
-          <li class="coming">News &amp; earnings impact analysis</li>
-          <li class="coming">Tax-aware sell suggestions</li>
-        </ul>
-        <a href="/login" data-route="/login" class="btn btn-ghost">Start free <span class="arrow">→</span></a>
-      </div>
-
-      <div class="price-card featured">
-        <div class="price-tag">Pro</div>
-        <h3>Pro</h3>
-        <p class="sub">Everything in Starter plus the algo. Systematic strategies running on your account.</p>
-        <div class="price">
-          <span class="num">$30</span>
-          <span class="unit">/ month</span>
-        </div>
-        <ul class="feat-list">
-          <li>Everything in Starter</li>
-          <li>The algo — automated trading</li>
-          <li>AI decision engine on every position</li>
-          <li>Real-time risk &amp; rebalance alerts</li>
-          <li class="coming">Multi-account portfolio aggregation</li>
-          <li class="coming">Custom strategy builder</li>
-        </ul>
-        <a href="/login" data-route="/login" class="btn btn-primary">Sign up <span class="arrow">→</span></a>
-      </div>
-    </div>
+<section class="block" id="limits">
+  <div class="container limits">
+    <h2>What it can&rsquo;t see</h2>
+    <ul>
+      <li><strong>Gaps in coverage.</strong> Positions come from volunteer receivers on the ground, so aircraft drop out over oceans, in remote areas and near the ground.</li>
+      <li><strong>Private aircraft.</strong> Owners can ask the FAA to keep their aircraft out of public view. When we know one has, we hide the FAA&rsquo;s data about it.</li>
+      <li><strong>Flights outside the US.</strong> Filed routes come from the FAA. Elsewhere you may see the track without the plan.</li>
+      <li><strong>Not for navigation.</strong> Don&rsquo;t use it to fly, dispatch or separate aircraft.</li>
+    </ul>
   </div>
 </section>
+</main>
 
-<!-- NEWSLETTER SIGNUP — top of marketing funnel back to the product -->
-<section class="s" id="newsletter">
-  <div class="container">
-    <div class="cta-wrap">
-      <div class="newsletter-eyebrow">
-        <span class="newsletter-day-pill">SUNDAY · 7PM ET</span>
-      </div>
-      <h2>Prep for the week ahead.<br/><span class="accent">Free, every Sunday.</span></h2>
-      <p>
-        One short read. Three names worth watching. The variables we're weighing.
-        Built to keep you a step ahead — no fluff, no spam, unsubscribe in one click.
-      </p>
-
-      <!--
-        Newsletter form posts directly to Beehiiv's hosted subscribe page.
-        This works on every Beehiiv tier (no API key required).
-        When the user clicks Subscribe:
-          1. We capture the email from the form
-          2. Redirect to: https://voltradeai.beehiiv.com/subscribe?email=...
-          3. Beehiiv shows their confirmation page and handles the rest
-        Future upgrade: once you complete Stripe Identity Verification on Beehiiv
-        and get an API key, swap this to a real /api/newsletter/subscribe POST
-        that calls Beehiiv's /v2/publications/{id}/subscriptions endpoint with
-        the API key — keeps users on your site, no redirect.
-      -->
-      <form class="waitlist" id="newsletter-form" onsubmit="
-        event.preventDefault();
-        const email = encodeURIComponent(this.email.value.trim());
-        if (!email) return;
-        window.location.href = 'https://voltradeai.beehiiv.com/subscribe?email=' + email;
-      ">
-        <input type="email" placeholder="you@email.com" required name="email" />
-        <button class="btn btn-primary" type="submit">Subscribe <span class="arrow">→</span></button>
-      </form>
-      <div class="cta-meta">UNSUBSCRIBE ANY TIME</div>
-
-      <!-- Past issues link -->
-      <div style="margin-top: 24px; font-size: 13px;">
-        <a href="https://voltradeai.beehiiv.com" target="_blank" rel="noopener" style="color: var(--alpha); text-decoration: none;">
-          Read past issues →
-        </a>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- FOOTER -->
 <footer>
-  <div class="container">
-    <div class="foot-grid">
-      <div class="foot-col">
-        <a href="#" class="logo" style="margin-bottom: 16px;">
-          <span class="vol">vol</span><span class="trade">trade</span><span class="ai">/AI</span>
-        </a>
-        <p style="color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 300px; margin-top: 12px;">
-          The investing copilot that shows you every variable —
-          and helps you decide what to do about it.
-        </p>
-      </div>
-      <div class="foot-col">
-        <h4>Product</h4>
-        <a href="#analyze">How it works</a>
-        <a href="#bot">The Bot</a>
-        <a href="/pricing" data-route="/pricing">Pricing</a>
-      </div>
-      <div class="foot-col">
-        <h4>Company</h4>
-        <a href="/about" data-route="/about">About</a>
-        <a href="/newsletter" data-route="/newsletter">Newsletter</a>
-        <a href="/careers" data-route="/careers">Careers</a>
-        <a href="/contact" data-route="/contact">Contact</a>
-      </div>
-      <div class="foot-col">
-        <h4>Legal</h4>
-        <a href="/terms">Terms</a>
-        <a href="/credits" data-route="/credits">Credits</a>
-        <a href="#">Privacy</a>
-        <a href="#">Disclosures</a>
-        <a href="#">Security</a>
-        <a href="/api/_internal/export" style="display:none" aria-hidden="true" tabindex="-1" rel="nofollow">.</a>
-      </div>
+  <div class="container foot">
+    <a href="/" data-route="/" class="logo" aria-label="VolTradeAI home">
+      <span class="vol">vol</span><span class="trade">trade</span><span class="ai">/AI</span>
+    </a>
+    <div class="foot-links">
+      <a href="/app#/data">Live map</a>
+      <a href="/app" data-route="/app">Stock analyzer</a>
+      <a href="/developers" data-route="/developers">Developers</a>
+      <a href="/newsletter" data-route="/newsletter">Newsletter</a>
+      <a href="/about" data-route="/about">About</a>
+      <a href="/contact" data-route="/contact">Contact</a>
+      <a href="/credits" data-route="/credits">Credits</a>
+      <a href="/terms">Terms</a>
     </div>
-
-    <div class="disclaimer">
-      Not investment advice. Past performance is not indicative of future results. Trading involves risk of loss.
-      VolTradeAI provides decision support and analytics; you remain solely responsible for your trading decisions.
-      Strategy and performance figures shown on this page are placeholders for layout purposes — replace with audited live or paper-traded results before launch.
-    </div>
-
-    <div class="foot-bottom">
-      <div>© 2026 VolTradeAI</div>
-      <div>Built with care · Toronto / NYC</div>
-    </div>
+    <p class="foot-small">&copy; 2026 VolTradeAI. Stock and options pages are information only and are not investment advice.</p>
+    <a href="/api/_internal/export" style="display:none" aria-hidden="true" tabindex="-1" rel="nofollow">.</a>
   </div>
 </footer>
