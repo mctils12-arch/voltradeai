@@ -67,13 +67,16 @@ test("a cable is in or out of service only where a source says so", () => {
 });
 
 test("later news on a cable planned in 2022 replaces the 2022 answer, names its source and links it", () => {
-  assert.match(cableService(tg("live"), doc, 2026).words, /^In service since July 2025 \(Maker: In operation, 2025-07-18\)$/);
-  assert.match(cableService(tg("part"), doc, 2026).words, /^Partly in service since 2024\. Only the east leg is live/);
+  assert.match(cableService(tg("live"), doc, 2026).words, /^In service since July 2025 \(Maker, 2025-07-18\)$/);
+  const part = cableService(tg("part"), doc, 2026);
+  assert.match(part.words, /^Partly in service since 2024/);
+  assert.match(part.about || "", /^Only the east leg is live\. Source: /);   // which part, and the page's own name
   assert.equal(state(tg("gone")), "out");
   const c = cableDetail(tg("part"), doc);
   assert.match(c.subtitle, /partly in service/);
   assert.ok(c.links.some((l) => l.href === "https://example.com/b"));
   assert.equal(facts(c).Operator, NOT_IN_SOURCES);
+  assert.deepEqual(c.facts.slice(0, 5).map((f) => f.label), ["Type", "Status", "Owners", "Operator", "About its status"]);
 });
 
 test("the committed update list: every row is a cable planned in the 2022 release, with a source and a link", () => {

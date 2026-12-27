@@ -416,7 +416,7 @@ const monthYear = (d: string): string => {
  *   4. a stated in-service year after TeleGeography's release (Wikidata, Wikipedia, OSM);
  *   5. TeleGeography's late-2022 list: laid -> in service then; planned -> planned only while its date is still ahead.
  *  A start year alone never reads as "in service": the card then says when it started and that nothing says it still runs. */
-export function cableService(p: CableProps, doc: CableDoc | null | undefined, thisYear: number = new Date().getUTCFullYear()): { state: ServiceState; words: string; url?: string } {
+export function cableService(p: CableProps, doc: CableDoc | null | undefined, thisYear: number = new Date().getUTCFullYear()): { state: ServiceState; words: string; about?: string; url?: string } {
   const sysIdx = num(p.s), gIdx = num(p.g);
   const sys = sysIdx != null ? doc?.systems?.[sysIdx] : undefined;
   const grp = gIdx != null && p.source !== "emodnet" ? doc?.groups?.[gIdx] : undefined;
@@ -435,12 +435,13 @@ export function cableService(p: CableProps, doc: CableDoc | null | undefined, th
   const end = num(yearOf(p.ed)) ?? wdEnd ?? null;
   if (end != null && end <= thisYear) return { state: "out", words: `Retired in ${end} (${yearOf(p.ed) ? "OpenStreetMap" : "Wikidata"})` };
   if (upd) {
-    const note = upd.note ? `. ${upd.note}` : "";
-    const w = (a: string) => `${a}${note} (${upd.source}${upd.source_date ? `, ${upd.source_date}` : ""})`;
-    if (upd.state === "in") return { state: "in", words: w(`In service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), url: upd.url };
-    if (upd.state === "partial") return { state: "in", words: w(`Partly in service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), url: upd.url };
-    if (upd.state === "cancelled") return { state: "out", words: w("Withdrawn before it was built"), url: upd.url };
-    return { state: "planned", words: w(`Planned or being built${upd.expected ? `, expected ${upd.expected}` : ""}`), url: upd.url };
+    // the row stays short (who says so, and when); the note and the page's full name go in their own row
+    const w = (a: string) => `${a} (${upd.source.split(": ")[0]}${upd.source_date ? `, ${upd.source_date}` : ""})`;
+    const about = [upd.note ? `${upd.note.replace(/\.$/, "")}.` : "", `Source: ${upd.source}.`].filter(Boolean).join(" ");
+    if (upd.state === "in") return { state: "in", words: w(`In service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), about, url: upd.url };
+    if (upd.state === "partial") return { state: "in", words: w(`Partly in service${upd.since ? ` since ${monthYear(upd.since)}` : ""}`), about, url: upd.url };
+    if (upd.state === "cancelled") return { state: "out", words: w("Withdrawn before it was built"), about, url: upd.url };
+    return { state: "planned", words: w(`Planned or being built${upd.expected ? `, expected ${upd.expected}` : ""}`), about, url: upd.url };
   }
   if (wd?.fcc?.available_gbps != null && wd.fcc.available_gbps > 0) return { state: "in", words: `In service on ${FCC_CAPACITY_DATE} (lit capacity reported to the FCC)` };
   const recent = started.find(([y]) => y > TG_RELEASE_YEAR && y <= thisYear);
@@ -525,6 +526,7 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   if (segName && segName !== title) add("This section", segName);
   const service = cableService(p, doc);
   add("Status", service.words);
+  add("About its status", service.about);
   add("Reference", str(p.ref) || sys?.ref || null);
   if (approx) add("Route", CABLE_APPROX_NOTE);
   if (schematic) add("Route", CABLE_SCHEMATIC_NOTE);
@@ -676,6 +678,10 @@ export function cableDetail(p: CableProps, doc: CableDoc | null | undefined, uni
   const base = schematic ? "TELEGEOGRAPHY 2022 · SCHEMATIC" : emod ? "EMODNET"
     : approx ? (wd?.wp ? "WIKIDATA · WIKIPEDIA · APPROX." : "WIKIDATA · APPROX.") : wd ? "OSM · WIKIDATA" : "OSM";
   const sourceTag = tg && !schematic ? `${base} · TELEGEOGRAPHY 2022 (NC)` : schematic ? `${base} · NC` : base;
+  // what a reader asks first comes first; the rest keeps its order
+  const FIRST = ["Type", "Status", "Owners", "Operator", "About its status"];
+  const rank = (f: { label: string }) => { const i = FIRST.indexOf(f.label); return i < 0 ? FIRST.length : i; };
+  facts.sort((a, b) => rank(a) - rank(b));
   return { title, subtitle, body, stats, facts, links, sourceTag, sourceUrl };
 }
 
