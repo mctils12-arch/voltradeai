@@ -171,10 +171,9 @@ function pitchWeight(fovDeg: number): number {
  * The 2-D distance to report for a tile that is `lateral` away on the ground,
  * for a camera `dz` above the centre's level and `up` more above the ground.
  */
-export function raisedTileDistance(lateral: number, dz: number, up: number, fovDeg: number): number {
+export function raisedTileDistance(lateral: number, dz: number, up: number, fovDeg: number, b = pitchWeight(fovDeg)): number {
   const z = Math.max(dz, 1e-12);
   const d3 = Math.hypot(lateral, z + up);
-  const b = pitchWeight(fovDeg);
   // stock:  zoom - log2(d) + b/2*log2(z/d)          (d = the 3-D distance it is told)
   // wanted: zoom - log2(d3) + b/2*log2((z+up)/d3)
   const lg = (Math.log2(d3) + (b / 2) * (Math.log2(z) - Math.log2((z + up) / d3))) / (1 + b / 2);
@@ -188,8 +187,9 @@ function raisedProvider(base: Provider, t: Vpt, e: number): Provider {
   const cosLat = Math.max(0.05, Math.cos(t.center.lat * D2R));
   const up = e / (2 * Math.PI * cosLat);             // metres -> mercator units at the centre
   const dz = (Math.cos(t.pitchInRadians) * t.cameraToCenterDistance) / t.worldSize;
+  const b = pitchWeight(t.fov);
   const p = Object.create(base) as Provider;
-  p.distanceToTile2d = (x, y, id, bv) => raisedTileDistance(base.distanceToTile2d(x, y, id, bv), dz, up, t.fov);
+  p.distanceToTile2d = (x, y, id, bv) => raisedTileDistance(base.distanceToTile2d(x, y, id, bv), dz, up, t.fov, b);
   p.allowVariableZoom = () => true;
   return p;
 }

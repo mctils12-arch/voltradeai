@@ -22,7 +22,7 @@ const between = (s: string, a: string, b: string) => {
 test("the satellite follow never writes MapLibre's camera itself", () => {
   const follow = between(page, "const followTick = () => {", 'if (!enabled["orbital_sats"]) {');
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(|setCenterElevation|setCenterClampedToGround|isZooming/.test(follow), "only the host moves the camera");
-  assert.ok(/craftCamRef\.current\?\.frame\(c, performance\.now\(\)\)/.test(follow), "the host gets the craft's position every frame");
+  assert.ok(/craftCamRef\.current\?\.frame\(c, frameCore\(\)\.now\(\)\)/.test(follow), "the host gets the craft's position every frame, at the frame's own time");
   assert.ok(!/dragstart/.test(follow), "a drag turns the view; it never ends the lock");
   const focus = between(page, "const focusSat = (", "const realLabel = realModelLabel");
   assert.ok(!/jumpTo\(|easeTo\(|flyTo\(/.test(focus) && /lockSat\("craft", true\)/.test(focus), "a click hands the glide to the host too");

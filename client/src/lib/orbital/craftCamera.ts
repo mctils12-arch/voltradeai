@@ -7,8 +7,8 @@
 // stop(), and stop() resets every gesture in progress, so a finger drag was
 // cancelled one frame after it began. Wheel zoom had the opposite patch (the
 // follow stood still while zooming, then snapped back). Two writers, one
-// camera. Here there is ONE: gestures move spring TARGETS (Law I), the frame
-// loop reads the springs, and the craft's place is recomputed from physics in
+// camera. Here there is ONE: gestures move TARGETS (Law I), the frame loop
+// glides toward them (glide.ts), and the craft's place is recomputed from physics in
 // the same frame, so zoom, turn, tilt and pan all happen around a craft that
 // stays put on the screen.
 //
@@ -20,7 +20,8 @@
 // panel covers, and stops at its edge. Letting go is a button, and hands the
 // ordinary map the same picture (craftPose.groundPose).
 
-import { Spring, SPRING } from "../../render/frameCore";
+import { SPRING } from "../../render/frameCore";
+import { GLIDE_MAX_DT_MS, Glide } from "./glide";
 import { MODEL_PIXELS } from "./modelLayer";
 import {
   type Craft, type MapPose, type Viewport, type Vec,
@@ -86,13 +87,18 @@ export function carryBearing(a: Craft, b: Craft, bearing: number): number {
   return (Math.atan2(dot(g, fb.east), dot(g, fb.north)) * 180) / Math.PI;
 }
 
-const rot = (v: number) => new Spring(v, { stiffness: SPRING.ROTATE_STIFFNESS, damping: SPRING.ROTATE_DAMPING });
-const pan = (v: number) => new Spring(v, { stiffness: SPRING.PAN_STIFFNESS, damping: SPRING.PAN_DAMPING, epsilon: 0.05 });
-const zoom = (v: number) => new Spring(v, { stiffness: SPRING.ZOOM_STIFFNESS, damping: SPRING.ZOOM_DAMPING });
+const rot = (v: number) => new Glide(v, Math.sqrt(SPRING.ROTATE_STIFFNESS));
+const pan = (v: number) => new Glide(v, Math.sqrt(SPRING.PAN_STIFFNESS), 0.05);
+const zoom = (v: number) => new Glide(v, Math.sqrt(SPRING.ZOOM_STIFFNESS));
+/** While a finger or the mouse holds the view it follows closely (it trails the hand by 2/45 s, not by the 0.15 s
+ *  that suits a button press or a wheel notch); let go, it settles at the usual rate. */
+const HELD_RATE = 45;
 
 export class CraftCamera {
-  /** register all of these with the frame loop */
-  readonly springs: Spring[];
+  /** the ones a hand moves directly */
+  private readonly handled: Glide[];
+  private held = false;
+  private clock = NaN;
   private readonly yaw = rot(0);
   private readonly tilt = rot(0);
   private readonly logR = zoom(Math.log(5000));
@@ -120,7 +126,7 @@ export class CraftCamera {
   private lastCam: { at: Craft; look: Vec; bearing: number } | null = null;
 
   constructor() {
-    this.springs = [this.yaw, this.tilt, this.logR, this.panX, this.panY, this.insX, this.insY, this.lookYaw, this.lookTilt, this.logFov];
+    this.handled = [this.yaw, this.tilt, this.logR, this.panX, this.panY, this.lookYaw, this.lookTilt, this.logFov];
   }
 
   get mode(): CraftMode | null { return this._mode; }
@@ -173,6 +179,8 @@ export class CraftCamera {
     this.view = { ...view };
     this.baseFov = view.fovDeg;
     this.leave = null;
+    this.held = false;
+    this.clock = nowMs;
     this._mode = mode;
     this.from = { lonDeg: now.lng, latDeg: now.lat, altKm: now.elevM / 1000 };
     const r0 = rangeKmForZoom(now.zoom, now.lat, this.vp());
@@ -229,6 +237,18 @@ export class CraftCamera {
     const alt = this.last?.altKm ?? 400;
     const horizon = (Math.asin(1 / (1 + alt / 6371)) * 180) / Math.PI;
     this.lookTilt.snap(clamp(Math.min(this.tilt.value, horizon * 0.75), 0, BOARD_TILT_MAX));
+  }
+
+  /** a finger or button is holding the view (true) or has let go */
+  grip(on: boolean): void { this.held = on; }
+
+  /** bring every glide to this frame's moment */
+  private advance(nowMs: number): void {
+    const dt = Math.min(GLIDE_MAX_DT_MS, Math.max(0, nowMs - this.clock)) / 1000;
+    this.clock = nowMs;
+    if (!(dt > 0)) return;
+    this.handled.forEach((g) => g.advance(dt, this.held ? HELD_RATE : g.rate));
+    this.insX.advance(dt); this.insY.advance(dt);
   }
 
   // ── input (moves targets only) ────────────────────────────────────────────
@@ -311,6 +331,7 @@ export class CraftCamera {
   frame(craft: Craft, nowMs: number): CraftFrame | null {
     if (this.leave) return this.leaveFrame(nowMs);
     if (!this._mode) return null;
+    this.advance(nowMs);
     if (this.last) this.heading = carryBearing(this.last, craft, this.heading);
     this.last = craft;
 

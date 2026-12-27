@@ -8298,7 +8298,7 @@ export default function DataMapPage() {
       if (!f || document.hidden) return;
       const c = craftNow();
       let view: CraftFrame | null = null;
-      try { view = craftCamRef.current?.frame(c, performance.now()) ?? null; } catch (e) { console.warn("[sat camera] frame", e); craftCamRef.current?.drop(); }
+      try { view = craftCamRef.current?.frame(c, frameCore().now()) ?? null; } catch (e) { console.warn("[sat camera] frame", e); craftCamRef.current?.drop(); }
       if (!c) return; // no honest position this frame — never guess
       const m = lonLatToMercator(c.lonDeg, c.latDeg);
       const model = satModelLayerRef.current;
@@ -8326,7 +8326,6 @@ export default function DataMapPage() {
     // a new map object can stand behind this effect after a context loss: one host per run
     const host = new CraftCameraHost(map as unknown as CameraMap, glRef.current.LngLat, {
       now: () => performance.now(), // the frame loop's own clock
-      addSpring: (s) => frameCore().addSpring(s),
       addFrame: (fn) => frameCore().register(fn, PRIORITY.SIM, { label: "sat-camera-leave" }),
       onMode: (mode) => {
         const lock: SatLock | null = mode === "craft" ? "sat" : mode;

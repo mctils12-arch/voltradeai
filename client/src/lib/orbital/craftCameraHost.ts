@@ -1,9 +1,8 @@
 // The satellite lock as the page holds it: takes the camera from MapLibre,
 // keeps it for as long as the lock is on, and gives it back in one place.
-// Everything that starts with a lock (springs in the frame loop, the gesture
+// Everything that starts with a lock (the gesture
 // binding, the raised centre) ends here too, whichever way the lock ends.
 
-import type { Spring } from "../../render/frameCore";
 import { CraftCamera, type CraftFrame, type CraftMode } from "./craftCamera";
 import { CraftCameraWriter, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
 import type { Craft } from "./craftPose";
@@ -13,7 +12,6 @@ export interface Box { left: number; top: number; right: number; bottom: number 
 
 export interface HostOptions {
   now(): number;
-  addSpring(s: Spring): () => void;
   /** run something every frame until told to stop (only to finish a glide nothing else is driving) */
   addFrame(f: () => void): () => void;
   /** which lock is on; null = the camera is the ordinary map's again */
@@ -107,7 +105,6 @@ export class CraftCameraHost {
     this.writer.ready();
     this.writer.hold(nowMs);
     this.lastLayout = -Infinity;
-    this.undo.push(...this.cam.springs.map((s) => this.o.addSpring(s)));
     this.undo.push(bindCraftGestures(this.map, this.cam, () => this.o.now()));
     this.undo.push(this.watchFlights());
   }
