@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes (server/antiScraping.ts, server/securityMiddleware.test.ts) (v1.0.1818)
+TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
+WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
+MEASURED (the middleware itself, fed a visitor's requests): both weather layers on, a new view every 2 s: refused after 4.5 s, then for 15 minutes. A 3D city at 30 tiles a second: refused after 6 s. Opening the map with every layer on plus the first weather view: refused after 7 s. The map code knows 110 data addresses; the limit that starts scoring was 80 in 10 s, set when a full load asked for 40 to 60.
+CHANGED: the two tile services are exempt like all other tiles (they stay under the general limits in rateLimit.ts); the distinct-address limits go 80 -> 140 and 200 -> 260.
+TESTS: three new ones through the real middleware (weather panning and a 3D city; every layer on, with the addresses read from the map's own code and 10 to spare; a sweep is still blocked). The first two fail on the old code. A test fails when the map grows to within 10 addresses of the limit.
+NOT CHANGED: request-rate limits, honeypots, block length, sign-in.
+PRIOR: 90% that no map visitor is refused by this scorer in the week after deploy.
+LIVE CHECK after deploy: pan the map with both weather layers on for 30 s; no 403 or 429.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".

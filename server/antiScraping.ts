@@ -36,16 +36,17 @@ export const HONEYPOT_PATHS = [
 // ── Tunables ────────────────────────────────────────────────────────────────
 // Scoped to the /api data surface only (see `scoped()` below): tiles, fonts,
 // and static assets are NEVER evaluated, so heavy map panning cannot trip
-// this. Thresholds are set ABOVE a legitimate /data map hydration — which
-// fetches dozens of distinct layer endpoints in one burst — so a real user is
-// score 0; only a sustained catalogue sweep, a headless client, or a honeypot
+// this. Two tile services live under /api (weather tiles, 3D city tiles) and are
+// exempt with the rest: see isMapTile. Thresholds are set ABOVE a legitimate
+// /data map hydration — with every layer on that is about 110 distinct layer
+// endpoints in one burst (2026-12-27) — so a real user is score 0; only a sustained catalogue sweep, a headless client, or a honeypot
 // hit escalates.
 export const AS_CONFIG = {
   windowMs: 10_000, // rolling window for velocity + breadth
   velocitySoft: 150, // /api hits/window above which velocity starts scoring
   velocityHard: 500, // /api hits/window that alone is very suspicious
-  breadthSoft: 80, // distinct /api endpoints/window above which breadth scores
-  breadthHard: 200, // (a full map load hits ~40-60 distinct endpoints once)
+  breadthSoft: 140, // distinct /api endpoints/window above which breadth scores
+  breadthHard: 260, // (a map load with every layer on asks for ~110 once)
   throttleScore: 100, // ≥ this → 429 throttle
   blockScore: 200, // ≥ this → 403 block + persist offender
   honeypotScore: 1000, // honeypot hit → instant block
@@ -53,6 +54,14 @@ export const AS_CONFIG = {
   blockTtlMs: 15 * 60_000, // offender block persists 15 min, then re-evaluated
   endpointCap: 400, // cap distinct endpoints tracked per IP
 } as const;
+
+/** Map tiles served under /api. The map asks for a screenful at a time, each
+ *  tile at an address of its own, so panning with the two weather layers on
+ *  read as a sweep of the catalogue and shut the visitor out for 15 minutes
+ *  after a few seconds. They stay under the general rate limits (rateLimit.ts). */
+export function isMapTile(path: string): boolean {
+  return path.startsWith("/api/data/wxtile/") || path.startsWith("/api/data/3dtiles/");
+}
 
 /** Anti-scraping only evaluates the data surface. Tiles/assets/pages are
  *  exempt so a tile-heavy map never scores as a scraper. Honeypots live under
@@ -64,6 +73,7 @@ export function scoped(path: string): boolean {
   // dedicated auth rate-limit lane — the scraping scorer must never gate a
   // human's sign-in because their other tabs are busy.
   if (path.startsWith("/api/auth/")) return false;
+  if (isMapTile(path)) return false;
   return path.startsWith("/api");
 }
 
