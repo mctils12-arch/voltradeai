@@ -827,3 +827,167 @@ test('controller: no live fix but a known callsign (off-viewport watched plane) 
   assert.equal(urls[0], '/api/data/aircraft/plan/ab8c8e?callsign=N843S');
   h.stop();
 });
+
+// ── 2026-12-27: the filed route of a plane with NO live signal ──────────────
+const filedNoSignal = {
+  ...filedWire, hex: '', callsign: 'N843S', deviation: { state: 'UNKNOWN', crossTrackNm: null, since: null },
+  filed: { callsign: 'N843S', departureMs: 1, arrivalMs: 2, arrivalActual: false, status: 'PROPOSED', phase: 'upcoming', updatedMs: 1 },
+};
+
+test('whole route: drawn with no live end to start from; back to waiting for the seam when it is switched off', () => {
+  const layer = new PlanCurtainLayer({ id: 'x', loop: manualLoop() });
+  const { gl, calls } = fakeGl();
+  layer.onAdd({ triggerRepaint: () => {} } as any, gl as any);
+  const g = flatGeom(plan(filedWire));
+  layer.setSeamSource(() => null);
+  layer.setPlan(g);
+  layer.frame(PLAN_CROSSFADE_MS + 50);
+  assert.equal((layer as any).cur.ahead, -1, 'an ordinary plan still waits for the live curtain');
+  layer.setWholeRoute(true);
+  layer.frame(16);
+  assert.equal((layer as any).cur.ahead, 0, 'every segment, from the departure airport');
+  assert.equal((layer as any).seamVerts, null, 'never joined to an old position');
+  assert.equal(calls.draws.length, 0);
+  // an old archived position offered as the seam is ignored
+  layer.setSeamSource(() => seamOnPlan(g, 2));
+  layer.frame(16);
+  assert.equal((layer as any).cur.ahead, 0);
+  assert.equal((layer as any).seamVerts, null);
+  layer.setWholeRoute(false);
+  layer.setSeamSource(() => null);
+  layer.frame(16);
+  assert.equal((layer as any).cur.ahead, -1);
+  layer.dispose();
+});
+
+test('the destination label says it is a plan and not live; an ordinary plan keeps its own words', () => {
+  assert.equal(planDestLabel(plan(filedNoSignal)), 'SFO → LAX · FILED PLAN, NOT LIVE');
+  assert.equal(planDestLabel(plan(filedWire)), 'SFO → LAX · FILED');
+  assert.notEqual(planGeometryKey(plan(filedNoSignal)), planGeometryKey(plan(filedWire)), 'switching between the two redraws');
+});
+
+test('controller, no signal: asks for the filed route only, frames it once, and switches to the live plan on the first fix', async () => {
+  const map = fakeMap();
+  const store = createPlanRouteStore();
+  const urls: string[] = [];
+  const fetchImpl = (async (url: string) => {
+    urls.push(url);
+    return { ok: true, status: 200, json: async () => (url.includes('/filed/') ? filedNoSignal : { ...filedWire, hex: 'ab8c8e' }) } as Response;
+  }) as unknown as typeof fetch;
+  const loop = manualLoop();
+  let clock = 0;
+  let live: { lon: number; lat: number; altM: number | null; trkDeg: number | null; callsign: string | null } | null = null;
+  const framed: number[] = [];
+  let periodic: (() => void) | null = null;
+  const h = startPlanRoute({
+    map, hex: 'ab8c8e', store, fetchImpl, loop, now: () => clock,
+    getLive: () => live, getSeam: () => null, getFiledIdent: () => 'n843s', onFiledRoute: (p) => framed.push(p.points.length),
+    setInterval: ((fn: () => void) => { periodic = fn; return 1; }) as any, clearInterval: (() => {}) as any,
+  });
+  await flush();
+  await flush();
+  assert.deepEqual(urls, ['/api/data/aircraft/filed/N843S?hex=ab8c8e']);
+  assert.equal(store.get().status, 'ok');
+  assert.ok(store.get().plan?.filed);
+  loop.tick(16);
+  assert.equal((h.layer as any).cur.ahead, 0, 'drawn whole');
+  clock = 60_000;
+  (periodic as unknown as () => void)();
+  await flush();
+  assert.equal(urls.length, 2);
+  assert.match(urls[1], /\/filed\//, 'still no signal: still the filed route');
+  assert.deepEqual(framed, [4], 'the camera is offered the route once, not on every refresh');
+  live = { lon: -121.2, lat: 36.8, altM: 11278, trkDeg: 140, callsign: 'N843S' };
+  clock = 62_000;
+  loop.tick(16);
+  await flush();
+  assert.match(urls[2], /^\/api\/data\/aircraft\/plan\/ab8c8e\?callsign=N843S&lat=36\.80000/);
+  assert.equal(store.get().plan?.filed, undefined);
+  loop.tick(16);
+  assert.equal((h.layer as any).wholeRoute, false);
+  clock = 64_000;
+  loop.tick(16);
+  assert.equal(urls.length, 3, 'one switch, no request storm');
+  h.stop();
+});
+
+test('controller, address unknown: the filed route by flight number; none on file draws nothing', async () => {
+  const urls: string[] = [];
+  const store = createPlanRouteStore();
+  const map = fakeMap();
+  let framed = 0;
+  const h = startPlanRoute({
+    map, hex: null, store, loop: manualLoop(), getLive: () => null, getSeam: () => null, getFiledIdent: () => 'EJA786',
+    onFiledRoute: () => { framed++; },
+    fetchImpl: (async (url: string) => { urls.push(url); return { ok: true, status: 200, json: async () => noneWire } as Response; }) as unknown as typeof fetch,
+    setInterval: (() => 1) as any, clearInterval: (() => {}) as any,
+  });
+  await flush();
+  await flush();
+  assert.deepEqual(urls, ['/api/data/aircraft/filed/EJA786']);
+  assert.equal(store.get().status, 'none');
+  assert.equal(map.layers.size, 0);
+  assert.equal(framed, 0);
+  h.stop();
+});
+
+/** a plane watched live, then lost, then heard again; `filedAns` = what the FAA lookup answers */
+async function watchedThenLost(filedAns: () => unknown) {
+  const urls: string[] = [];
+  const store = createPlanRouteStore();
+  const loop = manualLoop();
+  const st = { clock: 0, live: { lon: -121.2, lat: 36.8, altM: 11278, trkDeg: 140, callsign: 'DAL1' } as any, ident: null as string | null, fail: false };
+  const h = startPlanRoute({
+    map: fakeMap(), hex: 'ab8c8e', store, loop, now: () => st.clock,
+    getLive: () => st.live, getSeam: () => null, getFiledIdent: () => st.ident,
+    fetchImpl: (async (url: string) => {
+      urls.push(url);
+      if (st.fail) throw new Error('offline');
+      return { ok: true, status: 200, json: async () => (url.includes('/filed/') ? filedAns() : { ...filedWire, hex: 'ab8c8e' }) } as Response;
+    }) as unknown as typeof fetch,
+    setInterval: (() => 1) as any, clearInterval: (() => {}) as any,
+  });
+  await flush(); await flush();
+  assert.equal(store.get().plan?.filed, undefined);
+  const heard = st.live;
+  const lose = async () => { st.clock += 121_000; st.live = null; st.ident = 'DAL1'; h.refetch('signal'); await flush(); };
+  const back = async () => { st.clock += 5_000; st.live = heard; st.ident = null; h.refetch('signal'); await flush(); };
+  return { h, store, urls, loop, st, lose, back };
+}
+
+test('controller: a live plane that goes quiet gets its filed route, and its live plan back on the first fix', async () => {
+  const w = await watchedThenLost(() => filedNoSignal);
+  await w.lose();
+  assert.match(w.urls[1], /\/filed\/DAL1\?hex=ab8c8e/);
+  assert.ok(w.store.get().plan?.filed);
+  w.h.refetch('signal');
+  assert.equal(w.urls.length, 2, 'the same question is not asked twice');
+  await w.back();
+  assert.match(w.urls[2], /\/plan\/ab8c8e\?callsign=DAL1&lat=/);
+  assert.equal(w.store.get().plan?.filed, undefined);
+  w.h.stop();
+});
+
+test('controller: a plane that goes quiet with nothing on file keeps the plan it was flying', async () => {
+  const w = await watchedThenLost(() => noneWire);
+  const before = w.store.get().plan;
+  await w.lose();
+  assert.equal(w.urls.length, 2);
+  assert.equal(w.store.get().plan, before);
+  assert.equal(w.store.get().status, 'ok');
+  w.h.stop();
+});
+
+test('controller: the signal is back but the lookup fails: it is asked again until the live plan is in', async () => {
+  const w = await watchedThenLost(() => filedNoSignal);
+  await w.lose();
+  w.st.fail = true;
+  await w.back();
+  assert.ok(w.store.get().plan?.filed, 'the failed answer changed nothing');
+  w.st.fail = false;
+  w.st.clock += 5_000;
+  w.loop.tick(16);
+  await flush();
+  assert.equal(w.store.get().plan?.filed, undefined);
+  w.h.stop();
+});
