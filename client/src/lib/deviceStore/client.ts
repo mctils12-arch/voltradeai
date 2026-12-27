@@ -56,7 +56,8 @@ export const clearDeviceStore = () => ask("vt-store-clear");
 
 /** Off also deletes what was kept and removes the worker. */
 export async function setDeviceStoreEnabled(on: boolean): Promise<void> {
-  try { localStorage.setItem(PREF_KEY, on ? "on" : "off"); } catch { /* private mode: applies to this visit */ }
+  try { localStorage.setItem(PREF_KEY, on ? "on" : "off"); }
+  catch (err) { console.warn("[saved maps] choice not saved, it applies to this visit:", err); }
   if (!deviceStoreSupported()) return;
   if (on) { await register(); return; }
   await clearDeviceStore();

@@ -28,8 +28,8 @@ const sw = self as unknown as Scope;
 let store: Promise<DeviceStore> | null = null;
 function open(): Promise<DeviceStore> {
   return (store ??= (async () => {
-    let quota: number | undefined;
-    try { quota = (await sw.navigator.storage.estimate()).quota; } catch { /* unknown: budgetFor has a default */ }
+    // unknown quota: budgetFor has a default
+    const quota = await Promise.resolve().then(() => sw.navigator.storage.estimate()).then((e) => e.quota, () => undefined);
     return new DeviceStore(sw.caches, budgetFor(quota));
   })());
 }
@@ -59,7 +59,9 @@ async function answer(e: FetchEv, rule: NonNullable<ReturnType<typeof storeRule>
         return hit.res;
       }
     }
-  } catch { /* the store failed: the network answers */ }
+  } catch (err) {
+    console.warn("[saved maps] the store failed, the network answers:", err);
+  }
   const res = await fetch(e.request);
   const lasting = !rule.confirm || /\bimmutable\b/.test(res.headers.get("cache-control") ?? "");
   if (s && lasting && (res.status === 200 || res.status === 206)) {
