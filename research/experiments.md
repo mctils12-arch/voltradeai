@@ -127170,9 +127170,19 @@ TESTS: test_e4_holdout_replication.py 4 passed (frozen constants, back-out arith
 NOTHING LIVE CHANGED. ROLLBACK: n/a (research only).
 FOR MIKE (reaction speed, restated, no new decision): the three filed choices stay his — F3 (halve the floor under SPY's 200-day: −2.9 pp max DD for −0.4..−1.3 pp/yr after tax), the calm-market cap (rs4: 1.25x/1.0x vs 1.5x), and the after-tax band (rs7: +1.3 pp/yr, deeper sell-offs). Wishlist 2026-12-16 and its UPDATEs.
 NEXT: e4c (commit selected IDs on subsampled runs) is a small tooling item; e4s needs DIAG_TOKEN. Edge queue otherwise waits on Mike's wishlist calls and rg1-judge (2027-03-24).
+STARVED: no.
+## 2026-12-27 (owner-asked mobile review, 14:20 ET) [PRODUCT] — Leaving the 3D map no longer crashes the site: the 3D city layer lets go of a map that is already removed (client/src/lib/city3d/cityLayer.ts, city3d.test.ts) (v1.0.1793)
+TERRITORY: T-CLIENT, the 3D city layer's teardown only. Open PRs at start: #1973 and #2049, manual-review (Mike's).
+FOUND: on the live site (v1.0.1792, desktop Chrome, signed out, nothing changed on the page): open Data in the 3D view, then go to News. The page becomes "Something went wrong. Cannot read properties of undefined (reading 'getLayer')". Stack: maplibre getLayer <- CityLayer.dispose <- the 3D city effect's cleanup in datamap.tsx.
+CAUSE: on unmount the page's first effect removes the MapLibre map, and later effects clean up after it. A removed map has no style, so getLayer throws. Every other layer's teardown guards this; the city's (v1.0.1783, 2026-12-25) did not, and an error in an effect cleanup reaches the site's error page.
+FIX: the same guard the other layers use. The rest of the teardown (tiles, GL objects, fetches, frame callbacks) already ran before that line and is unchanged.
+TESTS: city3d.test.ts, one new test: a map with no style (fails on the old line, passes now), and a live map still gives the layer up once.
+LIMITS: checked by the test; not re-driven in a browser (no local browser in this container, no preview copy).
+ROLLBACK: revert.
+STARVED: no.
 
 ## 2026-12-08 (after the close, deploy window open) [REPAIR] — T-CLIENT (client/src/render/motionResume.ts + test new, client/src/render/frameCore.ts, client/src/pages/datamap.tsx, client/src/pages/datamap.pollBackoff.test.ts, scripts/visual_check.mjs) + shared (package.json, ci/counter_baseline.txt, research/experiments.md) + CLAUDE.md (own commit, human-directed) — MOVING LAYERS RESUME AT NOW: one resume path for every moving-object layer
-VERSION: v1.0.1638 (rebased onto main v1.0.1637 after #2008). Branch fix/live-layers-resume, pushed, NO PR (open-PR cap).
+VERSION: v1.0.1798 (built 2026-12-08 as v1.0.1638 and never opened as a pull request; rebuilt on today's main 2026-12-27 at the owner's ask to finish the unfinished ones). The status line now uses the page's time setting.
 OWNER REPORT 2026-12-08 16:31 ET (as relayed): "the refresh rate: when you go off the site to a new tab then come back, it takes too long to get from where the plane was to its new location. This is not just a plane issue: it could be boats ... and sats ... There are other things that might have this issue. One thing to note for the future: watch for issues like this when adding things that have these attributes."
 INVENTORY (read this session):
 - aircraft, 2D icons and 3D silhouettes: one feed (datamap wireLivePoints, 15 s poll, 2 s with a card open). Dead reckoning from the payload's arrival, capped at 25 s (airGlide MAX_AIR_GLIDE_SEC), then held. Every payload re-anchors both renderers, so they already SNAP to a new payload (the 2026-12-06 finding). The poll is skipped while hidden; its own onTabResume listener asked at once on return.
@@ -127202,6 +127212,7 @@ DOWNSTREAM (two steps): (1) each return after >= 2 s away now sends up to 3 airc
 TESTS: client/src/render/motionResume.test.ts, new, 15 (snap threshold = planeMotion's; cut vs spring; one dispatch per return though tab and frame both report it; a stall with the tab in front; a quick flip neither snaps nor polls; the backoff gate; spacing; a throwing mover; Law IV unregister; frameGapMs across a pause with dt 0; stale-answer and follow-up budget; every MOVING_LAYERS entry registers in datamap.tsx; wireLivePoints has no listener of its own). datamap.pollBackoff.test.ts: the pin on the retired onTabResume line now pins its successor (the resume still goes through cycle(true) behind the gate); every other pin unchanged and passing. Harness: `liveresume` battery, gates 4 s per layer, at most 3 aircraft asks in 5 s, none while hidden.
 OTHER CHECKS: tsc 6 <= 6. Counter ratchet green (pins raised: tests 1048 -> 1049, assertions 48562 -> 48633). Client suite 2085 pass, 1 fail: deviceTier.test.ts "surfacePixelRatio: falls back to classifying the caller's own renderer" fails identically on main in this sandbox (not touched). All 53 tests in the server files that read datamap.tsx / the harness pass.
 OVERLAP: airGlide.ts, airLayer.ts, satLayer.ts and planeMotion.ts are NOT edited (the glide branches and #2002 own them). datamap.tsx is edited in wireLivePoints' poll scheduling and resume lines, the trains effect's poller, the satellite effect's cleanup and the fast-lane effect's cleanup.
-STANDING RULE: CLAUDE.md gains MOVING OBJECTS RESUME AT NOW (human-directed 2026-12-08), its own commit.
+STANDING RULE: the wording proposed for CLAUDE.md on 2026-12-08 is not part of this change.
+REBUILD CHECKS (2026-12-27): client render and page tests 106 of 106, type check at its pin, counters at or better than baseline. NOT re-run: the harness battery above and `npm run visual` (no browser on the build machine), so the 15.0 s -> 1.5 s figure is the December 8 measurement.
 ROLLBACK TRIGGER: more than 3 aircraft asks within 5 s of a return in production logs, or a return that redraws an older position than the one on screen.
 STARVED: no.
