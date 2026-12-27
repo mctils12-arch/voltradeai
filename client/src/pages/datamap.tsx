@@ -18,6 +18,8 @@ import { CityLayer, type CityStatus } from "@/lib/city3d/cityLayer";
 import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
+import { versioned } from "@/lib/fileVersions";
+import { DeviceStoreRow } from "@/components/DeviceStoreRow";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
@@ -9291,7 +9293,7 @@ export default function DataMapPage() {
     setStatus("timezones", "loading");
     return runResilientLoad(
       async (signal) => {
-        const r = await fetch("/tz/timezone_lines.json", { signal });
+        const r = await fetch(versioned("/tz/timezone_lines.json"), { signal });
         if (!r.ok) throw new Error(String(r.status));
         const d = await r.json();
         if (signal.aborted) return;
@@ -9849,8 +9851,8 @@ export default function DataMapPage() {
         // stations (scripts/submarine_cables_merge.py): fetched with the OSM file so a way an
         // EMODnet route replaces is never drawn twice; the layer works without it
         const [r, rx] = await Promise.all([
-          fetch("/cables/submarine_cables.json", { signal }),
-          fetch("/cables/submarine_cables_extra.json", { signal }).catch(() => null),
+          fetch(versioned("/cables/submarine_cables.json"), { signal }),
+          fetch(versioned("/cables/submarine_cables_extra.json"), { signal }).catch(() => null),
         ]);
         if (!r.ok) throw new Error(String(r.status));
         const dRaw = await r.json();
@@ -9863,12 +9865,12 @@ export default function DataMapPage() {
         addCableLayers(map, d, firstMarker?.id);
         if (x) addCableExtraLayers(map, curveCableLines(x).doc || x, firstMarker?.id);
         // cables our OSM source lacks, drawn as approximate dashed paths (their own file; the layer works without it)
-        const ra = await fetch("/cables/submarine_cables_approx.json", { signal }).catch(() => null);
+        const ra = await fetch(versioned("/cables/submarine_cables_approx.json"), { signal }).catch(() => null);
         const a = curveCableLines(withoutSuperseded(ra && ra.ok ? await ra.json().catch(() => null) : null, x?.superseded?.approx)).doc;
         if (signal.aborted) return;
         if (a) addCableApproxLayer(map, a, firstMarker?.id);
         // publicly reported faults (lib/cableFaults.ts): markers where the source names a place, rows on cable cards
-        const rf = await fetch("/cables/cable_faults.json", { signal }).catch(() => null);
+        const rf = await fetch(versioned("/cables/cable_faults.json"), { signal }).catch(() => null);
         const faults: FaultDoc | null = rf && rf.ok ? await rf.json().catch(() => null) : null;
         if (signal.aborted) return;
         if (faults) addFaultLayer(map, faults);
@@ -9907,7 +9909,7 @@ export default function DataMapPage() {
     const detach: Array<() => void> = [];
     const cleanup = runResilientLoad(
       async (signal) => {
-        const r = await fetch("/ocean/ocean_sensors.json", { signal });
+        const r = await fetch(versioned("/ocean/ocean_sensors.json"), { signal });
         if (!r.ok) throw new Error(String(r.status));
         const d: SensorDoc = await r.json();
         if (signal.aborted) return;
@@ -9942,7 +9944,7 @@ export default function DataMapPage() {
     const detach: Array<() => void> = [];
     const cleanup = runResilientLoad(
       async (signal) => {
-        const r = await fetch("/platforms/offshore_platforms.json", { signal });
+        const r = await fetch(versioned("/platforms/offshore_platforms.json"), { signal });
         if (!r.ok) throw new Error(String(r.status));
         const d = await r.json();
         if (signal.aborted) return;
@@ -9976,7 +9978,7 @@ export default function DataMapPage() {
     const detach: Array<() => void> = [];
     const cleanup = runResilientLoad(
       async (signal) => {
-        const r = await fetch(DATA_CENTER_URL, { signal });
+        const r = await fetch(versioned(DATA_CENTER_URL), { signal });
         if (!r.ok) throw new Error(String(r.status));
         const d: DcDoc = await r.json();
         if (signal.aborted) return;
@@ -12432,7 +12434,7 @@ export default function DataMapPage() {
     map.on("click", onColumnClick);
     const cleanup = runResilientLoad(
       async (signal) => {
-        const r = await fetch(CLASS_AIRSPACE_URL, { signal });
+        const r = await fetch(versioned(CLASS_AIRSPACE_URL), { signal });
         if (!r.ok) throw new Error(String(r.status));
         const d: CaDoc = await r.json();
         if (signal.aborted || stop) return;
@@ -17183,6 +17185,7 @@ export default function DataMapPage() {
               : `${cityStatus?.about || "Charlotte so far. Shapes and heights come from a 2016 laser scan and the county's building file. Wall colors and windows are estimated. Detail adjusts to this device."}${cityStatus?.note ? ` (${cityStatus.note})` : ""}`}
           </span>
         </div>
+        <DeviceStoreRow />
         {/* v2.3 fullscreen: hide the site nav for a full-viewport map. The
             layers button stays on the map in fullscreen, so this toggle is
             always two presses away (layers button, gear). Credits (every
