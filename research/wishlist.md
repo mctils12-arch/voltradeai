@@ -1,5 +1,9 @@
 # Data / Access Wishlist — human reviews weekly
 
+## 2026-12-16 — air-quality monitors: two small asks (NOT A SPEND REQUEST)
+1. OpenAQ API key (free): OpenAQ v3 (open-licence global monitor aggregator) answers 401 without a key. Register at explore.openaq.org, set OPENAQ_API_KEY on Railway; the air_monitors layer then adds monitors outside the US/Canada/Mexico (today only US embassy monitors there). Build-first: AirNow's public files already cover North America for free; OpenAQ is the only open-licence path for the rest of the world.
+2. AirNow notification: the AirNow Data Exchange Guidelines ask data users to make their use known to AirNow and keep contact details current (signed form to dmc@airnowtech.org). A human action; the layer already meets the display conditions (preliminary label, agency credit, values as received, EPA colours).
+
 ## ⚠ 2026-12-16 — your question "how fast should it react vs stay in": the answer, and three calls that are yours (NOT A SPEND REQUEST)
 
 WHAT WAS MEASURED (research/reaction_speed_study_2026-12-15.md, pre-registered before it ran): every 10%+ S&P fall since 1993, the live floor rule against four faster designs, before and after tax, 1993-2015 and 2016-2026 separately.
