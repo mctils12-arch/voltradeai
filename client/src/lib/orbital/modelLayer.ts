@@ -142,6 +142,7 @@ export class SatModelLayer implements CustomLayerInterface {
   private realMesh: Mesh | null = null;
   private meshDirty = false;
   private form: FormKind | null = null;
+  private sizeZoom: number | null = null;
   private anchor: ModelAnchor | null = null;
   // SELF-HEALING failures (stability audit 2026-07-20; the flightTrackLayer
   // pattern — see satLayer for the full rationale): drop GL objects on a
@@ -266,6 +267,14 @@ export class SatModelLayer implements CustomLayerInterface {
     return this.anchor;
   }
 
+  /** The zoom the model is sized from while the satellite camera holds the
+   *  view (null = the map's own). MapLibre's zoom carries a cos(latitude)
+   *  factor, so at a fixed distance it swings by a whole level as the craft
+   *  crosses latitudes and the model would swell and shrink with it. */
+  setSizeZoom(z: number | null): void {
+    this.sizeZoom = z;
+  }
+
   getRenderFailed(): boolean {
     return this.failStreak >= SatModelLayer.MAX_FAIL_STREAK;
   }
@@ -365,7 +374,7 @@ export class SatModelLayer implements CustomLayerInterface {
       if (this.uRot) gl.uniformMatrix3fv(this.uRot, false, rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7));
       // zoom-to-inspect (human directive: "get really close and see it"):
       // past the focus zoom the model grows with the camera, up to a cap
-      const zoom = this.map?.getZoom() ?? 0;
+      const zoom = this.sizeZoom ?? this.map?.getZoom() ?? 0;
       const px = Math.min(MODEL_MAX_PIXELS, Math.max(MODEL_PIXELS, MODEL_PIXELS * Math.pow(2, zoom - 4.3)));
       if (this.uScale) gl.uniform1f(this.uScale, ((px / (2 * MODEL_HALF_EXTENT)) * 2) / h);
       const bind = (buf: WebGLBuffer | null, loc: number, data: Float32Array) => {

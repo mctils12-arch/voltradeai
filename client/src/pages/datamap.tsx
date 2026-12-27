@@ -190,6 +190,11 @@ import { satelliteIdentityLines, nameStemForOperator, buildNoradIndex } from "@/
 // focus): pure follow math + the focus-ring geometry live in lib/orbital/
 // follow; this file owns the camera easing and the stop conditions.
 import { followTarget } from "@/lib/orbital/follow";
+import { CraftCameraHost } from "@/lib/orbital/craftCameraHost";
+import type { CameraMap } from "@/lib/orbital/craftCameraMap";
+import type { CraftFrame } from "@/lib/orbital/craftCamera";
+import type { Craft } from "@/lib/orbital/craftPose";
+import { projectOnGlobe } from "@/lib/orbital/globeCenterElevation";
 // EARTH TWIN E3 (true-altitude aircraft): 3D heading-oriented silhouettes at
 // real baro altitude take over from the 2D icons at AIR_3D_MIN_ZOOM.
 import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircraftScreen, pickNearestAircraftScreenMercator, AIR_3D_MIN_ZOOM, shapeForCategory, climbRatio } from "@/lib/air/airLayer";
@@ -255,7 +260,7 @@ import { STARLINK_MIN_ELEV_DEG } from "@/lib/orbital/geometry";
 // (pure, tested). orbital_sats is the first consumer: the population fades
 // out near the ground and pauses its worker (zero cost), returning on zoom
 // out — a render choice, always reversible, surfaced on-panel, never silent.
-import { cameraAltitudeKmFromMap, zoomForCameraAltitudeKm, lodOpacity, metersPerPixel, type LodEnvelope } from "@/lib/lod";
+import { cameraAltitudeKmFromMap, lodOpacity, metersPerPixel, type LodEnvelope } from "@/lib/lod";
 // EARTH TWIN E2-1 ("drain the ocean" v1): the bathymetry depth palette — one
 // source of truth shared by the map's color-relief ramp and the legend chips.
 import { BATHYMETRY_STOPS, bathymetryColorRelief } from "@/lib/bathymetry";
@@ -620,6 +625,10 @@ interface LayerMeta {
   band?: LayerBand;
 }
 
+/** which satellite lock holds the camera (lib/orbital/craftCameraHost) */
+type SatLock = "sat" | "ground" | "board";
+/** panels a locked satellite is kept clear of (a phone's full-page card covers the whole map: not one of them) */
+const SAT_VIEW_PANELS = ".vt-site-card:not(.vt-card-full), .vt-layer-panel, .vt-analyst-panel, .vt-timescrub-panel";
 type RuntimeStatus = "off" | "loading" | "active" | "error" | "awaiting_key";
 
 /** One stat chip / details fact (satellite-UX design 2026-07-18 §1). */
@@ -2688,21 +2697,15 @@ export default function DataMapPage() {
   const markerLodEnvRef = useRef<Record<string, LodEnvelope | null>>({});
   // ORBITAL O5 slice 1: the followed satellite (buffer index is stable —
   // the worker keeps ONE slot per GP record forever). null = not following.
-  // O6-1 follow v2 + lock modes (human-refined): 'sat' pins the camera to
-  // the CRAFT — rotate/tilt/zoom freely around it, it stays centered until
-  // unpressed (drag never releases it); 'ground' pins the nadir and a drag
-  // releases to free camera; null = free camera, focus persists until ✕.
-  const satFollowRef = useRef<{ index: number; noradId: number; name: string | null; lockMode: "sat" | "ground" | null } | null>(null);
-  // GUIDED CAMERA APPROACH (human 2026-07-20: "in orbit or inspect it
-  // should zoom in more and keep the sat in view for any sat"): Inspect/
-  // Orbit/Onboard used a one-shot easeTo toward where the craft WAS at
-  // click time — the per-frame chase paused during the ease (isZooming
-  // guard), so a fast LEO craft drifted off the ease's stale target. Now
-  // the approach itself rides the chase: zoom/pitch interpolate per FRAME
-  // while the center stays the LIVE propagated craft — the sat is pinned
-  // through the whole zoom, exactly the reference-demo mechanic. Any user
-  // camera input (wheel, ±, drag) cancels the approach and keeps the chase.
-  const camApproachRef = useRef<{ z0: number; z1: number; p0: number; p1: number; t0: number; dur: number } | null>(null);
+  // LOCK MODES: 'sat' = the camera circles the CRAFT, 'ground' = the point
+  // under it, 'board' = it sits on the craft and looks around; null = the
+  // ordinary map, the focus persists until ✕. In every lock zoom, turn, tilt
+  // and pan work at once and the target stays in the frame; only the lock
+  // button (or going somewhere else) lets go. lib/orbital/craftCamera.ts.
+  const satFollowRef = useRef<{ index: number; noradId: number; name: string | null; lockMode: SatLock | null } | null>(null);
+  // THE SATELLITE CAMERA (2026-12-27, replaces the per-frame map.jumpTo follow
+  // and its guided approach): one writer for the whole lock.
+  const craftCamRef = useRef<CraftCameraHost | null>(null);
   const satArcLayerRef = useRef<ArcLayer | null>(null);
   // (the aircraft 3D trail's ArcLayer ref moved 2026-07-20: the flight
   // track now renders through lib/air/flightTrackLayer — see the FLIGHT
@@ -2732,7 +2735,7 @@ export default function DataMapPage() {
   // O6 follow tools (human-requested): re-center lock, zoom-on-sat, ground-
   // spot marker — a minimizable cluster shown only while following.
   const [satFollowing, setSatFollowing] = useState(false);
-  const [satLockMode, setSatLockMode] = useState<"sat" | "ground" | null>(null);
+  const [satLockMode, setSatLockMode] = useState<SatLock | null>(null);
   const [satToolsMin, setSatToolsMin] = useState(false);
   const [showNadir, setShowNadir] = useState(false);
   const showNadirRef = useRef(false);
@@ -2767,94 +2770,32 @@ export default function DataMapPage() {
   // be part of the system not a separate thing so you can inspect as it
   // moves around the earth and see it on the map"). The O7 separate
   // free-orbit scene (lib/orbital/inspectScene) is RETIRED — the map-native
-  // follow already orbits the craft itself (setCenterElevation puts the
-  // camera center AT the craft: rotate/tilt orbit it, zoom approaches it)
+  // follow already orbits the craft itself (its camera centre IS the craft:
+  // rotate/tilt orbit it, zoom approaches it)
   // over the live map, with the always-on celestial sky supplying the real
-  // Sun/Moon context toward the horizon. inspectCraft() below is a single
-  // ease into the close-orbit framing — same camera model, no mode switch,
-  // the Earth keeps moving underneath. What the map camera structurally
-  // cannot do (look fully AWAY from the ground, pitch past the horizon)
-  // stays honestly out of scope rather than living in a disconnected scene
-  // the human rejected.
-  // ONE ENTRY POINT (human 2026-07-19 Space View brief FIX 2, superseding
-  // the 2026-07-18 §3 overlay decision): the SEPARATE ephemeris overlay
-  // (lib/orbital/followCamera) is DELETED — "the craft renders in the SAME
-  // scene/camera as the real map". inspectCraft() below IS the single
-  // Inspect action: close-orbit ease + sat lock in the live map, over real
-  // imagery with every active layer intact; the card's ✕ releases back to
-  // the free map (stopFollow). Close zoom can't lose the craft — the model
-  // scales to MODEL_MAX_PIXELS (1600) with no high-zoom cull, and the
-  // per-frame smooth follow keeps camera + model riding the real SGP4 arc.
-  const inspectCraft = useCallback(() => {
-    const map = mapRef.current;
+  // Sun/Moon context toward the horizon; the Earth keeps moving underneath.
+  // ONE ENTRY POINT (human 2026-07-19 Space View brief FIX 2): no separate
+  // overlay either — "the craft renders in the SAME scene/camera as the real
+  // map". lockSat() below is the single way in for the card's three views, the
+  // lock chips, a click, a search hit and the edge arrow; the card's ✕ hands
+  // the free map back (stopFollow).
+  /** where the followed craft is at this instant (real SGP4), or null */
+  const craftNow = (): Craft | null => {
     const f = satFollowRef.current;
-    if (!map || !f) return;
-    const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
-    if (!t) return;
-    // ensure the craft-centered lock so the approach orbits the craft
-    if (f.lockMode !== "sat") { f.lockMode = "sat"; setSatLockMode("sat"); }
-    const altKmNow = t.altKm;
-    // ZOOM WAY IN (human 2026-07-20): LEO targets zoom 9 — the model climbs
-    // its px curve toward the MODEL_MAX_PIXELS (1600) ceiling and fills the
-    // frame like the reference demo (the old 6.5 reached ~440px). Safe at
-    // any speed because the guided approach keeps the craft pinned center
-    // every frame. Higher orbits park just above their own shell.
-    const zoom = altKmNow < 3000 ? 9
-      : zoomForCameraAltitudeKm(altKmNow * 1.8, t.latDeg,
-          map.getCanvas()?.height ?? 900,
-          (map as any).getVerticalFieldOfView?.(), 65);
-    camApproachRef.current = {
-      z0: map.getZoom() ?? 0, z1: zoom,
-      p0: map.getPitch() ?? 0, p1: 65,
-      t0: performance.now(), dur: 1600,
-    };
-  }, []);
-  // ORBIT / ONBOARD as IN-MAP modes (human 2026-07-20: "the other functions
-  // of orbit or onboard need to be in the same place as the inspect button
-  // and work") — the old overlay's two views, rebuilt on the live map:
-  // ORBIT re-frames to the standard follow view (craft centered, camera
-  // parked at 2.3× its altitude — drag/tilt then orbit the moving craft);
-  // ONBOARD rides the craft's own viewpoint: ground lock on the nadir,
-  // top-down, camera altitude ≈ the craft's real altitude — you see the
-  // ground the craft sees, gliding with it per frame.
-  const orbitCraft = useCallback(() => {
-    const map = mapRef.current;
-    const f = satFollowRef.current;
-    if (!map || !f) return;
-    const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
-    if (!t) return;
-    if (f.lockMode !== "sat") { f.lockMode = "sat"; setSatLockMode("sat"); }
-    const altKmNow = t.altKm;
-    // closer than the old framing (human: "it should zoom in more and keep
-    // the sat in view") — camera parks at 1.6× the craft's altitude with a
-    // working tilt, guided per frame so the craft never leaves center.
-    const frameZoom = zoomForCameraAltitudeKm(
-      Math.max(altKmNow * 1.6, 500), t.latDeg,
-      map.getCanvas()?.height ?? 900,
-      (map as any).getVerticalFieldOfView?.(), 45);
-    const zoom = altKmNow < 3000 ? Math.min(frameZoom, 7.5) : Math.min(frameZoom, 1.2);
-    camApproachRef.current = {
-      z0: map.getZoom() ?? 0, z1: zoom,
-      p0: map.getPitch() ?? 0, p1: 45,
-      t0: performance.now(), dur: 1400,
-    };
-  }, []);
-  const onboardCraft = useCallback(() => {
-    const map = mapRef.current;
-    const f = satFollowRef.current;
-    if (!map || !f) return;
-    const t = followTarget(satLayerRef.current?.getPositions() ?? null, f.index);
-    if (!t) return;
-    if (f.lockMode !== "ground") { f.lockMode = "ground"; setSatLockMode("ground"); }
-    const zoom = zoomForCameraAltitudeKm(
-      Math.max(t.altKm, 120), t.latDeg,
-      map.getCanvas()?.height ?? 900,
-      (map as any).getVerticalFieldOfView?.(), 0);
-    camApproachRef.current = {
-      z0: map.getZoom() ?? 0, z1: zoom,
-      p0: map.getPitch() ?? 0, p1: 0,
-      t0: performance.now(), dur: 1600,
-    };
+    const g = f ? orbitalGpRef.current?.[f.index] : null;
+    const p = g ? propagate(g, simNow()) : null;
+    return p ? { lonDeg: p.lonDeg, latDeg: p.latDeg, altKm: p.altKm } : null;
+  };
+  /** Lock on, or change the view: Inspect fills the frame with the craft,
+   *  Orbit stands back so the Earth is behind it, Onboard looks out from it. */
+  const lockSat = useCallback((kind: "craft" | "ground" | "inspect" | "orbit" | "board", newTarget = false) => {
+    const c = craftNow();
+    if (!c || spaceActiveRef.current) return;
+    // the plane follow never shares the camera (its armed landing would lock on behind this one)
+    pendingFollowRef.current = null;
+    if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
+    try { craftCamRef.current?.go(kind, c, newTarget); } catch (e) { console.warn("[sat camera] could not take the view", e); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // CONTINUOUS SPACE FRAME (human-approved 2026-07-18 — the third "no
   // separate scenes" directive, same precedent as INSPECT IS THE MAP above):
@@ -2908,6 +2849,7 @@ export default function DataMapPage() {
     const container = mapContainer.current;
     if (!map || !container || spaceActiveRef.current) return;
     spaceActiveRef.current = true;
+    craftCamRef.current?.drop(); // the space frame poses the map's canvas: the satellite lock lets go first
     bmark("space-enter", { zoom: (() => { try { return Number(map.getZoom().toFixed(2)); } catch { return null; } })() });
     try {
       // lazy: the map bundle grows by nothing until a user actually leaves Earth
@@ -4833,7 +4775,7 @@ export default function DataMapPage() {
     let acc = 0;
     let timer: number | null = null;
     const onWheel = (e: WheelEvent) => {
-      if (spaceActiveRef.current || e.deltaY <= 0) return;
+      if (spaceActiveRef.current || e.deltaY <= 0 || craftCamRef.current?.active) return; // a locked satellite has its own zoom limits
       if (!atFloor()) { acc = 0; return; }
       acc += e.deltaY;
       if (timer) window.clearTimeout(timer);
@@ -4851,7 +4793,7 @@ export default function DataMapPage() {
       if (spaceActiveRef.current) {
         e.preventDefault();
         try { spaceHandleRef.current?.nudgeZoom(zout ? ZOOM_BUTTON_DELTAY : -ZOOM_BUTTON_DELTAY); } catch {}
-      } else if (zout && atFloor()) {
+      } else if (zout && !craftCamRef.current?.active && atFloor()) {
         e.preventDefault();
         void enterSpace({ nudgeDeltaY: ZOOM_BUTTON_DELTAY });
       }
@@ -4871,7 +4813,7 @@ export default function DataMapPage() {
       }
     };
     const onPointerMove = (e: PointerEvent) => {
-      if (spaceActiveRef.current || e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
+      if (spaceActiveRef.current || craftCamRef.current?.active || e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
       touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (touches.size !== 2) return;
       const [a, b] = Array.from(touches.values());
@@ -5378,7 +5320,7 @@ export default function DataMapPage() {
   // ── FOLLOW ↔ FREE LOOK around the selection (owner 2026-12-15; lib/selectionCamera.ts) ──
   // Where the selected MOVING thing is drawn right now: the plane's marker (it glides between fixes), else
   // its last real fix; a satellite's propagated position. Static features (lines, sites) have no arrow.
-  const selectedLonLat = (): { lon: number; lat: number } | null => {
+  const selectedLonLat = (): { lon: number; lat: number; altM?: number } | null => {
     const d = detailRef.current;
     if (!d) return null;
     if (d.kind === "aircraft") {
@@ -5390,7 +5332,7 @@ export default function DataMapPage() {
     }
     if (d.kind === "satellite") {
       const t = followTarget(satLayerRef.current?.getPositions() ?? null, satFollowRef.current?.index ?? -1);
-      return t ? { lon: t.lonDeg, lat: t.latDeg } : null;
+      return t ? { lon: t.lonDeg, lat: t.latDeg, altM: t.altKm * 1000 } : null;
     }
     return null;
   };
@@ -5400,7 +5342,7 @@ export default function DataMapPage() {
     pendingFollowRef.current = null;
     if (flightFollowRef.current) { flightFollowRef.current = false; setFlightFollow(false); }
     const f = satFollowRef.current;
-    if (f && f.lockMode) { f.lockMode = null; setSatLockMode(null); }
+    if (f && f.lockMode) craftCamRef.current?.release();
   };
   // back to FOLLOW: fly to the craft, then lock (the same arm-on-landing the plane click uses)
   const resumeFollow = () => {
@@ -5408,16 +5350,15 @@ export default function DataMapPage() {
     const d = detailRef.current;
     const pos = selectedLonLat();
     if (!map || !d || !pos) return;
+    if (d.kind === "satellite") { lockSat("craft"); return; } // glides there on its own, aimed at where it is each frame
     const key = `resume:${d.kind}:${String(d.trailId ?? satFollowRef.current?.noradId ?? "")}:${Date.now()}`;
     pendingFollowRef.current = key;
     try {
-      map.flyTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), d.kind === "satellite" ? 3 : 7.5), duration: 1400 });
+      map.flyTo({ center: [pos.lon, pos.lat], zoom: Math.max(map.getZoom(), 7.5), duration: 1400 });
       map.once("moveend", () => {
         if (pendingFollowRef.current !== key) return; // a drag / close / new pick disarmed it
         pendingFollowRef.current = null;
         if (detailRef.current?.kind === "aircraft") { flightFollowRef.current = true; setFlightFollow(true); }
-        const f = satFollowRef.current;
-        if (detailRef.current?.kind === "satellite" && f) { f.lockMode = "sat"; setSatLockMode("sat"); }
       });
     } catch (e) {
       console.warn("[selection] could not fly back to the selection", e);
@@ -5452,6 +5393,8 @@ export default function DataMapPage() {
     };
     const onMove = (e: PointerEvent) => {
       if (!start || e.pointerId !== start.id || down.size !== 1) return;
+      // a locked satellite: a drag turns the view around it, however long (its lock button lets go)
+      if (craftCamRef.current?.active) return;
       // measured against the MAP's box (the canvas container itself is a zero-height wrapper)
       const box = map.getContainer() as HTMLElement;
       if (!isDeliberatePan(e.clientX - start.x, e.clientY - start.y, box.clientWidth, box.clientHeight)) return;
@@ -5489,14 +5432,16 @@ export default function DataMapPage() {
     const off = frameCore().register((_dt, nowMs) => {
       const el = selArrowRef.current;
       if (!el) return;
-      const pos = detailRef.current && !spaceActiveRef.current ? selectedLonLat() : null;
+      const pos = detailRef.current && !spaceActiveRef.current && !craftCamRef.current?.active ? selectedLonLat() : null;
       let arrow: ReturnType<typeof edgeArrow> = null;
       if (pos) {
         try {
           const c = map.getContainer() as HTMLElement;
           const w = c.clientWidth, h = c.clientHeight;
-          const p = map.project([pos.lon, pos.lat]);
-          const behind = !!map.transform?.isLocationOccluded?.({ lng: pos.lon, lat: pos.lat });
+          // a satellite is drawn at its height, often a screen away from the ground below it
+          const up = pos.altM ? projectOnGlobe(map.transform, pos.lon, pos.lat, pos.altM) : null;
+          const p = up ?? map.project([pos.lon, pos.lat]);
+          const behind = up ? up.hidden : !!map.transform?.isLocationOccluded?.({ lng: pos.lon, lat: pos.lat });
           // keep clear of the map's own chrome: the search field (top), the nav cluster (right, desktop), the
           // bottom bars and Legend. The left inset is the one the button rail needed (12 + 44 + 28 px); the rail
           // left the page 2026-12-16 and the arrow keeps its place.
@@ -8262,6 +8207,7 @@ export default function DataMapPage() {
         if (layer && map.getLayer(layer.id)) map.removeLayer(layer.id);
       } catch {}
       satLayerRef.current = null;
+      craftCamRef.current?.drop();
       orbitalGpRef.current = null;
       satFollowRef.current = null;
       try {
@@ -8297,11 +8243,9 @@ export default function DataMapPage() {
       setSatFollowing(false);
     };
 
-    // ── ORBITAL O5 slice 1: FOLLOW — each worker tick re-centers on the
-    // followed object's fresh SGP4 position and moves the focus ring.
-    // Camera eases 800ms (under the 1s tick) so tracking reads smooth;
-    // easing is skipped while the map is already moving (a user gesture or
-    // a running ease — dragstart below is the explicit hand-back). ──
+    // ── FOLLOW, the 1 Hz half: the ring, the model and the ground spot ride
+    // the worker's tick; the camera and the per-frame positions live in
+    // smoothFollowFrame below. ──
     const followTick = () => {
       const f = satFollowRef.current;
       if (!f) return;
@@ -8333,42 +8277,40 @@ export default function DataMapPage() {
           nsrc.setData({ type: "FeatureCollection", features: [] });
         }
       } catch { /* marker is chrome */ }
-      if (!t) return; // sentinel this tick — ring cleared, camera stays put
-      // O6-1: camera tracks only while locked — after a drag the focus
-      // persists (arc + moving model) from anywhere on the globe.
-      if (!f.lockMode) {
-        // lock just released → hand the camera back to normal ground use
-        try { (map as any).setCenterClampedToGround?.(true); (map as any).setCenterElevation?.(0); } catch {}
-        return;
-      }
-      // camera motion lives in smoothFollowFrame below (per-frame) — this
-      // tick keeps ring/nadir/status honest at physics rate.
     };
-    // ── SMOOTH FOLLOW (human 2026-07-19, demo sat-inspect-fix.html: "the
-    // way the mechanics work for sat lock … the one on the site does not
-    // move smoothly"): the ONE followed craft gets one extra SGP4
-    // propagation per FRAME (same kernel as sampleOrbitArc; single object =
-    // cheap) and camera + model anchor ride it via jumpTo — continuous
-    // 60fps motion. The old per-tick 800ms easeTo raced the 1Hz worker and
-    // was skipped whenever the map moved → hop-pause-hop. MAP-NATIVE CRAFT
-    // ORBIT (round 10) is unchanged: center IS the craft at its real
-    // altitude, so rotate/tilt/zoom still orbit the moving craft natively.
+    // ── SMOOTH FOLLOW: the ONE followed craft gets an SGP4 propagation per
+    // FRAME (same kernel as sampleOrbitArc; single object = cheap); the model,
+    // the ground spot and the camera all take THAT position in the same frame,
+    // so none can lag another. The camera is CraftCameraHost: it never calls
+    // map.jumpTo (whose stop() cancelled every drag, pinch and wheel one frame
+    // after it began) and draws the craft at its real height on the globe
+    // (MapLibre's own globe ignores the centre's height, which put a tilted
+    // view of any satellite off the screen).
     // ONE LOOP (Rendering & Motion Law, 2026-12-16): this used to be a private
     // rAF that re-armed itself every frame for as long as the effect lived —
     // including the whole time nothing was followed. It is now a frameCore
     // callback at SIM (it moves the camera; streaming reads the moved target
     // later in the same frame, like the selected-plane follow), and with no
     // followed craft it returns on its first line: no frame of its own.
+    let ownArcHidden = false;
     const smoothFollowFrame = () => {
       const f = satFollowRef.current;
       if (!f || document.hidden) return;
-      const g = orbitalGpRef.current?.[f.index];
-      if (!g) return;
-      const p = propagate(g, simNow());
-      if (!p) return; // no honest position this frame — never guess
-      const m = lonLatToMercator(p.lonDeg, p.latDeg);
-      // model + focus ring ride the frame-fresh anchor (worker tick backstops)
-      satModelLayerRef.current?.setAnchor({ mercX: m.x, mercY: m.y, altMeters: p.altKm * 1000 });
+      const c = craftNow();
+      let view: CraftFrame | null = null;
+      try { view = craftCamRef.current?.frame(c, performance.now()) ?? null; } catch (e) { console.warn("[sat camera] frame", e); craftCamRef.current?.drop(); }
+      if (!c) return; // no honest position this frame — never guess
+      const m = lonLatToMercator(c.lonDeg, c.latDeg);
+      const model = satModelLayerRef.current;
+      model?.setSizeZoom(view ? view.sizeZoom : null);
+      // on board there is no craft to draw (the camera is where it is), and its
+      // own orbit line, a lens away, would be a bar across the picture
+      const onBoard = !!view && !view.showCraft;
+      if (onBoard !== ownArcHidden && map.getLayer("orbital_arcs")) {
+        ownArcHidden = onBoard;
+        map.setLayoutProperty("orbital_arcs", "visibility", onBoard ? "none" : "visible");
+      }
+      model?.setAnchor(onBoard ? null : { mercX: m.x, mercY: m.y, altMeters: c.altKm * 1000 });
       // GROUND SPOT rides the same frame-fresh fix (human 2026-07-20: "the
       // ground point is laggy still") — one tiny single-point setData per
       // frame; the tick's version stays as the create/teardown backstop.
@@ -8376,53 +8318,43 @@ export default function DataMapPage() {
         try {
           (map.getSource("sat-nadir") as any)?.setData({
             type: "FeatureCollection",
-            features: [{ type: "Feature", geometry: { type: "Point", coordinates: [p.lonDeg, p.latDeg] }, properties: {} }],
+            features: [{ type: "Feature", geometry: { type: "Point", coordinates: [c.lonDeg, c.latDeg] }, properties: {} }],
           });
         } catch {}
       }
-      if (!f.lockMode) return;              // camera handed back — the model still glides
-      try {
-        const ap = camApproachRef.current;
-        // no approach: let user wheel/± zoom eases finish (a jumpTo would
-        // abort them mid-flight); the chase resumes next frame. During an
-        // APPROACH the jump IS the animation — nothing to yield to.
-        if (!ap && map.isZooming()) return;
-        // ELEVATION RIDES IN THE jumpTo OPTIONS (probe-caught 2026-07-21 on
-        // the aircraft follow, same bug latent here): with terrain enabled,
-        // maplibre's jumpTo re-clamps center elevation to the GROUND first
-        // and only then applies options.elevation — a separate
-        // setCenterElevation call is wiped by the next jumpTo.
-        const camElev = f.lockMode === "sat" ? p.altKm * 1000 : 0;
-        if (f.lockMode === "sat") {
-          (map as any).setCenterClampedToGround?.(false);
-        } else {
-          (map as any).setCenterClampedToGround?.(true);
-        }
-        if (ap) {
-          // guided approach: zoom/pitch ease per frame AROUND the live craft
-          const e = Math.min(1, (performance.now() - ap.t0) / ap.dur);
-          const k = e < 0.5 ? 4 * e * e * e : 1 - Math.pow(-2 * e + 2, 3) / 2;
-          map.jumpTo({
-            center: [p.lonDeg, p.latDeg],
-            zoom: ap.z0 + (ap.z1 - ap.z0) * k,
-            pitch: ap.p0 + (ap.p1 - ap.p0) * k,
-            elevation: camElev,
-          } as any);
-          if (e >= 1) camApproachRef.current = null;
-        } else {
-          map.jumpTo({ center: [p.lonDeg, p.latDeg], elevation: camElev } as any);
-        }
-      } catch {}
     };
+    // a new map object can stand behind this effect after a context loss: one host per run
+    const host = new CraftCameraHost(map as unknown as CameraMap, glRef.current.LngLat, {
+      now: () => performance.now(), // the frame loop's own clock
+      addSpring: (s) => frameCore().addSpring(s),
+      addFrame: (fn) => frameCore().register(fn, PRIORITY.SIM, { label: "sat-camera-leave" }),
+      onMode: (mode) => {
+        const lock: SatLock | null = mode === "craft" ? "sat" : mode;
+        if (satFollowRef.current) satFollowRef.current.lockMode = lock;
+        setSatLockMode(lock);
+      },
+      // keep the craft in the part of the map that no panel covers
+      layout: () => {
+        const box = map.getContainer() as HTMLElement;
+        const page = box.closest(".vt-map-page") ?? document;
+        return {
+          map: box.getBoundingClientRect(),
+          panels: Array.from(page.querySelectorAll<HTMLElement>(SAT_VIEW_PANELS))
+            .filter((el) => { const st = getComputedStyle(el); return st.display !== "none" && st.visibility !== "hidden"; })
+            .map((el) => el.getBoundingClientRect()),
+        };
+      },
+    });
+    craftCamRef.current = host;
     let offSmoothFollow: (() => void) | null = frameCore().register(smoothFollowFrame, PRIORITY.SIM, { label: "sat-smooth-follow" });
     const stopSmoothFollow = () => { offSmoothFollow?.(); offSmoothFollow = null; };
     const stopFollow = () => {
       if (!satFollowRef.current) return;
-      // ticks stop with the follow — restore the ground-clamped camera NOW
-      try { (map as any).setCenterClampedToGround?.(true); (map as any).setCenterElevation?.(0); } catch {}
+      host.leave(); // eases onto the ordinary map by itself
+      if (ownArcHidden && map.getLayer("orbital_arcs")) { ownArcHidden = false; map.setLayoutProperty("orbital_arcs", "visibility", "visible"); }
       satFollowRef.current = null;
-      camApproachRef.current = null; // any guided approach dies with the follow
       satRepushRef.current?.(); // FOLLOW SOLO ends — the whole sky returns this frame
+      satModelLayerRef.current?.setSizeZoom(null);
       satModelLayerRef.current?.setAnchor(null); // model + ring vanish with the follow
       satArcLayerRef.current?.setArcs(null); // the one-object orbit arc goes with it
       setSatFollowing(false); // tools cluster goes with the focus
@@ -8431,67 +8363,13 @@ export default function DataMapPage() {
     };
     // O6-1: the card's X (and layer teardown) end the focus completely
     stopSatFocusRef.current = stopFollow;
-    // user drag = the user takes the CAMERA back; the focus itself persists
-    // ("you can move away from the sat … until you press the X")
-    const releaseCamera = () => {
-      const f = satFollowRef.current;
-      // 'sat' lock survives drags by design ("stay centered … until
-      // unpressed"); only the ground lock hands the camera back on drag.
-      if (f && f.lockMode === "ground") { f.lockMode = null; setSatLockMode(null); }
-    };
-    map.on("dragstart", releaseCamera);
-    // D3 FIX (filed v1.0.370, instrumented 2026-07-18): MapLibre's
-    // dragstart intermittently never fires for a real canvas drag — 2/24
-    // drags in instrumentation produced pointerdown with ZERO map gesture
-    // events, leaving the ground lock stuck fighting the user (the
-    // reported "doesn't work to follow" feel). Detect the pan gesture at
-    // the DOM level — primary-button press + >4px movement with the
-    // button still held — independent of the handler pipeline. Click
-    // semantics preserved (no movement = no release); rotate (right/
-    // ctrl-drag) keeps the lock as before.
-    const d3Canvas = map.getCanvas();
-    let d3Down: { x: number; y: number } | null = null;
-    const d3PointerDown = (e: PointerEvent) => {
-      // ANY pointer press on the map cancels a guided approach — the user's
-      // hands own zoom/pitch from that instant (the chase itself continues)
-      camApproachRef.current = null;
-      if (e.button === 0 && !e.ctrlKey) d3Down = { x: e.clientX, y: e.clientY };
-    };
-    const d3PointerMove = (e: PointerEvent) => {
-      if (!d3Down) return;
-      if (!(e.buttons & 1)) { d3Down = null; return; } // button no longer held
-      if (Math.hypot(e.clientX - d3Down.x, e.clientY - d3Down.y) > 4) {
-        d3Down = null;
-        releaseCamera();
-      }
-    };
-    const d3PointerUp = () => { d3Down = null; };
-    // wheel = the user takes zoom back mid-approach (passive: never blocks
-    // the map's own wheel zoom — we only stop DRIVING zoom against it)
-    const apCancelWheel = () => { camApproachRef.current = null; };
-    d3Canvas.addEventListener("wheel", apCancelWheel, { passive: true });
-    d3Canvas.addEventListener("pointerdown", d3PointerDown);
-    d3Canvas.addEventListener("pointermove", d3PointerMove);
-    d3Canvas.addEventListener("pointerup", d3PointerUp);
-    const d3Detach = () => {
-      d3Canvas.removeEventListener("wheel", apCancelWheel);
-      d3Canvas.removeEventListener("pointerdown", d3PointerDown);
-      d3Canvas.removeEventListener("pointermove", d3PointerMove);
-      d3Canvas.removeEventListener("pointerup", d3PointerUp);
-    };
-
     if (!enabled["orbital_sats"]) {
       teardown();
       setStatus("orbital_sats", "off");
-      // LEAK FIX (stability audit 2026-07-20): the smooth-follow rAF, the
-      // dragstart release, and the D3 pointer/wheel listeners are installed
-      // ABOVE this gate — the old bare return leaked one perpetual rAF loop
-      // + listener set per disabled-path run, and sats-off is the DEFAULT
-      // (every /data mount leaked one). Clean them in THIS run — a returned
-      // cleanup would only fire on the next dep change, too late.
+      // LEAK FIX (stability audit 2026-07-20): the follow is registered ABOVE
+      // this gate and sats-off is the DEFAULT, so it is unregistered in THIS
+      // run — a returned cleanup would only fire on the next dep change.
       stopSmoothFollow();
-      try { map.off("dragstart", releaseCamera); } catch {}
-      d3Detach();
       return;
     }
 
@@ -8620,7 +8498,9 @@ export default function DataMapPage() {
       const layer = satLayerRef.current;
       if (!layer) return;
       const camKm = cameraAltitudeKmFromMap(map); // null → lodOpacity fails OPEN (visible)
-      const op = lodOpacity(orbitalLodRef.current ?? ORBITAL_LOD_FALLBACK, camKm);
+      // a locked craft is on screen whatever the camera's height (looking at
+      // the ground spot from low down, or flying low itself): never fade it
+      const op = satFollowRef.current?.lockMode ? 1 : lodOpacity(orbitalLodRef.current ?? ORBITAL_LOD_FALLBACK, camKm);
       if (op === lodLastOpacity) return;
       lodLastOpacity = op;
       layer.setGlobalOpacity(op);
@@ -8812,7 +8692,7 @@ export default function DataMapPage() {
     // B3: rate changes re-assert the worker drive mode live
     const offSimClock = subscribeSimClock(applySatDrive);
 
-    return () => { stopSmoothFollow(); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); map.off("dragstart", releaseCamera); d3Detach(); stopLoad(); teardown(); };
+    return () => { stopSmoothFollow(); offSimClock(); stopSatWarpTimer(); map.off("move", applyLod); map.off("resize", applyLod); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
@@ -9085,10 +8965,9 @@ export default function DataMapPage() {
       // ── ORBITAL O5 slice 1 + O6-1: FOLLOW — only with an honest live
       // position this tick; the focus persists until the card's ✕. ──
       if (t && s) {
-        satFollowRef.current = { index, noradId: g.noradId, name: g.name ?? null, lockMode: "sat" };
+        satFollowRef.current = { index, noradId: g.noradId, name: g.name ?? null, lockMode: null };
         satRepushRef.current?.(); // FOLLOW SOLO takes effect THIS frame — the rest of the sky hides
         setSatFollowing(true); // shows the follow-tools cluster
-        setSatLockMode("sat");
         // phone (live report round 9): the layers panel covers ~half the
         // viewport — a correctly-centered craft hides behind it. Locking
         // on closes the panel so the real center is visible (same gesture
@@ -9100,26 +8979,8 @@ export default function DataMapPage() {
           const arcPts = sampleOrbitArc(g, Date.now());
           satArcLayerRef.current?.setArcs(arcPts ? [{ pts: arcPts, color: [1.0, 0.82, 0.4, 0.85] }] : null);
         } catch { satArcLayerRef.current?.setArcs(null); }
-        // zoom to FRAME the object — by its ALTITUDE, not just class (live
-        // bug: Cluster II's ~119,000 km apogee is unframeable at the GEO
-        // zoom; super-high objects need the camera to back OUT so the
-        // craft appears above the globe). ALWAYS center.
-        try {
-          const altKmNow = s.altMeters / 1000;
-          const cur = map.getZoom() ?? 0;
-          // FRAMING FROM ALTITUDE (live report 2026-07-18: far/GEO clicks
-          // zoomed PAST the craft — camera inside the orbit shell, craft
-          // behind it). Camera parks at 2.3x the craft's altitude: in front
-          // of the camera at ANY orbit height. LEO keeps a close floor so
-          // low craft still read big.
-          const frameZoom = zoomForCameraAltitudeKm(
-            Math.max(altKmNow * 2.3, 900), t.latDeg,
-            map.getCanvas()?.height ?? 900,
-            (map as any).getVerticalFieldOfView?.(), map.getPitch?.());
-          const zoom = altKmNow < 3000 ? Math.max(cur, Math.min(frameZoom, 4.3))
-            : Math.max(Math.min(cur, frameZoom), Math.min(frameZoom, 1.0));
-          map.easeTo({ center: [t.lonDeg, t.latDeg], zoom, duration: 1200 });
-        } catch {}
+        // the camera glides to it and stays on it (framing by altitude: craftCamera.zoomFor)
+        lockSat("craft", true);
         // O5-2b: the on-map 3D form — ONLY when the catalog knows the class
         // (unknown class = honest ring-only follow, never a guessed spacecraft)
         const focusForm = sc ? classFormNamed(sc.objectType, sc.rcsSize, g.name ?? sc.name) : null;
@@ -9177,9 +9038,9 @@ export default function DataMapPage() {
           // one place, three working views (human 2026-07-20): Inspect zooms
           // onto the locked craft; Orbit re-frames the follow view; Onboard
           // rides the craft's own viewpoint — all in the live map.
-          { label: "Inspect", primary: true, run: () => inspectCraft() },
-          { label: "Orbit", run: () => orbitCraft() },
-          { label: "Onboard", run: () => onboardCraft() },
+          { label: "Inspect", primary: true, run: () => lockSat("inspect") },
+          { label: "Orbit", run: () => lockSat("orbit") },
+          { label: "Onboard", run: () => lockSat("board") },
         ] : undefined,
         facts: ([
           aps ? { label: "Apogee", value: fmtKm(aps.apogeeKm) } : null,
@@ -9202,7 +9063,7 @@ export default function DataMapPage() {
           ageDays != null ? "Element-set age above: orbit uncertainty grows with age." : null,
           aps ? "Apogee/perigee/speed are derived from the catalogued elements (two-body a·(1±e), vis-viva) — stated derivations, not measured downlink values." : null,
           t
-            ? "FOLLOWING — the camera tracks this object as it moves (updates each second). Drag to look elsewhere: the focus and orbit track stay until you close this card (✕)."
+            ? "FOLLOWING: the camera stays on this object as it moves. Drag to turn and tilt around it, pinch or scroll to zoom, two fingers (or right-drag) to slide it, double tap to centre. Tap \"sat lock\" to let go; the orbit track stays until you close this card (✕)."
             : "No live position this tick (incomplete or decayed elements, or filtered out by a group chip) — identity only, nothing followed.",
           t ? "Orbit track shown: one full period, SGP4-propagated from the epoch elements — the real path, not a drawn ellipse." : null,
           t && realLabel
@@ -17740,12 +17601,10 @@ export default function DataMapPage() {
           // UNBREAKABLE FOLLOW (round 16): aircraft follow now SURVIVES
           // pans — the rig re-locks center to the plane next frame, so a
           // pan is a no-op instead of a follow-killer. Sat conventions
-          // unchanged: a guided approach cancels; the sat GROUND lock
-          // hands the camera back; the SAT lock + focus survive (O6-1).
-          camApproachRef.current = null;
-          const f = satFollowRef.current;
-          if (f && f.lockMode === "ground") { f.lockMode = null; setSatLockMode(null); }
+          // unchanged: the lock + focus survive (O6-1).
+          // (a locked satellite never gets here: the cluster drives its camera)
         }}
+        craftCamera={() => { const h = craftCamRef.current; return h?.active ? h.cam : null; }}
         followTarget={() => {
           // per-frame follow target — the SAME position the marker/tag
           // shows: glided live fix, or the replay sample under the playhead.
@@ -18803,42 +18662,27 @@ export default function DataMapPage() {
           </button>
           {!satToolsMin && (
             <>
-              <button className={`vt-satfinder-chip${satLockMode === "sat" ? " vt-satfinder-chip-on" : ""}`}
-                      title="Pin the camera to the CRAFT — rotate/tilt/zoom orbit it while it stays centered, until unpressed"
-                      onClick={() => {
-                        const f = satFollowRef.current;
-                        const next = satLockMode === "sat" ? null : "sat";
-                        if (f) f.lockMode = next;
-                        setSatLockMode(next);
-                      }}>
-                ◉ sat lock
-              </button>
-              <button className={`vt-satfinder-chip${satLockMode === "ground" ? " vt-satfinder-chip-on" : ""}`}
-                      title="Pin the camera to the point on the ground below it (a drag releases)"
-                      onClick={() => {
-                        const f = satFollowRef.current;
-                        const next = satLockMode === "ground" ? null : "ground";
-                        if (f) f.lockMode = next;
-                        setSatLockMode(next);
-                      }}>
-                ⌖ ground lock
-              </button>
-              <button className="vt-satfinder-chip" title="Zoom in on the object"
-                      onClick={() => {
-                        const t = followTarget(satLayerRef.current?.getPositions() ?? null, satFollowRef.current?.index ?? -1);
-                        const m = mapRef.current;
-                        camApproachRef.current = null; // ± takes zoom back from a guided approach
-                        if (t && m) try { m.easeTo({ center: [t.lonDeg, t.latDeg], zoom: Math.min((m.getZoom() ?? 0) + 1, 9), duration: 500 }); } catch {}
-                      }}>
+              {([
+                ["sat", "craft", "◉ sat lock", "Keep the satellite in view: drag turns and tilts around it, pinch or scroll zooms. Tap again to let go"],
+                ["ground", "ground", "⌖ ground lock", "Keep the point under it in view instead. Tap again to let go"],
+                ["board", "board", "◎ onboard", "Look out from the satellite: drag to look around, pinch or scroll to zoom. Tap again to go back to it"],
+              ] as const).map(([lock, kind, label, title]) => (
+                <button key={lock} className={`vt-satfinder-chip${satLockMode === lock ? " vt-satfinder-chip-on" : ""}`}
+                        aria-pressed={satLockMode === lock} title={title}
+                        onClick={() => {
+                          if (satLockMode !== lock) lockSat(kind);
+                          else if (lock === "board") lockSat("orbit"); // getting off lands you beside it
+                          else craftCamRef.current?.release();
+                        }}>
+                  {label}
+                </button>
+              ))}
+              <button className="vt-satfinder-chip" title="Zoom in" aria-label="Zoom in on the satellite"
+                      disabled={!satLockMode} onClick={() => craftCamRef.current?.cam.zoomBy(-Math.LN2)}>
                 +
               </button>
-              <button className="vt-satfinder-chip" title="Zoom out"
-                      onClick={() => {
-                        const t = followTarget(satLayerRef.current?.getPositions() ?? null, satFollowRef.current?.index ?? -1);
-                        const m = mapRef.current;
-                        camApproachRef.current = null; // ± takes zoom back from a guided approach
-                        if (t && m) try { m.easeTo({ center: [t.lonDeg, t.latDeg], zoom: Math.max((m.getZoom() ?? 0) - 1, 1.2), duration: 500 }); } catch {}
-                      }}>
+              <button className="vt-satfinder-chip" title="Zoom out" aria-label="Zoom out from the satellite"
+                      disabled={!satLockMode} onClick={() => craftCamRef.current?.cam.zoomBy(Math.LN2)}>
                 −
               </button>
               <button className={`vt-satfinder-chip${showNadir ? " vt-satfinder-chip-on" : ""}`}
@@ -19248,7 +19092,7 @@ export default function DataMapPage() {
               {(detail.actions ?? []).map((a) => (
                 <button key={a.label}
                         className={`vt-card-actbtn${a.primary ? " vt-card-actbtn-primary" : ""}`}
-                        onClick={a.run}>
+                        onClick={() => { a.run(); if (cardFull) setDetailMin(true); }}>{/* they all change the map: a phone's full-page card steps aside to show it */}
                   {a.label}
                 </button>
               ))}

@@ -2551,7 +2551,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    the left column with the detail card (the two were stacking). */
 .vt-sat-tools {
   position: absolute; z-index: 12; /* above the detail card — never buried */
-  left: 50%; transform: translateX(-50%); bottom: 84px;
+  left: 50%; transform: translateX(-50%); bottom: 12px; /* under the Legend's own line (64px up), never behind it */
   display: flex; align-items: center; gap: 4px;
   padding: 4px 6px; border-radius: 10px;
   background: var(--surface-1, rgba(10, 16, 28, 0.86));
@@ -2562,7 +2562,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-sat-tools:active { cursor: grabbing; }
 @media (max-width: 639px) {
   /* phone: the detail card is a bottom sheet — keep the cluster clear of it */
-  .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; }
+  .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; flex-wrap: wrap; max-width: calc(100% - 72px); }
 }
 .vt-sat-tools-min { padding: 2px; }
 .vt-sat-tools-grip {

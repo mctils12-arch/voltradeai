@@ -1,0 +1,350 @@
+// Run: npx tsx --test client/src/lib/orbital/craftCamera.test.ts
+//
+// The satellite camera end to end without a browser: the real controller, the real gesture binder, the real
+// writer and the installed MapLibre's own globe transform, 60 frames a second, with a craft moving at its real
+// orbital speed. Every check asks where the craft is DRAWN. The July checks read the camera's own numbers
+// (centre, height) and passed while the satellite was off the screen.
+import { test, beforeEach, after } from "node:test";
+import assert from "node:assert/strict";
+import { FrameLoop } from "../../render/frameCore";
+import { CraftCamera, carryBearing, PAN_MARGIN_PX, type CraftFrame } from "./craftCamera";
+import { CraftCameraWriter, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
+import { CraftCameraHost } from "./craftCameraHost";
+import { projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
+import { fromVec, frameAt, type Craft, type Vec } from "./craftPose";
+
+import { GlobeTransform, LngLat, type TestTransform } from "./mapTransformForTests";
+
+beforeEach(() => setGlobeCenterElevationActive(false));
+after(() => setGlobeCenterElevationActive(false));
+
+const DESK = { w: 1440, h: 900 }, PHONE = { w: 412, h: 915 };
+const R = 6371.0088;
+
+/** A circular orbit over a turning Earth: real speeds, no SGP4 needed. */
+function orbit(altKm: number, incDeg: number, startDeg = 20) {
+  const n = Math.sqrt(398600.4418 / (R + altKm) ** 3), we = 7.2921159e-5, i = (incDeg * Math.PI) / 180;
+  return (sec: number): Craft => {
+    const u = (startDeg * Math.PI) / 180 + n * sec;
+    const x = Math.cos(u), y = Math.sin(u) * Math.cos(i), z = Math.sin(u) * Math.sin(i), a = we * sec;
+    const ex = x * Math.cos(a) + y * Math.sin(a), ey = -x * Math.sin(a) + y * Math.cos(a);
+    return fromVec([ey * (1 + altKm / R), z * (1 + altKm / R), ex * (1 + altKm / R)] as Vec);
+  };
+}
+const CRAFTS = {
+  "ISS, 420 km": orbit(420, 51.6),
+  "low and fast, 190 km": orbit(190, 42),
+  "polar, over the pole": orbit(700, 98.2, 78),
+  "GPS, 20,200 km": orbit(20200, 55),
+  "geostationary": orbit(35786, 0.05),
+};
+
+type Listener = (e: object) => void;
+/** a fake DOM element: listeners by type, on the element and on window */
+class El {
+  style: Record<string, string> = {}; clientHeight = 900;
+  l = new Map<string, Set<Listener>>();
+  addEventListener(t: string, f: Listener) { (this.l.get(t) ?? this.l.set(t, new Set()).get(t)!).add(f); }
+  removeEventListener(t: string, f: Listener) { this.l.get(t)?.delete(f); }
+  emit(t: string, e: object) { [...(this.l.get(t) ?? [])].forEach((f) => f({ type: t, preventDefault() {}, ...e })); }
+  get count() { let n = 0; this.l.forEach((s) => { n += s.size; }); return n; }
+}
+
+interface Toggle { enable(): void; disable(): void; isEnabled(): boolean }
+type Gestures = Record<"scrollZoom" | "dragPan" | "dragRotate" | "doubleClickZoom" | "touchZoomRotate", Toggle>;
+interface TestMap extends Gestures {
+  transform: TestTransform; clamped: boolean;
+  getMinZoom(): number; getCanvasContainer(): El; stop(): void; jumpTo(): void; fire(t: string): void;
+  setCenterClampedToGround(v: boolean): void; _getTransformForUpdate(): TestTransform; _applyUpdatedTransform(t: TestTransform): void;
+  easeTo?: (o: object) => void; flyTo?: (o: object) => void;
+}
+
+function rig(size: { w: number; h: number }, craftAt: (s: number) => Craft) {
+  const win = new El(); (globalThis as unknown as { window: El }).window = win;
+  const el = new El(); el.clientHeight = size.h;
+  const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 84, renderWorldCopies: false });
+  tr.resize(size.w, size.h); tr.setZoom(3.2); tr.setCenter(new LngLat(-60, 20)); tr.setZoom(3.2);
+  const fired: Record<string, number> = {}; let stops = 0;
+  const handler = () => { let on = true; return { enable() { on = true; }, disable() { on = false; }, isEnabled: () => on }; };
+  const map: TestMap = {
+    transform: tr, getMinZoom: () => 0, getCanvasContainer: () => el,
+    stop() { stops++; }, jumpTo() { throw new Error("jumpTo cancels every gesture in progress (stop -> handlers.stop): the lock must not call it"); },
+    fire(t: string) { fired[t] = (fired[t] ?? 0) + 1; }, setCenterClampedToGround(v: boolean) { map.clamped = v; }, clamped: true,
+    _getTransformForUpdate: () => tr,
+    // MapLibre's own: clone, then apply to the live transform
+    _applyUpdatedTransform(t: TestTransform) { const f = t.clone(); map.transform.apply(f, false); },
+    scrollZoom: handler(), dragPan: handler(), dragRotate: handler(), doubleClickZoom: handler(), touchZoomRotate: handler(),
+  };
+  let ms = 1000;
+  const loop = new FrameLoop(() => ({ now: () => ms, scheduler: { request: () => 1, cancel() {} }, visibility: { isHidden: () => false, subscribe: () => () => {} } }));
+  const cam = new CraftCamera(); cam.springs.forEach((s) => loop.addSpring(s));
+  const writer = new CraftCameraWriter(map as unknown as CameraMap, LngLat);
+  const craft = () => craftAt((ms - 1000) / 1000);
+  let last: CraftFrame | null = null;
+  loop.register(() => { const f = cam.frame(craft(), ms); if (f) { writer.hold(ms); writer.write(f, ms); last = f; } }, 1);
+  const step = (n = 1, each?: (i: number) => void) => { for (let i = 0; i < n; i++) { each?.(i); ms += 1000 / 60; loop.tick(ms); } };
+  const where = () => { const c = craft(); return projectOnGlobe(map.transform, c.lonDeg, c.latDeg, c.altKm * 1000); };
+  const off = () => { const p = where(); return p ? Math.hypot(p.x - size.w / 2, p.y - size.h / 2) : Infinity; };
+  return {
+    el, win, map, cam, writer, loop, step, craft, where, off, fired, stops: () => stops, last: () => last!, now: () => ms, skip: (t: number) => { ms += t; },
+    advance: () => step(1),
+    lock: () => { assert.equal(writer.ready(), true); cam.engage(readPose(map), craft(), "craft", readView(map), ms); },
+    bind: () => bindCraftGestures(map as unknown as CameraMap, cam, () => ms),
+  };
+}
+const touch = (id: number, x: number, y: number) => ({ pointerId: id, pointerType: "touch", button: 0, clientX: x, clientY: y });
+const mouse = (x: number, y: number, o = {}) => ({ pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y, ...o });
+
+for (const [name, at] of Object.entries(CRAFTS)) for (const size of [DESK, PHONE]) {
+  test(`stays dead centre through zoom, turn and tilt while it moves: ${name}, ${size.w}px`, () => {
+    const r = rig(size, at); r.lock(); r.step(120);
+    assert.ok(r.off() < 0.05, `locked: ${r.off()} px off`);
+    const off = r.bind();
+    let worst = 0;
+    const watch = () => { worst = Math.max(worst, r.off()); };
+    // one-finger drag, held for a second in the middle, then a pinch out and in, then a wheel burst
+    r.el.emit("pointerdown", touch(1, 200, 400));
+    r.step(40, (i) => { r.win.emit("pointermove", touch(1, 200 + i * 4, 400 - i * 3)); watch(); });
+    r.step(60, watch);
+    r.step(40, (i) => { r.win.emit("pointermove", touch(1, 360 - i * 2, 283 - i * 2)); watch(); });
+    r.win.emit("pointerup", touch(1, 280, 203));
+    r.step(40, watch);
+    const turned = r.map.transform.pitch;
+    assert.ok(turned > 20, `the drag tilted the view (${turned.toFixed(1)})`);
+    r.el.emit("pointerdown", touch(1, 180, 450)); r.el.emit("pointerdown", touch(2, 230, 450));
+    const z0 = r.last().sizeZoom;
+    r.step(40, (i) => { r.win.emit("pointermove", touch(1, 180 - i * 2, 450)); r.win.emit("pointermove", touch(2, 230 + i * 2, 450)); watch(); });
+    r.win.emit("pointerup", touch(1, 100, 450)); r.win.emit("pointerup", touch(2, 310, 450));
+    r.step(60, watch);
+    assert.ok(r.last().sizeZoom > z0 + 1, `the pinch zoomed (${z0.toFixed(2)} -> ${r.last().sizeZoom.toFixed(2)})`);
+    r.step(50, (i) => { if (i % 5 === 0) r.el.emit("wheel", { deltaY: 100, deltaMode: 0, ctrlKey: false }); watch(); });
+    r.step(120, watch);
+    assert.ok(worst < 0.05, `never left the centre: worst ${worst.toFixed(3)} px`);
+    assert.equal(r.where()!.hidden, false);
+    assert.equal(r.stops(), 1, "MapLibre's stop() ran once, on taking hold, never during a gesture");
+    off();
+  });
+}
+
+test("the range is held in kilometres: a satellite climbing in latitude does not breathe in and out", () => {
+  const r = rig(DESK, orbit(700, 98.2, 40)); r.lock(); r.step(200);
+  const camKm = () => { const c = r.map.transform.cameraPosition, k = r.craft(), u = frameAt(k.lonDeg, k.latDeg).up, h = 1 + k.altKm / R; return Math.hypot(c[0] - u[0] * h, c[1] - u[1] * h, c[2] - u[2] * h) * R; };
+  const a = camKm(), z = r.map.transform.zoom;
+  for (let i = 0; i < 40; i++) { r.skip(12_000); r.step(1); assert.ok(Math.abs(camKm() - a) < 0.5, `range ${a} -> ${camKm()}`); assert.ok(r.off() < 0.05, `off ${r.off()}`); }
+  assert.ok(Math.abs(r.map.transform.zoom - z) > 0.5, "while the map's own zoom number swings with latitude");
+  assert.ok(Math.abs(r.last().sizeZoom - 4.3) < 1e-6);
+});
+
+test("over the pole the ground slides by; it does not spin", () => {
+  const at = orbit(700, 98.2, 70);
+  let b = 0, p = at(0), turnedCompass = 0, prev = 0;
+  for (let s = 1; s < 600; s++) { const c = at(s); b = carryBearing(p, c, b); p = c; const d = ((b - prev + 540) % 360) - 180; turnedCompass += Math.abs(d); prev = b; }
+  assert.ok(turnedCompass > 90, "north itself swings round");
+  // carried direction against the track: constant
+  const track = (s: number) => { const a = at(s), c = at(s + 1), f = frameAt(a.lonDeg, a.latDeg), u = frameAt(c.lonDeg, c.latDeg).up; return (Math.atan2(u[0] * f.east[0] + u[1] * f.east[1] + u[2] * f.east[2], u[0] * f.north[0] + u[1] * f.north[1] + u[2] * f.north[2]) * 180) / Math.PI; };
+  const d0 = track(0), d1 = track(599);
+  assert.ok(Math.abs((((b - d1) - (0 - d0) + 540) % 360) - 180) < 6);
+});
+
+test("a tab left and reopened is right on the first frame", () => {
+  const r = rig(PHONE, CRAFTS["ISS, 420 km"]); r.lock(); r.step(120);
+  r.skip(20 * 60_000); r.step(1);
+  assert.ok(r.off() < 0.05, `${r.off()} px off after twenty minutes away`);
+});
+
+test("pan slides it in the frame and stops at the edge; it never lets go", () => {
+  const r = rig(PHONE, CRAFTS["ISS, 420 km"]); r.lock(); r.step(100); const off = r.bind();
+  r.el.emit("pointerdown", touch(1, 150, 400)); r.el.emit("pointerdown", touch(2, 250, 400));
+  const z = r.last().sizeZoom;
+  r.step(80, (i) => { r.win.emit("pointermove", touch(1, 150 + i * 6, 400 + i * 8)); r.win.emit("pointermove", touch(2, 250 + i * 6, 400 + i * 8)); });
+  r.win.emit("pointerup", touch(1, 0, 0)); r.win.emit("pointerup", touch(2, 0, 0)); r.step(120);
+  const p = r.where()!;
+  assert.ok(Math.abs(p.x - (PHONE.w - PAN_MARGIN_PX)) < 0.5 && Math.abs(p.y - (PHONE.h - PAN_MARGIN_PX)) < 0.5, `at the corner: ${JSON.stringify(p)}`);
+  assert.ok(Math.abs(r.last().sizeZoom - z) < 0.02, "sliding is not zooming");
+  assert.equal(r.cam.mode, "craft");
+  r.el.emit("pointerdown", touch(3, 200, 300)); r.win.emit("pointerup", touch(3, 200, 300)); r.step(5);
+  r.el.emit("pointerdown", touch(3, 202, 301)); r.win.emit("pointerup", touch(3, 202, 301)); r.step(150);
+  assert.ok(r.off() < 0.5, "a double tap brings it back to the middle");
+  off();
+});
+
+test("a pinch with drifting fingers does not nudge the craft or turn the view", () => {
+  const r = rig(PHONE, CRAFTS["ISS, 420 km"]); r.lock(); r.step(100); const off = r.bind();
+  const b = r.map.transform.bearing;
+  r.el.emit("pointerdown", touch(1, 180, 400)); r.el.emit("pointerdown", touch(2, 230, 400));
+  r.step(30, (i) => { r.win.emit("pointermove", touch(1, 180 - i * 2 + i * 0.3, 400 + i * 0.2)); r.win.emit("pointermove", touch(2, 230 + i * 2 + i * 0.3, 400 - i * 0.2)); assert.ok(r.off() < 0.05); });
+  assert.ok(Math.abs(r.map.transform.bearing - b) < 0.3);
+  off();
+});
+
+test("panels: the craft sits in the middle of what they leave free", () => {
+  const r = rig(PHONE, CRAFTS["ISS, 420 km"]); r.lock();
+  const i = insetsFrom({ left: 0, top: 0, right: 412, bottom: 915 }, [{ left: 0, top: 560, right: 412, bottom: 915 }, { left: 10, top: 60, right: 180, bottom: 100 }]);
+  assert.deepEqual(i, { left: 0, top: 0, right: 0, bottom: 355 });
+  r.cam.setInsets(i); r.step(150);
+  assert.ok(Math.abs(r.where()!.y - 280) < 0.5, JSON.stringify(r.where()));
+  assert.deepEqual(insetsFrom({ left: 0, top: 0, right: 1440, bottom: 900 }, [{ left: 1060, top: 60, right: 1420, bottom: 700 }]), { left: 0, top: 0, right: 380, bottom: 0 });
+});
+
+test("Inspect, Orbit, ground lock and on board: the craft (or its ground point) keeps its place through every change", () => {
+  for (const at of [CRAFTS["ISS, 420 km"], CRAFTS.geostationary]) {
+    const r = rig(DESK, at); r.lock(); r.step(120);
+    for (const k of ["inspect", "orbit"] as const) {
+      r.cam.go(k, r.craft(), r.now()); let worst = 0; r.step(150, () => { worst = Math.max(worst, r.off()); });
+      assert.ok(worst < 0.05, `${k}: ${worst}`);
+      const e = projectOnGlobe(r.map.transform, r.craft().lonDeg, r.craft().latDeg, -R * 1000 * 0.999);
+      assert.ok(e, `${k}: the Earth is still ahead of the camera`);
+    }
+    r.cam.go("ground", r.craft(), r.now()); r.step(120);
+    const c = r.craft(), g = projectOnGlobe(r.map.transform, c.lonDeg, c.latDeg, 0)!;
+    assert.ok(Math.hypot(g.x - 720, g.y - 450) < 0.05, "ground lock centres the point underneath");
+    r.cam.go("board", r.craft(), r.now()); r.step(150);
+    const cam = r.map.transform.cameraPosition, h = (Math.hypot(cam[0], cam[1], cam[2]) - 1) * R;
+    assert.ok(Math.abs(h - r.craft().altKm) < 0.1, `on board: camera ${h.toFixed(1)} km up`);
+    assert.equal(r.last().showCraft, false);
+    const off = r.bind(); const f0 = r.last().fovDeg;
+    r.step(30, (i) => { if (i % 3 === 0) r.el.emit("wheel", { deltaY: -120, deltaMode: 0, ctrlKey: false }); }); r.step(90);
+    assert.ok(r.last().fovDeg < f0 / 3, "the wheel is the lens");
+    off();
+    r.cam.go("craft", r.craft(), r.now()); r.step(150);
+    assert.ok(r.off() < 0.05 && Math.abs(r.last().fovDeg - f0) < 0.01, "and back outside");
+  }
+});
+
+test("letting go: same picture, the map's own limits and gestures back, nothing left behind", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]);
+  const listeners = r.win.count + r.el.count;
+  r.lock(); const off = r.bind(); r.step(120);
+  assert.equal(r.map.dragPan.isEnabled(), false); assert.equal(r.el.style.touchAction, "none");
+  r.cam.tiltBy(45); r.step(120);
+  const c = r.craft(), a = projectOnGlobe(r.map.transform, c.lonDeg + 2, c.latDeg, 0)!;
+  r.cam.release(r.now()); off(); r.step(1);
+  assert.equal(r.last().released, true, "a view that meets the ground is handed over in one frame");
+  const b = projectOnGlobe(r.map.transform, c.lonDeg + 2, c.latDeg, 0)!;
+  assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 1, `the ground did not jump: ${JSON.stringify([a, b])}`);
+  assert.equal(r.map.transform.elevation, 0); assert.equal(r.map.clamped, true);
+  assert.equal(r.map.dragPan.isEnabled(), true); assert.equal(r.win.count + r.el.count, listeners);
+  assert.equal(r.map.transform.constrainOverride ?? null, null);
+  const z = r.map.transform.zoom; r.step(30); assert.equal(r.map.transform.zoom, z, "the camera is nobody's after that");
+  // looking past the Earth's edge from far up: glides back to a view the map can hold, never cut
+  const s = rig(DESK, CRAFTS.geostationary); s.lock(); s.step(120); s.cam.tiltBy(60); s.step(200); s.cam.release(s.now());
+  let prev = [...s.map.transform.cameraPosition], jump = 0;
+  s.step(60, () => { const p = [...s.map.transform.cameraPosition]; jump = Math.max(jump, Math.hypot(p[0] - prev[0], p[1] - prev[1], p[2] - prev[2])); prev = p; });
+  assert.ok(jump < 0.4, `camera place jumped ${jump} Earth radii in one frame`); assert.equal(s.cam.active, false);
+});
+
+test("layers that load when the map settles hear about it once a second, not every frame", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(601);
+  assert.ok(r.fired.moveend >= 9 && r.fired.moveend <= 11, `${r.fired.moveend} settles in ten seconds`);
+  assert.ok(r.fired.move >= 600);
+});
+
+// ── the page's side: one owner for the whole lock ───────────────────────────
+
+function hostRig(size: { w: number; h: number }, first: (s: number) => Craft) {
+  const r = rig(size, first);
+  const modes: (string | null)[] = [], flights: string[] = [];
+  const m = r.map;
+  const easeTo = () => { flights.push("easeTo"); }, flyTo = () => { flights.push("flyTo"); };
+  m.easeTo = easeTo; m.flyTo = flyTo;
+  let panels: { left: number; top: number; right: number; bottom: number }[] = [];
+  let at = first;
+  const host = new CraftCameraHost(m as unknown as CameraMap, LngLat, {
+    now: r.now, addSpring: (s) => r.loop.addSpring(s), addFrame: (f) => r.loop.register(f, 1), onMode: (x) => modes.push(x),
+    layout: () => ({ map: { left: 0, top: 0, right: size.w, bottom: size.h }, panels }),
+  });
+  const craft = () => at((r.now() - 1000) / 1000);
+  const run = (n: number) => { for (let i = 0; i < n; i++) { r.advance(); host.frame(craft(), r.now()); } };
+  const off = () => { const c = craft(); const p = projectOnGlobe(m.transform, c.lonDeg, c.latDeg, c.altKm * 1000); return p ? Math.hypot(p.x - size.w / 2, p.y - size.h / 2) : Infinity; };
+  return { r, m, host, modes, flights, craft, run, off, easeTo, flyTo, setPanels: (p: typeof panels) => { panels = p; }, setCraft: (f: typeof first) => { at = f; } };
+}
+
+test("the lock takes the gestures when it starts and gives everything back however it ends", () => {
+  for (const how of ["release", "drop"] as const) {
+    const h = hostRig(PHONE, CRAFTS["ISS, 420 km"]);
+    h.host.go("orbit", h.craft()); h.run(120);
+    assert.ok(h.host.active && !h.m.dragPan.isEnabled() && h.off() < 1, "locked: one writer, craft in the middle");
+    h.host[how](); h.run(60);
+    assert.ok(!h.host.active, `${how}: over`);
+    assert.equal(h.m.transform.elevation, 0); assert.equal(h.m.clamped, true);
+    for (const g of ["scrollZoom", "dragPan", "dragRotate", "doubleClickZoom", "touchZoomRotate"]) assert.ok(h.m[g].isEnabled(), `${g} back on`);
+    assert.ok(h.m.easeTo === h.easeTo && h.m.flyTo === h.flyTo, "the map's own flights are its own again");
+    assert.deepEqual(h.modes, ["craft", null]);
+  }
+});
+
+test("going somewhere else ends the lock; a bare tilt from elsewhere does not", () => {
+  const h = hostRig(DESK, CRAFTS["GPS, 20,200 km"]);
+  h.host.go("craft", h.craft()); h.run(90);
+  h.m.easeTo({ pitch: 0, duration: 900 });
+  assert.deepEqual(h.flights, [], "the terrain toggle's tilt must not fight the lock"); assert.ok(h.host.active);
+  h.m.flyTo({ center: [10, 50], zoom: 8 });
+  assert.deepEqual(h.flights, ["flyTo"], "a search hit flies"); assert.ok(!h.host.active, "and the lock let go first");
+});
+
+test("picking another satellite glides from this one, with no jump", () => {
+  const h = hostRig(DESK, CRAFTS["ISS, 420 km"]);
+  h.host.go("orbit", h.craft()); h.run(150);
+  const before = { ...h.m.transform.center, e: h.m.transform.elevation };
+  h.setCraft(CRAFTS["geostationary"]);
+  h.host.go("craft", h.craft(), true); h.run(1);
+  const c = h.m.transform.center;
+  assert.ok(Math.abs(c.lng - before.lng) < 1.5 && Math.abs(c.lat - before.lat) < 1.5, "first frame is still where it was");
+  h.run(240); assert.ok(h.off() < 1, `the new one is in the middle (${h.off()})`);
+});
+
+test("the craft sits in the middle of what a panel leaves free", () => {
+  const h = hostRig(DESK, CRAFTS["ISS, 420 km"]);
+  h.setPanels([{ left: 12, top: 60, right: 392, bottom: 800 }]);
+  h.host.go("orbit", h.craft()); h.run(240);
+  const c = h.craft(), p = projectOnGlobe(h.m.transform, c.lonDeg, c.latDeg, c.altKm * 1000)!;
+  assert.ok(Math.abs(p.x - (392 + 1440) / 2) < 1, `x ${p.x}`);
+});
+
+test("no position for a moment: the view stays in hand", () => {
+  const h = hostRig(PHONE, CRAFTS["ISS, 420 km"]);
+  h.host.go("orbit", h.craft()); h.run(120);
+  const z = h.m.transform.zoom; h.host.cam.zoomBy(-0.7);
+  for (let i = 0; i < 60; i++) { h.r.advance(); h.host.frame(null, h.r.now()); }
+  assert.ok(h.m.transform.zoom > z + 0.8, "zoom still answers");
+});
+
+test("a quick drag that arrives as one big move still turns the view", () => {
+  const h = hostRig(DESK, CRAFTS["ISS, 420 km"]);
+  h.host.go("orbit", h.craft()); h.run(150);
+  const b = h.m.transform.bearing;
+  h.r.el.emit("pointerdown", mouse(700, 200)); h.r.win.emit("pointermove", mouse(980, 200)); h.r.win.emit("pointerup", mouse(980, 200));
+  h.run(60);
+  const turned = Math.abs(((h.m.transform.bearing - b + 540) % 360) - 180);
+  assert.ok(turned > 30, `turned ${turned.toFixed(1)} degrees`); assert.ok(h.off() < 1);
+});
+
+test("a glide across the pole still arrives with the compass bearing it left with", () => {
+  const h = hostRig(DESK, () => ({ lonDeg: 150, latDeg: 40, altKm: 420 }));
+  h.host.go("craft", h.craft()); h.run(240);
+  assert.ok(Math.abs(((h.m.transform.bearing + 540) % 360) - 180) < 0.5, `bearing ${h.m.transform.bearing}`);
+});
+
+test("letting go of a high satellite stands back over the ground below it, still in view, inside the map's own limits", () => {
+  for (const name of ["GPS, 20,200 km", "geostationary"]) for (const view of ["orbit", "board"] as const) {
+    const h = hostRig(DESK, CRAFTS[name]);
+    h.host.go(view, h.craft()); h.run(150);
+    h.host.cam.tiltBy(60); h.run(90); // looking past the Earth
+    h.host.leave();
+    let last = [...h.m.transform.cameraPosition], worst = 0;
+    for (let i = 0; i < 90; i++) { h.r.advance(); const c = h.m.transform.cameraPosition; worst = Math.max(worst, Math.hypot(c[0] - last[0], c[1] - last[1], c[2] - last[2])); last = [...c]; }
+    assert.ok(!h.host.active, "it finished by itself");
+    assert.ok(h.m.transform.pitch < 0.01 && h.m.transform.elevation === 0, `${name}: pitch ${h.m.transform.pitch}`);
+    assert.ok(h.m.transform.zoom + Math.log2(1 / Math.cos((h.m.transform.center.lat * Math.PI) / 180)) >= 0, `zoom ${h.m.transform.zoom}`);
+    const c = h.craft(), p = projectOnGlobe(h.m.transform, c.lonDeg, c.latDeg, c.altKm * 1000)!;
+    assert.ok(p && Math.hypot(p.x - DESK.w / 2, p.y - DESK.h / 2) < 30 && !p.hidden, `${name}, ${view}: still on screen ${JSON.stringify(p)}`);
+    assert.ok(worst < 0.6, `no cut: the camera moved at most ${worst.toFixed(2)} Earth radii in a frame`);
+  }
+});
+
+test("a new pick keeps the Earth in the picture whatever tilt the last view had", () => {
+  const h = hostRig(DESK, CRAFTS["GPS, 20,200 km"]);
+  h.host.go("orbit", h.craft()); h.host.cam.tiltBy(80); h.run(150);
+  h.setCraft(CRAFTS["geostationary"]); h.host.go("craft", h.craft(), true); h.run(200);
+  assert.ok(h.m.transform.pitch <= 20.5, `pitch ${h.m.transform.pitch}`);
+});
