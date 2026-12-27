@@ -33,9 +33,9 @@
 .vt-bot-page[data-world="trade"] .vt-bot-kpiv { letter-spacing: -0.01em; }
 .vt-bot-page[data-world="trade"] .vt-bot-kpi .vt-bot-panel .vt-h-dir svg { display: block; }
 /* one thin neutral scrollbar: the standard properties make Chrome on Windows draw arrows */
-.vt-bot-page[data-world="trade"], .vt-bot-page[data-world="trade"] * { scrollbar-width: auto; scrollbar-color: auto; }
-.vt-bot-page[data-world="trade"]::-webkit-scrollbar-thumb, .vt-bot-page[data-world="trade"] *::-webkit-scrollbar-thumb { background: rgba(120, 165, 220, 0.18); }
-.vt-bot-page[data-world="trade"]::-webkit-scrollbar-thumb:hover, .vt-bot-page[data-world="trade"] *::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
+:is(.vt-bot-page[data-world="trade"], .vt-t), :is(.vt-bot-page[data-world="trade"], .vt-t) * { scrollbar-width: auto; scrollbar-color: auto; }
+:is(.vt-bot-page[data-world="trade"], .vt-t)::-webkit-scrollbar-thumb, :is(.vt-bot-page[data-world="trade"], .vt-t) *::-webkit-scrollbar-thumb { background: rgba(120, 165, 220, 0.18); }
+:is(.vt-bot-page[data-world="trade"], .vt-t)::-webkit-scrollbar-thumb:hover, :is(.vt-bot-page[data-world="trade"], .vt-t) *::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
 .vt-bot-page[data-world="trade"] .vt-lookup-box input { font-family: var(--font-body); letter-spacing: 0.02em; }
 
 /* tabs inside a panel: an underline, not a pill */
@@ -60,7 +60,7 @@
 .vt-h-note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--h-quiet); max-width: 68ch; }
 .vt-h-lead { margin: 8px 0 0; font-size: 14px; line-height: 1.55; color: var(--text-primary); max-width: 68ch; }
 .vt-h-body { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: var(--text-secondary); max-width: 68ch; }
-.vt-bot-page[data-touch="true"] .vt-h-key { display: none; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-key { display: none; }
 .vt-h-legal { margin: 20px 0 0; padding-top: 12px; border-top: 1px solid var(--h-rule); font-size: 12px; line-height: 1.5; color: var(--h-quiet); max-width: 80ch; }
 .vt-h-list { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 .vt-h-list > li { padding: 7px 0; border-top: 1px solid rgba(120, 165, 220, 0.07); }
@@ -115,7 +115,7 @@
 .vt-h-explain > summary:hover { color: var(--text-primary); }
 .vt-h-explain p { margin: 6px 0 0; line-height: 1.55; max-width: 68ch; }
 .vt-h-explain b { font-weight: 500; color: var(--text-secondary); }
-.vt-bot-page[data-touch="true"] .vt-h-explain > summary { min-height: 44px; display: flex; align-items: center; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-explain > summary { min-height: 44px; display: flex; align-items: center; }
 
 /* states */
 .vt-h-notice { display: grid; gap: 4px; padding: 12px 0; font-size: 13px; line-height: 1.5; color: var(--h-quiet); }
@@ -147,8 +147,8 @@
 .vt-h-input:focus { outline: none; border-color: var(--accent); }
 .vt-h-field { display: grid; gap: 5px; font-size: 12px; color: var(--h-quiet); min-width: 0; }
 .vt-h-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 12px 16px; align-items: end; }
-.vt-bot-page[data-touch="true"] .vt-h-btn, .vt-bot-page[data-touch="true"] .vt-h-seg > button { min-height: 44px; }
-.vt-bot-page[data-touch="true"] .vt-h-input { min-height: 44px; font-size: 16px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-btn, :is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-seg > button { min-height: 44px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-input { min-height: 44px; font-size: 16px; }
 
 /* tables */
 .vt-h-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
@@ -172,9 +172,9 @@
 .vt-h-spread > p { margin: 2px 0 10px; font-size: 13px; line-height: 1.5; color: var(--text-secondary); }
 
 /* the glossary button and its card */
-.vt-bot-page[data-world="trade"] .tooltip-trigger { width: 14px; height: 14px; margin-left: 6px; border-color: var(--h-rule-strong); background: none; color: var(--h-quiet); font-weight: 500; }
-.vt-bot-page[data-world="trade"] .tooltip-popover { background: #0c1829; border: 1px solid var(--h-rule-strong); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); padding: 14px 16px; animation-duration: 90ms; }
-.vt-bot-page[data-world="trade"] .tooltip-term { font-size: 13px; font-weight: 600; }
-.vt-bot-page[data-world="trade"] .tooltip-row { background: none; padding: 5px 0; border-top: 1px solid var(--h-rule); border-radius: 0; }
-.vt-bot-page[data-world="trade"] .tooltip-row-label { font-weight: 500; }
+:is(.vt-bot-page[data-world="trade"], .vt-t) .tooltip-trigger { width: 14px; height: 14px; margin-left: 6px; border-color: var(--h-rule-strong); background: none; color: var(--h-quiet); font-weight: 500; }
+:is(.vt-bot-page[data-world="trade"], .vt-t) .tooltip-popover { background: #0c1829; border: 1px solid var(--h-rule-strong); border-radius: 8px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); padding: 14px 16px; animation-duration: 90ms; }
+:is(.vt-bot-page[data-world="trade"], .vt-t) .tooltip-term { font-size: 13px; font-weight: 600; }
+:is(.vt-bot-page[data-world="trade"], .vt-t) .tooltip-row { background: none; padding: 5px 0; border-top: 1px solid var(--h-rule); border-radius: 0; }
+:is(.vt-bot-page[data-world="trade"], .vt-t) .tooltip-row-label { font-weight: 500; }
 @media (max-width: 400px) { .vt-bot-page[data-world="trade"] .vt-bot-tabs { gap: 12px; } }

@@ -32,6 +32,16 @@ def test_all_sources_keep_the_original_weights():
 
 
 def test_the_scan_the_bot_reads_is_unchanged():
-    scan = SRC[SRC.index("The one entry point behind"):]
-    assert re.search(r"_sent = get_sentiment\(ticker_symbol\)", scan)
-    assert "rescore_sentiment" not in scan
+    # analyze.py <SYMBOL> --mode=scan (bot_engine.py, server/bot.ts) and the daemon
+    # share analyze_ticker with the page: only the page's own run may rescore.
+    assert SRC.count("rescore_sentiment(") == 2  # the definition and one call
+    assert "if PAGE_READ:\n            sentiment_data = rescore_sentiment(sentiment_data)" in SRC
+    assert re.findall(r"^\s*PAGE_READ = (.*)$", SRC, re.M) == ["False", '"--mode=scan" not in sys.argv']
+    assert SRC.index('"--mode=scan" not in sys.argv') > SRC.index('if __name__ == "__main__":')
+    for bot_file in ("voltrade_daemon.py", "bot_engine.py", "instrument_selector.py"):
+        assert "PAGE_READ" not in open(bot_file, encoding="utf-8").read()
+
+
+def test_imported_by_the_daemon_it_is_not_a_page_read():
+    import analyze
+    assert analyze.PAGE_READ is False

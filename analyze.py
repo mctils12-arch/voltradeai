@@ -1015,8 +1015,8 @@ def rescore_sentiment(sentiment):
     Score the page's sentiment from the sources that answered, at the same
     relative weights. With none, the score is 50 and says so.
 
-    Only the full page read calls this. `--mode=scan`, which the bot reads,
-    keeps get_sentiment's own score, so nothing the bot sees changes.
+    Only the page's read calls this (PAGE_READ). The bot's
+    `--mode=scan` and the daemon keep get_sentiment's own score.
     """
     got = sentiment.get("sources") or {}
     parts = []
@@ -1966,6 +1966,12 @@ def compute_relative_strength(hist, spy_hist=None):
 
 # ── Main analysis ──────────────────────────────────────────────────────────────
 
+# True only while this file runs as the website's own read, which is the command
+# line without --mode=scan (the __main__ block sets it). The bot's --mode=scan and
+# the daemon leave it False and get what they always got.
+PAGE_READ = False
+
+
 def analyze_ticker(ticker_symbol):
     import yfinance as yf
     import time
@@ -2372,7 +2378,9 @@ def analyze_ticker(ticker_symbol):
 
     # ── Module 1: Sentiment ──────────────────────────────────────────────────
     try:
-        sentiment_data = rescore_sentiment(get_sentiment(ticker_symbol))
+        sentiment_data = get_sentiment(ticker_symbol)
+        if PAGE_READ:
+            sentiment_data = rescore_sentiment(sentiment_data)
     except Exception:
         sentiment_data = {
             "score": 50, "signal": "Neutral", "bull_pct": 50.0,
@@ -2728,6 +2736,7 @@ if __name__ == "__main__":
     else:
         try:
             # A6 (2026-11-03): the same function the daemon's analyze_ticker route runs.
+            PAGE_READ = "--mode=scan" not in sys.argv
             print(json.dumps(analyze_ticker_rpc(cmd)))
         except Exception as e:
             print(json.dumps({"error": str(e)}))

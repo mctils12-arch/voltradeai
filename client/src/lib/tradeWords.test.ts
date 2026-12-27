@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { actionWords, dayWords, earningsPlay, flagWords, plainWords, signalWords, stripPictographs, whatToDo } from "./tradeWords";
+import { actionWords, dayWords, earningsPlay, flagWords, plainWords, signalWords, spreadAgainstRead, stripPictographs, whatToDo } from "./tradeWords";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const py = readFileSync(path.join(root, "analyze.py"), "utf8");
@@ -76,4 +76,16 @@ test("dayWords writes ISO days as people do and leaves everything else alone", (
   assert.equal(dayWords("2027-01-15", 2026), "Jan 15, 2027");
   assert.equal(dayWords("2026-13-01", 2026), "2026-13-01");
   assert.equal(dayWords(null), "");
+});
+
+test("a top scored spread that leans the other way from the read says so", () => {
+  // composite_score takes no direction, so BUY PUTS can sit above a bull call spread
+  assert.match(py, /def composite_score\(iv_edge, baq, prob_profit, risk_reward\):/, "if direction joins the score, this note has to go");
+  assert.match(spreadAgainstRead("BUY PUTS", "Bull Call Spread")!, /gains if the stock holds up or rises/);
+  assert.match(spreadAgainstRead("BUY CALLS", "Bear Put Spread")!, /gains if the stock stays low or falls/);
+  assert.match(spreadAgainstRead("BUY STOCK", "Iron Condor")!, /gains if the stock stays in a range/);
+  assert.equal(spreadAgainstRead("BUY PUTS", "Bear Put Spread"), null);
+  assert.equal(spreadAgainstRead("BUY CALL SPREAD", "Bull Call Spread"), null);
+  assert.equal(spreadAgainstRead("SELL PREMIUM", "Bull Call Spread"), null, "a read with no direction is not contradicted");
+  assert.equal(spreadAgainstRead(null, undefined), null);
 });

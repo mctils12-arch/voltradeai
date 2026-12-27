@@ -32,7 +32,7 @@
 .vt-h-combo-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 4px 10px; color: var(--text-primary); cursor: pointer; }
 .vt-h-combo-list > div:hover { background: rgba(120, 165, 220, 0.12); }
 .vt-h-combo-list > div > span:last-child { color: var(--h-quiet); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.vt-bot-page[data-touch="true"] .vt-h-combo-list > div { min-height: 44px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-combo-list > div { min-height: 44px; }
 
 /* realized trades: a labelled block of fields per trade, a table when every
    column fits, so no field is ever reached by scrolling sideways */
