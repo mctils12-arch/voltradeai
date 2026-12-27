@@ -421,6 +421,14 @@ export function latestContracts(): { at: number; txns: ContractTxn[] } | null {
   return cache;
 }
 
+/** The `n` largest contract actions by size, a large cut (negative amount)
+ *  counted by its size too. The route sends these and the page calls them the
+ *  largest: before 2026-12-27 it sent the first 500 held, which after a restart
+ *  is the archive's order, not size. The held list is not reordered. */
+export function largestContracts<T extends { amt: number }>(txns: readonly T[], n: number): T[] {
+  return txns.slice().sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt)).slice(0, n);
+}
+
 const SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json";
 let tickerMapCache: { at: number; map: Map<string, string> } | null = null;
 

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  ageLabel, changeLine, companyTitle, conceptLabel, conceptRows, factRows, fmtAmount, fmtPct, periodLabel, periodOrder,
+  ageLabel, amountPair, changedNumbers, changeLine, companyTitle, conceptLabel, conceptRows, factRows, fmtAmount, fmtPct, periodLabel, periodOrder, periodWithEnd,
   revisionPct, runLine, type FundamentalsPayload,
 } from "./fundamentalsView";
 
@@ -16,8 +16,8 @@ const run = (over: Record<string, unknown> = {}) => ({
 });
 
 test("a period reads as a person would say it", () => {
-  assert.equal(periodLabel("CY2026Q3"), "Q3 2026");
-  assert.equal(periodLabel("CY2026Q3I"), "end of Q3 2026");
+  assert.equal(periodLabel("CY2026Q3"), "calendar Q3 2026");
+  assert.equal(periodLabel("CY2026Q3I"), "calendar Q3 2026 balance");
   assert.equal(periodLabel("CY2025"), "year 2025");
   assert.equal(periodLabel("odd"), "odd");
   assert.ok(periodOrder("CY2026Q1") > periodOrder("CY2025"));
@@ -88,10 +88,40 @@ test("a company's numbers are grouped by concept, newest period first", () => {
     { tag: "NetIncomeLoss", label: "Net income", unit: "USD", period: "CY2026Q3", end: "2026-09-26", val: 2, filing: "f3" },
   ] };
   assert.deepEqual(factRows(c, CONCEPTS).map((r) => [r.label, r.period, r.amount]), [
-    ["Net income", "Q3 2026", "$2"], ["Net income", "Q2 2026", "$1"], ["Total assets", "end of Q3 2026", "$404.5B"],
+    ["Net income", "calendar Q3 2026", "$2"], ["Net income", "calendar Q2 2026", "$1"], ["Total assets", "calendar Q3 2026 balance", "$404.5B"],
   ]);
   assert.equal(companyTitle(c), "Apple Inc. (AAPL)");
   assert.equal(companyTitle({ cik: 5, name: null, loc: null, ticker: null, facts: [] }), "CIK 5");
   assert.equal(conceptLabel("Assets", CONCEPTS), "Total assets");
   assert.equal(conceptLabel("Other", CONCEPTS), "Other");
+});
+
+test("a period with its end date names that date, not the end of a calendar quarter still running", () => {
+  assert.equal(periodWithEnd("CY2026Q4I", "2026-11-30"), "balance on 2026-11-30");
+  assert.equal(periodWithEnd("CY2026Q4", "2026-11-30"), "three months to 2026-11-30");
+  assert.equal(periodWithEnd("CY2025", "2025-09-30"), "year to 2025-09-30");
+  assert.equal(periodWithEnd("CY2026Q4I", ""), "calendar Q4 2026 balance");
+  for (const p of ["CY2026Q4", "CY2026Q4I"]) assert.doesNotMatch(periodLabel(p), /end of/);
+});
+
+test("a change is never printed as 0.00%, and two amounts that round alike are written in full", () => {
+  assert.equal(fmtPct(revisionPct(404548000000, 404549000000)), "+0.0002%");
+  assert.equal(fmtPct(revisionPct(1000000, 999960)), "-0.004%");
+  assert.equal(fmtPct(0.0049), "+0.005%");
+  assert.equal(fmtPct(0.005), "+0.01%");
+  assert.equal(fmtPct(1e-9), "under 0.000001%");
+  assert.deepEqual(amountPair(404548000000, 404549000000, "USD"), ["$404,548,000,000", "$404,549,000,000"]);
+  assert.deepEqual(amountPair(-14532182000, -14532183000, "shares"), ["-14,532,182,000 shares", "-14,532,183,000 shares"]);
+  assert.deepEqual(amountPair(455000000, 456000000, "USD"), ["$455.0M", "$456.0M"]);
+  assert.deepEqual(amountPair(null, 5, "USD"), ["—", "$5"]);
+});
+
+test("an entry whose number stayed the same is not listed as a changed number, and is counted", () => {
+  const r = (val: number | null, prev_val: number | null) => ({
+    seen: "2026-12-26T07:00:00Z", tag: "Assets", period: "CY2026Q3I", cik: 1, name: null, ticker: null, end: "2026-09-30",
+    val, prev_val, unit: "USD", filing: "f", prev_filing: null,
+  });
+  const out = changedNumbers([r(5, 5), r(5, 4), r(7, 7), r(0, 3)]);
+  assert.deepEqual(out.changed.map((x) => [x.prev_val, x.val]), [[4, 5], [3, 0]]);
+  assert.equal(out.sameNumber, 2);
 });

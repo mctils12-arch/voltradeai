@@ -6,15 +6,18 @@
 // Data: /api/data/attention (today's live ranked seed panel, computed at
 // poll time) + /api/data/attention/history (market-wide seed-total trend,
 // and on demand a single ticker's view series from the day archive). RAW
-// attention PROXY — NOT a signal; spike/z-score claims stay gate-locked
-// until gate 2 (attention-spikes-lead-volume) is attempted. GATE 1 (DATA)
-// PASSED 2026-08-18 — see the in-page note below and
-// scripts/wikiattention_gate1.ts.
-import { useEffect, useMemo, useState } from "react";
+// view counts only: the interpreted reading (spikes, and what followed them)
+// is #/data/wiki-attention-signal. What the page says about testing follows
+// datacore/signal_ladder.json's wikimedia_pageviews_attention entry: the
+// volume finding passed its test (gate 2), both trading rules built on it
+// failed theirs (gate 3).
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Eye, Search } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { scrollToDetails } from "@/lib/scrollToDetails";
 
 interface TickerRow { ticker: string; article: string; views: number; }
-interface Today { date: string; symbols?: number; count?: number; seed_size?: number; tickers: TickerRow[]; }
+interface Today { date: string; symbols?: number; count?: number; seed_size?: number; tickers?: TickerRow[]; warming_up?: boolean; }
 interface TrendPoint { date: string; tickers: number; total_views: number; }
 interface TickerPoint { date: string; views: number; }
 
@@ -23,7 +26,7 @@ const fmt = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleStr
 /** Minimal inline sparkline — mirrors shortvol.tsx's, no charting dependency. */
 function Sparkline({ points, width = 240, height = 40 }: { points: Array<number | null>; width?: number; height?: number }) {
   const vals = points.map((v, i) => (v == null ? null : { i, v })).filter((p): p is { i: number; v: number } => p != null);
-  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">not enough history yet</div>;
+  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">Not enough history yet</div>;
   const lo = Math.min(...vals.map((p) => p.v));
   const hi = Math.max(...vals.map((p) => p.v));
   const span = hi - lo || 1;
@@ -39,49 +42,31 @@ function Sparkline({ points, width = 240, height = 40 }: { points: Array<number 
 }
 
 export default function AttentionView({ onBack }: { onBack: () => void }) {
-  const [today, setToday] = useState<Today | null>(null);
-  const [trend, setTrend] = useState<TrendPoint[]>([]);
-  const [error, setError] = useState(false);
+  const live = useFeed<Today>("/api/data/attention");
+  const hist = useFeed<{ trend?: TrendPoint[] }>("/api/data/attention/history?days=60");
+  const today = live.warming ? null : live.data;
+  const trend = useMemo(() => hist.data?.trend ?? [], [hist.data]);
   const [query, setQuery] = useState("");
-  const [tickerResult, setTickerResult] = useState<{ ticker: string; article: string | null; series: TickerPoint[]; note?: string } | null>(null);
-  const [tickerLoading, setTickerLoading] = useState(false);
+  const [asked, setAsked] = useState<string | null>(null);
+  const lookup = useFeed<{ article?: string | null; series?: TickerPoint[] }>(
+    asked ? `/api/data/attention/history?ticker=${encodeURIComponent(asked)}&days=90` : null,
+  );
+  const series = lookup.data?.series ?? [];
+  const article = lookup.data?.article ?? null;
+  const resultRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const [live, hist] = await Promise.all([
-          fetch("/api/data/attention").then((r) => r.json()),
-          fetch("/api/data/attention/history?days=60").then((r) => r.json()),
-        ]);
-        if (stop) return;
-        if (!live.warming_up) setToday({ date: live.date, count: live.count, seed_size: live.seed_size, tickers: live.tickers || [] });
-        setTrend(hist.trend || []);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
-
-  const lookupTicker = async (e?: React.FormEvent) => {
+  const lookupTicker = (e?: React.FormEvent) => {
     e?.preventDefault();
-    const t = query.trim();
+    const t = query.trim().toUpperCase();
     if (!t) return;
-    setTickerLoading(true);
-    try {
-      const r = await fetch(`/api/data/attention/history?ticker=${encodeURIComponent(t)}&days=90`);
-      const d = await r.json();
-      setTickerResult({ ticker: d.ticker || t.toUpperCase(), article: d.article ?? null, series: d.series || [], note: d.note });
-    } catch {
-      setTickerResult({ ticker: t.toUpperCase(), article: null, series: [], note: "lookup failed — try again" });
-    } finally {
-      setTickerLoading(false);
-    }
+    if (t === asked) lookup.retry(); else setAsked(t);
   };
 
+  // the answer opens under the search box, below the fold on a phone
+  useEffect(() => { if (asked && lookup.data) scrollToDetails(resultRef.current, "nearest"); }, [asked, lookup.data]);
+
   const trendVals = useMemo(() => trend.map((t) => t.total_views), [trend]);
-  const ranked = useMemo(() => [...(today?.tickers || [])].sort((a, b) => b.views - a.views), [today]);
+  const ranked = useMemo(() => [...(today?.tickers ?? [])].sort((a, b) => b.views - a.views), [today]);
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Attention proxy (Wikipedia pageviews)">
@@ -89,42 +74,35 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Eye size={16} />
         <div>
-          <div className="vt-filings-title">Attention proxy — Wikipedia pageviews</div>
+          <div className="vt-filings-title">Company attention on Wikipedia</div>
           <div className="vt-filings-sub">
-            daily article views for a curated ticker seed (attention PROXY — NOT a signal, no spike claims) ·{" "}
-            {today ? `${today.count ?? today.tickers.length} of ${today.seed_size ?? today.tickers.length} tickers, ${today.date}` : "loading…"} ·{" "}
-            <a href="https://wikimedia.org/api/rest_v1/" target="_blank" rel="noreferrer">Wikimedia pageviews API <ExternalLink size={11} /></a>
+            How many people read each company's Wikipedia article each day.
+            {today ? ` ${today.count ?? ranked.length} of ${today.seed_size ?? ranked.length} companies reported on ${today.date}.` : ""}{" "}
+            <a href="https://wikimedia.org/api/rest_v1/" target="_blank" rel="noreferrer">Source: Wikimedia pageviews API <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-
-      {!error && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            gate 1 (data ground-truth check, 2026-08-18): pageviews visibly rise around a known,
-            independently-dated event (SEC 8-K earnings filings) on 11 of 11 hand-checked tickers —
-            direction always correct, magnitude ranging 1.06x-3.46x of the trailing baseline. The
-            same check also caught 3 of the 22 seed tickers pointed at the wrong Wikipedia article
-            (a redirect page the pageviews API silently doesn't follow — one of them, AMC, had been
-            serving under 2% of its real article's traffic since this feed launched); corrected.
-            This confirms the DATA plausibly tracks real attention — it does not establish
-            predictive power, which stays gate-locked (gate 2, not attempted).
+            These are plain view counts. In our test, a jump in views for small and mid-size companies was followed by
+            higher trading volume over the next one to five days, even after we left out days with company filings. It said
+            nothing about where the price went, and both trading rules we tried on it failed. See{" "}
+            <a href="#/data/wiki-attention-signal">which companies are jumping now and the test results</a>.
           </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">seed-total views, latest complete day</div>
-              <div className="vt-shortvol-statval">{today ? fmt(trend[trend.length - 1]?.total_views ?? null) : "—"}</div>
+              <div className="vt-shortvol-statlabel">Views of all tracked companies, latest complete day</div>
+              <div className="vt-shortvol-statval">{fmt(trend[trend.length - 1]?.total_views ?? null)}</div>
             </div>
             <div className="vt-shortvol-trendblock">
-              <div className="vt-shortvol-statlabel">last {trend.length || 0} recorded days</div>
-              <Sparkline points={trendVals} />
-              <div className="vt-shortvol-trendnote">
-                {trend.length
-                  ? "one point per day the panel archive holds — grows daily"
-                  : "archive just started; check back after a few days"}
-              </div>
+              <div className="vt-shortvol-statlabel">Daily total{trend.length ? `, last ${trend.length} days` : ""}</div>
+              <FeedBody feed={hist}>
+                <Sparkline points={trendVals} />
+                <div className="vt-shortvol-trendnote">
+                  {trend.length ? "One point for each day we have saved." : "We have only just started saving this. Check back in a few days."}
+                </div>
+              </FeedBody>
             </div>
           </div>
 
@@ -132,36 +110,41 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
             <input
               type="search"
               className="vt-earnings-search"
-              placeholder="Look up a ticker's view history…"
+              placeholder="Look up a ticker, for example GME"
               aria-label="Look up a ticker's pageview history"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="submit" className="vt-filings-filter" disabled={tickerLoading || !query.trim()}>
-              <Search size={13} /> {tickerLoading ? "Searching…" : "Search"}
+            <button type="submit" className="vt-filings-filter" disabled={lookup.loading || !query.trim()}>
+              <Search size={13} /> {lookup.loading ? "Searching…" : "Search"}
             </button>
-            {tickerResult && (
+            {asked && lookup.data && (
               <span className="vt-filings-count">
-                {tickerResult.series.length} day{tickerResult.series.length === 1 ? "" : "s"} for {tickerResult.ticker}
-                {tickerResult.article ? ` (${tickerResult.article})` : ""}
+                {series.length} day{series.length === 1 ? "" : "s"} for {asked}
+                {article ? ` (${article})` : ""}
               </span>
             )}
           </form>
 
-          {tickerResult && (
-            <div className="vt-shortvol-symwrap">
-              {tickerResult.series.length === 0 ? (
-                <div className="vt-filings-state">{tickerResult.note || "no rows for this ticker in the archived window."}</div>
+          {asked && (
+            <div className="vt-shortvol-symwrap" ref={resultRef}>
+              <FeedBody feed={lookup}>
+              {series.length === 0 ? (
+                <div className="vt-filings-state">
+                  {article
+                    ? `We have no view counts saved for ${asked} yet.`
+                    : `We don't track ${asked}. The companies we follow are in the list below.`}
+                </div>
               ) : (
                 <>
-                  <Sparkline points={tickerResult.series.map((p) => p.views)} width={320} height={48} />
+                  <Sparkline points={series.map((p) => p.views)} width={320} height={48} />
                   <div className="vt-filings-tablewrap">
                     <table className="vt-filings-table">
                       <thead>
                         <tr><th>Date</th><th className="num">Views</th></tr>
                       </thead>
                       <tbody>
-                        {[...tickerResult.series].reverse().map((p) => (
+                        {[...series].reverse().map((p) => (
                           <tr key={p.date}>
                             <td data-l="Date">{p.date}</td>
                             <td data-l="Views" className="num">{fmt(p.views)}</td>
@@ -172,14 +155,15 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
                   </div>
                 </>
               )}
+              </FeedBody>
             </div>
           )}
 
           <div className="vt-filings-sub vt-shortvol-topheader">
-            ranked by views, {today?.date || "today"} · curated ticker→article seed, not the full market
+            Most read first{today ? `, ${today.date}` : ""}. This is a short list we chose, not the whole market.
           </div>
-          {!today && <div className="vt-filings-state">Loading today's panel…</div>}
-          {today && ranked.length === 0 && <div className="vt-filings-state">No tickers reported today.</div>}
+          <FeedBody feed={live}>
+          {today && ranked.length === 0 && <div className="vt-filings-state">No view counts have come in for this day yet.</div>}
           {today && ranked.length > 0 && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
@@ -198,8 +182,8 @@ export default function AttentionView({ onBack }: { onBack: () => void }) {
               </table>
             </div>
           )}
+          </FeedBody>
         </div>
-      )}
     </div>
   );
 }

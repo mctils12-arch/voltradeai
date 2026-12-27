@@ -1,29 +1,11 @@
-// UsaspendingContractsView — federal contract awards, #/data/contracts.
-// server/usaSpending.ts (DATA STREAM EXPANSION #4, 2026-07-05) has shipped
-// the API-only route (/api/data/contracts) and a ticker-matched cross-join
-// into the entity dossier's "related contracts" panel since 2026-07-24, but
-// never a dedicated browse view — the same "shipped-data-no-client-page"
-// gap the 2026-08-25 /api/v1 mirror sweep found and flagged as worth its
-// own [PRODUCT] session (research/experiments.md, session #27).
-//
-// HONESTY: this is RAW display only. GATE 1 (recipient->ticker matcher)
-// PASSED 2026-07-24. GATE 2's pre-registered hypothesis (high award/mcap
-// ratio predicts BETTER forward small-cap returns) was REJECTED 2026-08-15
-// — adequately powered, no positive separation at any horizon, and the one
-// nominally-interesting result is WRONG-SIGNED and does not survive
-// Bonferroni (datacore/signal_ladder.json usaspending_contracts entry). A
-// market-cap-matched redesign is filed as a fresh, un-pre-registered
-// candidate in open_questions.md — not promoted from this run. Nothing
-// below implies a signal; it is the same raw feed the rejected hypothesis
-// was tested against.
-//
-// Server floors at |amt| >= $25k and caps the response at the 500 most
-// recent rows (server/routes.ts); this view ranks/searches within that
-// same window, client-side, since the route has no server-side search or
-// history endpoint (unlike cot.tsx's sibling /history route). Reuses the
-// generic .vt-filings-*/.vt-shortvol-* CSS — no new styles.
-import { useEffect, useMemo, useState } from "react";
+// Federal contract awards (#/data/contracts): the largest contract actions of
+// the last few days from USAspending.gov (server/usaSpending.ts). The server
+// sends the 500 largest of what it holds; the counts are worded in
+// lib/contractsView.ts (tested). Reported numbers only.
+import { useMemo, useState } from "react";
 import { ArrowLeft, ExternalLink, Handshake, Search } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { PAGE_ROWS, contractsLine, shownLine } from "@/lib/contractsView";
 
 interface ContractTxn {
   aid: string;
@@ -44,12 +26,9 @@ interface ContractsResponse {
   attribution?: string;
   time?: string;
   count?: number;
-  note?: string;
   warming_up?: boolean;
   contracts?: ContractTxn[];
 }
-
-const TOP_CAP = 100;
 
 const fmtUsd = (n: number | null | undefined) => {
   if (n == null || Number.isNaN(n)) return "—";
@@ -62,26 +41,13 @@ const fmtUsd = (n: number | null | undefined) => {
 };
 
 export default function UsaspendingContractsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<ContractsResponse | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<ContractsResponse>("/api/data/contracts");
+  const data = feed.data;
   const [query, setQuery] = useState("");
   const [matchedOnly, setMatchedOnly] = useState(true);
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/contracts");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
 
-  const rows = useMemo(() => {
+  const matching = useMemo(() => {
     const q = query.trim().toUpperCase();
     return (data?.contracts || [])
       .filter((c) => !matchedOnly || !!c.tkr)
@@ -93,9 +59,9 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
           || (c.ag || "").toUpperCase().includes(q);
       })
       .slice()
-      .sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt))
-      .slice(0, TOP_CAP);
+      .sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt));
   }, [data, query, matchedOnly]);
+  const rows = matching.slice(0, PAGE_ROWS);
 
   const matchedCount = useMemo(
     () => (data?.contracts || []).filter((c) => !!c.tkr).length,
@@ -108,39 +74,27 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Handshake size={16} />
         <div>
-          <div className="vt-filings-title">Federal Contract Awards</div>
+          <div className="vt-filings-title">Federal contract awards</div>
           <div className="vt-filings-sub">
-            USAspending.gov contracts A-D, |amount| ≥ $25K (RAW — GATE 2 hypothesis REJECTED, not a signal) ·{" "}
-            {data && !data.warming_up ? `${data.count ?? rows.length} in window, ${matchedCount} ticker-matched` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
+            Contracts and changes to contracts of $25,000 or more.{" "}
+            {data?.contracts && !feed.warming ? `${contractsLine(data.count ?? data.contracts.length, data.contracts.length, matchedCount)} ` : ""}
             <a href="https://www.usaspending.gov/" target="_blank" rel="noreferrer">USAspending.gov <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — check back shortly.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            GATE 1 (recipient→ticker matcher) PASSED 2026-07-24. GATE 2's pre-registered hypothesis
-            — a high award-value/market-cap ratio predicts BETTER forward small-cap returns — was
-            REJECTED 2026-08-15: adequately powered (n=50 high-ratio, n=43 low-ratio at 5 days), no
-            positive separation at any horizon tested, and the one nominally-interesting result is
-            WRONG-SIGNED and fails the Bonferroni multi-comparison bar. A market-cap-matched
-            redesign is a fresh, un-pre-registered candidate filed separately, not promoted from
-            this run. Everything below is the raw feed that hypothesis was tested against — a
-            listing, not a ranking by predicted impact.
+            This shows the reported numbers. It is not a forecast. We tested whether small companies do better after winning a
+            contract that is large for their size. They did not (August 2026).
           </div>
           <div className="vt-filings-sub">
-            Ticker matching is precision-first: an unmatched recipient carries no ticker and is
-            excluded by the "ticker-matched only" filter below rather than guessed. Dates (rt) are
-            the archive's as-seen date — action_date is the contract's signature date, and DoD/USACE
-            awards in particular publish roughly 90 days after signature, so a recent DoD row here
-            can describe an older commitment. Amounts are this action's obligation only, not the
-            award's lifetime total; a negative amount is a deobligation.
+            A ticker is shown only when the name of the winner, or of its parent, matches a listed company exactly. The date
+            is the day we first saw the award. The Defense Department publishes about 90 days after signing, so a new row can
+            be an older deal. The amount is for this action only, not for the whole contract, and a negative amount means that
+            money was taken back.
           </div>
 
           <form className="vt-filings-filters" onSubmit={(e) => e.preventDefault()}>
@@ -154,17 +108,16 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
             />
             <label className="vt-filings-filter" style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
               <input type="checkbox" checked={matchedOnly} onChange={(e) => setMatchedOnly(e.target.checked)} />
-              Ticker-matched only
+              Listed companies only
             </label>
             <span className="vt-filings-count">
-              {rows.length} shown{rows.length === TOP_CAP ? ` (top ${TOP_CAP} by |amount|)` : ""}
+              {shownLine(rows.length, matching.length)}
             </span>
           </form>
 
-          {!data && <div className="vt-filings-state">Loading latest contract awards…</div>}
-          {data && rows.length === 0 && (
+          {rows.length === 0 && (
             <div className="vt-filings-state">
-              {matchedOnly && !query ? "No ticker-matched contracts in the current archive window." : "No contracts matched this search."}
+              {matchedOnly && !query ? "None of these awards went to a listed company." : "None of these awards match your search."}
             </div>
           )}
 
@@ -173,14 +126,14 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
               <table className="vt-filings-table">
                 <thead>
                   <tr>
-                    <th>Date</th><th>Recipient</th><th>Ticker</th><th>Agency</th>
+                    <th>First seen</th><th>Recipient</th><th>Ticker</th><th>Agency</th>
                     <th className="num">Amount</th><th>Description</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((c) => (
                     <tr key={c.aid + c.rt}>
-                      <td data-l="Date">{c.rt}</td>
+                      <td data-l="First seen">{c.rt}</td>
                       <td data-l="Recipient">{c.pn || c.r || "—"}</td>
                       <td data-l="Ticker">{c.tkr ? <span className="vt-filings-ticker">{c.tkr}</span> : "—"}</td>
                       <td data-l="Agency">{c.ag || "—"}</td>
@@ -192,8 +145,10 @@ export default function UsaspendingContractsView({ onBack }: { onBack: () => voi
               </table>
             </div>
           )}
+          <div className="vt-filings-sub vt-streams-foot">{data.attribution ?? "Source: USAspending.gov, U.S. Department of the Treasury"}.</div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

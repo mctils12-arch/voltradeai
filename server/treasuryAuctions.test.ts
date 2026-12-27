@@ -251,3 +251,16 @@ test("fetchAuctions: rows with results but zero parsed logs SCHEMA DRIFT loudly"
   } finally { console.error = orig; }
   assert.ok(errs.some((e) => e.includes("SCHEMA DRIFT")), "silent degradation is how this went dark for 16 days");
 });
+
+test("parseAuctions: an inflation-protected note is marked by any of the source's own fields; unknown stays null", () => {
+  const mark = (extra: Record<string, unknown>) => parseAuctions([{ ...NOTE_V2, ...extra }], "x")[0].inflation_indexed;
+  assert.equal(mark({}), null, "nothing said either way is null, never false");
+  assert.equal(mark({ inflationIndexSecurity: "Yes" }), true);
+  assert.equal(mark({ inflationIndexSecurity: "No" }), false);
+  assert.equal(mark({ tips: "Yes", inflationIndexSecurity: "" }), true);
+  assert.equal(mark({ type: "TIPS" }), true);
+  assert.equal(mark({ refCpiOnIssueDate: "331.20000", inflationIndexSecurity: "" }), true);
+  assert.equal(parseAuctions([{ ...NOTE_V2, floatingRate: "Yes" }], "x")[0].floating_rate, true);
+  assert.equal(parseAuctions([{ ...NOTE_V2, type: "FRN" }], "x")[0].floating_rate, true);
+  assert.equal(parseAuctions([NOTE_V2], "x")[0].floating_rate, null);
+});

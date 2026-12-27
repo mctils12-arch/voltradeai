@@ -6,11 +6,12 @@
 //
 // Data: /api/data/cot (latest cached week's full market list) +
 // /api/data/cot/history (market-wide trend, market search, or one
-// market's multi-week series). RAW weekly positioning — NOT a signal;
-// positioning-extreme claims stay gate-locked until the archive has
-// trailing history and gate 1 passes.
-import { useEffect, useMemo, useState } from "react";
+// market's multi-week series). Weekly positions as the
+// CFTC reports them; the page claims nothing from them.
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ExternalLink, Scale, Search } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { scrollToDetails } from "@/lib/scrollToDetails";
 
 interface MarketRow {
   code: string;
@@ -20,7 +21,7 @@ interface MarketRow {
   m_money_long: number | null;
   m_money_short: number | null;
 }
-interface Today { report_date: string; count: number; markets: MarketRow[]; }
+interface Today { report_date: string; count: number; markets?: MarketRow[]; warming_up?: boolean; }
 interface TrendPoint { report_date: string; markets: number; total_open_interest: number; }
 interface MarketMatch { code: string; market: string; commodity: string | null; report_date: string; open_interest: number | null; }
 interface MarketPoint { report_date: string; open_interest: number | null; m_money_long: number | null; m_money_short: number | null; m_money_net: number | null; m_money_net_pct_oi: number | null; }
@@ -31,7 +32,7 @@ const pct = (n: number | null | undefined) => (n == null ? "—" : `${(n * 100).
 /** Minimal inline sparkline — mirrors attention.tsx's, no charting dependency. */
 function Sparkline({ points, width = 240, height = 40 }: { points: Array<number | null>; width?: number; height?: number }) {
   const vals = points.map((v, i) => (v == null ? null : { i, v })).filter((p): p is { i: number; v: number } => p != null);
-  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">not enough history yet</div>;
+  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">Not enough history yet</div>;
   const lo = Math.min(...vals.map((p) => p.v));
   const hi = Math.max(...vals.map((p) => p.v));
   const span = hi - lo || 1;
@@ -53,63 +54,33 @@ const OI_FLOOR = 1000;
 const TOP_CAP = 30;
 
 export default function CotView({ onBack }: { onBack: () => void }) {
-  const [today, setToday] = useState<Today | null>(null);
-  const [trend, setTrend] = useState<TrendPoint[]>([]);
-  const [error, setError] = useState(false);
+  const live = useFeed<Today>("/api/data/cot");
+  const hist = useFeed<{ trend?: TrendPoint[] }>("/api/data/cot/history?weeks=52");
+  const today = live.warming ? null : live.data;
+  const trend = useMemo(() => hist.data?.trend ?? [], [hist.data]);
   const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<MarketMatch[] | null>(null);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [picked, setPicked] = useState<{ code: string; market: string; series: MarketPoint[]; note?: string } | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const found = useFeed<{ matches?: MarketMatch[] }>(asked ? `/api/data/cot/history?q=${encodeURIComponent(asked)}` : null);
+  const matches = asked && found.data ? found.data.matches ?? [] : null;
+  const [picked, setPicked] = useState<{ code: string; market: string } | null>(null);
+  const detail = useFeed<{ series?: MarketPoint[] }>(picked ? `/api/data/cot/history?code=${encodeURIComponent(picked.code)}&weeks=104` : null);
+  const series = detail.data?.series ?? [];
+  const detailRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const [live, hist] = await Promise.all([
-          fetch("/api/data/cot").then((r) => r.json()),
-          fetch("/api/data/cot/history?weeks=52").then((r) => r.json()),
-        ]);
-        if (stop) return;
-        if (!live.warming_up) setToday({ report_date: live.report_date, count: live.count, markets: live.markets || [] });
-        setTrend(hist.trend || []);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
-
-  const search = async (e?: React.FormEvent) => {
+  const search = (e?: React.FormEvent) => {
     e?.preventDefault();
     const q = query.trim();
     if (!q) return;
-    setSearchLoading(true);
     setPicked(null);
-    try {
-      const r = await fetch(`/api/data/cot/history?q=${encodeURIComponent(q)}`);
-      const d = await r.json();
-      setMatches(d.matches || []);
-    } catch {
-      setMatches([]);
-    } finally {
-      setSearchLoading(false);
-    }
+    if (q === asked) found.retry(); else setAsked(q);
   };
 
-  const pickMarket = async (code: string, market: string) => {
-    setPicked({ code, market, series: [] });
-    try {
-      const r = await fetch(`/api/data/cot/history?code=${encodeURIComponent(code)}&weeks=104`);
-      const d = await r.json();
-      setPicked({ code, market, series: d.series || [], note: d.note });
-    } catch {
-      setPicked({ code, market, series: [], note: "lookup failed — try again" });
-    }
-  };
+  // a picked market opens under the search box: bring it into view, again once its rows are in
+  useEffect(() => { if (picked) scrollToDetails(detailRef.current, "start"); }, [picked, detail.data]);
 
   const trendVals = useMemo(() => trend.map((t) => t.total_open_interest), [trend]);
   const ranked = useMemo(() => {
-    return (today?.markets || [])
+    return (today?.markets ?? [])
       .map((m) => {
         const net = (m.m_money_long != null && m.m_money_short != null) ? m.m_money_long - m.m_money_short : null;
         const netPctOi = (net != null && m.open_interest) ? net / m.open_interest : null;
@@ -126,32 +97,34 @@ export default function CotView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Scale size={16} />
         <div>
-          <div className="vt-filings-title">CFTC Commitments of Traders — disaggregated</div>
+          <div className="vt-filings-title">Futures positions by trader type (CFTC)</div>
           <div className="vt-filings-sub">
-            weekly futures-only positioning by trader category (positioning PROXY — NOT a signal, no reversal claims) ·{" "}
-            {today ? `${today.count} markets, ${today.report_date}` : "loading…"} ·{" "}
-            <a href="https://publicreporting.cftc.gov/" target="_blank" rel="noreferrer">CFTC Public Reporting <ExternalLink size={11} /></a>
+            Who holds futures contracts, from the CFTC's weekly Commitments of Traders report.
+            {today ? ` ${today.count} markets, positions as of ${today.report_date}.` : ""}{" "}
+            <a href="https://publicreporting.cftc.gov/" target="_blank" rel="noreferrer">Source: CFTC Public Reporting <ExternalLink size={11} /></a>
           </div>
         </div>
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-
-      {!error && (
         <div className="vt-shortvol-body">
+          <div className="vt-filings-sub">
+            The CFTC counts positions each Tuesday and usually publishes them that Friday, so the figures are at least
+            three days old. They cover futures only, not options. Managed money means hedge funds and similar traders. This
+            shows the reported positions. It is not a forecast.
+          </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">total open interest, latest archived week</div>
-              <div className="vt-shortvol-statval">{today ? fmt(trend[trend.length - 1]?.total_open_interest ?? null) : "—"}</div>
+              <div className="vt-shortvol-statlabel">Contracts open in all markets, latest week we have saved</div>
+              <div className="vt-shortvol-statval">{fmt(trend[trend.length - 1]?.total_open_interest ?? null)}</div>
             </div>
             <div className="vt-shortvol-trendblock">
-              <div className="vt-shortvol-statlabel">last {trend.length || 0} recorded weeks</div>
-              <Sparkline points={trendVals} />
-              <div className="vt-shortvol-trendnote">
-                {trend.length
-                  ? "one point per report week the archive holds — grows weekly"
-                  : "archive just started; check back after a few weekly publishes"}
-              </div>
+              <div className="vt-shortvol-statlabel">Weekly total{trend.length ? `, last ${trend.length} reports` : ""}</div>
+              <FeedBody feed={hist}>
+                <Sparkline points={trendVals} />
+                <div className="vt-shortvol-trendnote">
+                  {trend.length ? "One point for each weekly report we have saved." : "We have only just started saving this. Check back in a few weeks."}
+                </div>
+              </FeedBody>
             </div>
           </div>
 
@@ -159,13 +132,13 @@ export default function CotView({ onBack }: { onBack: () => void }) {
             <input
               type="search"
               className="vt-earnings-search"
-              placeholder="Search a market or commodity (e.g. CRUDE OIL, GOLD)…"
+              placeholder="Search a market, for example crude oil or gold"
               aria-label="Search CFTC markets by name or contract code"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
-            <button type="submit" className="vt-filings-filter" disabled={searchLoading || !query.trim()}>
-              <Search size={13} /> {searchLoading ? "Searching…" : "Search"}
+            <button type="submit" className="vt-filings-filter" disabled={found.loading || !query.trim()}>
+              <Search size={13} /> {found.loading ? "Searching…" : "Search"}
             </button>
             {matches && (
               <span className="vt-filings-count">
@@ -174,23 +147,24 @@ export default function CotView({ onBack }: { onBack: () => void }) {
             )}
           </form>
 
+          {asked && !found.data && <FeedBody feed={found}>{null}</FeedBody>}
           {matches && matches.length === 0 && (
-            <div className="vt-filings-state">No markets matched — CFTC market names are terse (e.g. "WTI-PHYSICAL"), try a shorter fragment.</div>
+            <div className="vt-filings-state">No market matched. The CFTC's names are short, for example "WTI-PHYSICAL", so try a shorter word.</div>
           )}
 
           {matches && matches.length > 0 && !picked && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
                 <thead>
-                  <tr><th>Market</th><th>Commodity</th><th className="num">Open interest</th><th aria-label="Select" /></tr>
+                  <tr><th>Market</th><th>Commodity</th><th className="num">Open contracts</th><th aria-label="Select" /></tr>
                 </thead>
                 <tbody>
                   {matches.map((m) => (
                     <tr key={m.code}>
                       <td data-l="Market">{m.market}</td>
                       <td data-l="Commodity">{m.commodity || "—"}</td>
-                      <td data-l="Open interest" className="num">{fmt(m.open_interest)}</td>
-                      <td><button className="vt-filings-filter" onClick={() => pickMarket(m.code, m.market)}>View →</button></td>
+                      <td data-l="Open contracts" className="num">{fmt(m.open_interest)}</td>
+                      <td><button className="vt-filings-filter" onClick={() => setPicked({ code: m.code, market: m.market })}>View →</button></td>
                     </tr>
                   ))}
                 </tbody>
@@ -199,27 +173,28 @@ export default function CotView({ onBack }: { onBack: () => void }) {
           )}
 
           {picked && (
-            <div className="vt-shortvol-symwrap">
-              <div className="vt-filings-sub">{picked.market} — managed-money net position vs. open interest</div>
-              {picked.series.length === 0 ? (
-                <div className="vt-filings-state">{picked.note || "no rows for this market in the archived window."}</div>
+            <div className="vt-shortvol-symwrap" ref={detailRef}>
+              <div className="vt-filings-sub">{picked.market}: managed money's net position as a share of all open contracts</div>
+              <FeedBody feed={detail}>
+              {series.length === 0 ? (
+                <div className="vt-filings-state">We have no saved weeks for this market yet.</div>
               ) : (
                 <>
-                  <Sparkline points={picked.series.map((p) => p.m_money_net_pct_oi)} width={320} height={48} />
+                  <Sparkline points={series.map((p) => p.m_money_net_pct_oi)} width={320} height={48} />
                   <div className="vt-filings-tablewrap">
                     <table className="vt-filings-table">
                       <thead>
-                        <tr><th>Report date</th><th className="num">Open interest</th><th className="num">MM long</th><th className="num">MM short</th><th className="num">MM net</th><th className="num">Net % OI</th></tr>
+                        <tr><th>Report date</th><th className="num">Open contracts</th><th className="num">Bets on a rise</th><th className="num">Bets on a fall</th><th className="num">Net position</th><th className="num">Net share</th></tr>
                       </thead>
                       <tbody>
-                        {[...picked.series].reverse().map((p) => (
+                        {[...series].reverse().map((p) => (
                           <tr key={p.report_date}>
                             <td data-l="Report date">{p.report_date}</td>
-                            <td data-l="Open interest" className="num">{fmt(p.open_interest)}</td>
-                            <td data-l="MM long" className="num">{fmt(p.m_money_long)}</td>
-                            <td data-l="MM short" className="num">{fmt(p.m_money_short)}</td>
-                            <td data-l="MM net" className="num">{fmt(p.m_money_net)}</td>
-                            <td data-l="Net % OI" className="num">{pct(p.m_money_net_pct_oi)}</td>
+                            <td data-l="Open contracts" className="num">{fmt(p.open_interest)}</td>
+                            <td data-l="Bets on a rise" className="num">{fmt(p.m_money_long)}</td>
+                            <td data-l="Bets on a fall" className="num">{fmt(p.m_money_short)}</td>
+                            <td data-l="Net position" className="num">{fmt(p.m_money_net)}</td>
+                            <td data-l="Net share" className="num">{pct(p.m_money_net_pct_oi)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -227,37 +202,40 @@ export default function CotView({ onBack }: { onBack: () => void }) {
                   </div>
                 </>
               )}
-              <button className="vt-filings-filter" onClick={() => { setPicked(null); setMatches(null); setQuery(""); }}>← New search</button>
+              </FeedBody>
+              <button className="vt-filings-filter" onClick={() => { setPicked(null); setAsked(null); setQuery(""); }}>← New search</button>
             </div>
           )}
 
           <div className="vt-filings-sub vt-shortvol-topheader">
-            largest |managed-money net % of open interest|, {today?.report_date || "latest week"} · open interest floored at {OI_FLOOR.toLocaleString()} contracts · RAW ratio, no model applied
+            Markets where managed money leans most to one side{today ? `, ${today.report_date}` : ""}. Net share is their bets
+            on a rise minus their bets on a fall, as a share of all open contracts. Markets with fewer than{" "}
+            {OI_FLOOR.toLocaleString()} open contracts are left out.
           </div>
-          {!today && <div className="vt-filings-state">Loading latest report week…</div>}
-          {today && ranked.length === 0 && <div className="vt-filings-state">No markets cleared the open-interest floor this week.</div>}
+          <FeedBody feed={live}>
+          {today && ranked.length === 0 && <div className="vt-filings-state">No market had enough open contracts this week.</div>}
           {today && ranked.length > 0 && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
                 <thead>
-                  <tr><th>Market</th><th>Commodity</th><th className="num">Open interest</th><th className="num">MM net</th><th className="num">Net % OI</th></tr>
+                  <tr><th>Market</th><th>Commodity</th><th className="num">Open contracts</th><th className="num">Net position</th><th className="num">Net share</th></tr>
                 </thead>
                 <tbody>
                   {ranked.map((r) => (
                     <tr key={r.code}>
                       <td data-l="Market"><span className="vt-filings-ticker">{r.market}</span></td>
                       <td data-l="Commodity">{r.commodity || "—"}</td>
-                      <td data-l="Open interest" className="num">{fmt(r.open_interest)}</td>
-                      <td data-l="MM net" className="num">{fmt(r.net)}</td>
-                      <td data-l="Net % OI" className="num">{pct(r.netPctOi)}</td>
+                      <td data-l="Open contracts" className="num">{fmt(r.open_interest)}</td>
+                      <td data-l="Net position" className="num">{fmt(r.net)}</td>
+                      <td data-l="Net share" className="num">{pct(r.netPctOi)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+          </FeedBody>
         </div>
-      )}
     </div>
   );
 }
