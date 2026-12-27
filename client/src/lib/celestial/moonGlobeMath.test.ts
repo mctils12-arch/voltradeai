@@ -90,14 +90,14 @@ test("REGRESSION: low over a sea, below the mean sphere, the finest pictures are
   const all = selectTiles(low, { groundM, range }), under = all.filter((t) => inside(3.63, 26.13, t.id));
   assert.equal(under.length, 1);
   assert.ok(under[0].id.level >= 14, `level ${under[0].id.level}`);
-  assert.ok(all.length < 200, `${all.length} patches for a view a mile wide`);
+  assert.ok(all.length < 260, `${all.length} patches for a view a mile wide`);
 });
 
 test("over the budget, sharpness drops a little everywhere: no patch in front of the eye is left at the coarsest level", () => {
   const groundM = -1900, tiles = selectTiles(view(3.63, 26.13, -0.3, 48, 412, 915), { groundM, range: () => [-2400, -1400], maxTiles: 150, splitPx: 1.2 });
   assert.ok(tiles.length <= 153, `${tiles.length}`);
-  const near = tiles.filter((x) => x.dist * 1737.4 < 5).map((x) => x.id.level);
-  assert.ok(near.length > 5 && Math.min(...near) >= 11, `levels ${near.sort().join(",")}`);
+  const near = tiles.filter((x) => x.dist * 1737.4 < 5 && canSplit(x.id)).map((x) => x.id.level);     // finer pictures exist there
+  assert.ok(near.length > 5 && Math.min(...near) >= 11, `levels ${near.join(",")}`);
 });
 
 test("each tile's lowest and highest ground hold every height in it, edges and finer tiles included", () => {

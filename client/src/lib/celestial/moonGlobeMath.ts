@@ -45,60 +45,11 @@ const KAGUYA_SCHEME: TrekScheme = {
   tilePx: 256, maxZ: 10, ext: "png",
 };
 
-/** The other places LROC's narrow camera has been mosaicked, 0.5 to 1.3 m a pixel, as NASA Trek serves them. Each was
- *  asked for on 2026-12-27: the deepest level that answers, and see-through (not black) outside its pictures. */
-const NAC_AREAS: readonly (readonly [label: string, maxZ: number, lonMin: number, latMin: number, lonMax: number, latMax: number])[] = [
-  ["LRO_NAC_Mosaic_26N004E_50cmp", 14, 2.931, 25.446, 4.399, 26.766],          // Hadley Rille and its mountains
-  ["LRO_NAC_Mosaic_09S015E_50cmp", 15, 14.805, -9.633, 16.141, -8.313],        // Descartes
-  ["LRO_NAC_Mosaic_43S349E_50cmp", 14, -12.105, -43.643, -10.301, -42.323],    // Tycho
-  ["LRO_NAC_Mosaic_25N311E_50cmp", 14, -49.041, 24.089, -48.435, 25.290],      // Aristarchus
-  ["LRO_NAC_Mosaic_28N307E_50cmp", 14, -53.292, 27.208, -51.797, 28.528],      // Vallis Schroteri
-  ["LRO_NAC_Mosaic_50cmpp_VonKarman_v2", 15, 171.449, -48.929, 179.924, -42.019],  // Chang'e 4
-  ["LRO_NAC_Mosaic_0_82mpp_Shioli", 15, 25.060, -14.173, 25.844, -12.587],     // SLIM
-  ["LRO_NAC_ortho_horseshoeV2", 15, 61.392, 16.608, 62.227, 20.091],           // Blue Ghost
-  ["LRO_NAC_ortho_picardV1", 14, 54.336, 11.541, 55.272, 15.633],
-  ["Large_Tranquilltatis_mosaic", 15, 33.167, 8.117, 33.309, 9.069],
-  ["LRO_NAC_Mosaic_0_52mpp_SiteH", 15, -161.033, -60.509, -158.058, -58.913],
-  ["LRO_NAC_Mosaic_36N320E_50cmp", 14, -40.334, 35.668, -39.643, 36.743],      // Gruithuisen domes
-  ["LRO_NAC_Mosaic_14N304E_50cmp", 14, -56.136, 13.213, -55.642, 14.196],      // Marius Hills
-  ["LRO_NAC_Mosaic_07N301E_50cmp", 14, -58.866, 6.859, -58.410, 7.823],        // Reiner Gamma
-  ["LRO_NAC_Mosaic_08N332E_50cmp", 14, -28.074, 7.062, -27.476, 8.092],        // Hortensius domes
-  ["LRO_NAC_Mosaic_13S358E_50cmp", 14, -2.608, -13.120, -2.005, -12.087],      // Alphonsus
-  ["LRO_NAC_Mosaic_02S317E_50cmp", 14, -43.858, -3.127, -42.538, -1.807],      // Flamsteed, Surveyor 1
-  ["LRO_NAC_Mosaic_19N005E_50cmp", 14, 5.229, 18.129, 5.505, 19.086],          // Ina
-  ["LRO_NAC_Mosaic_27N318E_50cmp", 14, -42.454, 26.738, -40.973, 28.058],
-  ["LRO_NAC_Mosaic_13N356E_50cmp", 14, -4.432, 12.224, -3.077, 13.544],
-  ["LRO_NAC_Mosaic_05N000E_50cmp", 14, -1.074, 4.053, 0.250, 5.372],
-  ["LRO_NAC_Mosaic_07N022E_50cmp", 14, 21.410, 6.252, 22.739, 7.571],
-  ["LRO_NAC_Mosaic_20N010E_60cmp", 14, 10.200, 19.549, 10.571, 20.518],
-  ["LRO_NAC_Mosaic_16S041E_50cmp", 14, 40.138, -16.581, 41.511, -15.261],
-  ["LRO_NAC_Mosaic_19S070E_50cmp", 14, 69.135, -19.364, 70.531, -18.044],
-  ["LRO_NAC_Mosaic_02N085E_50cmp", 14, 84.680, 1.483, 86.001, 2.803],
-  ["LRO_NAC_Mosaic_61N099E_50cmp", 14, 98.114, 60.435, 100.837, 61.755],       // Compton-Belkovich
-  ["LRO_NAC_Mosaic_55N077E_50cmp", 14, 76.903, 53.778, 77.397, 54.935],
-  ["LRO_NAC_Mosaic_19S129E_50cmp", 14, 127.827, -20.024, 129.223, -18.704],    // Tsiolkovskiy
-  ["LRO_NAC_Mosaic_06N120E_50cmp", 14, 119.558, 5.984, 120.101, 7.109],
-  ["LRO_NAC_Mosaic_26N150E_50cmp", 14, 150.146, 25.623, 150.685, 26.817],
-  ["LRO_NAC_Mosaic_36S164E_70cmp", 14, 164.023, -36.136, 164.864, -34.858],    // Mare Ingenii
-  ["LRO_NAC_Mosaic_02S167E_50cmp", 14, 166.105, -2.740, 167.425, -1.420],
-  ["LRO_NAC_Mosaic_17S173E_50cmp", 14, 172.777, -17.444, 174.156, -16.125],
-  ["LRO_NAC_Mosaic_51S171E_60cmp", 14, 170.503, -51.668, 171.401, -50.371],
-  ["LRO_NAC_Mosaic_32N292E_50cmp", 14, -67.879, 31.004, -66.854, 32.316],
-  ["LRO_NAC_Mosaic_03S286E_50cmp", 14, -74.926, -3.714, -73.605, -2.394],
-  ["LRO_NAC_Mosaic_26S265E_50cmp", 14, -95.788, -26.717, -95.062, -25.491],    // Orientale
-  ["LRO_NAC_Mosaic_03N280E_70cm", 14, -100.562, 2.666, -100.032, 4.043],
-  ["LRO_NAC_Mosaic_00N234E_50cmp", 14, -126.247, -0.574, -124.927, 0.746],     // Hertzsprung
-];
-
-/** Coarse to fine; where two serve the same level the wider picture comes first. WAC and Kaguya cover the whole Moon.
+/** Coarse to fine. WAC and Kaguya cover the whole Moon; the NAC strips cover the Apollo sites.
  *  Kaguya's gain is measured: 60 Trek tiles spread over the sphere sat at 1/1.13 of the WAC tile under them. */
 export const MOON_SOURCES: readonly MoonSource[] = [
   { id: "wac", scheme: MOON_TREK, minZ: FIRST_TILE_LEVEL, maxZ: 8, bbox: null, gain: 1, credit: "NASA LRO WAC" },
   { id: "kaguya", scheme: KAGUYA_SCHEME, minZ: 9, maxZ: 10, bbox: null, gain: 1.13, credit: "JAXA/SELENE Kaguya" },
-  ...NAC_AREAS.map(([label, maxZ, lonMin, latMin, lonMax, latMax]) => ({
-    id: label, minZ: 11, maxZ, bbox: { lonMin, lonMax, latMin, latMax }, gain: 0, credit: "NASA LRO NAC",
-    scheme: { baseUrl: `https://trek.nasa.gov/tiles/Moon/EQ/${label}/1.0.0/default/default028mm`, tilePx: 256, maxZ, ext: "png" as const },
-  })),
   ...APOLLO_NAC_SITES.map((s) => ({
     id: s.id, scheme: s.scheme, minZ: 11, maxZ: s.scheme.maxZ, bbox: s.bbox, gain: 0, credit: "NASA LRO NAC",
   })),
