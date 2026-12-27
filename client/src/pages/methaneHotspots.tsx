@@ -87,7 +87,7 @@ export default function MethaneHotspotsView({ onBack }: { onBack: () => void }) 
                 type="button"
                 className="vt-filings-filter"
                 aria-pressed={sortKey === o.key}
-                style={sortKey === o.key ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                data-on={sortKey === o.key ? "true" : undefined}
                 onClick={() => setSortKey(o.key)}
               >
                 {o.label}

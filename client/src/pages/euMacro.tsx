@@ -133,7 +133,7 @@ export default function EuMacroView({ onBack }: { onBack: () => void }) {
                 className="vt-filings-filter"
                 aria-pressed={active?.key === s.key}
                 disabled={!s.history.length}
-                style={active?.key === s.key ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                data-on={active?.key === s.key ? "true" : undefined}
                 onClick={() => setSelected(s.key)}
               >
                 {seriesLabel(s)}

@@ -178,7 +178,7 @@ export default function FredMacroView({ onBack }: { onBack: () => void }) {
                 className="vt-filings-filter"
                 aria-pressed={active?.id === s.id}
                 disabled={!s.history.length}
-                style={active?.id === s.id ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                data-on={active?.id === s.id ? "true" : undefined}
                 onClick={() => setSelected(s.id)}
               >
                 {s.label}

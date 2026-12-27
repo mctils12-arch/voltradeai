@@ -73,7 +73,7 @@ html *::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
 }
 .vt-filings-page :is(.vt-filings-filter, .vt-feed-retry, .vt-earnings-expandbtn, .vt-earnings-linkbtn, .vt-pua-more, .vt-sigprod-btn, .vt-sigprod-copy, .vt-ladder-cat-chip, .vt-load-older):hover:not(:disabled) { background: var(--h-inset); border-color: rgba(120, 165, 220, 0.36); }
 .vt-filings-page .vt-filings-filter { color: var(--h-quiet); }
-.vt-filings-page :is(.vt-filings-filter.active, .vt-filings-filter[aria-pressed="true"], .vt-ladder-cat-chip-on) { background: rgba(120, 165, 220, 0.12); border-color: var(--h-rule-strong); color: var(--text-primary); }
+.vt-filings-page :is(.vt-filings-filter.active, .vt-filings-filter[aria-pressed="true"], .vt-filings-filter[data-on], .vt-ladder-cat-chip-on) { background: rgba(120, 165, 220, 0.12); border-color: var(--h-rule-strong); color: var(--text-primary); }
 .vt-filings-page .vt-filings-filter::first-letter { text-transform: capitalize; }  /* one letter: sentence case */
 .vt-filings-page .vt-earnings-search { border: 1px solid var(--h-rule-strong); border-radius: 6px; background: transparent; font-family: var(--font-body); font-size: 13px; letter-spacing: 0; }
 .vt-filings-page .vt-earnings-search:focus { outline: none; border-color: var(--accent); }
@@ -168,3 +168,53 @@ html *::-webkit-scrollbar-thumb:hover { background: rgba(120, 165, 220, 0.32); }
 .vt-ck .vt-fc-live { padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: 13px; }
 .vt-ck .vt-fc-call[data-dir] { box-shadow: none; }
 .vt-ck .vt-ck-panel.vt-fc-call[data-dir], .vt-ck .vt-br-card[data-status] { box-shadow: inset 0 0 0 1px var(--h-rule); }
+
+/* ── The landing page's scale (2026-12-27, the owner chose it for Trade): one
+   column of 1240 px, a large title, text at reading size ── */
+.vt-filings-page { --h-edge: max(32px, calc((100% - 1240px) / 2)); }
+.vt-filings-page .vt-filings-head { padding: 36px var(--h-edge) 24px; gap: 16px; }
+.vt-filings-page .vt-filings-title { font-size: clamp(26px, 2.8vw, 38px); font-weight: 700; line-height: 1.1; letter-spacing: -0.035em; }
+.vt-filings-page .vt-filings-sub { font-size: 15px; }
+.vt-filings-page .vt-filings-head .vt-filings-sub { margin-top: 10px; font-size: 16px; color: var(--text-secondary); }
+.vt-filings-page .vt-filings-filters { padding: 20px var(--h-edge); }
+.vt-filings-page :is(.vt-shortvol-body, .vt-graph-body, .vt-streams-body) { padding: 28px var(--h-edge) 64px; gap: 28px; }
+.vt-filings-page :is(.vt-shortvol-body, .vt-graph-body, .vt-streams-body) .vt-filings-filters { padding: 0; }
+.vt-filings-page > .vt-filings-tablewrap { padding: 0 var(--h-edge) 48px; }
+.vt-filings-page > .vt-filings-state { padding: 32px var(--h-edge); font-size: 15px; }
+.vt-filings-page .vt-earnings-listwrap { padding: 12px var(--h-edge) 48px; }
+.vt-filings-page .vt-filings-older { padding: 12px var(--h-edge); font-size: 14px; }
+.vt-filings-page .vt-filings-table { font-size: 15px; }
+.vt-filings-page .vt-filings-table th { padding: 10px 14px; font-size: 13px; }
+.vt-filings-page .vt-filings-table td { padding: 12px 14px; }
+.vt-filings-page :is(.vt-filings-filter, .vt-feed-retry, .vt-earnings-expandbtn, .vt-earnings-linkbtn, .vt-pua-more, .vt-sigprod-btn, .vt-sigprod-copy, .vt-ladder-cat-chip, .vt-load-older, .vt-earnings-search) { border-radius: 9px; font-size: 14px; }
+.vt-filings-page :is(.vt-quality-section-head, .vt-hist-heading, .vt-streams-feedshead > :first-child) { font-size: 20px; letter-spacing: -0.02em; line-height: 1.3; }
+.vt-filings-page .vt-quality-section { padding-top: 32px; gap: 16px; }
+.vt-filings-page :is(.vt-quality-tile-value, .vt-gridstress-tile-value, .vt-rail-tile-v) { font-size: 28px; letter-spacing: -0.03em; }
+.vt-filings-page .vt-shortvol-statval { font-size: 36px; letter-spacing: -0.03em; }
+.vt-filings-page :is(.vt-ladder-row-name, .vt-earnings-company, .vt-streams-name, .vt-quality-check-name, .vt-cropcond-commodity-name, .vt-pua-alert-name, .vt-hist-title) { font-size: 16px; font-weight: 600; }
+.vt-filings-page :is(.vt-ladder-row-note, .vt-earnings-text, .vt-sigprod-text, .vt-quality-check-lines, .vt-streams-detail) { font-size: 15px; }
+.vt-filings-page :is(.vt-quality-tile-label, .vt-gridstress-tile-label, .vt-rail-tile-l, .vt-shortvol-statlabel, .vt-quality-section-sub, .vt-quality-kind-row, .vt-ladder-funnel-label, .vt-ladder-funnel-count, .vt-cropcond-legend-item, .vt-filings-count, .vt-gridstress-tile-sub, .vt-hist-note, .vt-cropcond-note, .vt-streams-meta, .vt-ladder-row-foot, .vt-ladder-badge, .vt-streams-chip) { font-size: 14px; }
+@media (max-width: 639px) {
+  .vt-filings-page { --h-edge: 20px; }
+  .vt-filings-page .vt-filings-head { padding: 18px 20px 16px; gap: 10px; }
+  .vt-filings-page .vt-filings-title { font-size: 24px; }
+  .vt-filings-page .vt-filings-head .vt-filings-sub { margin-top: 8px; font-size: 14px; }
+  .vt-filings-page .vt-filings-filters { padding: 14px 20px; }
+  .vt-filings-page :is(.vt-shortvol-body, .vt-graph-body, .vt-streams-body) { padding: 20px 20px 40px; }
+  .vt-filings-page .vt-filings-table td { padding: 4px 0; }
+  .vt-filings-page .vt-filings-table td::before { font-size: 14px; }
+  .vt-filings-page .vt-shortvol-statval { font-size: 30px; }
+}
+/* the owner's pages keep their panels, tops aligned */
+.vt-ck .vt-ck-tile { justify-content: flex-start; }
+.vt-ck .vt-ck-head h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; }
+
+/* the way back sits on its own line, so the title starts on the column's edge */
+.vt-filings-page .vt-filings-head { flex-wrap: wrap; row-gap: 4px; }
+.vt-filings-page .vt-filings-head > .vt-icon-btn:first-child { margin: -12px calc(100% - 44px) 0 -13px; }
+.vt-filings-page .vt-filings-head > div { flex: 1 1 0; min-width: 60%; }
+.vt-filings-page .vt-filings-table td[data-l="Traded"][data-l] { font-family: var(--font-body); }
+/* dossier: states in words */
+.vt-ck :is(.vt-ds-chip, .vt-ds-status) { padding: 0; border: 0; border-radius: 0; font-size: 13px; text-transform: none; letter-spacing: 0; }
+.vt-ck .vt-ds-status { display: inline-block; }
+.vt-ck .vt-ds-status::first-letter { text-transform: capitalize; }

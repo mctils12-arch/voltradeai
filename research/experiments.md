@@ -127586,3 +127586,12 @@ TESTS: tradeSections.test.ts 4 new, 1 new in tradeWords.test.ts; the harness run
 LIMITS: looked at in a real Chrome at phone and computer widths with sample data; the visual harness itself runs only in CI. The year-of-volatility line in those pictures is a scaled sample.
 ROLLBACK: revert.
 NEXT: the rest of the site in the same style.
+
+## 2026-12-27 (owner's thread, 18:50 ET) [PRODUCT] — the rest of the site in the Trade page's style: 54 data pages, reading pages, developer and account pages, forecast, brain, dossier and the bot page (client/src/house.site.css, house.reading.css, house.account.css new) (v1.0.1828)
+TERRITORY: T-SITE client looks only. No route, fetch, number, threshold or control changes. Bot page: styles and two icons; its settings, orders and wording are untouched.
+ASK (Mike, verbatim): "everything need to feel premium on the site"; then "Finish it this way" on the new Trade page.
+CHANGED: one 1240 px column, large titles, one typeface, sentence case, hairlines instead of boxes in boxes, badges as words, on every page that uses the shared data-page shell. About, careers, contact, credits, newsletter, developers, API keys and the signup report are redrawn with the house pieces. The dossier says "Risk on", not RISK_ON.
+LEFT ALONE: the sign-in page (the owner wants it as it is), the landing page, pricing, the map and its panels, the phone menu's padlock emoji (other threads own those).
+TESTS: houseStyle.test.ts now covers the 11 redrawn pages and both new Trade files; one new test for the regime words, and the dossier tile's expected text follows it ("Risk on"). No assertion weakened.
+LIMITS: looked at in a real Chrome with sample data, about 20 pages at 360 px and 9 at 1000 or 1440 px, not all 54; the visual harness runs only in CI.
+ROLLBACK: revert.

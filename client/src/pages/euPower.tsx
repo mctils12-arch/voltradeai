@@ -116,17 +116,17 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
         <div className="vt-shortvol-body">
           <div className="vt-filings-filters" role="group" aria-label="EU power views">
             <button type="button" className="vt-filings-filter" aria-pressed={tab === "load"}
-                    style={tab === "load" ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                    data-on={tab === "load" ? "true" : undefined}
                     onClick={() => setTab("load")}>
               Power use
             </button>
             <button type="button" className="vt-filings-filter" aria-pressed={tab === "genmix"}
-                    style={tab === "genmix" ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                    data-on={tab === "genmix" ? "true" : undefined}
                     onClick={() => setTab("genmix")}>
               Power sources
             </button>
             <button type="button" className="vt-filings-filter" aria-pressed={tab === "price"}
-                    style={tab === "price" ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                    data-on={tab === "price" ? "true" : undefined}
                     onClick={() => setTab("price")}>
               Prices
             </button>
@@ -165,7 +165,7 @@ export default function EuPowerView({ onBack }: { onBack: () => void }) {
               <div className="vt-filings-filters" role="group" aria-label="Generation mix zone">
                 {genmixZones.map((z) => (
                   <button key={z} type="button" className="vt-filings-filter" aria-pressed={activeGenmixZone === z}
-                          style={activeGenmixZone === z ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                          data-on={activeGenmixZone === z ? "true" : undefined}
                           onClick={() => setGenmixZone(z)}>
                     {zoneName(z)}
                   </button>

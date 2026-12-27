@@ -91,7 +91,7 @@ export default function FinraShortInterestView({ onBack }: { onBack: () => void 
                 className="vt-filings-filter"
                 aria-pressed={tab === t.key}
                 disabled={!t.enabled}
-                style={tab === t.key ? { borderColor: "var(--accent-bright)", color: "var(--accent-bright)" } : undefined}
+                data-on={tab === t.key ? "true" : undefined}
                 onClick={() => setTab(t.key)}
               >
                 {t.label}
