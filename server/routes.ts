@@ -210,7 +210,7 @@ import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, r
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
 import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
-import { bootStreamsInventoryPoll, getStreamsInventoryCached } from "./streamsInventory";
+import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
@@ -1452,8 +1452,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const s = await platformStats(applyRuntimeStatus(((datacoreLayers as any).layers || []) as RegistryLayer[], process.env));
       // 2026-11-05: an answer without a count (the first count still running)
       // is never cached — the hero retries within seconds.
-      res.set("Cache-Control", s.observations === null ? "no-store" : "public, max-age=300");
-      res.json(s);
+      const feeds_saved = feedsWithSavedData();
+      res.set("Cache-Control", s.observations === null || feeds_saved === null ? "no-store" : "public, max-age=300");
+      res.json({ ...s, feeds_saved });
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
