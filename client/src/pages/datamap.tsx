@@ -166,6 +166,9 @@ import {
 } from "@/lib/air/trackModel";
 import FlightProfilePanel, { type FlightClock } from "@/components/FlightProfilePanel";
 import { usePlannedRoute } from "@/components/PlannedRoute";
+import { NoSignalBarText, NoSignalPlan, type NoSignalSeed } from "@/components/NoSignalPlan";
+import { NOT_LIVE_NOTE, routeBounds, routeFitPadding } from "@/lib/air/filedPlan";
+import { filedIdentFor, nextSignalState, type SignalState } from "@/lib/air/signalGap";
 import { usePlanChanges } from "@/components/PlanChanges";
 import { useAirportTraffic } from "@/components/AirportTraffic";
 import { useAirportWeather } from "@/components/AirportWeather";
@@ -241,7 +244,7 @@ import { intentStatusParts, type IntentViewWire } from "@/lib/air/intentStatus";
 import { IntentStatusRow } from "@/components/IntentStatus";
 import { cumulativeAlongM, currentDeviceTier, GROUND_TOL_M, lerpPoints, refineForGround, subdivisionCount, trackBudget } from "@/lib/air/terrainFollow";
 import { aircraftFreshnessClause, decideWatchedOpen, fetchWatchedSources, fmtAgeShort, type WatchedRow } from "@/lib/air/watchedLookup";
-import { SIGNAL_MARK, TRACKED_SIGNAL_REFRESH_MS, decidePlaneFind, fetchPlaneFind, findPendingNote, heardSentence, planeSignal, publishTrackedSignals, refreshTrackedSignals, subscribeTrackedSignals, trackedChipText, trackedSignalFor, type TrackedSignalRow } from "@/lib/air/planeFind";
+import { SIGNAL_MARK, TRACKED_SIGNAL_REFRESH_MS, decidePlaneFind, fetchPlaneFind, filedSeed, filedShownNote, findPendingNote, heardSentence, planeSignal, publishTrackedSignals, refreshTrackedSignals, subscribeTrackedSignals, trackedChipText, trackedSignalFor, watchForSignal, type TrackedSignalRow } from "@/lib/air/planeFind";
 import type { SatcatWorkerOutbound } from "@/lib/orbital/satcatWorker";
 import type { GpWorkerOutbound } from "@/lib/orbital/gpWorker";
 import { resolveOperator } from "@/lib/orbital/entityJoin";
@@ -673,6 +676,9 @@ interface Detail {
   /** Optional external source link shown in the card footer (e.g. the
    *  military-installations source_url — its citable provenance). */
   sourceUrl?: string;
+  /** opened for a plane with NO live signal (2026-12-27): the tail or flight number whose FAA-filed route is drawn
+   *  until a live fix arrives, and what the Find answer said of it (components/NoSignalPlan.tsx) */
+  noSignal?: { ident: string; seed?: NoSignalSeed | null };
   trailId?: string;      // archive id for the trail (aircraft icao24 / mmsi)
   trailKind?: "aircraft" | "vessels" | "trains";
   trailNote?: string;
@@ -3574,7 +3580,8 @@ export default function DataMapPage() {
   const [cardScale, setCardScale] = useState<number>(() => clampScale(getPanelPrefs("site-card").scale));
   const bumpCardScale = useCallback((dir: number) => setCardScale(stepPanelScale("site-card", dir)), []);
   useEffect(() => {
-    setDetailMin(false);
+    // a phone's full card would cover the filed route the search just drew: it opens folded, the bar says route and ETA
+    setDetailMin(!!(cardFull && detail?.noSignal?.seed));
     // compact-or-expanded is chosen while rendering (detailsOpenKey above);
     // deps stay title/kind so async enrichments — dossier/trail merges —
     // never move the dragged position out from the user
@@ -5798,15 +5805,72 @@ export default function DataMapPage() {
   const tideGauge = useTideGauge({
     id: detail?.kind === "tidegauge" ? (/^tidegauge:([0-9A-Za-z]{5,9}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
   });
+  // A SIGNAL THAT DROPS OUT, AND COMES BACK (owner 2026-12-27; rules in lib/air/signalGap): short gaps are flown on by
+  // planeMotion; past them the selected plane is LOST and its filed plan is asked for; the first fresh fix reverts at once.
+  const signalRef = useRef<{ key: string; state: SignalState; ident: string | null }>({ key: "", state: "live", ident: null });
+  const resumedAtRef = useRef(-Infinity);
+  const [filedIdent, setFiledIdent] = useState<string | null>(null);
+  const syncSignal = () => {
+    const d = detailRef.current;
+    const hexLc = d?.kind === "aircraft" ? String(d.trailId || "").toLowerCase() : "";
+    const key = d?.kind === "aircraft" ? `${hexLc || d.title}${d.noSignal ? "|dark" : ""}` : "";
+    const s = signalRef.current;
+    if (s.key !== key) { // a new card: its plane's own lookup gets the same grace as a returning tab (the row clicked can be minutes old)
+      s.key = key; s.state = d?.noSignal ? "lost" : "live"; resumedAtRef.current = performance.now();
+    }
+    const lv = airFollowLiveRef.current;
+    const own = !!lv && !!hexLc && String(lv.id).toLowerCase() === hexLc;
+    const was = s.state;
+    s.state = nextSignalState(was, own ? Date.now() / 1000 - lv!.fix.t : null, performance.now() - resumedAtRef.current);
+    s.ident = !key ? null : filedIdentFor({
+      state: s.state, openedFor: d?.noSignal?.ident ?? null,
+      callsign: selectedCallsignOf(hexLc), onGround: own && lv!.motion.fix.onGround,
+    });
+    if (was === "lost" && s.state === "live" && d?.noSignal) {
+      // the words of the no-signal card go with it (the title stays: a new one would re-place and unfold the card)
+      setDetail((p) => p && p.trailId === d.trailId && p.noSignal
+        ? { ...p, noSignal: { ident: p.noSignal.ident }, sourceTag: "ADS-B", body: "The signal is back: these are live values. If it drops out for more than 2 minutes, the filed plan returns." } : p);
+    }
+    setFiledIdent(s.ident); // same value = no render
+  };
+  const syncSignalRef = useRef(syncSignal);
+  syncSignalRef.current = syncSignal;
+  useEffect(() => {
+    if (detail?.kind !== "aircraft") { syncSignalRef.current(); return; }
+    syncSignalRef.current();
+    const iv = window.setInterval(() => { if (!document.hidden) syncSignalRef.current(); }, 1000);
+    const offResume = onTabResume(() => { resumedAtRef.current = performance.now(); }); // tab, sleep or reconnect
+    return () => { window.clearInterval(iv); offResume(); };
+  }, [detail?.kind, detail?.trailId, detail?.title]);
+  // a flight nobody has heard has no address to poll: ask for it by name until someone does, then open its live card
+  const unheard = detail?.kind === "aircraft" && !detail.trailId ? detail.noSignal?.ident ?? null : null;
+  useEffect(() => {
+    if (!unheard) return;
+    return watchForSignal(unheard, (row) => openLiveAircraftRowRef.current(row));
+  }, [unheard]);
   const plannedRoute = usePlannedRoute({
     mapRef, mapReady,
     hex: detail?.kind === "aircraft" ? String(detail.trailId || "") : null,
     suppressed: tripReplay != null, // an archived trip owns the curtain
+    // NO SIGNAL (2026-12-27): the FAA-filed route, drawn whole until a live fix arrives; framed once, and only on a
+    // card opened for it (a plane being watched when its signal went keeps the view the user chose)
+    filedIdent,
+    getFiledIdent: () => signalRef.current.ident,
+    onFiledRoute: (p) => {
+      const m = mapRef.current, b = routeBounds(p.points);
+      if (!m || !b || !detailRef.current?.noSignal) return;
+      try {
+        const box = m.getContainer().getBoundingClientRect();
+        const card = cardFull ? null : detailCardRef.current?.getBoundingClientRect();
+        m.fitBounds(b, { padding: routeFitPadding(box.width, box.height, card ? card.right - box.left : 0), duration: 1200, maxZoom: 9 });
+      } catch (e) { bmark("filed-route-fit-failed", { err: String(e).slice(0, 80) }); }
+    },
     registry: customLayerRegistryRef.current,
     flown: { shown: !flownHidden, onToggle: () => setFlownHidden((v) => !v) },
     getLive: () => {
       const lv = airFollowLiveRef.current;
       if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
+      if (signalRef.current.ident) return null; // lost, and a filed plan can be asked for
       const row = (airPayloadRef.current || []).find((x) => x?.icao24 === lv.id);
       return {
         lon: lv.fix.lo, lat: lv.fix.la, altM: lv.fix.al,
@@ -5818,7 +5882,7 @@ export default function DataMapPage() {
     // ETA (Part 16): the plane's DRAWN position (planeMotion) + broadcast ground speed
     getEtaPos: () => {
       const lv = airFollowLiveRef.current;
-      if (!lv || String(lv.id).toLowerCase() !== selectedHexLc()) return null;
+      if (!lv || String(lv.id).toLowerCase() !== selectedHexLc() || signalRef.current.state === "lost") return null; // held still: its ETA would only slip
       const row = (airPayloadRef.current || []).find((x) => x?.icao24 === lv.id);
       const lat = Number.isFinite(lv.motion.lat) ? lv.motion.lat : lv.fix.la;
       const lon = Number.isFinite(lv.motion.lon) ? lv.motion.lon : lv.fix.lo;
@@ -6296,6 +6360,7 @@ export default function DataMapPage() {
     lastLiveKtsRef.current = row.velocity_ms == null ? null : row.velocity_ms * 1.94384;
     lastLiveHeadingRef.current = row.heading ?? null;
     if (opts.vsFpm != null) lastLiveVsRef.current = { t: fix.t, fpm: opts.vsFpm };
+    syncSignalRef.current(); // back this instant, not at the next second's check
     const before = airCrumbsRef.current.crumbs;
     const after = pushCrumb(before, fix);
     // "last position Xs ago" follows EVERY newer real fix (the breadcrumb
@@ -6804,6 +6869,12 @@ export default function DataMapPage() {
         if (ac.signal.aborted) return;
         const d = decidePlaneFind(Q, ans, Date.now());
         setNote(d.note);
+        // NO SIGNAL BUT A PLAN ON FILE (owner, Dec 2026): its filed route goes on the map, with a card that says so
+        if (d.kind !== "live" && d.filed && ans && ans !== "invalid") {
+          setNote(filedShownNote(String(ans.reg || Q), d.filed));
+          openFiledPlanRef.current({ ident: Q, hex: ans.hex ?? null, reg: ans.reg ?? null, note: d.note, seed: filedSeed(d.filed) });
+          return;
+        }
         if (d.kind === "live") openLiveAircraftRowRef.current(d.row);
         // last seen: the archive card (trips + trail), as a watchlist tap opens it
         else if (d.kind === "last_seen" && d.hex) openWatchedCb({ hex: d.hex, reg: d.reg });
@@ -6852,7 +6923,7 @@ export default function DataMapPage() {
   const openLiveAircraftRowRef = useRef(openLiveAircraftRow);
   openLiveAircraftRowRef.current = openLiveAircraftRow;
   const watchedAbortRef = useRef<AbortController | null>(null);
-  const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null }) => {
+  const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; noSignal?: Detail["noSignal"] }) => {
     const hex = String(p.hex || "").toLowerCase();
     const rows: WatchedRow[] = airPayloadRef.current || [];
     const local = rows.find((a) => String(a.icao24 || "").toLowerCase() === hex) ?? null;
@@ -6878,6 +6949,8 @@ export default function DataMapPage() {
       // no fix in the last 2 min anywhere we can see: an archive-backed card
       // (trips + trail still work), worded from the real last-seen time
       const label = p.reg || p.callsign || hex;
+      // its filed route, if one is on file: what the search found, else asked for by its tail (a watch-list tap)
+      const ident = p.noSignal?.ident ?? p.reg ?? p.callsign ?? null;
       const lastSeen = d.lastSeenMs;
       // heard without a position (24/7 tracked tails): say so before "last seen"
       const heardNow = tracked?.heard && planeSignal(tracked, Date.now()) === "heard"
@@ -6892,8 +6965,9 @@ export default function DataMapPage() {
           { label: "Country (ICAO alloc)", value: countryFromIcao24(hex) ?? countryFromRegistration(p.reg) ?? "—" },
           { label: "ICAO24", value: hex },
         ],
-        sourceTag: "ARCHIVE",
-        body: heardNow + (lastSeen != null
+        sourceTag: p.noSignal?.seed ? "FAA FILED PLAN" : "ARCHIVE",
+        ...(ident ? { noSignal: p.noSignal ?? { ident } } : {}),
+        body: (p.noSignal?.seed ? `${NOT_LIVE_NOTE} ` : "") + heardNow + (lastSeen != null
           ? `No position from this watched plane in the last 2 minutes — last seen ${fmtAgeShort(Date.now() - lastSeen)} ago (worldwide snapshot / 24-7 tracked poll). `
           : "No position from this watched plane in our worldwide snapshot or the 24-7 tracked poll. ")
           + (failed ? "One of the live lookups could not be reached just now, so this may be out of date. " : "")
@@ -6905,6 +6979,22 @@ export default function DataMapPage() {
       void showTrailRef.current("aircraft", hex);
     });
   }, []);
+  /** A searched plane with no signal whose flight plan IS on file. With its address known (every US tail) it is the
+   *  archive card above plus the plan; a flight number nobody hears has no address, so its card is the plan alone. */
+  const openFiledPlan = (o: { ident: string; hex: string | null; reg: string | null; note: string; seed: NoSignalSeed }) => {
+    const noSignal = { ident: o.ident, seed: o.seed };
+    const hex = String(o.hex || "").toLowerCase();
+    if (/^[0-9a-f]{6}$/.test(hex)) { openWatchedCb({ hex, reg: o.reg ?? o.ident, noSignal }); return; }
+    watchedAbortRef.current?.abort();
+    clearTrail();
+    setDetail({
+      kind: "aircraft", title: `✈ ${o.ident}`, subtitle: "filed flight plan · no live signal",
+      facts: [{ label: "Filed as", value: o.seed.times.callsign }],
+      sourceTag: "FAA FILED PLAN", body: `${NOT_LIVE_NOTE} ${o.note}`, noSignal,
+    });
+  };
+  const openFiledPlanRef = useRef(openFiledPlan);
+  openFiledPlanRef.current = openFiledPlan;
 
   const fetchDossier = async (
     dossierKey: string, entityId: string | null, lat: number, lon: number, radiusKm?: number,
@@ -19830,9 +19920,11 @@ export default function DataMapPage() {
             {cardFull && (detail.kind === "aircraft" ? (
               // the same DOM-ref readouts the full card's grid carries — the
               // flight clock writes them here while the card is folded
-              <span className="vt-bar-stats" ref={flightGridRef}>
-                <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
-              </span>
+              <NoSignalBarText store={plannedRoute.store} active={filedIdent != null} seed={detail.noSignal?.seed}>
+                <span className="vt-bar-stats" ref={flightGridRef}>
+                  <span data-flight-stat="alt">—</span><span aria-hidden> · </span><span data-flight-stat="gs">—</span>
+                </span>
+              </NoSignalBarText>
             ) : detail.peek ? (
               <span className="vt-bar-stats">{detail.peek}</span>
             ) : detail.stats && detail.stats.length > 0 ? (
@@ -20030,12 +20122,15 @@ export default function DataMapPage() {
               clock (never stale click-time snapshots), through the units
               formatters (kt and fpm stay domain-fixed). */}
           {detail.kind === "aircraft" && (
+            // no live signal but a plan on file: the plan stands here until the first live fix (NoSignalPlan.tsx)
+            <NoSignalPlan store={plannedRoute.store} active={filedIdent != null} seed={detail.noSignal?.seed}>
             <div className="vt-flight-grid" ref={flightGridRef}>
               <div><div className="lbl">ALT MSL</div><div className="val" data-flight-stat="alt">—</div></div>
               <div><div className="lbl">ALT AGL</div><div className="val" data-flight-stat="agl">—</div></div>
               <div><div className="lbl">GND SPD</div><div className="val" data-flight-stat="gs">—</div></div>
               <div><div className="lbl">VERT SPD</div><div className="val" data-flight-stat="vs">—</div></div>
             </div>
+            </NoSignalPlan>
           )}
           {detail.kind === "oceansensor" && detail.argoId && (
             <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
