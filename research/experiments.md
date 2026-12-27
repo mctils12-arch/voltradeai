@@ -127215,6 +127215,18 @@ DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a web
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
 
+## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
+ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
+FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
+CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
+ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
+AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
+CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-27 (owner-asked map wish list, 15:50 ET) [PRODUCT] — The Sun's weather among the planets: eruptions, flares, radiation, solar wind and Earth's magnetic shield in the space view (server/solarEvents.ts + test, client/src/lib/celestial/spaceWeather.ts + test, spaceFrame.ts, datamap.tsx, one route) (v1.0.1805)
 TERRITORY: T-CLIENT space view, plus one keyless reader and route. Other tasks open today own the layers, the Moon and terrain, satellites and the plane card; none of their files' subjects are touched.
 ASK (Mike's wish list since July): space weather drawn in the solar system view. Until now it was only aurora and numbers on the Earth map.
