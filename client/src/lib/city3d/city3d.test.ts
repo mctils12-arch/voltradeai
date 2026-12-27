@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { originAt, invert, mul, splitCamera } from "./camera.ts";
-import { maxFeatures, vramBudget } from "./cityLayer.ts";
+import { CITY_LAYER_ID, CityLayer, maxFeatures, vramBudget } from "./cityLayer.ts";
 import { buildMesh, STYLE_ROOF } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
 import { growTrees, parseTrees } from "./treeTile.ts";
@@ -140,4 +140,18 @@ test("no trees where jets park: around CLT's gates the 2016 scan's planes are no
     let n = 0; for (let j = Math.max(0, cy - r); j <= Math.min(t.cells - 1, cy + r); j++) for (let i = Math.max(0, cx - r); i <= Math.min(t.cells - 1, cx + r); i++) if (t.height[j * t.cells + i]) n++;
     assert.equal(n, 0, `${name}: ${n} tree cells`);
   }
+});
+
+test("leaving the map page never crashes the site: the layer lets go of a map that is already removed", () => {
+  const loop = { register: () => () => undefined } as unknown as ConstructorParameters<typeof CityLayer>[0]["loop"];
+  const make = (map: unknown) => new CityLayer({ map: map as ConstructorParameters<typeof CityLayer>[0]["map"], loop, phone: true });
+  // what MapLibre does after map.remove(): the style is gone, so getLayer reads a property of undefined
+  const gone = { style: undefined as undefined | { getLayer(id: string): unknown }, getLayer(id: string) { return this.style!.getLayer(id); }, removeLayer() { throw new Error("not reached"); } };
+  assert.throws(() => gone.getLayer(CITY_LAYER_ID), TypeError);
+  assert.doesNotThrow(() => make(gone).dispose());
+  // a map that is still there gives the layer up as before
+  const removed: string[] = [];
+  const layer = make({ getLayer: () => ({}), removeLayer: (id: string) => { removed.push(id); } });
+  layer.dispose(); layer.dispose();
+  assert.deepEqual(removed, [CITY_LAYER_ID]);
 });
