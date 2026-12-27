@@ -32,6 +32,7 @@
   </div>
 </header>
 
+<!--close-ups-->
 <section class="block" id="sky">
   <div class="container">
     <div class="split">
@@ -70,6 +71,7 @@
   </div>
 </section>
 
+<!--space-junk-->
 <section class="block block-raised" id="markets">
   <div class="container markets">
     <div>

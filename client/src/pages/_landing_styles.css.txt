@@ -78,6 +78,33 @@
 .vt-landing-root .credit { font-size: 13px; color: var(--muted); margin-top: 44px; }
 .vt-landing-root .credit a { text-decoration: underline; text-underline-offset: 3px; padding: 14px 0; }
 
+/* close-ups: the plane gets the width, the ship and the satellite share the row under it */
+.vt-landing-root .closeups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px 32px; margin-top: 48px; }
+.vt-landing-root .closeup-pic { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; border: 1px solid var(--hairline-2); border-radius: 14px; background: var(--bg-2); }
+.vt-landing-root .closeup figcaption { margin-top: 22px; }
+.vt-landing-root .closeup figcaption > p { color: var(--ink-2); font-size: 17px; margin-top: 8px; max-width: 52ch; }
+.vt-landing-root .closeup dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; margin-top: 18px; border-top: 1px solid var(--hairline-2); }
+.vt-landing-root .closeup dl > div { padding: 11px 0; border-bottom: 1px solid var(--hairline); }
+.vt-landing-root .closeup dl > div:last-child, .vt-landing-root .closeup dl > div:nth-last-child(2):nth-child(odd) { grid-column: 1 / -1; }
+.vt-landing-root .closeup dt { font-size: 13px; color: var(--muted); }
+.vt-landing-root .closeup dd { font-size: 16px; line-height: 1.45; color: var(--ink); font-variant-numeric: tabular-nums; }
+.vt-landing-root .closeup figcaption > .closeup-model { font-size: 14px; color: var(--muted); margin-top: 14px; }
+.vt-landing-root .closeup:first-child {
+  grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 40px; align-items: center;
+}
+.vt-landing-root .closeup:first-child figcaption { margin-top: 0; }
+.vt-landing-root .closeup:first-child h3 { font-size: 30px; }
+
+/* space junk: the globe on the page's own black, words over its left edge */
+.vt-landing-root .junk { overflow: hidden; }
+.vt-landing-root .junk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 24px; align-items: center; }
+.vt-landing-root .junk-globe { width: 100%; height: auto; -webkit-mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); mask-image: radial-gradient(closest-side, #000 86%, transparent 100%); }
+.vt-landing-root .junk-key { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 28px; margin-top: 22px; font-size: 15px; }
+.vt-landing-root .junk-key i { display: inline-block; width: 9px; height: 9px; margin-right: 10px; }
+.vt-landing-root .junk-key .k-debris { background: #ff5a6e; transform: rotate(45deg); }
+.vt-landing-root .junk-key .k-stage { background: var(--ink); width: 7px; height: 11px; }
+.vt-landing-root .junk .credit { font-size: 13px; color: var(--muted); margin-top: 24px; }
+
 /* early access */
 .vt-landing-root .access { display: grid; grid-template-columns: 1.35fr 1fr; gap: 72px; align-items: center; }
 .vt-landing-root .plan-list { list-style: none; margin-top: 24px; border-top: 1px solid var(--hairline-2); }
@@ -131,6 +158,9 @@
   .vt-landing-root .nav-links { display: none; }
   .vt-landing-root .split, .vt-landing-root .split-flip, .vt-landing-root .markets, .vt-landing-root .access { grid-template-columns: minmax(0, 1fr); gap: 28px; }
   .vt-landing-root .split-flip .shot { order: 0; }
+  .vt-landing-root .junk-grid { grid-template-columns: minmax(0, 1fr); }
+  .vt-landing-root .closeup:first-child { display: block; }
+  .vt-landing-root .closeup:first-child figcaption { margin-top: 22px; }
   .vt-landing-root .hero-grid { grid-template-columns: minmax(0, 1fr); min-height: 0; }
   .vt-landing-root .hero-globe { max-width: 560px; margin: 0 auto; }
   #data-intel .di-globe-shade { background: linear-gradient(180deg, rgba(4,7,15,0.72) 0%, rgba(4,7,15,0.42) 100%); }
@@ -141,6 +171,10 @@
   .vt-landing-root .hero-grid { padding-block: 40px 0; }
   .vt-landing-root .hero-globe { width: 112%; max-width: none; margin: 0 -6%; }
   .vt-landing-root .split .shot { aspect-ratio: 4 / 3; object-fit: cover; }
+  .vt-landing-root .closeups { grid-template-columns: minmax(0, 1fr); gap: 48px; margin-top: 32px; }
+  .vt-landing-root .closeup-pic { aspect-ratio: 4 / 3; }
+  .vt-landing-root .closeup h3 { font-size: 24px; }
+  .vt-landing-root .junk-globe { width: 116%; max-width: none; margin: 0 -8%; }
   .vt-landing-root .nav-inner { padding: 0 12px 0 20px; }
   .vt-landing-root .nav-cta .btn { padding: 0 14px; }
   .vt-landing-root .hero-cta .btn, #data-intel .di-links .btn { flex: 1 1 100%; }

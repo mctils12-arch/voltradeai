@@ -6,7 +6,10 @@ import { useLocation } from "wouter";
 // while bundling them into the React component.
 import landingStyles from "./_landing_styles.css.txt?raw";
 import landingBody from "./_landing_body.html.txt?raw";
+import { withObjects } from "./landingObjects";
 import { statViews, STAT_FETCH_TIMEOUT_MS, STAT_RETRY_MS, STAT_MAX_TRIES, type StatView } from "./landingStats";
+
+const landingHtml = withObjects(landingBody);
 
 export default function LandingPage() {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -350,7 +353,7 @@ export default function LandingPage() {
       {/* Inline the page-specific styles. Scoping isn't needed because this
           page is rendered exclusively at the "/" route. */}
       <style dangerouslySetInnerHTML={{ __html: landingStyles }} />
-      <div dangerouslySetInnerHTML={{ __html: landingBody }} />
+      <div dangerouslySetInnerHTML={{ __html: landingHtml }} />
     </div>
   );
 }
