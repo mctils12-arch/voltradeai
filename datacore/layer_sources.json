@@ -1463,6 +1463,11 @@
    "source": "row",
    "row": "dataset:refineries",
    "note": "/refineries/refineries.json (scripts/refineries_build.py)"
+  },
+  "critical_minerals": {
+   "source": "row",
+   "row": "dataset:critical_minerals",
+   "note": "/minerals/critical_minerals.json (scripts/critical_minerals_build.py)"
   }
  }
 }
