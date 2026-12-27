@@ -127516,5 +127516,6 @@ CHOICES: a carrier is named only where the holder's name says so (215 filed name
 COST: 1.75 MB (459 KB compressed) fetched only when the layer is switched on; 22,155 symbols, no overlap below zoom 9.
 REGISTRY PIN: layersRegistry PINNED_GAP 264 -> 265, a new layer without an lod block, as for data_centers.
 LIMITS: positions not checked against imagery; `npm run visual` not run (no browser in this container).
+SPEED, IN A REAL BROWSER (Chrome on a laptop, Dec 27, one drawn frame timed with the layer off, thinned and whole, in turn): tilted at zoom 5.6 the layer cost about 7 ms a frame, because all 22,155 symbols were placed to draw 843. Each site now carries the lowest zoom it can be seen at (first in its 8-pixel square, sites on buildings first): about 2 ms, 809 drawn. Whole US at zoom 3.9: about 1 ms either way, 561 drawn against 762. From zoom 9 every site is there.
 ROLLBACK: revert.
 STARVED: no (next: the ship traffic page and the AT&T Long Lines towers, both waiting on a source's permission).
