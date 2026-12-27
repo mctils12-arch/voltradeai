@@ -1,5 +1,8 @@
 # Data / Access Wishlist — human reviews weekly
 
+## 2026-12-27 — BarentsWatch account for ships in Norwegian waters (HUMAN ACTION, free, wanted by 31 December 2026)
+Create a user at barentswatch.no, register an "AIS client" on My page, and set BARENTSWATCH_CLIENT_ID and BARENTSWATCH_CLIENT_SECRET in Railway. Free; their terms allow commercial use with a credit and say high-traffic use may be charged (the site asks once every 2 minutes, whatever the number of visitors).
+
 ## 2026-12-27 — worldwide ships after 31 December 2026 (your call; a possible spend)
 aisstream.io ends its free stream on 31 December 2026. You chose the free Norway feed, which covers Norwegian waters only, and Fintraffic covers Finnish waters. A worldwide view needs a paid source; the options and prices were given to you on 2026-12-27. Keep AISSTREAM_KEY set in Railway either way: the ship layer still opens on it.
 

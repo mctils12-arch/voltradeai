@@ -164,8 +164,8 @@
    "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured"},
    "group": "live",
    "costTier": "moderate",
-   "source": "aisstream.io (free API key; its operator ends it on 31 December 2026), Fintraffic / digitraffic.fi (Finnish waters, CC BY 4.0), Kystverket (Norwegian waters, NLOD 2.0)",
-   "description": "Live ship positions from AIS receivers on land. The worldwide source is aisstream.io; Fintraffic covers Finnish waters and Kystverket the Norwegian economic zone, Svalbard and Jan Mayen. When aisstream.io is not delivering, only those two regions have live ships. Goes live when AISSTREAM_KEY is set."
+   "source": "aisstream.io (free API key; its operator ends it on 31 December 2026), Fintraffic / digitraffic.fi (Finnish waters, CC BY 4.0), BarentsWatch (Norwegian waters, from Kystverket, NLOD 2.0)",
+   "description": "Live ship positions from AIS receivers on land. The worldwide source is aisstream.io; Fintraffic covers Finnish waters and BarentsWatch the Norwegian economic zone, Svalbard and Jan Mayen. When aisstream.io is not delivering, only those two regions have live ships. Goes live when AISSTREAM_KEY is set."
   },
   {
    "id": "cable_ships",
