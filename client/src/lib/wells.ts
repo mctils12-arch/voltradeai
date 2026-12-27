@@ -4,9 +4,9 @@
 //
 // Data: the `wells` tileset (tileset contract v1.1; scripts/wells_build.py from
 // BOEM's borehole register, the Norwegian Offshore Directorate's wellbores and
-// the NSTA's UKCS top holes), served from the R2 bucket. The page passes the
-// tileset's source (lib/tileset.ts tilesetSource("wells")); this module never
-// names a file or version.
+// the NSTA's UKCS top holes), served with the site from client/public/tiles
+// (about 12 MB, read a tile at a time, only while the layer is on) with a meta
+// file of counts and dates beside it.
 //
 // One source of truth: the map's icon-image and icon-color expressions, the
 // Legend rows and the card words come from the tables below, the shared status
@@ -46,6 +46,8 @@ export const WELL_MAX_FEATURES = 200000;
  *  completed and shut-in from z6; abandoned and status-not-stated from z8. */
 export const WELL_ZOOMS = { active: 0, standing: 6, all: 8, max: 10 } as const;
 export const WELL_TILESET_ID = "wells";
+export const WELL_TILES = "wells.pmtiles";
+export const WELL_META = "wells.meta.json";
 export const WELL_SOURCE_ID = "wells";
 export const WELL_SOURCE_LAYER = "wells";
 export const WELL_LAYER_ID = "wells-points";
@@ -90,7 +92,6 @@ export interface WellMap {
   removeLayer(id: string): void;
 }
 
-/** `source` = the tileset's vector source spec from lib/tileset.ts (pmtiles url from the served manifest). */
 // ── the aggregate at z0-z5 (sublayer `wells_agg`, scripts/wells_build.py AGG_LEVELS) ──
 /** (first zoom, cell degrees) of each aggregate level; level zl is drawn from its zoom up to the next level's. */
 export const WELL_AGG_LEVELS: readonly (readonly [number, number])[] = [[0, 10], [2, 5], [4, 2], [5, 1]];
@@ -147,12 +148,17 @@ export function dispose(): void {
   attached = null;
 }
 
-/** `source` = tilesetSource(entry) from lib/tileset.ts (pmtiles url from the served manifest). */
+/** `source` = the tileset's vector source spec (wellSource below). */
 export function addWellLayer(map: WellMap, source: Record<string, unknown>): void {
   attached = map;
   if (!map.getSource(WELL_SOURCE_ID)) map.addSource(WELL_SOURCE_ID, { ...source, attribution: WELL_ATTRIBUTION });
   for (const def of wellAggLayerDefs()) if (!map.getLayer(def.id as string)) map.addLayer(def);
   if (!map.getLayer(WELL_LAYER_ID)) map.addLayer(wellLayerDef());
+}
+
+/** The vector source for an archive at `url` (an absolute http address, without the pmtiles scheme). */
+export function wellSource(url: string): Record<string, unknown> {
+  return { type: "vector", url: `pmtiles://${url}`, minzoom: 0, maxzoom: WELL_ZOOMS.max };
 }
 
 export function removeWellLayer(map: WellMap): boolean {
@@ -218,7 +224,8 @@ export function wellDetail(p: WellProps, units: UnitSystem = getUnits()): WellCa
   const subtitle = [WELL_KIND_LABEL[kind].split(" (")[0], WELL_STATUS_LABEL[status].split(" (")[0]].join(" · ");
   const body = [
     sid ? `Register id: ${sid}` : null,
-    src === "boem" ? "BOEM publishes Gulf positions on NAD27 (tens of metres from WGS84); shown as published." : null,
+    src !== "boem" ? null : p.datum === "wgs84" ? "Position from BOEM's map service, which converts it to WGS84."
+      : "BOEM publishes Gulf positions on NAD27 (tens of metres from WGS84); shown as published.",
     src === "boem" ? "Source: BOEM Data Center (public information)." : src === "sodir"
       ? "Contains data under the Norwegian licence for Open Government data (NLOD) distributed by the Norwegian Offshore Directorate."
       : "Contains information provided by the OGA (North Sea Transition Authority), NSTA Open User Licence.",

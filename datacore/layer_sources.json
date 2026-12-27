@@ -1323,6 +1323,11 @@
    "row": "dataset:plate_readers",
    "note": "client reads /tiles/plate_readers.pmtiles + plate_readers.meta.json (scripts/plate_readers_build.py; OpenStreetMap ALPR nodes via Overpass)"
   },
+  "wells": {
+   "source": "row",
+   "row": "dataset:wells",
+   "note": "client reads /tiles/wells.pmtiles + wells.meta.json (scripts/wells_build.py; BOEM, Sodir and NSTA registers)"
+  },
   "data_centers": {
    "source": "row",
    "row": "dataset:data_centers",

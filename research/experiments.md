@@ -127241,3 +127241,13 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 [PRODUCT] Offshore oil and gas wells on the map (`wells` layer), served with the site
+VERSION: v1.0.1808.
+WHY: built 2026-12-08 (builder, tileset contract, client lib) and never shown, because the 16 MB archive waited for an upload to the bucket. Four tilesets of 9 to 21 MB are already served from client/public/tiles, so this one is too: no keys, no upload.
+DATA: read again 2026-12-27. 79,581 wells: BOEM 56,510, Sodir 9,675, NSTA 13,396. 12.2 MB, read one tile at a time, only while the layer is on.
+CHANGE IN SOURCE: BOEM's register zip could not be read from the build session, so its map service was used (`--boem gis`). It has no operator NAMES (company numbers only), leases, status dates or drilled depths; its positions are WGS84, converted by BOEM. A later build from the register brings the names back.
+PAGE: one effect, a legend block, a facilities row. Counts per area below zoom 6. The archived page wiring (tag archive/claude/loving-gauss-fvz23c-wells-wiring) read the bucket's pointer; this one reads the committed meta file.
+CHECKED: every feature through scripts/tileset_bake.py (declared fields, sizes: largest tile 0.29 MB); builder and client tests. NOT checked: a real phone.
+FALSIFIED BY: a well whose status differs from its register's on the same day, or a layer frame cost that shows with every layer on.
+STARVED: operator names for US wells (needs the register zip or BOEM's company table); onshore wells.
