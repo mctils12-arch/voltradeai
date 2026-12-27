@@ -232,7 +232,7 @@ export default function PricingPage() {
             period="forever"
             tagline="Everything you need to look up a stock."
             features={FEATURES_FREE}
-            ctaLabel={me?.authenticated ? (isPro ? "Downgrade in portal →" : "Current plan") : "Sign up free →"}
+            ctaLabel={me?.authenticated ? (isPro ? "Downgrade in portal" : "Current plan") : "Sign up free"}
             ctaDisabled={me?.authenticated && !isPro}
             ctaSecondary={!isPro}
             onCta={() => {
@@ -251,10 +251,10 @@ export default function PricingPage() {
             features={FEATURES_PRO}
             highlighted
             ctaLabel={
-              isOwner ? "Owner — auto-Pro" :
-              isPro ? "Manage subscription →" :
+              isOwner ? "Owner, Pro included" :
+              isPro ? "Manage subscription" :
               checkoutLoading ? "Opening Stripe…" :
-              billingPeriod === "annual" ? "Get Pro — annual →" : "Get Pro — monthly →"
+              billingPeriod === "annual" ? "Get Pro, annual" : "Get Pro, monthly"
             }
             ctaDisabled={checkoutLoading || isOwner}
             ctaLoading={checkoutLoading}
@@ -351,11 +351,8 @@ function Tier({ name, price, period, subPrice, tagline, features, highlighted, c
           top: -10,
           right: 24,
           padding: "4px 10px",
-          fontSize: 10,
-          fontFamily: "var(--font-mono)",
+          fontSize: 12,
           fontWeight: 600,
-          letterSpacing: "0.16em",
-          textTransform: "uppercase",
           color: "#0a1628",
           background: "#4d9fff",
           borderRadius: 4,
@@ -373,10 +370,8 @@ function Tier({ name, price, period, subPrice, tagline, features, highlighted, c
         {subPrice && (
           <div style={{
             marginTop: 6,
-            fontSize: 12,
-            fontFamily: "var(--font-mono)",
+            fontSize: 13,
             color: "#4ade80",
-            letterSpacing: "0.04em",
           }}>
             {subPrice}
           </div>
