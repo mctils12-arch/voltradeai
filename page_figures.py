@@ -11,6 +11,7 @@ figure, and the page then says "not available" and leaves it out of the verdict.
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -56,10 +57,8 @@ def last_fred_value(csv_text):
     """(value, date) of the newest filled row in a FRED CSV, or None."""
     for line in reversed(csv_text.strip().split("\n")[1:]):
         day, _, raw = line.partition(",")
-        try:
+        if re.fullmatch(r"-?\d+(\.\d+)?", raw.strip()):  # an unfilled day is "." or empty
             return float(raw), day.strip()
-        except ValueError:
-            continue
     return None
 
 
