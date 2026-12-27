@@ -95,8 +95,8 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
     resell: "share-alike",
   },
   "tracks/vessels": {
-    license: "aisstream.io terms (redistribution CONDITIONAL — re-verify at monetization switch)",
-    attribution: "aisstream.io",
+    license: "aisstream.io terms (redistribution CONDITIONAL — re-verify at monetization switch); Fintraffic/Digitraffic CC BY 4.0; Kystverket NLOD 2.0",
+    attribution: "aisstream.io; Fintraffic / digitraffic.fi, CC BY 4.0; Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Kystverket",
     resell: "conditional",
   },
   "tracks/trains": {
