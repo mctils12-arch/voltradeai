@@ -1,12 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, FLEET_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
+import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, PLANE_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
-import { buildFlight, decodeTrack, gapLines, profilePaths, trackGeometry, zoneCrossings } from "./data";
+import { arc, buildFlight, currentFlight, decodeTrack, fillFixes, gapLines, leadIn, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { verifyLayerContract } from "@/render/layerContract";
-import { Quality, SLOW_MS } from "./quality";
+import { Quality, SLOW_FRAME_MS } from "./quality";
 import { scriptOf } from "./update";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 
@@ -28,7 +28,7 @@ test("a plane is carried only so long without a fix; parked and old ones stand s
   const p = packFleet([plane({}), plane({ icao24: "a00001", on_ground: true }), plane({ icao24: "a00002", stale: true, altitude_m: 500 })], 0, 0);
   assert.equal(drawnAt(p.inst, 0, FLEET_GLIDE_SEC, 0).x, drawnAt(p.inst, 0, 9e4, 0).x);
   for (const i of [1, 2]) assert.equal(drawnAt(p.inst, i, 0, 0).x, drawnAt(p.inst, i, 60, 0).x);
-  assert.deepEqual([0, 1, 2].map((i) => p.inst[i * FLEET_STRIDE + 3]), [2, 0, 4], "cruise, ground, low and dimmed"); assert.equal(p.up, 2);
+  assert.deepEqual([0, 1, 2].map((i) => p.inst[i * PLANE_STRIDE + 3]), [2, 0, 4], "cruise, ground, low and dimmed"); assert.equal(p.up, 2);
 });
 test("sizes and thinning follow the website's map", () => {
   assert.equal(iconPx(2), 40 * 0.32); assert.equal(iconPx(5), 40 * 0.42); assert.equal(iconPx(9), 40 * 0.55);
@@ -64,8 +64,8 @@ test("a signal gap stays blank in the line, the chart and the 3D shape, and is j
 test("quality steps down only when frames stay slow, and is remembered", () => {
   const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }, got: number[] = [];
   const run = (q: Quality, ms: number, n: number, moving = true) => { let t = 0; for (let i = 0; i < n; i++) q.frame((t += ms), moving); };
-  run(new Quality((r) => got.push(r), store), 9, 500); run(new Quality((r) => got.push(r), store), SLOW_MS + 9, 500, false); assert.deepEqual(got, []);
-  run(new Quality((r) => got.push(r), store), SLOW_MS + 9, 100); assert.deepEqual(got, [1.75]); assert.equal(new Quality(() => {}, store).ratio, 1.75);
+  run(new Quality((r) => got.push(r), store), 9, 500); run(new Quality((r) => got.push(r), store), SLOW_FRAME_MS + 9, 500, false); assert.deepEqual(got, []);
+  run(new Quality((r) => got.push(r), store), SLOW_FRAME_MS + 9, 100); assert.deepEqual(got, [1.75]); assert.equal(new Quality(() => {}, store).ratio, 1.75);
 });
 test("the page can be added to a home screen and is part of the site build", () => {
   const html = readFileSync("client/planeapp/index.html", "utf8"), m = JSON.parse(readFileSync("client/planeapp/public/manifest.json", "utf8"));
@@ -73,4 +73,35 @@ test("the page can be added to a home screen and is part of the site build", () 
   for (const i of m.icons) assert.ok(existsSync(`client/planeapp/public/${i.src}`), i.src);
   assert.match(readFileSync("script/build.ts", "utf8"), /vite\.planeapp\.config\.ts/);
   assert.equal(scriptOf('<script type="module" crossorigin src="/planeapp/assets/index-CeMoBMSG.js">'), "assets/index-CeMoBMSG.js");
+});
+
+// a flight along the 35th parallel at 250 m/s, one fix a minute
+const eastward = (from: number, to: number, alt: (i: number) => number | null, t0 = 0) => Array.from({ length: to - from }, (_, k) => ({ t: t0 + (from + k) * 60, la: 35, lo: -80 + (from + k) * 0.1644, al: alt(from + k) }));
+const CLT = { lat: 35, lon: -80 };
+test("a flight first heard in the air is drawn back to its departure airport, along the filed route", () => {
+  const f = buildFlight(eastward(100, 160, () => 11000))!, route = arc(CLT, { lat: 35, lon: -50 }).map(([lon, lat]) => ({ lon, lat }));
+  const line = leadIn(f, CLT, route)!;
+  assert.deepEqual(line[0], [-80, 35]); const end = line[line.length - 1];
+  assert.ok(Math.abs(end[0] - f.samples[0].lon) < 1e-6 && Math.abs(end[1] - 35) < 1e-6);
+  for (let i = 1; i < line.length; i++) assert.ok(line[i][0] > line[i - 1][0], "never doubles back");
+  assert.ok(line.some((p) => p[1] > 35.05), "follows the route, not a ruler");
+});
+test("no line is made up when the recording shows the departure, or a departure from somewhere else", () => {
+  const climb = (i: number) => (i === 0 ? null : Math.min(11000, i * 600));
+  assert.equal(leadIn(buildFlight(eastward(0, 60, climb)), CLT, []), null);
+  assert.equal(leadIn(buildFlight(eastward(1, 60, climb)), { lat: 45, lon: -100 }, []), null);
+  assert.equal(leadIn(buildFlight(eastward(100, 160, () => 11000)), null, []), null);
+});
+test("a flight goes on across an ocean without receivers, but not across a landing", () => {
+  const before = eastward(0, 100, (i) => (i === 0 ? null : Math.min(11000, i * 600)));
+  assert.equal(currentFlight(before.concat(eastward(300, 360, () => 11000)))[0].t, 0);
+  // the same silence 50 minutes longer for the same distance: it stopped somewhere on the way
+  const slow = eastward(300, 360, () => 11000).map((p) => ({ ...p, t: p.t + 3000 }));
+  assert.equal(currentFlight(before.concat(slow))[0].t, slow[0].t);
+});
+test("a second recording only fills what the first one misses", () => {
+  const main = eastward(10, 20, () => 9000), extra = eastward(0, 30, () => 9100).map((p) => ({ ...p, t: p.t + 7 }));
+  const all = fillFixes(main, extra);
+  assert.equal(all.length, 10 + 9 + 9); assert.ok(all.every((p, i) => !i || p.t > all[i - 1].t));
+  assert.equal(fillFixes([], extra).length, 30); assert.equal(fillFixes(main, []).length, 10);
 });

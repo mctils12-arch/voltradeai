@@ -3,11 +3,11 @@ import { httpGetFrom } from "./api";
 import type { ToWorker } from "./fleet";
 
 const scope = self as unknown as { onmessage: (e: MessageEvent<ToWorker>) => void; postMessage(m: unknown, t?: Transferable[]): void };
-let core: FleetCore | null = null;
+let core: FleetCore | null = null, beat: ReturnType<typeof setInterval> | undefined;
 scope.onmessage = async ({ data: m }) => {
   if (m.k === "start") {
     core = new FleetCore(httpGetFrom(m.base), m.origin, (f) => (f ? scope.postMessage({ k: "fleet", f }, [f.inst.buffer, f.air.buffer]) : scope.postMessage({ k: "fail" })));
-    setInterval(() => core!.tick(), 1000);
+    clearInterval(beat); beat = setInterval(() => core?.tick(), 1000);
     return;
   }
   if (!core) return;

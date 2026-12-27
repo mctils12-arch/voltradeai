@@ -8,7 +8,7 @@ import { FrameProjection, VT_PROJECT_3D_GLSL, VT_PROJ_ELEV_GLSL, customLayerTran
 import { WEB_MERCATOR_CIRCUMFERENCE_M } from "@/lib/lod";
 import { registerIcons } from "@/lib/mapIcons";
 import { seedMetresPerDevicePixel } from "@/lib/air/airLayer";
-import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, FLEET_ICONS, FLEET_STRIDE, drawnAt, type FleetFrame } from "./fleetCore";
+import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, FLEET_ICONS, PLANE_STRIDE, drawnAt, type FleetFrame } from "./fleetCore";
 
 const CELL = 40;
 /** the website's icon-size, times its 40 px icon: CSS pixels */
@@ -56,7 +56,7 @@ void main() {
 #endif
   vec4 at = vtProject3D(xy, 0.0);
   if (at.w <= 0.0) { gone(); return; }
-  float mPerMerc = ${WEB_MERCATOR_CIRCUMFERENCE_M.toFixed(3)} / cosh(3.14159265 * (1.0 - 2.0 * xy.y));
+  float mPerMerc = ${WEB_MERCATOR_CIRCUMFERENCE_M.toFixed(3)} / cosh(${Math.PI} * (1.0 - 2.0 * xy.y));
   float stepM = max(u_mppSeed * 20.0, 1.0), stepMerc = stepM / mPerMerc;
   vec4 e = vtProject3D(xy + vec2(stepMerc, 0.0), 0.0), n = vtProject3D(xy - vec2(0.0, stepMerc), 0.0);
   vec2 o = at.xy / at.w;
@@ -136,7 +136,7 @@ export class FleetLayer implements CustomLayerInterface {
   private forget(): void { this.program = null; this.variant = ""; this.quad = this.buf = null; this.tex = null; this.dirty = !!this.frame; }
   private drop(): void {
     const gl = this.gl;
-    try { if (gl) { gl.deleteProgram(this.program); gl.deleteBuffer(this.quad); gl.deleteBuffer(this.buf); gl.deleteTexture(this.tex); } } catch { /* the context is gone, and its objects with it */ }
+    try { if (gl) { gl.deleteProgram(this.program); gl.deleteBuffer(this.quad); gl.deleteBuffer(this.buf); gl.deleteTexture(this.tex); } } catch (e) { console.warn("planes: the graphics context was already gone", e); }
     this.forget();
   }
 
@@ -151,7 +151,7 @@ export class FleetLayer implements CustomLayerInterface {
     if (!this.quad) { this.quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW); }
     if (!this.buf) this.buf = gl.createBuffer();
     const u = this.u, t = customLayerTransition(map, pd), w = gl.drawingBufferWidth || 1, h = gl.drawingBufferHeight || 1, ratio = w / (map.getCanvas().clientWidth || w);
-    this.fp.capture(pd as any, t);
+    this.fp.capture(pd as Parameters<FrameProjection["capture"]>[0], t);
     gl.useProgram(this.program);
     gl.activeTexture(gl.TEXTURE0);
     if (!this.tex) {
@@ -176,7 +176,7 @@ export class FleetLayer implements CustomLayerInterface {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad); on(this.a.c, 2, 0, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     if (this.dirty) { gl.bufferData(gl.ARRAY_BUFFER, f.inst, gl.DYNAMIC_DRAW); this.dirty = false; }
-    const S = FLEET_STRIDE * 4; on(this.a.pos, 4, S, 0, 1); on(this.a.misc, 4, S, 16, 1); on(this.a.time, 3, S, 32, 1);
+    const S = PLANE_STRIDE * 4; on(this.a.pos, 4, S, 0, 1); on(this.a.misc, 4, S, 16, 1); on(this.a.time, 3, S, 32, 1);
     gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const lines = !this.lines ? 0 : Math.min(1, Math.max(0, (zoom - 6) / 0.4));
     if (lines > 0) { gl.uniform1f(u.u_line, 0.5 * ratio); gl.uniform1f(u.u_alpha, 0.47 * lines); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
@@ -210,7 +210,7 @@ export class FleetLayer implements CustomLayerInterface {
     const c = unit(at.lat, at.lng);
     let best = -1, bd = tol;
     for (let i = 0; i < f.count; i++) {
-      if (f.inst[i * FLEET_STRIDE + 5] >= keep) continue;
+      if (f.inst[i * PLANE_STRIDE + 5] >= keep) continue;
       const p = drawnAt(f.inst, i, now, f.at), s = projectFrameToScreen(this.fp, p.x, p.y, 0, w, h);
       if (!s) continue;
       const d = Math.hypot(s.x - x, s.y - y);

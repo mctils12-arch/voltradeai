@@ -20,14 +20,14 @@ export type FleetOut = (f: FleetFrame | null) => void;
 
 /** the fleet in its own thread */
 export function workerFleet(make: () => Worker, base: string, out: FleetOut): FleetLink {
-  const w = make(), origin = Date.now(), waiting = new Map<number, (v: any) => void>();
+  const w = make(), origin = Date.now(), waiting = new Map<number, (v: unknown) => void>();
   let id = 0;
   w.onmessage = ({ data: m }) => {
     if (m.k === "fleet") out(m.f); else if (m.k === "fail") out(null);
     else { waiting.get(m.id)?.(m.v); waiting.delete(m.id); }
   };
   const send = (m: ToWorker) => w.postMessage(m);
-  const ask = <T,>(m: (id: number) => ToWorker) => new Promise<T>((ok) => { waiting.set(++id, ok); send(m(id)); });
+  const ask = <T,>(m: (id: number) => ToWorker) => new Promise<T>((ok) => { waiting.set(++id, ok as (v: unknown) => void); send(m(id)); });
   send({ k: "start", base, origin });
   return {
     origin, view: (view) => send({ k: "view", view }), hide: (hex) => send({ k: "hide", hex }), pause: (on) => send({ k: "pause", on }),

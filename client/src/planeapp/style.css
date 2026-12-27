@@ -22,6 +22,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--bright);outline
 #tools button.gold[aria-pressed=true]{background:var(--gold);border-color:var(--gold)}
 #credit{position:fixed;left:12px;right:12px;bottom:calc(var(--sheet) + 6px);font-size:10px;line-height:1.3;color:rgba(179,194,216,.75);text-shadow:0 0 3px #000;pointer-events:none}
 body:not(.open) #credit{bottom:calc(var(--sab) + 8px)}
+#here{position:fixed;right:12px;bottom:calc(var(--sheet) + 14px);width:50px;height:50px;border-radius:25px;display:grid;place-items:center;color:var(--soft)}
+#here[aria-pressed=true]{color:var(--bg);background:var(--bright);border-color:var(--bright)}
+.open #credit{right:74px}
 #notes{position:fixed;inset:0;overflow:hidden;pointer-events:none}
 .note{position:absolute;left:0;top:0;white-space:nowrap;font:500 11px/1.25 var(--font-mono);color:var(--soft);background:rgba(5,10,19,.78);border-radius:5px;padding:2px 6px;will-change:transform}
 .note.zone{color:#1b1204;background:var(--gold);font-weight:600}
@@ -30,6 +33,8 @@ body:not(.open) #credit{bottom:calc(var(--sab) + 8px)}
 #sheet.drag{transition:none}
 #head{flex:none;touch-action:none;padding:8px 18px 12px;position:relative}
 #head::before{content:"";display:block;width:38px;height:4px;border-radius:2px;background:rgba(179,194,216,.4);margin:0 auto 10px}
+#strip{display:none;font-size:13px;color:var(--soft);padding-right:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sheet.strip #strip{display:block}#sheet.strip #sub,#sheet.strip #sig,#sheet.strip .stats{display:none}#sheet.strip #title{font-size:19px}
 #title{font-size:23px;font-weight:650;letter-spacing:-.01em;line-height:1.15;padding-right:52px;user-select:text;-webkit-user-select:text}
 #sub{color:var(--soft);font-size:14px;padding-right:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #close{position:absolute;right:8px;top:14px;width:46px;height:46px;display:grid;place-items:center;color:var(--soft)}

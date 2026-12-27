@@ -10,6 +10,6 @@ export function watchForUpdate(reload: () => void, now = () => Date.now()): void
   document.addEventListener("visibilitychange", async () => {
     if (document.hidden || now() - last < LOOK_MS) return;
     last = now();
-    try { const r = await fetch(location.pathname, { cache: "no-store" }), theirs = r.ok ? scriptOf(await r.text()) : null; if (theirs && theirs !== mine) reload(); } catch { /* no signal: next time */ }
+    try { const r = await fetch(location.pathname, { cache: "no-store" }), theirs = r.ok ? scriptOf(await r.text()) : null; if (theirs && theirs !== mine) reload(); } catch (e) { console.warn("planes: couldn't look for a new version", e); }
   });
 }

@@ -1,10 +1,10 @@
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 import { typeInfo, countryFromIcao24 } from "@/lib/air/planeIdentity";
 import { decidePlaneFind, fetchPlaneFind, filedPlanSentence, type PlaneFindAnswer } from "@/lib/air/planeFind";
-import { airportCode } from "@/lib/air/flightPlan";
-import type { Fetcher } from "./api";
+import { airportCode, type PlanAirport } from "@/lib/air/flightPlan";
+import { ApiError, list, record, type Fetcher } from "./api";
 import { CREDIT, mercOf, type MapView } from "./map";
-import { Plane, type PlaneSeed, type Trip } from "./plane";
+import { Plane, type PlaneSeed, type Trip, type TripPort } from "./plane";
 import type { FleetLink, FleetOut } from "./fleet";
 import { cleanQuery } from "./fleetCore";
 import {
@@ -13,6 +13,8 @@ import {
 } from "./data";
 
 type Snap = "peek" | "half" | "full";
+/** the card pulled down: its name and one line of numbers */
+const STRIP = 82;
 const ic = (d: string, s = 22) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const JET = `<svg viewBox="0 0 64 64" fill="currentColor" aria-hidden="true"><path d="M32 5c3 4 3.5 9 3.5 19L58 39v5l-22.500-7-1 14 8.500 6v3l-11-3-11 3v-3l8.500-6-1-14L6 44v-5l22.500-15C28.500 14 29 9 32 5z"/></svg>`;
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -24,11 +26,13 @@ const SHELL = `
 <div id="tools">
   <button id="tilt" class="glass" aria-pressed="false" aria-label="Tilt to 3D">3D</button>
   <button id="tz" class="glass gold" aria-pressed="false" aria-label="Time zone lines">${ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')}</button>
+  <button id="details" class="glass" aria-pressed="true" aria-label="Map details: place names, roads and airports">${ic('<path d="M12 3 2 8.500l10 5.500 10-5.500z"/><path d="m2 13.500 10 5.500 10-5.500"/>')}</button>
   <button id="north" class="glass" aria-label="Point north" hidden>${ic('<path d="M12 3l5 17-5-4-5 4z"/>')}</button>
 </div>
+<button id="here" class="glass" aria-pressed="false" aria-label="Stay with the plane" hidden>${ic('<circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/>')}</button>
 <div id="credit">${CREDIT}</div>
 <div id="sheet" class="glass" aria-label="Plane">
-  <div id="head"><div id="title"></div><div id="sub"></div><div id="sig"><i></i><span></span></div>
+  <div id="head"><div id="title"></div><div id="sub"></div><div id="strip" class="num"></div><div id="sig"><i></i><span></span></div>
     <button id="close" aria-label="Close">${ic('<path d="M6 6l12 12M18 6 6 18"/>')}</button>
     <div class="stats"><div><span>Altitude</span><b id="alt" class="num"></b></div><div><span>Speed</span><b id="spd" class="num"></b></div><div><span id="etaL">Arrives</span><b id="eta" class="num"></b></div></div>
   </div>
@@ -47,9 +51,12 @@ const SHELL = `
 </div>
 <div id="search" hidden><form><button type="button" id="back" aria-label="Back">${ic('<path d="M15 5l-7 7 7 7"/>')}</button><input id="q" placeholder="Callsign or tail number" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="search" maxlength="12" aria-label="Callsign or tail number"></form><div id="hits"></div></div>`;
 
-const RECENT = "plane-recent";
+const RECENT = "plane-recent", DETAILS = "plane-details";
+/** a choice kept on this phone; without storage the app starts from the default each time */
+const kept = (key: string): string | null => { try { return localStorage.getItem(key); } catch (e) { console.warn("planes: nothing can be kept on this phone", e); return null; } };
+const keep = (key: string, v: string): void => { try { localStorage.setItem(key, v); } catch (e) { console.warn("planes: nothing can be kept on this phone", e); } };
 interface Recent { hex: string; reg: string; callsign: string; type: string }
-const readRecent = (): Recent[] => { try { const v = JSON.parse(localStorage.getItem(RECENT) || "[]"); return Array.isArray(v) ? v.slice(0, 8) : []; } catch { return []; } };
+const readRecent = (): Recent[] => { try { return list(JSON.parse(kept(RECENT) || "[]")).slice(0, 8) as Recent[]; } catch { return []; } };
 
 export interface AppOpts { open?: PlaneSeed; frame?: (now: number, moving: boolean) => void }
 export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () => number) => MapView, get: Fetcher, makeFleet: (out: FleetOut) => FleetLink, opts: AppOpts = {}) {
@@ -59,7 +66,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   const html = (id: string, v: string) => { const e = $(id) as HTMLElement & { _h?: string }; if (e._h !== v) { e._h = v; e.innerHTML = v; } };
   let origin = Date.now();
   const view = makeMap($("map"), () => (Date.now() - origin) / 1000), map = view.map;
-  let plane: Plane | null = null, follow = false, snap: Snap = "peek", zonesOn = false, zonesAuto = "";
+  let plane: Plane | null = null, follow = false, snap: Snap = "peek", zonesOn = false, zonesAuto = "", detailsOn = kept(DETAILS) !== "off";
   let notes: (TrackNote & { mx: number; my: number })[] = [], shownFlight: Flight | null = null, shownPlan: { points: { lon: number; lat: number }[] } | null = null, seenPlane = false;
 
   // ── planes around the view, worked out in their own thread ──
@@ -85,8 +92,8 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   const cssPx = (name: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
   let box = { w: 0, h: 0, sat: 0, snaps: { peek: 0, half: 0, full: 0 } as Record<Snap, number> };
   const measure = () => {
-    const h = window.innerHeight, sat = cssPx("--sat"), full = h - sat - 8, peek = $("head").offsetHeight + cssPx("--sab");
-    box = { w: $("map").clientWidth, h: $("map").clientHeight, sat, snaps: { peek, half: Math.max(peek, Math.min(full, Math.round(h * 0.56))), full } };
+    const h = window.innerHeight, sat = cssPx("--sat"), full = h - sat - 8, peek = STRIP + cssPx("--sab");
+    box = { w: $("map").clientWidth, h: $("map").clientHeight, sat, snaps: { peek, half: Math.max(peek, Math.min(full, Math.round(h * 0.46))), full } };
   };
   measure();
   const heights = () => box.snaps;
@@ -95,42 +102,63 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     const full = heights().full; if (full !== sheetH) { sheetH = full; sheet.style.height = `${full}px`; }
     sheet.style.transform = plane ? `translateY(${Math.max(0, full - h)}px)` : "translateY(100%)";
     // hidden parts must not be reachable by a screen reader or a stray tap
-    const seen = plane && h > heights().peek + 4 ? "visible" : "hidden"; if ($("body").style.visibility !== seen) $("body").style.visibility = seen;
+    const open = !!plane && h > heights().peek + 24, seen = open ? "visible" : "hidden"; if ($("body").style.visibility !== seen) $("body").style.visibility = seen;
+    sheet.classList.toggle("strip", !open);
   };
   const setSnap = (s: Snap, move = true) => {
     measure(); snap = s; const h = plane ? heights()[s] : 0; place(h);
     $("body").style.paddingBottom = `${Math.max(28, heights().full - h + 28)}px`;
     document.body.classList.toggle("open", !!plane);
     document.documentElement.style.setProperty("--sheet", `${s === "full" ? 0 : h}px`);
-    $("find").hidden = $("tools").hidden = $("credit").hidden = !!plane && s === "full"; $("count").hidden = !!plane;
+    $("find").hidden = $("tools").hidden = $("credit").hidden = !!plane && s === "full"; $("count").hidden = !!plane; $("here").hidden = !plane || s === "full";
     if (s === "peek") $("body").scrollTop = 0;
     if (move && s !== "full") map.easeTo({ padding: { top: 90, bottom: h, left: 0, right: 0 }, duration: 280 });
   };
-  let drag: { y: number; h: number; t: number; moved: boolean } | null = null;
-  $("head").addEventListener("pointerdown", (e) => {
-    if (!plane || (e.target as Element).closest("button")) return;
-    drag = { y: e.clientY, h: heights()[snap], t: performance.now(), moved: false }; $("head").setPointerCapture?.(e.pointerId);
-  });
-  $("head").addEventListener("pointermove", (e) => {
-    if (!drag) return; const d = drag.y - e.clientY;
+  // The card follows the finger from its head, and from its body once that is scrolled to
+  // the top. Let go, it settles on the size it was heading for. Pulled all the way down it
+  // becomes a strip and the plane stays selected: only the cross closes it.
+  let drag: { y: number; h: number; moved: boolean; at: number; t: number; v: number } | null = null;
+  const grab = (y: number, moved = false) => { drag = { y, h: heights()[snap], moved, at: y, t: performance.now(), v: 0 }; };
+  const pull = (y: number) => {
+    if (!drag) return; const d = drag.y - y, now = performance.now(), h = heights();
     if (Math.abs(d) > 5) drag.moved = true;
-    if (drag.moved) { sheet.classList.add("drag"); const h = heights(); place(Math.max(h.peek * 0.7, Math.min(h.full, drag.h + d))); }
-  });
-  const drop = (e: PointerEvent) => {
+    if (now > drag.t) { drag.v = drag.v * 0.6 + ((drag.at - y) / (now - drag.t)) * 0.4; drag.at = y; drag.t = now; }
+    if (drag.moved) { sheet.classList.add("drag"); place(Math.max(h.peek, Math.min(h.full, drag.h + d))); }
+  };
+  const drop = () => {
     if (!drag) return; const g = drag; drag = null; sheet.classList.remove("drag");
     if (!g.moved) return setSnap(snap === "peek" ? "half" : snap === "half" ? "full" : "half");
-    const h = heights(), d = g.y - e.clientY, v = d / Math.max(1, performance.now() - g.t), at = g.h + d + v * 180;
-    if (at < h.peek * 0.6) return select(null);
-    setSnap((["peek", "half", "full"] as Snap[]).reduce((a, b) => (Math.abs(h[b] - at) < Math.abs(h[a] - at) ? b : a)));
+    const h = heights(), at = Math.max(h.peek, Math.min(h.full, g.h + g.y - g.at)), all: Snap[] = ["peek", "half", "full"];
+    // a finger that rested before it let go was placing the card, not throwing it
+    const v = performance.now() - g.t > 120 ? 0 : g.v;
+    if (v < -0.35) return setSnap(at < h.half ? "peek" : "half");
+    if (v > 0.35) return setSnap(at > h.half ? "full" : "half");
+    setSnap(all.reduce((a, b) => (Math.abs(h[b] - at) < Math.abs(h[a] - at) ? b : a)));
   };
+  $("head").addEventListener("pointerdown", (e) => {
+    if (!plane || (e.target as Element).closest("button")) return;
+    grab(e.clientY); $("head").setPointerCapture?.(e.pointerId);
+  });
+  $("head").addEventListener("pointermove", (e) => pull(e.clientY));
   $("head").addEventListener("pointerup", drop); $("head").addEventListener("pointercancel", drop);
+  let touch: { y: number; mine: boolean | null } | null = null;
+  $("body").addEventListener("touchstart", (e) => { touch = plane && e.touches.length === 1 && !(e.target as Element).closest("#chart") ? { y: e.touches[0].clientY, mine: null } : null; }, { passive: true });
+  $("body").addEventListener("touchmove", (e) => {
+    if (!touch) return; const y = e.touches[0].clientY;
+    if (touch.mine == null) {
+      if (Math.abs(y - touch.y) < 4) return;
+      touch.mine = y > touch.y && $("body").scrollTop <= 0; if (touch.mine) grab(touch.y, true);
+    }
+    if (touch.mine) { if (e.cancelable) e.preventDefault(); pull(y); }
+  }, { passive: false });
+  for (const k of ["touchend", "touchcancel"] as const) $("body").addEventListener(k, () => { if (touch?.mine) drop(); touch = null; });
 
   // ── selection ──
   const remember = (p: Plane) => {
     const r: Recent = { hex: p.hex, reg: p.reg, callsign: p.callsign, type: p.type };
-    try { localStorage.setItem(RECENT, JSON.stringify([r, ...readRecent().filter((x) => x.hex !== p.hex)].slice(0, 8))); } catch { /* storage off */ }
+    keep(RECENT, JSON.stringify([r, ...readRecent().filter((x) => x.hex !== p.hex)].slice(0, 8)));
   };
-  const setFollow = (on: boolean) => { follow = on; $("follow").setAttribute("aria-pressed", String(on)); set("follow", on ? "Following" : "Follow"); };
+  const setFollow = (on: boolean) => { follow = on; $("follow").setAttribute("aria-pressed", String(on)); set("follow", on ? "Following" : "Follow"); $("here").setAttribute("aria-pressed", String(on)); };
   function select(seed: PlaneSeed | null) {
     plane?.stop(); plane = null; setFollow(false); shownFlight = null; shownPlan = null; view.setRoute([]); notes = []; seenPlane = false;
     if (zonesAuto) { zonesAuto = ""; setZones(false); }
@@ -151,7 +179,8 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   const wholeFlight = () => {
     if (!plane) return; setFollow(false);
     const pts: { lon: number; lat: number }[] = [...(plane.flight?.samples ?? [])];
-    if ((!plane.past || plane.stale) && plane.planState.plan?.points.length) pts.push(...plane.planState.plan.points);
+    if (plane.current && plane.planState.plan?.points.length) pts.push(...plane.planState.plan.points);
+    for (const p of [plane.from, plane.to]) if (p) pts.push(p);
     if (!pts.length) return goTo();
     let lon = pts[0].lon, w = lon, e = lon, s = 90, n = -90;
     for (const p of pts) { let d = p.lon - lon; d -= Math.round(d / 360) * 360; lon += d; w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, p.lat); n = Math.max(n, p.lat); }
@@ -160,10 +189,11 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     map.fitBounds([[w, s], [e, n]], { padding: { top: 40, bottom: 24, left: 66, right: 66 }, pitch: 40, maxZoom: 11, duration: 1400 });
     $("tilt").setAttribute("aria-pressed", "true");
   };
+  const setDetails = (on: boolean) => { detailsOn = on; view.showDetails(on); $("details").setAttribute("aria-pressed", String(on)); };
   const setZones = (on: boolean) => { zonesOn = on; view.showZones(on); $("tz").setAttribute("aria-pressed", String(on)); };
 
   // ── drawing the card ──
-  const end = (a: any, c: string, n: string) => { set(c, airportCode(a) ?? "–"); set(n, a?.name ?? ""); };
+  const end = (a: PlanAirport | null, c: string, n: string) => { set(c, airportCode(a) ?? "–"); set(n, a?.name ?? ""); };
   function draw() {
     const p = plane; if (!p) return;
     const now = Date.now(), r = p.row, st = p.planState, plan = st.plan, f = p.flight;
@@ -188,6 +218,8 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     }
     const e = p.arrival(now), dest = plan?.destination ?? null;
     set("etaL", e ? (e.filed ? "Arrives" : "Arrives, estimate") : "Arrives"); set("eta", e ? placeClock(e.shownMs, e.destLat, e.destLon) : "–");
+    const went = p.from?.code && p.to?.code ? `${p.from.code} to ${p.to.code}` : p.from?.code ? `From ${p.from.code}` : p.to?.code ? `To ${p.to.code}` : "";
+    set("strip", [went, $("alt").textContent, $("spd").textContent].filter((x) => x && x !== "–").join(" · ") || $("sig").lastElementChild!.textContent!);
     // the route
     const has = !!plan && plan.source !== "NONE" && !!(plan.origin || dest) && !(p.past && !p.stale);
     $("route").hidden = !has && st.status !== "none" && st.status !== "error" && st.status !== "loading";
@@ -207,7 +239,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     }
     const filed = plan?.source === "FILED_FAA";
     set("why", p.past && !p.stale ? "" : st.status === "loading" ? "Looking for its route" : st.status === "error" ? "Couldn't load the route. Trying again."
-      : !has ? (/LADD/.test(JSON.stringify((plan as any)?.honesty ?? "")) ? "Its owner keeps the filed route private." : "No filed route or known route for this plane right now.")
+      : !has ? (/LADD/.test(JSON.stringify(record(plan).honesty ?? "")) ? "Its owner keeps the filed route private." : "No filed route or known route for this plane right now.")
       : `${filed ? "Route filed with the FAA" : plan!.source === "HISTORY_PREDICTED" ? "Predicted from its past flights, not filed" : "Usual route for this flight number, not filed"}${plan!.cruiseAltFt ? `, cruise ${plan!.cruiseAltFt.toLocaleString("en-US")} ft${plan!.cruiseAltEstimated ? " (estimate)" : ""}` : ""}.${plan!.pathEstimated ? " The line itself is an estimate." : ""}${plan!.deviation?.state === "OFF_PLAN" ? " It is off that route now." : ""}`);
     if (p.past && !p.stale) $("route").hidden = true;
     drawTrack(p, f);
@@ -232,17 +264,22 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       set("readT", s ? `${placeClock(t * 1000, s.lat, s.lon)}  ${s.gap ? "no altitude sent" : feet(s.altM)}` : "No signal here");
     } else set("readT", "");
     set("trackWhy", p.trackState === "loading" ? "Loading the flown track" : p.trackState === "error" ? "Couldn't load the track. Trying again." : !f ? "No recorded track for this plane yet."
-      : `${p.stale && p.past ? `Last flight, ${placeClockDay(f.t0 * 1000, 0, f.samples[0].lat, f.samples[0].lon)}. ` : ""}${duration(f.t1 - f.t0)} recorded${f.gaps.length ? `, with ${f.gaps.length} ${f.gaps.length === 1 ? "stretch" : "stretches"} without signal, dashed on the map` : ""}. Slide to look back.`);
+      : `${p.stale && p.past ? `Last flight, ${placeClockDay(f.t0 * 1000, 0, f.samples[0].lat, f.samples[0].lon)}. ` : ""}${duration(f.t1 - f.t0)} recorded${f.gaps.length ? `, with ${f.gaps.length} ${f.gaps.length === 1 ? "stretch" : "stretches"} without signal, dashed on the map` : ""}. ${began(p, f)}Slide to look back.`);
   }
+  /** what the line shows of the start: recorded, filed, or not known */
+  const began = (p: Plane, f: Flight) => {
+    if (p.lead) return `The start wasn't recorded, so its ${p.planState.plan?.source === "FILED_FAA" ? "filed" : "usual"} route from ${p.from?.code || "the airport"} is dashed. `;
+    return !f.samples[0].gap && f.samples[0].altM > 3000 && !p.from ? "It was already in the air when the recording starts, and no route is known. " : "";
+  };
   const fact = (k: string, v: string | null | undefined) => (v ? `<div><dt>${esc(k)}</dt><dd class="num">${esc(v)}</dd></div>` : "");
   function facts(p: Plane, now: number) {
-    const r = p.row, i = p.intent as Record<string, any>, n = (v: any, u: string) => (typeof v === "number" ? `${Math.round(v).toLocaleString("en-US")} ${u}` : null);
+    const r = p.row, i = p.intent, n = (v: unknown, u: string) => (typeof v === "number" ? `${Math.round(v).toLocaleString("en-US")} ${u}` : null);
     const sel = i.nav_altitude_mcp ?? i.nav_altitude_fms ?? null;
     html("facts", fact("Tail number", p.reg) + fact("Callsign", p.callsign) + fact("Type code", p.type) + fact("Registered in", countryFromIcao24(p.hex)) + fact("Mode S code", p.hex.toUpperCase())
       + (r ? fact("Climb rate", r.baroRateFpm == null ? null : n(r.baroRateFpm, "ft/min")) + fact("Track", r.heading == null ? null : `${Math.round(r.heading)}°`) + fact("GPS altitude", n(i.alt_geom, "ft")) + fact("Selected altitude", n(sel, "ft"))
         + fact("Position", `${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}`) + fact("Last position", p.live ? `${Math.round((now - r.fixMs) / 5000) * 5} s ago` : ago(now - r.fixMs)) + fact("Received by", r.provider === "adsbfi" ? "adsb.fi" : r.provider === "adsblol" ? "adsb.lol" : r.provider) : ""));
   }
-  const portName = (a: any) => a?.id ?? a?.n ?? "";
+  const portName = (a: TripPort | null) => a?.id ?? a?.n ?? "";
   const tripName = (t: Trip) => { const a = portName(t.from_airport), b = portName(t.to_airport); return a && b ? `${a} to ${b}` : b ? `To ${b}` : a ? `From ${a}` : "Seen in the air only"; };
   let tripKey = "";
   function trips(p: Plane) {
@@ -273,17 +310,20 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   $("close").onclick = () => select(null);
   $("whole").onclick = wholeFlight;
   $("follow").onclick = () => { if (!plane?.position) return; if (plane.past || plane.scrubT != null) { plane.scrubT = null; if (plane.past && !plane.stale) void plane.showTrip(null); } setFollow(!follow); if (follow) { if (snap === "full") setSnap("half", false); if (map.getZoom() < 7) goTo(); } };
+  $("here").onclick = () => $("follow").click();
+  $("details").onclick = () => { setDetails(!detailsOn); keep(DETAILS, detailsOn ? "on" : "off"); };
   $("tz").onclick = () => { zonesAuto = plane?.hex ?? ""; setZones(!zonesOn); };
   $("tilt").onclick = () => { const on = map.getPitch() < 20; map.easeTo({ pitch: on ? 60 : 0, duration: 500 }); $("tilt").setAttribute("aria-pressed", String(on)); };
   $("north").onclick = () => map.easeTo({ bearing: 0, duration: 400 });
   map.on("rotate", () => { const b = map.getBearing(); $("north").hidden = Math.abs(b) < 2; ($("north").firstElementChild as unknown as HTMLElement).style.transform = `rotate(${-b}deg)`; });
   map.on("pitch", () => $("tilt").setAttribute("aria-pressed", String(map.getPitch() >= 20)));
   // one finger moves away from the plane; two fingers only turn, tilt or zoom around it
-  map.on("dragstart", (e: any) => { if ((e.originalEvent?.touches?.length ?? 1) < 2) setFollow(false); });
+  map.on("dragstart", (e) => { if (((e.originalEvent as TouchEvent | undefined)?.touches?.length ?? 1) < 2) setFollow(false); });
   view.onPick(async (at) => { const a = at && (await fleet.row(at.seq, at.kind, at.i)); if (a?.icao24) { if (a.icao24 !== plane?.hex) select({ hex: a.icao24, reg: a.registration, callsign: a.callsign, type: a.type, row: a }); } else if (plane && snap !== "peek") setSnap("peek"); });
 
   // ── search ──
-  const q = $<HTMLInputElement>("q"); let hits: AdaptedAircraft[] = [], tracked: any[] | null = null, message = "", busy = 0;
+  interface Saved { hex?: string; reg: string; last_seen?: number | null }
+  const q = $<HTMLInputElement>("q"); let hits: AdaptedAircraft[] = [], tracked: Saved[] | null = null, message = "", busy = 0;
   const line = (a: string, b: string, c: string, attr: string) => `<button class="row" ${attr}><div><b>${esc(a)}</b><span>${esc(b)}</span></div><em>${esc(c)}</em></button>`;
   let shown: PlaneSeed[] = [];
   const paintSearch = () => {
@@ -297,7 +337,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       const rec = readRecent();
       if (rec.length) { h += "<h2>Recent</h2>"; for (const r of rec) add(r, r.reg || r.callsign || r.hex.toUpperCase(), typeInfo(r.type).label || r.callsign, ""); }
       const tr = (tracked ?? []).filter((t) => t?.hex && !rec.some((r) => r.hex === String(t.hex).toLowerCase()));
-      if (tr.length) { h += "<h2>Saved on your site</h2>"; for (const t of tr) add({ hex: t.hex, reg: t.reg }, t.reg, "", t.last_seen ? ago(Date.now() - t.last_seen) : "Not seen yet"); }
+      if (tr.length) { h += "<h2>Saved on your site</h2>"; for (const t of tr) add({ hex: t.hex!, reg: t.reg }, t.reg, "", t.last_seen ? ago(Date.now() - t.last_seen) : "Not seen yet"); }
       if (!rec.length && !tr.length && !message) h += `<div class="msg">Type a callsign like DAL1243 or a tail number like N843S.</div>`;
     }
     html("hits", h);
@@ -310,13 +350,13 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
     $("search").hidden = false; q.value = ""; message = ""; hits = []; paintSearch(); q.focus();
     // until the whole world is in, the planes on screen are searched
     void fleet.everyone().then(find);
-    get("/api/data/aircraft/tracked").then((d) => { tracked = Array.isArray(d?.planes) ? d.planes : []; if (!$("search").hidden) paintSearch(); }).catch(() => { /* the list is an extra */ });
+    get("/api/data/aircraft/tracked").then((d) => { tracked = list(record(d).planes) as Saved[]; if (!$("search").hidden) paintSearch(); }).catch((e) => console.warn("planes: the saved planes didn't load", e));
   };
   const closeSearch = () => { q.blur(); $("search").hidden = true; busy++; };
   const lookUp = async () => {
     const k = cleanQuery(q.value); if (k.length < 2) return;
     const me = ++busy; message = `Looking up ${k}`; paintSearch();
-    const ans = await fetchPlaneFind(k, { fetchImpl: (async (u: string) => { try { const j = await get(u); return { ok: true, status: 200, json: async () => j }; } catch (e: any) { if (e?.status) return { ok: false, status: e.status }; throw e; } }) as any });
+    const ans = await fetchPlaneFind(k, { fetchImpl: (async (u: string) => { try { const j = await get(u); return { ok: true, status: 200, json: async () => j }; } catch (e) { if (e instanceof ApiError) return { ok: false, status: e.status }; throw e; } }) as unknown as typeof fetch });
     if (me !== busy) return;
     const d = decidePlaneFind(k, ans, Date.now(), "imperial"), full = ans && ans !== "invalid" ? (ans as PlaneFindAnswer) : null, hex = full?.hex?.toLowerCase() ?? null;
     if (d.kind === "live" && d.row.icao24) { closeSearch(); return select({ hex: d.row.icao24, reg: d.row.registration || full?.reg, callsign: d.row.callsign, type: d.row.type, row: d.row as unknown as AdaptedAircraft }); }
@@ -384,12 +424,12 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   requestAnimationFrame(loop);
 
   window.addEventListener("resize", () => setSnap(snap, false));
-  const w = window as any;
+  const w = window as unknown as { __back(): boolean; __insets(top: number, bottom: number, ime: number): void };
   /** the phone's back button: true = handled here */
   w.__back = () => { if (!$("search").hidden) { closeSearch(); return true; } if (plane) { if (snap !== "peek") setSnap("peek"); else select(null); return true; } return false; };
   /** bar and keyboard sizes from Android, in CSS pixels */
   w.__insets = (top: number, bottom: number, ime: number) => { const s = document.documentElement.style; s.setProperty("--sat", `${top}px`); s.setProperty("--sab", `${bottom}px`); s.setProperty("--ime", `${ime}px`); setSnap(snap, false); };
-  setSnap("peek", false);
+  setSnap("peek", false); setDetails(detailsOn);
   if (opts.open) select(opts.open);
   return { select, get plane() { return plane; }, get snap() { return snap; }, fleet, view, openSearch, lookUp, find };
 }

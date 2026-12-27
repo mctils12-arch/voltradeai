@@ -10,12 +10,12 @@ import { MAX_AIR_GLIDE_SEC, mercVelPerSec } from "@/lib/air/airGlide";
 import { PLANE_HOLD_AFTER_SEC } from "@/lib/air/planeMotion";
 import { AIRCRAFT_ICON, classifyAircraft } from "@/lib/mapIcons";
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
-import type { Fetcher } from "./api";
+import { record, type Fetcher } from "./api";
 
 /** the website's own pace for the area feed */
 export const AREA_POLL_MS = 15_000;
 /** floats per plane: x, y, heading, style, icon, rank, vx, vy, fix time, ease x, ease y */
-export const FLEET_STRIDE = 11;
+export const PLANE_STRIDE = 11;
 /** how long a plane is carried along its broadcast track without a new fix */
 export const FLEET_GLIDE_SEC = PLANE_HOLD_AFTER_SEC;
 /** a new fix is eased in over this long, so no plane jumps */
@@ -45,7 +45,7 @@ const wrap = (d: number) => d - Math.round(d);
 export function easeLeft(t: number): number { const k = Math.min(1, Math.max(0, t / FLEET_EASE_SEC)); return 1 - k * k * (3 - 2 * k); }
 /** where plane i is drawn: the exact sum the shader does */
 export function drawnAt(inst: ArrayLike<number>, i: number, now: number, packedAt: number): { x: number; y: number } {
-  const o = i * FLEET_STRIDE, age = Math.min(FLEET_GLIDE_SEC, Math.max(0, now - inst[o + 8])), k = easeLeft(now - packedAt);
+  const o = i * PLANE_STRIDE, age = Math.min(FLEET_GLIDE_SEC, Math.max(0, now - inst[o + 8])), k = easeLeft(now - packedAt);
   const x = inst[o] + inst[o + 6] * age + inst[o + 9] * k;
   return { x: x - Math.floor(x), y: Math.min(1, Math.max(0, inst[o + 1] + inst[o + 7] * age + inst[o + 10] * k)) };
 }
@@ -65,10 +65,10 @@ export function matchPlanes(rows: Iterable<AdaptedAircraft>, q: string, max = 12
 
 /** rows to the packed buffer; `prev` keeps every plane where it was drawn a moment ago */
 export function packFleet(rows: AdaptedAircraft[], now: number, receivedAt: number, prev?: { inst: Float32Array; at: number; index: Map<string, number> } | null): { inst: Float32Array; index: Map<string, number>; up: number } {
-  const inst = new Float32Array(rows.length * FLEET_STRIDE), index = new Map<string, number>();
+  const inst = new Float32Array(rows.length * PLANE_STRIDE), index = new Map<string, number>();
   let up = 0;
   rows.forEach((a, i) => {
-    const o = i * FLEET_STRIDE, m = lonLatToMercator(a.lon, a.lat), hex = a.icao24!;
+    const o = i * PLANE_STRIDE, m = lonLatToMercator(a.lon, a.lat), hex = a.icao24!;
     const v = a.stale ? { vx: 0, vy: 0 } : mercVelPerSec(a.lon, a.lat, a.heading, a.velocity_ms, a.on_ground);
     if (!a.on_ground) up++;
     inst[o] = m.x; inst[o + 1] = m.y; inst[o + 2] = a.heading ?? 0;
@@ -152,11 +152,11 @@ export class FleetCore {
     const ac = (this.busy = new AbortController());
     this.last = now; this.areaKey = key; this.areaWait = AREA_POLL_MS;
     try {
-      const d = await this.get(`/api/data/aircraft?${key}`, ac.signal);
+      const d = record(await this.get(`/api/data/aircraft?${key}`, ac.signal));
       if (ac.signal.aborted) return;
       // first rows come at once; the rest of the area is ready a moment later
-      if (d?.partial) this.areaWait = Math.max(1500, Math.min(60_000, Number(d.retry_after_ms) || 1500));
-      if (Array.isArray(d?.aircraft)) this.take(d.aircraft.map((a: any): AdaptedAircraft => ({ ...a, callsign: a?.callsign ?? "", registration: a?.registration ?? "", stale: a?.stale === true || (a?.seen_pos ?? 0) * 1000 > STALE_ROW_MS })));
+      if (d.partial) this.areaWait = Math.max(1500, Math.min(60_000, Number(d.retry_after_ms) || 1500));
+      if (Array.isArray(d.aircraft)) this.take((d.aircraft as Partial<AdaptedAircraft>[]).map((a) => ({ ...a, callsign: a?.callsign ?? "", registration: a?.registration ?? "", stale: a?.stale === true || (a?.seen_pos ?? 0) * 1000 > STALE_ROW_MS }) as AdaptedAircraft));
     } catch { if (!ac.signal.aborted) this.out(null); }
     finally { if (this.busy === ac) this.busy = null; }
   }

@@ -2,7 +2,7 @@
 // while something moves, draw fewer pixels. The choice is kept for next time.
 export const RATIOS = [2, 1.75, 1.5, 1.25] as const;
 /** a median frame slower than this, twice in a row, means one step down */
-export const SLOW_MS = 21;
+export const SLOW_FRAME_MS = 21;
 const WINDOW = 45, KEY = "plane-ratio";
 
 export class Quality {
@@ -20,10 +20,10 @@ export class Quality {
     this.gaps.push(gap);
     if (this.gaps.length < WINDOW) return;
     const mid = this.gaps.sort((a, b) => a - b)[WINDOW >> 1]; this.gaps = [];
-    this.slow = mid > SLOW_MS ? this.slow + 1 : 0;
+    this.slow = mid > SLOW_FRAME_MS ? this.slow + 1 : 0;
     const next = RATIOS.find((r) => r < this.ratio);
     if (this.slow < 2 || !next) return;
     this.slow = 0; this.ratio = next; this.apply(next);
-    try { this.store?.setItem(KEY, String(next)); } catch { /* storage off */ }
+    try { this.store?.setItem(KEY, String(next)); } catch (e) { console.warn("planes: the picture setting can't be kept", e); }
   }
 }

@@ -1,16 +1,17 @@
 // Pure data shaping: server answers in, plain values out. No DOM, no map.
 import {
-  buildTrackSamples, decimateForCap, distMeters, remapIndices, sampleAt, trimToCurrentFlightWithAirborne,
+  buildTrackSamples, decimateForCap, distMeters, remapIndices, sampleAt, trimToCurrentFlight, trimToCurrentFlightWithAirborne,
   type RawTrackPoint, type TrackSample,
 } from "@/lib/air/trackModel";
 import { computeTzCrossings, offsetMinAt, zoneOf, type TzCrossing } from "@/lib/air/tzCrossings";
 import { adaptGlobalPayload, type AdaptedAircraft } from "@/lib/air/globalFeed";
 import { FT_MAX_FEATURES, type TrackGeomInput } from "@/lib/air/flightTrackLayer";
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
-import { KM_PER_NM, M_PER_FT } from "@/lib/units";
+import { KM_PER_NM, M_PER_FT, M_PER_NM } from "@/lib/units";
 import { fmtClock, fmtClockDay, zoneAt } from "@/lib/timeDisplay";
+import { list, record } from "./api";
 
-export const KT_PER_MS = 1.943844;
+export const KT_PER_MS = 3600 / M_PER_NM;
 /** the track contract's own rule: nothing is known across a hole this long */
 export const GAP_SEC = 300;
 
@@ -20,15 +21,13 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 export interface LiveRow extends AdaptedAircraft { baroRateFpm: number | null; fixMs: number }
 export interface LiveAnswer { row: LiveRow | null; intent: Record<string, unknown>; at: number }
 
-export function decodeLive(raw: any): LiveAnswer {
-  const at = num(raw?.at) ?? Date.now();
+export function decodeLive(raw: unknown): LiveAnswer {
+  const d = record(raw), at = num(d.at) ?? Date.now();
   const a = adaptGlobalPayload(raw).aircraft[0];
-  const f: string[] = Array.isArray(raw?.fields) ? raw.fields : [];
-  const r0: unknown[] = Array.isArray(raw?.rows?.[0]) ? raw.rows[0] : [];
-  const values = raw?.intent?.values;
+  const f = list(d.fields), r0 = list(list(d.rows)[0]);
   return {
     at,
-    intent: values && typeof values === "object" ? values : {},
+    intent: record(record(d.intent).values),
     row: a ? { ...a, baroRateFpm: num(r0[f.indexOf("baroRate")]), fixMs: at - (a.seen_pos ?? 0) * 1000 } : null,
   };
 }
@@ -38,13 +37,13 @@ export function decodeLive(raw: any): LiveAnswer {
  *  altitude for the whole line: pressure altitude (what the live reading is)
  *  where the fix has it, because mixing it with GPS altitude draws steps that
  *  never happened. */
-export function decodeTrack(raw: any): RawTrackPoint[] {
-  const f: string[] = Array.isArray(raw?.fields) ? raw.fields : [];
+export function decodeTrack(raw: unknown): RawTrackPoint[] {
+  const d = record(raw), f = list(d.fields);
   const ix = (k: string) => f.indexOf(k);
   const I = { t: ix("t"), lat: ix("lat"), lon: ix("lon"), alt: ix("alt_m"), baro: ix("alt_baro_m"), gnd: ix("on_ground") };
   const out: RawTrackPoint[] = [];
-  for (const r of Array.isArray(raw?.rows) ? raw.rows : []) {
-    const t = num(r?.[I.t]), la = num(r?.[I.lat]), lo = num(r?.[I.lon]);
+  for (const row of list(d.rows)) {
+    const r = list(row), t = num(r[I.t]), la = num(r[I.lat]), lo = num(r[I.lon]);
     if (t == null || la == null || lo == null) continue;
     const gnd = r[I.gnd] === true || r[I.gnd] === 1;
     out.push({ t, la, lo, al: gnd ? null : (I.baro >= 0 ? num(r[I.baro]) : null) ?? num(r[I.alt]) });
@@ -57,6 +56,45 @@ export function mergeFixes(archive: RawTrackPoint[], live: RawTrackPoint[]): Raw
   if (!archive.length) return live.slice();
   const last = archive[archive.length - 1].t as number;
   return archive.concat(live.filter((p) => (p.t as number) > last));
+}
+
+/** Another recording's fixes, only where the first has nothing within this long:
+ *  two clocks side by side would draw a zigzag. */
+const FILL_SEC = 90;
+export function fillFixes(main: RawTrackPoint[], extra: RawTrackPoint[]): RawTrackPoint[] {
+  if (!main.length) return extra.slice();
+  let i = 0;
+  const add = extra.filter((p) => {
+    const t = p.t as number;
+    while (i < main.length - 1 && Math.abs((main[i + 1].t as number) - t) <= Math.abs((main[i].t as number) - t)) i++;
+    return Math.abs((main[i].t as number) - t) > FILL_SEC;
+  });
+  return main.concat(add).sort((a, b) => (a.t as number) - (b.t as number));
+}
+
+const CRUISE_M = 3000, SILENT_MAX_SEC = 10 * 3600;
+const metresPerSec = (a: RawTrackPoint, b: RawTrackPoint): number => distMeters(a.la as number, a.lo as number, b.la as number, b.lo as number) / Math.max(1, Math.abs((b.t as number) - (a.t as number)));
+/** Both sides of a silence are the same flight when the plane was high before and after it
+ *  and covered the ground between at close to its own speed: an ocean without receivers.
+ *  A landing in between costs at least half an hour, which shows. i: the first fix after. */
+const sameFlight = (all: RawTrackPoint[], i: number): boolean => {
+  const a = all[i - 1], b = all[i], dt = (b.t as number) - (a.t as number);
+  if (!(dt > 0 && dt < SILENT_MAX_SEC) || (a.al ?? 0) < CRUISE_M || (b.al ?? 0) < CRUISE_M) return false;
+  const fast = Math.max(all[i - 2] ? metresPerSec(all[i - 2], a) : 0, all[i + 1] ? metresPerSec(b, all[i + 1]) : 0);
+  const v = metresPerSec(a, b);
+  return v > Math.max(110, Math.min(fast, 300) * 0.82) && v < 350;
+};
+/** The newest flight from its first fix. The website's own cut ends a flight at any long
+ *  silence; this one goes on past the silences that were in the middle of it. */
+export function currentFlight(raw: RawTrackPoint[]): RawTrackPoint[] {
+  const all = raw.filter((p) => Number.isFinite(p.t));
+  let out = trimToCurrentFlightWithAirborne(all), i = all.indexOf(out[0]);
+  while (i > 0 && sameFlight(all, i)) {
+    const before = trimToCurrentFlight(all.slice(0, i)), k = all.indexOf(before[0]);
+    if (k < 0 || k >= i) break;
+    out = before.concat(out); i = k;
+  }
+  return out;
 }
 
 export interface Flight {
@@ -88,7 +126,7 @@ export function zoneCrossings(samples: TrackSample[]): TzCrossing[] {
 }
 
 export function buildFlight(raw: RawTrackPoint[], opts: { trim?: boolean } = {}): Flight | null {
-  const fixes = (opts.trim === false ? raw : trimToCurrentFlightWithAirborne(raw)).filter((p) => Number.isFinite(p.t));
+  const fixes = (opts.trim === false ? raw : currentFlight(raw)).filter((p) => Number.isFinite(p.t));
   if (fixes.length < 2) return null;
   const segs: RawTrackPoint[][] = [[fixes[0]]];
   const gaps: Flight["gaps"] = [];
@@ -143,19 +181,43 @@ export function trackGeometry(f: Flight, cap = FT_MAX_FEATURES): TrackGeomInput 
   return { merc, altM, groundZ, altMin: f.altMin, altMax: Math.max(f.altMax, f.altMin + 1), drapeBelowM: 0, tzMarkIdx };
 }
 
+interface Spot { lat: number; lon: number }
+type Line = [number, number][];
+/** the shortest way over the globe from one place to another, as a line */
+export function arc(p: Spot, q: Spot): Line {
+  const r = Math.PI / 180, unit = (s: Spot) => [Math.cos(s.lat * r) * Math.cos(s.lon * r), Math.cos(s.lat * r) * Math.sin(s.lon * r), Math.sin(s.lat * r)];
+  const a = unit(p), c = unit(q), w = Math.acos(Math.min(1, Math.max(-1, a[0] * c[0] + a[1] * c[1] + a[2] * c[2]))), n = Math.max(1, Math.ceil(w / (1.5 * r)));
+  const out: Line = [[p.lon, p.lat]];
+  for (let i = 1; i <= n; i++) {
+    const u = i / n, k1 = w > 1e-6 ? Math.sin((1 - u) * w) / Math.sin(w) : 1 - u, k2 = w > 1e-6 ? Math.sin(u * w) / Math.sin(w) : u, v = [0, 1, 2].map((j) => a[j] * k1 + c[j] * k2);
+    const lon = Math.atan2(v[1], v[0]) / r, last = out[out.length - 1][0];
+    out.push([lon - Math.round((lon - last) / 360) * 360, Math.atan2(v[2], Math.hypot(v[0], v[1])) / r]);
+  }
+  return out;
+}
 /** Every stretch without signal as a line: the shortest way between its two ends. */
-export function gapLines(f: Flight): [number, number][][] {
-  return f.breaks.map((b) => {
-    const p = f.samples[b - 1], q = f.samples[b], r = Math.PI / 180, unit = (s: TrackSample) => [Math.cos(s.lat * r) * Math.cos(s.lon * r), Math.cos(s.lat * r) * Math.sin(s.lon * r), Math.sin(s.lat * r)];
-    const a = unit(p), c = unit(q), w = Math.acos(Math.min(1, Math.max(-1, a[0] * c[0] + a[1] * c[1] + a[2] * c[2]))), n = Math.max(1, Math.ceil(w / (1.5 * r)));
-    const out: [number, number][] = [[p.lon, p.lat]];
-    for (let i = 1; i <= n; i++) {
-      const u = i / n, k1 = w > 1e-6 ? Math.sin((1 - u) * w) / Math.sin(w) : 1 - u, k2 = w > 1e-6 ? Math.sin(u * w) / Math.sin(w) : u, v = [0, 1, 2].map((j) => a[j] * k1 + c[j] * k2);
-      const lon = Math.atan2(v[1], v[0]) / r, last = out[out.length - 1][0];
-      out.push([lon - Math.round((lon - last) / 360) * 360, Math.atan2(v[2], Math.hypot(v[0], v[1])) / r]);
-    }
-    return out;
-  });
+export const gapLines = (f: Flight): Line[] => f.breaks.map((b) => arc(f.samples[b - 1], f.samples[b]));
+
+/** The part before the first recorded fix: from the departure airport along the filed route
+ *  to where the recording begins. Null when the recording shows the departure itself, or
+ *  shows the plane leaving from somewhere else (then the route belongs to another flight). */
+export function leadIn(f: Flight | null, origin: Spot | null, route: readonly Spot[]): Line | null {
+  const s = f?.samples[0];
+  if (!f || !s || !origin || s.gap) return null;
+  const far = distMeters(origin.lat, origin.lon, s.lat, s.lon);
+  if (far < 4000) return null;
+  const later = f.samples.find((x) => x.t >= s.t + 180);
+  if (far > 60_000 && s.altM < 1200 && later && !later.gap && later.altM > s.altM + 150) return null;
+  let near = -1, best = 300_000;
+  route.forEach((p, i) => { const d = distMeters(p.lat, p.lon, s.lat, s.lon); if (d < best) { best = d; near = i; } });
+  // the route's nearest point can lie past the plane: it is left out, so the line never doubles back
+  const via = route.slice(0, Math.max(0, near)).filter((p) => distMeters(p.lat, p.lon, origin.lat, origin.lon) > 2000 && distMeters(p.lat, p.lon, origin.lat, origin.lon) < far);
+  const stops: Spot[] = [origin, ...via, s], out: Line = [];
+  for (let i = 1; i < stops.length; i++) {
+    const part = arc(stops[i - 1], stops[i]), turn = out.length ? Math.round((part[0][0] - out[out.length - 1][0]) / 360) * 360 : 0;
+    out.push(...part.slice(out.length ? 1 : 0).map(([lon, lat]): [number, number] => [lon - turn, lat]));
+  }
+  return out;
 }
 
 /** The reading at a time on the track; null inside a signal gap. */

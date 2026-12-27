@@ -1,17 +1,23 @@
 // The globe and its layers, set up as the website's own map: the same imagery and
 // colours, borders, planes, 3D track and filed route.
-import maplibregl, { type Map as MlMap } from "maplibre-gl";
+import maplibregl, { type GeoJSONSource, type Map as MlMap, type RasterLayerSpecification } from "maplibre-gl";
 import { AirLayer, AIR_3D_MIN_ZOOM, pickNearestAircraftScreen, pickNearestAircraftScreenMercator } from "@/lib/air/airLayer";
 import { FlightTrackLayer } from "@/lib/air/flightTrackLayer";
 import { ESRI_IMAGERY_TILES } from "@/lib/baseImagery";
+import { surfacePixelRatio } from "@/lib/deviceTier";
 import { DEFAULT_SKY } from "@/lib/globeAtmosphere";
 import { lonLatToMercator } from "@/lib/orbital/satBuffer";
 import { IMAGERY_PIN_MAXZOOM, baseMapMotionOptions, baseRasterPaint } from "@/render/mapBaseConfig";
+import { GLYPHS, LABEL_FONT, showDetails } from "./details";
+import { tokenColor } from "@/lib/designTokens";
 import { FleetLayer } from "./fleetLayer";
 import type { FleetFrame } from "./fleetCore";
 
-export const CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics. Planes: adsb.lol, adsb.fi. Routes: FAA. Borders: Natural Earth. Time zones: timezone-boundary-builder";
+export const CREDIT = "Imagery © Esri, Maxar, Earthstar Geographics. Planes: adsb.lol, adsb.fi. Routes: FAA. Borders: Natural Earth. Places: GeoNames. Roads: FHWA. Airports: OurAirports. Time zones: timezone-boundary-builder";
 export type Pick = { seq: number; kind: "fleet" | "air"; i: number };
+
+/** an airport at one end of the shown flight */
+export interface Port { code: string; name: string; lat: number; lon: number }
 
 export interface MapView {
   map: MlMap;
@@ -19,6 +25,10 @@ export interface MapView {
   setFleet(f: FleetFrame): void;
   fleetEasing(): boolean;
   showZones(on: boolean): void;
+  /** place names, state lines, roads and airports */
+  showDetails(on: boolean): void;
+  /** the airports at the ends of the shown flight */
+  setPorts(p: Port[]): void;
   /** the stretches without signal, joined by a dashed line on the ground */
   setGaps(lines: [number, number][][]): void;
   /** the filed route from far out, where its 3D line is too thin to see */
@@ -31,14 +41,14 @@ export interface MapView {
 export interface MapOpts { tiles?: boolean; ratio?: number; base?: string; now?: () => number }
 
 export function createMap(container: HTMLElement, { tiles = true, ratio = 2, base = "", now = () => Date.now() / 1000 }: MapOpts = {}): MapView {
-  const paint = baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) as any;
+  const paint = baseRasterPaint({ "raster-saturation": 0.18, "raster-contrast": 0.12 }) as RasterLayerSpecification["paint"];
   const map = new maplibregl.Map({
     container, maxPitch: 84, renderWorldCopies: false, maxTileCacheZoomLevels: 8, ...baseMapMotionOptions(),
     // three device pixels per point cost the phone 2.25 times the work of two, for no visible gain
-    pixelRatio: Math.min(window.devicePixelRatio || 1, ratio),
+    pixelRatio: Math.min(surfacePixelRatio(), ratio),
     center: [-96.77, 37.5], zoom: 3, attributionControl: false,
     style: {
-      version: 8, projection: { type: "globe" }, sky: DEFAULT_SKY,
+      version: 8, glyphs: GLYPHS, projection: { type: "globe" }, sky: DEFAULT_SKY,
       sources: {
         ...(tiles ? {
           imagery: { type: "raster", tiles: [ESRI_IMAGERY_TILES], tileSize: 256 },
@@ -48,13 +58,16 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
         borders: { type: "geojson", data: `${base}/api/data/boundaries` },
         gaps: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
         route: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+        ports: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
-        { id: "bg", type: "background", paint: { "background-color": tiles ? "#050a13" : "#0a1628" } },
+        { id: "bg", type: "background", paint: { "background-color": tiles ? "rgb(5,10,19)" : "rgb(10,22,40)" } },
         ...(tiles ? ["imagery-pin", "imagery"].map((id) => ({ id, type: "raster" as const, source: id, paint })) : []),
         { id: "borders", type: "line", source: "borders", paint: { "line-color": "rgba(179,194,216,0.55)", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.7, 8, 1.6] } },
         { id: "gaps", type: "line", source: "gaps", layout: { "line-cap": "round" }, paint: { "line-color": "rgba(238,243,251,0.8)", "line-width": 2, "line-dasharray": [1.2, 2.2] } },
         { id: "route", type: "line", source: "route", maxzoom: 6.5, layout: { "line-cap": "round", "line-join": "round" }, paint: { "line-color": "rgba(179,194,216,0.95)", "line-width": 2, "line-opacity": ["interpolate", ["linear"], ["zoom"], 5.5, 1, 6.5, 0] } },
+        { id: "ports", type: "circle", source: "ports", paint: { "circle-radius": 5, "circle-color": "rgb(5,10,19)", "circle-stroke-color": "rgb(238,243,251)", "circle-stroke-width": 2 } },
+        { id: "ports-name", type: "symbol", source: "ports", layout: { "text-field": ["get", "code"], "text-font": LABEL_FONT, "text-size": 15, "text-anchor": "top", "text-offset": [0, 0.6], "text-allow-overlap": true, "text-ignore-placement": true }, paint: { "text-color": "rgb(238,243,251)", "text-halo-color": "rgba(3,7,13,0.95)", "text-halo-width": 1.6 } },
       ],
     },
   });
@@ -62,8 +75,10 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
   map.touchPitch.enable();
 
   const fleet = new FleetLayer(now), air = new AirLayer({ id: "aircraft-3d" }), track = new FlightTrackLayer({ id: "flight-track-3d" });
-  let zonesOn = false, ready = false, seq = 0, gaps: [number, number][][] = [], route: [number, number][][] = [];
-  const put = (id: string, lines: [number, number][][]) => { if (ready) (map.getSource(id) as any)?.setData({ type: "FeatureCollection", features: lines.map((coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } })) }); };
+  let zonesOn = false, detailsOn = false, ports: Port[] = [], ready = false, seq = 0, gaps: [number, number][][] = [], route: [number, number][][] = [];
+  const put = (id: string, lines: [number, number][][]) => { if (ready) (map.getSource(id) as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: lines.map((coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } })) }); };
+  const putPorts = () => { if (ready) (map.getSource("ports") as GeoJSONSource | undefined)?.setData({ type: "FeatureCollection", features: ports.map((p) => ({ type: "Feature", properties: { code: p.code }, geometry: { type: "Point", coordinates: [p.lon, p.lat] } })) }); };
+  const details = () => { if (ready && (detailsOn || map.getLayer("states"))) showDetails(map, detailsOn, base, map.getLayer("zones") ? "zones" : fleet.id); };
   const zones = () => {
     if (!ready) return;
     if (zonesOn && !map.getSource("zones")) {
@@ -78,13 +93,15 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
     ready = true;
     for (const l of [fleet, air, track]) if (!map.getLayer(l.id)) map.addLayer(l);
     // the selected plane's lines lie over the other planes and under its own track
-    for (const id of ["route", "gaps"]) map.moveLayer(id, track.id);
-    zones(); put("gaps", gaps); put("route", route); again.forEach((f) => f());
+    for (const id of ["route", "gaps", "ports", "ports-name"]) map.moveLayer(id, track.id);
+    details(); zones(); put("gaps", gaps); put("route", route); putPorts(); again.forEach((f) => f());
   });
   return {
     map, track, onStyle: (fn) => { again.push(fn); }, fleetEasing: () => fleet.easing(),
     setFleet(f) { seq = f.seq; fleet.setFrame(f); air.setInstances(f.air, f.airGroups); air.setTickTime(); },
     setGaps(l) { if (!l.length && !gaps.length) return; gaps = l; put("gaps", l); }, setRoute(p) { route = p.length > 1 ? [p] : []; put("route", route); }, focus(on) { fleet.stepBack(on); },
+    showDetails(on) { detailsOn = on; details(); },
+    setPorts(p) { ports = p.filter((q, i) => q.code && p.findIndex((r) => r.code === q.code) === i); putPorts(); },
     showZones(on) { zonesOn = on; zones(); },
     onPick(fn) {
       map.on("click", (e) => {

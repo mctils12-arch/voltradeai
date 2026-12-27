@@ -4,17 +4,21 @@ import { climbRatio, shapeForCategory } from "@/lib/air/airLayer";
 import { createPlaneMotion, motionFixFromRow, retargetPlaneMotion, stepPlaneMotion, type MotionOut, type PlaneMotion } from "@/lib/air/planeMotion";
 import { createPlanRouteStore, startPlanRoute, type PlanRouteHandle, type PlanRouteState } from "@/lib/air/planRouteController";
 import { EtaSmoother, flightEta, remainingRouteKm, type FlightEta } from "@/lib/air/flightEta";
+import { airportCode, type PlanAirport } from "@/lib/air/flightPlan";
 import { headingAt, type RawTrackPoint } from "@/lib/air/trackModel";
 import { frameCore } from "@/render/frameCore";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
-import type { Fetcher } from "./api";
-import { KT_PER_MS, buildFlight, decodeLive, decodeTrack, gapLines, mergeFixes, readingAt, trackGeometry, type Flight, type LiveRow } from "./data";
-import { mercOf, type MapView } from "./map";
+import { list, record, type Fetcher } from "./api";
+import { KT_PER_MS, buildFlight, decodeLive, decodeTrack, fillFixes, gapLines, leadIn, mergeFixes, readingAt, trackGeometry, type Flight, type LiveRow } from "./data";
+import { mercOf, type MapView, type Port } from "./map";
 
-export const LIVE_POLL_MS = 2500, TRACK_POLL_MS = 60_000, FRESH_MS = 120_000;
+export const LIVE_POLL_MS = 2500, TRACK_POLL_MS = 60_000, DAY_POLL_MS = 4 * 60_000, FRESH_MS = 120_000;
 /** the whole track is rebuilt at most this often; the newest stretch is drawn from the live fixes */
 export const REBUILD_MS = 20_000;
-export interface Trip { start_t: number; end_t: number; duration_s: number; from_airport: any; to_airport: any; is_flight?: boolean; callsigns?: string[] }
+export interface TripPort { id?: string; n?: string; la?: number; lo?: number }
+export interface Trip { start_t: number; end_t: number; duration_s: number; from_airport: TripPort | null; to_airport: TripPort | null; is_flight?: boolean; callsigns?: string[] }
+const tripPort = (p: TripPort | null | undefined): Port | null => (p && typeof p.la === "number" && typeof p.lo === "number" ? { code: p.id ?? "", name: p.n ?? "", lat: p.la, lon: p.lo } : null);
+const portOf = (a: PlanAirport | null | undefined): Port | null => (a ? { code: airportCode(a) ?? "", name: a.name ?? "", lat: a.lat, lon: a.lon } : null);
 export interface PlaneSeed { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; row?: AdaptedAircraft | null; note?: string | null }
 
 export class Plane {
@@ -36,7 +40,11 @@ export class Plane {
   readonly plan = createPlanRouteStore();
   private pm: PlaneMotion | null = null;
   private route: PlanRouteHandle | null = null;
+  /** the part before the first recorded fix, from the departure airport */
+  lead: [number, number][] | null = null;
   private archive: RawTrackPoint[] = [];
+  private day: RawTrackPoint[] = [];
+  private drawnPlan: PlanRouteState["plan"] = null;
   private crumbs: RawTrackPoint[] = [];
   private builtAt = -Infinity;
   private eta = new EtaSmoother();
@@ -49,7 +57,7 @@ export class Plane {
     this.reg = seed.reg ?? ""; this.callsign = seed.callsign?.trim() ?? ""; this.type = seed.type ?? "";
     this.note = seed.note ?? null;
     if (seed.row) this.take({ ...seed.row, baroRateFpm: null, fixMs: Date.now() - (seed.row.seen_pos ?? 0) * 1000 }, seed.row.seen_pos);
-    void this.pollLive(); void this.pollTrack(); void this.loadTrips();
+    void this.pollLive(); void this.pollTrack(); void this.pollDay(); void this.loadTrips();
     this.startRoute();
   }
 
@@ -63,22 +71,22 @@ export class Plane {
   private startRoute(): void {
     this.route?.stop();
     this.route = startPlanRoute({
-      map: this.view.map as any, hex: this.hex, store: this.plan, loop: frameCore(), doc: document,
+      map: this.view.map as unknown as Parameters<typeof startPlanRoute>[0]["map"], hex: this.hex, store: this.plan, loop: frameCore(), doc: document,
       getLive: () => this.motion && this.row && this.live ? {
         lon: this.motion.lon, lat: this.motion.lat, altM: this.motion.altM, trkDeg: this.motion.headingDeg, callsign: this.callsign || null,
       } : null,
       getCallsign: () => this.callsign || null,
       // the grey route starts where the coloured track ends
       getSeam: () => { const e = this.view.track.getTailEnd(); return e && { mercX: e.mercX, mercY: e.mercY, altM: e.altZ, groundZ: e.groundZ }; },
-      fetchImpl: (async (u: string, o: any) => {
-        const j = await this.get(u, o?.signal);
+      fetchImpl: (async (u: string, o?: RequestInit) => {
+        const j = { ...record(await this.get(u, o?.signal ?? undefined)) };
         // heights here are above sea level everywhere, so the airports' own
         // elevation must not be subtracted from the route
-        for (const k of ["origin", "destination"]) if (j?.[k]) j[k] = { ...j[k], elevM: null };
+        for (const k of ["origin", "destination"]) if (j[k]) j[k] = { ...record(j[k]), elevM: null };
         return { ok: true, status: 200, json: async () => j };
-      }) as any,
+      }) as unknown as typeof fetch,
     });
-    this.plan.subscribe(() => { if (!this.stopped) this.changed(); });
+    this.plan.subscribe(() => { if (this.stopped) return; if (this.planState.plan !== this.drawnPlan) this.lines(); this.changed(); });
   }
 
   private later(fn: () => void, ms: number): void { if (!this.stopped) this.timers.push(setTimeout(fn, ms)); }
@@ -123,15 +131,31 @@ export class Plane {
     this.later(() => void this.pollTrack(), this.trackState === "error" ? 10_000 : TRACK_POLL_MS);
   }
 
+  /** the whole day as every receiver heard it: this is what holds the departure */
+  private async pollDay(): Promise<void> {
+    if (this.stopped) return;
+    let wait = DAY_POLL_MS;
+    if (!document.hidden && (!this.past || this.stale)) try {
+      const d = record(await this.get(`/api/data/aircraft/daytrace/${this.hex}`, this.ac.signal)), pts = decodeTrack(d);
+      if (this.stopped) return;
+      if (pts.length) { this.day = pts; this.rebuild(); } else if (d.status === "busy") wait = 15_000;
+    } catch (e) {
+      if (this.stopped) return;
+      // the rest of the card works without it, and the filed route stands in for what is missing
+      console.warn("planes: the whole day's track didn't load", e);
+    }
+    this.later(() => void this.pollDay(), wait);
+  }
+
   private async loadTrips(): Promise<void> {
     try {
-      const d = await this.get(`/api/data/aircraft/trips/${this.hex}`, this.ac.signal);
+      const d = record(await this.get(`/api/data/aircraft/trips/${this.hex}`, this.ac.signal));
       if (this.stopped) return;
-      this.trips = (Array.isArray(d?.trips) ? d.trips : []).filter((t: Trip) => t.is_flight !== false && Number.isFinite(t.start_t) && Number.isFinite(t.end_t))
-        .sort((a: Trip, b: Trip) => b.start_t - a.start_t);
+      this.trips = (list(d.trips) as Trip[]).filter((t) => t.is_flight !== false && Number.isFinite(t.start_t) && Number.isFinite(t.end_t))
+        .sort((a, b) => b.start_t - a.start_t);
       // nothing flown in the last day: show the newest flight on record
       if (this.trackState === "none" && !this.past && this.trips![0]) void this.showTrip(this.trips![0]);
-      this.changed();
+      this.lines(); this.changed();
     } catch { if (!this.stopped) { this.trips = this.trips ?? []; this.changed(); } }
   }
 
@@ -153,7 +177,7 @@ export class Plane {
 
   private rebuild(): void {
     if (this.past && !this.stale) return;
-    const f = buildFlight(mergeFixes(this.archive, this.crumbs));
+    const f = buildFlight(mergeFixes(fillFixes(this.day, this.archive), this.crumbs));
     if (this.past && !f) return; // still nothing newer than the old flight
     this.past = null; this.stale = false; this.flight = f; this.builtAt = performance.now();
     this.trackState = this.flight ? "ok" : "none";
@@ -161,8 +185,23 @@ export class Plane {
     this.draw();
   }
   private draw(): void {
-    this.view.track.setTrack(this.flight ? trackGeometry(this.flight) : null, 1); this.view.setGaps(this.flight ? gapLines(this.flight) : []);
+    this.view.track.setTrack(this.flight ? trackGeometry(this.flight) : null, 1); this.lines();
     this.frame(performance.now()); this.changed();
+  }
+
+  /** today's flight, not one chosen from the list */
+  get current(): boolean { return !this.past || this.stale; }
+  /** where the shown flight began and where it ends (or is going) */
+  get from(): Port | null { return this.current && !this.stale ? portOf(this.planState.plan?.origin) ?? tripPort(this.sameTrip()?.from_airport) : tripPort(this.past?.from_airport); }
+  get to(): Port | null { return this.current && !this.stale ? portOf(this.planState.plan?.destination) : tripPort(this.past?.to_airport); }
+  /** the site's own record of the flight on screen, which names its airport when the recording began on the ground */
+  private sameTrip(): Trip | undefined { const t0 = this.flight?.t0; return t0 == null ? undefined : this.trips?.find((t) => Math.abs(t.start_t - t0) < 600); }
+  /** the lines on the ground: what wasn't recorded, dashed, and the two airports */
+  private lines(): void {
+    const f = this.flight, plan = this.planState.plan; this.drawnPlan = plan;
+    this.lead = this.past ? null : leadIn(f, plan?.origin ?? null, plan?.points ?? []);
+    this.view.setGaps([...(this.lead ? [this.lead] : []), ...(f ? gapLines(f) : [])]);
+    this.view.setPorts([this.from, this.to].filter((p): p is Port => !!p));
   }
 
   /** the drawn plane and the short stretch from its last real fix */
@@ -220,6 +259,6 @@ export class Plane {
   }
   stop(): void {
     this.stopped = true; this.ac.abort(); this.timers.forEach(clearTimeout);
-    this.route?.stop(); this.view.setGaps([]); this.view.track.setTrack(null); this.view.track.setTail(null); this.view.track.setMarker(null);
+    this.route?.stop(); this.view.setGaps([]); this.view.setPorts([]); this.view.track.setTrack(null); this.view.track.setTail(null); this.view.track.setMarker(null);
   }
 }
