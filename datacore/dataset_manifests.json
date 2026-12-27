@@ -1,6 +1,66 @@
 {
  "_doc": "The manifest (voltrade.dataset_manifest/1) of the version served for every built dataset shipped in the repo, and the last refused rebuild of each that has one (cleared when a build passes). Written by scripts/dataset_manifest.py record(); never hand-edited. Every manifest ever recorded, published or rejected, is in datacore/dataset_versions.jsonl.",
  "datasets": {
+  "borders_world": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "borders_world",
+   "version": "20261227T205102Z-87266577",
+   "status": "published",
+   "built_at": "2026-12-27T20:51:02Z",
+   "builder": {
+    "script": "scripts/borders_build.py",
+    "git_sha": "bfc1d6ec5bbad7e98672165e751d9afa135e7c26",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Overture Maps 2026-12-16.0: divisions and base/land (OpenStreetMap)",
+     "as_of": "2026-12-16",
+     "licence": "ODbL 1.0",
+     "id": "overture",
+     "url": "https://overturemaps.org",
+     "commercial_use": true,
+     "share_alike": true,
+     "feature_count": 9208
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "ODbL 1.0",
+   "attribution": "© OpenStreetMap contributors, geoBoundaries, Overture Maps Foundation",
+   "feature_count": 9208,
+   "coverage": {
+    "border_lines": 374,
+    "countries": 272,
+    "state_countries": 204,
+    "state_lines": 8834
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/borders.meta.json",
+     "bytes": 2821,
+     "sha256": "ac76f4933cd8da0b0e73e7f2610d4d09719245346c3783073c3e2586ebfcc138"
+    },
+    {
+     "path": "client/public/tiles/borders_admin1.pmtiles",
+     "bytes": 11550388,
+     "sha256": "1bd473bacdd82ab5561b34b0bb3176e6abd9e09deb8daf6bb88a1de0af18cd3e"
+    },
+    {
+     "path": "client/public/tiles/borders_country.pmtiles",
+     "bytes": 50020894,
+     "sha256": "c3baff51390bb47ffb38e886b56808ac18916d77f640d2d0b624dd31dcadb8d6"
+    }
+   ],
+   "bytes": 61574103,
+   "content_hash": "sha256:8726657717d1e35d40ff5bac10123fc91b2db2ff5941449b2fbe16603f47524b",
+   "previous_version": null,
+   "guard": {
+    "verdict": "first",
+    "checks": [],
+    "override_reason": null,
+    "reason": "no earlier manifest: the first recorded version is the baseline"
+   }
+  },
   "boundaries": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "boundaries",
