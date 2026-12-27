@@ -3,13 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes (server/antiScraping.ts, server/securityMiddleware.test.ts) (v1.0.1818)
+## 2026-12-27 (session asked for by the owner) [REPAIR] — A visitor panning the map with the weather layers on was refused by the site for 15 minutes ; the signed-in owner has no request limits (server/antiScraping.ts, server/ownerAccess.ts and its test, new; server/rateLimit.ts, server/index.ts, server/securityMiddleware.test.ts) (v1.0.1824)
 TERRITORY: T-DATACORE server code + shared last-and-minimal (package.json, research/*). No bot, strategy or measurement code.
 WHY: map tests with every layer on were refused by the site on 2026-12-27. The scorer that slows bulk copying was meant to leave map tiles alone, but two tile services live under /api: weather tiles (/api/data/wxtile) and 3D city tiles (/api/data/3dtiles). Each weather tile has its own address, so a few seconds of panning looked like a sweep of the catalogue.
 MEASURED (the middleware itself, fed a visitor's requests): both weather layers on, a new view every 2 s: refused after 4.5 s, then for 15 minutes. A 3D city at 30 tiles a second: refused after 6 s. Opening the map with every layer on plus the first weather view: refused after 7 s. The map code knows 110 data addresses; the limit that starts scoring was 80 in 10 s, set when a full load asked for 40 to 60.
 CHANGED: the two tile services are exempt like all other tiles (they stay under the general limits in rateLimit.ts); the distinct-address limits go 80 -> 140 and 200 -> 260.
 TESTS: three new ones through the real middleware (weather panning and a 3D city; every layer on, with the addresses read from the map's own code and 10 to spare; a sweep is still blocked). The first two fail on the old code. A test fails when the map grows to within 10 addresses of the limit.
-NOT CHANGED: request-rate limits, honeypots, block length, sign-in.
+ALSO (asked for by the owner the same day: "on my account unlimited access no restrictions"): while the owner is signed in, neither the scorer nor the general request limits apply to the owner's requests (server/ownerAccess.ts + test, new; one line each in rateLimit.ts and antiScraping.ts; two imports and one line in index.ts). The owner is whoever auth.ts's requireOwner says, asked with the request's session; auth.ts is untouched. It works from an address that is already blocked and does not unblock it for anyone else.
+STILL APPLIES TO THE OWNER: everything under /api/auth/ (sign-in, sign-up, reset), suppliers' own limits, the spend caps on paid tiles, the symbol look-up queue (it guards the server's memory), API-key tiers. A session lasts 24 h, so the limits come back when it ends.
+OWNER TESTS: 8, with the real auth.ts, a real session table and the real limiters: owner never limited; signed-out visitor, normal account, made-up and expired sessions, and headers claiming to be the owner all still blocked; sign-in still limited; a failed look-up leaves the limits on.
+NOT CHANGED: request-rate limits for everyone else, honeypots, block length, sign-in.
 PRIOR: 90% that no map visitor is refused by this scorer in the week after deploy.
 LIVE CHECK after deploy: pan the map with both weather layers on for 30 s; no 403 or 429.
 ROLLBACK: revert.

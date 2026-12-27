@@ -22,6 +22,7 @@
 import type { Request, Response, NextFunction, Express } from "express";
 import { hashIp, classifyUa } from "./requestLog";
 import { registerHeapGauge } from "./heapDiag";
+import { isOwnerSession } from "./ownerAccess";
 
 // ── Honeypot trap routes ────────────────────────────────────────────────────
 // Disallowed in robots.txt and linked invisibly by the client (the client
@@ -292,7 +293,7 @@ export function evaluate(req: { path: string; headers: Record<string, any>; ip?:
 // ── Express middleware ──────────────────────────────────────────────────────
 export function antiScraping(nowFn: () => number = Date.now) {
   return function antiScrapingMw(req: Request, res: Response, next: NextFunction) {
-    if (!scoped(req.path)) return next();
+    if (!scoped(req.path) || isOwnerSession(req)) return next();
     const now = nowFn();
     const { verdict } = evaluate(req as any, now);
     if (verdict === "block") {
