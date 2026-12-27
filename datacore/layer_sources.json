@@ -29,14 +29,16 @@
    "note": "WMS radar mosaic, client re-buckets tiles every 5 min"
   },
   "weather_temp": {
-   "source": "server-live",
-   "route": "/api/data/wxtile/:layer/:z/:x/:y",
-   "note": "proxies OpenWeatherMap temp_new tiles; /api/data/weather/global/status + /api/data/weather/grid"
+   "source": "client",
+   "provider": "noaa-gfs-bdp-pds.s3.amazonaws.com",
+   "cadence_min": 60,
+   "note": "browser byte-range reads of NOAA GFS 0.25°, air temperature 2 m above ground; Microsoft Azure copy as fallback; new run every 6 h, new forecast hour every hour"
   },
   "weather_wind": {
-   "source": "server-live",
-   "route": "/api/data/wxtile/:layer/:z/:x/:y",
-   "note": "proxies OpenWeatherMap wind_new tiles; /api/data/weather/grid for arrows"
+   "source": "client",
+   "provider": "noaa-gfs-bdp-pds.s3.amazonaws.com",
+   "cadence_min": 60,
+   "note": "browser byte-range reads of NOAA GFS 0.25°, wind (u and v) 10 m above ground; Microsoft Azure copy as fallback; new run every 6 h, new forecast hour every hour"
   },
   "aircraft": {
    "source": "row",

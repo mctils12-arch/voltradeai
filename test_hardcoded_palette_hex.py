@@ -5,7 +5,7 @@ hardcoded_palette_hex counter (D13, MASTER PROGRAM §0.7 DETECT duty).
 Two things are pinned: (1) the detector's synthetic semantics — a palette hex
 value inside a STRING literal counts, the same value inside a COMMENT does
 not, and a non-palette hex color never counts; (2) the real live tree's
-current count matches ci/counter_baseline.txt's pin (354 since the river gauges legend moved to its own module, 2026-12-27; 356 since the 2026-11-18 staleness audit; 361 since the bot page v2; was 402), so a future
+current count matches ci/counter_baseline.txt's pin (351 since the wind and temperature legend, 2026-12-27; 354 since the river gauges legend moved to its own module, 2026-12-27; 356 since the 2026-11-18 staleness audit; 361 since the bot page v2; was 402), so a future
 session cannot silently add more hardcoded palette hex without this test (and
 the CI ratchet) catching it.
 """
@@ -77,7 +77,7 @@ class TestLiveRepoCount(unittest.TestCase):
     def test_live_tree_matches_pinned_baseline(self):
         result = compute()
         self.assertEqual(
-            result["count"], 339,  # 2026-12-28: 354 -> 339, the old sign-in screen (login.tsx) redrawn with theme tokens; 2026-12-27: 356 -> 354 with the twelve map layers; 2026-10-16 bot page v2: the legacy bot.tsx (41 off-token hexes) is gone (361); 2026-11-18 STALENESS AUDIT: unimported client modules removed (TradingActivity.tsx, not-found.tsx, ui/chart.tsx) (356)
+            result["count"], 336,  # 2026-12-29: 339 -> 336, the weather legend reads its colours from lib/weather/field.ts; 2026-12-28: 354 -> 339, the old sign-in screen (login.tsx) redrawn with theme tokens; 2026-12-27: 356 -> 354 with the twelve map layers; 2026-10-16 bot page v2: the legacy bot.tsx (41 off-token hexes) is gone (361); 2026-11-18 STALENESS AUDIT: unimported client modules removed (TradingActivity.tsx, not-found.tsx, ui/chart.tsx) (356)
             "hardcoded_palette_hex regressed or improved — if this is a real "
             "fix, lower ci/counter_baseline.txt's pin in the same PR; if it "
             "grew, remove the new hardcoded hex and reference the CSS var "

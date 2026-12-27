@@ -173,8 +173,7 @@ def test_every_route_that_can_spend_or_change_state_is_skipped_or_reviewed():
 
 def test_known_spenders_are_skipped():
     skip = {r.path: r.skip for r in sw.discover()}
-    for p in ("/api/data/3dtiles/root", "/api/data/3dtiles/proxy", "/api/data/aircraft", "/api/data/aircraft/global",
-              "/api/data/weather/global/status", "/api/data/weather/grid"):
+    for p in ("/api/data/3dtiles/root", "/api/data/3dtiles/proxy", "/api/data/aircraft", "/api/data/aircraft/global"):
         assert skip.get(p), p
     # every key-, owner- or token-gated route is skipped by the code, not by hand
     assert all(v for k, v in skip.items() if k.startswith("/api/v1/data/"))
