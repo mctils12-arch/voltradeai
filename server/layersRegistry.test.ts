@@ -312,7 +312,7 @@ test("LICENSE RATCHET: no layer ships with a declared non-commercial license (mo
 // PR consciously updates the pin — silent drift in either direction fails.
 test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration gap is pinned, not silent", () => {
   const missing = registry.layers.filter((l) => !("renderKind" in l) || !("lod" in l));
-  const PINNED_GAP = 264; // lower this in the SAME PR that migrates a layer; a rise means a new/edited layer shipped without the v2 fields it should now carry
+  const PINNED_GAP = 265; // lower this in the SAME PR that migrates a layer; a rise means a new/edited layer shipped without the v2 fields it should now carry
   // 248 -> 249: new "grid_generation" layer, a non-rendered RAW tabular
   // root (respondent leaderboard, no map geometry) — same class as its own
   // sibling "grid_demand" and "treasury_dts", both of which also carry
@@ -411,6 +411,10 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // provenance). No `lod`: nothing in the page reads an lod block for this
   // layer — a column is world-sized and shrinks with distance on its own,
   // and its memory is capped by the model's corner budget instead.
+  // 264 -> 265: new "cell_sites" layer (a MapLibre symbol layer, renderKind
+  // "point-symbol", altitudeRef, band, time, provenance). No `lod`: a capped
+  // static point file whose density rule is zoom-gated symbol collision below
+  // z9 (lib/cellSites.ts), as for data_centers.
   assert.equal(
     missing.length,
     PINNED_GAP,
