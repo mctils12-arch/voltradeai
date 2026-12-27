@@ -102,6 +102,8 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
    lower part of the map, with a handle; --vt-sheet-h is the finger's height. */
 @media (max-width: 767px) {
   .vt-map-page .vt-site-card.vt-card-full.vt-card-part { top: auto; height: var(--vt-sheet-pct); border-radius: 16px 16px 0 0; box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45); }
+  /* the layers sheet ends where the card begins: its last row scrolls clear of it */
+  .vt-map-page:has(.vt-card-part) .vt-layer-panel { height: calc(100% - var(--vt-sheet-pct)); padding-bottom: 12px; }
   .vt-map-page .vt-site-card.vt-card-full[data-vt-sheet-held] { top: auto; height: var(--vt-sheet-h); }
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-head { touch-action: none; }
   .vt-map-page .vt-card-part .vt-card-handle {

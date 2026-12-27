@@ -46,3 +46,10 @@ test("the page: every new card opens as the part, and the view is fitted to it",
   assert.match(reset.slice(0, 400), /setCardPage\(false\)/);
   assert.match(src, /\}, \[detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown\]\);/);
 });
+
+test("a phone's layers sheet ends where the card begins", () => {
+  const css = readFileSync(new URL("../mapClear.css", import.meta.url), "utf8");
+  assert.match(css, /\.vt-map-page:has\(\.vt-card-part\) \.vt-layer-panel \{ height: calc\(100% - var\(--vt-sheet-pct\)\);/);
+  const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  assert.match(page, /style=\{\{ "--vt-sheet-pct": `\$\{sheetPct\}%` \} as React\.CSSProperties\}>/); // on the page, for both
+});

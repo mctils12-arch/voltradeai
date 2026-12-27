@@ -18366,7 +18366,8 @@ export default function DataMapPage() {
       data-vt-panel-open={panelOpen ? "true" : "false"}
       data-vt-analyst-open={analystOpen ? "true" : "false"}
       data-vt-timescrub-open={timescrubOpen ? "true" : "false"}
-      data-vt-region-picker-open={regionPickerFor ? "true" : "false"}>
+      data-vt-region-picker-open={regionPickerFor ? "true" : "false"}
+      style={{ "--vt-sheet-pct": `${sheetPct}%` } as React.CSSProperties}>
       <CameraViewers sources={cameraSources} />
       {filingsOpen && (
         <FilingsView onBack={() => { window.location.hash = "#/data"; setFilingsOpen(false); }} />
@@ -19915,7 +19916,6 @@ export default function DataMapPage() {
       {detail && !detailMin && (
         <div ref={detailCardRef}
              className={`vt-site-card${cardFull ? " vt-card-full" : !detailsOpen ? " vt-card-closed" : ""}${cardFull && !cardPage ? " vt-card-part" : ""}`}
-             style={cardFull && !cardPage ? ({ "--vt-sheet-pct": `${sheetPct}%` } as React.CSSProperties) : undefined}
              role="dialog" aria-label={detail.title} data-vt-detail-card={detail.kind}>
           {/* below 768 px: the part of the page the card opens as, and its handle (lib/cardSheet.ts); pulled up it is
               the full page of 2026-12-15 (lib/detailCard.ts) */}
