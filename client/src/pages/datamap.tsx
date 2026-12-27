@@ -362,6 +362,8 @@ import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLe
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, type PipeProps } from "@/lib/pipelines";
+import { upsertTideLayer, removeTideLayer, tideCard, tideStatusNote, residLegendRows, TIDE_ICON, TIDE_LAYER_ID, TIDE_POLL_MS, type TideDetail, type TidePayload } from "@/lib/tideGauges";
+import { useTideGauge } from "@/components/TideGauge";
 import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEAN_SENSORS_LAYER_ID, SENSOR_KIND_ORDER, SENSOR_KIND_ICON, SENSOR_KIND_COLOR, SENSOR_KIND_LABEL, SENSOR_LIMIT_NOTE, type SensorDoc } from "@/lib/oceanSensors";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
@@ -633,7 +635,7 @@ interface DetailKV { label: string; value: string }
 interface DetailAction { label: string; primary?: boolean; run: () => void }
 
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace";
   title: string;
   subtitle: string;
   body: string;
@@ -1120,6 +1122,7 @@ const LAYER_GROUP: Record<string, string> = {
   earthquakes: "environmental",
   volcanoes: "environmental",
   buoys: "environmental",
+  tide_gauges: "environmental",
   ocean_sensors: "environmental",
   cameras_caltrans: "cameras", // one row per camera source (server/cameraAdapters/README.md)
   cameras_wsdot: "cameras", cameras_iowadot: "cameras", cameras_ncdot: "cameras", cameras_ohgo: "cameras",
@@ -2283,7 +2286,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2346,6 +2349,12 @@ const LegendPanel = memo(function LegendPanel({
                   </>
                 )}
                 {enabled.buoys && <LegendIcon icon="vt-buoy" color="#22d3ee" label="Ocean Buoy (NDBC)" />}
+                {enabled.tide_gauges && (
+                  <>
+                    {residLegendRows().map((r) => <LegendIcon key={r.key} icon={TIDE_ICON} color={r.color} label={`Tide gauge: ${r.label}`} />)}
+                    <span className="vt-legend-note">Tide gauges (NOAA CO-OPS): colour is the latest water level minus the predicted tide for that minute (observed minus predicted); heights above MLLW, Great Lakes above IGLD 1985.</span>
+                  </>
+                )}
                 {enabled.ocean_sensors && (
                   <>
                     {SENSOR_KIND_ORDER.map((k) => (
@@ -5669,6 +5678,10 @@ export default function DataMapPage() {
       setEnabled((s) => (s.airport_wx ? s : { ...s, airport_wx: true }));
       setDetail({ kind: "airportwx", ...airportWxCard(d), dossierKey: `airportwx:${d.id}:${Date.now()}` });
     },
+  });
+  // TIDE GAUGE (2026-12-16): the selected CO-OPS station's 48 h observed-vs-predicted trace — components/TideGauge.tsx
+  const tideGauge = useTideGauge({
+    id: detail?.kind === "tidegauge" ? (/^tidegauge:([0-9A-Za-z]{5,9}):/.exec(String(detail.dossierKey || ""))?.[1] ?? null) : null,
   });
   const plannedRoute = usePlannedRoute({
     mapRef, mapReady,
@@ -15699,6 +15712,59 @@ export default function DataMapPage() {
     setStatus,
   );
 
+  // ── TIDE / WATER-LEVEL GAUGES (RAW; NOAA CO-OPS water-level stations, the latest
+  // reading against the predicted tide — server/coopsTides.ts polls CO-OPS slowly,
+  // once per server). One symbol layer, colour = observed minus predicted; layer def,
+  // legend rows and card in lib/tideGauges.ts, the 48 h trace in components/TideGauge.tsx. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!enabled.tide_gauges) {
+      removeTideLayer(map);
+      setStatus("tide_gauges", "off");
+      return;
+    }
+    if (!map || !mapReady) return;
+    setStatus("tide_gauges", "loading");
+    let stop = false;
+    let attached = false;
+    let detach = () => {};
+    let clickAc: AbortController | null = null;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/data/tide-gauges");
+        const d: TidePayload = await r.json();
+        if (stop) return;
+        if (d.warming_up) { setStatus("tide_gauges", "loading", 0, "warming up — the first sweep takes a few minutes"); return; }
+        upsertTideLayer(map, d);
+        if (!attached && map.getLayer(TIDE_LAYER_ID)) {
+          attached = true;
+          detach = attachLayerInteractions(map, TIDE_LAYER_ID, (e: { features?: Array<{ properties: { id?: string } }>; lngLat?: { lat: number; lng: number } }) => {
+            const id = String(e.features?.[0]?.properties?.id || "");
+            if (!id) return;
+            clickAc?.abort();
+            clickAc = new AbortController();
+            fetch(`/api/data/tide-gauges/${encodeURIComponent(id)}`, { signal: clickAc.signal })
+              .then((x) => (x.ok ? x.json() : null))
+              .then((det: TideDetail | null) => {
+                if (!det || stop) return;
+                const dossierKey = `tidegauge:${det.station.id}:${Date.now()}`;
+                setDetail({ kind: "tidegauge", ...tideCard(det), dossierKey });
+                // Tide gauges aren't Everything Graph nodes — lat/lon-only dossier.
+                fetchDossier(dossierKey, null, det.station.lat, det.station.lon);
+              })
+              .catch(() => { /* aborted by a newer click, or the card simply does not open */ });
+          });
+        }
+        setStatus("tide_gauges", "active", undefined, tideStatusNote(d));
+      } catch {
+        if (!stop) setStatus("tide_gauges", "error");
+      }
+    };
+    load();
+    const iv = pollWhenVisible(load, TIDE_POLL_MS);
+    return () => { stop = true; iv(); detach(); clickAc?.abort(); };
+  }, [enabled.tide_gauges, mapReady, setStatus]);
+
   // ── dark-ship RAW statistics (non-geospatial; derived from our own AIS
   // archive — counts only, per-vessel claims stay ladder-gated) ──
   const [shadowStats, setShadowStats] = useState<any>(null);
@@ -16455,6 +16521,7 @@ export default function DataMapPage() {
     id === "hurricanes" ? <Wind size={15} /> :
     id === "volcanoes" ? <Mountain size={15} /> :
     id === "buoys" ? <Waves size={15} /> :
+    id === "tide_gauges" ? <Waves size={15} /> :
     id === "ocean_sensors" ? <Waves size={15} /> :
     id === "comm_towers" ? <RadioTower size={15} /> :
     id.startsWith(CAMERA_LAYER_PREFIX) ? <Cctv size={15} /> :
@@ -19502,6 +19569,8 @@ export default function DataMapPage() {
               </div>
             );
           })()}
+          {/* a tide gauge: 48 h observed against the predicted tide, and the residual — components/TideGauge.tsx */}
+          {detail.kind === "tidegauge" && tideGauge.row}
           {/* planned-route toggle + provenance (FILED/PREDICTED, route,
               deviation, plan age) — components/PlannedRoute.tsx */}
           {detail.kind === "aircraft" && plannedRoute.row}

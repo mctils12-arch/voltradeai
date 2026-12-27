@@ -1437,6 +1437,11 @@
    "source": "server-live",
    "route": "/api/data/airport-wx",
    "note": "server/airportWx.ts polls the AWC METAR/TAF bulk cache once per server"
+  },
+  "tide_gauges": {
+   "source": "server-live",
+   "route": "/api/data/tide-gauges",
+   "note": "server/coopsTides.ts sweeps NOAA CO-OPS stations once per server"
   }
  }
 }

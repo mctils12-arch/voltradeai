@@ -423,6 +423,9 @@ test("registry v2 Track 4 (T4.1): renderKind + lod required — the migration ga
   // "point-symbol", altitudeRef, time, provenance). No `lod`: ~5,000 polled
   // points whose density rule is zoom-gated symbol collision with worse
   // flight categories placed first (lib/airportWx.ts); no lod consumer.
+  // 260 -> 261: new "tide_gauges" layer (CO-OPS water levels; renderKind
+  // "point-symbol", altitudeRef, time, provenance). No `lod`: ~300 polled
+  // points, all drawn at every zoom (lib/tideGauges.ts); no lod consumer.
   assert.equal(
     missing.length,
     PINNED_GAP,
