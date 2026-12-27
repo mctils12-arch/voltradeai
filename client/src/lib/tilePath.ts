@@ -14,8 +14,13 @@
 // files were in the bucket the whole time. Every archive URL now goes through
 // this function, and tilePath.test.ts fails the build on a literal that does
 // not.
+//
+// The address carries the file's version (?v=, lib/fileVersions.ts), so the
+// browser and the device store keep it until the file itself changes.
+import { versioned } from "./fileVersions";
+
 export function tilePath(file: string): string {
-  return file.startsWith("power") ? `/tiles-r2/${file}` : `/tiles/${file}`;
+  return versioned(file.startsWith("power") ? `/tiles-r2/${file}` : `/tiles/${file}`);
 }
 
 /** true when `file` is served from the R2 bucket, not from the repo's static folder */
