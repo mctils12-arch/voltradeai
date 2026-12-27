@@ -11016,9 +11016,9 @@ export default function DataMapPage() {
         return outcome;
       } catch (err) {
         if (stop) return SKIPPED;
+        followUp.cancel(); // a failed ask: the backoff owns the schedule, not the resume
         failedWithRows = null;
         lastFailedAsk = asked;
-        followUp.cancel(); // a failed ask: the backoff owns the schedule, not the resume
         return { kind: "failed", retryAfterMs: err instanceof PollHttpError ? err.retryAfterMs : null };
       }
     };
