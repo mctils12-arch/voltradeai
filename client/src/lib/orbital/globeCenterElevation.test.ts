@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import {
   installGlobeCenterElevation, setGlobeCenterElevationActive, projectOnGlobe, globeHalf, horizonPlane,
 } from "./globeCenterElevation";
-import { orbitPose, orbitCamera, lookPose, lookVec, groundPose, groundableTilt, type MapPose, type Craft } from "./craftPose";
+import { orbitPose, orbitCamera, lookPose, lookVec, groundPose, groundRangeKm, groundableTilt, rangeUnderKm, type MapPose, type Craft } from "./craftPose";
 
 import { GlobeTransform, MercatorTransform, LngLat, coveringTiles, type TestTransform } from "./mapTransformForTests";
 
@@ -142,5 +142,31 @@ test("tiles: imagery is asked for at the ground's real distance, not the craft's
     if (process.env.VT_SHOW) console.log({ range, tilt, raised, same });
     assert.ok(raised.n <= Math.max(40, same.n * 1.6), `too many tiles: ${JSON.stringify({ range, tilt, raised, same })}`);
     assert.ok(Math.abs(raised.z - same.z) <= 1, `wrong sharpness: ${JSON.stringify({ range, tilt, raised, same })}`);
+  }
+});
+
+test("tiles: whichever way the camera looks from under a craft, all the ground in the picture is covered, at its own sharpness", () => {
+  const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 180, renderWorldCopies: false });
+  tr.resize(DESK.w, DESK.h); installGlobeCenterElevation(tr); setGlobeCenterElevationActive(true);
+  type Id = { canonical: { x: number; y: number; z: number } };
+  for (const c of [ISS, HUBBLE, GPS]) for (const tilt of [60, 85, 90, 95, 105, 120, 150, 180]) {
+    const range = rangeUnderKm(900, c.altKm, tilt);
+    put(tr, orbitPose(c, range, 30, tilt, vp(tr)));
+    const ids = coveringTiles(tr, { tileSize: 256, roundZoom: true, maxzoom: 19 }) as unknown as Id[];
+    assert.ok(ids.length < 160, `${ids.length} tiles at ${tilt}`);
+    const { at } = orbitCamera(c, range, 30, tilt), inv = globeHalf(tr)!._globeViewProjMatrixNoCorrectionInverted;
+    let ground = 0;
+    for (let px = 0.03; px < 1; px += 0.047) for (let py = 0.03; py < 1; py += 0.047) {
+      const un = (z: number) => { const v = [px * 2 - 1, 1 - py * 2, z, 1], o = [0, 1, 2, 3].map((r) => inv[r] * v[0] + inv[4 + r] * v[1] + inv[8 + r] * v[2] + inv[12 + r]); return [o[0] / o[3], o[1] / o[3], o[2] / o[3]]; };
+      const a = un(-1), b = un(0.9), d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], L = Math.hypot(...d);
+      const km = groundRangeKm(at, [d[0] / L, d[1] / L, d[2] / L]);
+      if (km == null) continue;
+      ground++;
+      const cam = globeHalf(tr)!._cameraPosition, g = [0, 1, 2].map((i) => cam[i] + (d[i] / L) * (km / 6371.0088)), r = Math.hypot(...g);
+      const x = Math.atan2(g[0], g[2]) / (2 * Math.PI) + 0.5, la = Math.asin(g[1] / r); if (Math.abs(la) > 1.48) continue;
+      const y = 0.5 - Math.log(Math.tan(Math.PI / 4 + la / 2)) / (2 * Math.PI);
+      assert.ok(ids.some(({ canonical: t }) => Math.floor(x * 2 ** t.z) === t.x && Math.floor(y * 2 ** t.z) === t.y), `hole at ${px.toFixed(2)},${py.toFixed(2)} tilt ${tilt} alt ${c.altKm}`);
+    }
+    if (process.env.VT_SHOW) console.log(c.altKm, tilt, Math.round(range), "tiles", ids.length, "z", Math.min(...ids.map((i) => i.canonical.z)), Math.max(...ids.map((i) => i.canonical.z)), "ground samples", ground);
   }
 });

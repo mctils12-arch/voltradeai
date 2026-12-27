@@ -147,6 +147,7 @@ import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { MapSettingsButton, MapSettingsPopover } from "@/components/MapSettings";
 import { SatModelLayer } from "@/lib/orbital/modelLayer";
+import { StarLayer } from "@/lib/orbital/starLayer";
 import { ArcLayer } from "@/lib/orbital/arcLayer";
 // FLIGHT TRACK 3D (design_handoff_flight_track_3d, human-approved,
 // installed 2026-07-20) — REPLACES the ArcLayer arcs+walls track render:
@@ -193,7 +194,7 @@ import { followTarget } from "@/lib/orbital/follow";
 import { CraftCameraHost } from "@/lib/orbital/craftCameraHost";
 import type { CameraMap } from "@/lib/orbital/craftCameraMap";
 import type { CraftFrame } from "@/lib/orbital/craftCamera";
-import type { Craft } from "@/lib/orbital/craftPose";
+import { courseDeg, type Craft } from "@/lib/orbital/craftPose";
 import { projectOnGlobe } from "@/lib/orbital/globeCenterElevation";
 // EARTH TWIN E3 (true-altitude aircraft): 3D heading-oriented silhouettes at
 // real baro altitude take over from the 2D icons at AIR_3D_MIN_ZOOM.
@@ -313,6 +314,7 @@ import {
   // unrelated Earth-map `daynight` geojson layer). The pref already shades
   // EVERY body (moon patch, planets, rings); this import is the missing wire.
   getRealisticLightingPref, setRealisticLightingPref, subscribeRealisticLightingPref,
+  loadStarCatalog, getStarsPref,
 } from "@/lib/celestial/spaceAssets";
 // Celestial v2 §6 long-task watchdog (2026-07-18): dev-only main-thread
 // block logging — a recurrence of the v1.0.396 freeze surfaces in the
@@ -2589,7 +2591,7 @@ const LegendPanel = memo(function LegendPanel({
                 <span className="vt-legend-chip"><i style={{ background: "#ffb840" }} /> MEO</span>
                 <span className="vt-legend-chip"><i style={{ background: "#d973ff" }} /> GEO</span>
                 <span className="vt-legend-chip">shape = type: ▣ payload · ▮ rocket body · ◆ debris · ● not yet identified</span>
-                <span className="vt-legend-note">the FULL catalog live — near-earth SGP4 + deep-space SDP4 (GPS/GLONASS/Galileo/GEO comms included) · zoom below ~{fmtKm(MINI_MAX_CAM_KM)} camera altitude: the nearest CATALOGUED satellites render as 3D class forms (unidentified stay dots) · click one to identify + FOLLOW it — it zooms in, shows its full SGP4 orbit track, and keeps flying while you pan anywhere; drag frees the camera, the card's ✕ ends the focus · click empty ground for Starlink coverage there · fades out by city zoom (LOD) — zoom out to bring the sky back</span>
+                <span className="vt-legend-note">the FULL catalog live — near-earth SGP4 + deep-space SDP4 (GPS/GLONASS/Galileo/GEO comms included) · zoom below ~{fmtKm(MINI_MAX_CAM_KM)} camera altitude: the nearest CATALOGUED satellites render as 3D class forms (unidentified stay dots) · click one to identify + FOLLOW it — it zooms in, shows its full SGP4 orbit track, and stays in view while you turn around it, above and below, with the real stars behind it; the card's ✕ ends the focus · click empty ground for Starlink coverage there · fades out by city zoom (LOD) — zoom out to bring the sky back</span>
               </div>
             </div>
           )}
@@ -2707,6 +2709,7 @@ export default function DataMapPage() {
   // THE SATELLITE CAMERA (2026-12-27, replaces the per-frame map.jumpTo follow
   // and its guided approach): one writer for the whole lock.
   const craftCamRef = useRef<CraftCameraHost | null>(null);
+  const satStarsRef = useRef<StarLayer | null>(null); // the real stars behind a locked satellite
   const satArcLayerRef = useRef<ArcLayer | null>(null);
   // (the aircraft 3D trail's ArcLayer ref moved 2026-07-20: the flight
   // track now renders through lib/air/flightTrackLayer — see the FLIGHT
@@ -2781,10 +2784,10 @@ export default function DataMapPage() {
   // lock chips, a click, a search hit and the edge arrow; the card's ✕ hands
   // the free map back (stopFollow).
   /** where the followed craft is at this instant (real SGP4), or null */
-  const craftNow = (): Craft | null => {
+  const craftNow = (aheadMs = 0): Craft | null => {
     const f = satFollowRef.current;
     const g = f ? orbitalGpRef.current?.[f.index] : null;
-    const p = g ? propagate(g, simNow()) : null;
+    const p = g ? propagate(g, simNow() + aheadMs) : null;
     return p ? { lonDeg: p.lonDeg, latDeg: p.latDeg, altKm: p.altKm } : null;
   };
   /** Lock on, or change the view: Inspect fills the frame with the craft,
@@ -8217,12 +8220,17 @@ export default function DataMapPage() {
       } catch {}
       satModelLayerRef.current = null;
       try {
+        const stars = satStarsRef.current;
+        if (stars && map.getLayer(stars.id)) map.removeLayer(stars.id);
+      } catch (e) { console.debug("[stars] the map was gone first", e); }
+      satStarsRef.current = null;
+      try {
         const arcs = satArcLayerRef.current;
         if (arcs && map.getLayer(arcs.id)) map.removeLayer(arcs.id);
       } catch {}
       satArcLayerRef.current = null;
       // intentional removals — the context-restore re-add must not resurrect
-      for (const id of ["orbital_sats", "orbital_sat_model", "orbital_arcs"]) {
+      for (const id of ["orbital_stars", "orbital_sats", "orbital_sat_model", "orbital_arcs"]) {
         customLayerRegistryRef.current.delete(id);
       }
       stopSatFocusRef.current = null;
@@ -8304,6 +8312,8 @@ export default function DataMapPage() {
       const m = lonLatToMercator(c.lonDeg, c.latDeg);
       const model = satModelLayerRef.current;
       model?.setSizeZoom(view ? view.sizeZoom : null);
+      const next = model ? craftNow(1000) : null; // a second on: which way it flies
+      model?.setCourse(next ? courseDeg(c, next) : null);
       // on board there is no craft to draw (the camera is where it is), and its
       // own orbit line, a lens away, would be a bar across the picture
       const onBoard = !!view && !view.showCraft;
@@ -8332,6 +8342,7 @@ export default function DataMapPage() {
         const lock: SatLock | null = mode === "craft" ? "sat" : mode;
         if (satFollowRef.current) satFollowRef.current.lockMode = lock;
         setSatLockMode(lock);
+        satStarsRef.current?.setShown(mode != null);
       },
       // keep the craft in the part of the map that no panel covers
       layout: () => {
@@ -8592,6 +8603,13 @@ export default function DataMapPage() {
         setGpVersion((v) => v + 1); // O6-3: SatFinder can search now
         if (satWorkerRef.current) return; // already initialized — don't double-add
 
+        // the real sky behind a locked satellite; under the other orbital layers, and nothing at all off a lock
+        const stars = new StarLayer("orbital_stars", {
+          now: () => performance.now(), time: () => simNow(), load: () => loadStarCatalog(), wanted: getStarsPref,
+        });
+        satStarsRef.current = stars;
+        map.addLayer(stars);
+        customLayerRegistryRef.current.set("orbital_stars", stars);
         const layer = new SatLayer({ id: "orbital_sats" });
         satLayerRef.current = layer;
         map.addLayer(layer);
@@ -9063,7 +9081,7 @@ export default function DataMapPage() {
           ageDays != null ? "Element-set age above: orbit uncertainty grows with age." : null,
           aps ? "Apogee/perigee/speed are derived from the catalogued elements (two-body a·(1±e), vis-viva) — stated derivations, not measured downlink values." : null,
           t
-            ? "FOLLOWING: the camera stays on this object as it moves. Drag to turn and tilt around it, pinch or scroll to zoom, two fingers (or right-drag) to slide it, double tap to centre. Tap \"sat lock\" to let go; the orbit track stays until you close this card (✕)."
+            ? "FOLLOWING: the camera stays on this object as it moves. Drag to turn and tilt around it, all the way under it, with the real stars behind; pinch or scroll to zoom, two fingers (or right-drag) to slide it, double tap to centre. Tap \"sat lock\" to let go; the orbit track stays until you close this card (✕)."
             : "No live position this tick (incomplete or decayed elements, or filtered out by a group chip) — identity only, nothing followed.",
           t ? "Orbit track shown: one full period, SGP4-propagated from the epoch elements — the real path, not a drawn ellipse." : null,
           t && realLabel

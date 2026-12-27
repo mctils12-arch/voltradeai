@@ -10,8 +10,8 @@ import { FrameLoop } from "../../render/frameCore";
 import { CraftCamera, carryBearing, PAN_MARGIN_PX, type CraftFrame } from "./craftCamera";
 import { CraftCameraWriter, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
 import { CraftCameraHost } from "./craftCameraHost";
-import { projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
-import { fromVec, frameAt, type Craft, type Vec } from "./craftPose";
+import { globeHalf, projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
+import { fromVec, frameAt, modelRotation, type Craft, type Vec } from "./craftPose";
 
 import { GlobeTransform, LngLat, type TestTransform } from "./mapTransformForTests";
 
@@ -412,4 +412,75 @@ test("the GPU read-back rests during a lock and comes back after it", () => {
   h.host.go("orbit", h.craft()); h.run(60); assert.equal(probe._measureWaitFrames, Infinity);
   h.host.leave(); h.run(60); assert.equal(probe._measureWaitFrames, 6);
   h.host.go("orbit", h.craft()); h.run(5); h.host.drop(); assert.equal(probe._measureWaitFrames, 6);
+});
+
+// ── under the craft ─────────────────────────────────────────────────────────
+
+const camKm = (t: TestTransform) => { const c = globeHalf(t)!._cameraPosition; return (Math.hypot(c[0], c[1], c[2]) - 1) * 6371.0088; };
+for (const [name, at] of Object.entries(CRAFTS)) test(`a finger can take the camera right under it and back, any way round: ${name}`, () => {
+  const r = rig(PHONE, at); r.lock(); const un = r.bind(); r.step(150);
+  const drag = (n: number, dx: number, dy: number) => {
+    r.el.emit("pointerdown", touch(1, 200, 500));
+    r.step(n, (i) => { r.win.emit("pointermove", touch(1, 200 + i * dx, 500 + i * dy)); if (i) { assert.ok(r.off() < 0.05, `off centre by ${r.off()}`); assert.ok(camKm(r.map.transform) > 40, `camera at ${camKm(r.map.transform)} km`); assert.equal(r.where()!.hidden, false); } });
+    r.win.emit("pointerup", touch(1, 200 + n * dx, 500 + n * dy)); r.step(40);
+  };
+  r.cam.tiltBy(-180); r.step(120);
+  drag(130, 1, -7); // from straight above to straight below
+  assert.ok(r.map.transform.pitch > 178, `looking up at it: ${r.map.transform.pitch}`);
+  assert.ok(camKm(r.map.transform) < r.craft().altKm - 5, "the camera is below the craft");
+  const size = r.last().sizeZoom;
+  r.cam.zoomBy(-1); r.step(90);
+  assert.ok(r.last().sizeZoom > size + 0.3 || r.last().sizeZoom >= 6.4, "zoom still brings it closer from below");
+  drag(100, 4, 0); drag(130, 0, 7);
+  assert.ok(r.map.transform.pitch < 2, "and back over the top");
+  un();
+});
+
+test("the swing under is one smooth movement: no step in the camera's path, even from far out", () => {
+  const h = rig(DESK, CRAFTS["ISS, 420 km"]); h.lock(); h.step(150); h.cam.zoomBy(1.2); h.cam.tiltBy(-180); h.step(200);
+  const path: number[] = [], range = () => { const c = h.map.transform.cameraPosition, k = h.craft(), u = frameAt(k.lonDeg, k.latDeg).up, r = 1 + k.altKm / 6371.0088; return Math.log(Math.hypot(c[0] - u[0] * r, c[1] - u[1] * r, c[2] - u[2] * r)); };
+  h.step(900, () => { h.cam.tiltBy(0.2); path.push(range()); });
+  const v = path.slice(1).map((p, i) => p - path[i]), a = v.slice(1).map((p, i) => Math.abs(p - v[i]));
+  if (process.env.VT_SHOW) console.log("swing", Math.max(...v.map(Math.abs)), Math.max(...a));
+  assert.ok(Math.max(...v.map(Math.abs)) < 0.03, "never more than 3% nearer or farther in a frame");
+  assert.ok(Math.max(...a) < 0.002, `jerk ${Math.max(...a)}`);
+});
+
+test("a ground lock and the ordinary map keep their tilt limit; letting go from below swings back up first", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(150);
+  r.cam.tiltBy(180); r.step(150); assert.ok(r.map.transform.pitch > 170);
+  r.cam.go("ground", r.craft(), r.now()); r.step(200);
+  assert.ok(r.map.transform.pitch <= 84.01, "on the ground nothing is below");
+  r.cam.go("craft", r.craft(), r.now()); r.cam.tiltBy(180); r.step(200); assert.ok(r.map.transform.pitch > 170);
+  r.cam.release(r.now());
+  const height = () => Math.log(camKm(r.map.transform));
+  let prev = height(), most = 0, n = 0;
+  while (r.cam.active && n++ < 300) { r.step(); const h = height(); most = Math.max(most, Math.abs(h - prev)); prev = h; assert.ok(camKm(r.map.transform) > 40); }
+  if (process.env.VT_SHOW) console.log("swing back", n, most);
+  assert.ok(n < 200 && most < 0.4, `the height changes by ${most} (log) in one frame at most`);
+  assert.ok(r.map.transform.pitch <= 84); assert.equal((r.map.transform as unknown as { maxPitch: number }).maxPitch, 84);
+});
+
+test("dropping the lock from below ends it on the spot, on a view the ordinary map can hold", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(150); r.cam.tiltBy(180); r.step(150);
+  r.cam.releaseNow(r.now()); r.step(); assert.equal(r.cam.active, false); assert.ok(r.map.transform.pitch <= 84);
+});
+
+test("on board the view goes from the ground up to the stars", () => {
+  const r = rig(DESK, CRAFTS["ISS, 420 km"]); r.lock(); r.step(120); r.cam.go("board", r.craft(), r.now()); r.step(150);
+  r.cam.tiltBy(180); r.step(150);
+  const c = r.craft(), look = r.map.transform.cameraPosition;
+  assert.ok(Math.abs((Math.hypot(...look) - 1) * 6371.0088 - c.altKm) < 1, "still at the craft"); assert.ok(r.map.transform.pitch > 170);
+});
+
+test("the model shows its top from above, its side from the side and its underside from below", () => {
+  const at = { lonDeg: 30, latDeg: 40 };
+  const rot = (bearing: number, pitch: number) => modelRotation({ lng: 30, lat: 40, bearing, pitch }, at, 90);
+  const near = (a: number[], b: number[]) => a.forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 1e-6, `${a} vs ${b}`));
+  const y = (m: Float32Array) => [m[3], m[4], m[5]], z = (m: Float32Array) => [m[6], m[7], m[8]];
+  near(y(rot(0, 0)), [0, 0, 1]); near(z(rot(0, 0)), [1, 0, 0]);     // from above, north up: flying east = to the right
+  near(y(rot(0, 90)), [0, 1, 0]); near(y(rot(0, 180)), [0, 0, -1]); // level, then from below
+  near(z(rot(90, 90)), [0, 0, -1]);                                 // following it: it flies away from us
+  const m = rot(37, 120), det = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[3] * (m[1] * m[8] - m[2] * m[7]) + m[6] * (m[1] * m[5] - m[2] * m[4]);
+  assert.ok(Math.abs(det - 1) < 1e-6, "a turn, not a mirror");
 });

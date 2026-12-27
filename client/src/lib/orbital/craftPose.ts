@@ -3,7 +3,8 @@
 // Everything is in MapLibre's globe frame (unit sphere, y = north pole, lon 0
 // on +z) so a pose computed here is the pose the map draws. Ranges and
 // heights are kilometres. "Tilt" is degrees from straight down: 0 looks at the
-// ground under the craft, 90 at the horizon line through it.
+// ground under the craft, 90 at the horizon line through it, 180 straight up
+// (the camera is then below the craft).
 
 import { GLOBE_RADIUS_M } from "./occlusion";
 
@@ -19,6 +20,7 @@ export interface Craft { lonDeg: number; latDeg: number; altKm: number }
 
 export const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const add = (a: Vec, b: Vec, k = 1): Vec => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const len = (a: Vec): number => Math.hypot(a[0], a[1], a[2]);
 const wrap180 = (d: number): number => ((d + 540) % 360 + 360) % 360 - 180;
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
@@ -49,6 +51,11 @@ export function lookVec(at: Craft, bearingDeg: number, tiltDeg: number): Vec {
   const h = add([f.north[0] * Math.cos(b), f.north[1] * Math.cos(b), f.north[2] * Math.cos(b)], f.east, Math.sin(b));
   return add([-f.up[0] * Math.cos(t), -f.up[1] * Math.cos(t), -f.up[2] * Math.cos(t)], h, Math.sin(t));
 }
+/** The compass course from one place to a nearby one. */
+export function courseDeg(a: Craft, b: Craft): number {
+  const f = frameAt(a.lonDeg, a.latDeg), u = frameAt(b.lonDeg, b.latDeg).up;
+  return Math.atan2(dot(u, f.east), dot(u, f.north)) / D2R;
+}
 /** The bearing and tilt of a direction, read at a point (inverse of lookVec). */
 export function readLook(at: Craft, look: Vec, bearingIfDown: number): { bearing: number; tilt: number } {
   const f = frameAt(at.lonDeg, at.latDeg);
@@ -72,6 +79,42 @@ export function zoomForRangeKm(rangeKm: number, latDeg: number, v: Viewport): nu
 export function rangeKmForZoom(zoom: number, latDeg: number, v: Viewport): number {
   const cos = Math.max(1e-3, Math.cos(latDeg * D2R));
   return (camPx(v) * 2 * Math.PI * R_KM * cos) / (512 * Math.pow(2, zoom));
+}
+
+// ── under the craft ─────────────────────────────────────────────────────────
+
+/** Closest the camera comes to the ground when it swings below a craft, km. */
+export const GROUND_CLEAR_KM = 80;
+
+/**
+ * How far from a craft the camera may stand at this tilt. Past 90 degrees it is
+ * BELOW the craft looking up, and the ground is in the way: it keeps above the
+ * level plane GROUND_CLEAR_KM over the point below the craft. The Earth curves
+ * away under that plane, so the Earth is never between the two either. A view
+ * from far out has to come a long way in to pass under a low craft, so the limit
+ * is eased over the last stretch before, instead of all at the horizon.
+ */
+export function rangeUnderKm(rangeKm: number, altKm: number, tiltDeg: number): number {
+  if (tiltDeg <= EASE_FROM) return rangeKm;
+  const plane = (t: number) => Math.max(1e-3, altKm - Math.min(GROUND_CLEAR_KM, 0.4 * altKm)) / Math.cos((180 - t) * D2R);
+  const d = PLANE_FROM - tiltDeg;
+  const most = d <= 0 ? plane(tiltDeg) : plane(PLANE_FROM) * Math.exp(Math.tan((180 - PLANE_FROM) * D2R) * D2R * d + 0.0015 * d * d);
+  const k = 6; // a soft minimum: no corner where the limit takes over
+  return Math.pow(Math.pow(rangeKm, -k) + Math.pow(most, -k), -1 / k);
+}
+const EASE_FROM = 50, PLANE_FROM = 115;
+
+/**
+ * How the model stands on screen: the craft flies level along `courseDeg`
+ * (model +y away from the Earth, +z forward) and the camera looks at it from
+ * wherever it is, so its underside is what shows from below. Column-major.
+ */
+export function modelRotation(view: { lng: number; lat: number; bearing: number; pitch: number }, craft: { lonDeg: number; latDeg: number }, courseDeg: number): Float32Array {
+  const at = { lonDeg: view.lng, latDeg: view.lat, altKm: 0 };
+  const look = lookVec(at, view.bearing, view.pitch), up = lookVec(at, view.bearing, view.pitch + 90), right = cross(look, up);
+  const y = frameAt(craft.lonDeg, craft.latDeg).up, z = lookVec({ ...craft, altKm: 0 }, courseDeg, 90), x = cross(y, z);
+  const col = (a: Vec) => [dot(right, a), dot(up, a), -dot(look, a)];
+  return new Float32Array([...col(x), ...col(y), ...col(z)]);
 }
 
 // ── poses ───────────────────────────────────────────────────────────────────

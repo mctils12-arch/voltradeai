@@ -13,6 +13,8 @@ interface Tr {
   setCenter(c: unknown): void; setZoom(z: number): void; setBearing(b: number): void; setPitch(p: number): void;
   setElevation(m: number): void; setFov(f: number): void;
   setPadding(p: { top: number; bottom: number; left: number; right: number }): void;
+  maxPitch?: number;
+  setMaxPitch?(p: number): void;
   setConstrainOverride?: (f: ((c: unknown, z: number) => { center: unknown; zoom: number }) | null) => void;
 }
 interface Toggle { enable(): void; disable(): void; isEnabled(): boolean }
@@ -64,6 +66,7 @@ export class CraftCameraWriter {
   private lastSettle = 0;
   private lastZoom = NaN;
   private held = false;
+  private maxPitch: number | null = null;
   private probeEvery: number | null = null;
   constructor(private readonly map: CameraMap, private readonly LngLat: new (lng: number, lat: number) => unknown) {}
 
@@ -75,6 +78,9 @@ export class CraftCameraWriter {
     this.held = true;
     this.map.stop(); // end any flight in progress, once; never again while held
     this.map.setCenterClampedToGround?.(false);
+    // the map's own tilt limit keeps the camera above its centre on the ground; around a craft it may go under
+    const t = this.map.transform;
+    if (t.setMaxPitch && typeof t.maxPitch === "number") { this.maxPitch = t.maxPitch; t.setMaxPitch(180); }
     this.lastSettle = nowMs;
     this.lastZoom = this.map.transform.zoom;
     this.probe(false);
@@ -131,6 +137,7 @@ export class CraftCameraWriter {
     this.held = false;
     this.probe(true);
     setGlobeCenterElevationActive(false);
+    if (this.maxPitch != null) { this.map.transform.setMaxPitch?.(this.maxPitch); this.maxPitch = null; }
     this.map.setCenterClampedToGround?.(true);
     this.map.fire("zoomend");
     this.map.fire("moveend");
