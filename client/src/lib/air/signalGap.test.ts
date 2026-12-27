@@ -38,6 +38,13 @@ test('a returning tab is not a lost signal until the lookups had time to answer'
   assert.equal(nextSignalState('lost', 1800, 0), 'lost', 'and it never makes a dark plane live');
 });
 
+test('a card opened from a feed row 7 minutes old: live until its own lookup answers, and no flash of the plan', () => {
+  let s: SignalState = 'live';
+  for (let ms = 0; ms < 3000; ms += 500) { s = nextSignalState(s, 420 + ms / 1000, ms); assert.equal(s, 'live'); }
+  assert.equal(nextSignalState(s, 4, 3000), 'live');
+  assert.equal(nextSignalState(s, 440, 20_000), 'lost', 'nobody answered: lost after all');
+});
+
 test('no fix held: the card stays what it was opened as', () => {
   assert.equal(nextSignalState('lost', null), 'lost');
   assert.equal(nextSignalState('live', null), 'live');

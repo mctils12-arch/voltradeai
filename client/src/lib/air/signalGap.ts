@@ -14,8 +14,9 @@
 //   BACK  the first fresh fix, at once. A fix must be under 60 s old to count,
 //         so one that arrives nearly spent cannot flip the card live and lost
 //         again a few seconds later.
-// Coming back from a hidden tab is no loss: nobody was listening. The old state
-// stands until the lookups have had RESUME_GRACE_MS to answer.
+// Coming back from a hidden tab is no loss: nobody was listening. Nor is a card
+// just opened from a feed row that is minutes old. The old state stands until
+// the one-plane lookup has had RESUME_GRACE_MS to answer.
 // Pure: no DOM, no clock of its own.
 
 import { PLANE_HOLD_AFTER_SEC } from './planeMotion.js';

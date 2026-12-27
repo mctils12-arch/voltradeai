@@ -113,5 +113,6 @@ test("datamap: the filed card opens from Find, folded on a phone, and a stale fi
   assert.match(src, /selectedHexLc\(\) \|\| signalRef\.current\.state === "lost"\) return null;/);
   assert.match(src, /s\.state = nextSignalState\(was, own \?/);
   assert.match(src, /syncSignalRef\.current\(\); \/\/ back this instant/);
+  assert.match(src, /s\.state = d\?\.noSignal \? "lost" : "live"; resumedAtRef\.current = performance\.now\(\);/, "a new card gets the grace");
   assert.match(src, /if \(!m \|\| !b \|\| !detailRef\.current\?\.noSignal\) return;/, "the camera is moved only on a card opened for the plan");
 });

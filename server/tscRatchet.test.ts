@@ -25,12 +25,12 @@ const SCRIPT = path.join(repoRoot, "scripts", "tsc_ratchet.sh");
 const BASELINE = path.join(repoRoot, "ci", "tsc_baseline.txt");
 
 /** Run the ratchet against a baseline file, returning exit code + output. */
-function runRatchet(baselineFile: string): { code: number; out: string } {
+function runRatchet(baselineFile: string, extraEnv: Record<string, string> = {}): { code: number; out: string } {
   try {
     const out = execFileSync("bash", [SCRIPT], {
       cwd: repoRoot,
       encoding: "utf8",
-      env: { ...process.env, TSC_BASELINE_FILE: baselineFile },
+      env: { ...process.env, TSC_BASELINE_FILE: baselineFile, ...extraEnv },
       stdio: ["ignore", "pipe", "pipe"],
       timeout: 300_000,
     });
@@ -82,6 +82,19 @@ test("a pin below the real count FAILS the build (exit 1)", () => {
       out, /do NOT raise the pin/,
       "must warn against the suppression 'fix' — MASTER PROGRAM §12 names it",
     );
+  });
+});
+
+test("a long typecheck answer is counted, never misread as 'tsc did not run'", () => {
+  // Failed CI at random on 2026-12-27: `printf | grep -q` under pipefail. A
+  // stand-in npx prints one error and then far more than a pipe holds, so the
+  // old line failed every time here.
+  withTempBaseline("TOTAL 0\n", (file) => {
+    const bin = path.dirname(file);
+    fs.writeFileSync(path.join(bin, "npx"), "#!/bin/sh\necho 'a.ts(1,1): error TS2339: x'\nyes '  more of the message' | head -c 400000\nexit 2\n", { mode: 0o755 });
+    const { code, out } = runRatchet(file, { PATH: `${bin}:${process.env.PATH}` });
+    assert.equal(code, 1, out.slice(0, 500));
+    assert.match(out, /rose 0 -> 1/);
   });
 });
 
