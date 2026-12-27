@@ -1,0 +1,26 @@
+{
+ "stream": "airport_wx",
+ "storage": "volume JSON <archive>/airport_wx/state.json (latest snapshot plus a 12 h trend ring per station; overwritten each poll)",
+ "written_by": "server/airportWx.ts saveState",
+ "source": "NOAA/NWS Aviation Weather Center bulk METAR cache file (aviationweather.gov), keyless",
+ "license": "US Government work, public domain.",
+ "attribution": "NOAA/NWS Aviation Weather Center",
+ "schema_version": 1,
+ "field_map": {
+  "v": "file format version",
+  "at": "our last successful fetch (ms epoch)",
+  "fileTime": "the upstream cache file's Last-Modified as published",
+  "obs": "latest report per station: id (ICAO), lat, lon, raw (report text), t (observation time, ms epoch UTC), type METAR|SPECI, cat (AWC flight category, null = not published), tempC, dewC, wdir (deg true), wspd kt, wgst kt, wind calm|vrb|dir|missing, visSm, visPlus, altimInHg, slpHpa, wx, sky, ceilingFt",
+  "rings": "[station id, points]; a point is [t, category code, tempC, visSm, ceilingFt, wspd, wgst, altimInHg]; 12 h window"
+ },
+ "confidence_model": "Station reports as published; a missing group is null, never filled. The flight category is AWC's, not computed here.",
+ "geo_fields": [
+  "lat",
+  "lon"
+ ],
+ "entity_key": "id",
+ "sentiment": null,
+ "started": "2026-12-27",
+ "cadence": "5 min poll; one bulk file per server",
+ "_note": "Universal archive envelope (approved 2026-07-04): dataset-level manifest. NOT append-only: one file holding the latest state, overwritten in place, so a deploy can serve the last good reading at once (Law V). No history is kept beyond what field_map says; do not read this directory as a time series."
+}
