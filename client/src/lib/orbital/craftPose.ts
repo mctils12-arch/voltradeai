@@ -52,7 +52,7 @@ export function lookVec(at: Craft, bearingDeg: number, tiltDeg: number): Vec {
   return add([-f.up[0] * Math.cos(t), -f.up[1] * Math.cos(t), -f.up[2] * Math.cos(t)], h, Math.sin(t));
 }
 /** The compass course from one place to a nearby one. */
-export function courseDeg(a: Craft, b: Craft): number {
+export function courseBetween(a: Craft, b: Craft): number {
   const f = frameAt(a.lonDeg, a.latDeg), u = frameAt(b.lonDeg, b.latDeg).up;
   return Math.atan2(dot(u, f.east), dot(u, f.north)) / D2R;
 }
