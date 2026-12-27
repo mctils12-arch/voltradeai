@@ -4,9 +4,9 @@
       <span class="vol">vol</span><span class="trade">trade</span><span class="ai">/AI</span>
     </a>
     <div class="nav-links">
-      <a href="#flight">What you see</a>
-      <a href="#early-access">For flight departments</a>
-      <a href="#data-intel">The data</a>
+      <a href="#sky">The map</a>
+      <a href="#markets">Markets</a>
+      <a href="/developers" data-route="/developers">Developers</a>
     </div>
     <div class="nav-cta">
       <a href="/login" data-route="/login" class="btn btn-quiet">Log in</a>
@@ -16,71 +16,89 @@
 </nav>
 
 <main>
-<!-- HERO: the pictures are real screens of the live map (2026-12-27), never mockups. -->
+<!-- Every picture is a real screen of the live map (2026-12-27), never a mockup. -->
 <header class="hero">
-  <div class="container hero-text">
-    <h1>See the flight plan.<br/><span class="accent">See the flight.</span></h1>
-    <p class="hero-sub">VolTradeAI draws an aircraft&rsquo;s filed route and its real track on one live 3D map, with the arrival time, every plan change and the ground below it.</p>
-    <div class="hero-cta">
-      <a href="/app#/data" class="btn btn-primary btn-xl">Open the live map</a>
-      <a href="#early-access" class="btn btn-line btn-xl">Get early access</a>
+  <div class="container hero-grid">
+    <div class="hero-text">
+      <h1>The whole world,<br/><span class="accent">open to everyone.</span></h1>
+      <p class="hero-sub">Planes, ships, trains, satellites, power plants, weather and markets. One live 3D map, one site, and you don&rsquo;t need an account to look around.</p>
+      <div class="hero-cta">
+        <a href="/app#/data" class="btn btn-primary btn-xl">Open the live map</a>
+        <a href="/app#/analyze/options" class="btn btn-line btn-xl">Look up a stock</a>
+      </div>
     </div>
-    <p class="hero-note">Free to look around. No account needed.</p>
-  </div>
-  <div class="hero-stage">
-    <img class="hero-map" src="/landing/map-traffic.webp" width="1568" height="584" fetchpriority="high"
-      alt="The live 3D map above Atlanta: aircraft in flight with lines down to the ground, arrivals and departures fanning out from the airport" />
-    <img class="hero-card shot" src="/landing/card-route.webp" width="476" height="496"
-      alt="The card for American Airlines flight AAL620: filed Phoenix to Charlotte, on plan, arriving 2:48 PM in 12 minutes, 7 plan versions and 5 changes" />
+    <img class="hero-globe" src="/landing/satellites.webp" width="780" height="710" fetchpriority="high"
+      alt="The live 3D globe over the Americas, with thousands of satellites drawn in orbit around it" />
   </div>
 </header>
 
-<section class="block" id="flight">
+<section class="block" id="sky">
   <div class="container">
     <div class="split">
-      <figure class="shot-wide shot">
-        <img src="/landing/filed-vs-flown.webp" width="1100" height="528" loading="lazy"
-          alt="Flight AAL620 descending through 23,150 feet on the 3D map: a solid band behind it shows the track flown, a dashed line ahead shows the filed route past the points CAAKE and JONZE" />
-      </figure>
+      <img class="shot" src="/landing/filed-vs-flown.webp" width="1100" height="528" loading="lazy"
+        alt="Flight AAL620 descending through 23,150 feet on the 3D map: a solid band shows the track flown, a dashed line ahead shows the filed route" />
       <div class="split-text">
-        <h2>Filed against flown</h2>
-        <p>The dashed line ahead is the route filed with the FAA. The solid band behind is where the aircraft has been, drawn at its real height.</p>
-        <p>When it leaves the filed route, the card says how far off it went.</p>
+        <h2>In the air</h2>
+        <p>Follow a flight in 3D at its real height. See the route it filed, the track it flew, each plan change and the arrival time.</p>
       </div>
     </div>
-
-    <div class="pair">
-      <div class="pair-item">
-        <img class="shot" src="/landing/card-plan-changes.webp" width="474" height="197" loading="lazy"
-          alt="Plan changes listed for flight AAL620: cruise altitude from flight level 330 to 350 at 12:55 PM, to 310 at 1:44 PM and to 290 at 1:52 PM" />
-        <h3>Every plan change</h3>
-        <p>A new altitude or a new route shows up with the time it was made. This flight was changed five times.</p>
-      </div>
-      <div class="pair-item">
-        <img class="shot" src="/landing/card-now.webp" width="474" height="197" loading="lazy"
-          alt="Live readings for flight AAL620: 23,051 feet above sea level, 22,478 feet above the ground, 420 knots, descending 687 feet a minute" />
-        <h3>Right now, in numbers</h3>
-        <p>Height above sea level and above the ground, speed and climb, then a replay of the flight and a log of the ones we recorded.</p>
+    <div class="split split-flip">
+      <img class="shot" src="/landing/ships.webp" width="1122" height="549" loading="lazy"
+        alt="Ships and fishing boats along the coast of Norway on the live map, colored by type" />
+      <div class="split-text">
+        <h2>At sea</h2>
+        <p>Live ships by type and heading. Turn on undersea cables, ports and offshore platforms beside them. Ship coverage is strongest around northern Europe today.</p>
       </div>
     </div>
-    <p class="credit">Real screens from the live map, December 27, 2026. Imagery &copy; Esri, Maxar, Earthstar Geographics. Aircraft positions from community receivers. <a href="/credits" data-route="/credits">All sources</a></p>
+    <div class="split">
+      <img class="shot" src="/landing/power-plants.webp" width="1122" height="549" loading="lazy"
+        alt="Power plants across Texas, Louisiana and Mississippi marked by fuel type, with high-voltage lines between them" />
+      <div class="split-text">
+        <h2>Power and industry</h2>
+        <p>Power plants by fuel, the lines between them, pipelines, dams, data centers and wind turbines. Tap one to see what it is.</p>
+      </div>
+    </div>
+    <div class="split split-flip">
+      <img class="shot" src="/landing/weather-fires.webp" width="1122" height="549" loading="lazy"
+        alt="Weather radar over Georgia and the Carolinas, with active fires marked across the southern United States" />
+      <div class="split-text">
+        <h2>Weather and hazards</h2>
+        <p>Rain radar, active fires, earthquakes, volcanoes and severe weather alerts, on the same map as everything they could reach.</p>
+      </div>
+    </div>
+    <p class="credit">Real screens from the live map, December 27, 2026. Imagery &copy; Esri, Maxar, Earthstar Geographics. Power lines &copy; OpenStreetMap contributors. <a href="/credits" data-route="/credits">All sources</a></p>
   </div>
 </section>
 
-<section class="block block-raised" id="early-access">
+<section class="block block-raised" id="markets">
+  <div class="container markets">
+    <div>
+      <h2>Markets, beside the map</h2>
+      <p class="lede">Look up a US stock and read its options, insiders, fundamentals and news on one screen.</p>
+      <div class="hero-cta"><a href="/app#/analyze/options" class="btn btn-primary btn-xl">Look up a stock</a></div>
+    </div>
+    <ul class="plan-list">
+      <li><strong>Options and volatility</strong> Price of risk, spreads and put/call balance</li>
+      <li><strong>Insiders and institutions</strong> Company filings as they arrive</li>
+      <li><strong>Funds</strong> What an ETF holds and what it costs you</li>
+      <li><strong>Planner and taxes</strong> Position size, gains and lots</li>
+    </ul>
+  </div>
+</section>
+
+<section class="block" id="early-access">
   <div class="container access">
     <div>
-      <h2>For the people waiting on the airplane</h2>
-      <p class="lede">Maintenance, the ramp and the scheduler all ask the same thing: when is it really going to be here?</p>
-      <p class="lede">Today you can look up a tail or flight number on the open map. The version for flight departments is planned, and it isn&rsquo;t ready yet:</p>
+      <h2>Extra tools for work</h2>
+      <p class="lede">The map is open to everyone. Some people need more from it, so we&rsquo;re planning paid tools that open inside this same site, with the same account. They aren&rsquo;t ready yet:</p>
       <ul class="plan-list">
-        <li>Your own aircraft in one private list</li>
-        <li>A message when one leaves, changes its plan or is about to land</li>
-        <li>A full flight log for each tail</li>
+        <li><strong>Fleet</strong> Your own aircraft in a private list, with messages when plans change</li>
+        <li><strong>History</strong> Look back over what the map recorded</li>
+        <li><strong>Data access</strong> The map&rsquo;s data in your own software, beyond today&rsquo;s free preview</li>
       </ul>
     </div>
     <form class="access-form" id="dataintel-waitlist" novalidate>
-      <label for="di-email">Tell me when it opens</label>
+      <label for="di-email">Tell me when they open</label>
       <input type="email" id="di-email" name="email" placeholder="you@company.com" autocomplete="email" required />
       <button type="submit" class="btn btn-primary btn-xl">Get early access</button>
       <p class="form-msg" id="di-waitlist-msg" role="status"></p>
@@ -95,8 +113,8 @@
   <div id="di-globe" aria-hidden="true"></div>
   <div class="di-globe-shade" aria-hidden="true"></div>
   <div class="container">
-    <h2>Aircraft are one layer</h2>
-    <p class="lede">The same map carries weather, airspace, ships, satellites, power plants and more. Much of it is recorded as it happens.</p>
+    <h2>Recorded as it happens</h2>
+    <p class="lede">The map keeps much of what it shows, so the record grows every hour. These counts come from the site itself.</p>
     <div class="dataintel-stats" id="dataintel-stats" aria-live="polite">
       <div class="dataintel-stat"><span class="dataintel-num" id="di-layers" data-state="loading">&mdash;</span><span class="dataintel-label">live map layers</span></div>
       <div class="dataintel-stat"><span class="dataintel-num" id="di-streams" data-state="loading">&mdash;</span><span class="dataintel-label">data streams recording</span></div>
@@ -141,7 +159,7 @@
       <a href="/credits" data-route="/credits">Credits</a>
       <a href="/terms">Terms</a>
     </div>
-    <p class="foot-small">Live positions come from receivers on the ground, so a plane can drop out far from land. Filed routes come from the FAA. Not for navigation.</p>
+    <p class="foot-small">Live positions come from receivers on the ground, so a plane can drop out far from land. Filed routes come from the FAA and aren&rsquo;t available for every plane. Not for navigation.</p>
     <p class="foot-small">&copy; 2026 VolTradeAI. Stock and options pages are information only and are not investment advice.</p>
     <a href="/api/_internal/export" style="display:none" aria-hidden="true" tabindex="-1" rel="nofollow">.</a>
   </div>

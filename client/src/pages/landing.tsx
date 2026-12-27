@@ -85,13 +85,13 @@ export default function LandingPage() {
         fetch("/api/waitlist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, source: "landing-fleet" }),
+          body: JSON.stringify({ email, source: "landing" }),
         }).then((r) => r.json()).then((d) => {
           if (!msg) return;
           if (d?.ok) {
             msg.textContent = d.status === "duplicate"
               ? "You're already on the list."
-              : "You're on the list. We'll write when it opens.";
+              : "You're on the list. We'll write when they open.";
             if (input) input.value = "";
           } else {
             msg.textContent = d?.error === "valid email required"

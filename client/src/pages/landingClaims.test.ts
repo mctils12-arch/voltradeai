@@ -51,10 +51,14 @@ test("every picture on the page is a file we ship, with a description", () => {
   }
 });
 
-test("the planned flight-department version is worded as planned, and the footer states the limits", () => {
-  assert.match(visible, /is planned, and it isn&rsquo;t ready yet/);
+test("the paid tools are worded as planned, and the footer states the limits", () => {
+  assert.match(visible, /planning paid tools[\s\S]*They aren&rsquo;t ready yet/);
   assert.match(visible, /Not for navigation/);
   assert.match(visible, /can drop out far from land/);
+});
+
+test("the page is about the whole site, not one product (owner, 2026-12-27)", () => {
+  for (const re of [/In the air/, /At sea/, /Power and industry/, /Weather and hazards/, /Markets/, /Data access/, /open to everyone/i]) assert.match(visible, re);
 });
 
 test("the page asks for nothing it does not use: no location prompt, no third-party script", () => {
