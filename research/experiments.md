@@ -127224,5 +127224,20 @@ ALSO: a single page opened on its own (News) still showed the six empty stock ti
 AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
 CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+
+## 2026-12-27 (owner-asked, 16:05 ET) [PRODUCT] — Country borders, coastlines and state lines follow their real shape (scripts/borders_build.py, client/public/tiles/borders_*.pmtiles, client/src/lib/borders.ts new; datamap.tsx, linePick.ts, routes.ts, lazyAssets.ts) (v1.0.1808)
+TERRITORY: T-CLIENT, the two border layers only. OWNER'S WORDS: "here it does not follow the country or state exactly" (phone photo of /data at z6 over Sweden).
+CAUSE: the country layer drew Natural Earth 1:110m, 10,654 points for the whole world, so at z6 one straight stroke crossed 100+ km of coast. The state layer drew Natural Earth 1:50m, 581 lines in 9 countries.
+FIX: both layers now read zoomed vector tiles (z0-9) built from Overture Maps 2026-12-16.0: 374 land borders, the OpenStreetMap coastline, 8,834 state and province lines in 204 countries and territories. Points are thinned to half a pixel per zoom; nothing is smoothed or curved, so a border that is straight on the ground stays straight. The coast is cut to the source's exact 1-degree cells, or the cells' overlap draws a grid across the land.
+LICENCE: free sources. Border and state lines: OpenStreetMap (ODbL 1.0) 15,279 source records, geoBoundaries (CC BY 4.0) 18. Coastline: OpenStreetMap in every one of 72,682 records sampled. Both allow a paid site with credit; ODbL asks that a changed copy of the DATA be offered under the same licence. Recorded in attributions.json, LICENSING_AUDIT.md, datasets.json.
+ACCURACY (random source points, distance to the drawn line at z9): borders and coast, 887 points, median 2.1 m, p95 10.0 m, max 18.5 m. State lines, 700 points, median 2.4 m, p95 11.7 m, max 17.0 m. Points on the source's own 1-degree cell cuts are left out of the first count: those cuts are not coast and are deliberately not drawn.
+SPEED (owner's Chrome, 1280x529 at 1.5x, borders alone on an empty globe, both layers on, best of three interleaved rounds; best-case ms per frame with a GPU read-back, then triangles):
+  z2 world: old 5.1 ms / 268k, new 8.1 / 285k. z4 Europe: 5.7 / 77k, 6.7 / 168k. z5 US: 5.8 / 42k, 6.0 / 67k. z6 Sweden: 7.9 / 24k, 8.2 / 89k. z9 Norway: 6.7 / 13k, 5.2 / 66k.
+  Draw calls old and new differ by at most 7 per frame. The machine was busy with other tabs, so medians swung by 2-3x between rounds and are not quoted. NOT measured: a phone. To buy speed: borders and coast share one style layer, joins and caps are plain, islands under 3 px are left out per zoom.
+DISPUTES: 47 lines the source marks as disputed are dashed. NOT marked by the source, so solid: the India-Pakistan line in Kashmir; Western Sahara's outer border is labelled Morocco; Crimea's coast is labelled Ukraine. The map takes no side; sea boundaries are not drawn.
+OTHER LINE LAYERS CHECKED, NOT CHANGED: time zones follow borders (of samples near a border, median 35 m off). Undersea cables have long straight pieces in their data (64 segments over 300 km in the main file, 1,210 in the extra one): the cable layer's own work.
+REMOVED: scripts/boundaries_admin1_build.py, ne_50m_admin1_lines.json and /api/data/boundaries_admin1 (nothing reads them now). /api/data/boundaries stays: the landing globe and the country look-up use it.
+COST: 61.6 MB of tiles in the repo and image; a visitor downloads only the tiles on screen, and the state file only with that layer on.
+LIMITS: npm run visual not run here (no local browser in this container); the shipped style was looked at on the live map in the owner's Chrome.
 ROLLBACK: revert.
 STARVED: no.

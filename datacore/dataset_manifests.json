@@ -44,49 +44,6 @@
    },
    "built_at_from": "commit"
   },
-  "boundaries_admin1": {
-   "schema": "voltrade.dataset_manifest/1",
-   "dataset_id": "boundaries_admin1",
-   "version": "20260718T010513Z-4a84ffa4",
-   "status": "published",
-   "built_at": "2026-07-18T01:05:13Z",
-   "builder": {
-    "script": "scripts/boundaries_admin1_build.py",
-    "git_sha": "f99fbb431e1e9b99c67af48fbd36b22a874b40b3",
-    "git_dirty": false
-   },
-   "sources": [
-    {
-     "name": "Natural Earth 1:50m admin-1 lines",
-     "as_of": "2026-07-18",
-     "licence": "public domain",
-     "id": "ne",
-     "as_of_from": "_doc text"
-    }
-   ],
-   "source_date": "2026-07-18",
-   "licence": "public domain (Natural Earth)",
-   "attribution": "Natural Earth",
-   "feature_count": 581,
-   "coverage": {},
-   "artifacts": [
-    {
-     "path": "datacore/boundaries/ne_50m_admin1_lines.json",
-     "bytes": 385529,
-     "sha256": "63116a9d082dcf3be8183d0b299cdaa980d5067308bc1af8d054ab685e7c0dc6"
-    }
-   ],
-   "bytes": 385529,
-   "content_hash": "sha256:4a84ffa4dd851a115d20ea907051086260c73ef01bf5016328bd1ebccd95810c",
-   "previous_version": null,
-   "guard": {
-    "verdict": "first",
-    "checks": [],
-    "override_reason": null,
-    "reason": "no earlier manifest: the first recorded version is the baseline"
-   },
-   "built_at_from": "commit"
-  },
   "cable_faults": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "cable_faults",

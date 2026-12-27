@@ -1443,10 +1443,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     res.json({ kind: "raw", source: "Natural Earth 1:110m admin-0 (public domain)", ...(LAZY_TABLES.boundariesAdmin0.get() as any) });
   });
 
-  // State/province borders (RAW; Natural Earth 1:50m admin-1 lines, PUBLIC
-  // DOMAIN — sprint W3 2026-07-17). Same self-hosted slim-compile pattern
-  // (376KB, scripts/boundaries_admin1_build.py). Day-cached, fetched only
-  // when the layer is enabled (zero-cost-when-off).
   // Celestial catalog RELAY (human-approved mirror, 2026-07-18): CelesTrak
   // firewalls Railway egress (R17), so the celestial-catalog-mirror GitHub
   // workflow publishes the catalogs to this repo's celestial-catalog-data
@@ -1491,11 +1487,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   };
   app.get("/api/data/orbital/catalog", (_req, res) => void relayCatalog("gp_active.json", "application/json", res));
   app.get("/api/data/orbital/satcat", (_req, res) => void relayCatalog("satcat.csv", "text/csv", res));
-
-  app.get("/api/data/boundaries_admin1", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
-    res.json({ kind: "raw", source: "Natural Earth 1:50m admin-1 (public domain)", ...(LAZY_TABLES.boundariesAdmin1Lines.get() as any) });
-  });
 
   // Live trains overlay (RAW) — Finland Digitraffic (CC BY 4.0) + Norway
   // Entur (NLOD); mapping in server/trainsFeed.ts (pure, unit-tested).

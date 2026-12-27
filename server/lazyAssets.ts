@@ -6,7 +6,7 @@
  * which was esbuild-inlined JSON — 15 tables of 0.2–4MB each (aircraft
  * entity spine, military installations, UCMR5 PFAS, quake history, CDC
  * county rates + TopoJSON, JODI stocks, US power plants, CPC degree days,
- * EP724 rail, Natural Earth admin0/admin1, nuclear tests, EIA weekly,
+ * EP724 rail, Natural Earth admin0, nuclear tests, EIA weekly,
  * signal ladder). Every one was parsed at boot and held at module scope
  * for the life of the process, and V8 keeps the bundle's source text
  * resident too — so each table byte cost roughly twice over whether or not
@@ -261,7 +261,6 @@ export const LAZY_TABLES = {
   quakeHistory: lazyJsonTable("datacore/quake_history.json"),
   nuclearTests: lazyJsonTable("datacore/nuclear_tests.json"),
   boundariesAdmin0: lazyJsonTable("datacore/boundaries/ne_110m_admin0.json"),
-  boundariesAdmin1Lines: lazyJsonTable("datacore/boundaries/ne_50m_admin1_lines.json"),
   pfasUcmr5: lazyJsonTable("datacore/pfas/ucmr5_detections.json"),
   cdcCountyRates: lazyJsonTable("datacore/cdc_cancer/county_rates.json"),
   cdcCountiesTopo: lazyJsonTable("datacore/cdc_cancer/counties-10m.topo.json"),

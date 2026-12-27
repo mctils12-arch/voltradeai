@@ -19,12 +19,13 @@
 //      (its layer and its tags) rather than silence.
 //
 // Honesty: every value shown is a field the source carries (OSM tags,
-// Natural Earth names) or a lookup with a named source (time zones: the
+// country names) or a lookup with a named source (time zones: the
 // tz-lookup boundary data + the browser's IANA database, evaluated NOW).
 // Nothing is inferred beyond that — an untagged voltage reads "untagged",
 // never a guess.
 
 import { offsetMinAt, sideLabel, zoneOf } from "./air/tzCrossings";
+import { borderCard, isBorderLayer } from "./borders";
 
 export interface LinePickFeature {
   layer?: { id?: string; type?: string };
@@ -56,7 +57,7 @@ export function lineLayerIds(map: LinePickMap): string[] {
  * The line features nearest a click: the smallest box radius that hits any
  * line wins, and within it the topmost layer wins (queryRenderedFeatures
  * returns top-down). Every feature of THAT layer inside the box comes back —
- * a shared border is two country polygons, and the card names both.
+ * where two borders meet, the card names every side.
  */
 export function pickLine(map: LinePickMap, point: { x: number; y: number }, radii: readonly number[]): { layerId: string; features: LinePickFeature[] } | null {
   const layers = lineLayerIds(map);
@@ -214,32 +215,6 @@ function tzCard(kind: "border" | "dateline", sides: TzSide[]): LineCard {
   };
 }
 
-function boundaryCard(layerId: string, features: LinePickFeature[]): LineCard {
-  if (layerId === "ne-admin1") {
-    const countries = Array.from(new Set(features.map((f) => str(f.properties?.adm0)).filter((x): x is string => !!x)));
-    return {
-      kind: "boundary",
-      title: "State / province boundary",
-      subtitle: countries.length ? `Inside ${countries.join(", ")}` : "First-level subdivision",
-      sourceTag: "Natural Earth",
-      body: "A first-level internal boundary (state, province, region).\n\n" +
-        "Natural Earth 1:50m, public domain — generalized reference line, not survey-grade.",
-    };
-  }
-  const names = Array.from(new Set(features.map((f) => str(f.properties?.name)).filter((x): x is string => !!x)));
-  return {
-    kind: "boundary",
-    title: names.length >= 2 ? "International border" : "Country border",
-    subtitle: names.length ? names.join(" — ") : "Country outline",
-    facts: features
-      .filter((f) => str(f.properties?.name))
-      .map((f) => ({ label: str(f.properties?.name)!, value: str(f.properties?.iso3) || "—" })),
-    sourceTag: "Natural Earth",
-    body: "A national boundary (or coastline where a country meets the sea).\n\n" +
-      "Natural Earth 1:110m, public domain — generalized reference line, not survey-grade.",
-  };
-}
-
 const HIDDEN_KEYS = /^(color|colour|rank|icon|id|fid|stale|kind|min_zoom|max_zoom|dashed|shape|sort|z|tippecanoe_.*)$/i;
 
 /** "coalmine-outline" → "Coalmine outline" */
@@ -282,6 +257,6 @@ export function describeLine(layerId: string, features: LinePickFeature[], ctx: 
   if (grid) return osmPowerCard(p, grid[1]);
   if (layerId === "tz-borders") return tzCard("border", ctx.tzSides || []);
   if (layerId === "tz-dateline") return tzCard("dateline", ctx.tzSides || []);
-  if (layerId === "ne-boundaries" || layerId === "ne-admin1") return boundaryCard(layerId, features);
+  if (isBorderLayer(layerId)) return borderCard(layerId, features);
   return genericCard(layerId, p);
 }

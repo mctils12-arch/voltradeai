@@ -80,31 +80,32 @@ test("legend rule pinned: DESIGN.md carries the approved text; legend renders fr
   assert.ok(!/vt-legend[\s\S]{0,400}<svg/.test(page), "no hand-drawn SVG icon duplicates inside the legend");
 });
 
-test("boundaries layer: Natural Earth public domain + generalized-resolution honesty (atlas parity 3)", () => {
+test("boundaries layer: ODbL credit + accuracy and dispute honesty + a detailed, tiled artifact (owner 2026-12-27)", () => {
   const b = registry.layers.find((x: any) => x.id === "boundaries");
   assert.ok(b, "boundaries layer missing");
   assert.equal(b.kind, "raw");
-  assert.ok(/Natural Earth/i.test(b.source), "attribution must name Natural Earth");
-  assert.ok(/public domain/i.test(b.source), "source must state public domain");
-  assert.ok(/generalized|110m/i.test(b.description), "description must state the generalized resolution");
+  assert.ok(/OpenStreetMap/i.test(b.source), "attribution must name OpenStreetMap");
+  assert.ok(/ODbL/i.test(b.source), "source must state its licence");
+  assert.ok(/within about 20 m/i.test(b.description) && /not survey-grade/i.test(b.description), "description must state the accuracy");
+  assert.ok(/disputed/i.test(b.description), "description must say how a disputed border is drawn");
+  const meta = JSON.parse(fs.readFileSync(path.join(here, "..", "client", "public", "tiles", "borders.meta.json"), "utf8"));
+  assert.ok(meta.border_lines > 300 && meta.countries > 250, "every country's land border");
 });
 
-test("boundaries_admin1 layer: Natural Earth public domain + generalized-resolution honesty + route + default-off (sprint W3)", () => {
+test("boundaries_admin1 layer: ODbL credit + accuracy honesty + worldwide artifact + default-off (sprint W3; tiled 2026-12-27)", () => {
   const b = registry.layers.find((x: any) => x.id === "boundaries_admin1");
   assert.ok(b, "boundaries_admin1 layer missing");
   assert.equal(b.kind, "raw");
   assert.equal(b.status, "live");
   assert.equal(b.group, "base");
-  assert.ok(/Natural Earth/i.test(b.source), "attribution must name Natural Earth");
-  assert.ok(/public domain/i.test(b.source), "source must state public domain");
-  assert.ok(/generalized|50m/i.test(b.description), "description must state the generalized resolution");
-  // artifact exists, is slim, and carries its compile provenance banner
-  const art = JSON.parse(fs.readFileSync(path.join(here, "..", "datacore", "boundaries", "ne_50m_admin1_lines.json"), "utf8"));
-  assert.ok(Array.isArray(art.features) && art.features.length > 500, "admin-1 artifact must carry the ~581 line features");
-  assert.ok(/Natural Earth 1:50m admin-1/.test(art._doc), "artifact must carry its provenance _doc");
-  // served route + client wiring pinned; never defaulted on (state lines are opt-in)
-  const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
-  assert.ok(routes.includes("/api/data/boundaries_admin1"), "server must serve the admin-1 route");
+  assert.ok(/OpenStreetMap/i.test(b.source), "attribution must name OpenStreetMap");
+  assert.ok(/ODbL/i.test(b.source), "source must state its licence");
+  assert.ok(/within about 20 m/i.test(b.description) && /not survey-grade/i.test(b.description), "description must state the accuracy");
+  // artifact exists, is worldwide (the 1:50m file it replaced had 581 lines in 9 countries), and carries its provenance
+  const meta = JSON.parse(fs.readFileSync(path.join(here, "..", "client", "public", "tiles", "borders.meta.json"), "utf8"));
+  assert.ok(meta.state_lines > 5000 && meta.state_countries > 150, "state lines for the whole world");
+  assert.ok(/OpenStreetMap/.test(meta.attribution) && /ODbL/.test(meta.licence), "artifact must carry its provenance");
+  // client wiring pinned; never defaulted on (state lines are opt-in)
   const page = fs.readFileSync(path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
   assert.ok(page.includes("enabled.boundaries_admin1"), "client effect must exist");
   assert.ok(!/boundaries_admin1["']?\s*:\s*true/.test(page), "must not be defaulted on");

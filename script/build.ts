@@ -140,7 +140,6 @@ async function buildAll() {
   await cp("datacore/quake_history.json", "dist/datacore/quake_history.json");
   await cp("datacore/nuclear_tests.json", "dist/datacore/nuclear_tests.json");
   await cp("datacore/boundaries/ne_110m_admin0.json", "dist/datacore/boundaries/ne_110m_admin0.json");
-  await cp("datacore/boundaries/ne_50m_admin1_lines.json", "dist/datacore/boundaries/ne_50m_admin1_lines.json");
   await cp("datacore/pfas/ucmr5_detections.json", "dist/datacore/pfas/ucmr5_detections.json");
   await cp("datacore/cdc_cancer/county_rates.json", "dist/datacore/cdc_cancer/county_rates.json");
   await cp("datacore/cdc_cancer/counties-10m.topo.json", "dist/datacore/cdc_cancer/counties-10m.topo.json");

@@ -32,7 +32,6 @@ import militaryInstallations from "../datacore/military_installations.json";
 import quakeHistory from "../datacore/quake_history.json";
 import nuclearTests from "../datacore/nuclear_tests.json";
 import boundariesAdmin0 from "../datacore/boundaries/ne_110m_admin0.json";
-import boundariesAdmin1Lines from "../datacore/boundaries/ne_50m_admin1_lines.json";
 import pfasUcmr5 from "../datacore/pfas/ucmr5_detections.json";
 import cdcCountyRates from "../datacore/cdc_cancer/county_rates.json";
 import cdcCountiesTopo from "../datacore/cdc_cancer/counties-10m.topo.json";
@@ -47,7 +46,7 @@ const repoRoot = path.resolve(here, "..");
 
 const STATIC: Record<keyof typeof LAZY_TABLES, unknown> = {
   usPowerPlants, entitySpine, cpcDegreeDays, militaryInstallations, quakeHistory, nuclearTests,
-  boundariesAdmin0, boundariesAdmin1Lines, pfasUcmr5, cdcCountyRates, cdcCountiesTopo,
+  boundariesAdmin0, pfasUcmr5, cdcCountyRates, cdcCountiesTopo,
   jodiPrimaryStocks, railEp724, eiaWeekly, signalLadder,
 };
 
@@ -55,9 +54,9 @@ function tmp(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-test("registry: 15 tables, every one a datacore/ JSON file that exists in the repo", () => {
+test("registry: 14 tables, every one a datacore/ JSON file that exists in the repo", () => {
   const list = lazyTableList();
-  assert.equal(list.length, 15);
+  assert.equal(list.length, 14);
   assert.equal(new Set(list.map((t) => t.rel)).size, list.length, "no two entries may point at one file");
   for (const t of list) {
     assert.match(t.rel, /^datacore\/.+\.json$/, `${t.rel} must be a repo-relative datacore JSON path`);

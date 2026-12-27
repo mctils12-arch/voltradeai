@@ -42,7 +42,8 @@ test("pickLine: only line layers are queried, and the open plane trail never is"
 });
 
 test("pickLine: a shared border returns every feature of that layer in the box", () => {
-  const map = fakeMap([{ id: "ne-boundaries", x: 100, props: { name: "France", iso3: "FRA" } }, { id: "ne-boundaries", x: 101, props: { name: "Spain", iso3: "ESP" } }]);
+  // near a tripoint: two border lines in the box, each naming both of its sides
+  const map = fakeMap([{ id: "borders-country", x: 100, props: { k: "b", a: "France", ca: "FR", b: "Spain", cb: "ES" } }, { id: "borders-country", x: 101, props: { k: "b", a: "Spain", ca: "ES", b: "France", cb: "FR" } }]);
   const hit = pickLine(map, { x: 100, y: 0 }, PICK_RADII_FINE)!;
   assert.equal(hit.features.length, 2);
   const card = describeLine(hit.layerId, hit.features)!;
@@ -91,7 +92,7 @@ test("OSM power line card: real tags shown, untagged stays untagged", () => {
 });
 
 test("state line card names its country", () => {
-  const card = describeLine("ne-admin1", [{ properties: { adm0: "Brazil", iso3: "BRA" } }])!;
+  const card = describeLine("borders-state", [{ properties: { adm0: "Brazil", iso: "BR" } }])!;
   assert.equal(card.title, "State / province boundary");
   assert.equal(card.subtitle, "Inside Brazil");
 });
