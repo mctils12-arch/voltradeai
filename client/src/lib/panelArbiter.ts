@@ -100,6 +100,9 @@ export interface ArbitratedPanel {
   /** moved / shrunk / hidden on phones too (else pinned below the drag width,
    *  where panels are bottom sheets) */
   phone?: boolean;
+  /** this entry counts only at drag width and up ("wide") or only below it
+   *  ("phone"): a panel that is a box on one and a sheet on the other */
+  only?: "wide" | "phone";
 }
 
 /** a shrunk panel keeps at least this much height (else it moves or stays) */
@@ -112,29 +115,39 @@ export const SHRINK_MIN_PX = 160;
  * shorter); the layers button, the phone compass, the closed search field and the
  * scale/date status bar stay where they are, and are not drawn while a card
  * sheet lies over them; the layers panel is the docked control column; the Time Machine gets shorter
- * or moves; a folded card's pill moves; the map controls, then the Legend,
+ * or moves; the analyst pane and the satellite tools too; a folded card's pill moves; the map controls, then the Legend,
  * move or step aside when there is no room (the map controls are what the
  * page's self-check requires reachable with the layers panel open).
  */
 export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: '.vt-map-page[data-vt-search-open="true"] .vt-map-search' },
   { selector: "[data-vt-flight-profile]" },
+  // Where cards are boxes (owner 2026-12-27: "pin to the edges"), a card pinned to the right edge or to a top corner
+  // stands beside the layers sheet, under the layers button and under the search field: it gives way to those three,
+  // which are fixed, and goes back to its edge when they do. On a phone the card is a sheet and they give way to it.
+  { selector: ".vt-layer-panel", only: "wide" },
+  { selector: ".vt-map-fab", only: "wide" },
+  { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', only: "wide" },
+  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, move: true, only: "wide" },
   // A phone's card is a FULL-SCREEN PAGE (owner 2026-12-15; .vt-card-full): it fills the map area and the profile
   // dock lies under it by design ("Show on map" folds the page to show the map and the dock). It is never made
   // shorter: before 2026-12-17 the next entry matched it too and cut 55 px off its foot to clear the dock beneath
   // it (dc-1: the detail-card battery, "the card does not fill the map area"). It still counts as a sheet, so the
   // buttons under it are not drawn.
   { selector: ".vt-site-card.vt-card-full:not(.vt-site-card-min)" },
-  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, phone: true },
-  { selector: ".vt-map-fab", hide: true, phone: true },
+  { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, phone: true, only: "phone" },
+  { selector: ".vt-map-fab", hide: true, phone: true, only: "phone" },
   { selector: "[data-vt-nav-fab]", hide: true, phone: true },
-  { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true },
+  { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true, only: "phone" },
   { selector: ".vt-map-statusbar", hide: true, phone: true },
-  { selector: ".vt-layer-panel" },
+  { selector: ".vt-layer-panel", only: "phone" },
+  { selector: "[data-vt-analyst-panel]", shrink: true, move: true },
   { selector: "[data-vt-timescrub-panel]", shrink: true, move: true, phone: true },
   { selector: ".vt-site-card-min", move: true, phone: true },
+  { selector: ".vt-sat-tools", move: true },
   { selector: "[data-vt-nav]", move: true, hide: true, partsSelector: ":scope > *" },
   { selector: "[data-vt-legend-float]", move: true, shrink: true, hide: true, phone: true },
+  { selector: ".vt-device-notice", move: true, hide: true, phone: true },
 ];
 
 const DISPLACED = "data-vt-displaced";
@@ -275,8 +288,9 @@ export function arbitratePanels(root: HTMLElement, panels: readonly ArbitratedPa
     height: Math.min(window.innerHeight, rootBox.bottom) - top,
   };
   if (!(bounds.width > 0 && bounds.height > 0)) return 0;
-  const els = panels.map((p) => root.querySelector<HTMLElement>(p.selector));
-  const groups = panels.map((p) => (p.group ? [...root.querySelectorAll<HTMLElement>(p.selector)] : []));
+  const here = (p: ArbitratedPanel) => !p.only || (p.only === "phone") === phone;
+  const els = panels.map((p) => (here(p) ? root.querySelector<HTMLElement>(p.selector) : null));
+  const groups = panels.map((p) => (p.group && here(p) ? [...root.querySelectorAll<HTMLElement>(p.selector)] : []));
   // every pass starts from home
   els.forEach((el) => { if (el) restoreHome(el); });
   groups.forEach((g) => g.forEach(restoreHome));

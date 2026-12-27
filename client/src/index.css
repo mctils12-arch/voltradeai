@@ -2268,7 +2268,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 /* Layer panel — full-height right column, flush to the screen edge (design
    1a/1b: border-left only, square corners, scrollbar on the true edge) */
 .vt-layer-panel {
-  width: min(320px, calc(100vw - 24px));
+  width: min(var(--vt-layers-w, 320px), calc(100vw - 24px)); /* the sheet's left edge drags: lib/panelFrames.ts */
   height: 100%;
   background: rgba(8, 16, 30, 0.94);
   border: none; border-left: 1px solid rgba(77, 159, 255, 0.2);
@@ -2565,9 +2565,6 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   .vt-sat-tools { left: 8px; transform: none; bottom: auto; top: 56px; }
 }
 .vt-sat-tools-min { padding: 2px; }
-.vt-sat-tools-grip {
-  color: var(--text-tertiary); font-size: 13px; padding: 2px 3px;
-}
 
 /* Round 7: visible drag affordance on the detail card header + minimized pill */
 .vt-card-grip {
@@ -2887,7 +2884,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    follow (right: 348px / 508px above). A card the user has DRAGGED has an
    inline left/top and is exempt: their placement wins over ours. */
 .vt-map-page[data-vt-panel-open="true"] .vt-site-card.vt-space-card:not([style*="left:"]) {
-  right: 360px;
+  right: calc(var(--vt-layers-w, 320px) + 40px);
 }
 @media (max-width: 1100px) {
   /* not enough room to sit beside the panel: drop below it instead of over it */
@@ -3872,9 +3869,8 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
    cluster's cards slid over it beside the open layers panel.
    While the panel is open, at desktop/tablet widths:
    - the Legend steps to the RIGHT of the panel (64 + 300 + 12 = 376 px),
-     overriding a dragged position for as long as the panel is open (the
-     saved spot returns when it closes; the grip hides meanwhile, since a
-     drag could not take effect);
+     unless the user has put it somewhere themselves (then it stays there,
+     and lib/panelArbiter.ts keeps it off the panel);
    - where that spot would run into the nav cluster (cluster left edge =
      width - right offset - 144 px; legend right edge = 648 px + 12 px gap:
      below 820 px without the layers panel, below 1152 px with it), the
@@ -3886,22 +3882,21 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
      below 868 px), the cluster collapses to the north-lock button, the
      analyst-pane precedent. */
 @media (min-width: 640px) {
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 376px !important; top: auto !important; right: auto !important; bottom: 64px !important;
   }
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float-bar { visibility: hidden; }
 }
 @media (min-width: 640px) and (max-width: 819px) {
-  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
   }
-  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+  .vt-map-page[data-vt-timescrub-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:not([style*="left"]) { top: 56px !important; max-height: 94px; }
 }
 @media (min-width: 640px) and (max-width: 1151px) {
-  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float {
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-legend-float:not([style*="left"]) {
     left: 64px !important; top: 12px !important; bottom: auto !important; max-height: 138px;
   }
-  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float { top: 56px !important; max-height: 94px; }
+  .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"]:has(.vt-time-axis-badge) .vt-legend-float:not([style*="left"]) { top: 56px !important; max-height: 94px; }
 }
 @media (min-width: 640px) and (max-width: 867px) {
   .vt-map-page[data-vt-timescrub-open="true"][data-vt-panel-open="true"] .vt-nav-fab { display: flex; }
@@ -4733,7 +4728,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-nav-cluster > * { pointer-events: auto; flex: none; }
 /* desktop layers panel open (width min(320px,100vw-24)) → slide inboard so
    the panel and the cluster are both fully visible + hit-testable */
-.vt-map-page[data-vt-panel-open="true"] .vt-nav-cluster { right: 348px; }
+.vt-map-page[data-vt-panel-open="true"] .vt-nav-cluster { right: calc(var(--vt-layers-w, 320px) + 28px); }
 .vt-nav-card {
   background: var(--flight-panel);
   border: 1px solid var(--flight-panel-border); border-radius: 14px;
@@ -4967,7 +4962,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.4);
   color: var(--flight-ink); font-family: var(--font-body);
 }
-.vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: 508px; }
+.vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: calc(var(--vt-layers-w, 320px) + 188px); }
 .vt-flight-profile-min { padding: 8px 12px; }
 .vt-flight-profile-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .vt-flight-play {
