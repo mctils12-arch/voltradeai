@@ -127282,7 +127282,7 @@ STILL OPEN: Asia from far out (power_asia.pmtiles, whole at z7-8, thinned below)
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.1818)
+## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — Asia's big power lines are whole from far out in South, Southeast and East Asia (scripts/build_grid_asia_far.sh, client/public/tiles/grid_asia_far.*, lib/gridHandoff.ts ASIA_FAR, datamap.tsx Asia block) (v1.0.1819)
 TERRITORY: T-DATACORE tooling + T-CLIENT (the grid effect); shared last.
 WHY: power_asia.pmtiles is whole at z7-8 and thinned below, and its 38 region files are only in the bucket, which this container cannot read.
 SOURCE: the same OSM extract as the Tennessee entry (lyralai/global-power-lines, 4d13792f, ODbL). 11 countries hold every line (BD ID IN JP KR MY PH PK SG TH VN); China's full file is in Git LFS and not served here, so the box around China (73.5-135.1 E, 18-53.6 N) comes from the same repository's 230 kV-and-up file, whose points are rounded to about 110 m (a tenth of a pixel at z6).
