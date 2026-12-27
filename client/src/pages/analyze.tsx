@@ -13,12 +13,14 @@ import InsightsView from "./InsightsView";
 import ETFBuilderView from "./ETFBuilderView";
 import { spreadsEmptyMessage } from "@/lib/spreadsEmpty";
 import { analystRating, verdictTone } from "@/lib/verdictTone";
+import { actionWords, dayWords, earningsPlay, flagWords, plainWords, signalWords, whatToDo } from "@/lib/tradeWords";
+import { Direction, Explain, Facts, Figure, Group, Meter, Notice, Range, Row, type Tone } from "@/components/house";
 import {
   Search, TrendingUp, TrendingDown, Minus, ChevronUp, ChevronDown,
   Activity, BarChart2, Zap, Moon, Sun, Volume2,
   DollarSign, AlertTriangle, CheckCircle, XCircle, Info, ArrowUp, ArrowDown,
   Building2, Users, Calendar, Layers, PieChart, Percent, Flame, Radio,
-  TrendingUp as TrendUp, Cpu, Eye, ShieldAlert, Newspaper, Briefcase
+  TrendingUp as TrendUp, Cpu, Eye, ShieldAlert, Newspaper, Briefcase, X
 } from "lucide-react";
 
 // Props interface for AnalyzePage
@@ -193,7 +195,8 @@ function fmtVol(n: number) {
   if (n >= 1e3) return `${(n / 1e3).toFixed(0)}K`;
   return String(n);
 }
-function fmtBig(n: number) {
+function fmtBig(n: number): string {
+  if (n < 0) return `-${fmtBig(-n)}`;
   if (n >= 1e12) return `$${(n / 1e12).toFixed(2)}T`;
   if (n >= 1e9)  return `$${(n / 1e9).toFixed(2)}B`;
   if (n >= 1e6)  return `$${(n / 1e6).toFixed(1)}M`;
@@ -205,14 +208,6 @@ export function fmtShares(n: number) {
   const s = a >= 1e9 ? `${(a / 1e9).toFixed(2)}B` : a >= 1e6 ? `${(a / 1e6).toFixed(1)}M` : Math.round(a).toLocaleString("en-US");
   return `${n < 0 ? "-" : ""}${s} shares`;
 }
-function recLabel(key: string) { return analystRating(key).label; }
-function recColor(key: string) {
-  const t = analystRating(key).tone;
-  if (t === "up") return "text-emerald-400 bg-emerald-400/10 border-emerald-400/30";
-  if (t === "down") return "text-rose-400 bg-rose-400/10 border-rose-400/30";
-  return "text-amber-400 bg-amber-400/10 border-amber-400/30";
-}
-
 // ────────────────────────────────────────────────────────────────────────────
 // Metric glossary — every term explained for beginners
 // ────────────────────────────────────────────────────────────────────────────
@@ -463,7 +458,7 @@ const GLOSSARY: Record<string, GlossaryEntry> = {
     how: "Core concept from Colin Bennett's book. Positive VRP = options are expensive vs. actual moves.",
     good: "Positive and high (>5%) — strong edge for selling options.",
     bad: "Negative — implied vol is underpricing actual moves; selling is risky.",
-    example: "IV = 35%, RV = 20% → VRP = +15%. Options sellers have historically profited when VRP > 0.",
+    example: "IV = 35%, RV = 20%, so VRP = +15%. Options sellers have historically profited when VRP > 0.",
   },
   "Beta": {
     term: "Beta",
@@ -606,20 +601,20 @@ function MetricTooltip({ metricKey }: { metricKey: string }) {
           aria-label={entry.term}
           style={{ position: "fixed", top: pos.top, left: pos.left }}
         >
-          <button className="tooltip-close" onClick={() => setOpen(false)} aria-label="Close">✕</button>
+          <button className="tooltip-close" onClick={() => setOpen(false)} aria-label="Close"><X size={14} strokeWidth={1.75} /></button>
           <div className="tooltip-term">{entry.term}</div>
           <p className="tooltip-what">{entry.what}</p>
           <div className="tooltip-rows">
             <div className="tooltip-row">
-              <span className="tooltip-row-label">How to use</span>
+              <span className="tooltip-row-label">How to use it</span>
               <span className="tooltip-row-body">{entry.how}</span>
             </div>
             <div className="tooltip-row tooltip-good">
-              <span className="tooltip-row-label">✓ Good</span>
+              <span className="tooltip-row-label">Good</span>
               <span className="tooltip-row-body">{entry.good}</span>
             </div>
             <div className="tooltip-row tooltip-bad">
-              <span className="tooltip-row-label">✗ Watch out</span>
+              <span className="tooltip-row-label">Watch out</span>
               <span className="tooltip-row-body">{entry.bad}</span>
             </div>
             {entry.example && (
@@ -642,31 +637,18 @@ function FundRow({ label, tooltipKey, children }: {
   tooltipKey?: string;
   children: React.ReactNode;
 }) {
-  return (
-    <div className="fund-row">
-      <span className="fund-row-label">
-        {label}
-        {tooltipKey && <MetricTooltip metricKey={tooltipKey} />}
-      </span>
-      <span>{children}</span>
-    </div>
-  );
+  return <Row label={<>{label}{tooltipKey && <MetricTooltip metricKey={tooltipKey} />}</>} value={children} />;
 }
 
 function MargRow({ label, tooltipKey, val, good = 20 }: {
   label: string; tooltipKey?: string; val: number; good?: number;
 }) {
-  const color = val >= good ? "bg-emerald-500" : val >= good * 0.5 ? "bg-amber-500" : "bg-rose-500";
+  const tone: Tone = val >= good ? "good" : val >= good * 0.5 ? "warn" : "bad";
   return (
-    <div className="marg-row">
-      <span className="marg-label">
-        {label}
-        {tooltipKey && <MetricTooltip metricKey={tooltipKey} />}
-      </span>
-      <div className="marg-track">
-        <div className={`marg-fill ${color}`} style={{ width: `${Math.min(Math.max(val, 0), 100)}%` }} />
-      </div>
-      <span className="marg-value">{val.toFixed(1)}%</span>
+    <div className="vt-h-row">
+      <span className="vt-h-k">{label}{tooltipKey && <MetricTooltip metricKey={tooltipKey} />}</span>
+      <span className="vt-h-v">{val.toFixed(1)}%</span>
+      <Meter pct={val} tone={tone} />
     </div>
   );
 }
@@ -676,18 +658,7 @@ function MargRow({ label, tooltipKey, val, good = 20 }: {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function ScoreBar({ score }: { score: number }) {
-  const color = score >= 70 ? "bg-emerald-500" : score >= 45 ? "bg-amber-500" : "bg-rose-500";
-  return (
-    <div className="flex items-center gap-2">
-      <div className="flex-1 h-1.5 rounded-full bg-white/10">
-        <div className={`h-full rounded-full ${color} transition-all duration-700`} style={{ width: `${score}%` }} />
-      </div>
-      <span className="text-xs font-mono font-semibold w-8 text-right"
-        style={{ color: score >= 70 ? '#10b981' : score >= 45 ? '#fbb24c' : '#f43f5e' }}>
-        {score.toFixed(0)}
-      </span>
-    </div>
-  );
+  return <Meter pct={score} tone={score >= 70 ? "good" : score >= 45 ? undefined : "bad"} label={`${score.toFixed(0)} out of 100`} />;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -697,14 +668,7 @@ export function ScoreBar({ score }: { score: number }) {
 export function MetricCard({ label, value, sub, highlight }: {
   label: string; value: string; sub?: string; highlight?: 'up' | 'down' | 'neutral'
 }) {
-  const subColor = highlight === 'up' ? 'text-emerald-400' : highlight === 'down' ? 'text-rose-400' : 'text-slate-400';
-  return (
-    <div className="metric-card">
-      <div className="text-xs text-slate-400 mb-1 tracking-wide uppercase">{label}</div>
-      <div className="text-xl font-mono font-bold text-white">{value}</div>
-      {sub && <div className={`text-xs font-mono mt-0.5 ${subColor}`}>{sub}</div>}
-    </div>
-  );
+  return <Facts items={[{ label, value, sub, tone: highlight === 'up' ? "up" : highlight === 'down' ? "down" : undefined }]} />;
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -713,45 +677,20 @@ export function MetricCard({ label, value, sub, highlight }: {
 
 export function SpreadCard({ spread, rank }: { spread: Spread; rank: number }) {
   const isCredit = spread.net_debit < 0;
-  const typeColor = spread.type.includes("Bull") ? "text-emerald-400 bg-emerald-400/10 border-emerald-400/20"
-    : spread.type.includes("Bear") ? "text-rose-400 bg-rose-400/10 border-rose-400/20"
-    : "text-violet-400 bg-violet-400/10 border-violet-400/20";
-
   return (
-    <div className="spread-card" data-testid={`spread-card-${rank}`}>
-      <div className="flex items-start justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <span className="rank-badge">#{rank}</span>
-          <span className={`type-badge border ${typeColor}`}>{spread.type}</span>
-        </div>
-        <span className="text-xs text-slate-400 font-mono">{spread.days_to_expiry}d exp.</span>
-      </div>
-      <p className="text-xs text-slate-300 mb-3 leading-relaxed">{spread.description}</p>
-      <div className="grid grid-cols-3 gap-2 mb-3">
-        <div className="mini-metric">
-          <div className="mini-label">Win %</div>
-          <div className={`mini-value ${spread.prob_profit >= 60 ? 'text-emerald-400' : spread.prob_profit >= 40 ? 'text-amber-400' : 'text-rose-400'}`}>
-            {spread.prob_profit.toFixed(1)}%
-          </div>
-        </div>
-        <div className="mini-metric">
-          <div className="mini-label">{isCredit ? "Credit" : "Debit"}</div>
-          <div className="mini-value">${Math.abs(spread.net_debit).toFixed(2)}</div>
-        </div>
-        <div className="mini-metric">
-          <div className="mini-label">Max Profit</div>
-          <div className="mini-value text-emerald-400">
-            {spread.max_profit !== null ? `$${spread.max_profit.toFixed(2)}` : "Unlim."}
-          </div>
-        </div>
-      </div>
-      <div className="mb-1">
-        <div className="flex justify-between text-xs mb-1">
-          <span className="text-slate-400">Algorithm Score</span>
-        </div>
-        <ScoreBar score={spread.score} />
-      </div>
-    </div>
+    <article className="vt-h-spread" data-testid={`spread-card-${rank}`}>
+      <header>
+        <b>{rank}. {actionWords(spread.type)}</b>
+        <span>{spread.days_to_expiry} {spread.days_to_expiry === 1 ? "day" : "days"} to expiry</span>
+      </header>
+      <p>{dayWords(spread.description.replace(/ — /g, ", "))}</p>
+      <Facts items={[
+        { label: "Win chance", value: `${spread.prob_profit.toFixed(1)}%` },
+        { label: isCredit ? "Credit" : "Debit", value: `$${Math.abs(spread.net_debit).toFixed(2)}` },
+        { label: "Max profit", value: spread.max_profit !== null ? `$${spread.max_profit.toFixed(2)}` : "No cap" },
+        { label: "Score", value: <>{spread.score.toFixed(0)}<Figure tone="quiet"> / 100</Figure></> },
+      ]} />
+    </article>
   );
 }
 
@@ -763,33 +702,17 @@ export function VolSurfaceChart({ data }: { data: VolSurface[] }) {
   if (!data || data.length === 0) return null;
   const maxIv = Math.max(...data.map(d => d.atm_iv)) * 1.15;
   return (
-    <div className="mt-4">
-      <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginBottom: '8px', fontWeight: 500 }}>
-        Term Structure — ATM IV by Expiry
-      </div>
-      {/* Fixed-height chart area — bars grow from bottom up, no overflow */}
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: '6px', height: '56px' }}>
-        {data.map((d, i) => {
-          const h = Math.max(6, (d.atm_iv / maxIv) * 56);
-          const vrpColor = d.vrp > 3 ? '#10b981' : d.vrp < -2 ? '#f43f5e' : '#fbb24c';
-          return (
-            <div key={i} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '56px' }}
-              title={`${d.expiry}: IV=${d.atm_iv}%, VRP=${d.vrp > 0 ? '+' : ''}${d.vrp}%`}>
-              <div style={{ width: '100%', height: `${h}px`, backgroundColor: vrpColor, opacity: 0.85, borderRadius: '3px 3px 0 0' }} />
-            </div>
-          );
-        })}
-      </div>
-      {/* Labels row BELOW the bars */}
-      <div style={{ display: 'flex', gap: '6px', marginTop: '4px' }}>
+    <Group title="Implied volatility by expiry" meta="at the money">
+      <div className="vt-h-bars">
         {data.map((d, i) => (
-          <div key={i} style={{ flex: 1, textAlign: 'center' }}>
-            <div style={{ fontSize: '9px', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)' }}>{d.atm_iv.toFixed(1)}</div>
-            <div style={{ fontSize: '8px', color: 'var(--text-tertiary)' }}>{d.days}d</div>
-          </div>
+          <i key={i} style={{ height: `${Math.max(6, (d.atm_iv / maxIv) * 100)}%` }}
+            title={`${d.expiry}: implied ${d.atm_iv}%, ${d.vrp > 0 ? "+" : ""}${d.vrp} against realized`} />
         ))}
       </div>
-    </div>
+      <div className="vt-h-bars-x">
+        {data.map((d, i) => <span key={i}>{d.atm_iv.toFixed(1)}<small>{d.days}d</small></span>)}
+      </div>
+    </Group>
   );
 }
 
@@ -798,69 +721,23 @@ export function VolSurfaceChart({ data }: { data: VolSurface[] }) {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function ValuationPanel({ valuation }: { valuation: Valuation }) {
-  const verdictColor = valuation.color === "green"
-    ? "text-emerald-400 bg-emerald-400/10 border-emerald-400/30"
-    : valuation.color === "red"
-    ? "text-rose-400 bg-rose-400/10 border-rose-400/30"
-    : "text-amber-400 bg-amber-400/10 border-amber-400/30";
-
-  const verdictIcon = valuation.color === "green"
-    ? <CheckCircle size={16} />
-    : valuation.color === "red"
-    ? <XCircle size={16} />
-    : <Info size={16} />;
-
+  const tone: Tone | undefined = valuation.color === "green" ? "good" : valuation.color === "red" ? "bad" : undefined;
   return (
-    <div className="panel" data-testid="section-valuation">
-      <div className="panel-title">
-        <DollarSign size={14} />
-        Fundamental Valuation
-        <span className={`ml-auto flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold border ${verdictColor}`}>
-          {verdictIcon}
-          {valuation.verdict}
-        </span>
-      </div>
-
-      {/* Overall score bar */}
-      <div className="mb-4">
-        <div className="flex justify-between text-xs text-slate-400 mb-1.5">
-          <span>Valuation Score ({valuation.factors_count} factors)</span>
-          <span className="font-mono font-semibold text-white">{valuation.score.toFixed(0)}/100</span>
-        </div>
+    <Group title="Valuation" meta={`${valuation.factors_count} factors, ${valuation.sector}`} data-testid="section-valuation">
+      <Row label="Verdict" value={<Figure tone={tone}>{actionWords(valuation.verdict)}</Figure>} />
+      <div className="vt-h-row">
+        <span className="vt-h-k">Score</span>
+        <span className="vt-h-v">{valuation.score.toFixed(0)}<Figure tone="quiet"> / 100</Figure></span>
         <ScoreBar score={valuation.score} />
-        <div className="flex justify-between text-xs mt-1">
-          <span className="text-rose-400">Overvalued</span>
-          <span className="text-amber-400">Fair</span>
-          <span className="text-emerald-400">Undervalued</span>
-        </div>
+        <p className="vt-h-note">0 is overvalued, 100 is undervalued.</p>
       </div>
-
-      {/* Factor breakdown */}
-      <div className="space-y-2">
-        {valuation.signals.map((sig, i) => {
-          const isGood = sig.verdict.includes("cheap") || sig.verdict.includes("underval");
-          const isBad  = sig.verdict.includes("expensive") || sig.verdict.includes("overval");
-          const dotColor = isGood ? "bg-emerald-400" : isBad ? "bg-rose-400" : "bg-amber-400";
-          return (
-            <div key={i} className="flex items-start gap-2.5 p-2 rounded bg-white/[0.03]">
-              <div className={`w-1.5 h-1.5 rounded-full mt-1 flex-shrink-0 ${dotColor}`} />
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-200">{sig.factor}</span>
-                  <span className={`text-xs px-1.5 py-0.5 rounded font-mono ${isGood ? 'text-emerald-400 bg-emerald-400/10' : isBad ? 'text-rose-400 bg-rose-400/10' : 'text-amber-400 bg-amber-400/10'}`}>
-                    {sig.verdict}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-400 mt-0.5">{sig.detail}</p>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-      <p className="text-xs text-slate-500 mt-3">
-        Sector: {valuation.sector} · Based on P/E, PEG, P/B, P/S, analyst targets, earnings yield.
-      </p>
-    </div>
+      {valuation.signals.map((sig, i) => {
+        const isGood = sig.verdict.includes("cheap") || sig.verdict.includes("underval");
+        const isBad  = sig.verdict.includes("expensive") || sig.verdict.includes("overval");
+        return <Row key={i} label={sig.factor} value={sig.verdict} tone={isGood ? "good" : isBad ? "bad" : undefined} note={sig.detail} />;
+      })}
+      <p className="vt-h-note" style={{ marginTop: 10 }}>Based on P/E, PEG, P/B, P/S, analyst targets and earnings yield.</p>
+    </Group>
   );
 }
 
@@ -872,247 +749,107 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
   metrics: VolMetrics; skew?: number | null; atm_iv: number | null; rv20: number;
 }) {
   const volRatio = metrics.volume_ratio_5d;
-  const volRatioColor = volRatio && volRatio > 2 ? "text-amber-400"
-    : volRatio && volRatio > 1.5 ? "text-blue-400" : "text-slate-300";
-
   const hvPct = metrics.hv_percentile;
-  const hvPctColor = hvPct && hvPct > 75 ? "text-amber-400"
-    : hvPct && hvPct > 50 ? "text-blue-400" : "text-emerald-400";
-
-  const skewColor = skew !== null && skew !== undefined
-    ? skew > 5 ? "text-rose-400" : skew > 2 ? "text-amber-400" : "text-emerald-400"
-    : "text-slate-400";
-
   const tsSlope = metrics.term_structure_slope;
   const tsSlopeLabel = tsSlope === null || tsSlope === undefined ? "—"
-    : tsSlope > 0.1 ? "Steep (normal)" : tsSlope < -0.1 ? "Inverted (backwardation)" : "Flat";
-  const tsSlopeColor = tsSlope !== null && tsSlope !== undefined
-    ? tsSlope > 0.1 ? "text-emerald-400" : tsSlope < -0.1 ? "text-rose-400" : "text-amber-400"
-    : "text-slate-400";
+    : tsSlope > 0.1 ? "Rising, as usual" : tsSlope < -0.1 ? "Inverted" : "Flat";
+  const hv = [
+    { label: "10 days", val: metrics.hv10 },
+    { label: "20 days", val: metrics.hv20 },
+    { label: "30 days", val: metrics.hv30 },
+    { label: "60 days", val: metrics.hv60 },
+    { label: "Implied", val: atm_iv, isIV: true },
+  ].filter(x => x.val !== undefined && x.val !== null);
+  const hvMax = Math.max(...hv.map(x => x.val as number), 1);
+  const signals = metrics.gex !== undefined || metrics.iv_rank !== undefined || metrics.rsi_14 !== undefined ||
+    metrics.mfi !== undefined || metrics.flow_signal || metrics.insider_net !== undefined;
+  const band = (v: number, hi: number, lo: number) => (v > hi ? "overbought" : v < lo ? "oversold" : "neutral");
+  // analyze.py says Heavy Call Buying / Heavy Put Buying; the page used to look for two names it never sends
+  const flowTone: Tone | undefined = metrics.flow_signal === "Heavy Call Buying" ? "up" : metrics.flow_signal === "Heavy Put Buying" ? "down" : undefined;
 
   return (
-    <div className="panel" data-testid="section-vol-metrics">
-      <div className="panel-title">
-        <Volume2 size={14} />
-        Volume &amp; Volatility Metrics
-        <span className="ml-auto text-xs text-slate-500">Bennett Framework</span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        {metrics.avg_volume_90d !== undefined && (
-          <div className="mini-metric">
-            <div className="mini-label">Avg Daily Vol (90d)</div>
-            <div className="mini-value">{fmtVol(metrics.avg_volume_90d)}</div>
+    <div data-testid="section-vol-metrics">
+      <Group title="Volume and volatility">
+        <div className="vt-h-cols">
+          <div>
+            {metrics.avg_volume_90d !== undefined && <Row label="Average daily volume, 90 days" value={fmtVol(metrics.avg_volume_90d)} />}
+            {volRatio !== undefined && <Row label="Volume, last 5 days against 90" value={`${volRatio.toFixed(2)}x`} tone={volRatio > 2 ? "warn" : undefined} />}
+            {metrics.atr_pct !== undefined && <Row label="Average true range, 14 days" value={`${metrics.atr_pct.toFixed(2)}%`} />}
           </div>
-        )}
-        {volRatio !== undefined && (
-          <div className="mini-metric">
-            <div className="mini-label">Volume Spike (5d/90d)</div>
-            <div className={`mini-value font-mono ${volRatioColor}`}>
-              {volRatio.toFixed(2)}x
-              {volRatio > 2 && <span className="text-amber-400 ml-1">↑</span>}
+          <div>
+            {hvPct !== undefined && <Row label="Volatility percentile, 1 year" value={hvPct.toFixed(0)} tone={hvPct > 75 ? "warn" : undefined} />}
+            {metrics.vol_of_vol !== undefined && <Row label="Volatility of volatility" value={`${metrics.vol_of_vol.toFixed(1)}%`} />}
+            {skew !== null && skew !== undefined && <Row label="Put-call skew" value={`${skew > 0 ? "+" : ""}${skew.toFixed(2)}%`} tone={skew > 5 ? "warn" : undefined} />}
+            {tsSlope !== null && tsSlope !== undefined && <Row label="Term structure" value={<>{tsSlopeLabel} <Figure tone="quiet">{tsSlope.toFixed(3)}</Figure></>} tone={tsSlope < -0.1 ? "warn" : undefined} />}
+          </div>
+        </div>
+      </Group>
+
+      {hv.length > 0 && (
+        <Group title="Realized against implied" meta="annualized">
+          {hv.map(({ label, val, isIV }) => (
+            <div key={label} className="vt-h-hbar" data-on={isIV ? "true" : undefined}>
+              <span>{label}</span>
+              <Meter pct={((val as number) / hvMax) * 100} />
+              <b>{(val as number).toFixed(1)}%</b>
             </div>
-          </div>
-        )}
-        {hvPct !== undefined && (
-          <div className="mini-metric">
-            <div className="mini-label">HV Percentile (1yr)</div>
-            <div className={`mini-value ${hvPctColor}`}>{hvPct.toFixed(0)}th</div>
-          </div>
-        )}
-        {metrics.vol_of_vol !== undefined && (
-          <div className="mini-metric">
-            <div className="mini-label">Vol-of-Vol</div>
-            <div className="mini-value">{metrics.vol_of_vol.toFixed(1)}%</div>
-          </div>
-        )}
-        {metrics.atr_pct !== undefined && (
-          <div className="mini-metric">
-            <div className="mini-label">ATR % (14d)</div>
-            <div className="mini-value">{metrics.atr_pct.toFixed(2)}%</div>
-          </div>
-        )}
-        {skew !== null && skew !== undefined && (
-          <div className="mini-metric">
-            <div className="mini-label">Put-Call Skew</div>
-            <div className={`mini-value ${skewColor}`}>
-              {skew > 0 ? '+' : ''}{skew.toFixed(2)}%
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* HV Cone comparison */}
-      {(metrics.hv10 || metrics.hv20 || metrics.hv30 || metrics.hv60) && (
-        <div className="mt-3">
-          <div className="text-xs text-slate-400 uppercase tracking-wide mb-2">Historical Volatility Cone</div>
-          {[
-            { label: "HV 10d", val: metrics.hv10 },
-            { label: "HV 20d", val: metrics.hv20 },
-            { label: "HV 30d", val: metrics.hv30 },
-            { label: "HV 60d", val: metrics.hv60 },
-            { label: "ATM IV", val: atm_iv, isIV: true },
-          ].filter(x => x.val !== undefined && x.val !== null).map(({ label, val, isIV }) => {
-            const maxVal = Math.max(metrics.hv10 ?? 0, metrics.hv20 ?? 0, metrics.hv30 ?? 0, metrics.hv60 ?? 0, atm_iv ?? 0, 1);
-            const pct = ((val as number) / maxVal) * 100;
-            return (
-              <div key={label} className="cone-row">
-                <span className="cone-label">{label}</span>
-                <div className="cone-bar-track">
-                  <div className={`cone-bar ${isIV ? "cone-bar-iv" : "cone-bar-rv"}`} style={{ width: `${pct}%` }} />
-                </div>
-                <span className="cone-value">{(val as number).toFixed(1)}%</span>
-              </div>
-            );
-          })}
-        </div>
+          ))}
+        </Group>
       )}
 
-      {/* Term structure slope */}
-      {tsSlope !== null && tsSlope !== undefined && (
-        <div className="mt-3 flex items-center gap-2">
-          <span className="text-xs text-slate-400">Term Structure:</span>
-          <span className={`text-xs font-semibold ${tsSlopeColor}`}>{tsSlopeLabel}</span>
-          <span className="text-xs text-slate-500 ml-auto font-mono">{tsSlope.toFixed(3)}</span>
-        </div>
+      {signals && (
+        <Group title="Signals">
+          {metrics.gex !== undefined && (
+            <Row label="Dealer gamma" value={<>{metrics.gex_regime === "pinned" ? "Pinned" : "Amplifying"} <Figure tone="quiet">{(metrics.gex > 0 ? "+" : "") + (metrics.gex / 1e6).toFixed(0)}M</Figure></>}
+              note={metrics.gex_regime === "pinned"
+                ? "Dealer hedging works against price moves: expect a range and low volatility. Favors selling options over buying them."
+                : "Dealer hedging adds to price moves: expect high volatility and stronger trends. Favors buying options or directional trades."} />
+          )}
+          {metrics.iv_rank !== undefined && (
+            <Row label="Volatility rank, 1 year" value={<>{Math.round(metrics.iv_rank)}<Figure tone="quiet"> / 100, {metrics.iv_rank > 75 ? "high" : metrics.iv_rank < 30 ? "low" : "middle"}</Figure></>}
+              note={metrics.iv_rank > 75
+                ? "The stock's swings are near their yearly high. Options usually cost more then."
+                : metrics.iv_rank < 30
+                ? "The stock's swings are near their yearly low. Options usually cost less then."
+                : "Middle of its yearly range, so it says little on its own."} />
+          )}
+          {metrics.flow_signal && (
+            <Row label="Options flow today" value={<>{plainWords(metrics.flow_signal)}{metrics.flow_ratio !== undefined && <Figure tone="quiet"> {metrics.flow_ratio.toFixed(2)}x</Figure>}</>} tone={flowTone}
+              note={flowTone === "up" ? "More than two calls traded for every put." : flowTone === "down" ? "More than two puts traded for every call: hedging, or bets on a fall." : "Calls and puts are in balance, so flow gives no direction."} />
+          )}
+          {metrics.rsi_14 !== undefined && (
+            <Row label="RSI, 14 days" value={<>{metrics.rsi_14.toFixed(1)}<Figure tone="quiet"> {band(metrics.rsi_14, 70, 30)}</Figure></>} tone={metrics.rsi_14 > 70 || metrics.rsi_14 < 30 ? "warn" : undefined}
+              note={metrics.rsi_14 > 70
+                ? "Above 70: it has risen fast and may pull back. Consider selling calls, buying puts or waiting for a better entry."
+                : metrics.rsi_14 < 30
+                ? "Below 30: it has fallen fast and may bounce. Consider buying calls, selling puts or buying the stock."
+                : undefined} />
+          )}
+          {metrics.mfi !== undefined && (
+            <Row label="Money flow index, 14 days" value={<>{metrics.mfi.toFixed(1)}<Figure tone="quiet"> {band(metrics.mfi, 80, 20)}</Figure></>} tone={metrics.mfi > 80 || metrics.mfi < 20 ? "warn" : undefined}
+              note={metrics.mfi > 80
+                ? "Above 80: heavy buying that may be running out. Read it as a warning."
+                : metrics.mfi < 20
+                ? "Below 20: heavy selling that may be running out. Read it as a buy signal."
+                : undefined} />
+          )}
+          {metrics.insider_net !== undefined && (
+            <Row label="Insiders, last 90 days" value={<>{metrics.insider_net > 0 ? "+" : ""}{fmtShares(metrics.insider_net)}</>} tone={metrics.insider_net > 0 ? "up" : metrics.insider_net < 0 ? "down" : undefined}
+              note={metrics.insider_net > 0
+                ? "Executives and directors bought more than they sold, which is usually a bullish sign."
+                : metrics.insider_net < 0
+                ? "Executives and directors sold more than they bought. That can be routine; check whether several are selling."
+                : "No notable insider buying or selling."} />
+          )}
+          <Explain>
+            <p><b>Dealer gamma</b> is what market makers must buy or sell to stay hedged as the price moves.</p>
+            <p><b>Volatility rank</b> places the stock's own recent swings in their 1-year range. It stands in for the options market's IV rank, which needs a year of option prices.</p>
+            <p><b>Options flow</b> is today's call volume divided by put volume.</p>
+            <p><b>RSI</b> measures momentum from 0 to 100. <b>Money flow index</b> does the same with volume counted in.</p>
+            <p><b>Volatility of volatility</b> is how rough the daily returns are. <b>Put-call skew</b> compares a 90% put with a 110% call: high skew means demand for downside protection.</p>
+          </Explain>
+        </Group>
       )}
-
-      {/* Edge Signals */}
-      {(metrics.gex !== undefined || metrics.iv_rank !== undefined || metrics.rsi_14 !== undefined ||
-        metrics.mfi !== undefined || metrics.flow_signal || metrics.insider_net !== undefined) && (
-        <div className="mt-3 pt-3 border-t border-white/[0.06]">
-          <div className="text-xs text-slate-400 uppercase tracking-wide mb-3">Edge Signals</div>
-          <div className="space-y-3">
-
-            {metrics.gex !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">GEX Regime</span>
-                  <span className={`text-xs font-bold ${metrics.gex_regime === 'pinned' ? 'text-amber-400' : 'text-blue-400'}`}>
-                    {metrics.gex_regime === 'pinned' ? '📌 Pinned' : '💥 Explosive'}
-                    <span className="text-slate-500 ml-1 font-mono text-xs">{(metrics.gex > 0 ? '+' : '') + (metrics.gex / 1e6).toFixed(0)}M</span>
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>Gamma Exposure (GEX)</b> — measures what market makers must do to stay hedged.
-                  {metrics.gex_regime === 'pinned'
-                    ? ' Positive GEX = makers sell options and buy/sell stock to keep price stable. Expect LOW volatility, stock stays in a range. Bad for buying options, good for selling them.'
-                    : ' Negative GEX = makers amplify moves in the same direction. Expect HIGH volatility and strong trends. Good for buying options or directional trades.'}
-                </p>
-              </div>
-            )}
-
-            {metrics.iv_rank !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">Volatility rank (1 year)</span>
-                  <span className={`text-xs font-bold ${metrics.iv_rank > 75 ? 'text-rose-400' : metrics.iv_rank < 30 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                    {Math.round(metrics.iv_rank)} of 100, {metrics.iv_rank > 75 ? 'high' : metrics.iv_rank < 30 ? 'low' : 'middle'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>Volatility rank</b>: where the stock's own recent price swings sit in their 1-year range (0 to 100). It stands in for the options market's IV rank, which needs a year of option prices.
-                  {metrics.iv_rank > 75
-                    ? ' Above 75, swings are near their yearly high, and options usually cost more then.'
-                    : metrics.iv_rank < 30
-                    ? ' Below 30, swings are near their yearly low, and options usually cost less then.'
-                    : ' In the middle of its range, so it says little on its own.'}
-                </p>
-              </div>
-            )}
-
-            {metrics.flow_signal && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">Options Flow</span>
-                  <span className={`text-xs font-bold ${
-                    metrics.flow_signal === 'Bullish Flow' ? 'text-emerald-400' :
-                    metrics.flow_signal === 'Bearish Flow' ? 'text-rose-400' : 'text-slate-300'
-                  }`}>
-                    {metrics.flow_signal}
-                    {metrics.flow_ratio !== undefined && <span className="text-slate-500 ml-1 font-mono">({metrics.flow_ratio.toFixed(2)}x calls/puts)</span>}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>Options Flow</b> = ratio of call volume vs put volume today.
-                  {metrics.flow_signal === 'Bullish Flow'
-                    ? ' More calls traded than puts — traders are betting on upside. Often a sign of institutional or smart money positioning bullish.'
-                    : metrics.flow_signal === 'Bearish Flow'
-                    ? ' More puts traded than calls — traders are hedging or betting on downside. Watch for a potential drop.'
-                    : ' Balanced call/put activity — no strong directional signal from flow today.'}
-                </p>
-              </div>
-            )}
-
-            {metrics.rsi_14 !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">RSI — 14 Day</span>
-                  <span className={`text-xs font-bold font-mono ${
-                    metrics.rsi_14 > 70 ? 'text-rose-400' : metrics.rsi_14 < 30 ? 'text-emerald-400' : 'text-slate-300'
-                  }`}>
-                    {metrics.rsi_14.toFixed(1)} — {metrics.rsi_14 > 70 ? 'Overbought ⚠️' : metrics.rsi_14 < 30 ? 'Oversold 🔥' : 'Neutral'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>RSI (Relative Strength Index)</b> = measures momentum on a 0–100 scale.
-                  {metrics.rsi_14 > 70
-                    ? ' Above 70 = overbought. Stock has risen too fast and may pull back. Consider selling calls, buying puts, or waiting for a better entry to buy the stock.'
-                    : metrics.rsi_14 < 30
-                    ? ' Below 30 = oversold. Stock has dropped too fast and a bounce is likely. Good time to buy calls, sell puts, or buy the stock at a discount.'
-                    : ' Between 30–70 = normal range, no extreme signal.'}
-                </p>
-              </div>
-            )}
-
-            {metrics.mfi !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">Money Flow Index (MFI)</span>
-                  <span className={`text-xs font-bold font-mono ${
-                    metrics.mfi > 80 ? 'text-rose-400' : metrics.mfi < 20 ? 'text-emerald-400' : 'text-slate-300'
-                  }`}>
-                    {metrics.mfi.toFixed(1)} — {metrics.mfi > 80 ? 'Overbought ⚠️' : metrics.mfi < 20 ? 'Oversold 🔥' : 'Neutral'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>MFI</b> = Like RSI but also factors in VOLUME — more reliable.
-                  {metrics.mfi > 80
-                    ? ' Above 80 = money is flowing OUT at high prices (distribution). Strong warning sign — insiders may be selling into strength.'
-                    : metrics.mfi < 20
-                    ? ' Below 20 = money is flowing IN at low prices (accumulation). Strong buy signal — institutions may be loading up.'
-                    : ' 20–80 = normal range, no extreme signal.'}
-                </p>
-              </div>
-            )}
-
-            {metrics.insider_net !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-semibold text-slate-200">Insider Net Activity (90 days)</span>
-                  <span className={`text-xs font-bold font-mono ${metrics.insider_net > 0 ? 'text-emerald-400' : metrics.insider_net < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                    {metrics.insider_net > 0 ? '+' : ''}{fmtShares(metrics.insider_net)} — {metrics.insider_net > 0 ? 'Net Buying' : metrics.insider_net < 0 ? 'Net Selling' : 'Neutral'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  <b>Insider Activity</b> = Shares bought minus shares sold by executives and board members in the last 90 days (SEC filings).
-                  {metrics.insider_net > 0
-                    ? ' Insiders are buying their own company stock — they believe it is undervalued. One of the most reliable bullish signals.'
-                    : metrics.insider_net < 0
-                    ? ' Insiders are net sellers — could be routine profit-taking or a warning sign. Check if multiple insiders are selling.'
-                    : ' No significant insider buying or selling reported.'}
-                </p>
-              </div>
-            )}
-
-          </div>
-        </div>
-      )}
-
-      <div className="mt-3 text-xs text-slate-500 leading-relaxed">
-        Vol-of-vol measures daily return roughness. Put-call skew compares 90% put IV vs 110% call IV.
-        High skew indicates demand for downside protection.
-      </div>
     </div>
   );
 }
@@ -1124,99 +861,31 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
 export function LivePriceBar({ f, spot, high52, low52 }: {
   f: Fundamentals; spot: number; high52: number | null; low52: number | null;
 }) {
-  // Day range progress bar
   const rangePct = (f.day_high && f.day_low && f.day_high > f.day_low)
     ? ((spot - f.day_low) / (f.day_high - f.day_low)) * 100
     : null;
-  // 52-week range progress bar
   const range52Pct = (high52 && low52 && high52 > low52)
     ? ((spot - low52) / (high52 - low52)) * 100
     : null;
+  const items = [
+    f.open !== undefined && { label: "Open", value: `$${f.open.toFixed(2)}` },
+    f.day_volume !== undefined && { label: "Volume", value: fmtVol(f.day_volume) },
+    f.avg_vol_3m !== undefined && { label: "Avg volume", value: fmtVol(f.avg_vol_3m) },
+    f.market_cap !== undefined && { label: "Market cap", value: fmtBig(f.market_cap) },
+    f.beta !== undefined && { label: "Beta", value: f.beta.toFixed(2) },
+    f.earnings_date && { label: "Next earnings", value: dayWords(f.earnings_date) },
+  ].filter(Boolean) as { label: string; value: string }[];
 
   return (
-    <div className="live-price-bar" data-testid="section-live-price">
-      {/* Row 1: quick stats */}
-      <div className="live-row">
-        {f.open !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Open</span>
-            <span className="live-value">${f.open.toFixed(2)}</span>
-          </div>
-        )}
-        {f.day_high !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Day High</span>
-            <span className="live-value text-emerald-400">${f.day_high.toFixed(2)}</span>
-          </div>
-        )}
-        {f.day_low !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Day Low</span>
-            <span className="live-value text-rose-400">${f.day_low.toFixed(2)}</span>
-          </div>
-        )}
-        {f.day_volume !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Volume</span>
-            <span className="live-value">{fmtVol(f.day_volume)}</span>
-          </div>
-        )}
-        {f.avg_vol_3m !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Avg Vol (3m)</span>
-            <span className="live-value">{fmtVol(f.avg_vol_3m)}</span>
-          </div>
-        )}
-        {f.market_cap !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Market Cap</span>
-            <span className="live-value">{fmtBig(f.market_cap)}</span>
-          </div>
-        )}
-        {f.beta !== undefined && (
-          <div className="live-stat">
-            <span className="live-label">Beta</span>
-            <span className={`live-value ${f.beta > 1.5 ? 'text-amber-400' : ''}`}>{f.beta.toFixed(2)}</span>
-          </div>
-        )}
-        {f.earnings_date && (
-          <div className="live-stat">
-            <span className="live-label">Next Earnings</span>
-            <span className="live-value text-blue-400">{f.earnings_date}</span>
-          </div>
-        )}
-      </div>
-
-      {/* Day range bar */}
+    <Group data-testid="section-live-price">
+      {items.length > 0 && <Facts items={items} />}
       {rangePct !== null && f.day_low !== undefined && f.day_high !== undefined && (
-        <div className="range-bar-row">
-          <div className="range-bar-inner">
-            <span className="range-label">${f.day_low.toFixed(2)}</span>
-            <div className="range-track">
-              <div className="range-fill" style={{ width: `${Math.min(rangePct, 100)}%` }} />
-              <div className="range-dot" style={{ left: `${Math.min(rangePct, 100)}%` }} />
-            </div>
-            <span className="range-label">${f.day_high.toFixed(2)}</span>
-          </div>
-          <span className="range-caption">Day Range</span>
-        </div>
+        <Range label="Today" low={`$${f.day_low.toFixed(2)}`} high={`$${f.day_high.toFixed(2)}`} pct={rangePct} />
       )}
-
-      {/* 52-week range bar */}
       {range52Pct !== null && low52 !== null && high52 !== null && (
-        <div className="range-bar-row">
-          <div className="range-bar-inner">
-            <span className="range-label">${low52.toFixed(2)}</span>
-            <div className="range-track">
-              <div className="range-fill range-fill-52" style={{ width: `${Math.min(range52Pct, 100)}%` }} />
-              <div className="range-dot" style={{ left: `${Math.min(range52Pct, 100)}%` }} />
-            </div>
-            <span className="range-label">${high52.toFixed(2)}</span>
-          </div>
-          <span className="range-caption">52-Week</span>
-        </div>
+        <Range label="52 weeks" low={`$${low52.toFixed(2)}`} high={`$${high52.toFixed(2)}`} pct={range52Pct} />
       )}
-    </div>
+    </Group>
   );
 }
 
@@ -1231,168 +900,82 @@ export function FundamentalsPanel({ f }: { f: Fundamentals }) {
   const hasHealth    = f.roe !== undefined || f.debt_equity !== undefined || f.current_ratio !== undefined;
   const hasAnalyst   = f.target_mean !== undefined || f.rec_key;
   const hasIncome    = f.total_revenue !== undefined || f.ebitda !== undefined || f.fcf !== undefined;
-
-  function GrowthChip({ val, label, tk }: { val: number; label: string; tk: string }) {
-    const color = val > 15 ? "text-emerald-400" : val > 0 ? "text-blue-400" : "text-rose-400";
-    const arrow = val > 0 ? "↑" : "↓";
-    return (
-      <div className="growth-chip">
-        <span className="mini-label growth-chip-label">
-          {label}
-          <MetricTooltip metricKey={tk} />
-        </span>
-        <span className={`growth-val ${color}`}>{arrow} {Math.abs(val).toFixed(1)}%</span>
-      </div>
-    );
-  }
+  const rating = f.rec_key ? analystRating(f.rec_key) : null;
+  const signed = (v: number) => <Figure tone={v > 0 ? "good" : v < 0 ? "bad" : undefined}>{v > 0 ? "+" : ""}{v.toFixed(1)}%</Figure>;
+  const targetPct = f.target_low !== undefined && f.target_high !== undefined && f.target_mean !== undefined
+    ? (f.target_high > f.target_low ? ((f.target_mean - f.target_low) / (f.target_high - f.target_low)) * 100 : 50) : null;
 
   return (
-    <div className="fund-panel" data-testid="section-fundamentals">
-      <div className="panel-title">
-        <Building2 size={14} />
-        Real-Time Fundamentals
-        <span className="ml-auto text-xs text-slate-500">via Yahoo Finance · click ? to learn any term</span>
-      </div>
+    <div className="vt-h-cols" data-testid="section-fundamentals">
+      {hasMultiples && (
+        <Group title="Valuation">
+          {f.trailing_pe  && <FundRow label="P/E, last 12 months" tooltipKey="P/E (TTM)">{f.trailing_pe.toFixed(1)}x</FundRow>}
+          {f.forward_pe   && <FundRow label="P/E, next 12 months" tooltipKey="P/E (Fwd)">{f.forward_pe.toFixed(1)}x</FundRow>}
+          {f.peg_ratio    && <FundRow label="PEG ratio" tooltipKey="PEG Ratio"><Figure tone={f.peg_ratio < 1 ? "good" : f.peg_ratio < 2 ? undefined : "bad"}>{f.peg_ratio.toFixed(2)}</Figure></FundRow>}
+          {f.price_book   && <FundRow label="Price to book" tooltipKey="P/Book">{f.price_book.toFixed(2)}x</FundRow>}
+          {f.price_sales  && <FundRow label="Price to sales" tooltipKey="P/Sales">{f.price_sales.toFixed(2)}x</FundRow>}
+          {f.ev_ebitda    && <FundRow label="EV/EBITDA" tooltipKey="EV/EBITDA">{f.ev_ebitda.toFixed(1)}x</FundRow>}
+          {f.trailing_eps && <FundRow label="EPS, last 12 months" tooltipKey="EPS (TTM)">${f.trailing_eps.toFixed(2)}</FundRow>}
+          {f.forward_eps  && <FundRow label="EPS, next 12 months" tooltipKey="EPS (Fwd)">${f.forward_eps.toFixed(2)}</FundRow>}
+        </Group>
+      )}
 
-      <div className="fund-grid">
+      {hasIncome && (
+        <Group title="Income and cash flow">
+          {f.total_revenue && <FundRow label="Revenue, last 12 months" tooltipKey="Revenue (TTM)">{fmtBig(f.total_revenue)}</FundRow>}
+          {f.ebitda        && <FundRow label="EBITDA" tooltipKey="EBITDA">{fmtBig(f.ebitda)}</FundRow>}
+          {f.fcf           && <FundRow label="Free cash flow" tooltipKey="Free Cash Flow"><Figure tone={f.fcf > 0 ? undefined : "bad"}>{fmtBig(f.fcf)}</Figure></FundRow>}
+          {f.op_cashflow   && <FundRow label="Operating cash flow" tooltipKey="Op. Cash Flow">{fmtBig(f.op_cashflow)}</FundRow>}
+          {f.div_yield !== undefined && <FundRow label="Dividend yield" tooltipKey="Div. Yield">{f.div_yield.toFixed(2)}%</FundRow>}
+          {f.div_rate      && <FundRow label="Dividend per share" tooltipKey="Div. Rate">${f.div_rate.toFixed(2)}</FundRow>}
+        </Group>
+      )}
 
-        {/* Valuation multiples */}
-        {hasMultiples && (
-          <div className="fund-section">
-            <div className="fund-section-title"><Layers size={11} /> Valuation Multiples</div>
-            <div className="fund-rows">
-              {f.trailing_pe  && <FundRow label="P/E (TTM)"  tooltipKey="P/E (TTM)"><span className="fund-val">{f.trailing_pe.toFixed(1)}x</span></FundRow>}
-              {f.forward_pe   && <FundRow label="P/E (Fwd)"  tooltipKey="P/E (Fwd)"><span className="fund-val">{f.forward_pe.toFixed(1)}x</span></FundRow>}
-              {f.peg_ratio    && <FundRow label="PEG Ratio"  tooltipKey="PEG Ratio"><span className={`fund-val ${f.peg_ratio < 1 ? 'text-emerald-400' : f.peg_ratio < 2 ? '' : 'text-rose-400'}`}>{f.peg_ratio.toFixed(2)}</span></FundRow>}
-              {f.price_book   && <FundRow label="P/Book"     tooltipKey="P/Book"><span className="fund-val">{f.price_book.toFixed(2)}x</span></FundRow>}
-              {f.price_sales  && <FundRow label="P/Sales"    tooltipKey="P/Sales"><span className="fund-val">{f.price_sales.toFixed(2)}x</span></FundRow>}
-              {f.ev_ebitda    && <FundRow label="EV/EBITDA"  tooltipKey="EV/EBITDA"><span className="fund-val">{f.ev_ebitda.toFixed(1)}x</span></FundRow>}
-              {f.trailing_eps && <FundRow label="EPS (TTM)"  tooltipKey="EPS (TTM)"><span className="fund-val">${f.trailing_eps.toFixed(2)}</span></FundRow>}
-              {f.forward_eps  && <FundRow label="EPS (Fwd)"  tooltipKey="EPS (Fwd)"><span className="fund-val">${f.forward_eps.toFixed(2)}</span></FundRow>}
-            </div>
-          </div>
-        )}
+      {hasMargins && (
+        <Group title="Margins">
+          {f.gross_margin !== undefined && <MargRow label="Gross"     tooltipKey="Gross"     val={f.gross_margin} good={40} />}
+          {f.op_margin    !== undefined && <MargRow label="Operating" tooltipKey="Operating" val={f.op_margin}    good={20} />}
+          {f.net_margin   !== undefined && <MargRow label="Net"       tooltipKey="Net"       val={f.net_margin}   good={15} />}
+        </Group>
+      )}
 
-        {/* Income & cash flow */}
-        {hasIncome && (
-          <div className="fund-section">
-            <div className="fund-section-title"><DollarSign size={11} /> Income &amp; Cash Flow</div>
-            <div className="fund-rows">
-              {f.total_revenue && <FundRow label="Revenue (TTM)" tooltipKey="Revenue (TTM)"><span className="fund-val">{fmtBig(f.total_revenue)}</span></FundRow>}
-              {f.ebitda        && <FundRow label="EBITDA"         tooltipKey="EBITDA"><span className="fund-val">{fmtBig(f.ebitda)}</span></FundRow>}
-              {f.fcf           && <FundRow label="Free Cash Flow" tooltipKey="Free Cash Flow"><span className={`fund-val ${f.fcf > 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{fmtBig(f.fcf)}</span></FundRow>}
-              {f.op_cashflow   && <FundRow label="Op. Cash Flow"  tooltipKey="Op. Cash Flow"><span className="fund-val">{fmtBig(f.op_cashflow)}</span></FundRow>}
-              {f.div_yield !== undefined && <FundRow label="Div. Yield" tooltipKey="Div. Yield"><span className="fund-val text-blue-400">{f.div_yield.toFixed(2)}%</span></FundRow>}
-              {f.div_rate      && <FundRow label="Div. Rate"      tooltipKey="Div. Rate"><span className="fund-val">${f.div_rate.toFixed(2)}</span></FundRow>}
-            </div>
-          </div>
-        )}
+      {hasGrowth && (
+        <Group title="Growth" meta="year over year">
+          {f.rev_growth      !== undefined && <FundRow label="Revenue" tooltipKey="Revenue">{signed(f.rev_growth)}</FundRow>}
+          {f.earn_growth     !== undefined && <FundRow label="Earnings" tooltipKey="Earnings">{signed(f.earn_growth)}</FundRow>}
+          {f.earn_qtr_growth !== undefined && <FundRow label="EPS, latest quarter" tooltipKey="EPS (Qtr)">{signed(f.earn_qtr_growth)}</FundRow>}
+        </Group>
+      )}
 
-        {/* Margins */}
-        {hasMargins && (
-          <div className="fund-section">
-            <div className="fund-section-title"><PieChart size={11} /> Margins</div>
-            {f.gross_margin !== undefined && <MargRow label="Gross"     tooltipKey="Gross"     val={f.gross_margin} good={40} />}
-            {f.op_margin    !== undefined && <MargRow label="Operating" tooltipKey="Operating" val={f.op_margin}    good={20} />}
-            {f.net_margin   !== undefined && <MargRow label="Net"       tooltipKey="Net"       val={f.net_margin}   good={15} />}
-          </div>
-        )}
+      {hasHealth && (
+        <Group title="Financial health">
+          {f.roe           !== undefined && <FundRow label="Return on equity" tooltipKey="Return on Equity"><Figure tone={f.roe > 15 ? "good" : f.roe > 0 ? undefined : "bad"}>{f.roe.toFixed(1)}%</Figure></FundRow>}
+          {f.roa           !== undefined && <FundRow label="Return on assets" tooltipKey="Return on Assets"><Figure tone={f.roa > 5 ? "good" : undefined}>{f.roa.toFixed(1)}%</Figure></FundRow>}
+          {f.debt_equity   !== undefined && <FundRow label="Debt to equity" tooltipKey="Debt / Equity"><Figure tone={f.debt_equity > 100 ? "bad" : f.debt_equity > 50 ? "warn" : "good"}>{f.debt_equity.toFixed(1)}%</Figure></FundRow>}
+          {f.current_ratio !== undefined && <FundRow label="Current ratio" tooltipKey="Current Ratio"><Figure tone={f.current_ratio >= 1.5 ? "good" : f.current_ratio >= 1 ? "warn" : "bad"}>{f.current_ratio.toFixed(2)}</Figure></FundRow>}
+          {f.quick_ratio   !== undefined && <FundRow label="Quick ratio" tooltipKey="Quick Ratio">{f.quick_ratio.toFixed(2)}</FundRow>}
+        </Group>
+      )}
 
-        {/* Growth */}
-        {hasGrowth && (
-          <div className="fund-section">
-            <div className="fund-section-title"><TrendingUp size={11} /> Growth (YoY)</div>
-            <div className="growth-chips">
-              {f.rev_growth      !== undefined && <GrowthChip val={f.rev_growth}      label="Revenue" tk="Revenue" />}
-              {f.earn_growth     !== undefined && <GrowthChip val={f.earn_growth}     label="Earnings" tk="Earnings" />}
-              {f.earn_qtr_growth !== undefined && <GrowthChip val={f.earn_qtr_growth} label="EPS (Qtr)" tk="EPS (Qtr)" />}
-            </div>
-          </div>
-        )}
+      {hasAnalyst && (
+        <Group title="Analysts" meta={f.num_analysts ? `${f.num_analysts} covering` : undefined}>
+          {rating && <Row label="Rating" value={<Direction tone={rating.tone}>{rating.label}</Direction>} />}
+          {f.target_mean !== undefined && <FundRow label="Average target" tooltipKey="Mean Target">${f.target_mean.toFixed(2)}</FundRow>}
+          {f.target_mean !== undefined && f.upside_pct !== undefined && <FundRow label="Against today's price" tooltipKey="Upside / Downside">{signed(f.upside_pct)}</FundRow>}
+          {targetPct !== null
+            ? <Range label="Lowest to highest target" low={`$${f.target_low!.toFixed(0)}`} high={`$${f.target_high!.toFixed(0)}`} pct={targetPct} />
+            : f.target_mean !== undefined && f.target_high !== undefined && <Row label="Highest target" value={`$${f.target_high.toFixed(0)}`} />}
+        </Group>
+      )}
 
-        {/* Financial health */}
-        {hasHealth && (
-          <div className="fund-section">
-            <div className="fund-section-title"><Activity size={11} /> Financial Health</div>
-            <div className="fund-rows">
-              {f.roe           !== undefined && <FundRow label="Return on Equity" tooltipKey="Return on Equity"><span className={`fund-val ${f.roe > 15 ? 'text-emerald-400' : f.roe > 0 ? '' : 'text-rose-400'}`}>{f.roe.toFixed(1)}%</span></FundRow>}
-              {f.roa           !== undefined && <FundRow label="Return on Assets" tooltipKey="Return on Assets"><span className={`fund-val ${f.roa > 5 ? 'text-emerald-400' : ''}`}>{f.roa.toFixed(1)}%</span></FundRow>}
-              {f.debt_equity   !== undefined && <FundRow label="Debt / Equity"    tooltipKey="Debt / Equity"><span className={`fund-val ${f.debt_equity > 100 ? 'text-rose-400' : f.debt_equity > 50 ? 'text-amber-400' : 'text-emerald-400'}`}>{f.debt_equity.toFixed(1)}%</span></FundRow>}
-              {f.current_ratio !== undefined && <FundRow label="Current Ratio"    tooltipKey="Current Ratio"><span className={`fund-val ${f.current_ratio >= 1.5 ? 'text-emerald-400' : f.current_ratio >= 1 ? 'text-amber-400' : 'text-rose-400'}`}>{f.current_ratio.toFixed(2)}</span></FundRow>}
-              {f.quick_ratio   !== undefined && <FundRow label="Quick Ratio"      tooltipKey="Quick Ratio"><span className="fund-val">{f.quick_ratio.toFixed(2)}</span></FundRow>}
-            </div>
-          </div>
-        )}
-
-        {/* Analyst consensus */}
-        {hasAnalyst && (
-          <div className="fund-section">
-            <div className="fund-section-title"><Users size={11} /> Analyst Consensus</div>
-            {f.rec_key && (
-              <div className="rec-badge-row">
-                <span className={`rec-badge border ${recColor(f.rec_key)}`}>{recLabel(f.rec_key)}</span>
-                {f.num_analysts && <span className="text-xs text-slate-500">{f.num_analysts} analysts</span>}
-              </div>
-            )}
-            {f.target_mean !== undefined && (
-              <div className="target-row">
-                <FundRow label="Mean Target"      tooltipKey="Mean Target"><span className="fund-val">${f.target_mean.toFixed(2)}</span></FundRow>
-                {f.upside_pct !== undefined && (
-                  <FundRow label="Upside / Downside" tooltipKey="Upside / Downside">
-                    <span className={`fund-val font-semibold ${f.upside_pct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {f.upside_pct >= 0 ? '+' : ''}{f.upside_pct.toFixed(1)}%
-                    </span>
-                  </FundRow>
-                )}
-                {f.target_high !== undefined && (
-                  <FundRow label="High / Low Target"><span className="fund-val">${f.target_high.toFixed(0)} / ${f.target_low?.toFixed(0) ?? '—'}</span></FundRow>
-                )}
-              </div>
-            )}
-            {f.target_low !== undefined && f.target_high !== undefined && f.target_mean !== undefined && (
-              <div className="range-bar-row">
-                <div className="range-bar-inner">
-                  <span className="range-label">${f.target_low.toFixed(0)}</span>
-                  <div className="range-track">
-                    {(() => {
-                      const range = f.target_high - (f.target_low ?? 0);
-                      const meanPct = range > 0 ? ((f.target_mean - (f.target_low ?? 0)) / range) * 100 : 50;
-                      return (
-                        <>
-                          <div className="range-fill" style={{ width: `${Math.min(meanPct, 100)}%`, background: 'var(--accent)' }} />
-                          <div className="range-dot" style={{ left: `${Math.min(meanPct, 100)}%` }} />
-                        </>
-                      );
-                    })()}
-                  </div>
-                  <span className="range-label">${f.target_high.toFixed(0)}</span>
-                </div>
-                <span className="range-caption">Price Targets</span>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Short interest */}
-        {(f.short_pct_float !== undefined || f.short_ratio !== undefined) && (
-          <div className="fund-section">
-            <div className="fund-section-title"><AlertTriangle size={11} /> Short Interest</div>
-            <div className="fund-rows">
-              {f.short_pct_float !== undefined && (
-                <FundRow label="Short % of Float" tooltipKey="Short % of Float">
-                  <span className={`fund-val ${f.short_pct_float > 20 ? 'text-rose-400' : f.short_pct_float > 10 ? 'text-amber-400' : 'text-slate-300'}`}>
-                    {f.short_pct_float.toFixed(1)}%
-                  </span>
-                </FundRow>
-              )}
-              {f.short_ratio   !== undefined && <FundRow label="Days to Cover" tooltipKey="Days to Cover"><span className={`fund-val ${f.short_ratio > 10 ? 'text-rose-400' : ''}`}>{f.short_ratio.toFixed(1)}d</span></FundRow>}
-              {f.shares_out    !== undefined && <FundRow label="Shares Out"    tooltipKey="Shares Out"><span className="fund-val">{fmtVol(f.shares_out)}</span></FundRow>}
-              {f.float_shares  !== undefined && <FundRow label="Float"         tooltipKey="Float"><span className="fund-val">{fmtVol(f.float_shares)}</span></FundRow>}
-            </div>
-          </div>
-        )}
-
-      </div>
+      {(f.short_pct_float !== undefined || f.short_ratio !== undefined) && (
+        <Group title="Short interest">
+          {f.short_pct_float !== undefined && <FundRow label="Share of the float" tooltipKey="Short % of Float"><Figure tone={f.short_pct_float > 20 ? "bad" : f.short_pct_float > 10 ? "warn" : undefined}>{f.short_pct_float.toFixed(1)}%</Figure></FundRow>}
+          {f.short_ratio   !== undefined && <FundRow label="Days to cover" tooltipKey="Days to Cover"><Figure tone={f.short_ratio > 10 ? "bad" : undefined}>{f.short_ratio.toFixed(1)}</Figure></FundRow>}
+          {f.shares_out    !== undefined && <FundRow label="Shares outstanding" tooltipKey="Shares Out">{fmtVol(f.shares_out)}</FundRow>}
+          {f.float_shares  !== undefined && <FundRow label="Float" tooltipKey="Float">{fmtVol(f.float_shares)}</FundRow>}
+        </Group>
+      )}
     </div>
   );
 }
@@ -1402,78 +985,21 @@ export function FundamentalsPanel({ f }: { f: Fundamentals }) {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function RecommendationCard({ rec, ticker }: { rec: Recommendation; ticker: string }) {
-  // Determine primary color theme based on signal
   const tone = verdictTone(rec.action);
-  const isPositive = tone === "up";
-  const isNegative = tone === "down";
-
-  const borderColor = isPositive ? 'border-emerald-400/30' : isNegative ? 'border-rose-400/30' : 'border-amber-400/30';
-  const bgColor     = isPositive ? 'bg-emerald-400/5'      : isNegative ? 'bg-rose-400/5'      : 'bg-amber-400/5';
-  const textColor   = isPositive ? 'text-emerald-400'      : isNegative ? 'text-rose-400'      : 'text-amber-400';
-
   return (
-    <div className={`panel border ${borderColor} ${bgColor} mb-4`} data-testid="section-recommendation">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="flex items-center gap-3">
-          <span className="text-3xl" style={{ lineHeight: 1 }}>{rec.signal.split(' ')[0]}</span>
-          <div>
-            <div className={`text-xl font-bold ${textColor}`}>{rec.action}</div>
-            <div className="text-xs text-slate-400 mt-0.5">Horizon: {rec.horizon}</div>
-          </div>
-        </div>
-        {/* Leveraged ETF alternatives */}
-        {(rec.leveraged_bull || rec.leveraged_bear) && (
-          <div className="flex gap-2 flex-wrap">
-            {rec.leveraged_bull && (
-              <div className="flex flex-col items-center px-3 py-1.5 rounded-lg bg-emerald-400/10 border border-emerald-400/20">
-                <span className="text-xs text-slate-400">Leveraged Bull</span>
-                <span className="text-sm font-bold text-emerald-400 font-mono">{rec.leveraged_bull}</span>
-              </div>
-            )}
-            {rec.leveraged_bear && (
-              <div className="flex flex-col items-center px-3 py-1.5 rounded-lg bg-rose-400/10 border border-rose-400/20">
-                <span className="text-xs text-slate-400">Leveraged Bear</span>
-                <span className="text-sm font-bold text-rose-400 font-mono">{rec.leveraged_bear}</span>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Reasoning */}
-      <p className="text-sm text-slate-200 mt-3 leading-relaxed">{rec.reasoning}</p>
-
-      {/* What exactly to do */}
-      <div style={{ marginTop: '12px', padding: '10px 12px', background: 'rgba(0, 20, 40, 0.6)', borderRadius: '10px', borderLeft: '3px solid var(--accent)' }}>
-        <div className="text-xs font-semibold text-slate-300 mb-1">What to do:</div>
-        <div className="text-xs text-slate-400 leading-relaxed">
-          {rec.action.includes('BUY STOCK') || rec.action.includes('Buy Stock') ? (
-            <span>📈 <b>Buy the stock</b> — purchase shares outright. Profit when the stock goes up. More capital required but simpler than options. Set a stop-loss below recent support.</span>
-          ) : rec.action.includes('SELL OPTIONS') || rec.action.includes('Sell Options') || rec.action.includes('SELL') ? (
-            <span>💰 <b>Sell options to collect premium</b> — sell a call (bearish/neutral) or sell a put (bullish/neutral). You get paid upfront and keep the money if the stock doesn't move past your strike. Risk: stock can move against you.</span>
-          ) : rec.action.includes('BUY OPTIONS') || rec.action.includes('Buy Options') || rec.action.includes('BUY CALL') || rec.action.includes('BUY PUT') ? (
-            <span>🎯 <b>Buy options for leverage</b> — buy a call if bullish, buy a put if bearish. You pay a premium upfront for the right (not obligation) to buy/sell at a set price. Max loss = premium paid. Max gain = unlimited (calls) or large (puts).</span>
-          ) : rec.action.includes('WAIT') || rec.action.includes('HOLD') ? (
-            <span>⏳ <b>Wait for a better setup</b> — signals are mixed right now. No strong edge detected. Watch the stock and re-analyze when IV changes or a catalyst appears.</span>
-          ) : (
-            <span>📊 Review the signals above and the best spread recommendations below to determine your entry.</span>
-          )}
-        </div>
-        {(rec.leveraged_bull || rec.leveraged_bear) && (
-          <div className="text-xs text-slate-500 mt-2">
-            <b>Leveraged alternative:</b> Instead of options, use <span className="text-emerald-400 font-mono">{rec.leveraged_bull}</span> (2x bull) or <span className="text-rose-400 font-mono">{rec.leveraged_bear}</span> (2x bear) ETF for a simpler leveraged position with no expiry.
-          </div>
-        )}
-      </div>
-
-      {/* Alt trade idea */}
-      {rec.alt && (
-        <div className="mt-2 flex items-start gap-2 text-xs text-slate-400">
-          <span className="text-blue-400 flex-shrink-0">Alt:</span>
-          <span>{rec.alt}</span>
-        </div>
+    <Group data-testid="section-recommendation">
+      <div className="vt-h-verdict" data-verdict={tone}><Direction tone={tone} size={22}>{actionWords(rec.action)}</Direction></div>
+      <p className="vt-h-note" style={{ marginTop: 4 }}>{signalWords(rec.signal)}. Horizon: {rec.horizon[0]?.toLowerCase()}{rec.horizon.slice(1)}.</p>
+      <p className="vt-h-lead">{plainWords(rec.reasoning)}</p>
+      <p className="vt-h-body">{whatToDo(rec.action)}</p>
+      {(rec.leveraged_bull || rec.leveraged_bear) && (
+        <Row label={`Leveraged funds on ${ticker}`} value={<>
+          {rec.leveraged_bull && <Figure tone="up">{rec.leveraged_bull}</Figure>}{rec.leveraged_bull && " long"}
+          {rec.leveraged_bull && rec.leveraged_bear && ", "}
+          {rec.leveraged_bear && <Figure tone="down">{rec.leveraged_bear}</Figure>}{rec.leveraged_bear && " short"}
+        </>} note="An alternative to options, with no expiry." />
       )}
-    </div>
+    </Group>
   );
 }
 
@@ -1486,90 +1012,27 @@ export function SentimentPanel({ sentiment }: { sentiment: Sentiment }) {
   const got = sentiment.sources ?? { stocktwits: true, reddit: true, trends: true };
   if (!got.stocktwits && !got.reddit && !got.trends) {
     return (
-      <div className="panel" data-testid="section-sentiment">
-        <div className="panel-title"><Radio size={14} />Retail Sentiment</div>
-        <p className="text-xs text-slate-500">StockTwits, Reddit and Google Trends didn't answer, so there is no sentiment score right now.</p>
-      </div>
+      <Group title="Retail sentiment" data-testid="section-sentiment">
+        <p className="vt-h-note">StockTwits, Reddit and Google Trends didn't answer, so there is no sentiment score right now.</p>
+      </Group>
     );
   }
-
-  const scoreColor = score > 65 ? 'text-emerald-400' : score < 35 ? 'text-rose-400' : 'text-amber-400';
-  const bullBarColor = bull_pct > 60 ? 'bg-emerald-500' : bull_pct < 40 ? 'bg-rose-500' : 'bg-amber-500';
-
-  // Contrarian flag color
-  const cfColor = contrarian_flag === 'Squeeze Watch' ? 'text-blue-400 bg-blue-400/10 border-blue-400/30'
-    : contrarian_flag === 'Sell the Hype' ? 'text-orange-400 bg-orange-400/10 border-orange-400/30'
-    : contrarian_flag === 'Buy the Dip' ? 'text-emerald-400 bg-emerald-400/10 border-emerald-400/30'
-    : contrarian_flag === 'Fade the Fear' ? 'text-violet-400 bg-violet-400/10 border-violet-400/30'
-    : '';
-
+  const flag = flagWords(contrarian_flag);
   return (
-    <div className="panel" data-testid="section-sentiment">
-      <div className="panel-title">
-        <Radio size={14} />
-        Retail Sentiment
-        <span className="ml-auto text-xs text-slate-500">Reddit · StockTwits · Google Trends</span>
+    <Group title="Retail sentiment" meta="Reddit, StockTwits, Google Trends" data-testid="section-sentiment">
+      <div className="vt-h-row">
+        <span className="vt-h-k">Score</span>
+        <span className="vt-h-v" data-tone={score > 65 ? "up" : score < 35 ? "down" : undefined}>{Number(score ?? 0).toFixed(0)}<Figure tone="quiet"> / 100, {plainWords(signal).toLowerCase()}</Figure></span>
+        <Meter pct={score} tone={score > 65 ? "up" : score < 35 ? "down" : undefined} />
       </div>
-
-      <div className="grid grid-cols-2 gap-3 mb-3">
-        {/* Score dial */}
-        <div className="mini-metric">
-          <div className="mini-label">Sentiment Score</div>
-          <div className={`mini-value text-2xl font-bold ${scoreColor}`}>{Number(score ?? 0).toFixed(0)}<span className="text-sm">/100</span></div>
-          <div className="text-xs text-slate-500 mt-0.5">{signal}</div>
-        </div>
-        {/* Bull % */}
-        <div className="mini-metric">
-          <div className="mini-label">Bullish Posts %</div>
-          <div className="flex items-center gap-2 mt-1">
-            <div className="flex-1 h-2 rounded-full bg-white/10">
-              <div className={`h-full rounded-full ${bullBarColor}`} style={{ width: `${got.stocktwits ? bull_pct : 0}%` }} />
-            </div>
-            <span className={`text-sm font-mono font-bold ${bullBarColor.replace('bg-', 'text-').replace('-500', '-400')}`}>{got.stocktwits ? `${Number(bull_pct ?? 0).toFixed(0)}%` : 'n/a'}</span>
-          </div>
-          <div className="flex justify-between text-xs text-slate-500 mt-0.5">
-            <span>Bearish</span><span>Bullish</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        <div className="mini-metric">
-          <div className="mini-label">New Reddit posts naming it</div>
-          <div className={`mini-value ${got.reddit && reddit_buzz > 0.7 ? 'text-orange-400' : got.reddit && reddit_buzz > 0.4 ? 'text-amber-400' : 'text-slate-300'}`}>
-            {got.reddit ? `${Math.round(reddit_buzz * 25)} of 25` : 'n/a'}
-          </div>
-        </div>
-        <div className="mini-metric">
-          <div className="mini-label">Google searches vs the week before</div>
-          <div className={`mini-value ${got.trends && trend_spike > 2 ? 'text-rose-400' : got.trends && trend_spike > 1.5 ? 'text-amber-400' : 'text-slate-300'}`}>
-            {got.trends ? `${Number(trend_spike).toFixed(1)}x` : 'n/a'}
-          </div>
-        </div>
-      </div>
-
-      {/* Contrarian flag */}
-      {contrarian_flag && (
-        <div className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-semibold ${cfColor}`}>
-          {contrarian_flag === 'Squeeze Watch' && <span>💥</span>}
-          {contrarian_flag === 'Sell the Hype' && <span>💰</span>}
-          {contrarian_flag === 'Buy the Dip' && <span>📈</span>}
-          {contrarian_flag === 'Fade the Fear' && <span>🛡️</span>}
-          {contrarian_flag}
-          <span className="ml-auto text-xs font-normal opacity-70">
-            {contrarian_flag === 'Squeeze Watch' && 'Heavy short + retail hype = squeeze risk'}
-            {contrarian_flag === 'Sell the Hype' && 'Quant firms often sell into retail euphoria'}
-            {contrarian_flag === 'Buy the Dip' && 'Retail panic selling — institutions often buy'}
-            {contrarian_flag === 'Fade the Fear' && 'Oversold with fear signal — mean reversion watch'}
-          </span>
-        </div>
-      )}
-
-      <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-        Contrarian signal: when retail sentiment is extreme, quant firms often trade the opposite direction.
-        High buzz + high short interest = potential squeeze.
-      </p>
-    </div>
+      <Row label="Bullish posts on StockTwits" value={got.stocktwits ? `${Number(bull_pct ?? 0).toFixed(0)}%` : "n/a"} />
+      <Row label="New Reddit posts naming it" value={got.reddit ? `${Math.round(reddit_buzz * 25)} of 25` : "n/a"} tone={got.reddit && reddit_buzz > 0.7 ? "warn" : undefined} />
+      <Row label="Google searches against the week before" value={got.trends ? `${Number(trend_spike).toFixed(1)}x` : "n/a"} tone={got.trends && trend_spike > 1.5 ? "warn" : undefined} />
+      {flag && <Notice tone="warn" title={flag.title}>{flag.body}</Notice>}
+      <Explain label="How to read it">
+        <p>When retail sentiment is extreme, professional traders often take the other side. High interest together with high short interest can lead to a short squeeze.</p>
+      </Explain>
+    </Group>
   );
 }
 
@@ -1579,125 +1042,41 @@ export function SentimentPanel({ sentiment }: { sentiment: Sentiment }) {
 
 export function EarningsIntelPanel({ intel }: { intel: EarningsIntel }) {
   const totalGames = intel.beat_count + intel.miss_count;
-  const beatBarPct = totalGames > 0 ? (intel.beat_count / totalGames) * 100 : 50;
-
-  const ivVsHistColor = intel.options_edge > 0 ? 'text-emerald-400' : 'text-rose-400';
-  const maxHistIV = Math.max(intel.iv_implied_move ?? 0, intel.historical_avg_move ?? 0, 1);
-
-  const timingColor = intel.timing === 'AMC' ? 'bg-violet-400/20 text-violet-300 border border-violet-400/30'
-    : intel.timing === 'BMO' ? 'bg-blue-400/20 text-blue-300 border border-blue-400/30'
-    : 'bg-slate-700/50 text-slate-300 border border-slate-600/30';
-
-  const earningsRec = intel.earnings_recommendation ?? '';
-  const recColor2 = earningsRec.toLowerCase().includes('buy') ? 'text-emerald-400'
-    : earningsRec.toLowerCase().includes('avoid') || earningsRec.toLowerCase().includes('sell') ? 'text-rose-400'
-    : 'text-amber-400';
+  const play = earningsPlay(intel.earnings_recommendation);
+  const days = intel.days_to_earnings;
+  const when = intel.timing === "AMC" ? "after the close" : intel.timing === "BMO" ? "before the open" : null;
+  // options_edge is past move minus implied move (analyze.py): above zero, options cost less than its past earnings moves
+  const cheap = intel.options_edge > 0;
 
   return (
-    <div className="panel" data-testid="section-earnings-intel">
-      <div className="panel-title">
-        <Newspaper size={14} />
-        Earnings Intelligence
-        {/* Timing badge */}
-        {intel.timing && intel.timing !== 'Unknown' && (
-          <span className={`ml-2 px-2 py-0.5 rounded text-xs font-semibold ${timingColor}`}>
-            {intel.timing}
-          </span>
-        )}
-        {intel.days_to_earnings != null && intel.days_to_earnings >= 0 && intel.days_to_earnings <= 60 && (
-          <span className="ml-auto text-xs text-amber-400">⚠️ {intel.days_to_earnings}d to earnings</span>
-        )}
-        {intel.days_to_earnings != null && intel.days_to_earnings < 0 && (
-          <span className="ml-auto text-xs text-slate-500">Last earnings {Math.abs(intel.days_to_earnings)}d ago</span>
-        )}
-      </div>
-
-      {/* Beat/miss history bar */}
+    <Group title="Earnings" data-testid="section-earnings-intel"
+      meta={days != null && days >= 0 && days <= 60 ? <Figure tone="warn">in {days} {days === 1 ? "day" : "days"}{when ? `, ${when}` : ""}</Figure>
+        : days != null && days < 0 ? `last report ${Math.abs(days)} days ago` : when ?? undefined}>
       {totalGames > 0 && (
-        <div className="mb-3">
-          <div className="flex justify-between text-xs text-slate-400 mb-1">
-            <span>Beat/Miss History ({totalGames} quarters)</span>
-            <span className={intel.beat_pct >= 60 ? 'text-emerald-400' : 'text-rose-400'}>
-              {Number(intel.beat_pct ?? 0).toFixed(0)}% beat rate
-            </span>
-          </div>
-          <div className="h-3 rounded-full bg-white/10 overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${intel.beat_pct >= 60 ? 'bg-emerald-500' : intel.beat_pct >= 40 ? 'bg-amber-500' : 'bg-rose-500'}`}
-              style={{ width: `${beatBarPct}%` }}
-            />
-          </div>
-          <div className="flex justify-between text-xs text-slate-500 mt-1">
-            <span>Miss ({intel.miss_count})</span>
-            {intel.avg_surprise_pct !== 0 && (
-              <span className={intel.avg_surprise_pct > 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                Avg surprise: {intel.avg_surprise_pct > 0 ? '+' : ''}{Number(intel.avg_surprise_pct ?? 0).toFixed(1)}%
-              </span>
-            )}
-            <span>Beat ({intel.beat_count})</span>
-          </div>
+        <div className="vt-h-row">
+          <span className="vt-h-k">Beat estimates, last {totalGames} quarters</span>
+          <span className="vt-h-v">{Number(intel.beat_pct ?? 0).toFixed(0)}%<Figure tone="quiet"> {intel.beat_count} of {totalGames}</Figure></span>
+          <Meter pct={(intel.beat_count / totalGames) * 100} tone={intel.beat_pct >= 60 ? "good" : intel.beat_pct >= 40 ? undefined : "bad"} />
         </div>
       )}
-
-      {/* IV implied vs historical move comparison */}
-      {(intel.iv_implied_move != null && intel.historical_avg_move != null) && (
-        <div className="mb-3">
-          <div className="text-xs text-slate-400 mb-2">Expected Move Comparison</div>
-          {[
-            { label: 'IV Implied Move', val: intel.iv_implied_move, color: 'bg-blue-500' },
-            { label: 'Historical Avg Move', val: intel.historical_avg_move, color: 'bg-amber-500' },
-          ].map(({ label, val, color }) => (
-            <div key={label} className="cone-row">
-              <span className="cone-label">{label}</span>
-              <div className="cone-bar-track">
-                <div className={`cone-bar ${color}`} style={{ width: `${(val / maxHistIV) * 100}%` }} />
-              </div>
-              <span className="cone-value">{val.toFixed(1)}%</span>
-            </div>
-          ))}
+      {totalGames > 0 && intel.avg_surprise_pct != null && intel.avg_surprise_pct !== 0 && (
+        <Row label="Average surprise" value={`${intel.avg_surprise_pct > 0 ? "+" : ""}${Number(intel.avg_surprise_pct).toFixed(1)}%`} tone={intel.avg_surprise_pct > 0 ? "good" : "bad"} />
+      )}
+      {intel.iv_implied_move != null && intel.historical_avg_move != null && (
+        <>
+          <Row label="Move priced into options" value={`${intel.iv_implied_move.toFixed(1)}%`} />
+          <Row label="Average past move" value={`${intel.historical_avg_move.toFixed(1)}%`} />
           {intel.options_edge != null && (
-            <div className={`text-xs font-semibold mt-1.5 ${ivVsHistColor}`}>
-              Options edge: {intel.options_edge > 0 ? '+' : ''}{intel.options_edge.toFixed(1)}%
-              <span className="text-slate-500 font-normal ml-1">
-                ({intel.options_edge > 0 ? 'IV overpriced vs history — consider selling' : 'IV underpriced vs history — consider buying'})
-              </span>
-            </div>
+            <Row label="Past move minus priced move" value={`${intel.options_edge > 0 ? "+" : ""}${intel.options_edge.toFixed(1)}%`}
+              note={cheap ? "Options cost less than its past earnings moves, which favors buying them." : "Options cost more than its past earnings moves, which favors selling them."} />
           )}
-        </div>
+        </>
       )}
-
-      {/* Gap-and-hold + recommendation */}
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="mini-metric">
-          <div className="mini-label">Gap &amp; Hold Pattern</div>
-          <div className={`mini-value ${intel.gap_and_hold ? 'text-emerald-400' : 'text-slate-400'}`}>
-            {intel.gap_and_hold == null ? 'Not enough earnings history' : intel.gap_and_hold ? '✓ Yes — often holds post-earnings gap' : '✗ No — gaps tend to fade'}
-          </div>
-        </div>
-        {intel.max_drop_pct > 0 && (
-          <div className="mini-metric">
-            <div className="mini-label">Max Historical Drop</div>
-            <div className="mini-value text-rose-400">-{Number(intel.max_drop_pct ?? 0).toFixed(1)}%</div>
-          </div>
-        )}
-      </div>
-
-      {/* Earnings recommendation */}
-      {earningsRec && (
-        <div className={`mt-3 px-3 py-2 rounded-lg bg-white/[0.04] border border-white/[0.08]`}>
-          <div className="text-xs text-slate-400 mb-0.5">Earnings Play Recommendation</div>
-          <div className={`text-sm font-semibold ${recColor2}`}>{earningsRec}</div>
-        </div>
-      )}
-
-      {/* Caution flag */}
-      {intel.caution_flag && (
-        <div className="flex items-center gap-2 mt-2 text-xs text-rose-400">
-          <ShieldAlert size={12} />
-          {intel.caution_flag}
-        </div>
-      )}
-    </div>
+      <Row label="Holds its gain after a beat" value={intel.gap_and_hold == null ? "Not enough history" : intel.gap_and_hold ? "Often" : "Rarely"} />
+      {intel.max_drop_pct > 0 && <Row label="Largest past drop" value={`-${Number(intel.max_drop_pct ?? 0).toFixed(1)}%`} tone="down" />}
+      {play && <Row label="Earnings trade" value={<span style={{ fontFamily: "var(--font-body)" }}>{play}</span>} />}
+      {intel.caution_flag && <Notice tone="warn">{plainWords(intel.caution_flag)}</Notice>}
+    </Group>
   );
 }
 
@@ -1706,97 +1085,33 @@ export function EarningsIntelPanel({ intel }: { intel: EarningsIntel }) {
 // ────────────────────────────────────────────────────────────────────────────
 
 export function EdgeFactorsPanel({ ef, spot }: { ef: EdgeFactors; spot: number }) {
+  const rs = ef.relative_strength;
   return (
-    <div className="panel" data-testid="section-edge-factors">
-      <div className="panel-title">
-        <Zap size={14} />
-        Edge Factors
-        <span className="ml-auto text-xs text-slate-500">Advanced signals for higher accuracy</span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-
-        {/* Put/Call Ratio */}
-        {ef.put_call_ratio != null && (
-          <div className="mini-metric col-span-2">
-            <div className="mini-label">Put/Call Ratio (Open Interest)</div>
-            <div className={`mini-value ${
-              ef.put_call_signal === 'Extreme Fear' ? 'text-emerald-400' :
-              ef.put_call_signal === 'Extreme Greed' ? 'text-rose-400' :
-              ef.put_call_signal === 'Bearish' ? 'text-amber-400' :
-              ef.put_call_signal === 'Bullish' ? 'text-blue-400' : 'text-slate-300'
-            }`}>
-              {Number(ef.put_call_ratio).toFixed(2)} — {ef.put_call_signal}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">{ef.put_call_interp}</div>
-          </div>
-        )}
-
-        {/* Short Squeeze */}
-        {ef.squeeze_score != null && (
-          <div className="mini-metric col-span-2">
-            <div className="mini-label">Short Squeeze Score</div>
-            <div className="flex items-center gap-2 mt-1">
-              <div className="flex-1 h-2 rounded-full bg-white/10">
-                <div
-                  className={`h-full rounded-full ${ef.squeeze_score >= 70 ? 'bg-rose-500' : ef.squeeze_score >= 50 ? 'bg-amber-500' : 'bg-slate-500'}`}
-                  style={{ width: `${ef.squeeze_score}%` }}
-                />
-              </div>
-              <span className={`text-sm font-mono font-bold ${ef.squeeze_score >= 70 ? 'text-rose-400' : ef.squeeze_score >= 50 ? 'text-amber-400' : 'text-slate-400'}`}>
-                {ef.squeeze_score}/100
-              </span>
-            </div>
-            <div className="text-xs font-semibold mt-1">{ef.squeeze_signal}</div>
-            <div className="text-xs text-slate-500 mt-0.5">{ef.squeeze_desc}</div>
-          </div>
-        )}
-
-        {/* IV Crush */}
-        {ef.iv_crush_score != null && (
-          <div className="mini-metric col-span-2">
-            <div className="mini-label">IV Crush Score (Earnings)</div>
-            <div className={`mini-value ${ef.iv_crush_score >= 60 ? 'text-emerald-400' : ef.iv_crush_score >= 30 ? 'text-amber-400' : 'text-slate-300'}`}>
-              {ef.iv_crush_score}/100
-              {ef.iv_crush_pct != null && <span className="text-slate-500 ml-2 text-xs font-normal">Expected crush: {Number(ef.iv_crush_pct).toFixed(1)}%</span>}
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">{ef.iv_crush_rec}</div>
-          </div>
-        )}
-
-        {/* Gamma Pin */}
-        {ef.gamma_pin != null && (
-          <div className="mini-metric">
-            <div className="mini-label">Gamma Pin Level</div>
-            <div className="mini-value text-blue-400">${Number(ef.gamma_pin).toFixed(2)}</div>
-            <div className="text-xs text-slate-500 mt-0.5">
-              {ef.gamma_pin_dist_pct != null && `${ef.gamma_pin_dist_pct > 0 ? '+' : ''}${Number(ef.gamma_pin_dist_pct).toFixed(1)}% from spot`}
-              {ef.gamma_pin_oi != null && ` · ${(ef.gamma_pin_oi / 1000).toFixed(0)}K OI`}
-            </div>
-          </div>
-        )}
-
-        {/* Relative Strength */}
-        {ef.relative_strength != null && (
-          <div className="mini-metric">
-            <div className="mini-label">Relative Strength (20d vs SPY)</div>
-            <div className={`mini-value ${ef.relative_strength > 3 ? 'text-emerald-400' : ef.relative_strength < -3 ? 'text-rose-400' : 'text-slate-300'}`}>
-              {ef.relative_strength > 0 ? '+' : ''}{Number(ef.relative_strength).toFixed(1)}%
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">{ef.relative_strength_signal}</div>
-          </div>
-        )}
-
-      </div>
-
-      <div className="mt-3 text-xs text-slate-500 leading-relaxed">
-        <strong>P/C Ratio</strong> = Put/Call open interest ratio. High = fear (buy signal). Low = greed (sell signal).<br/>
-        <strong>Squeeze Score</strong> = probability of a short squeeze based on short float, days to cover, and sentiment.<br/>
-        <strong>IV Crush</strong> = how much IV is overpriced before earnings — sell options if high.<br/>
-        <strong>Gamma Pin</strong> = the strike price where market makers will pin the stock near expiry (highest open interest).<br/>
-        <strong>Relative Strength</strong> = how much this stock is outperforming/underperforming SPY over 20 days.
-      </div>
-    </div>
+    <Group title="Positioning" data-testid="section-edge-factors">
+      {ef.put_call_ratio != null && (
+        <Row label="Put/call ratio, open interest" value={<>{Number(ef.put_call_ratio).toFixed(2)}<Figure tone="quiet"> {plainWords(ef.put_call_signal).toLowerCase()}</Figure></>} note={plainWords(ef.put_call_interp)} />
+      )}
+      {ef.squeeze_score != null && (
+        <Row label="Short squeeze score" value={<>{ef.squeeze_score}<Figure tone="quiet"> / 100</Figure></>} tone={ef.squeeze_score >= 50 ? "warn" : undefined}
+          note={<>{plainWords(ef.squeeze_signal)}. {plainWords(ef.squeeze_desc)}</>} />
+      )}
+      {ef.iv_crush_score != null && (
+        <Row label="Volatility drop after earnings" value={<>{ef.iv_crush_score}<Figure tone="quiet"> / 100{ef.iv_crush_pct != null ? `, ${Number(ef.iv_crush_pct).toFixed(1)}% expected` : ""}</Figure></>} note={plainWords(ef.iv_crush_rec)} />
+      )}
+      {ef.gamma_pin != null && (
+        <Row label="Strike with the most open interest" value={<>${Number(ef.gamma_pin).toFixed(2)}{ef.gamma_pin_dist_pct != null && <Figure tone="quiet"> {ef.gamma_pin_dist_pct > 0 ? "+" : ""}{Number(ef.gamma_pin_dist_pct).toFixed(1)}%</Figure>}</>}
+          note={ef.gamma_pin_oi != null ? `${(ef.gamma_pin_oi / 1000).toFixed(0)}K contracts open. Prices are often drawn to it near expiry.` : undefined} />
+      )}
+      {rs != null && (
+        <Row label="Return against SPY, 20 days" value={`${rs > 0 ? "+" : ""}${Number(rs).toFixed(1)}%`} tone={rs > 3 ? "up" : rs < -3 ? "down" : undefined} note={`${plainWords(ef.relative_strength_signal)}.`} />
+      )}
+      <Explain>
+        <p><b>Put/call ratio</b>: open puts divided by open calls. Very high readings show fear and very low ones greed; contrarians trade against both.</p>
+        <p><b>Short squeeze score</b>: how likely short sellers are to be forced to buy, from short interest, days to cover and sentiment.</p>
+        <p><b>Volatility drop after earnings</b>: how far options overprice the coming report. A high score favors selling them.</p>
+        <p><b>Strike with the most open interest</b>: market makers' hedging often holds the price near it as expiry approaches.</p>
+      </Explain>
+    </Group>
   );
 }
 
@@ -1877,23 +1192,16 @@ export function useAnalyze(ticker: string | null, { enabled = true }: { enabled?
 // outside the ETF Builder section (ETFBuilderView draws its own empty state).
 export function AnalyzeEmptyState() {
   return (
-    <div className="empty-state">
-      <div className="empty-icon">
-        <BarChart2 size={32} className="opacity-40" />
-      </div>
-      <h2 className="empty-title">Analyze any stock's options</h2>
-      <p className="empty-sub">
-        Enter a ticker above to see volatility metrics, fundamental valuation,
-        volume analytics, and the top-ranked options spreads — all scored by the VRP algorithm.
-      </p>
-      <div className="feature-list">
-        <div className="feature">🌟 Full recommendation: Buy stock, sell options, leveraged ETF</div>
-        <div className="feature">📊 Volatility Risk Premium signal &amp; vol cone</div>
-        <div className="feature">📱 Retail sentiment (Reddit · StockTwits · Google Trends)</div>
-        <div className="feature">📅 Earnings intelligence: beat/miss history, AMC/BMO timing</div>
-        <div className="feature">🧠 GEX regime, RSI, MFI, Options Flow, Insider Net</div>
-        <div className="feature">🎯 Top-ranked spreads with win probability</div>
-      </div>
+    <div className="vt-h-group" data-testid="analyze-empty">
+      <h3 className="vt-h-title">Options on any US stock</h3>
+      <p className="vt-h-body">Type a symbol in the look-up box to see:</p>
+      <ul className="vt-h-list">
+        <li>A verdict: buy the stock, buy or sell options, or wait</li>
+        <li>Implied against realized volatility</li>
+        <li>Ranked spreads, each with its win chance</li>
+        <li>Dealer gamma, momentum, options flow and insider trades</li>
+        <li>Earnings history and retail sentiment</li>
+      </ul>
     </div>
   );
 }
@@ -2011,12 +1319,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
         {/* Page heading badge — changes color/text per section */}
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1rem" }}>
           <span style={{
-            fontSize: 9, padding: "3px 8px", borderRadius: 3,
-            background: `color-mix(in srgb, ${currentMeta.accent} 10%, transparent)`,
-            border: `1px solid color-mix(in srgb, ${currentMeta.accent} 25%, transparent)`,
-            color: currentMeta.accent,
-            fontFamily: "'JetBrains Mono', monospace",
-            letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 600,
+            fontSize: 12, color: "var(--text-secondary)",
           }}>
             {currentMeta.badge}
           </span>
@@ -2174,7 +1477,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
               <MetricCard
                 label="Vol Risk Premium"
                 value={data.vrp != null ? `${data.vrp > 0 ? "+" : ""}${data.vrp.toFixed(1)}%` : "—"}
-                sub={data.vrp_regime === "high" ? "Sell options ↑ (IV expensive)" : data.vrp_regime === "low" ? "Buy options ↓ (IV cheap)" : "Neutral →"}
+                sub={data.vrp_regime === "high" ? "Sell options, volatility is expensive" : data.vrp_regime === "low" ? "Buy options, volatility is cheap" : "Neutral"}
                 highlight={data.vrp_regime === "high" ? "up" : data.vrp_regime === "low" ? "down" : "neutral"}
               />
               <MetricCard
@@ -2189,7 +1492,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
               <Activity size={14} className="flex-shrink-0 mt-0.5" />
               <div style={{ flex: 1 }}>
                 <span className="font-semibold">Volatility Signal: </span>
-                {data.vrp_signal}
+                {plainWords(data.vrp_signal)}
                 <span className="text-xs ml-2 opacity-60">
                   {data.vrp != null && <>— IV vs RV spread: {data.vrp > 0 ? "+" : ""}{data.vrp.toFixed(1)}%</>}
                   {data.skew !== null && data.skew !== undefined && (
@@ -2199,7 +1502,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
                 <div className="text-xs mt-1 opacity-70">
                   {data.vrp != null && data.vrp_regime === "high" && (
                     <span>
-                      💡 <strong>Sell options</strong> — IV is inflated {data.vrp.toFixed(1)}% above realized moves.
+                      <strong>Sell options</strong> — IV is inflated {data.vrp.toFixed(1)}% above realized moves.
                       Historical win rate for selling when VRP is this high: <strong style={{color:'#30d158'}}>~65-75%</strong>.
                       <br/>
                       • <strong>Sell a Call</strong> (bearish/neutral) — ~68% profit probability at 30 delta
@@ -2213,7 +1516,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
                   )}
                   {data.vrp != null && data.vrp_regime === "low" && (
                     <span>
-                      💡 <strong>Buy options</strong> — IV is {Math.abs(data.vrp).toFixed(1)}% below realized moves. Options are underpriced.
+                      <strong>Buy options</strong> — IV is {Math.abs(data.vrp).toFixed(1)}% below realized moves. Options are underpriced.
                       Historical win rate for buying when VRP is negative: <strong style={{color:'#30d158'}}>~55-65%</strong> (with proper timing).
                       <br/>
                       • <strong>Buy a Call</strong> (bullish) — ~40-50% win rate but 2-3x reward when right
@@ -2227,7 +1530,7 @@ export default function AnalyzePage({ initialTicker, section }: AnalyzePageProps
                   )}
                   {data.vrp != null && data.vrp_regime === "neutral" && (
                     <span>
-                      💡 Options are fairly priced — no strong vol edge (VRP ~0%).
+                      Options are fairly priced — no strong vol edge (VRP ~0%).
                       Win rate is close to 50/50 for both buying and selling.
                       <br/>
                       • <strong>Buy a Call</strong> if you think stock goes up — ~45% win rate
