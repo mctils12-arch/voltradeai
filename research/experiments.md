@@ -127256,3 +127256,5 @@ COST: 61.6 MB of tiles in the repo and image; a visitor downloads only the tiles
 LIMITS: npm run visual not run here (no local browser in this container); the shipped style was looked at on the live map in the owner's Chrome.
 ROLLBACK: revert.
 STARVED: no.
+
+CI NOTE on the borders change above (2026-12-27): 13 tests of test_dtcc_trs_panel_job.py went red on that branch. The job stops at a 600 MB process peak, and under pytest the process is the whole run, whose peak had reached 616 MB. Measured on the suite up to that file: main 473 MB, this branch 466 MB here, so the borders tests did not raise it. Reproduced by holding 700 MB first (13 failed), fixed in the test helper (21 pass with the same 700 MB); the job's own 600 MB default is unchanged and now has a test.
