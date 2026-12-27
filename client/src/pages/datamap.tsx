@@ -205,6 +205,7 @@ import { AirLayer, buildAircraftInstances, pickNearestAircraft, pickNearestAircr
 import { MAX_AIR_GLIDE_SEC, AIR_GLIDE_2D_MIN_ZOOM, AIR_GLIDE_STEP_MS, glideDegPerSec, shouldGlidePerFrame } from "@/lib/air/airGlide";
 import { createPlaneMotion, retargetPlaneMotion, stepPlaneMotion, planeMotionNote, selectedPlaneCadenceMs, selectedPlaneRidesFrames, feedRowAgeMs, feedRowFixTimeSec, motionFixFromRow, type PlaneMotion, type MotionFix } from "@/lib/air/planeMotion";
 import { ownTrack, isPlaneSwitch, resetFlightReadouts } from "@/lib/air/selectedTrack";
+import { installLoadedMap } from "@/lib/loadedMap";
 import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
@@ -4696,6 +4697,9 @@ export default function DataMapPage() {
         installFastTileZoom(map as unknown as Parameters<typeof installFastTileZoom>[0]);
         (window as unknown as { __vtSourceBudget?: SourceUpdateBudget }).__vtSourceBudget = // harness seam (prod-inert, like __vtMap)
           installSourceUpdateBudget(map, { first: ["imagery", "imagery-pin"] });
+        // Once everything has loaded: a frame costs what is in view, not what is
+        // switched on (lib/loadedMap.ts).
+        installLoadedMap(map);
         // One zoom feel across the Earth base and the celestial views. No-op
         // against MapLibre 5.24 (its default is already 1/450) — it exists so
         // the two cannot drift apart silently if either side is retuned.
