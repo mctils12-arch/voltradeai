@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  drapeDrapedOnly, drawActiveLayersOnly, installLoadedMap, rememberLabelTiles, rememberTileOrder, reuseTileMasks,
+  drapeDrapedOnly, drawActiveLayersOnly, installLoadedMap, layersToDraw, rememberLabelTiles, rememberTileOrder, reuseTileMasks,
   styleActiveLayersOnly, terrainDataOnce, terrainTileMatches, tilesTouch, uploadHeightsOnce, writeChangedLabels,
 } from "./loadedMap.ts";
 
@@ -76,7 +76,7 @@ function styleRig() {
   const tiles: Record<string, Record<string, object>> = { a: { t: {} }, b: {}, c: { t: {} } };
   const mgr = (id: string) => ({ _inViewTiles: { get _tiles() { return tiles[id]; }, getAllIds: () => Object.keys(tiles[id]), getTileById: () => undefined } });
   const style = {
-    _order: ["bg", "a1", "b1", "c1", "model"],
+    _order: ["bg", "a1", "c1", "b1", "model"],
     _layers: { bg: new Layer("bg", "background"), a1: new Layer("a1", "fill", "a"), b1: new Layer("b1", "symbol", "b"), c1: new Layer("c1", "line", "c"), model: new Layer("model", "custom") } as Record<string, Layer>,
     tileManagers: { a: mgr("a"), b: mgr("b"), c: mgr("c") },
     update(p: { zoom: number }) { for (const id in this._layers) this._layers[id].recalculate(p); },
@@ -109,13 +109,64 @@ test("draw: a layer added or removed by a custom layer's draw is kept, and an er
   drawActiveLayersOnly({ painter });
   painter.act = (s) => { s._layers.d1 = new Layer("d1", "fill", "a"); s._order.push("d1"); };
   painter.render(style);
-  assert.deepEqual(style._order, ["bg", "a1", "b1", "c1", "model", "d1"]);
+  assert.deepEqual(style._order, ["bg", "a1", "c1", "b1", "model", "d1"]);
   painter.act = (s) => { s._order.splice(s._order.indexOf("a1"), 1); };
   painter.render(style);
-  assert.deepEqual(style._order, ["bg", "b1", "c1", "model", "d1"]);
+  assert.deepEqual(style._order, ["bg", "c1", "b1", "model", "d1"]);
   painter.act = () => { throw new Error("x"); };
   assert.throws(() => painter.render(style));
-  assert.deepEqual(style._order, ["bg", "b1", "c1", "model", "d1"]);
+  assert.deepEqual(style._order, ["bg", "c1", "b1", "model", "d1"]);
+});
+
+test("draw: the ground pictures keep their numbers whatever is in view", () => {
+  type L = { id: string; type: string; source?: string; isHidden?(): boolean };
+  const make = (spec: string) => { // "f:a s:b l:c" = type:source; upper case = hidden
+    const layers: Record<string, L> = {}, order: string[] = [];
+    spec.split(" ").forEach((p, i) => { const [t, src] = p.split(":"); const id = `${p}${i}`; order.push(id);
+      layers[id] = { id, type: { f: "fill", l: "line", s: "symbol", c: "circle", b: "background" }[t.toLowerCase()] as string, source: src, isHidden: () => t !== t.toLowerCase() }; });
+    return { layers, order };
+  };
+  const draped = (l: L) => l.type === "fill" || l.type === "line" || l.type === "background";
+  /** as render_to_texture.ts: a new stack where a draped layer follows one that is not */
+  const stacks = (order: string[], layers: Record<string, L>) => {
+    const out: string[][] = []; let prev = false;
+    for (const id of order) { const l = layers[id]; if (l.isHidden?.()) continue; if (draped(l)) { if (!prev) out.push([]); out[out.length - 1].push(id); } prev = draped(l); }
+    return out;
+  };
+  for (const spec of ["b f:a l:b s:c c:d", "f:a s:b f:c s:d l:e s:f", "s:a f:b s:c", "f:a S:b f:c F:d s:e l:f", "s:a c:b", "f:a l:b"]) {
+    const { layers, order } = make(spec);
+    const sources = [...new Set(order.map((id) => layers[id].source).filter(Boolean))] as string[];
+    for (let mask = 0; mask < 2 ** sources.length; mask++) {
+      const on = (l: L) => !l.source || !!(mask & (1 << sources.indexOf(l.source)));
+      const got = layersToDraw(order, layers, on as never, 4);
+      const want = stacks(order, layers), have = stacks(got, layers);
+      assert.equal(have.length, want.length, `${spec} ${mask}`);
+      want.forEach((s, i) => assert.deepEqual(have[i].filter((id) => on(layers[id])), s.filter((id) => on(layers[id])), `${spec} ${mask}`));
+      assert.deepEqual(got.filter((id) => on(layers[id])), order.filter((id) => on(layers[id])), "nothing in view is left out, order kept");
+      assert.equal(new Set(got).size, got.length);
+    }
+  }
+  const { layers, order } = make("b f:a l:b l:b l:b s:c s:c c:d");
+  assert.equal(layersToDraw(order, layers, ((l: L) => !l.source || l.source === "a") as never).length, 2, "the page's order: nothing extra");
+});
+
+test("style: a paint change out of view fades to its end, so the map can come to rest", () => {
+  const { style } = styleRig();
+  let left = 0;
+  const b1 = style._layers.b1 as unknown as { evaluated: number; recalculate(p: { zoom: number }): void; hasTransition(): boolean };
+  const own = Object.getPrototypeOf(b1).recalculate;
+  Object.setPrototypeOf(b1, Object.create(Object.getPrototypeOf(b1), { recalculate: { writable: true, value(p: { zoom: number }) { own.call(this, p); if (left) left--; } }, hasTransition: { value: () => left > 0 } }));
+  const s = style as typeof style & { _updatedPaintProps: Record<string, boolean> };
+  s._updatedPaintProps = {};
+  const stock = style.update;
+  style.update = function (p) { s._updatedPaintProps = {}; stock.call(this, p); }; // as _resetUpdates
+  styleActiveLayersOnly({ style });
+  s._updatedPaintProps = { b1: true };
+  left = 3;
+  for (let i = 0; i < 3; i++) style.update({ zoom: 4 });
+  assert.equal(left, 0);
+  style.update({ zoom: 7 });
+  assert.equal(b1.evaluated, 4, "left alone again after");
 });
 
 test("style: a layer without a tile is evaluated when it gets one, with the latest values, before it is used", () => {
@@ -447,6 +498,11 @@ test("contract with the installed maplibre-gl: the pieces these stand on", () =>
   assert.ok(at("this.style._updateSources(this.transform)") < at("this.style?._updatePlacement("));
   assert.ok(at("this.style?._updatePlacement(") < at("this.painter.render(this.style"));
   assert.match(style, /layer\.recalculate\(parameters, this\._availableImages\)/);
+  assert.match(style, /for \(const id in this\._updatedPaintProps\) \{\s*this\._layers\[id\]\.updateTransitions\(parameters\);/);
+  // C: which sources are used must not hang on an evaluation: hidden or not is set at once
+  const layer = ml("style/style_layer.ts");
+  assert.match(layer, /this\._visibilityExpression\.setValue\(value\);\s*this\.recalculateVisibility\(\);/);
+  assert.doesNotMatch(layer.slice(layer.indexOf("    recalculate(parameters"), layer.indexOf("    recalculate(parameters") + 700), /isibility\(\)|_evaluatedVisibility/);
   // D
   assert.match(ml("webgl/draw/draw_color_relief.ts"), /\.update\(\w*\.?getPixels\(\)|demTexture\.update\(/);
   // E: every change of the tiles in view goes through these three

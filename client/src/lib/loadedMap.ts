@@ -51,15 +51,16 @@ interface ManagerLike {
   _inViewTiles?: InView;
   getVisibleCoordinates?(symbolLayer?: boolean): unknown[];
 }
-interface LayerLike { id: string; type: string; source?: string; recalculate?(...args: unknown[]): void }
+interface LayerLike { id: string; type: string; source?: string; recalculate?(...args: unknown[]): void; hasTransition?(): boolean; isHidden?(zoom?: number): boolean }
 interface StyleLike {
   _order?: string[];
   _layers?: Record<string, LayerLike>;
   tileManagers?: Record<string, ManagerLike>;
+  _updatedPaintProps?: Record<string, unknown>;
   update?(...args: unknown[]): unknown;
   _updateSources?(...args: unknown[]): unknown;
 }
-interface PainterLike { render?(...args: unknown[]): unknown }
+interface PainterLike { render?(...args: unknown[]): unknown; transform?: { zoom: number } }
 interface MapLike { style?: StyleLike; painter?: PainterLike; terrain?: { tileManager?: object } | null }
 
 /** Sources with at least one tile in view, renderable or not. */
@@ -119,7 +120,39 @@ export function terrainTileMatches(manager: object | null | undefined): Restore 
   return () => { proto._getTerrainCoordsForRegularTile = stock; delete proto.__vtMatches; };
 }
 
+/** drawn into the picture of the ground when terrain is on (LAYERS_TO_TEXTURES) */
+const DRAPED = new Set(["background", "fill", "line", "raster", "hillshade", "color-relief"]);
+
 // ── B. draw the layers that have a tile in view ─────────────────────────────
+
+/**
+ * The layers to hand to the painter. With terrain on, MapLibre draws each
+ * unbroken run of draped layers into a ground picture of its own and keeps the
+ * pictures by number from frame to frame, so the number of runs must not depend
+ * on what is in view: a run with nothing in view keeps one (empty) layer. After
+ * the last draped layer that no longer matters, and with the page's layer order
+ * (all draped layers below all others) nothing extra is kept.
+ */
+export function layersToDraw(order: string[], layers: Record<string, LayerLike>, active: (l: LayerLike) => boolean, zoom?: number): string[] {
+  let last = order.length - 1;
+  while (last >= 0 && !DRAPED.has(layers[order[last]]?.type)) last--;
+  const out: string[] = [];
+  let run: boolean | null = null, kept = true, first = "";
+  const close = () => { if (!kept) out.push(first); };
+  order.forEach((id, i) => {
+    const l = layers[id];
+    if (!l) return;
+    const a = active(l);
+    if (i <= last && !l.isHidden?.(zoom)) {
+      const draped = DRAPED.has(l.type);
+      if (draped !== run) { close(); run = draped; kept = false; first = id; }
+      kept ||= a;
+    } else if (i > last && run !== null) { close(); run = null; kept = true; }
+    if (a) out.push(id);
+  });
+  close();
+  return out;
+}
 
 export function drawActiveLayersOnly(map: unknown): Restore {
   const painter = (map as MapLike | null)?.painter;
@@ -130,18 +163,17 @@ export function drawActiveLayersOnly(map: unknown): Restore {
     const order = style?._order, layers = style?._layers;
     if (!style || !order || !layers) return stock.apply(this, args);
     const inView = sourcesInView(style);
-    const active = order.filter((id) => layers[id] && isActive(layers[id], inView));
+    const active = layersToDraw(order, layers, (l) => isActive(l, inView), this.transform?.zoom);
     if (active.length === order.length) return stock.apply(this, args);
-    const n = active.length;
+    const handed = active.slice();
     style._order = active;
     try {
       return stock.apply(this, args);
     } finally {
       // a custom layer's draw may add or remove a layer: keep that, on the full list
-      if (style._order === active && active.length === n) style._order = order;
+      if (style._order === active && active.length === handed.length) style._order = order;
       else {
-        const now = new Set(style._order), before = new Set(order);
-        const given = new Set(order.filter((id) => layers[id] && isActive(layers[id], inView)));
+        const now = new Set(style._order), before = new Set(order), given = new Set(handed);
         style._order = [...order.filter((id) => now.has(id) || !given.has(id)), ...[...now].filter((id) => !before.has(id))];
       }
     }
@@ -158,6 +190,9 @@ export function styleActiveLayersOnly(map: unknown): Restore {
   if (!style || typeof stockUpdate !== "function" || typeof stockSources !== "function") return none;
   let last: unknown[] | null = null; // recalculate's arguments of the last style update
   const behind = new Set<string>();
+  // a paint change fades in over a moment and MapLibre keeps drawing until every
+  // fade has been evaluated to its end, in view or not
+  const fading = new Set<string>();
   // while style.update runs, a layer without a tile only notes that it is behind
   const later = function (this: LayerLike, ...args: unknown[]): void { last = args; behind.add(this.id); };
   const catchUp = (s: StyleLike) => {
@@ -174,10 +209,11 @@ export function styleActiveLayersOnly(map: unknown): Restore {
     const layers = this._layers ?? {};
     const inView = sourcesInView(this);
     const skipped: LayerLike[] = [];
+    for (const id in this._updatedPaintProps) fading.add(id);
     for (const id in layers) {
       const l = layers[id] as LayerLike & { paint?: unknown };
       // never evaluated yet (no paint): evaluate it once, other code may read it
-      if (isActive(l, inView) || l.paint === undefined || typeof l.recalculate !== "function") { behind.delete(id); continue; }
+      if (isActive(l, inView) || fading.has(id) || l.paint === undefined || typeof l.recalculate !== "function") { behind.delete(id); continue; }
       l.recalculate = later;
       skipped.push(l);
     }
@@ -185,6 +221,7 @@ export function styleActiveLayersOnly(map: unknown): Restore {
       return stockUpdate.apply(this, args);
     } finally {
       for (const l of skipped) delete l.recalculate; // back to the class's own
+      for (const id of fading) if (!layers[id]?.hasTransition?.()) fading.delete(id);
     }
   };
   const sources = function (this: StyleLike, ...args: unknown[]): unknown {
@@ -404,7 +441,6 @@ export function reuseTileMasks(painter: unknown): Restore {
 // ── J. the ground picture is prepared from the sources it is made of ────────
 
 interface DrapeLike { prepareForRender?(style: StyleLike, zoom: number): void }
-const DRAPED = new Set(["background", "fill", "line", "raster", "hillshade", "color-relief"]);
 
 /** J: with terrain on, fills, lines and pictures are drawn into a picture of the
  *  ground. Each frame MapLibre sorts every tile of every source into the ground
