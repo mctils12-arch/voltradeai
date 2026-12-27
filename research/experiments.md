@@ -127254,3 +127254,28 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 (owner session, 17:30 ET) [REPAIR] — US planes minutes old on the zoomed-out map: adsb.fi refused us at half its own limit. One send lane per provider, one shared backoff, and empty ocean asked less often (v1.0.1806; draft, `manual-review`)
+TERRITORY: T-DATACORE (server/providers/aircraft/lane.ts and backoff.ts new; sweepFailover.ts, trackedBackup.ts, coverageGapFill.ts, aircraftTiling.ts, aircraftViewportRoute.ts, globalSweep.ts SweepScheduler options, providers/aircraft/{health,budget,adsbfi}.ts; tests) + shared (package.json, research/*). No open PR touches these files. Nothing of the bot's is touched.
+MEASURED ON PRODUCTION (2026-12-27, 21:50Z, 16 min after a restart, zoomed-out map in use): adsb.fi asked 38 times by the sweep failover, 29 answered, 9 refused (429). Of 7,314 aircraft over the US, median age 29 s, 10% older than 487 s, 958 older than 5 min; anything older than 10 min has already been dropped, so the picture is kinder than the feed.
+CAUSE (inferred from the logs; adsb.fi does not say why it refuses):
+1. NOT VOLUME. The failover sends about 27 a minute at most, the tracked backup 2 to 6. The published limit is 60. NOT RELEASES either: the first refusal of the day (19:11:18Z) came 12 s after the zoomed-out sweep started and 51 min before the first release; the same refusals are in the logs of 2026-12-25.
+2. SPACING. The shared budget (2026-12-06) hands out turns 1,112 ms apart, which is when a request may be sent, not when it arrives. A new connection (the backup's request every 30 s always opens one) or a stalled event loop delays one request and not the next. The refusals came within about 1 s of another path's answered request.
+3. LOCKSTEP. Each path backed off alone for 30, 60, 120, 240 s: whole multiples of the backup's 30 s tick, so a refused sweep came back right behind the backup's next request and was refused again.
+4. EMPTY OCEAN. In the sweep's own order every disc is visited at least every 45 min. About 620 of the 717 discs hold no aircraft, and that alone takes about half the requests.
+CHANGE: (a) lane.ts: every path sends through one lane per provider; a request leaves only 1,050 ms after the ANSWER to the one before, so arrivals are at least that far apart whatever happens in between. (b) a 429, 503, 401 or 403 on any path holds all paths (30 s doubling to 15 min, Retry-After in full, 401/403 30 min), up to 20% longer at random; the first success ends it. (c) the failover's order: weight of an empty disc 1 (was 4), and a disc whose last answer was empty may wait 3 h (was 45 min). The adsb.lol sweep's order is unchanged.
+NOT DONE: no change of address or identity, no second way in, no higher rate: the failover's ceiling stays 0.5 a second.
+REPLAY (server/providerLaneReplay.ts: the real failover, backup and viewport chain on a virtual clock against a provider that refuses anything under 1 s apart; aircraft placed as production had them; 4 h; ages from hour 1 on, weighted by aircraft):
+| | requests | refused | US median / 90% / 99% age | elsewhere median / 90% |
+| before | 5,934 | 69 | 122 / 266 / 552 s | 246 / 1,059 s |
+| lane only | 6,623 | 0 | 105 / 212 / 357 s | 221 / 954 s |
+| lane + order | 6,623 | 0 | 71 / 143 / 248 s | 149 / 777 s |
+The replay is milder than production was (1% refused against 24%), so its "before" is not the live "before". Ages there are time since the disc was asked; production's are the aircraft's own.
+WHAT WOULD SHOW THIS WRONG: checks.aircraft_providers.lanes.adsbfi.refused still growing on production with the zoomed-out map open. Then the refusals are not about spacing (an address shared with someone else, or a limit that is not published) and the next step is to ask adsb.fi, not to tune.
+PRIOR: P(refusals fall below 1% of requests) 0.8; P(90% of US aircraft under 200 s old after 30 min of use) 0.65.
+MEASURE AFTER RELEASE: that counter, and the US ages, 30 min after the zoomed-out map is opened, against the numbers above.
+WHEN HE CHARGES: adsb.fi's terms forbid commercial use, so none of this survives billing. For the US the free candidate is the FAA's SWIM feed, already connected here for flight plans: the FAA's users forum briefing of 2023-09 calls selling apps based on it "a valid usage"; the FAA says there is no charge for the data; the guideline of 2024-09 asks that it never be used for operating the airspace or as the only source for safety, police or court matters, and caps use at 200 GB a day. Not read: the access agreement itself. Not built: its positions are not drawn on the map.
+FILED: adsb.fi's README calls /v2/lat/lon/dist deprecated; the four paths still use it (wishlist).
+REGRESSION TESTS: server/aircraftProviderLane.test.ts, 10 new. server/aircraftProviderRegistry.test.ts: the list of files in the registry folder gains the two new ones.
+ROLLBACK: revert. SWEEP_FAILOVER_ENABLED=0 still stops the failover alone.
+STARVED: no.

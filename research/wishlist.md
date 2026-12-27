@@ -5868,3 +5868,6 @@ PROPOSED FIX (its own PR, draft + `manual-review`; billing.ts is a FROZEN PATH a
 - AFTER, option B: split billing.ts into `registerBillingWebhook(app)` (stays where it is) and `registerBillingRoutes(app)` (called after the parsers). Cleaner; touches index.ts as well.
 - Either way: a test that mounts the app in index.ts's real order and requires 200 for a signed-in status call and a JSON `plan` that is honoured.
 RECOMMENDATION: option A. One file, and it cannot be undone by someone reordering index.ts later.
+
+## 2026-12-27 — adsb.fi's disc endpoint moves to /v3 [T-DATACORE] [data]
+adsb.fi's README marks `/v2/lat/{lat}/lon/{lon}/dist/{nm}` as deprecated in favour of `/v3/lat/{lat}/lon/{lon}/dist/{nm}`. Our disc requests (server/coverageGapFill.ts `adsbFiDiscUrl`, server/aircraftViewportRoute.ts) still use /v2, which answers today. Before switching: one request to each for the same disc, and compare the list's key (`aircraft` against `ac`), the units of `now` and the row fields that mapPointAircraft reads. Its own PR.
