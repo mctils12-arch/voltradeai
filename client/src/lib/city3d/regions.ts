@@ -12,6 +12,16 @@ export const REGIONS: readonly Region[] = [{
   about: "The Netherlands. Building shapes, roofs and heights: 3DBAG by tudelft3d and 3DGI. Roof photos: Beeldmateriaal.nl. Trees and ground: AHN laser scan. Wall colors and windows are estimated. Detail adjusts to this device.",
 }];
 
+const OPEN = "Outlines, heights and setbacks: Overture Maps, mostly from OpenStreetMap contributors. Wall colors and windows are estimated, roofs are plain. Detail adjusts to this device.";
+/** Places built from open outlines and served with the site (scripts/city3d/open_buildings.py): what the settings row says there. */
+export const PLACES: readonly Pick<Region, "box" | "about">[] = [
+  { box: [9645, 12_300, 9657, 12_324], about: `New York. ${OPEN}` },
+  { box: [16_364, 10_889, 16_385, 10_902], about: `London. About half the heights are typical ones for the area, not measured. ${OPEN}` },
+];
+export function placeAbout(x: number, y: number): string {
+  return PLACES.find(({ box: [w, n, e, s] }) => x >= w && x <= e && y >= n && y <= s)?.about ?? "";
+}
+
 const CELL = 64, KEEP = 9, RETRY_MS = 30_000, ABSENT_MS = 600_000;
 type Tiles = GridIndex["tiles"];
 interface Piece { keys: string[]; used: number }

@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""3D city tiles for a place with no laser scan or roof photo of its own: the Overture Maps buildings.
+
+    python3 open_buildings.py PLACE --cache FOLDER [--out ../../client/public/city3d]
+
+Outlines, parts (setbacks, spires) and heights come from Overture's buildings theme, which is mostly OpenStreetMap
+(ODbL, share-alike), so every building goes into the "o" files, apart from other areas' own data. No roof photos and
+no trees: roofs are drawn plain. Ground: Terrain Tiles on AWS. Same file format as build.py (read by meshTile.ts).
+Needs numpy, scipy, pillow, shapely, pyarrow.
+"""
+import argparse
+import collections
+import colorsys
+import gzip
+import hashlib
+import json
+import math
+import os
+import struct
+import urllib.request
+
+import numpy as np
+import shapely
+import shapely.affinity
+from scipy import ndimage as ndi
+from scipy.spatial import cKDTree
+from shapely.geometry import Polygon
+
+RELEASE = "2026-12-16.0"
+BUCKET = "overturemaps-us-west-2"
+DEM = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+RR, ZN, NG = 20037508.342789244, 2 ** 15, 33
+FLOOR_M, BURY_M = 3.3, 3.0
+# west, south, east, north; pal: wall colours by height class
+PLACES = {
+    "new-york": {
+        "box": (-74.03, 40.68, -73.90, 40.88),
+        "low": ["#8c4a3a", "#9b5f4a", "#7d5344", "#b08d72", "#a7785e", "#c2b29a", "#8a6a58", "#b9a58c"],
+        "mid": ["#a8755c", "#b89f84", "#c9bba4", "#9a5e4a", "#bfae98", "#8f7a68", "#d0c6b4", "#a48b76"],
+        "tall": ["#b7b0a3", "#a9b4bd", "#c9c2b4", "#8fa0ae", "#9f968a", "#b9c4cb", "#d2cbbd", "#7f93a4"],
+    },
+    "london": {
+        "box": (-0.21, 51.465, 0.02, 51.55),
+        "low": ["#b59a72", "#a98c66", "#c4ae8a", "#9a5f4a", "#8f5946", "#e2dccf", "#d8cfbd", "#a67d60"],
+        "mid": ["#b8a285", "#a06a54", "#cfc4b0", "#d9d2c4", "#a8a49c", "#b39271", "#c5bcae", "#8f8a84"],
+        "tall": ["#9fb0bd", "#b4c0c8", "#8a9cab", "#c3c4c0", "#a7aeb2", "#7f94a6", "#cbc7bd", "#93a7b5"],
+    },
+}
+NAMED = {"white": "#ffffff", "black": "#222222", "grey": "#8c8c8c", "gray": "#8c8c8c", "red": "#a04438", "brown": "#7a5540", "beige": "#d9ccb0",
+         "yellow": "#c8b070", "blue": "#6f8ca8", "green": "#6f8a74", "silver": "#b8bec2", "tan": "#c8b08c", "orange": "#b87848"}
+MATERIAL = {"brick": "#9b5f4a", "stone": "#c9bfa9", "limestone": "#cdc3ae", "sandstone": "#c2a47c", "concrete": "#b0aca4", "plaster": "#dcd5c6",
+            "metal": "#a9b2b8", "wood": "#a98b66", "glass": "#8ea6b8", "marble": "#e0dcd2"}
+
+
+def mx(lng):
+    return RR * lng / 180
+
+
+def my(lat):
+    return RR / math.pi * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+
+
+def rgb(s):
+    """'#a04438' or a plain colour name as three numbers, else None; pulled in from pure white, black and neon."""
+    s = NAMED.get((s or "").strip().lower(), (s or "").strip())
+    if len(s) == 4 and s[0] == "#":
+        s = "#" + "".join(c * 2 for c in s[1:])
+    try:
+        c = [int(s[i:i + 2], 16) for i in (1, 3, 5)] if s[:1] == "#" and len(s) == 7 else None
+    except ValueError:
+        return None
+    if not c:
+        return None
+    h, l, a = colorsys.rgb_to_hls(*[v / 255 for v in c])
+    return [round(v * 255) for v in colorsys.hls_to_rgb(h, min(max(l, .22), .88), min(a, .5))]
+
+
+def height_of(r):
+    """(metres, how it is known) of one row: its height, else its floors, else (None, 'guess')."""
+    h, n = r.get("height"), r.get("num_floors")
+    if h and 1.5 <= h <= 900:
+        return float(h), "height"
+    if n and 0 < n <= 200:
+        return n * FLOOR_M + 1.0, "floors"
+    return None, "guess"
+
+
+def size_class(area):
+    return 0 if area < 40 else 1 if area < 160 else 2 if area < 700 else 3
+
+
+def guess_heights(xy, area, known):
+    """The typical height of the eight nearest known buildings of the same size class (within 400 m), else of that class."""
+    out, cls = np.array([math.nan if k is None else k for k in known], float), np.array([size_class(a) for a in area])
+    for c in range(4):
+        have, want = (cls == c) & ~np.isnan(out), (cls == c) & np.isnan(out)
+        if not want.any():
+            continue
+        plain = float(np.median(out[have])) if have.any() else (2.8, 7.0, 9.0, 10.0)[c]
+        if have.sum() < 8:
+            out[want] = plain
+            continue
+        d, i = cKDTree(xy[have]).query(xy[want], k=8, distance_upper_bound=400)
+        v = np.append(out[have], math.nan)[i]
+        n = (~np.isnan(v)).sum(1)
+        with np.errstate(all="ignore"):
+            near = np.array([np.nanmedian(q) if k >= 3 else plain for q, k in zip(v, n)])
+        out[want] = near
+    return out
+
+
+def polys(g):
+    return [p for p in (g.geoms if g.geom_type == "MultiPolygon" else [g] if g.geom_type == "Polygon" else []) if p.area > 4]
+
+
+def slices(p, z0, z1, shape, roof_h):
+    """[(outline, bottom, top, ridge)]: a pointed or round roof as a stack of shrinking steps, a gable as a ridge, the rest flat."""
+    n = len(p.exterior.coords) - 1
+    if shape in ("pyramidal", "dome", "round", "onion", "cone") and not p.interiors:
+        b = p.bounds
+        r = roof_h or min((b[2] - b[0] + b[3] - b[1]) / 4, (z1 - z0) * .5)
+        r = min(r, z1 - z0)
+        if r > 1.2:
+            steps, e, c, out = min(8, max(3, int(r / 2.5))), z1 - r, p.centroid, []
+            if e - z0 > .3:
+                out.append((p, z0, e, 0))
+            for k in range(steps):
+                t = (k + .5) / steps
+                s = 1 - t if shape in ("pyramidal", "cone") else math.sqrt(1 - t * t)
+                out.append((shapely.affinity.scale(p, s, s, origin=c), max(z0, e + r * k / steps), e + r * (k + 1) / steps, 0))
+            return out
+    if shape == "gabled" and n == 4 and not p.interiors and z1 < 40:
+        r = min(roof_h or 2.5, z1 - z0 - 1.5)
+        c = np.asarray(p.exterior.coords)[:-1]
+        if r > .8 and p.area / max(p.minimum_rotated_rectangle.area, 1) > .9:
+            if math.dist(c[0], c[1]) < math.dist(c[1], c[2]):
+                c = np.roll(c, -1, 0)
+            return [(Polygon(c), z0, z1 - r, z1)]
+    return [(p, z0, z1, 0)]
+
+
+def look(pal, r, h, area, q):
+    """Wall colour, glass share, glass colour and window style: the source's own colour or material when it has one, else estimated."""
+    mat = (r.get("facade_material") or "").lower()
+    own = rgb(r.get("facade_color")) or rgb(MATERIAL.get(mat))
+    era = 0 if h < 24 else 1 if h < 80 or q % 3 == 0 else 2
+    if mat == "glass":
+        era = 2
+    if size_class(area) == 0 and h < 5:
+        era = 3
+    if r.get("subtype") in ("industrial", "transportation") and h < 20:
+        era = 3
+    c = np.array(own or rgb(pal["low" if h < 24 else "mid" if h < 80 else "tall"][q % 8]), float)
+    c = np.clip(c + ((q >> 8) % 17 - 8), 0, 255)
+    share = {0: .28, 1: .42, 2: .78 if mat == "glass" or q % 2 else .58, 3: 0}[era]
+    return c, share, ((78, 86, 94), (88, 98, 106), (100, 126, 146), (90, 96, 100))[era], era, (q >> 16) % 256
+
+
+def pack(rec, ground, units_per_m):
+    n = len(rec)
+    z, u, lens, pts = np.zeros((4, n), "<i2"), np.zeros((n, 10), "u1"), [], []
+    for i, (z0, z1, zr, g, (c, share, glass, style, seed), rings) in enumerate(rec):
+        z[:, i] = [round(v * 10) for v in (z0, z1, zr, g)]
+        u[i] = [*c.astype(int), round(share * 255), *glass, style, seed, len(rings)]
+        for r in rings:
+            lens.append(len(r))
+            pts.append(r)
+    q = np.vstack(pts).astype("<i2")
+    return gzip.compress(struct.pack("<4sHHdIII", b"VTB2", NG, 0, units_per_m, n, len(lens), len(q)) + np.round(ground * 10).astype("<i2").tobytes()
+                         + z.tobytes() + u.T.tobytes() + np.array(lens, "<u2").tobytes() + q[:, 0].tobytes() + q[:, 1].tobytes(), 9, mtime=0)
+
+
+def read_rows(place, cache):
+    """(buildings, parts) of the place's box, as lists of dicts; read once from Overture's public bucket, then from `cache`."""
+    import pyarrow.compute as pc
+    import pyarrow.dataset as ds
+    import pyarrow.parquet as pq
+    from pyarrow import fs
+    west, south, east, north = PLACES[place]["box"]
+    out = []
+    for kind in ("building", "building_part"):
+        path = os.path.join(cache, f"{place}_{kind}_{RELEASE}.parquet")
+        if not os.path.exists(path):
+            d = ds.dataset(f"{BUCKET}/release/{RELEASE}/theme=buildings/type={kind}/", filesystem=fs.S3FileSystem(anonymous=True, region="us-west-2"), format="parquet")
+            f = (pc.field("bbox", "xmin") < east) & (pc.field("bbox", "xmax") > west) & (pc.field("bbox", "ymin") < north) & (pc.field("bbox", "ymax") > south)
+            want = ["id", "geometry", "height", "num_floors", "min_height", "min_floor", "is_underground", "facade_color", "facade_material", "roof_shape", "roof_height",
+                    "subtype", "class", "has_parts", "building_id", "sources"]
+            pq.write_table(d.to_table(columns=[c for c in want if c in d.schema.names], filter=f), path + ".part")
+            os.replace(path + ".part", path)
+        out.append(pq.read_table(path).to_pylist())
+    return out
+
+
+def dem(cache, x, y, z=14):
+    path = os.path.join(cache, f"dem_{z}_{x}_{y}.png")
+    if not os.path.exists(path):
+        with urllib.request.urlopen(DEM.format(z=z, x=x, y=y), timeout=60) as r:
+            data = r.read()
+        with open(path + ".part", "wb") as f:
+            f.write(data)
+        os.replace(path + ".part", path)
+    from PIL import Image
+    a = np.asarray(Image.open(path).convert("RGB"), float)
+    return a[..., 0] * 256 + a[..., 1] + a[..., 2] / 256 - 32768
+
+
+def ground_grid(cache, tx, ty):
+    """The tile's NG x NG ground, south row first, from the z14 tiles around it, smoothed over about 25 m."""
+    x, y = tx // 2, ty // 2
+    m = np.block([[dem(cache, x + i, y + j) for i in (-1, 0, 1)] for j in (-1, 0, 1)])
+    m = ndi.gaussian_filter(ndi.median_filter(m, 5), 1.5)
+    u = np.linspace(0, 128, NG)
+    gx, gy = np.meshgrid(256 + (tx % 2) * 128 + u - .5, 256 + (ty % 2) * 128 + (128 - u) - .5)
+    return ndi.map_coordinates(m, [gy, gx], order=1)
+
+
+def shapes(buildings, parts):
+    """One entry per building: its row, its outline and what to draw [(row, outline, bottom, top)], with heights filled in."""
+    by = collections.defaultdict(list)
+    for p in parts:
+        if not p.get("is_underground"):
+            by[p["building_id"]].append(p)
+    rows = [b for b in buildings if not b.get("is_underground")]
+    geo = [shapely.make_valid(shapely.from_wkb(b["geometry"])) for b in rows]
+    to_m = lambda a: np.column_stack([RR * a[:, 0] / 180, RR / math.pi * np.log(np.tan(np.pi / 4 + np.radians(a[:, 1]) / 2))])  # noqa: E731
+    out, how = [], collections.Counter()
+    k = math.cos(math.radians(float(np.median([g.centroid.y for g in geo[:2000]]))))
+    flat = [shapely.transform(g, to_m) for g in geo]
+    known = [height_of(b) for b in rows]
+    for i, b in enumerate(rows):  # a building known only by its parts is as tall as the tallest
+        tops = [h for h, _ in map(height_of, by.get(b["id"], [])) if h]
+        if known[i][0] is None and tops:
+            known[i] = (max(tops), "height")
+    h = guess_heights(np.array([[g.centroid.x * k, g.centroid.y * k] for g in flat]), [g.area * k * k for g in flat], [a for a, _ in known])
+    for i, b in enumerate(rows):
+        how[known[i][1]] += 1
+        ps, draw, low = by.get(b["id"], []), [], []
+        for p in ps:
+            top = height_of(p)[0] or h[i]
+            z0 = p.get("min_height") or (p.get("min_floor") or 0) * FLOOR_M
+            if top - z0 > .3:
+                g = shapely.transform(shapely.make_valid(shapely.from_wkb(p["geometry"])), to_m)
+                draw.append(({**b, **{q: v for q, v in p.items() if v is not None}}, g, z0, top))
+                if z0 < 1:
+                    low.append((g, top))
+        covered = shapely.union_all([g for g, _ in low]).intersection(flat[i]).area / max(flat[i].area, 1) if low else 0
+        if covered < .75:  # the parts leave a gap: the whole outline up to the lowest of them fills it
+            draw.append((b, flat[i], b.get("min_height") or 0, min([h[i]] + [t for _, t in low])))
+        out.append((b, flat[i], draw))
+    return out, how, k
+
+
+def build(place, cache, only=None):
+    """{tile key: (file bytes, buildings)} and how the heights are known."""
+    cfg = PLACES[place]
+    west, south, east, north = cfg["box"]
+    tw = 2 * RR / ZN
+    x0, x1 = int((mx(west) + RR) // tw), int((mx(east) + RR) // tw)
+    y0, y1 = int((RR - my(north)) // tw), int((RR - my(south)) // tw)
+    items, how, _ = shapes(*read_rows(place, cache))
+    tiles, counts = collections.defaultdict(list), collections.Counter()
+    for it in items:
+        c = it[1].centroid
+        key = (int((c.x + RR) // tw), int((RR - c.y) // tw))
+        if x0 <= key[0] <= x1 and y0 <= key[1] <= y1:
+            tiles[key].append(it)
+    out = {}
+    for (tx, ty), its in sorted(tiles.items()):
+        midx, midy = -RR + (tx + .5) * tw, RR - (ty + .5) * tw
+        k = 1 / math.cos(math.atan(math.sinh(midy * math.pi / RR)))  # mercator metres in one real metre here
+        g = ground_grid(cache, tx, ty)
+        rec = []
+        at = lambda x, y: float(ndi.map_coordinates(g, [[min(max((y - midy) / tw + .5, 0), 1) * (NG - 1)], [min(max((x - midx) / tw + .5, 0), 1) * (NG - 1)]], order=1)[0])  # noqa: E731,B023
+        for b, whole, draw in its:
+            q = int(hashlib.md5(b["id"].encode()).hexdigest()[:8], 16)
+            c, bb = whole.centroid, whole.bounds
+            gr = at(c.x, c.y)
+            relief = min(15, max(0, gr - min(at(bb[i], bb[j]) for i in (0, 2) for j in (1, 3))))
+            top = max(d[3] for d in draw)
+            for r, geom, z0, z1 in draw:
+                face = look(cfg, r, top, whole.area / k / k, q)
+                for p in polys(shapely.affinity.affine_transform(geom, [1 / k, 0, 0, 1 / k, -midx / k, -midy / k])):
+                    p = shapely.geometry.polygon.orient(p.simplify(.25))
+                    for s, a, e, ridge in slices(p, z0, z1, r.get("roof_shape"), r.get("roof_height")):
+                        rings = [np.round(np.asarray(o.coords)[:-1] * 32).astype(int) for o in [s.exterior, *[o for o in s.interiors if Polygon(o).area > 6]]]
+                        if e - a > .2 and len(rings) < 256 and all(3 <= len(o) < 65536 and abs(o).max() < 32000 for o in rings):
+                            rec.append((a if a > .5 else -BURY_M - relief, e, ridge, gr, face, rings))
+        if rec:
+            out[f"{tx}/{ty}"] = (pack(rec, g, k / (2 * RR)), len(rec))
+            counts["buildings"] += len(its)
+    return out, how, counts
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("place", choices=sorted(PLACES))
+    ap.add_argument("--cache", required=True)
+    ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "client", "public", "city3d"))
+    args = ap.parse_args()
+    os.makedirs(args.cache, exist_ok=True)
+    tiles, how, counts = build(args.place, args.cache)
+    path = os.path.join(args.out, "index.json")
+    with open(path) as f:
+        index = json.load(f)
+    for key, (data, n) in tiles.items():
+        kept = index["tiles"].setdefault(key, {})
+        if set(kept) - {"o"}:
+            raise SystemExit(f"{key} already holds another area's files")
+        name = f"{key.replace('/', '_')}_o-{hashlib.sha256(data).hexdigest()[:10]}.bin"
+        if kept.get("o") and kept["o"][0] != name and os.path.exists(os.path.join(args.out, kept["o"][0])):
+            os.remove(os.path.join(args.out, kept["o"][0]))
+        with open(os.path.join(args.out, name), "wb") as f:
+            f.write(data)
+        kept["o"] = [name, n, len(data)]
+    with open(path, "w") as f:
+        json.dump(index, f, separators=(",", ":"))
+    print(json.dumps({"place": args.place, "tiles": len(tiles), "buildings": counts["buildings"], "shapes": sum(n for _, n in tiles.values()),
+                      "bytes": sum(len(d) for d, _ in tiles.values()), "heights_in_box": how}))
+
+
+if __name__ == "__main__":
+    main()

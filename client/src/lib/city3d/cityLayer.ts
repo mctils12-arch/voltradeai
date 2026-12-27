@@ -14,7 +14,7 @@ import { originAt } from "./camera.ts";
 import type { CityRender, Drawn } from "./cityRender.ts";
 import { gunzip } from "./meshTile.ts";
 import { Governor } from "./quality.ts";
-import { RegionTiles } from "./regions.ts";
+import { placeAbout, RegionTiles } from "./regions.ts";
 import { buildAnyMesh } from "./solidTile.ts";
 import type { TreeRender } from "./treeRender.ts";
 import { growTrees, gzip, parseTrees } from "./treeTile.ts";
@@ -106,7 +106,7 @@ export class CityLayer implements CustomLayerInterface {
     const c = this.map.getCenter(), at = originAt(c.lng, c.lat), q = STEPS[this.governor.step];
     const tx = Math.floor(at.x * 2 ** TILE_Z), ty = Math.floor(at.y * 2 ** TILE_Z);
     this.regions?.step(tx, ty, Math.ceil(q.radiusM * at.unitsPerM * 2 ** TILE_Z) + 1, this.clock).catch((e: unknown) => { this.error = `part of the 3D city list did not load (${e instanceof Error ? e.message : String(e)})`; this.say(); });
-    this.about = this.regions?.here(tx, ty)?.about ?? "";
+    this.about = this.regions?.here(tx, ty)?.about ?? placeAbout(tx, ty);
     const list = wanted(this.index, { x: at.x, y: at.y, zoom, unitsPerM: at.unitsPerM, mercToClip: this.matrix ?? undefined }, q);
     if (!this.draw) { if (list.length) void this.startDraw(at); return; }
     this.exag = this.map.getTerrain()?.exaggeration ?? 0;
