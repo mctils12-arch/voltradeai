@@ -12746,6 +12746,8 @@ async function main() {
         { c: "D", id: "BED", icao: "KBED", n: "BEDFORD CLASS D", city: "BEDFORD", st: "MA", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 2600, tni: true }, h: "NOTAM", oid: 40, r: [sq(42.47, -71.29, 0.04)] },
         // Class E to the surface, ceiling "to the overlying airspace": outlined (dashed), never a column (2026-12-25)
         { c: "E", et: "E2", id: "OWD", icao: "KOWD", n: "NORWOOD CLASS E2", city: "NORWOOD", st: "MA", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", oid: 41, r: [sq(42.19, -71.17, 0.04)] },
+        // a Class E transition area, 700 ft above a ground the builder read (10 m median): a sheet at 223 m, no walls (2026-12-26)
+        { c: "E", et: "E5", n: "NORWOOD CLASS E5", city: "NORWOOD", st: "MA", lo: { ref: "AGL", ft: 700, g: 10, gmin: 2, gmax: 60, gn: 60 }, hi: { ref: "OVL" }, h: "H24", oid: 42, r: [sq(42.19, -71.17, 0.12)] },
       ],
     };
     let useFixture = true;
@@ -12782,12 +12784,14 @@ async function main() {
       let source = null;
       try { source = !!m.getSource("class-airspace"); } catch {}
       const cols = c ? c.getColumns() : [];
-      return { layer, seam: !!c, source, solid: has("class-airspace-line-bc"), dashed: has("class-airspace-line-d"),
+      return { layer, seam: !!c, source, solid: has("class-airspace-line-bc"), dashed: has("class-airspace-line-d"), transition: has("class-airspace-line-e5"),
+               sheets: c ? c.getResult().sheets : null, sheetKinds: cols.filter((x) => x.sheet).map((x) => x.sheet),
                columns: cols.length, heights: cols.slice(0, 5).map((x) => [Math.round(x.floorM), Math.round(x.ceilM)]),
                top: c && cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null, floor: c && cols[0] ? c.screenPointAt(0, cols[0].floorM) : null,
                alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
                outlined: c ? c.getResult().outlinedOnly : null,
-               eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })() };
+               eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
+               tOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
     });
     const view = (lat = 42.1) => page.evaluate((la) => window.__vtMap.jumpTo({ center: [-71.0, la], zoom: 8.6, pitch: 60, bearing: 0 }), lat);
     const row = () => page.evaluate(() => (document.querySelector('[data-vt-layer="class_airspace"]')?.textContent || "").replace(/\s+/g, " "));
@@ -12834,11 +12838,15 @@ async function main() {
       for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); st = await state(); if (st.layer && st.columns && st.top && st.alpha > 0.5) break; }
       caInfo.on = { layer: st?.layer, columns: st?.columns, heights: st?.heights, solid: st?.solid, dashed: st?.dashed, top: st?.top, floor: st?.floor };
       if (st?.layer !== "custom") fail(`the map holds ${JSON.stringify(st?.layer)} (one custom layer)`);
-      if (st?.columns !== 3) fail(`${st?.columns} columns from the fixture (want 3: the Class E area is outlined, not raised)`);
+      if (st?.columns !== 4) fail(`${st?.columns} columns from the fixture (want 4: 3 shelves + 1 transition-area sheet; the Class E surface area is outlined, not raised)`);
+      caInfo.on.sheets = st?.sheets; caInfo.on.transition = st?.transition; caInfo.on.tOutline = st?.tOutline;
+      if (st?.sheets !== 1 || JSON.stringify(st?.sheetKinds) !== JSON.stringify(["700"])) fail(`sheets ${st?.sheets} ${JSON.stringify(st?.sheetKinds)} (want 1, kind 700)`);
+      if (!st?.transition) fail("the transition-area outline layer is missing");
+      if (!(st?.tOutline > 0)) fail("the transition area has no outline in the source");
       caInfo.on.outlined = st?.outlined; caInfo.on.eOutline = st?.eOutline;
       if (st?.outlined !== 1) fail(`${st?.outlined} Class E areas outlined (want 1)`);
       if (!(st?.eOutline > 0)) fail("the Class E surface area has no outline in the source");
-      if (JSON.stringify(st?.heights) !== JSON.stringify([[0, 2134], [610, 2134], [0, 792]])) fail(`the columns stand at ${JSON.stringify(st?.heights)} m, not the FAA's published limits`);
+      if (JSON.stringify(st?.heights) !== JSON.stringify([[0, 2134], [610, 2134], [0, 792], [223, 253]])) fail(`the columns stand at ${JSON.stringify(st?.heights)} m, not the FAA's published limits (the sheet at the read ground + 700 ft)`);
       if (!st?.solid || !st?.dashed) fail("an outline layer is missing");
       if (!st?.top || !st?.floor) fail("the core's top or floor did not project on screen");
       else if (!(st.floor.y - st.top.y > 8)) fail(`tilted, the core's ceiling is not drawn above its floor (top y ${Math.round(st.top.y)}, floor y ${Math.round(st.floor.y)})`);
@@ -12856,10 +12864,14 @@ async function main() {
       if (picked.band !== 1) fail(`a point in the ring's band picks ${JSON.stringify(picked.band)} (want row 1)`);
       const r1 = await row();
       caInfo.row = r1.slice(-240);
-      if (!r1.includes("3 shelves at their FAA limits around 2 airports")) fail(`the row does not count the shelves: "${r1.slice(0, 300)}"`);
+      if (!r1.includes("4 shelves at their FAA limits around 2 airports")) fail(`the row does not count the shelves: "${r1.slice(0, 300)}"`);
       if (!r1.includes("FAA data of 2026-12-23")) fail(`the row does not name the FAA date: "${r1.slice(0, 300)}"`);
       if (!r1.includes("5 exclusion areas not drawn as airspace")) fail(`the row does not count what was left out: "${r1.slice(0, 300)}"`);
       if (!r1.includes("1 Class E surface area outlined, no column")) fail(`the row does not say the Class E area is outlined: "${r1.slice(0, 300)}"`);
+      if (!r1.includes("1 transition area as a sheet at its floor")) fail(`the row does not count the transition area: "${r1.slice(0, 300)}"`);
+      const sheetLegend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-class-airspace-sheet-legend]")).map((e) => e.getAttribute("data-vt-class-airspace-sheet-legend")));
+      caInfo.sheetLegend = sheetLegend;
+      if (JSON.stringify(sheetLegend) !== JSON.stringify(["700", "1200", "msl"])) fail(`the sheet legend shows ${JSON.stringify(sheetLegend)} (want 700, 1200, msl)`);
       const legend = await page.evaluate(() => Array.from(document.querySelectorAll("[data-vt-class-airspace-legend]")).map((e) => e.getAttribute("data-vt-class-airspace-legend")));
       caInfo.legend = legend;
       if (JSON.stringify(legend) !== JSON.stringify(["B", "C", "D", "E"])) fail(`the legend shows ${JSON.stringify(legend)} (want B, C, D, E)`);
@@ -12877,20 +12889,23 @@ async function main() {
       if (!(await flip("class_airspace", false))) fail("the layer would not switch off");
       await page.waitForTimeout(800);
       const off = await state();
-      caInfo.off = { layer: off.layer, seam: off.seam, source: off.source, solid: off.solid, dashed: off.dashed };
-      if (off.layer || off.seam || off.source || off.solid || off.dashed) fail(`switched off, the map still holds ${JSON.stringify(caInfo.off)}`);
+      caInfo.off = { layer: off.layer, seam: off.seam, source: off.source, solid: off.solid, dashed: off.dashed, transition: off.transition };
+      if (off.layer || off.seam || off.source || off.solid || off.dashed || off.transition) fail(`switched off, the map still holds ${JSON.stringify(caInfo.off)}`);
       // phase 2: the committed real file, every shelf, and the frame cost of all of them
       useFixture = false;
       if (!(await flip("class_airspace", true))) fail("real file: the layer toggle never landed the second time");
       await page.evaluate(() => window.__vtMap.jumpTo({ center: [-74.0, 40.7], zoom: 7.2, pitch: 60, bearing: 20 }));
       const doc = JSON.parse(readFileSync(path.join(ROOT, "client", "public", "airspace", "class_airspace.json"), "utf8"));
       let rs = null;
-      const ovl = doc.rows.filter((x) => x.hi?.ref === "OVL").length;
+      // outlined only = "overlying" ceiling over a SURFACE floor; an overlying ceiling over a raised floor is a sheet (a column)
+      const ovl = doc.rows.filter((x) => x.hi?.ref === "OVL" && x.lo?.ref === "SFC").length;
+      const sheetsExp = doc.rows.filter((x) => x.hi?.ref === "OVL" && x.lo?.ref !== "SFC").length;
       for (let i = 0; i < 60; i++) { await page.waitForTimeout(300); rs = await state(); if (rs.columns === doc.rows.length - ovl && rs.alpha > 0.5) break; }
       const r2 = await row();
       await page.screenshot({ path: path.join(OUT, "data-classairspace-nyc-1440.png") }).catch(() => {});
       const on0 = await demandSample(page);
-      caInfo.real = { columns: rs?.columns, outlined: rs?.outlined, rows: doc.rows.length, corners: rs?.corners, renderErrors: rs?.renderErrors, row: r2.slice(-200) };
+      caInfo.real = { columns: rs?.columns, outlined: rs?.outlined, sheets: rs?.sheets, rows: doc.rows.length, corners: rs?.corners, renderErrors: rs?.renderErrors, row: r2.slice(-200) };
+      if (rs?.sheets !== sheetsExp) fail(`real file: ${rs?.sheets} transition-area sheets (want ${sheetsExp})`);
       caInfo.perf = { offP95: off0.p95Ms, onP95: on0.p95Ms, offMedian: off0.medianMs, onMedian: on0.medianMs };
       if (rs?.columns !== doc.rows.length - ovl) fail(`real file: ${rs?.columns} columns for ${doc.rows.length - ovl} shelves with a published ceiling`);
       if (rs?.outlined !== ovl) fail(`real file: ${rs?.outlined} Class E areas outlined (want ${ovl})`);

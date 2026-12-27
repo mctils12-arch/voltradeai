@@ -32,7 +32,7 @@ if (CLASS_AIRSPACE_STRIDE !== VOLUME_STRIDE) throw new Error("classAirspace: CLA
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
 const FADE_HALF_LIFE_MS = 160;
-const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0, E: 0 }, outlinedOnly: 0 };
+const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0, E: 0 }, outlinedOnly: 0, sheets: 0, sheetCorners: 0, sheetsThinned: false };
 
 export class ClassAirspaceLayer implements CustomLayerInterface {
   readonly id = CLASS_AIRSPACE_LAYER_ID;
@@ -88,6 +88,8 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
       this.mesh.setGeometry(g.verts, g.indices);
       setGauge("classAirspace.columns", this.result.columns.length);
       setGauge("classAirspace.corners", this.result.corners);
+      setGauge("classAirspace.sheets", this.result.sheets);
+      setGauge("classAirspace.sheetCorners", this.result.sheetCorners);
       if (this.onResult) {
         try { this.onResult(this.result); } catch (e) { this.lastError = `onResult: ${String(e)}`; }
       }
@@ -142,5 +144,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     this.pending = undefined;
     setGauge("classAirspace.columns", 0);
     setGauge("classAirspace.corners", 0);
+    setGauge("classAirspace.sheets", 0);
+    setGauge("classAirspace.sheetCorners", 0);
   }
 }

@@ -28,11 +28,23 @@
 // no column is raised; the card says why. The few E2 areas with a published
 // ceiling in feet above sea level stand as columns like any other shelf.
 //
+// CLASS E TRANSITION AREAS (2026-12-26, open_questions ca2b): E5 areas whose
+// floor is 700 or 1,200 ft above the GROUND (a few are written in feet above
+// sea level). The builder read the ground under each area (its centre, an
+// interior grid and its corners) from the same terrain model the map draws
+// (AWS Terrain Tiles, z9) and stored the median with the lowest and highest,
+// so the client fetches no tiles. Such an area is drawn as a SHEET: one thin
+// band at its floor (the median ground + the published height), no walls —
+// its ceiling is "the overlying airspace", which is not a height. The card says
+// the floor is drawn level from the median ground and how far the ground under
+// the area departs from it (the real floor follows the ground). DATA gate:
+// scripts/class_e5_ground_check.py (drawn ground vs field elevation).
+//
 // What it never draws: a height the FAA did not publish (including the
 // "overlying airspace" ceiling), an exclusion area as airspace (the builder
-// leaves them out and counts them), or Class E whose floor is above the GROUND
-// (E5 700/1,200 ft transition areas: a later slice, it needs a ground read per
-// shelf).
+// leaves them out and counts them), an above-ground floor without its ground
+// read, or E6 en-route Class E (one ground height cannot stand for an area
+// the size of a state).
 //
 // Sizes are world metres, built once per landed file (Law I); the camera only
 // transforms them.
@@ -51,13 +63,16 @@ export const CLASS_AIRSPACE_SOURCE_ID = "class-airspace";
 /** surface outlines: Class B and C solid, Class D dashed (the FAA chart convention) */
 export const CLASS_AIRSPACE_LINE_SOLID = "class-airspace-line-bc";
 export const CLASS_AIRSPACE_LINE_DASHED = "class-airspace-line-d";
-export const CLASS_AIRSPACE_LINE_LAYERS = [CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_LINE_DASHED] as const;
+/** the outlines of Class E transition areas (E5): thin, solid, coloured by how the floor is written */
+export const CLASS_AIRSPACE_LINE_TRANSITION = "class-airspace-line-e5";
+export const CLASS_AIRSPACE_LINE_LAYERS = [CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_LINE_DASHED, CLASS_AIRSPACE_LINE_TRANSITION] as const;
 
 /** The registry band (datacore/layers.json class_airspace.band; a test holds them equal):
- *  the highest published ceiling on the first build is 12,500 ft (3,810 m); the highest
- *  published Class E ceiling is 7,500 ft, under it. */
+ *  the top of the highest thing drawn. Since the E5 slice that is Port Heiden's (Alaska) transition
+ *  area, published 1,200 to 14,500 ft above sea level (4,420 m); the highest sheet (Reno's E5 floor,
+ *  13,100 ft + the band) is 4,023 m and the highest B/C/D ceiling 12,500 ft (3,810 m), both under it. */
 export const CLASS_AIRSPACE_BAND_FLOOR_M = 0;
-export const CLASS_AIRSPACE_BAND_CEIL_M = 3810;
+export const CLASS_AIRSPACE_BAND_CEIL_M = 4420;
 
 /** floats per vertex: mercator x, y, height (m), r, g, b, a — the shared volume layout */
 export const CLASS_AIRSPACE_STRIDE = 7;
@@ -81,26 +96,48 @@ export const CLASS_E_TYPE_LABEL: Readonly<Record<string, string>> = {
   E2: "surface area (E2)",
   E3: "extension to a Class C or D surface area (E3)",
   E4: "extension to a Class D or E surface area (E4)",
+  E5: "transition area (E5): its floor is above the ground",
 };
 
+/** how a transition area's floor is written: 700 or 1,200 ft above the ground, or feet above sea level */
+export type SheetKind = "700" | "1200" | "msl";
+export const SHEET_KIND_ORDER: readonly SheetKind[] = ["700", "1200", "msl"];
+/** the chart draws 700 ft areas in magenta and 1,200 ft areas in blue vignettes: kept, apart from B/C/D */
+export const SHEET_COLOR: Readonly<Record<SheetKind, string>> = { "700": "#f472b6", "1200": "#818cf8", msl: "#a78bfa" };
+export const SHEET_LABEL: Readonly<Record<SheetKind, string>> = {
+  "700": "Class E from 700 ft above the ground (a sheet at its floor)",
+  "1200": "Class E from 1,200 ft or more above the ground (a sheet at its floor)",
+  msl: "Class E from a floor in feet above sea level (a sheet at its floor)",
+};
+/** a sheet's band: thin enough to read as a floor, thick enough to see edge-on when tilted */
+export const SHEET_BAND_M = 30;
+
 /** Law IV: the most shelves drawn (equals the builder's MAX_FEATURES; test_class_airspace_build.py holds them equal). */
-export const maxFeatures = 3000;
+export const maxFeatures = 6000;
 /** corners of one ring's walls; a longer ring is thinned evenly for the walls only */
 export const MAX_WALL_CORNERS = 96;
 /** all walls together: above this every ring is thinned in proportion (the row says so) */
 export const MAX_TOTAL_CORNERS = 60_000;
+/** transition-area sheets have their own budget (one quad per edge, no walls), so they never thin a B/C/D wall */
+export const MAX_SHEET_RING_CORNERS = 64;
+export const MAX_SHEET_CORNERS = 100_000;
+const SHEET_VERTS_PER_EDGE = 4;
+const SHEET_INDICES_PER_EDGE = 6;
 /** per wall edge: the wall quad and the ceiling rim quad, plus a floor rim quad when the floor is raised */
 const VERTS_PER_EDGE = 4 * 3;
 const INDICES_PER_EDGE = 6 * 3;
-export function worstCaseBytes(corners: number = MAX_TOTAL_CORNERS): number {
-  return corners * (VERTS_PER_EDGE * CLASS_AIRSPACE_STRIDE * 4 + INDICES_PER_EDGE * 4);
+export function worstCaseBytes(corners: number = MAX_TOTAL_CORNERS, sheetCorners: number = MAX_SHEET_CORNERS): number {
+  return corners * (VERTS_PER_EDGE * CLASS_AIRSPACE_STRIDE * 4 + INDICES_PER_EDGE * 4)
+    + sheetCorners * (SHEET_VERTS_PER_EDGE * CLASS_AIRSPACE_STRIDE * 4 + SHEET_INDICES_PER_EDGE * 4);
 }
-/** 60,000 wall corners: ~20.2 MB vertices + 4.3 MB indices worst case -> 25 MB budget.
- *  The FAA's file (2026-12-23: 1,281 shelves, 41,157 corners) needs ~16.8 MB. */
-export const vramBudget = 25;
+/** 60,000 wall corners (~24.5 MB) + 100,000 sheet corners (~13.6 MB) worst case -> 39 MB budget.
+ *  The FAA's file of 2026-12-23 needs ~17.1 MB of walls and ~13.1 MB of sheets. */
+export const vramBudget = 39;
 
-/** ref OVL (Class E ceilings only) = "to the overlying airspace": the FAA states no height */
-export interface CaLimit { ref: "SFC" | "MSL" | "OVL"; ft?: number; ani?: boolean; tni?: boolean }
+/** ref OVL (Class E ceilings only) = "to the overlying airspace": the FAA states no height.
+ *  ref AGL (E5 floors only) = ft above the GROUND; g = the median terrain-model ground under the area
+ *  (m above sea level, read by the builder), gmin/gmax = the lowest/highest ground read, gn = points read. */
+export interface CaLimit { ref: "SFC" | "MSL" | "OVL" | "AGL"; ft?: number; ani?: boolean; tni?: boolean; g?: number; gmin?: number; gmax?: number; gn?: number }
 export interface CaRow {
   c: AirspaceClass; et?: string; id?: string; icao?: string; n?: string; s?: string; city?: string; st?: string;
   lo: CaLimit; hi: CaLimit; h?: string; hr?: string; oid?: number; mil?: boolean;
@@ -122,6 +159,17 @@ export function limitM(l: CaLimit | null | undefined): number | null {
   if (!l) return null;
   if (l.ref === "SFC") return 0;
   if (l.ref === "MSL" && typeof l.ft === "number" && Number.isFinite(l.ft) && l.ft > 0) return l.ft * M_PER_FT;
+  // above the ground: only with the builder's ground read (never from sea level)
+  if (l.ref === "AGL" && typeof l.ft === "number" && Number.isFinite(l.ft) && l.ft > 0 && typeof l.g === "number" && Number.isFinite(l.g)) return l.g + l.ft * M_PER_FT;
+  return null;
+}
+
+/** a transition area's floor kind, or null for anything that is not a sheet */
+export function sheetKindOf(row: Pick<CaRow, "c" | "lo" | "hi"> | null | undefined): SheetKind | null {
+  if (!row || row.c !== "E" || row.hi?.ref !== "OVL") return null;
+  // 700 ft, or 1,200 ft and above (one area on the 2026-12-23 file, Klamath, is 2,000 ft; the card gives the exact height)
+  if (row.lo?.ref === "AGL" && typeof row.lo.ft === "number") return row.lo.ft === 700 ? "700" : row.lo.ft >= 1200 ? "1200" : null;
+  if (row.lo?.ref === "MSL" && (row.lo.ft ?? 0) > 0) return "msl";
   return null;
 }
 
@@ -133,6 +181,8 @@ export interface CaColumn {
   ceilM: number;
   /** wall rings [lon, lat], closed, each at most MAX_WALL_CORNERS + 1 points (thinned) */
   rings: Array<Array<[number, number]>>;
+  /** a Class E transition area: a band at its floor (floorM..ceilM = SHEET_BAND_M), no walls */
+  sheet?: SheetKind;
 }
 
 export interface CaColumnsResult {
@@ -147,6 +197,11 @@ export interface CaColumnsResult {
   byClass: Record<AirspaceClass, number>;
   /** Class E areas whose ceiling is "to the overlying airspace": outlined on the surface, no column */
   outlinedOnly: number;
+  /** Class E transition areas drawn as a sheet at their floor (counted in columns and byClass.E too) */
+  sheets: number;
+  sheetCorners: number;
+  /** sheet rings thinned below MAX_SHEET_RING_CORNERS to stay under MAX_SHEET_CORNERS */
+  sheetsThinned: boolean;
 }
 
 /** a row's ceiling is the FAA's "to the overlying airspace" (no height: outline only) */
@@ -173,14 +228,18 @@ export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
   const byClass: Record<AirspaceClass, number> = { B: 0, C: 0, D: 0, E: 0 };
   let skipped = 0, outlinedOnly = 0;
   const kept: Array<{ i: number; row: CaRow; floorM: number; ceilM: number }> = [];
+  const sheetRows: Array<{ i: number; row: CaRow; floorM: number; kind: SheetKind }> = [];
   rows.forEach((row, i) => {
     const lo = limitM(row?.lo), hi = limitM(row?.hi);
-    if (row && row.c === "E" && isOverlyingCeiling(row) && lo != null && Array.isArray(row.r) && row.r.length) { outlinedOnly++; return; }
+    const kind = sheetKindOf(row);
+    if (kind && lo != null && lo > 0 && Array.isArray(row.r) && row.r.length) { sheetRows.push({ i, row, floorM: lo, kind }); return; }
+    if (row && row.c === "E" && isOverlyingCeiling(row) && lo === 0 && Array.isArray(row.r) && row.r.length) { outlinedOnly++; return; }
     if (!row || !AIRSPACE_CLASS_ORDER.includes(row.c) || lo == null || hi == null || !(hi > lo) || !Array.isArray(row.r) || !row.r.length) { skipped++; return; }
     kept.push({ i, row, floorM: lo, ceilM: hi });
   });
-  const capped = Math.max(0, kept.length - maxFeatures);
-  const use = capped ? kept.slice(0, maxFeatures) : kept;
+  const capped = Math.max(0, kept.length + sheetRows.length - maxFeatures);
+  const use = kept.length > maxFeatures ? kept.slice(0, maxFeatures) : kept;
+  const sheetUse = sheetRows.slice(0, Math.max(0, maxFeatures - use.length));
   const raw = use.reduce((n, k) => n + k.row.r.reduce((m, ring) => m + Math.min(MAX_WALL_CORNERS, Math.max(0, ring.length - 1)), 0), 0);
   const thinnedForBudget = raw > MAX_TOTAL_CORNERS;
   const scale = thinnedForBudget ? MAX_TOTAL_CORNERS / raw : 1;
@@ -195,7 +254,22 @@ export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
     byClass[k.row.c]++;
     columns.push({ i: k.i, cls: k.row.c, floorM: k.floorM, ceilM: k.ceilM, rings });
   }
-  return { columns, skipped, capped, corners, thinnedForBudget, byClass, outlinedOnly };
+  // sheets: their own corner budget, so 3,300 transition areas never thin a B/C/D wall
+  const rawSheet = sheetUse.reduce((n, k) => n + k.row.r.reduce((m, ring) => m + Math.min(MAX_SHEET_RING_CORNERS, Math.max(0, ring.length - 1)), 0), 0);
+  const sheetsThinned = rawSheet > MAX_SHEET_CORNERS;
+  const sScale = sheetsThinned ? MAX_SHEET_CORNERS / rawSheet : 1;
+  let sheetCorners = 0, sheets = 0;
+  for (const k of sheetUse) {
+    const rings = k.row.r
+      .map((ring) => thinRing(ring, Math.max(8, Math.floor(Math.min(MAX_SHEET_RING_CORNERS, ring.length - 1) * sScale))))
+      .filter((ring) => ring.length >= 4);
+    if (!rings.length) { skipped++; continue; }
+    for (const ring of rings) sheetCorners += ring.length - 1;
+    byClass.E++;
+    sheets++;
+    columns.push({ i: k.i, cls: "E", floorM: k.floorM, ceilM: k.floorM + SHEET_BAND_M, rings, sheet: k.kind });
+  }
+  return { columns, skipped, capped, corners, thinnedForBudget, byClass, outlinedOnly, sheets, sheetCorners, sheetsThinned };
 }
 
 function hexRgb(h: string): [number, number, number] {
@@ -219,10 +293,12 @@ export interface ColumnGeometry { verts: Float32Array; indices: Uint32Array }
  * columns: shelves nest and overlap, and a dense metro must stay readable.
  */
 export function buildColumnGeometry(columns: readonly CaColumn[]): ColumnGeometry {
-  let edges = 0;
-  for (const c of columns) for (const ring of c.rings) edges += Math.max(0, ring.length - 1);
-  const verts = new Float32Array(edges * VERTS_PER_EDGE * CLASS_AIRSPACE_STRIDE);
-  const indices = new Uint32Array(edges * INDICES_PER_EDGE);
+  let edges = 0, sheetEdges = 0;
+  for (const c of columns) for (const ring of c.rings) {
+    if (c.sheet) sheetEdges += Math.max(0, ring.length - 1); else edges += Math.max(0, ring.length - 1);
+  }
+  const verts = new Float32Array((edges * VERTS_PER_EDGE + sheetEdges * SHEET_VERTS_PER_EDGE) * CLASS_AIRSPACE_STRIDE);
+  const indices = new Uint32Array(edges * INDICES_PER_EDGE + sheetEdges * SHEET_INDICES_PER_EDGE);
   let v = 0, ix = 0;
   const put = (lon: number, lat: number, alt: number, rgb: readonly number[], a: number) => {
     const m = lonLatToMercator(lon, Math.max(-MAX_MERC_LAT, Math.min(MAX_MERC_LAT, lat)));
@@ -238,6 +314,12 @@ export function buildColumnGeometry(columns: readonly CaColumn[]): ColumnGeometr
     ix += 6;
   };
   for (const c of columns) {
+    if (c.sheet) {
+      // a transition area: one band at its floor, no walls (its ceiling is not a height)
+      const srgb = hexRgb(SHEET_COLOR[c.sheet]);
+      for (const ring of c.rings) for (let e = 0; e + 1 < ring.length; e++) quad(ring[e], ring[e + 1], c.floorM, c.ceilM, srgb, 0.5, 0.5);
+      continue;
+    }
     const rgb = hexRgb(AIRSPACE_CLASS_COLOR[c.cls]);
     const rim = rimHeightM(c);
     for (const ring of c.rings) {
@@ -298,12 +380,14 @@ export function pickColumn(columns: readonly CaColumn[], project: Project, px: n
   return best;
 }
 
-/** GeoJSON for the surface outlines: one Polygon per shelf (holes kept), properties = row index and class only. */
+/** GeoJSON for the surface outlines: one Polygon per shelf (holes kept), properties = row index and class only;
+ *  a transition area is class "T" with its floor kind `k`, so the B/C and D/E outline layers never draw it. */
 export function outlineFeatures(doc: CaDoc | null | undefined): { type: "FeatureCollection"; features: unknown[] } {
   const features: unknown[] = [];
   (doc?.rows ?? []).forEach((r, i) => {
     if (!r || !AIRSPACE_CLASS_ORDER.includes(r.c) || !Array.isArray(r.r) || !r.r.length || features.length >= maxFeatures) return;
-    features.push({ type: "Feature", properties: { i, c: r.c }, geometry: { type: "Polygon", coordinates: r.r } });
+    const k = sheetKindOf(r);
+    features.push({ type: "Feature", properties: k ? { i, c: "T", k } : { i, c: r.c }, geometry: { type: "Polygon", coordinates: r.r } });
   });
   return { type: "FeatureCollection", features };
 }
@@ -318,6 +402,11 @@ export function outlineLayerDefs(): Array<Record<string, unknown>> {
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity } },
     { id: CLASS_AIRSPACE_LINE_DASHED, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["in", ["get", "c"], ["literal", [...AIRSPACE_CLASS_DASHED]]],
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity, "line-dasharray": [3, 2] } },
+    // transition areas: thin and faint (the sheet at the floor carries the height), coloured by floor kind
+    { id: CLASS_AIRSPACE_LINE_TRANSITION, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["==", ["get", "c"], "T"],
+      layout: { "line-join": "round" },
+      paint: { "line-color": ["match", ["get", "k"], "1200", SHEET_COLOR["1200"], "msl", SHEET_COLOR.msl, SHEET_COLOR["700"]],
+        "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.4, 8, 0.9, 12, 1.4], "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.3, 7, 0.6] } },
   ];
 }
 
@@ -340,7 +429,7 @@ export function removeClassAirspaceOutlines(map: OutlineMap | null | undefined):
 
 /** the registry band note (datacore/layers.json class_airspace.band.note; a test holds them equal) */
 export const CLASS_AIRSPACE_HEIGHT_NOTE =
-  "every US Class B, C and D shelf drawn as a column from its published floor (the surface, or feet above sea level) to its published ceiling (feet above sea level); the highest ceiling is 12,500 ft. Class E areas that start at the surface are outlined on it, with a column only where the FAA publishes a ceiling height (most rise 'to the overlying airspace', which is not a height)";
+  "every US Class B, C and D shelf drawn as a column from its published floor (the surface, or feet above sea level) to its published ceiling (feet above sea level); the highest B/C/D ceiling is 12,500 ft, the highest drawn anywhere 14,500 ft (a transition area at Port Heiden, Alaska, whose ceiling is published). Class E areas that start at the surface are outlined on it, with a column only where the FAA publishes a ceiling height (most rise 'to the overlying airspace', which is not a height). Class E transition areas are a thin sheet at their floor: 700 or 1,200 ft above the terrain model's median ground under the area, or a published floor in feet above sea level (the highest, 13,100 ft), with no walls";
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
@@ -349,6 +438,7 @@ export function classAirspaceStatusNote(doc: CaDoc | null | undefined, r: CaColu
   const s = doc?.summary ?? {};
   const parts = [`${plural(r.columns.length, "shelf", "shelves")} at their FAA limits${s.airports ? ` around ${plural(s.airports, "airport")}` : ""}`];
   if (r.outlinedOnly) parts.push(`${plural(r.outlinedOnly, "Class E surface area")} outlined, no column (ceiling "to the overlying airspace" is not a height)`);
+  if (r.sheets) parts.push(`${plural(r.sheets, "transition area")} as a sheet at its floor (above the median ground under each)`);
   // B, C and D always (a 0 says the class is absent); E only when the file has any, counting its outlined areas too
   const eRows = r.byClass.E + r.outlinedOnly;
   parts.push(AIRSPACE_CLASS_ORDER.filter((c) => c !== "E" || eRows > 0)
@@ -360,10 +450,12 @@ export function classAirspaceStatusNote(doc: CaDoc | null | undefined, r: CaColu
   if (d.exclusion_area) out.push(`${plural(d.exclusion_area, "exclusion area")} not drawn as airspace`);
   const notExact = (d.lower_not_stated_exactly ?? 0) + (d.upper_not_stated_exactly ?? 0);
   if (notExact) out.push(`${plural(notExact, "shelf", "shelves")} with a limit above the ground left out`);
+  if (d.ground_not_read) out.push(`${plural(d.ground_not_read, "transition area")} left out: the ground under it could not be read`);
   const flat = r.skipped + r.capped;
   if (flat) out.push(`${plural(flat, "shelf", "shelves")} not drawable`);
   if (out.length) parts.push(out.join(", "));
   if (r.thinnedForBudget) parts.push("walls simplified to stay inside the memory budget");
+  if (r.sheetsThinned) parts.push("transition-area sheets simplified to stay inside the memory budget");
   return parts.join(" · ");
 }
 
@@ -379,6 +471,14 @@ export function limitWords(l: CaLimit, u: CaUnits, which: "floor" | "ceiling"): 
     ? "up to the overlying airspace — the FAA states no height (usually the base of Class A at 18,000 ft above sea level, or of a Class B or C shelf above)"
     : "not stated";
   const m = limitM(l);
+  if (l.ref === "AGL") {
+    const h = typeof l.ft === "number" ? u.meters(l.ft * M_PER_FT) : "not stated";
+    if (m == null || typeof l.g !== "number") return `${h} above the ground (not drawn: the ground under it was not read)`;
+    const range = typeof l.gmin === "number" && typeof l.gmax === "number" && l.gmax > l.gmin
+      ? `; the ground under it runs from ${u.meters(l.gmin)} to ${u.meters(l.gmax)} above sea level, so the real floor rises and falls with it`
+      : "";
+    return `${h} above the ground — drawn at ${u.meters(m)} above sea level: the terrain model's median ground under the area (${u.meters(l.g)}) + ${h}${range}`;
+  }
   if (l.ref === "SFC" || m === 0) return "the surface";
   const base = `${m == null ? "not stated" : u.meters(m)} above sea level`;
   if (which === "floor" && l.ani) return `${base}, not including that height (the airspace begins just above it)`;
@@ -412,14 +512,17 @@ export function classAirspaceCard(i: number, doc: CaDoc | null | undefined, u: C
   const place = [r.city ? titleCase(r.city) : null, r.st].filter(Boolean).join(", ");
   const date = (doc?.source_date || "").slice(0, 10) || "an unstated date";
   const facts: Array<{ label: string; value: string }> = [];
-  facts.push({ label: "Class", value: AIRSPACE_CLASS_LABEL[r.c] + (r.et && CLASS_E_TYPE_LABEL[r.et] ? ` · ${CLASS_E_TYPE_LABEL[r.et]}` : "") + (r.mil ? " · military airport" : "") });
+  const sheet = sheetKindOf(r);
+  facts.push({ label: "Class", value: (r.et === "E5" ? "Class E" : AIRSPACE_CLASS_LABEL[r.c]) + (r.et && CLASS_E_TYPE_LABEL[r.et] ? ` · ${CLASS_E_TYPE_LABEL[r.et]}` : "") + (r.mil ? " · military airport" : "") });
   if (sector) facts.push({ label: "Shelf", value: sector });
   facts.push({ label: "Floor", value: limitWords(r.lo, u, "floor") });
   facts.push({ label: "Ceiling", value: limitWords(r.hi, u, "ceiling") });
   facts.push({ label: "Hours", value: hoursWords(r) });
   const ids = [r.id, r.icao && r.icao !== r.id ? r.icao : null].filter(Boolean).join(" / ");
   if (ids) facts.push({ label: "Airport", value: ids + (place ? ` · ${place}` : "") });
-  facts.push({ label: "Drawn in 3D", value: hi == null
+  facts.push({ label: "Drawn in 3D", value: sheet
+    ? `a thin sheet at its floor (${u.meters(lo)} above sea level), with no walls: the ceiling is the overlying airspace, which the FAA states as no height${r.lo.ref === "AGL" ? ". The floor is drawn level, from the median ground under the area" : ""}`
+    : hi == null
     ? "its outline on the surface only: the FAA publishes no ceiling height for it, so no column is raised (a made-up height would read as a fact)"
     : `a column from ${lo === 0 ? "the surface" : u.meters(lo)} to ${u.meters(hi)}${r.r.length > 1 ? ", with the hole the FAA's outline leaves" : ""}${lo === 0 ? " (the surface is drawn at sea level, as every column on this map)" : ""}` });
   facts.push({ label: "Source", value: `FAA Aeronautical Information Services, Class Airspace (US government work); data of ${date}${r.oid != null ? `; feature ${r.oid}` : ""}` });
@@ -428,7 +531,7 @@ export function classAirspaceCard(i: number, doc: CaDoc | null | undefined, u: C
     subtitle: `Class ${r.c} airspace${place ? ` · ${place}` : ""}`,
     body: `RAW: a shelf of US controlled airspace exactly as the FAA's Class Airspace file publishes it for the chart cycle of ${date}. NOT FOR NAVIGATION: airspace changes every 56 days and part-time airspace is drawn whether or not it is active; use current FAA charts and notices.`,
     stats: [
-      { label: "Floor", value: lo === 0 ? "surface" : u.meters(lo) },
+      { label: "Floor", value: lo === 0 ? "surface" : r.lo.ref === "AGL" && typeof r.lo.ft === "number" ? `${u.meters(r.lo.ft * M_PER_FT)} above ground` : u.meters(lo) },
       { label: "Ceiling", value: hi == null ? "overlying airspace" : u.meters(hi) },
       { label: "Class", value: r.c },
     ],
