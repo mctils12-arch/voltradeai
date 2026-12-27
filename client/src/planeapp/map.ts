@@ -19,6 +19,10 @@ export interface MapView {
   setFleet(f: FleetFrame): void;
   fleetEasing(): boolean;
   showZones(on: boolean): void;
+  /** the stretches without signal, joined by a dashed line on the ground */
+  setGaps(lines: [number, number][][]): void;
+  /** a plane is selected: the others step back */
+  focus(on: boolean): void;
   onPick(fn: (p: Pick | null) => void): void;
   onStyle(fn: () => void): void;
 }
@@ -40,11 +44,13 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
         } : {}),
         // fetched and cut into tiles by the map's own worker
         borders: { type: "geojson", data: `${base}/api/data/boundaries` },
+        gaps: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
       },
       layers: [
         { id: "bg", type: "background", paint: { "background-color": tiles ? "#050a13" : "#0a1628" } },
         ...(tiles ? ["imagery-pin", "imagery"].map((id) => ({ id, type: "raster" as const, source: id, paint })) : []),
         { id: "borders", type: "line", source: "borders", paint: { "line-color": "rgba(179,194,216,0.55)", "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.7, 8, 1.6] } },
+        { id: "gaps", type: "line", source: "gaps", layout: { "line-cap": "round" }, paint: { "line-color": "rgba(238,243,251,0.8)", "line-width": 1.6, "line-dasharray": [1.5, 2.5] } },
       ],
     },
   });
@@ -52,7 +58,8 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
   map.touchPitch.enable();
 
   const fleet = new FleetLayer(now), air = new AirLayer({ id: "aircraft-3d" }), track = new FlightTrackLayer({ id: "flight-track-3d" });
-  let zonesOn = false, ready = false, seq = 0;
+  let zonesOn = false, ready = false, seq = 0, gaps: [number, number][][] = [];
+  const putGaps = () => { if (ready) (map.getSource("gaps") as any)?.setData({ type: "FeatureCollection", features: gaps.map((coordinates) => ({ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates } })) }); };
   const zones = () => {
     if (!ready) return;
     if (zonesOn && !map.getSource("zones")) {
@@ -66,11 +73,12 @@ export function createMap(container: HTMLElement, { tiles = true, ratio = 2, bas
   map.on("style.load", () => {
     ready = true;
     for (const l of [fleet, air, track]) if (!map.getLayer(l.id)) map.addLayer(l);
-    zones(); again.forEach((f) => f());
+    zones(); putGaps(); again.forEach((f) => f());
   });
   return {
     map, track, onStyle: (fn) => { again.push(fn); }, fleetEasing: () => fleet.easing(),
     setFleet(f) { seq = f.seq; fleet.setFrame(f); air.setInstances(f.air, f.airGroups); air.setTickTime(); },
+    setGaps(l) { if (!l.length && !gaps.length) return; gaps = l; putGaps(); }, focus(on) { fleet.stepBack(on); },
     showZones(on) { zonesOn = on; zones(); },
     onPick(fn) {
       map.on("click", (e) => {

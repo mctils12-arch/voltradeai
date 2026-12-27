@@ -143,6 +143,21 @@ export function trackGeometry(f: Flight, cap = FT_MAX_FEATURES): TrackGeomInput 
   return { merc, altM, groundZ, altMin: f.altMin, altMax: Math.max(f.altMax, f.altMin + 1), drapeBelowM: 0, tzMarkIdx };
 }
 
+/** Every stretch without signal as a line: the shortest way between its two ends. */
+export function gapLines(f: Flight): [number, number][][] {
+  return f.breaks.map((b) => {
+    const p = f.samples[b - 1], q = f.samples[b], r = Math.PI / 180, unit = (s: TrackSample) => [Math.cos(s.lat * r) * Math.cos(s.lon * r), Math.cos(s.lat * r) * Math.sin(s.lon * r), Math.sin(s.lat * r)];
+    const a = unit(p), c = unit(q), w = Math.acos(Math.min(1, Math.max(-1, a[0] * c[0] + a[1] * c[1] + a[2] * c[2]))), n = Math.max(1, Math.ceil(w / (1.5 * r)));
+    const out: [number, number][] = [[p.lon, p.lat]];
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, k1 = w > 1e-6 ? Math.sin((1 - u) * w) / Math.sin(w) : 1 - u, k2 = w > 1e-6 ? Math.sin(u * w) / Math.sin(w) : u, v = [0, 1, 2].map((j) => a[j] * k1 + c[j] * k2);
+      const lon = Math.atan2(v[1], v[0]) / r, last = out[out.length - 1][0];
+      out.push([lon - Math.round((lon - last) / 360) * 360, Math.atan2(v[2], Math.hypot(v[0], v[1])) / r]);
+    }
+    return out;
+  });
+}
+
 /** The reading at a time on the track; null inside a signal gap. */
 export function readingAt(f: Flight, t: number): TrackSample | null {
   if (f.gaps.some((g) => t > g.from && t < g.to)) return null;

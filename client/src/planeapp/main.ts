@@ -17,6 +17,7 @@ try {
   const quality = new Quality((r) => app?.view.map.setPixelRatio(Math.min(window.devicePixelRatio || 1, r)), store);
   let open; try { open = JSON.parse(sessionStorage.getItem(REOPEN) || "null") ?? undefined; sessionStorage.removeItem(REOPEN); } catch { /* storage off */ }
   app = startApp(root, (el, now) => createMap(el, { ratio: quality.ratio, base: location.origin, now }), httpGet, makeFleet, { open, frame: (t, moving) => quality.frame(t, moving) });
+  (window as any).__planes = app; // a handle for checks, like the site's __vtMap
   watchForUpdate(() => {
     const p = app!.plane;
     try { if (p) sessionStorage.setItem(REOPEN, JSON.stringify({ hex: p.hex, reg: p.reg, callsign: p.callsign, type: p.type })); } catch { /* storage off */ }

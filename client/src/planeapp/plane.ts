@@ -8,7 +8,7 @@ import { headingAt, type RawTrackPoint } from "@/lib/air/trackModel";
 import { frameCore } from "@/render/frameCore";
 import type { AdaptedAircraft } from "@/lib/air/globalFeed";
 import type { Fetcher } from "./api";
-import { KT_PER_MS, buildFlight, decodeLive, decodeTrack, mergeFixes, readingAt, trackGeometry, type Flight, type LiveRow } from "./data";
+import { KT_PER_MS, buildFlight, decodeLive, decodeTrack, gapLines, mergeFixes, readingAt, trackGeometry, type Flight, type LiveRow } from "./data";
 import { mercOf, type MapView } from "./map";
 
 export const LIVE_POLL_MS = 2500, TRACK_POLL_MS = 60_000, FRESH_MS = 120_000;
@@ -161,7 +161,7 @@ export class Plane {
     this.draw();
   }
   private draw(): void {
-    this.view.track.setTrack(this.flight ? trackGeometry(this.flight) : null, 1);
+    this.view.track.setTrack(this.flight ? trackGeometry(this.flight) : null, 1); this.view.setGaps(this.flight ? gapLines(this.flight) : []);
     this.frame(performance.now()); this.changed();
   }
 
@@ -220,6 +220,6 @@ export class Plane {
   }
   stop(): void {
     this.stopped = true; this.ac.abort(); this.timers.forEach(clearTimeout);
-    this.route?.stop(); this.view.track.setTrack(null); this.view.track.setTail(null); this.view.track.setMarker(null);
+    this.route?.stop(); this.view.setGaps([]); this.view.track.setTrack(null); this.view.track.setTail(null); this.view.track.setMarker(null);
   }
 }

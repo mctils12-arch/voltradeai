@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { FLEET_EASE_SEC, FLEET_GLIDE_SEC, FLEET_STRIDE, FleetCore, drawnAt, matchPlanes, packFleet, type FleetFrame } from "./fleetCore";
 import { FLEET_FRAG, FLEET_VERT, FleetLayer, iconPx, keepShare, maxFeatures, vramBudget } from "./fleetLayer";
-import { buildFlight, decodeTrack, profilePaths, trackGeometry, zoneCrossings } from "./data";
+import { buildFlight, decodeTrack, gapLines, profilePaths, trackGeometry, zoneCrossings } from "./data";
 import { computeTzCrossings } from "@/lib/air/tzCrossings";
 import { verifyLayerContract } from "@/render/layerContract";
 import { Quality, SLOW_MS } from "./quality";
@@ -56,9 +56,10 @@ test("time zone crossings: a tenth of the lookups, the same answer", () => {
   const s = buildFlight(flown())!.samples, fast = zoneCrossings(s), full = computeTzCrossings(s);
   assert.ok(full.length >= 1); assert.deepEqual(fast.map((c) => [c.idx, c.label]), full.map((c) => [c.idx, c.label]));
 });
-test("a signal gap stays blank in the line, the chart and the 3D shape", () => {
+test("a signal gap stays blank in the line, the chart and the 3D shape, and is joined by a dashed line", () => {
   const f = buildFlight(flown(true))!; assert.equal(f.gaps.length, 1);
   assert.equal([...trackGeometry(f).merc].filter(Number.isNaN).length, 2); assert.equal((profilePaths(f, 320, 92).line.match(/M/g) ?? []).length, 2);
+  const g = gapLines(f), end = f.samples[f.breaks[0]]; assert.equal(g.length, 1); assert.ok(Math.abs(g[0][g[0].length - 1][0] - end.lon) < 1e-6, "the dashed line ends where the signal came back");
 });
 test("quality steps down only when frames stay slow, and is remembered", () => {
   const kept = new Map<string, string>(), store = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) }, got: number[] = [];

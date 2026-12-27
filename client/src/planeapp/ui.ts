@@ -134,7 +134,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
   function select(seed: PlaneSeed | null) {
     plane?.stop(); plane = null; setFollow(false); shownFlight = null; notes = []; seenPlane = false;
     if (zonesAuto) { zonesAuto = ""; setZones(false); }
-    fleet.hide(seed?.hex.toLowerCase() ?? null);
+    fleet.hide(seed?.hex.toLowerCase() ?? null); view.focus(!!seed);
     if (!seed) { setSnap("peek"); paintNotes(); return; }
     plane = new Plane(view, get, seed, draw);
     draw(); setSnap("half", false); goTo();
@@ -228,7 +228,7 @@ export function startApp(root: HTMLElement, makeMap: (el: HTMLElement, now: () =
       set("readT", s ? `${placeClock(t * 1000, s.lat, s.lon)}  ${s.gap ? "no altitude sent" : feet(s.altM)}` : "No signal here");
     } else set("readT", "");
     set("trackWhy", p.trackState === "loading" ? "Loading the flown track" : p.trackState === "error" ? "Couldn't load the track. Trying again." : !f ? "No recorded track for this plane yet."
-      : `${p.stale && p.past ? `Last flight, ${placeClockDay(f.t0 * 1000, 0, f.samples[0].lat, f.samples[0].lon)}. ` : ""}${duration(f.t1 - f.t0)} recorded${f.gaps.length ? `, with ${f.gaps.length} ${f.gaps.length === 1 ? "stretch" : "stretches"} of no signal left blank` : ""}. Slide to look back.`);
+      : `${p.stale && p.past ? `Last flight, ${placeClockDay(f.t0 * 1000, 0, f.samples[0].lat, f.samples[0].lon)}. ` : ""}${duration(f.t1 - f.t0)} recorded${f.gaps.length ? `, with ${f.gaps.length} ${f.gaps.length === 1 ? "stretch" : "stretches"} without signal, dashed on the map` : ""}. Slide to look back.`);
   }
   const fact = (k: string, v: string | null | undefined) => (v ? `<div><dt>${esc(k)}</dt><dd class="num">${esc(v)}</dd></div>` : "");
   function facts(p: Plane, now: number) {

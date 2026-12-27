@@ -116,14 +116,19 @@ export class FleetLayer implements CustomLayerInterface {
   private frame: FleetFrame | null = null;
   private dirty = false;
   private failed = 0;
+  /** 1, or less while one plane is selected and the others step back */
+  private strength = 1; private strengthTo = 1; private strengthAt = 0; private lines = true;
   private readonly fp = new FrameProjection();
   /** now: seconds on the clock the fleet was packed with */
   constructor(private now: () => number) {}
 
   setFrame(f: FleetFrame): void { this.frame = f; this.dirty = true; this.failed = 0; this.map?.triggerRepaint(); }
+  /** one plane is selected: the rest fade back, and their speed lines go */
+  stepBack(on: boolean): void { this.strength = this.strengthNow(); this.strengthTo = on ? 0.45 : 1; this.strengthAt = this.now(); this.lines = !on; this.map?.triggerRepaint(); }
+  private strengthNow(): number { return this.strength + (this.strengthTo - this.strength) * Math.min(1, Math.max(0, (this.now() - this.strengthAt) / 0.3)); }
   get seq(): number { return this.frame?.seq ?? 0; }
   /** is a correction still being eased in (so every frame counts)? */
-  easing(): boolean { return !!this.frame && this.now() - this.frame.at < FLEET_EASE_SEC; }
+  easing(): boolean { const t = this.now(); return (!!this.frame && t - this.frame.at < FLEET_EASE_SEC) || t - this.strengthAt < 0.35; }
 
   onAdd(map: MlMap, gl: WebGLRenderingContext | WebGL2RenderingContext): void { this.map = map; this.gl = gl as WebGL2RenderingContext; this.forget(); }
   onRemove(): void { this.drop(); this.map = null; }
@@ -173,10 +178,10 @@ export class FleetLayer implements CustomLayerInterface {
     if (this.dirty) { gl.bufferData(gl.ARRAY_BUFFER, f.inst, gl.DYNAMIC_DRAW); this.dirty = false; }
     const S = FLEET_STRIDE * 4; on(this.a.pos, 4, S, 0, 1); on(this.a.misc, 4, S, 16, 1); on(this.a.time, 3, S, 32, 1);
     gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    const lines = Math.min(1, Math.max(0, (zoom - 6) / 0.4));
+    const lines = !this.lines ? 0 : Math.min(1, Math.max(0, (zoom - 6) / 0.4));
     if (lines > 0) { gl.uniform1f(u.u_line, 0.5 * ratio); gl.uniform1f(u.u_alpha, 0.47 * lines); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
     // the 3D shapes take over from here on
-    if (zoom < AIR_3D_MIN_ZOOM) { gl.uniform1f(u.u_line, 0); gl.uniform1f(u.u_alpha, 1); gl.uniform1f(u.u_half, (iconPx(zoom) / 2) * ratio); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
+    if (zoom < AIR_3D_MIN_ZOOM) { gl.uniform1f(u.u_line, 0); gl.uniform1f(u.u_alpha, this.strengthNow()); gl.uniform1f(u.u_half, (iconPx(zoom) / 2) * ratio); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, f.count); }
     // leave MapLibre's own state as it was
     for (const loc of Object.values(this.a)) if (loc >= 0) { gl.vertexAttribDivisor(loc, 0); gl.disableVertexAttribArray(loc); }
   }
