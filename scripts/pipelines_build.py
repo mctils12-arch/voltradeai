@@ -715,13 +715,17 @@ def summarize(recs):
 def registry_description(meta):
     s = meta["summary"]
     src = s["km_by_source"]
+    g = meta.get("gem")
+    gem = (f"Global Energy Monitor names the owner, the status or both for {g['pipelines']:,} pipelines drawn here "
+           f"(~{sum(k['matched'] for k in g['km'].values()):,} km); where no source states one, the card says so. " if g else "")
     return (
         f"{s['count']:,} oil and gas pipeline lines (~{s['total_km']:,} km mapped): US EIA's pipeline layers "
         f"(~{src.get('eia', 0):,} km; public domain), the Norwegian Offshore Directorate's transport pipelines "
         f"(~{src.get('sodir', 0):,} km; NLOD 2.0) and OpenStreetMap pipelines with an oil/gas substance tag "
         f"(~{src.get('osm', 0):,} km; ODbL), an OSM line dropped where it repeats an EIA/Sodir line. Colour = what "
         "the source says it carries; line style = status as the source states it (client/src/lib/assetStatus.ts: solid = "
-        "in service or not stated, dashed = not built, dash-dot / dotted = shut in / abandoned). Vector tiles: major lines from zoom 0, other "
+        "in service or not stated, dashed = not built, dash-dot / dotted = shut in / abandoned); the reader can colour by in service / out of service / planned / not stated instead. "
+        f"{gem}Vector tiles: major lines from zoom 0, other "
         f"trunk lines from z{MINZOOM_TRUNK}, local lines from z{MINZOOM_LOCAL}, distribution from z{MINZOOM_DISTRIBUTION}. Live flow is not public for "
         "almost every pipeline and is not shown. RAW overlay, no predictive claim, no ladder gating."
     )

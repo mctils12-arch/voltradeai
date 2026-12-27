@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
-import { SERVICE_ORDER, SERVICE_COLOR, SERVICE_LABEL, serviceLegendRows, readLineColorModes, LINE_COLOR_DEFAULT } from "./serviceState.ts";
+import { SERVICE_ORDER, SERVICE_COLOR, SERVICE_LABEL, serviceLegendRows, readLineColorModes, saveLineColorModes, LINE_COLOR_DEFAULT, LINE_COLOR_KEY } from "./serviceState.ts";
 import {
   cableService, stampCableService, cableServiceColorExpression, applyCableColorMode, cableDetail, cableLayerDefs, CABLE_LAYER_IDS, cableColorExpression,
   CABLE_EXTRA_LAYER_IDS, CABLE_APPROX_LAYER_ID, NOT_IN_SOURCES, type CableDoc, type CableExtraDoc, type CableProps, type CableStatusUpdate,
@@ -29,6 +29,10 @@ test("the saved choice: per layer, and a damaged value reads as the default", ()
   assert.deepEqual(readLineColorModes(null), LINE_COLOR_DEFAULT);
   assert.deepEqual(readLineColorModes("{oops"), LINE_COLOR_DEFAULT);
   assert.deepEqual(readLineColorModes('{"pipelines":"service","submarine_cables":"nonsense"}'), { ...LINE_COLOR_DEFAULT, pipelines: "service" });
+  const kept: Record<string, string> = {};
+  assert.equal(saveLineColorModes({ submarine_cables: "type", pipelines: "service" }, () => ({ setItem: (k, v) => { kept[k] = v; } })), true);
+  assert.deepEqual(readLineColorModes(kept[LINE_COLOR_KEY]), { submarine_cables: "type", pipelines: "service" });
+  assert.equal(saveLineColorModes(LINE_COLOR_DEFAULT, () => { throw new Error("storage is off"); }), false);
 });
 
 const extra = {

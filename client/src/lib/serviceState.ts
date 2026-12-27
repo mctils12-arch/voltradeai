@@ -46,9 +46,13 @@ export const LINE_COLOR_KEY = "vt-line-color-by";
 
 export function readLineColorModes(raw: string | null | undefined): Record<LineColorLayer, LineColorMode> {
   const out = { ...LINE_COLOR_DEFAULT };
-  try {
-    const v = JSON.parse(raw || "{}") as Record<string, unknown>;
-    for (const k of Object.keys(out) as LineColorLayer[]) if (v?.[k] === "type" || v?.[k] === "service") out[k] = v[k] as LineColorMode;
-  } catch { /* a damaged preference reads as the default */ }
+  let v: Record<string, unknown> | null = null;
+  try { v = JSON.parse(raw || "{}"); } catch { return out; } // a damaged preference reads as the default
+  for (const k of Object.keys(out) as LineColorLayer[]) if (v?.[k] === "type" || v?.[k] === "service") out[k] = v[k] as LineColorMode;
   return out;
+}
+
+/** Keep the choice for the next visit. False = the browser keeps nothing here (private window), so it lasts this visit. */
+export function saveLineColorModes(modes: Record<LineColorLayer, LineColorMode>, store: () => Pick<Storage, "setItem">): boolean {
+  try { store().setItem(LINE_COLOR_KEY, JSON.stringify(modes)); return true; } catch { return false; }
 }

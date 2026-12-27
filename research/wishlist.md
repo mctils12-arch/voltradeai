@@ -5842,3 +5842,10 @@ Adapters are built and tested; each serves nothing until its key is set in Railw
 - UK National Highways, Netherlands RWS, Ireland TII: no open camera-image feed found in the time box.
 
 UPDATE 2026-12-26 (nightly product run) to the 2026-12-08 CADENCE SCHEDULER entry: the underwater sensors layer went STALE on /api/health (11 days old; it is meant to refresh daily so the Argo floats are where they last surfaced). A session rebuilt it by hand tonight (49 seconds, v1.0.1790). Without a scheduled run it goes stale again around 2027-01-06. Mike, plain words: one scheduled task that runs `python3 scripts/dataset_scheduler.py run --max 1` each night and opens a PR would keep every built map layer fresh (cable faults, cable ships, comm towers and others are past their rebuild dates too, though still inside their stale limits). Your call; no spend.
+
+## 2026-12-27 — MONETIZATION TRIPWIRE additions: Global Energy Monitor on the pipelines layer, and cable status look-ups (cables and pipelines details; no spend)
+
+Built under Mike's 2026-12-15 rule ("it's not commercial yet, so just build it"). No new source joins the list; two already on it are used in one more place.
+- **Global Energy Monitor (`gem`, commercial_ok false)** now gives the pipelines layer its owners, parent companies and most statuses. AT SWITCH: get GEM's commercial exemption, or delete client/public/tiles/pipelines_gem.json and rebuild the tiles without scripts/pipelines_gem.py. Still open from 2026-12-07: how gem-data.zip was downloaded.
+- **TeleGeography 2022 (`telegeography-2022`)**: client/public/cables/cable_status_updates.json holds 37 facts of our own finding, keyed by that release's cable ids. AT SWITCH: re-key them to Wikidata or drop them with the catalogue.
+STILL MISSING, free: UK (NSTA), Australian (Geoscience Australia) and British Columbia (BC Energy Regulator) pipeline registers publish operator and status. This session's machine could not reach their servers; terms are to be read at the source first. 24 cables planned in 2022 have no public page that says what became of them (`not_found` in the file).
