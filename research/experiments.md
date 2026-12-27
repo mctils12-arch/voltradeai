@@ -127238,3 +127238,14 @@ LIMITS: the visual harness could not run (no browser can be installed on this ma
 NUMBERS (Mike, 15:38 ET: "Are the numbers accurate and update on the page if new layers or data is built"): layers and records were real; "331 data streams recording" was not, since streams_recording adds every live layer to the archive folders. The page now shows feeds_saved, the streams inventory rows that hold data (74 of 85 live at 15:38 ET), rescanned every 5 minutes. streams_recording stays in the API answer, unused by the page.
 ROLLBACK: revert.
 NEXT: private saved aircraft per account (today one list is shared by every visitor and anyone can change it), then a plane feed that allows commercial use.
+## 2026-12-27 (owner-asked, 16:20 ET) [PRODUCT] — Landing page: one real plane, ship and satellite up close with what each one is, and the space junk globe (client/src/pages/landingObjects.ts new; _landing_body.html.txt, _landing_styles.css.txt, landing.tsx) (v1.0.1812)
+TERRITORY: T-CLIENT, landing page only. Built on the whole-site landing page (#2168).
+ASK (Mike, verbatim): "Update the landing page when we have new renders of planes boats and sats on the screen and show the space junk layer and then with those renders I want whay the plane is the sat is if we have the data and boats and build from pics".
+WAITS FOR: the map's 3D planes and ships, and the space junk layer (#2182). Until then neither section is drawn: the close-ups need all three pictures, the junk section needs its own. Merging this early would change nothing a visitor sees.
+WHAT THE SITE HOLDS, read off the live site 2026-12-27: planes, maker and model from the type code, registration, flight, height, speed, and for US aircraft the FAA register's owner and build year; satellites, name, kind, launch date, status, orbit; ships, name, broad type, flag, speed and the destination the crew typed. Ship size and build year are not kept (aisFeed statics carry neither), so the page gives none and says the hull is a general one.
+PICTURE IN: the International Space Station over Patagonia, photographed on the live map (the map's NASA model, 2026-12-27 21:06 UTC, 265 miles up). 96 KB. The page's pictures load only when scrolled near.
+TESTS: landingObjects.test.ts (7): three objects with full facts, no ship size claimed, nothing drawn without pictures, markup escaped, both slots filled, picture files present and under 180 KB each, 1.1 MB in all.
+LIMITS: `npm run visual` cannot run here (no browser). The two sections were laid out in desktop Chrome at computer and phone widths with stand-ins for the missing pictures.
+NEXT: photograph the plane, the ship and the junk globe when they are on the map, re-read every fact on that visit, check the plane against the FAA privacy list, then show Mike.
+ROLLBACK: revert.
+STARVED: no.
