@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  addCellSitesLayer, cellCarrier, cellFeatures, cellLayerDef, cellSiteDetail, cellSitesStatusNote, removeCellSitesLayer,
+  addCellSitesLayer, cellCarrier, cellFeatures, cellLayerDef, cellSiteDetail, cellSitesStatusNote, firstZooms, removeCellSitesLayer,
   CELL_CARRIER_COLOR, CELL_CARRIER_ORDER, CELL_SITES_ID, CELL_SITES_LIMIT_NOTE, CELL_SITES_MAX_FEATURES, type CellDoc, type CellRow,
 } from "./cellSites.ts";
 import { TOWER_CLASS_ICON } from "./commTowers.ts";
@@ -26,8 +26,19 @@ test("a carrier is named only where the licence holder's name says so", () => {
 
 test("features carry the row index, the structure and one carrier; bad positions are dropped; the cap matches the build", () => {
   const f = cellFeatures(DOC).features as { properties: unknown }[];
-  assert.deepEqual(f.map((x) => x.properties), [{ i: 0, k: "building", c: "att" }, { i: 1, k: "other", c: "other" }]);
+  assert.deepEqual(f.map((x) => x.properties), [{ i: 0, k: "building", c: "att", z: 0 }, { i: 1, k: "other", c: "other", z: 1 }]);
   assert.match(readFileSync(new URL("../../../scripts/cell_sites_build.py", import.meta.url), "utf8"), new RegExp(`MAX_FEATURES = ${CELL_SITES_MAX_FEATURES}\\b`));
+});
+
+test("zoomed out, only sites that could be drawn are handed to the map; from zoom 9 every one is", () => {
+  const near = [[-80.84, 35.22, false], [-80.8401, 35.22, true], [-100, 31, false]] as const, z = firstZooms(near);
+  assert.ok(z[1] < z[0], "of two in one square the one on a building goes first");
+  assert.equal(z[0], 9); assert.ok(z[2] <= 1);
+  assert.equal(firstZooms([]).length, 0);
+  const d = JSON.parse(readFileSync(new URL("../../public/cellsites/cell_sites.json", import.meta.url), "utf8")) as CellDoc;
+  const all = cellFeatures(d).features as { properties: { z: number; k: string } }[], at = (n: number) => all.filter((f) => f.properties.z <= n).length;
+  assert.ok(at(3) < 3000 && at(4) < 8000, `${at(3)} ${at(4)}`); assert.equal(at(9), all.length);
+  assert.deepEqual((cellLayerDef() as { filter: unknown }).filter, ["<=", ["get", "z"], ["floor", ["zoom"]]]);
 });
 
 test("the glyph is the structure's (no dots) and the colour is the carrier's", () => {

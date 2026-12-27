@@ -48,14 +48,34 @@ const carriersOf = (r: CellRow, doc: CellDoc): CellCarrier[] => {
   return CELL_CARRIER_ORDER.filter((c) => has.has(c));
 };
 
-/** GeoJSON for the symbol layer (capped; bad positions dropped): row index, class and first carrier only. */
+/** From this zoom on every site is in the picture. */
+export const CELL_SITES_ALL_ZOOM = 9;
+const CELL_PX = 8;
+/**
+ * The lowest zoom each point is worth handing to the map: the first in its 8-pixel square there (a site on a building
+ * goes first). Symbols are about 10 pixels wide and may not overlap below zoom 9, so the map would work out the others'
+ * places on every frame only to hide them.
+ */
+export function firstZooms(points: readonly (readonly [lon: number, lat: number, first: boolean])[]): number[] {
+  const out = new Array<number>(points.length).fill(CELL_SITES_ALL_ZOOM);
+  const order = points.map((_, i) => i).sort((a, b) => Number(points[b][2]) - Number(points[a][2]) || a - b);
+  const xy = points.map(([lon, lat]) => { const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180); return [(lon + 180) / 360, 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)]; });
+  for (let z = CELL_SITES_ALL_ZOOM - 1; z >= 0; z--) {
+    const n = (512 * 2 ** z) / CELL_PX, seen = new Set<number>();
+    for (const i of order) { const k = Math.floor(xy[i][0] * n) * 1e6 + Math.floor(xy[i][1] * n); if (!seen.has(k)) { seen.add(k); out[i] = z; } }
+  }
+  return out;
+}
+
+/** GeoJSON for the symbol layer (capped; bad positions dropped): row index, class, first carrier and first zoom only. */
 export function cellFeatures(doc: CellDoc | null | undefined): { type: "FeatureCollection"; features: unknown[] } {
-  const rows = doc?.rows || [], features: unknown[] = [];
+  const rows = doc?.rows || [], features: { type: "Feature"; properties: { i: number; k: TowerClass; c: CellCarrier; z: number }; geometry: { type: "Point"; coordinates: [number, number] } }[] = [];
   for (let i = 0; i < rows.length && features.length < CELL_SITES_MAX_FEATURES; i++) {
     const r = rows[i];
     if (!Number.isFinite(r[0]) || !Number.isFinite(r[1]) || Math.abs(r[0]) > 90 || Math.abs(r[1]) > 180) continue;
-    features.push({ type: "Feature", properties: { i, k: r[2], c: carriersOf(r, doc!)[0] ?? "other" }, geometry: { type: "Point", coordinates: [r[1], r[0]] } });
+    features.push({ type: "Feature", properties: { i, k: r[2], c: carriersOf(r, doc!)[0] ?? "other", z: 0 }, geometry: { type: "Point", coordinates: [r[1], r[0]] } });
   }
+  firstZooms(features.map((f) => [...f.geometry.coordinates, f.properties.k === "building"] as const)).forEach((z, i) => { features[i].properties.z = z; });
   return { type: "FeatureCollection", features };
 }
 
@@ -65,6 +85,7 @@ export function cellLayerDef(): Record<string, unknown> {
   const colors = CELL_CARRIER_ORDER.filter((c) => c !== "other").flatMap((c) => [c, CELL_CARRIER_COLOR[c]]);
   return {
     id: CELL_SITES_ID, type: "symbol", source: CELL_SITES_ID,
+    filter: ["<=", ["get", "z"], ["floor", ["zoom"]]],
     layout: {
       "icon-image": ["match", ["get", "k"], ...icons, TOWER_CLASS_ICON.other],
       "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.3, 8, 0.45, 13, 0.7],
