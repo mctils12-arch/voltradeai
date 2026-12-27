@@ -165,6 +165,23 @@
    }
   },
   {
+   "id": "refineries",
+   "label": "US petroleum refineries (EIA-820 capacity)",
+   "layer": "refineries",
+   "storage": "repo",
+   "builder": "scripts/refineries_build.py",
+   "artifacts": [
+    "client/public/refineries/refineries.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 13140,
+   "budget_s": 1800,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.2
+   }
+  },
+  {
    "id": "cable_ships",
    "label": "Cable ships (Wikidata cable layers with an MMSI)",
    "layer": "cable_ships",
@@ -313,6 +330,28 @@
    "shrink": {
     "feature_count": 0.05,
     "km": 0.05
+   }
+  },
+  {
+   "id": "rail_network",
+   "label": "Rail network (track lines)",
+   "layer": "rail_network",
+   "storage": "repo",
+   "builder": "scripts/rail_network_build.py",
+   "artifacts": [
+    "client/public/tiles/rail_network.meta.json",
+    "client/public/tiles/rail_network.pmtiles"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 4320,
+   "budget_s": 3600,
+   "rebuild_note": "BTS refreshes NARN a few times a year (last 2026-10-19): quarterly.",
+   "shrink": {
+    "feature_count": 0.05,
+    "total_km": 0.05,
+    "by_country.US": 0.05,
+    "by_country.CA": 0.1,
+    "by_country.MX": 0.2
    }
   },
   {
@@ -842,6 +881,23 @@
       "share_alike": false
      }
     ]
+   }
+  },
+  {
+   "id": "critical_minerals",
+   "label": "US critical-mineral deposits (USGS)",
+   "layer": "critical_minerals",
+   "storage": "repo",
+   "builder": "scripts/critical_minerals_build.py",
+   "artifacts": [
+    "client/public/minerals/critical_minerals.json"
+   ],
+   "rebuild_every_h": 2160,
+   "max_age_h": 17520,
+   "budget_s": 900,
+   "shrink": {
+    "feature_count": 0.1,
+    "*": 0.25
    }
   },
   {
