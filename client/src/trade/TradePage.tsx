@@ -265,7 +265,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
   useFlip(layoutKey, L.slots);
 
   const kpi = (
-    <div className="vt-bot-kpi vt-bot-area-kpi" data-testid="trade-kpi">
+    <div className="vt-bot-kpi vt-bot-area-kpi" data-testid="trade-kpi" data-empty={sym ? undefined : "true"}>
       <Tile label={sym ? <>{sym}{data?.company_name && data.company_name !== sym ? <span style={{ textTransform: "none", letterSpacing: 0 }}> · {data.company_name}</span> : null}</> : "Symbol"} hero
         value={sym ? (data ? <>${fmtPx(data.spot)} <span className={`${(change ?? 0) < 0 ? "vt-bot-r" : "vt-bot-g"}`} style={{ fontSize: 14 }}>{fmtSignedPct(change)}</span></> : q.isLoading ? "…" : "—") : "—"}
         sub={sym ? (data ? (priceAsOfLabel(data) || `${data.data_source ?? "chain"} · ${ageMs !== null ? `${Math.round(ageMs / 1000)} s` : ""}`) : "type a symbol or press /") : "one symbol, every panel"} />
@@ -292,7 +292,7 @@ export default function TradePage({ tab, section, authenticated, isOwner }: { ta
       ) : tpl.scrolls ? (
         <div className="vt-bot-stack" data-tier={tier}>
           {kpi}
-          <div className="vt-bot-panel vt-bot-row" style={{ padding: "8px 12px", gap: 10 }}><span className="vt-bot-eb">Look up</span>{lookupBox}</div>
+          <div className="vt-bot-panel vt-bot-row vt-trade-lookup" style={{ padding: "8px 12px", gap: 10 }}><span className="vt-bot-eb">Look up</span>{lookupBox}</div>
           {slot("options", { flex: "0 0 auto" })}
           {slot("stock", { flex: "0 0 auto" })}
           {tier === "m" ? <div className="vt-bot-pair">{slot("smart", { flex: "0 0 auto" })}{slot("structure", { flex: "0 0 auto" })}</div> : <>{slot("smart", { flex: "0 0 auto" })}{slot("structure", { flex: "0 0 auto" })}</>}
