@@ -84,7 +84,8 @@ export function runtimeLayerStatus(
   }
   // key present (or none needed): a declared awaiting_key is the stale-string
   // case this module exists for — the layer is live
-  return { status: "live", status_basis: basis };
+  // a live layer may still carry a note (part of its coverage is missing)
+  return { status: "live", ...(h?.status_note ? { status_note: h.status_note } : {}), status_basis: basis };
 }
 
 /** Every layer's runtime status, without mutating the registry objects. */
