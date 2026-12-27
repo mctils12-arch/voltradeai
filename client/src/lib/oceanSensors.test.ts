@@ -87,7 +87,10 @@ test("added and torn down (Law IV), and the attribution is registered", () => {
 });
 
 test("cards: a float says it has drifted since it surfaced, with its age; no filler", () => {
-  const now = Date.parse("2026-12-16T00:00:00Z");
+  // the clock is the committed snapshot's own build time, so every row's last surfacing is at or
+  // before it whatever day the file was rebuilt (a fixed date broke on the first daily rebuild)
+  const now = Date.parse(doc.built_at!);
+  assert.ok(Number.isFinite(now), "the committed file states built_at");
   const i = (doc.rows || []).findIndex((r) => r.k === "float");
   const c = sensorDetail(i, doc, now, "metric")!;
   const v = (l: string) => c.facts.find((f) => f.label === l)?.value || "";
