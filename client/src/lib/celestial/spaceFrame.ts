@@ -3555,7 +3555,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const distCS = len3(toCamV);
         const toCamN = scale3(toCamV, 1 / (distCS || 1));
         const patchMode = moonGlobeDrew ? moonNear : distCS < MOON_PATCH_ACTIVATE_RADII * R;
-        const horizonRad = Math.acos(Math.min(1, R / Math.max(R, distCS)));
+        // the horizon of the ground under the camera: over a sea that is up to 3 km below the mean sphere
+        const rBelow = R + (moonGlobeDrew ? groundHeightM("moon", toCamN) : 0);
+        const horizonRad = Math.acos(Math.min(1, rBelow / Math.max(rBelow, distCS)));
         // label boxes already claimed this frame — the south-polar cluster
         // (IM-2 −84.8, LCROSS −84.7, Chandrayaan-3 −69.4, Luna 25 −57.9) piles
         // into an unreadable smear without collision suppression. The MARKER
@@ -3567,7 +3569,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
           // the marker stands on the real ground, and shows until that ground passes the horizon
           const rSite = R + (moonGlobeDrew && moonGlobe ? moonGlobe.heightM(site.lon, site.lat) : 0);
           if (patchMode
-            ? facing < Math.cos(horizonRad + Math.acos(Math.min(1, R / Math.max(R, rSite)))) : facing <= 0.02) continue;
+            ? facing < Math.cos(horizonRad + Math.acos(Math.min(1, rBelow / Math.max(rBelow, rSite)))) : facing <= 0.02) continue;
           let sx: number, sy: number;
           if (patchMode) {
             const wp = add(moonPos, scale3(n, rSite));

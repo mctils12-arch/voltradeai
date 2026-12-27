@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  RELIEF, RELIEF_LIST, RELIEF_PATCHES, inReliefPatch, reliefFromPixels, samplePatchM, tileInRelief, toHalf, wantedRelief,
+  RELIEF, RELIEF_LIST, RELIEF_PATCHES, inReliefPatch, packRows, reliefFromPixels, samplePatchM, tileInRelief, toHalf, wantedRelief,
 } from "./moonRelief.ts";
 import { MOON_RADIUS_M } from "./moonGlobeMath.ts";
 
@@ -49,6 +49,21 @@ test("slopes point the right way: east is up when the ground climbs east, and a 
   for (const i of [0, 7 * n + 7, n * n - 1]) {
     assert.ok(Math.abs(dec(r.slope![i * 2]) - 0.25) < 0.02, `east ${dec(r.slope![i * 2])}`);
     assert.ok(Math.abs(dec(r.slope![i * 2 + 1]) + 0.09) < 0.02, `south ${dec(r.slope![i * 2 + 1])}`);
+  }
+});
+
+test("a stacked grey picture becomes two channels, whatever strips it arrives in", () => {
+  const w = 3, H = 8, px = new Uint8Array(w * H * 4);
+  for (let i = 0; i < w * H; i++) px[i * 4] = i;
+  for (const rows of [8, 3]) {
+    const rg = new Uint8Array(w * 4 * 2), r = new Uint8Array(w * H);
+    for (let y = 0; y < H; y += rows) {
+      const strip = px.subarray(y * w * 4, Math.min(H, y + rows) * w * 4);
+      packRows(strip, w, y, H, "rg-stacked", rg);
+      packRows(strip, w, y, H, "r", r);
+    }
+    for (let i = 0; i < w * 4; i++) assert.deepEqual([rg[i * 2], rg[i * 2 + 1]], [i, i + w * 4], `${rows} rows, pixel ${i}`);
+    assert.deepEqual(Array.from(r), Array.from({ length: w * H }, (_, i) => i));
   }
 });
 

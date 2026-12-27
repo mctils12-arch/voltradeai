@@ -214,12 +214,21 @@ export interface DrawTile { id: TileId; frame: PatchFrame; dist: number; screen:
 const MAX_H = HEIGHT.MAX_M / MOON_RADIUS_M;
 
 /** The patches to draw for a view: finest where the screen needs it, nothing behind the horizon or off screen. */
-export function selectTiles(v: MoonView, opts: { splitPx?: number; maxTiles?: number } = {}): DrawTile[] {
+export function selectTiles(view: MoonView, opts: {
+  splitPx?: number; maxTiles?: number; groundM?: number;
+  /** lowest and highest ground of a tile, metres (rangeOf in moonRelief.ts). Without it every tile might hold the Moon's
+   *  highest peak, and from a mile up that is ten kilometres of ground beyond the picture's edge. */
+  range?: (t: TileId) => readonly [number, number];
+} = {}): DrawTile[] {
+  // Work on the ground really under the eye, not the mean sphere. The seas lie 2 to 3 km below it, so a camera low over
+  // Hadley or Tranquility is INSIDE the mean sphere, and every distance and horizon below came out as nonsense: the
+  // sharpest pictures at the Apollo sites loaded and were then never drawn.
+  const s = 1 / (1 + (opts.groundM ?? 0) / MOON_RADIUS_M);
+  const v: MoonView = { ...view, eye: { x: view.eye.x * s, y: view.eye.y * s, z: view.eye.z * s } };
   const splitPx = opts.splitPx ?? SPLIT_TEXEL_PX;
   const maxTiles = opts.maxTiles ?? 260;
   const eyeLen = Math.max(1.00001, len(v.eye));
-  // farthest visible ground: the horizon from the eye plus the horizon of the highest peak
-  const horizon = Math.acos(1 / eyeLen) + Math.acos(1 / (1 + MAX_H));
+  const horizon = Math.acos(1 / eyeLen);     // a peak beyond it still shows: each tile adds the horizon of its own top
   const eyeDir = { x: v.eye.x / eyeLen, y: v.eye.y / eyeLen, z: v.eye.z / eyeLen };
   // frustum side planes through the eye (inward normals), from the pinhole and the view rectangle
   const pad = 24;
@@ -229,14 +238,17 @@ export function selectTiles(v: MoonView, opts: { splitPx?: number; maxTiles?: nu
     return { x: n.x / l, y: n.y / l, z: n.z / l };
   };
   const planes = [plane(v.r, 1, v.cx + pad), plane(v.r, -1, v.w - v.cx + pad), plane(v.u, -1, v.cy + pad), plane(v.u, 1, v.h - v.cy + pad)];
-  const out: DrawTile[] = [];
+  let out: DrawTile[] = [];
+  let split = splitPx, full = false;
   const visit = (t: TileId): void => {
     const f = patchFrame(t);
     const ang = Math.min(Math.PI, f.half * (1 + Math.cos(Math.max(0, Math.abs(f.lat0) - f.half))));  // bounding cap, a little generous
     const toC = Math.acos(Math.max(-1, Math.min(1, dot(f.c, eyeDir))));
-    if (toC - ang > horizon) return;
-    const rel = sub(f.c, v.eye);
-    const br = 2 * Math.sin(Math.min(Math.PI, ang) / 2) + MAX_H;
+    const [lo, hi] = opts.range ? opts.range(t).map((m) => (1 + m / MOON_RADIUS_M) * s - 1) : [-MAX_H, MAX_H];
+    const mid = (lo + hi) / 2;
+    if (toC - ang > horizon + (hi > 0 ? Math.acos(1 / (1 + hi)) : 0)) return;
+    const rel = { x: f.c.x * (1 + mid) - v.eye.x, y: f.c.y * (1 + mid) - v.eye.y, z: f.c.z * (1 + mid) - v.eye.z };
+    const br = 2 * Math.sin(Math.min(Math.PI, ang) / 2) + (hi - lo) / 2;
     for (const p of planes) if (dot(rel, p) < -br) return;
     // nearest ground of the patch: straight below the eye when it is inside, else across the arc
     const gap = Math.max(0, toC - ang);
@@ -245,8 +257,9 @@ export function selectTiles(v: MoonView, opts: { splitPx?: number; maxTiles?: nu
     // ground seen edge-on needs fewer texels: scale the demand by how squarely the eye sees it (never below 0.3)
     const cosView = Math.max(0.3, Math.min(1, (eyeLen * Math.cos(gap) - 1) / dist));
     const texelPx = (((degPerTile(t.level) * D2R) / 256) / dist) * v.k * v.dpr * Math.sqrt(cosView);
-    const kids = t.level < ROOT_LEVEL + 1 || (texelPx > splitPx && canSplit(t));
-    if (kids && out.length < maxTiles) {
+    const kids = t.level < ROOT_LEVEL + 1 || (texelPx > split && canSplit(t));
+    if (kids && out.length >= maxTiles) full = true;
+    if (kids && !full) {
       for (let i = 0; i < 4; i++) visit({ level: t.level + 1, x: t.x * 2 + (i & 1), y: t.y * 2 + (i >> 1) });
       return;
     }
@@ -254,7 +267,14 @@ export function selectTiles(v: MoonView, opts: { splitPx?: number; maxTiles?: nu
     const sx = (v.k * dot(rel, v.r)) / depth, sy = (v.k * dot(rel, v.u)) / depth;
     out.push({ id: t, frame: f, dist, screen: Math.hypot(sx, sy) });
   };
-  for (let y = 0; y < matrixHeight(ROOT_LEVEL); y++) for (let x = 0; x < matrixWidth(ROOT_LEVEL); x++) visit({ level: ROOT_LEVEL, x, y });
+  // Over the budget, whatever came last in the walk used to stay at the coarsest level, wherever on screen it was.
+  // Ask for a little less sharpness everywhere instead, until the view fits.
+  for (let tries = 0; tries < 10; tries++, split *= 1.2) {
+    out = [];
+    full = false;
+    for (let y = 0; y < matrixHeight(ROOT_LEVEL); y++) for (let x = 0; x < matrixWidth(ROOT_LEVEL); x++) visit({ level: ROOT_LEVEL, x, y });
+    if (!full) break;
+  }
   return out;
 }
 

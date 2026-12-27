@@ -8,6 +8,7 @@ import {
   minAltitudeM, moonTileUrl, patchFrame, patchOffset, sampleHeightM, selectTiles, sourceForTile, tileBbox, worldToBody,
   type MoonView, type Vec3,
 } from "./moonGlobeMath.ts";
+import { heightRanges, rangeOf } from "./moonRelief.ts";
 import { normalFromLonLat, surfaceLonLat } from "./moonSurface.ts";
 import { surfaceCamera } from "./surfaceNav.ts";
 
@@ -80,6 +81,32 @@ test("sharp enough: straight down, the patch under the centre is no coarser than
     const texelPx = ((Math.PI / 2 ** t.id.level / 256) / (altKm / 1737.4)) * v.k * v.dpr;
     assert.ok(t.id.level >= FIRST_TILE_LEVEL);
     assert.ok(texelPx <= SPLIT_TEXEL_PX * 1.02 || !canSplit(t.id), `${altKm} km: a texel spans ${texelPx.toFixed(2)} px at level ${t.id.level}`);
+  }
+});
+
+test("REGRESSION: low over a sea, below the mean sphere, the finest pictures are still chosen", () => {
+  const groundM = -1900, low = view(3.63, 26.13, (groundM + 900) / 1000);       // 900 m over Hadley's plain
+  const range = (): [number, number] => [-2400, -1400];
+  const all = selectTiles(low, { groundM, range }), under = all.filter((t) => inside(3.63, 26.13, t.id));
+  assert.equal(under.length, 1);
+  assert.ok(under[0].id.level >= 14, `level ${under[0].id.level}`);
+  assert.ok(all.length < 200, `${all.length} patches for a view a mile wide`);
+});
+
+test("over the budget, sharpness drops a little everywhere: no patch in front of the eye is left at the coarsest level", () => {
+  const groundM = -1900, tiles = selectTiles(view(3.63, 26.13, -0.3, 48, 412, 915), { groundM, range: () => [-2400, -1400], maxTiles: 150, splitPx: 1.2 });
+  assert.ok(tiles.length <= 153, `${tiles.length}`);
+  const near = tiles.filter((x) => x.dist * 1737.4 < 5).map((x) => x.id.level);
+  assert.ok(near.length > 5 && Math.min(...near) >= 11, `levels ${near.sort().join(",")}`);
+});
+
+test("each tile's lowest and highest ground hold every height in it, edges and finer tiles included", () => {
+  const w = 512, h = 256, g = new Int16Array(w * h).map((_, i) => ((i * 7919) % 4001) - 2000);
+  const levels = heightRanges(g, w, h);
+  for (const [lon, lat, level] of [[-179.9, 89.9, 0], [3.6, 26.1, 5], [-12, -43, 8], [179.95, -10, 12], [0, -89.9, 3]]) {
+    const d = 180 / 2 ** level, [lo, hi] = rangeOf(levels, { level, x: Math.floor((lon + 180) / d), y: Math.floor((90 - lat) / d) });
+    const m = sampleHeightM(g, lon, lat, w, h);
+    assert.ok(lo <= m && m <= hi && lo >= -2500 && hi <= 2500, `${lon},${lat} z${level}: ${m} in ${lo}..${hi}`);
   }
 });
 

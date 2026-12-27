@@ -25,7 +25,7 @@ export const RELIEF_PATCHES: readonly (readonly [number, number, string])[] = [
   [31, 17, "Ptolemaeus and Alphonsus"], [21, 14, "Reiner Gamma"], [42, 19, "Petavius"], [22, 13, "Marius Hills"],
 ];
 
-export interface ReliefSpec { w: number; h: number; stepM: number; baseM: number; radiusM: number; slopeFrom?: { latTop: number; spanDeg: number } }
+export interface ReliefSpec { ranges?: boolean; w: number; h: number; stepM: number; baseM: number; radiusM: number; slopeFrom?: { latTop: number; spanDeg: number } }
 export interface ReliefLevel { w: number; h: number; d: Uint16Array }
 export interface ReliefData {
   /** metres above the 1737.4 km sphere. */
@@ -35,7 +35,10 @@ export interface ReliefData {
   levels: ReliefLevel[];
   /** two bytes a pixel, dh/dEast and dh/dSouth, encoded as slope_4k.webp is. */
   slope: Uint8Array | null;
+  /** lowest and highest ground of every tile, one entry a level (global grid only). */
+  ranges?: ReliefRange[];
 }
+export interface ReliefRange { w: number; lo: Int16Array; hi: Int16Array }
 
 /** number to IEEE half: enough for |v| < 1, which is all this module stores. */
 export function toHalf(v: number): number {
@@ -99,7 +102,88 @@ export function reliefFromPixels(px: Uint8ClampedArray | Uint8Array, spec: Relie
     cur = next; lw = nw; lh = nh;
     levels.push({ w: lw, h: lh, d: pack(cur) });
   }
-  return { grid, levels, slope };
+  return { grid, levels, slope, ...(spec.ranges ? { ranges: heightRanges(grid, w, h) } : {}) };
+}
+
+// ── the lowest and highest ground of each tile ──────────────────────────────
+
+/** Finest level the ranges are kept at, and what a 5 km grid can miss of a sharp summit or a crater floor. */
+const RANGE_LEVEL = 8, RANGE_PAD_M = 500;
+
+/** From the global grid, for every tile down to level 8 (index = level). */
+export function heightRanges(grid: Int16Array, w: number, h: number): ReliefRange[] {
+  let cw = 2 ** (RANGE_LEVEL + 1), ch = cw / 2;
+  const step = w / cw, levels: ReliefRange[] = [];
+  let lo = new Int16Array(cw * ch), hi = new Int16Array(cw * ch);
+  // one pixel beyond each side: between two pixels the ground is a blend of both
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+    let a = 32767, b = -32768;
+    for (let j = Math.max(0, y * step - 1); j < Math.min(h, (y + 1) * step + 1); j++) for (let i = x * step - 1; i < (x + 1) * step + 1; i++) {
+      const v = grid[j * w + ((i + w) % w)];
+      if (v < a) a = v;
+      if (v > b) b = v;
+    }
+    lo[y * cw + x] = a;
+    hi[y * cw + x] = b;
+  }
+  for (let z = RANGE_LEVEL; ; z--) {
+    levels[z] = { w: cw, lo, hi };
+    if (z === 0) return levels;
+    const nw = cw / 2, nh = ch / 2, l = new Int16Array(nw * nh), g = new Int16Array(nw * nh);
+    for (let y = 0; y < nh; y++) for (let x = 0; x < nw; x++) {
+      const i = y * 2 * cw + x * 2;
+      l[y * nw + x] = Math.min(lo[i], lo[i + 1], lo[i + cw], lo[i + cw + 1]);
+      g[y * nw + x] = Math.max(hi[i], hi[i + 1], hi[i + cw], hi[i + cw + 1]);
+    }
+    lo = l; hi = g; cw = nw; ch = nh;
+  }
+}
+
+/** Metres; a tile finer than level 8 uses its ancestor's. */
+export function rangeOf(levels: readonly ReliefRange[], t: { level: number; x: number; y: number }): [number, number] {
+  const up = Math.max(0, t.level - RANGE_LEVEL), c = levels[t.level - up], i = (t.y >> up) * c.w + (t.x >> up);
+  return [c.lo[i] - RANGE_PAD_M, c.hi[i] + RANGE_PAD_M];
+}
+
+// ── pictures to bytes ───────────────────────────────────────────────────────
+
+/** r = the red channel; rg-stacked = a grey picture whose top half goes in the first channel, bottom half in the second. */
+export type MapForm = "r" | "rgba" | "rg-stacked";
+/** `data` holds data.length / (w * h) bytes a pixel. */
+export interface MapPixels { w: number; h: number; data: Uint8Array }
+
+/** RGBA rows of a picture, from row `y0`, into the wanted form. `H` = the picture's full height. */
+export function packRows(px: Uint8ClampedArray | Uint8Array, w: number, y0: number, H: number, form: MapForm, out: Uint8Array): void {
+  if (form === "rgba") { out.set(px, y0 * w * 4); return; }
+  const n = px.length / 4;
+  if (form === "r") { for (let i = 0, o = y0 * w; i < n; i++) out[o + i] = px[i * 4]; return; }
+  const half = (H >> 1) * w;
+  for (let i = 0, p = y0 * w; i < n; i++, p++) {
+    if (p < half) out[p * 2] = px[i * 4];
+    else out[(p - half) * 2 + 1] = px[i * 4];
+  }
+}
+
+/** Fetch a picture and unpack it, a strip at a time so that a 4096 x 4096 one never needs 64 MB at once. Works in a
+ *  worker and on the page. */
+export async function fetchPixels(url: string, form: MapForm): Promise<MapPixels> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const bmp = await createImageBitmap(await res.blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+  const w = bmp.width, H = bmp.height, rows = Math.min(256, H), h = form === "rg-stacked" ? H >> 1 : H;
+  const data = new Uint8Array(w * h * (form === "r" ? 1 : form === "rgba" ? 4 : 2));
+  let cv: OffscreenCanvas | HTMLCanvasElement;
+  if (typeof OffscreenCanvas !== "undefined") cv = new OffscreenCanvas(w, rows);
+  else { cv = document.createElement("canvas"); cv.width = w; cv.height = rows; }
+  const ctx = cv.getContext("2d", { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+  if (!ctx) throw new Error("no 2d context");
+  for (let y = 0; y < H; y += rows) {
+    const n = Math.min(rows, H - y);
+    ctx.drawImage(bmp, 0, y, w, n, 0, 0, w, n);
+    packRows(ctx.getImageData(0, 0, w, n).data, w, y, H, form, data);
+  }
+  bmp.close();
+  return { w, h, data };
 }
 
 // ── patches ─────────────────────────────────────────────────────────────────

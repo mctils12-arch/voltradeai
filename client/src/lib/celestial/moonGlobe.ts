@@ -20,8 +20,8 @@ import {
 
 import { surfacePixelRatio } from "../deviceTier";
 import {
-  RELIEF, inReliefPatch, reliefFromPixels, samplePatchM, tileInRelief, wantedRelief,
-  type ReliefData, type ReliefPatch, type ReliefSpec,
+  RELIEF, fetchPixels, inReliefPatch, rangeOf, reliefFromPixels, samplePatchM, tileInRelief, wantedRelief,
+  type MapForm, type MapPixels, type ReliefData, type ReliefPatch, type ReliefRange, type ReliefSpec,
 } from "./moonRelief";
 
 export const MOON_BASE = "/space/moon/";
@@ -40,13 +40,11 @@ export interface MoonGlobeStats {
   finestLevel: number; frameMs: number; failures: number; fineRelief: number;
 }
 
-export interface Bitmapish { readonly width: number; readonly height: number; close(): void }
-
 export interface MoonGlobeDeps {
   gl: WebGL2RenderingContext;
   base?: string;
-  /** decode an image off the main thread; `crop` = [x, y, w, h]. */
-  loadImage: (url: string, signal: AbortSignal, crop?: [number, number, number, number]) => Promise<Bitmapish>;
+  /** fetch and unpack one map to plain bytes, off the page's thread where that is possible. */
+  loadMap: (url: string, form: MapForm, signal: AbortSignal) => Promise<MapPixels>;
   /** fetch and prepare one elevation picture, off the page's thread where that is possible. */
   loadRelief: (url: string, spec: ReliefSpec, signal: AbortSignal) => Promise<ReliefData>;
   fetchTile: FetchLike;
@@ -325,94 +323,69 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     slope: none, wac: none, color: none, tone: none,
   };
   let grid: Int16Array | null = null;
+  let ranges: ReliefRange[] = [];
   let colorReady = false;
   let reliefAt = 0;      // when both relief maps were in place (the ground then rises over RELIEF_MS)
   const RELIEF_MS = 500;
   let failures = 0;
 
   type Img = TexImageSource;
-  const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
-  /** A 4096-wide map in one texImage2D held the page for up to 220 ms (measured): send it in bands, one per task. */
-  async function uploadBands(img: Bitmapish, internal: number, format: number, wrapS: number, mips: boolean): Promise<WebGLTexture> {
-    const { width: W, height: H } = img;
-    const t = makeTex(wrapS, () => gl.texStorage2D(gl.TEXTURE_2D, mips ? Math.floor(Math.log2(Math.max(W, H))) + 1 : 1, internal, W, H), false);
-    const rows = 256;
-    for (let y = 0; y < H && !disposed; y += rows) {
-      gl.activeTexture(gl.TEXTURE7);
-      gl.bindTexture(gl.TEXTURE_2D, t);
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, W, Math.min(rows, H - y), format, gl.UNSIGNED_BYTE, img as unknown as Img);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-      await tick();
+  // Sending textures: a few milliseconds of every sixtieth of a second, whichever map they belong to. A 4096-wide map
+  // sent whole held the page for up to 220 ms, and so did a picture the browser had to unpack on the way.
+  const SEND_MS = 4, SEND_BYTES = 4 << 20;
+  let turnEnds = 0, spentMs = 0, spentBytes = 0;
+  async function paced(bytes: number, send: () => void): Promise<void> {
+    for (;;) {
+      if (disposed) return;
+      const t = deps.now();
+      if (t >= turnEnds) { turnEnds = t + 16; spentMs = spentBytes = 0; }
+      if (spentMs < SEND_MS && spentBytes < SEND_BYTES) {
+        spentBytes += bytes;
+        send();
+        spentMs += deps.now() - t;
+        return;
+      }
+      await new Promise((r) => setTimeout(r, Math.max(1, turnEnds - t)));
     }
-    img.close();
-    if (!disposed && mips) finishMips(t);
-    return t;
   }
-  const upload = async (key: keyof typeof tex, img: Bitmapish, rgb: boolean): Promise<void> => {
-    const t = await uploadBands(img, rgb ? gl.RGBA8 : gl.R8, rgb ? gl.RGBA : gl.RED, gl.REPEAT, true);
-    if (!disposed) tex[key] = t;
-  };
-  const load = async (file: string, use: (img: Bitmapish) => void | Promise<void>, crop?: [number, number, number, number]): Promise<void> => {
-    for (let attempt = 0; ; attempt++) {
+  async function uploadMap(m: MapPixels): Promise<WebGLTexture | null> {
+    const { w, h, data } = m, ch = data.length / (w * h);
+    const [internal, format] = ch === 1 ? [gl.R8, gl.RED] : ch === 2 ? [gl.RG8, gl.RG] : [gl.RGBA8, gl.RGBA];
+    const t = makeTex(gl.REPEAT, () => gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, internal, w, h), false);
+    const rows = Math.max(1, Math.floor((1 << 20) / (w * ch)));
+    for (let y = 0; y < h; y += rows) {
+      const n = Math.min(rows, h - y);
+      await paced(w * n * ch, () => {
+        gl.activeTexture(gl.TEXTURE7);
+        gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, n, format, gl.UNSIGNED_BYTE, data.subarray(y * w * ch, (y + n) * w * ch));
+      });
+    }
+    await paced(SEND_BYTES, () => finishMips(t));
+    return disposed ? null : t;
+  }
+  /** Three tries at getting a map, then it counts as failed and the CPU Moon stays. */
+  async function attempt(name: string, once: () => Promise<void>): Promise<void> {
+    for (let n = 0; ; n++) {
       try {
-        const img = await deps.loadImage(base + file, abort.signal, crop);
-        if (disposed) { img.close(); return; }
-        await use(img);
-        deps.onUpdate();
+        await once();
         return;
       } catch (err) {
         if (disposed || abort.signal.aborted) return;
-        if (attempt >= 2) {
+        if (n >= 2) {
           failures++;
-          console.error(`[moonGlobe] ${file} did not load`, err);
+          console.error(`[moonGlobe] ${name} did not load`, err);
           return;
         }
-        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 500 * (n + 1)));
       }
     }
-  };
-  /** The file holds the east slopes above the south slopes (one grey picture compresses best); the shader wants both in
-   *  one read, so the GPU folds the halves into the two channels of a 4096 x 2048 texture. */
-  async function packSlope(img: Bitmapish): Promise<void> {
-    const W = img.width, H = img.height >> 1;
-    const src = await uploadBands(img, gl.R8, gl.RED, gl.CLAMP_TO_EDGE, false);
-    if (disposed) return;
-    const fold = gl.createProgram()!;
-    const v = shader(gl.VERTEX_SHADER, "#version 300 es\nvoid main(){ gl_Position=vec4(float(gl_VertexID&1)*4.-1.,float(gl_VertexID>>1)*4.-1.,0.,1.); }");
-    const f = shader(gl.FRAGMENT_SHADER, "#version 300 es\nprecision highp float; precision highp sampler2D; uniform sampler2D uSrc; uniform int uH; out vec4 c;\n"
-      + "void main(){ ivec2 p=ivec2(gl_FragCoord.xy); c=vec4(texelFetch(uSrc,p,0).r,texelFetch(uSrc,p+ivec2(0,uH),0).r,0.,1.); }");
-    gl.attachShader(fold, v);
-    gl.attachShader(fold, f);
-    gl.linkProgram(fold);
-    while (parallel && !disposed && !gl.getProgramParameter(fold, parallel.COMPLETION_STATUS_KHR)) await new Promise((r) => setTimeout(r, 15));
-    if (disposed) return;
-    compiled(fold, v, f);
-    gl.deleteShader(v);
-    gl.deleteShader(f);
-    const fb = gl.createFramebuffer();
-    tex.slope = makeTex(gl.REPEAT, () => {
-      const out = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture;
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, W, H, 0, gl.RG, gl.UNSIGNED_BYTE, null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, out, 0);
-      gl.viewport(0, 0, W, H);
-      gl.disable(gl.DEPTH_TEST);
-      gl.disable(gl.BLEND);
-      gl.useProgram(fold);
-      gl.uniform1i(gl.getUniformLocation(fold, "uSrc"), 0);
-      gl.uniform1i(gl.getUniformLocation(fold, "uH"), H);
-      bind(0, src);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.activeTexture(gl.TEXTURE7);
-    });
-    gl.deleteFramebuffer(fb);
-    gl.deleteProgram(fold);
-    gl.deleteTexture(src);
-    textures.delete(src);
   }
+  const load = (key: "slope" | "wac" | "color" | "tone", file: string, form: MapForm): Promise<void> => attempt(file, async () => {
+    const t = await uploadMap(await deps.loadMap(base + file, form, abort.signal));
+    if (t) tex[key] = t;
+  });
   async function uploadHeight(r: ReliefData, wrapS: number): Promise<WebGLTexture | null> {
     const { levels } = r;
     const t = makeTex(wrapS, () => gl.texStorage2D(gl.TEXTURE_2D, levels.length, gl.R16F, levels[0].w, levels[0].h), false);
@@ -421,34 +394,22 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       const l = levels[i];
       for (let y = 0; y < l.h; y += 256) {
         const n = Math.min(256, l.h - y);
-        gl.activeTexture(gl.TEXTURE7);
-        gl.bindTexture(gl.TEXTURE_2D, t);
-        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-        gl.texSubImage2D(gl.TEXTURE_2D, i, 0, y, l.w, n, gl.RED, gl.HALF_FLOAT, l.d.subarray(y * l.w, (y + n) * l.w));
-        if (l.w >= 512) await tick();
-        if (disposed) return null;
+        await paced(l.w * n * 2, () => {
+          gl.activeTexture(gl.TEXTURE7);
+          gl.bindTexture(gl.TEXTURE_2D, t);
+          gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+          gl.texSubImage2D(gl.TEXTURE_2D, i, 0, y, l.w, n, gl.RED, gl.HALF_FLOAT, l.d.subarray(y * l.w, (y + n) * l.w));
+        });
       }
     }
-    return t;
+    return disposed ? null : t;
   }
-  async function loadGlobalHeight(): Promise<void> {
+  const loadGlobalHeight = (): Promise<void> => attempt("height_2k.webp", async () => {
     const { W, H, STEP_M, BASE_M } = HEIGHT;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        const r = await deps.loadRelief(`${base}height_2k.webp`, { w: W, h: H, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M }, abort.signal);
-        if (disposed) return;
-        const t = await uploadHeight(r, gl.REPEAT);
-        if (!t) return;
-        grid = r.grid;
-        tex.height = t;
-        return;
-      } catch (err) {
-        if (disposed || abort.signal.aborted) return;
-        if (attempt >= 2) { failures++; console.error("[moonGlobe] the elevation map did not load", err); return; }
-        await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
-      }
-    }
-  }
+    const r = await deps.loadRelief(`${base}height_2k.webp`, { ranges: true, w: W, h: H, stepM: STEP_M, baseM: BASE_M, radiusM: MOON_RADIUS_M }, abort.signal);
+    const t = await uploadHeight(r, gl.REPEAT);
+    if (t) { ranges = r.ranges ?? []; grid = r.grid; tex.height = t; }
+  });
 
   // ── fine relief around the places people fly to ───────────────────────────
   interface Fine { p: ReliefPatch; grid: Int16Array | null; height: WebGLTexture | null; slope: WebGLTexture | null; at: number; used: number; retryAt: number }
@@ -512,15 +473,16 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
 
   awaitProgram();
   void Promise.all([
-    load("tone_1k.webp", (i) => upload("tone", i, true)),
-    load("wac_4k.webp", (i) => upload("wac", i, false)),
-    load("color_4k.webp", (i) => upload("color", i, true)),
+    load("tone", "tone_1k.webp", "rgba"),
+    load("wac", "wac_4k.webp", "r"),
+    load("color", "color_4k.webp", "rgba"),
   ]).then(() => {
     if (disposed || failures) return;
     colorReady = true;
     deps.onUpdate();
     void Promise.all([
-      load("slope_4k.webp", packSlope),
+      // east slopes above, south slopes below (one grey picture compresses best); the shader wants both in one read
+      load("slope", "slope_4k.webp", "rg-stacked"),
       loadGlobalHeight(),
     ]).then(() => {
       if (disposed || failures) return;
@@ -536,7 +498,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     sink: {
       upload: (_node, bmp): Tex => ({
         t: makeTex(gl.CLAMP_TO_EDGE, () =>
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, bmp as unknown as Img)),
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, bmp as unknown as TexImageSource)),
       }),
       release: (node) => {
         const p = node.payload as Tex | null;
@@ -570,7 +532,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     if (!u) return false;
     const t0 = deps.now();
     const patches = updateFine(v, t0);
-    const tiles = selectTiles(v, { splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260 });
+    const tiles = selectTiles(v, { splitPx: lowPower ? 1.7 : SPLIT_TEXEL_PX, maxTiles: lowPower ? 150 : 260, groundM: groundRadii(v, t0) * MOON_RADIUS_M, range: reliefAt && ranges.length ? (t) => rangeOf(ranges, t) : undefined });
 
     // ask for what is on screen, and for the tile two levels up first: it covers sixteen of them while they load
     const want = new Map<string, { id: TileId; screenDistance: number; cameraDistance: number }>();
@@ -721,31 +683,22 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   };
 }
 
-/** Elevation pictures through one worker; on the page itself where the worker cannot start. */
-function reliefLoader(opts: ImageBitmapOptions): { load: MoonGlobeDeps["loadRelief"]; close(): void } {
+type MapJob = { url: string; spec: ReliefSpec } | { url: string; form: MapForm };
+/** The base maps and the elevation through one worker; on the page itself where the worker cannot start. */
+function mapLoader(): Pick<MoonGlobeDeps, "loadMap" | "loadRelief"> & { close(): void } {
   let worker: Worker | null = null;
   let seq = 0;
-  const open = new Map<number, { url: string; spec: ReliefSpec; ok: (d: ReliefData) => void; no: (e: Error) => void }>();
-  const onPage = async (url: string, spec: ReliefSpec): Promise<ReliefData> => {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const img = await createImageBitmap(await res.blob(), opts);
-    const c = document.createElement("canvas");
-    c.width = spec.w;
-    c.height = spec.h;
-    const x = c.getContext("2d", { willReadFrequently: true })!;
-    x.drawImage(img, 0, 0);
-    img.close();
-    return reliefFromPixels(x.getImageData(0, 0, spec.w, spec.h).data, spec);
-  };
+  const open = new Map<number, { job: MapJob; ok: (d: unknown) => void; no: (e: Error) => void }>();
+  const onPage = (job: MapJob): Promise<unknown> => fetchPixels(job.url, "form" in job ? job.form : "rgba")
+    .then((m) => ("form" in job ? m : reliefFromPixels(m.data, job.spec)));
   const giveUp = (): void => {      // the worker is gone: what it held is done here instead
     worker?.terminate();
     worker = null;
-    for (const [id, j] of Array.from(open)) { open.delete(id); onPage(j.url, j.spec).then(j.ok, j.no); }
+    for (const [id, j] of Array.from(open)) { open.delete(id); onPage(j.job).then(j.ok, j.no); }
   };
   try {
     worker = new Worker(new URL("./moonReliefWorker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (ev: MessageEvent<{ id: number; data?: ReliefData; error?: string }>) => {
+    worker.onmessage = (ev: MessageEvent<{ id: number; data?: unknown; error?: string }>) => {
       const j = open.get(ev.data.id);
       if (!j) return;
       open.delete(ev.data.id);
@@ -754,16 +707,19 @@ function reliefLoader(opts: ImageBitmapOptions): { load: MoonGlobeDeps["loadReli
     };
     worker.onerror = giveUp;
   } catch (err) {
-    console.debug("[moonGlobe] no worker, elevation is prepared on the page", err);
+    console.debug("[moonGlobe] no worker, the maps are prepared on the page", err);
   }
+  const run = <T,>(job: MapJob, signal: AbortSignal): Promise<T> => new Promise<T>((done, no) => {
+    const ok = done as (d: unknown) => void;
+    if (signal.aborted) { no(new Error("aborted")); return; }
+    if (!worker) { onPage(job).then(ok, no); return; }
+    const id = ++seq;
+    open.set(id, { job, ok, no });
+    worker.postMessage({ id, ...job, url: new URL(job.url, location.href).href });
+  });
   return {
-    load: (url, spec, signal) => new Promise((ok, no) => {
-      if (signal.aborted) { no(new Error("aborted")); return; }
-      if (!worker) { onPage(url, spec).then(ok, no); return; }
-      const id = ++seq;
-      open.set(id, { url, spec, ok, no });
-      worker.postMessage({ id, url: new URL(url, location.href).href, spec });
-    }),
+    loadMap: (url, form, signal) => run<MapPixels>({ url, form }, signal),
+    loadRelief: (url, spec, signal) => run<ReliefData>({ url, spec }, signal),
     close(): void { worker?.terminate(); worker = null; open.clear(); },
   };
 }
@@ -776,7 +732,7 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
   if (!gl) return null;
   const opts: ImageBitmapOptions = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
   const nav = navigator as Navigator & { deviceMemory?: number };
-  const relief = reliefLoader(opts);
+  const maps = mapLoader();
   let globe: MoonGlobe;
   try {
     globe = createMoonGlobe({
@@ -785,27 +741,22 @@ export function mountMoonGlobe(onUpdate: () => void): (MoonGlobe & { canvas: HTM
         deviceMemoryGB: nav.deviceMemory, hardwareConcurrency: nav.hardwareConcurrency,
         maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, devicePixelRatio: surfacePixelRatio(),
       }),
-      loadImage: async (url, signal, crop) => {
-        const res = await fetch(url, { signal });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const blob = await res.blob();
-        return crop ? createImageBitmap(blob, crop[0], crop[1], crop[2], crop[3], opts) : createImageBitmap(blob, opts);
-      },
-      loadRelief: relief.load,
+      loadMap: maps.loadMap,
+      loadRelief: maps.loadRelief,
       fetchTile: (url, init) => fetch(url, { signal: init.signal, mode: "cors" }),
       decodeTile: (blob) => createImageBitmap(blob as Blob, opts),
       now: () => performance.now(),
       onUpdate,
     });
   } catch (err) {
-    relief.close();
+    maps.close();
     console.error("[moonGlobe] falling back to the CPU Moon", err);
     return null;
   }
   const dispose = globe.dispose.bind(globe);
   return Object.assign(globe, {
     canvas,
-    dispose(): void { relief.close(); dispose(); },
+    dispose(): void { maps.close(); dispose(); },
     resize(w: number, h: number, dpr: number): void {
       const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr));
       if (canvas.width !== W) canvas.width = W;
