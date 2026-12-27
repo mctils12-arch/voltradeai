@@ -55,16 +55,25 @@
 // refusing this server) backs off 30 min at once.
 //
 // LICENSING. adsb.fi and airplanes.live are NON-COMMERCIAL
-// (providerCompliance.ts). The failover does not run while billing is
-// active — a new use of a non-commercial provider must not start under
-// monetization — and the existing tripwire already counts both providers.
+// (providerCompliance.ts): neither is asked while billing is active or in
+// commercial mode — a new use of a non-commercial provider must not start
+// under monetization — and the existing tripwire already counts both.
+//
+// EUROPE AND THE MIDDLE EAST (2026-12-27, flyItalyFeed.ts). With
+// FLYITALYADSB_API_KEY set there is a third provider, FlyItalyADSB, asked only
+// for the discs of its own region; the other two are then asked for the rest
+// of the plan. Its terms allow commercial use, so in commercial mode it keeps
+// running alone. Without the key nothing in this module behaves differently.
+// While it cannot be asked for FAILOVER_REGION_HANDOVER_MS or longer (refused,
+// backing off, its share of the day or month used) the others take its region.
 //
 // KILL SWITCH: SWEEP_FAILOVER_ENABLED=0 (default on), or SWEEP_FAILOVER_RPS=0.
 
-import { mapPointAircraft, type DiscProvider } from "./aircraftTiling";
+import { mapPointAircraft } from "./aircraftTiling";
 import { adsbLolGovernor, parseRetryAfter, type UpstreamGovernor } from "./adsbGovernor";
 import { providerClockMs, publishFixes, type FixBatch } from "./aircraftFixBus";
 import { adsbFiDiscUrl } from "./coverageGapFill";
+import { flyItalyDiscProvider, type FailoverDiscProvider, type MonthQuotaState } from "./flyItalyFeed";
 import { haversineNm, worldPlan, type PlanDisc } from "./globalDiscPlan";
 import { MAX_DISC_AGE_MS, SweepScheduler, UA, sweepEnabled, unrefTimer } from "./globalSweep";
 import { majorAirportPoints } from "./airportsIndex";
@@ -97,6 +106,9 @@ export const FAILOVER_CYCLE_WINDOW_MS = 10 * 60_000;
 
 /** the worldwide feed counts as wanted for this long after its endpoint was last requested */
 export const FAILOVER_DEMAND_WINDOW_MS = 10 * 60_000;
+/** a provider with its own region that cannot be asked for this long gives the
+ *  region back to the others (a short backoff or a full minute does not) */
+export const FAILOVER_REGION_HANDOVER_MS = 2 * 60_000;
 /** what the status says while there is a reason to run and nobody is asking */
 export const FAILOVER_IDLE_NO_DEMAND =
   `idle: nobody has asked for the worldwide feed in the last ${FAILOVER_DEMAND_WINDOW_MS / 60_000} min`;
@@ -137,10 +149,17 @@ export function weightPerDisc(plan: PlanDisc[], points: Iterable<WeightedPoint>)
 
 /** adsb.fi first: it is the one measured answering this server
  *  (2026-11-17). Both share the readsb point+radius row shape. */
-export const FAILOVER_PROVIDERS: DiscProvider[] = [
+export const FAILOVER_PROVIDERS: FailoverDiscProvider[] = [
   { key: "adsbfi", label: "adsb.fi (ADS-B, community)", arr: "aircraft", url: (la, lo, r) => adsbFiDiscUrl(la, lo, r) },
   { key: "airplaneslive", label: "airplanes.live (ADS-B, community)", arr: "ac", url: (la, lo, r) => `https://api.airplanes.live/v2/point/${la.toFixed(3)}/${lo.toFixed(3)}/${Math.round(r)}` },
 ];
+
+/** The providers the failover may name under `env`: the two above, and
+ *  FlyItalyADSB for its own region once its key is set. */
+export function failoverProviders(env: NodeJS.ProcessEnv = process.env): FailoverDiscProvider[] {
+  const regional = flyItalyDiscProvider(env);
+  return regional ? [...FAILOVER_PROVIDERS, regional] : FAILOVER_PROVIDERS;
+}
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -155,12 +174,14 @@ export function failoverOffReason(env: NodeJS.ProcessEnv = process.env): string 
   if (v === "0" || v === "false" || v === "off" || v === "no") return "SWEEP_FAILOVER_ENABLED=0";
   if (failoverRpsFromEnv(env) <= 0) return "SWEEP_FAILOVER_RPS=0";
   if (!sweepEnabled(env)) return "the world sweep itself is off (GLOBAL_SWEEP_ENABLED=0)";
-  if (billingActive(env)) return "billing is active: adsb.fi and airplanes.live are non-commercial";
-  // commercial mode without a billing signal (AIRCRAFT_MODE=commercial): the
-  // same rule, from the provider registry. Off unless a provider it could
-  // ask is cleared for commercial use (neither is, 2026-12-06).
-  if (!FAILOVER_PROVIDERS.some((p) => legacyCallAllowed(p.key, env))) {
-    return "commercial mode (AIRCRAFT_MODE=commercial): adsb.fi and airplanes.live are non-commercial";
+  // billing, or commercial mode without a billing signal
+  // (AIRCRAFT_MODE=commercial): the provider registry's rule. Off unless a
+  // provider it could ask is cleared for commercial use (FlyItalyADSB is,
+  // 2026-12-27, and is here only with its key).
+  if (!failoverProviders(env).some((p) => legacyCallAllowed(p.key, env))) {
+    return billingActive(env)
+      ? "billing is active: adsb.fi and airplanes.live are non-commercial"
+      : "commercial mode (AIRCRAFT_MODE=commercial): adsb.fi and airplanes.live are non-commercial";
   }
   return null;
 }
@@ -173,7 +194,9 @@ export function failoverBackoffMs(status: number, failures: number, retryAfterMs
 }
 
 interface ProviderState {
-  p: DiscProvider;
+  p: FailoverDiscProvider;
+  /** smallest gap between two requests (ms) */
+  gapMs: number;
   nextAt: number;       // earliest next request (pace)
   backoffUntil: number; // earliest next request (failure)
   failures: number;     // in a row
@@ -237,6 +260,10 @@ export interface FailoverStatus {
     key: string; label: string; requests: number; ok: number; failed: number; rate_limited: number;
     refused: number; aircraft_total: number; consecutive_failures: number; backoff_s: number;
     last_ok_at: number | null; last_status: number | null; last_error: string | null;
+    /** a provider with its own region only: how many plan discs are its own,
+     *  whether it is asked for them now (false = the others are), and its own
+     *  count of the month's requests */
+    region?: { discs: number; asked_now: boolean; month: MonthQuotaState | null };
   }>;
   rule: string;
 }
@@ -250,6 +277,12 @@ export const FAILOVER_RULE =
   "it. Each row keeps the provider that served it (src). Off while billing is active. It runs on demand: only " +
   "while the worldwide endpoint has been requested in the last 10 min, so the feed takes a minute or two to fill " +
   "after the first request.";
+
+/** added to the rule while FlyItalyADSB is in use */
+export const FAILOVER_REGION_RULE =
+  " Europe and the Middle East are asked of FlyItalyADSB (CC BY-SA 4.0, commercial use allowed) instead, at most 12 requests " +
+  "a minute; the other two take that region back while it cannot be asked. While billing is active only FlyItalyADSB is asked, " +
+  "so only its region is covered.";
 
 export const FAILOVER_REASON_FAILING = "adsb.lol sweep failing";
 export const FAILOVER_REASON_WATCHED_ONLY = "adsb.lol daily quota: watched planes only";
@@ -279,7 +312,7 @@ export function createSweepFailover(deps: {
   fetchImpl?: typeof fetch;
   governor?: UpstreamGovernor;
   plan?: PlanDisc[];
-  providers?: DiscProvider[];
+  providers?: FailoverDiscProvider[];
   publish?: (b: FixBatch) => void;
   /** positions the worldwide snapshot holds right now (orders the discs) */
   livePositions?: () => Array<{ lat: number; lon: number }>;
@@ -316,8 +349,9 @@ export function createSweepFailover(deps: {
   // the sweep's own value-weighted disc scheduler, with no type lane: a
   // disc's weight is every aircraft its last answer held
   const scheduler = new SweepScheduler(deps.plan ?? worldPlan(), { now: now(), types: [] });
-  const provs: ProviderState[] = (deps.providers ?? FAILOVER_PROVIDERS).map((p) => ({
-    p, nextAt: 0, backoffUntil: 0, failures: 0,
+  // only providers this mode may ask: in commercial mode that is FlyItalyADSB alone
+  const provs: ProviderState[] = (deps.providers ?? failoverProviders(env)).filter((p) => legacyCallAllowed(p.key, env)).map((p) => ({
+    p, gapMs: Math.max(gapMs, p.minGapMs ?? 0), nextAt: 0, backoffUntil: 0, failures: 0,
     requests: 0, ok: 0, failed: 0, rate_limited: 0, refused: 0, aircraft_total: 0,
     last_ok_at: null, last_status: null, last_error: null,
   }));
@@ -397,12 +431,21 @@ export function createSweepFailover(deps: {
     }
   };
 
+  /** the earliest a provider can be asked: its pace, its backoff, its month */
+  const dueAt = (s: ProviderState, t: number): number => Math.max(s.nextAt, s.backoffUntil, s.p.month?.heldUntil(t) ?? 0);
+  const regionalOnDuty = (s: ProviderState, t: number): boolean => dueAt(s, t) - t < FAILOVER_REGION_HANDOVER_MS;
+  /** May `s` be asked for this disc now? A provider with a region: only its
+   *  own discs. The others: every disc that no regional provider is on duty for. */
+  const mayAsk = (s: ProviderState, d: PlanDisc, t: number): boolean => (s.p.region
+    ? s.p.region(d.lat, d.lon)
+    : !provs.some((r) => r.p.region?.(d.lat, d.lon) && regionalOnDuty(r, t)));
+
   /** the provider that may be asked now: not backing off, pace elapsed, the
    *  one that has waited longest first */
   const pickProvider = (t: number): ProviderState | null => {
     let best: ProviderState | null = null;
     for (const s of provs) {
-      if (t < s.backoffUntil || t < s.nextAt) continue;
+      if (t < dueAt(s, t)) continue;
       if (!best || s.nextAt < best.nextAt) best = s;
     }
     return best;
@@ -418,8 +461,9 @@ export function createSweepFailover(deps: {
     });
     deadline.catch(() => {});
     try {
-      const r = await Promise.race([fetchImpl(s.p.url(d.lat, d.lon, d.radiusNm), { headers: UA, signal: ac.signal }), deadline]);
+      const r = await Promise.race([fetchImpl(s.p.url(d.lat, d.lon, d.radiusNm), { headers: s.p.headers ? { ...UA, ...s.p.headers } : UA, signal: ac.signal }), deadline]);
       const status = r.status ?? (r.ok ? 200 : 0);
+      s.p.month?.note(r.headers, now());
       if (!r.ok) {
         // parseRetryAfter answers in SECONDS
         const ra = parseRetryAfter(r.headers?.get?.("retry-after") ?? null, now());
@@ -439,8 +483,11 @@ export function createSweepFailover(deps: {
     if (!active) return null;
     const s = pickProvider(t);
     if (!s) return null;
-    const job = scheduler.next(t);
-    if (!job || job.kind !== "disc") return null;
+    const job = scheduler.next(t, (d) => mayAsk(s, d, t));
+    if (!job || job.kind !== "disc") {
+      s.nextAt = t + FAILOVER_IDLE_POLL_MS; // no disc is this provider's now: the others get their turns
+      return null;
+    }
     // the provider's ONE budget, shared with the viewport chain, the gap-fill
     // and the tracked backup. No free turn: nothing is sent, the disc stays
     // first in the queue, and this provider is looked at again when a
@@ -452,7 +499,7 @@ export function createSweepFailover(deps: {
       return null;
     }
     const d = job.state.disc;
-    s.nextAt = t + gapMs;
+    s.nextAt = t + s.gapMs;
     s.requests++;
     let res: FailoverStepResult;
     // a failed disc stays first in the queue for the other provider, unless
@@ -538,7 +585,7 @@ export function createSweepFailover(deps: {
       if (made) continue; // the next provider may already be due
       // active but nothing was due: sleep until the earliest provider is
       const t = now();
-      const due = provs.reduce((m, s) => Math.min(m, Math.max(s.nextAt, s.backoffUntil)), Number.POSITIVE_INFINITY);
+      const due = provs.reduce((m, s) => Math.min(m, dueAt(s, t)), Number.POSITIVE_INFINITY);
       await sleep(Math.min(FAILOVER_IDLE_POLL_MS, Math.max(50, due - t)));
     }
   };
@@ -580,8 +627,15 @@ export function createSweepFailover(deps: {
           rate_limited: s.rate_limited, refused: s.refused, aircraft_total: s.aircraft_total,
           consecutive_failures: s.failures, backoff_s: Math.max(0, Math.ceil((s.backoffUntil - t) / 1000)),
           last_ok_at: s.last_ok_at, last_status: s.last_status, last_error: s.last_error,
+          ...(s.p.region ? {
+            region: {
+              discs: scheduler.discs.filter((x) => s.p.region!(x.disc.lat, x.disc.lon)).length,
+              asked_now: regionalOnDuty(s, t),
+              month: s.p.month?.state(t) ?? null,
+            },
+          } : {}),
         })),
-        rule: FAILOVER_RULE,
+        rule: provs.some((s) => s.p.region) ? FAILOVER_RULE + FAILOVER_REGION_RULE : FAILOVER_RULE,
       };
     },
     stop: () => {
