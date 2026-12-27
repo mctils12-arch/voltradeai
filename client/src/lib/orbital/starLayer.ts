@@ -13,6 +13,7 @@
 // not. So the layer's place in the style's order does not matter.
 
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
+import { applyFeatureCap } from "../../render/layerContract";
 import { globeHalf } from "./globeCenterElevation";
 import { skyToGlobe } from "../celestial/starSky";
 import { starIntensity, starSizePx, type StarCatalog } from "../celestial/starCatalog";
@@ -53,6 +54,13 @@ void main() {
 
 const FADE_MS = 700;
 
+// ── Law IV budget declaration ───────────────────────────────────────────────
+// One static buffer: the whole Bright Star Catalog (9,096) at STAR_VERT_STRIDE
+// floats a star, about 0.3 MB. No textures, no second canvas.
+export const STAR_VERT_STRIDE = 8;
+export const maxFeatures = 10_000;
+export const vramBudget = 1; // MB
+
 export class StarLayer implements CustomLayerInterface {
   readonly type = "custom" as const;
   readonly renderingMode = "2d" as const;
@@ -85,12 +93,14 @@ export class StarLayer implements CustomLayerInterface {
 
   /** interleaved: direction, rgb + brightness, size */
   take(c: StarCatalog): void {
-    const d = new Float32Array(c.count * 8);
-    for (let i = 0; i < c.count; i++) {
+    // a bigger catalog loses its faintest stars, and says so
+    const kept = applyFeatureCap("stars", Array.from({ length: c.count }, (_, i) => i), { maxFeatures }, (i) => -c.mag[i]).kept;
+    const d = new Float32Array(kept.length * STAR_VERT_STRIDE);
+    kept.forEach((i, at) => {
       d.set([c.dirEq[i * 3], c.dirEq[i * 3 + 1], c.dirEq[i * 3 + 2],
-        c.rgb[i * 3] / 255, c.rgb[i * 3 + 1] / 255, c.rgb[i * 3 + 2] / 255, starIntensity(c.mag[i]), 1.7 * starSizePx(c.mag[i]) + 0.8], i * 8);
-    }
-    this.data = d; this.count = c.count; this.last = NaN;
+        c.rgb[i * 3] / 255, c.rgb[i * 3 + 1] / 255, c.rgb[i * 3 + 2] / 255, starIntensity(c.mag[i]), 1.7 * starSizePx(c.mag[i]) + 0.8], at * STAR_VERT_STRIDE);
+    });
+    this.data = d; this.count = kept.length; this.last = NaN;
     if (this.buffer && this.gl) { this.gl.deleteBuffer(this.buffer); this.buffer = null; }
     this.map?.triggerRepaint();
   }
@@ -126,7 +136,7 @@ export class StarLayer implements CustomLayerInterface {
       gl.bufferData(gl.ARRAY_BUFFER, this.data!, gl.STATIC_DRAW);
     } else gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
     const attr = [[l.dir, 3, 0], [l.color, 4, 12], [l.size, 1, 28]] as const;
-    attr.forEach(([a, n, at]) => { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, 32, at); });
+    attr.forEach(([a, n, at]) => { gl.enableVertexAttribArray(a); gl.vertexAttribPointer(a, n, gl.FLOAT, false, STAR_VERT_STRIDE * 4, at); });
     gl.uniformMatrix4fv(l.matrix, false, u.matrix);
     gl.uniform3fv(l.camera, u.camera);
     gl.uniform1f(l.ratio, (gl.drawingBufferHeight || 1) / Math.max(1, this.map?.getCanvas().clientHeight ?? 1));
