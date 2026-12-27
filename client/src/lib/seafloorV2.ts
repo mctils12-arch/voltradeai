@@ -34,6 +34,7 @@
 // raster-resampling "nearest" where the layer type supports it. (The shipped
 // mariana region contains no unknown-group cells; see its provenance.)
 
+import { versioned } from "./fileVersions.ts";
 import tidDecodeJson from "../../../datacore/gebco/tid_decode.json";
 
 export type TidGroup = "land" | "direct" | "indirect" | "unknown";
@@ -198,9 +199,9 @@ export interface SeafloorV2Region {
 export const SEAFLOOR_V2_REGIONS: readonly SeafloorV2Region[] = [
   {
     name: "mariana",
-    demUrl: "/tiles/seafloor_gebco_mariana.pmtiles",
-    tidUrl: "/tiles/seafloor_tid_mariana.pmtiles",
-    provenanceUrl: "/tiles/seafloor_gebco_mariana.provenance.json",
+    demUrl: versioned("/tiles/seafloor_gebco_mariana.pmtiles"),
+    tidUrl: versioned("/tiles/seafloor_tid_mariana.pmtiles"),
+    provenanceUrl: versioned("/tiles/seafloor_gebco_mariana.provenance.json"),
     tileSize: 256,
     encoding: "terrarium",
     minzoom: 0,

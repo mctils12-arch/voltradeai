@@ -40,6 +40,7 @@
 // able. The manager itself touches fetch/canvas and is only constructed
 // from the mounted frame.
 
+import { versioned } from "../fileVersions.ts";
 import { decodeStarAsset, type StarCatalog } from "./starCatalog.ts";
 
 export interface TexImage {
@@ -171,12 +172,12 @@ export async function loadStarCatalog(
   signal?: AbortSignal,
 ): Promise<StarCatalog | null> {
   try {
-    const res = await fetch(base + STAR_CATALOG_FILE, { signal });
+    const res = await fetch(versioned(base + STAR_CATALOG_FILE), { signal });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     const cat = decodeStarAsset(buf);
     try {
-      const nres = await fetch(base + STAR_NAMES_FILE, { signal });
+      const nres = await fetch(versioned(base + STAR_NAMES_FILE), { signal });
       if (nres.ok) {
         const names = (await nres.json()) as { i: number; name: string }[];
         for (const n of names) {
@@ -431,7 +432,7 @@ export function createSpaceTextureManager(base: string = SPACE_TEXTURE_BASE): Sp
     while (queue.length && !disposed) {
       const job = queue.shift()!;
       try {
-        const res = await fetch(base + job.file, { signal: abort.signal });
+        const res = await fetch(versioned(base + job.file), { signal: abort.signal });
         if (!res.ok) throw new Error(`${res.status}`);
         const blob = await res.blob();
         if (disposed) break;
