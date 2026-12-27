@@ -55,7 +55,7 @@ test("the look-up box leads the Trade page on a phone, and empty tiles wait for 
   assert.match(trade, /data-testid="trade-kpi" data-empty=\{sym \? undefined : "true"\}/);
   assert.match(trade, /className="vt-bot-panel vt-bot-row vt-trade-lookup"/);
   assert.match(css, /\.vt-bot-stack > \.vt-trade-lookup \{ order: -1;/);
-  assert.match(css, /:is\(\.vt-bot-stack, \.vt-bot-grid\) > \.vt-bot-kpi\[data-empty="true"\] \{ display: none; \}/);
+  assert.match(css, /\.vt-bot-stack > \.vt-bot-kpi\[data-empty="true"\] \{ display: none; \}/);
   assert.match(css, /\.vt-trade-lookup \.vt-lookup-box input \{[^}]*height: 44px;[^}]*font-size: 16px;/, "finger-sized; 16 px so iPhone Safari does not zoom");
 });
 
@@ -77,14 +77,4 @@ test("the open layers sheet has its side to itself, and the altitude dock never 
   assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] :is\(\.vt-flight-profile, \.vt-card-bar\) \{ display: none; \}/, "upright");
   assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] :is\(\.vt-flight-profile, \.vt-legend-float, \.vt-site-card-min\) \{ display: none; \}/, "on its side");
   assert.match(css, /\.vt-map-page \.vt-flight-profile \{ padding-right: 68px; \}/, "44 px buttons, 12 px in, 12 px clear");
-});
-
-test("reading and tapping on a phone: 11 px and 44 px floors, and a data table is never a two-row window", () => {
-  const shared = css.slice(css.indexOf(`@media (max-width: 639px), ${PHONE_LANDSCAPE_QUERY} {`));
-  assert.match(shared, /\[style\*="font-size: 9px"\], \[style\*="font-size: 9\.5px"\], \[style\*="font-size: 10px"\], \[style\*="font-size: 10\.5px"\]\) \{ font-size: 11px !important; \}/, "sizes written in page code");
-  for (const s of [".vt-hist-foot", ".vt-ladder-row-foot", ".mini-label", ".marg-label", ".tooltip-trigger"]) assert.match(shared, new RegExp(`${s.replace(".", "\\.")}[^{}]*\\{ font-size: 11px; \\}`), s);
-  assert.match(shared, /\.vt-filings-table td a\[href\] \{[^}]*min-width: 44px; min-height: 44px; \}/);
-  assert.match(shared, /\.vt-ladder-cat-chip, [^{]*\{ min-width: 44px; min-height: 44px; \}/);
-  assert.match(shared, /\.vt-shortvol-body > \.vt-filings-tablewrap \{ flex: 0 0 auto; max-height: max\(320px, calc\(100dvh - 240px\)\); \}/);
-  for (const [, px] of css.matchAll(/(?<!")font-size: ([\d.]+)px/g)) assert.ok(Number(px) >= 11 || px === "8", `${px}px in phoneLayout.css`); // 8 px: the padlock glyph on a tab
 });

@@ -290,6 +290,9 @@ import {
 // B3 orbit-ellipse paths preference (persisted; the frame samples/caches
 // the polylines — this is just the toggle store, statically importable).
 import { getOrbitPathsPref, setOrbitPathsPref, subscribeOrbitPathsPref } from "@/lib/celestial/orbitPath";
+import {
+  asSpaceWeather, getSpaceWeatherLayers, setSpaceWeatherLayer, spaceWeatherLines, subscribeSpaceWeatherLayers, type SpaceWeatherData,
+} from "@/lib/celestial/spaceWeather";
 // SPACE VIEW VISUAL UPGRADE (2026-07-18): scene-toggle preference stores +
 // the license credit strings (import-light — manifest/prefs only; textures
 // and the render machinery live in the lazy space-frame chunk and load
@@ -374,7 +377,7 @@ import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPref
 import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
-import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
+import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock, fmtDateTime } from "@/lib/timeDisplay";
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
@@ -3220,6 +3223,30 @@ export default function DataMapPage() {
   }, [simIsReal]);
   const [celOrbits, setCelOrbitsView] = useState(getOrbitPathsPref());
   useEffect(() => subscribeOrbitPathsPref(() => setCelOrbitsView(getOrbitPathsPref())), []);
+  // the Sun's weather in the space view (lib/celestial/spaceWeather.ts): read
+  // only while the space view is open and at least one of its switches is on
+  const [solarWxOn, setSolarWxOn] = useState(getSpaceWeatherLayers());
+  useEffect(() => subscribeSpaceWeatherLayers(() => setSolarWxOn(getSpaceWeatherLayers())), []);
+  const [solarWx, setSolarWx] = useState<SpaceWeatherData | null>(null);
+  const solarWxAny = Object.values(solarWxOn).some(Boolean);
+  useEffect(() => {
+    if (!spaceActive || !solarWxAny) return;
+    const ctl = new AbortController();
+    const read = async (): Promise<void> => {
+      const get = async (u: string): Promise<unknown> => {
+        try { const r = await fetch(u, { signal: ctl.signal }); return r.ok ? await r.json() : null; }
+        catch (e) { if (!ctl.signal.aborted) console.warn("[space weather]", u, e); return null; }
+      };
+      const [ev, now] = await Promise.all([get("/api/data/spaceweather/events"), get("/api/data/spaceweather")]);
+      // a read that failed whole keeps what is on screen
+      if (!ctl.signal.aborted && (ev || now)) setSolarWx(asSpaceWeather(ev, now));
+    };
+    void read();
+    const iv = window.setInterval(() => void read(), 10 * 60_000);
+    return () => { ctl.abort(); window.clearInterval(iv); };
+  }, [spaceActive, solarWxAny]);
+  useEffect(() => { try { spaceHandleRef.current?.setSpaceWeather(solarWx); } catch (e) { console.warn("[space weather] draw", e); } }, [solarWx, solarWxOn, spaceActive]);
+  const solarWxLines = spaceWeatherLines(solarWx, simNow(), (t) => fmtDateTime(t));
   const [celApollo, setCelApolloView] = useState(getApolloSitesPref());
   useEffect(() => subscribeApolloSitesPref(() => setCelApolloView(getApolloSitesPref())), []);
   const [celRealistic, setCelRealisticView] = useState(getRealisticLightingPref());
@@ -17988,7 +18015,7 @@ export default function DataMapPage() {
                   {/* reference "N/7 ON" family: our five SPACE FRAME handle
                       toggles (orbits · trails · galaxy · grid · labels) —
                       rotation + time are the sim clock, sats a separate layer */}
-                  {[celOrbits, celTrails, celGalaxy, celGrid, celLabels, celLock, celApollo, celRealistic].filter(Boolean).length}/8 ON
+                  {[celOrbits, celTrails, celGalaxy, celGrid, celLabels, celLock, celApollo, celRealistic, ...Object.values(solarWxOn)].filter(Boolean).length}/12 ON
                   {" · "}{isTrueScale(celScale) ? "TRUE 1:1" : "compressed"}
                 </span>
               </button>
@@ -18103,6 +18130,17 @@ export default function DataMapPage() {
                       status: celRealistic
                         ? "on — real sun-driven day/night on the Moon and every planet (terminators, phases, eclipse + ring shadows) from the sim-clock ephemeris"
                         : "off — even-lit inspection mode: bodies render full-bright with no terminator, so night-side features (e.g. far-side + unlit landing sites) stay visible. Lighting geometry is hidden, not faked" },
+                    // the Sun's weather (Dec 27): four switches, one drawing
+                    ...([
+                      ["flares", "Solar flares and sunspots", <SunMedium size={15} key="f" />, "raw", "no flares or sunspot regions on the Sun"],
+                      ["storms", "Solar eruptions and magnetic storms", <Zap size={15} key="s" />, "derived", "no eruption clouds, no shield around Earth"],
+                      ["radiation", "Solar radiation", <Activity size={15} key="r" />, "derived", "no particle path"],
+                      ["wind", "Solar wind", <Wind size={15} key="w" />, "derived", "no wind spiral"],
+                    ] as const).map(([k, name, icon, kind, off]) => ({
+                      key: `sun_${k}`, name, icon, kind, on: solarWxOn[k],
+                      toggle: () => setSpaceWeatherLayer(k, !solarWxOn[k]),
+                      status: solarWxOn[k] ? (spaceActive ? solarWxLines[k] : "on, shown past the globe (keep zooming out)") : `off, ${off}`,
+                    })),
                     { key: "trails", name: "Motion trails", icon: <Waypoints size={15} />,
                       on: celTrails, toggle: () => setMotionTrailsPref(!celTrails),
                       status: celTrails
@@ -18133,7 +18171,7 @@ export default function DataMapPage() {
                       <span className="vt-layer-ic">{t.icon}</span>
                       <span className="vt-layer-name">
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          {t.name}<span className="vt-kind-badge raw">RAW</span>
+                          {t.name}<span className={`vt-kind-badge ${"kind" in t ? t.kind : "raw"}`}>{"kind" in t && t.kind === "derived" ? "DERIVED" : "RAW"}</span>
                         </span>
                         <span className="vt-layer-status">
                           <i style={{ background: t.on ? "#4ade80" : "#6680a0" }} /> {t.status}
@@ -18234,7 +18272,13 @@ export default function DataMapPage() {
                     <span className="vt-field-note">
                       orbits: full ellipses Mercury–Neptune + the Moon + Io, Europa, Ganymede, Callisto, Titan,
                       Triton, Phobos, Deimos (JPL mean elements), drawn in whatever compression the slider is set to.
-                      Milky Way: 8k panorama aligned to the real galactic plane. Ecliptic grid off by default. Apollo sites: the six crewed landing coordinates (NASA/LPI published), flag markers on the Moon's face. All seven settings persist.
+                      Milky Way: 8k panorama aligned to the real galactic plane. Ecliptic grid off by default. Apollo sites: the six crewed landing coordinates (NASA/LPI published), flag markers on the Moon's face. All of these settings persist.
+                    </span>
+                    <span className="vt-field-note">
+                      The Sun's weather: eruptions and flares from NASA's Space Weather Database, sunspot regions, wind and Kp from NOAA. Each cloud grows from its listed
+                      direction, width and speed, slowed or sped by the solar wind; it shows where the eruption should be now, not a photograph of it. Arrival times are NASA's
+                      where NASA ran a model and our estimate otherwise, and can be off by most of a day. The Sun's own picture is a fixed mosaic: only the ringed, numbered
+                      spots are today's. Earth's magnetic shield is worked out from the wind measured now and drawn at its true size around Earth.
                     </span>
                     <span className="vt-field-note">
                       Imagery: NASA planetary mosaics (credits on the Credits page). Textures load only in the space view (progressive tiers;

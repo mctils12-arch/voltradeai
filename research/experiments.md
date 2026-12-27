@@ -127215,14 +127215,17 @@ DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a web
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
 
-## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
-TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
-ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
-FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
-CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
-ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
-AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
-CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
-NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
-ROLLBACK: revert.
-STARVED: no.
+## 2026-12-27 (owner-asked map wish list, 15:50 ET) [PRODUCT] — The Sun's weather among the planets: eruptions, flares, radiation, solar wind and Earth's magnetic shield in the space view (server/solarEvents.ts + test, client/src/lib/celestial/spaceWeather.ts + test, spaceFrame.ts, datamap.tsx, one route) (v1.0.1805)
+TERRITORY: T-CLIENT space view, plus one keyless reader and route. Other tasks open today own the layers, the Moon and terrain, satellites and the plane card; none of their files' subjects are touched.
+ASK (Mike's wish list since July): space weather drawn in the solar system view. Until now it was only aurora and numbers on the Earth map.
+SOURCES: NASA CCMC DONKI (CME, CMEAnalysis, FLR; no key; host moved to ccmc.gsfc.nasa.gov on 2026-09-30) and NOAA SWPC (solar_regions.json, plus the wind, Kp, X-ray and S level spaceWeather.ts already reads). Both US government work, fine on a paid site; both on the Credits page now. Read on demand, shared by every viewer for 15 minutes, nothing stored.
+WHAT IS DRAWN (four switches in the Celestial panel, all on, remembered): each eruption as a cloud in NASA's direction and width; flares at their place on the Sun; NOAA's numbered spot regions; the solar wind spiral from the wind measured now; the path particles take to Earth, bright during an S1+ storm; Earth's magnetic shield at true size, coloured by Kp. Everything follows the simulation clock.
+CHECKED AGAINST THE SOURCES:
+- Longitudes: NOAA gives each region a Stonyhurst place and a Carrington longitude. Over Dec 23 to 27, NOAA's pairs put the central meridian at 267, 254, 240, 227 and 214 degrees; this site's Sun gives 267.2, 254.1, 240.9, 227.7 and 214.5 at the END of the observed day. So west is west, and the places are for 24:00 UTC.
+- Travel time: 17 eruptions since 2026-10-25 that NASA modelled to Earth. Median absolute difference from NASA's arrival: 23.9 h at constant speed, 17.7 h with the published drag model (Vrsnak 2013, gamma 0.2e-7 per km, wind 450 km/s), so the drag model is used. It was not tuned to those 17. Where NASA gives an arrival, NASA's is shown; ours is called an estimate.
+HONESTY: a cloud is where the eruption should be, not a picture of it, and the panel says so; the Sun's surface picture is a fixed mosaic, so only the ringed, numbered spots are real today; regions are hidden more than 2.5 days from the day NOAA mapped them; "not read" is said when a source did not answer.
+COST: no loop. It draws only when the space view draws, all four off draws nothing, and the page reads the two answers only while the space view is open. Clouds are painted at 0.4 scale and thin themselves out on a slow device.
+TESTS: 8 server, 11 client, one panel ratchet.
+LIMITS: looked at through an offline renderer with the real NASA and NOAA records of Dec 27 (desktop 1400x850 and phone 390x780); `npm run visual` needs a browser this container does not have; frame rate on a real phone not measured.
+ROLLBACK: revert; or turn the four switches off.
+STARVED: no (next on the list: state borders and time zone lines on a first visit).

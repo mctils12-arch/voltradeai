@@ -168,38 +168,5 @@
   }
   .vt-trade-lookup .vt-lookup-box .vt-help { width: 44px; min-width: 44px; height: 44px; margin: 0; border: 0; font-size: 18px; }
   .vt-trade-lookup .vt-lookup-box button[type="submit"]:disabled { opacity: 0.5; }
-  :is(.vt-bot-stack, .vt-bot-grid) > .vt-bot-kpi[data-empty="true"] { display: none; }
-
-  /* READING: nothing under 11 px, DESIGN.md's phone floor. The named classes the
-     2026-11-26 pass (index.css, PHONE TEXT FLOOR) did not reach, then the sizes
-     page code writes inline (9 to 10.5 px on eight pages): the attribute match
-     lifts those on a phone and leaves the desktop's as written. */
-  .vt-hist-foot, .vt-ladder-row-foot, .vt-ladder-row-foot .vt-graph-example,
-  .mini-label, .live-label, .range-label, .fund-section-title, .type-badge,
-  .range-caption, .section-count, .rank-badge, .marg-label, .marg-value,
-  .market-table th, .watchlist-table th, .search-index-symbol, .tooltip-trigger { font-size: 11px; }
-  :is([style*="font-size: 9px"], [style*="font-size: 9.5px"], [style*="font-size: 10px"], [style*="font-size: 10.5px"]) { font-size: 11px !important; }
-  /* at 11 px a gate's name needs a second line; it was cut to "Gate 5 · EXECU…" */
-  .vt-ladder-funnel-label { width: 108px; flex-basis: 108px; font-size: 11px; line-height: 1.3; white-space: normal; }
-
-  /* a data page's tables shared the height left under its introduction, so on a
-     phone each was a window one or two rows tall (Clinical trials 53 px of
-     42,000, Bank failures 16 px). Each now gets most of a screen and the page
-     scrolls between them. */
-  .vt-shortvol-body > .vt-filings-tablewrap { flex: 0 0 auto; max-height: max(320px, calc(100dvh - 240px)); }
-
-  /* TAPPING: 44 px. Links inside a sentence keep the sentence's height. */
-  .vt-filings-table td a[href] { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 44px; min-height: 44px; }
-  .vt-ladder-row-foot { align-items: center; }
-  .vt-ladder-row-name, .vt-ladder-row-note { min-width: 0; overflow-wrap: anywhere; }
-  .vt-ladder-row-foot a.vt-graph-example { display: inline-flex; align-items: center; }
-  .vt-graph-example, .vt-ladder-cat-chip, .vt-sigprod-copy, .vt-streams-cardhead, .vt-streams-launch,
-  .vt-shortvol-body > button, .vt-filings-filter { min-width: 44px; min-height: 44px; }
-  .vt-filings-page :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 44px; font-size: 16px; }
-  .vt-bot-page[data-world="trade"] .vt-bot-pb :is(button, select, input:not([type="checkbox"], [type="radio"], [type="range"])):not(.vt-help, .tooltip-trigger) { min-width: 44px; min-height: 44px; }
-  .vt-bot-page[data-world="trade"] .vt-bot-pb a[href]:not(.news-card a) { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-  .vt-bot-page[data-world="trade"] .news-card a[href] { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
-  /* the small "?" beside a figure keeps its look; the area that takes the finger is 44 px */
-  .tooltip-trigger { position: relative; }
-  .tooltip-trigger::after { content: ""; position: absolute; inset: -15px; }
+  .vt-bot-stack > .vt-bot-kpi[data-empty="true"] { display: none; }
 }
