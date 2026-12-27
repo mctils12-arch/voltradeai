@@ -161,6 +161,13 @@ const NATIVE = ["scrollZoom", "dragPan", "dragRotate", "doubleClickZoom", "touch
 
 interface P { x: number; y: number }
 
+/** What the host hears of single taps: every press (a tap still waiting is not one after all), and every tap that was not the second of two. */
+export interface Taps { press(): void; tap(clientX: number, clientY: number): void }
+/** two taps this close together, ms, are a double tap */
+export const DOUBLE_TAP_MS = 320;
+/** a press held longer than this is not a tap, ms */
+const LONG_PRESS_MS = 600;
+
 /**
  * Give the craft camera the map's gestures until the returned function is
  * called: MapLibre's own handlers are switched off (they aim at the ground)
@@ -169,8 +176,9 @@ interface P { x: number; y: number }
  *   two fingers / right or shift  slide the craft in the frame; pinch zooms, twist turns
  *   wheel, trackpad pinch         zoom
  *   double click / double tap     back to the middle
+ *   one click / tap               told to `taps`: off the craft it lets go
  */
-export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () => number = () => performance.now()): () => void {
+export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () => number = () => performance.now(), taps?: Taps): () => void {
   const el = map.getCanvasContainer();
   const handlers = map as unknown as Record<string, Toggle | undefined>;
   const wasOn = NATIVE.filter((n) => handlers[n]?.isEnabled());
@@ -183,7 +191,7 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
   let start: P | null = null, dragging = false;
   let pair: { d: number; c: P; a: number; twist: number; slide: P; sliding: boolean; turning: boolean } | null = null;
   let vel: P = { x: 0, y: 0 }, velAt = 0;
-  let lastTap = 0, lastTapAt: P = { x: 0, y: 0 };
+  let lastTap = 0, lastTapAt: P = { x: 0, y: 0 }, pressedAt = 0;
 
   const two = (): [P, P] => { const v: P[] = []; down.forEach((p) => v.push(p)); return [v[0], v[1]]; };
   const angle = (a: P, b: P) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI;
@@ -195,7 +203,9 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
   const onDown = (e: PointerEvent) => {
     if (e.pointerType === "mouse" && e.button !== 0 && e.button !== 2) return;
     down.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    taps?.press();
     if (down.size === 1) {
+      pressedAt = nowFn();
       mode = e.pointerType === "mouse" && (e.button === 2 || e.shiftKey || e.ctrlKey) ? "slide" : "turn";
       start = { x: e.clientX, y: e.clientY }; dragging = false; vel = { x: 0, y: 0 }; velAt = nowFn();
     } else if (down.size === 2) { openPair(); dragging = true; cam.grip(true); } else pair = null;
@@ -252,8 +262,11 @@ export function bindCraftGestures(map: CameraMap, cam: CraftCamera, nowFn: () =>
       }
     } else if (e.type === "pointerup" && e.button === 0) {
       const t = nowFn();
-      if (t - lastTap < 320 && Math.hypot(e.clientX - lastTapAt.x, e.clientY - lastTapAt.y) < 30) { cam.centre(); lastTap = 0; }
-      else { lastTap = t; lastTapAt = { x: e.clientX, y: e.clientY }; }
+      if (t - lastTap < DOUBLE_TAP_MS && Math.hypot(e.clientX - lastTapAt.x, e.clientY - lastTapAt.y) < 30) { cam.centre(); lastTap = 0; }
+      else {
+        lastTap = t; lastTapAt = { x: e.clientX, y: e.clientY };
+        if (t - pressedAt < LONG_PRESS_MS) taps?.tap(e.clientX, e.clientY);
+      }
     }
     dragging = false; start = null; mode = null;
   };

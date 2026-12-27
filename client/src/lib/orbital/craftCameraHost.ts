@@ -4,7 +4,7 @@
 // binding, the raised centre) ends here too, whichever way the lock ends.
 
 import { CraftCamera, type CraftFrame, type CraftMode } from "./craftCamera";
-import { CraftCameraWriter, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
+import { CraftCameraWriter, DOUBLE_TAP_MS, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
 import type { Craft } from "./craftPose";
 import { isGlobeCenterElevationActive } from "./globeCenterElevation";
 
@@ -16,6 +16,8 @@ export interface HostOptions {
   addFrame(f: () => void): () => void;
   /** which lock is on; null = the camera is the ordinary map's again */
   onMode(mode: CraftMode | null): void;
+  /** a tap off the craft let go of it: the ordinary map is coming back */
+  onTapOff?(): void;
   /** the map's own box and the panels over it, viewport px */
   layout?(): { map: Box; panels: Box[] };
 }
@@ -32,6 +34,7 @@ export class CraftCameraHost {
   private undo: (() => void)[] = [];
   private lastLayout = -Infinity;
   private lastCraft: Craft | null = null;
+  private tapWait: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly map: CameraMap, LngLat: new (lng: number, lat: number) => unknown, private readonly o: HostOptions) {
     this.writer = new CraftCameraWriter(map, LngLat);
@@ -43,6 +46,7 @@ export class CraftCameraHost {
   /** Lock on, or change the view of a lock that is on. `newTarget`: this is another craft than the one locked. */
   go(kind: "craft" | "ground" | "inspect" | "orbit" | "board", craft: Craft, newTarget = false): void {
     const now = this.o.now();
+    this.forgetTap(); // that tap picked a view or another craft
     if (newTarget && this.cam.mode === "board") this.drop(); // its lens and centre are not the ordinary view's
     if (!this.cam.mode || newTarget) {
       const pose = readPose(this.map);
@@ -105,10 +109,19 @@ export class CraftCameraHost {
     this.writer.ready();
     this.writer.hold(nowMs);
     this.lastLayout = -Infinity;
-    this.undo.push(bindCraftGestures(this.map, this.cam, () => this.o.now()));
+    this.undo.push(bindCraftGestures(this.map, this.cam, () => this.o.now(), { press: () => this.forgetTap(), tap: (x, y) => this.tap(x, y) }));
     this.undo.push(this.watchFlights());
   }
+  /** A tap anywhere off the craft hands the ordinary map back, where the view is. It waits out a double tap, and
+   *  the map's own click, which may pick another satellite: then the lock moves to that one instead. */
+  private tap(clientX: number, clientY: number): void {
+    const box = this.map.getCanvasContainer().getBoundingClientRect();
+    if (!this.cam.mode || this.cam.covers(clientX - (box.left + box.right) / 2, clientY - (box.top + box.bottom) / 2, this.o.now())) return;
+    this.tapWait = setTimeout(() => { this.tapWait = null; if (!this.cam.mode) return; this.release(); this.o.onTapOff?.(); }, DOUBLE_TAP_MS);
+  }
+  private forgetTap(): void { if (this.tapWait != null) { clearTimeout(this.tapWait); this.tapWait = null; } }
   private end(): void {
+    this.forgetTap();
     const u = this.undo;
     this.undo = [];
     u.forEach((f) => f());

@@ -297,6 +297,14 @@ export class CraftCamera {
     s.setTarget(s.target + d);
   }
   get bearingTarget(): number { return this.heading + (this._mode === "board" ? this.lookYaw : this.yaw).target; }
+  /** Is this spot (px from the middle of the map) on the craft as it is drawn? It never claims the whole screen:
+   *  however close the view, there is somewhere to tap off it. On board there is no craft to tap. */
+  covers(dx: number, dy: number, nowMs: number): boolean {
+    if (this._mode === "board") return false;
+    const size = MODEL_PIXELS * 2 ** (zoomForRangeKm(Math.exp(this.logR.value), 0, this.vp()) - 4.3);
+    const r = clamp(size / 2, 28, 0.35 * Math.min(this.view.widthPx, this.view.heightPx));
+    return Math.hypot(dx - this.shiftX(nowMs), dy - this.shiftY(nowMs)) <= r;
+  }
   centre(): void { this.panX.setTarget(0); this.panY.setTarget(0); }
   /** back to the plain view of it: centred, north up, the Orbit framing */
   reset(nowMs: number): void { if (!this._mode || !this.last) return; this.go("orbit", this.last, nowMs); this.faceBearing(0); }
