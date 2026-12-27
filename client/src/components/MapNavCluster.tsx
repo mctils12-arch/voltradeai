@@ -269,7 +269,7 @@ export default function MapNavCluster({
       last = now;
       if (suspendedRef.current) { activeRef.current = false; return; }
       if (!heldRef.current.size() && !keysRef.current.size && yieldRef.current?.()) {
-        try { syncFromMap(); } catch { /* map torn down mid-frame */ }
+        syncFromMap();
         if (followRef.current?.()) rafRef.current = requestAnimationFrame(frame);
         else activeRef.current = false;
         return;
@@ -329,7 +329,8 @@ export default function MapNavCluster({
       } else if (followWasRef.current) {
         // follow just ended — hand the ground-clamped camera back
         followWasRef.current = false;
-        try { groundCamera(map); syncFromMap(); } catch { /* map torn down mid-frame */ }
+        groundCamera(map);
+        syncFromMap();
       }
 
       const was = { ...rig.cur };

@@ -123,8 +123,9 @@ import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { mmsiFlag } from "@/lib/mmsiFlag";
 import { skyForRenderer } from "@/lib/globeAtmosphere";
 import { isPhoneViewport } from "@/lib/phoneViewport";
-import { classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
-import { TERRAIN_BAKE, applyTerrainBakeQuality, bakeNotice, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
+import { DeviceMark } from "@/components/DeviceMark";
+import { type DeviceNote, classifyDevice, govInit, govStep, median, setOverloaded, isOverloaded, overloadFromState, isFragileGpu, type DeviceTier } from "@/lib/deviceTier";
+import { TERRAIN_BAKE, applyTerrainBakeQuality, terrainBakeQuality, type BakeMapLike } from "@/lib/terrainBakeQuality";
 import { MapScaleReadout } from "@/components/MapScaleReadout";
 import {
   OCEAN_BASEMAP_SOURCE_ID, OCEAN_BASEMAP_LAYER_ID,
@@ -5219,28 +5220,28 @@ export default function DataMapPage() {
   // Runtime: rolling rAF frame-time median with hysteresis steps the ratio
   // down under sustained overload and back up after sustained calm.
   // HONESTY: adaptation never drops a layer or a number — only canvas
-  // pixel density trades for smoothness, and every step surfaces in the
-  // notice chip. Harness/probes pin determinism with vt-gov-off=1.
-  const [deviceNotice, setDeviceNotice] = useState<string | null>(null);
+  // pixel density trades for smoothness, last of all levers (owner
+  // 2026-12-27), and it shows as one small mark that explains itself when
+  // pressed (components/DeviceMark). Harness/probes pin determinism with
+  // vt-gov-off=1.
+  const [deviceNotes, setDeviceNotes] = useState<readonly DeviceNote[]>([]);
+  const noteDevice = (key: DeviceNote, on: boolean) =>
+    setDeviceNotes((prev) => (prev.includes(key) === on ? prev : on ? [...prev, key] : prev.filter((k) => k !== key)));
   // TERRAIN BAKE QUALITY (SCALE 2026-12-14, lib/terrainBakeQuality.ts):
   // what is draped on the 3D terrain is baked at MapLibre's 1024 px per
   // terrain tile on a capable machine, 512 px on a software renderer or
   // under a sustained overload — with every layer on, re-bakes are the
   // frame (measured p50 2.6 s -> 0.93 s). Called after every setTerrain (a
   // fresh Terrain) and on the governor's readings; never from a map event
-  // (Law I). The notice line says so whenever it is lean.
+  // (Law I). The device mark says so whenever it is lean.
   const syncTerrainBake = (map: { triggerRepaint(): void } | null) => {
     const tier = (window as unknown as { __vtDeviceTier?: { tier?: DeviceTier } }).__vtDeviceTier?.tier;
     const q = terrainBakeQuality(tier, isOverloaded());
-    if (!map || applyTerrainBakeQuality(map as unknown as BakeMapLike, q) !== "applied") return;
+    const did = map ? applyTerrainBakeQuality(map as unknown as BakeMapLike, q) : "unsupported";
+    if (did === "unsupported") noteDevice("lean", false); // no 3D ground: nothing on it to be softer
+    if (!map || did !== "applied") return;
     try { map.triggerRepaint(); } catch (e) { void e; /* map torn down between reading and repaint */ }
-    const lean = bakeNotice(TERRAIN_BAKE.lean) as string;
-    setDeviceNotice((prev) => {
-      if (bakeNotice(q)) return !prev ? lean : prev.includes(lean) ? prev : `${prev} · ${lean}`;
-      if (!prev) return prev;
-      const rest = prev.split(" · ").filter((part) => part !== lean).join(" · ");
-      return rest || null;
-    });
+    noteDevice("lean", q < TERRAIN_BAKE.full);
   };
   // one-time recovery notice: the GL-loss handler reloads in "safe mode"
   // (terrain exaggeration reset to default) after a context crash — tell
@@ -5249,15 +5250,10 @@ export default function DataMapPage() {
     try {
       if (window.sessionStorage.getItem("vt-gl-safe-mode") === "1") {
         window.sessionStorage.removeItem("vt-gl-safe-mode");
-        setDeviceNotice("Recovered from a 3D graphics crash — terrain exaggeration was reset to keep the map stable. You can raise it again in Map settings (the gear in the layers panel).");
+        noteDevice("recovered", true);
       }
     } catch {}
   }, []);
-  useEffect(() => {
-    if (!deviceNotice) return;
-    const t = window.setTimeout(() => setDeviceNotice(null), 12_000);
-    return () => window.clearTimeout(t);
-  }, [deviceNotice]);
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
@@ -5290,16 +5286,15 @@ export default function DataMapPage() {
     const startRatio = Math.min(dpr, tier.pixelRatioCap);
     if (startRatio < dpr - 1e-6) {
       try { (map as any).setPixelRatio?.(startRatio); } catch {}
-      setDeviceNotice(
-        `Render resolution set to ${startRatio}× for this device (${tier.reasons.join("; ")}) — all layers and data stay on`,
-      );
-    } else if (tier.tier === "minimal") {
+      // a phone's 3x screen drawn at 2x is every capable phone, and nothing to
+      // announce; a weak machine's lower start is
+      noteDevice("capped", tier.tier === "reduced");
+    }
+    if (tier.tier === "minimal") {
       // nothing to cap (already 1×) but the user deserves to know WHY the
       // 3D map feels slow on this machine — GPU acceleration is off, which
       // is usually browser settings or corporate policy, not our code
-      setDeviceNotice(
-        "This browser is rendering 3D without GPU acceleration (software renderer) — heavy layers will feel slow here; enabling hardware acceleration in the browser/OS restores full speed",
-      );
+      noteDevice("software", true);
     }
     let gov = govInit(startRatio, performance.now());
     // rAF deltas ARE the felt jank (maplibre renders inside rAF)
@@ -5330,16 +5325,13 @@ export default function DataMapPage() {
         setOverloaded(over);
         (window as any).__vtOverloaded = over; // probe hook
         syncTerrainBake(map); // lean bake while overloaded, full again once calm
-        if (over && d.apply == null && gov.ratio <= 1 + 1e-6) {
-          setDeviceNotice(
-            "This device is at its limit — animation updates halved to keep the map responsive (all layers and data stay on)",
-          );
-        }
+        noteDevice("eased", over);
       }
       if (d.apply != null) {
         try { (map as any).setPixelRatio?.(d.apply); } catch {}
         (window as any).__vtGovRatio = d.apply; // probe hook
-        setDeviceNotice(d.note ?? null);
+        samples.length = 0; // the next reading judges this ratio, not the last one
+        noteDevice("soft", gov.ratio < gov.ceil - 1e-6);
       }
     }, 2_000);
     return () => { cancelAnimationFrame(raf); window.clearInterval(iv); };
@@ -5538,7 +5530,9 @@ export default function DataMapPage() {
       if (spaceActive || flightFollowRef.current) { map.setPadding(pad); return; }
       // a held object slides to the new middle; a free view keeps its picture as near as it can
       const mid: [number, number] = [(pad.left + w - pad.right) / 2, (pad.top + h - pad.bottom) / 2];
-      map.easeTo({ padding: pad, duration: 260, ...(centredRef.current ? {} : { center: map.unproject(mid) }) });
+      // (named, not left to the camera: a plane can still be a way off its clicked spot when its card changes size)
+      const held = centredRef.current?.plane ? planeTargetRef.current() : centredRef.current;
+      map.easeTo({ padding: pad, duration: 260, center: held && "lng" in held ? [held.lng, held.lat] : map.unproject(mid) });
     };
     fit();
     const ro = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
@@ -5622,7 +5616,7 @@ export default function DataMapPage() {
   // early return makes it free when nothing is selected.
   const selArrowRef = useRef<HTMLButtonElement | null>(null);
   // the map chrome the arrow must never cover
-  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel";
+  const ARROW_OBSTACLES = ".vt-legend-float, .vt-nav-cluster, .vt-nav-fab, .vt-map-search, .vt-map-fab, .vt-site-card, .vt-flight-profile, .vt-sat-tools, .vt-map-statusbar, .vt-layer-panel, .vt-timescrub-panel, .vt-analyst-panel, .vt-device-notice";
   useEffect(() => {
     if (!mapReady) return;
     const map = mapRef.current;
@@ -5634,7 +5628,7 @@ export default function DataMapPage() {
       const el = selArrowRef.current;
       if (!el) return;
       // nothing to point to while the camera holds it in the center
-      const pos = detailRef.current && !spaceActiveRef.current && !centredRef.current ? selectedLonLat() : null;
+      const pos = detailRef.current && !spaceActiveRef.current && !centredRef.current && !selectionFollowing() ? selectedLonLat() : null;
       let arrow: ReturnType<typeof edgeArrow> = null;
       if (pos) {
         try {
@@ -17838,14 +17832,9 @@ export default function DataMapPage() {
           </div>
         </div>
       )}
-      {/* DEVICE GOVERNOR notice — every fidelity adaptation is announced,
-          never silent (deviceTier honesty contract, 2026-07-21) */}
-      {deviceNotice && (
-        <div className="vt-device-notice" role="status" aria-live="polite">
-          <span>{deviceNotice}</span>
-          <button aria-label="Dismiss" onClick={() => setDeviceNotice(null)}>✕</button>
-        </div>
-      )}
+      {/* every fidelity adaptation stays visible (deviceTier honesty contract,
+          2026-07-21), as one small mark: nothing pops up over the map */}
+      <DeviceMark notes={deviceNotes} />
       {/* FLIGHT TRACK 3D (handoff 2026-07-20): in-scene floating tag for the
           selected flight — screen-projected DOM chip, imperatively
           positioned every glide tick (the hover-tip ref pattern; hidden when

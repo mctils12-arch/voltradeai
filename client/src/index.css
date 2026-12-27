@@ -5070,25 +5070,32 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-gl-lost-card button:hover { filter: brightness(1.1); }
 
-/* ── device-governor notice chip (2026-07-21): every render-fidelity
-   adaptation is announced — honesty contract in lib/deviceTier.ts ── */
+/* ── the device mark (components/DeviceMark): every render-fidelity adaptation
+   stays visible (lib/deviceTier.ts), as one small mark in the lower left corner. The
+   box it replaces covered the plane card and the Legend (owner 2026-12-27). ── */
 .vt-device-notice {
-  position: absolute; left: 50%; bottom: 88px; transform: translateX(-50%);
-  z-index: 30; display: flex; align-items: center; gap: 10px;
-  max-width: min(92vw, 560px); padding: 9px 12px 9px 14px;
-  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(120, 168, 255, 0.28);
-  border-radius: 10px; color: var(--text-secondary);
-  font-family: var(--font-body); font-size: 0.78rem; line-height: 1.4;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  position: absolute; left: 12px; bottom: 44px; z-index: 18;
+  display: flex; align-items: flex-start;
+  color: var(--text-secondary); font-family: var(--font-body); font-size: 0.78rem; line-height: 1.4;
 }
-.vt-device-notice button {
-  appearance: none; border: 0; cursor: pointer; flex: 0 0 auto;
-  width: 22px; height: 22px; border-radius: 6px; font-size: 0.7rem;
-  color: var(--text-secondary); background: rgba(120, 168, 255, 0.12);
+.vt-device-notice p { margin: 0; }
+.vt-device-notice p + p { margin-top: 6px; }
+.vt-device-notice > [role="status"] { flex: 1; min-width: 0; padding: 4px 4px 4px 6px; }
+.vt-device-notice[data-open] {
+  width: 320px; max-width: calc(100% - 24px); padding: 6px;
+  background: rgba(11, 19, 34, 0.94); border: 1px solid rgba(120, 168, 255, 0.28); border-radius: 10px;
 }
-.vt-device-notice button:hover { background: rgba(120, 168, 255, 0.25); }
-@media (max-width: 720px) {
-  .vt-device-notice { bottom: 132px; }
+.vt-device-mark {
+  appearance: none; flex: 0 0 auto; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; cursor: pointer;
+  display: grid; place-items: center; color: var(--text-secondary); background: rgba(11, 19, 34, 0.82);
+}
+.vt-device-mark:hover, .vt-device-mark:focus-visible { color: var(--text-primary); background: rgba(120, 168, 255, 0.25); }
+@media (max-width: 767px), (pointer: coarse) {
+  /* a finger's 44 px, with the same small mark drawn in its middle */
+  .vt-device-mark { width: 44px; height: 44px; background: radial-gradient(circle, rgba(11, 19, 34, 0.82) 13px, transparent 14px); }
+}
+@media (max-width: 639px) {
+  .vt-device-notice { left: 4px; bottom: 36px; }
 }
 
 /* iOS Safari zooms the entire page when a focused input's font-size is under
