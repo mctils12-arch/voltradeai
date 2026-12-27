@@ -164,7 +164,7 @@ export default function FilingsView({ onBack }: { onBack: () => void }) {
       )}
       {showTable && (
         <div className="vt-filings-tablewrap om-sb">
-          <table className="vt-filings-table">
+          <table className="vt-filings-table vt-f4-table">
             <thead>
               <tr>
                 <th>Ticker</th><th>Insider</th><th>Type</th>
@@ -197,7 +197,7 @@ export default function FilingsView({ onBack }: { onBack: () => void }) {
                       </tr>
                     )}
                     {open && g.rows.slice(0, shownN).map((r, i) => (
-                      <tr key={`${r.accession}-${i}`}>
+                      <tr key={`${r.accession}-${i}`} className="vt-f4-row">
                         <td data-l="Ticker"><span className="vt-filings-ticker">{r.symbol || "—"}</span>
                           <span className="vt-filings-issuername">{r.issuer}</span></td>
                         <td data-l="Insider"><span>{r.owner}</span><span className="vt-filings-role">{r.role}</span></td>

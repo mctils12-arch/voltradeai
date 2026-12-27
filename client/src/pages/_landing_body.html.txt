@@ -43,16 +43,16 @@
       </div>
     </div>
     <div class="split split-flip">
-      <img class="shot" src="/landing/ships.webp" width="1122" height="549" loading="lazy"
-        alt="Ships and fishing boats along the coast of Norway on the live map, colored by type" />
+      <img class="shot" src="/landing/ships.webp" width="1040" height="508" loading="lazy"
+        alt="Cargo ships and tankers in the shipping lanes of the Gulf of Finland, colored by type, with lines showing where each is heading" />
       <div class="split-text">
         <h2>At sea</h2>
         <p>Live ships by type and heading. Turn on undersea cables, ports and offshore platforms beside them. Ship coverage is strongest around northern Europe today.</p>
       </div>
     </div>
     <div class="split">
-      <img class="shot" src="/landing/power-plants.webp" width="1122" height="549" loading="lazy"
-        alt="Power plants across Texas, Louisiana and Mississippi marked by fuel type, with high-voltage lines between them" />
+      <img class="shot" src="/landing/power-lines.webp" width="1122" height="549" loading="lazy"
+        alt="High-voltage lines joining up across Houston and the Texas coast, colored by voltage, with gas and solar plants marked along them" />
       <div class="split-text">
         <h2>Power and industry</h2>
         <p>Power plants by fuel, the lines between them, pipelines, dams, data centers and wind turbines. Tap one to see what it is.</p>
@@ -66,7 +66,7 @@
         <p>Rain radar, active fires, earthquakes, volcanoes and severe weather alerts, on the same map as everything they could reach.</p>
       </div>
     </div>
-    <p class="credit">Real screens from the live map, December 27, 2026. Imagery &copy; Esri, Maxar, Earthstar Geographics. Power lines &copy; OpenStreetMap contributors. <a href="/credits" data-route="/credits">All sources</a></p>
+    <p class="credit">Real screens from the live map, December 27, 2026. Imagery &copy; Esri, Maxar, Earthstar Geographics. Power lines from US government data (HIFLD). <a href="/credits" data-route="/credits">All sources</a></p>
   </div>
 </section>
 
