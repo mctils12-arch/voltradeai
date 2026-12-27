@@ -43,8 +43,8 @@
       </div>
     </div>
     <div class="split split-flip">
-      <img class="shot" src="/landing/ships.webp" width="1040" height="508" loading="lazy"
-        alt="Cargo ships and tankers in the shipping lanes of the Gulf of Finland, colored by type, with lines showing where each is heading" />
+      <img class="shot" src="/landing/ships.webp" width="990" height="484" loading="lazy"
+        alt="Cargo ships, tankers and ferries filling the shipping lanes between Helsinki and Estonia, colored by type, with lines showing where each is heading" />
       <div class="split-text">
         <h2>At sea</h2>
         <p>Live ships by type and heading. Turn on undersea cables, ports and offshore platforms beside them. Ship coverage is strongest around northern Europe today.</p>
