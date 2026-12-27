@@ -26,7 +26,7 @@
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/dams.test.ts`.
 
 import { DOUBT_OPACITY, doubtExpression, positionDoubt } from "./positionDoubts";
-import { M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
+import { CFS_TO_M3S, M_PER_FT, fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
 
 export type DamKind = "embankment" | "concrete" | "arch" | "other";
@@ -91,7 +91,6 @@ export const DAM_ATTRIBUTION = "U.S. Army Corps of Engineers, National Inventory
 export const DAM_SOURCE_URL = "https://nid.sec.usace.army.mil/";
 export const NOT_STATED = "not stated in the NID";
 const ACFT_TO_M3 = 1233.48183754752;
-const CFS_TO_M3S = 0.028316846592;
 
 export function damKindOfType(ty: unknown): DamKind {
   return (typeof ty === "string" && DAM_KIND_OF_TYPE[ty]) || "other";

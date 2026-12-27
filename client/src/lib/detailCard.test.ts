@@ -243,12 +243,13 @@ test("the DETAILS expander exists only on the side card; the phone page always r
 // component and no MapLibre popup on the map page. (The Space View body and landing-site cards are the
 // separate space frame, listed in the PR as the follow-up.)
 const INVENTORY = [
-  "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert",
+  "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert", "stormreport", "hurricane",
+  "airportwx", "tidegauge", "criticalmineral", "refinery",
   "satellite", "coverage", "quake", "volcano", "buoy", "place", "superfund", "nuketest", "waterviolator", "pfas",
   "radiation", "nukeaccident", "nukefacility", "port", "celestial", "military_installation", "methaneplume",
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",
   "ironsteelplant", "chemicalplant", "lngshipyard", "steelrawmaterials", "spaceweather", "nrcreactor",
-  "cancercounty", "meteor", "cable", "platform", "datacenter", "pipeline", "windturbine", "dam", "commtower", "platereader", "boundary", "timezone", "line", "oceansensor", "gnsscloud", "classairspace",
+  "cancercounty", "meteor", "cable", "platform", "datacenter", "pipeline", "windturbine", "dam", "commtower", "platereader", "boundary", "timezone", "line", "oceansensor", "gnsscloud", "classairspace", "airmonitor", "snowstation",
 ];
 
 test("every inventoried layer kind opens the one shared card", () => {
