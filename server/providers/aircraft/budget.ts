@@ -16,7 +16,10 @@
 //     one request per 1,112 ms);
 //   - per minute / hour / day: a count over a sliding window, kept in coarse
 //     buckets and always rounded AGAINST us (a bucket that overlaps the
-//     window counts whole).
+//     window counts whole);
+//   - per month (beside one of the above): 1/31 of it in any 24 hours, so
+//     that no calendar month can be run out (2026-12-27, FlyItalyADSB). The
+//     count is this process's: a restart begins a new one.
 //
 // TWO WAYS TO TAKE A TURN:
 //   - RESERVE AND WAIT (`reserve` / `acquire`): the caller is given the next
@@ -37,7 +40,7 @@
 // It sends nothing, reads no secret and holds no provider name of its own:
 // pure, clock-injectable (every method takes `now`), so tests never sleep.
 
-import { AIRCRAFT_PROVIDERS, aircraftProvider, declaredTier, type AircraftProviderSpec, type RateCeilings } from "./index";
+import { AIRCRAFT_PROVIDERS, aircraftProvider, declaredTier, legacyActive, type AircraftProviderSpec, type RateCeilings } from "./index";
 
 /** the share of each published ceiling a budget uses */
 export const BUDGET_FRACTION = 0.9;
@@ -46,7 +49,7 @@ export const BACKGROUND_SHARE = 0.5;
 
 export type BudgetClass = "fg" | "bg";
 
-interface WindowSpec { name: "minute" | "hour" | "day"; windowMs: number; bucketMs: number; limit: number }
+interface WindowSpec { name: "minute" | "hour" | "day" | "month_share"; windowMs: number; bucketMs: number; limit: number }
 
 /** A count over a sliding window, in buckets. Conservative: every bucket that
  *  overlaps the window counts whole, so the true count is never over `limit`. */
@@ -121,6 +124,7 @@ export class ProviderBudget {
     add("minute", ceilings.perMinute, 60_000, 1_000);
     add("hour", ceilings.perHour, 3_600_000, 60_000);
     add("day", ceilings.perDay, 86_400_000, 900_000);
+    add("month_share", ceilings.perMonth != null ? ceilings.perMonth / 31 : null, 86_400_000, 900_000);
     this.minute = new WindowCounter({ name: "minute", windowMs: 60_000, bucketMs: 1_000, limit: Number.MAX_SAFE_INTEGER });
   }
 
@@ -236,12 +240,12 @@ export function providerBudget(key: string, specs: readonly AircraftProviderSpec
 }
 
 /** Stats of the process-wide budget of every provider a code path asks (for
- *  /api/health). A provider that is only declared has no row: nothing takes
- *  turns from it. */
-export function providerBudgetStats(now: number = Date.now()): Record<string, BudgetStats> {
+ *  /api/health). A provider that is only declared, or whose path waits for a
+ *  key that is not set, has no row: nothing takes turns from it. */
+export function providerBudgetStats(now: number = Date.now(), env: NodeJS.ProcessEnv = process.env): Record<string, BudgetStats> {
   const out: Record<string, BudgetStats> = {};
   for (const spec of AIRCRAFT_PROVIDERS) {
-    if (!spec.legacy) continue;
+    if (!legacyActive(spec, env)) continue;
     const b = providerBudget(spec.key);
     if (b) out[spec.key] = b.stats(now);
   }
