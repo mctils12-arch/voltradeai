@@ -1,0 +1,80 @@
+// PHONE LAYOUT, second pass (2026-12-27): source pins for client/src/phoneLayout.css, lib/phoneViewport.ts and the
+// markup they lean on. Run: npx tsx --test client/src/lib/phoneLayout.test.ts
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { isPhoneViewport, PHONE_LANDSCAPE_QUERY } from "./phoneViewport.ts";
+
+const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
+const css = read("../phoneLayout.css").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ");
+const home = read("../pages/home.tsx");
+const trade = read("../trade/TradePage.tsx");
+const filings = read("../pages/filings.tsx");
+
+const win = (w: number, landscapePhone: boolean) => ({
+  innerWidth: w,
+  matchMedia: (q: string) => ({ matches: q === PHONE_LANDSCAPE_QUERY && landscapePhone }),
+}) as unknown as Window;
+
+test("a phone is a phone held either way; a desktop window is not", () => {
+  assert.equal(isPhoneViewport(win(360, false)), true, "upright");
+  assert.equal(isPhoneViewport(win(780, true)), true, "on its side: wider than 768, still a phone");
+  assert.equal(isPhoneViewport(win(1440, false)), false);
+  assert.equal(isPhoneViewport(undefined), false, "no window (tests, SSR)");
+  assert.equal(isPhoneViewport({ innerWidth: 1000 } as Window), false, "no matchMedia: width alone decides");
+});
+
+test("the stylesheet and the script ask the same landscape question", () => {
+  assert.equal(css.split(`@media ${PHONE_LANDSCAPE_QUERY} {`).length - 1, 1, "the layout block");
+  assert.ok(css.includes(`@media (max-width: 639px), ${PHONE_LANDSCAPE_QUERY} {`), "the shared heading block");
+});
+
+test("nothing outside a phone query except hiding the sheet's account row", () => {
+  let depth = 0, outside = "";
+  for (const ch of css) { if (ch === "{") depth++; if (depth === 0) outside += ch; if (ch === "}") depth--; }
+  const preludes = outside.replace(/}/g, " ").split(/(?=@media|\.mobile-more-account)/).map((s) => s.trim()).filter(Boolean);
+  assert.ok(preludes.every((p) => p.startsWith("@media") || p === ".mobile-more-account"), preludes.join(" | "));
+  assert.doesNotMatch(css.replace(/rgba\(2, 6, 12, 0\.55\)/g, ""), /#[0-9a-fA-F]{3,8}\b|rgba?\(/, "tokens only (the backdrop is the upright sheet's own)");
+});
+
+test("the phone's More sheet holds every destination of the desktop Data menu", () => {
+  assert.match(home, /const dataLeaves = NAV_MENUS\.filter\(m => m\.id === "data"\)/, "read from the desktop menu, never a second list");
+  assert.match(home, /\.filter\(i => i\.key !== "data-map" && !i\.soon\)/, "the Live Map is the bar's own Data tab");
+  assert.match(home, /onClick=\{\(\) => \{ setMobileMoreOpen\(false\); runNavAction\(item\.action\); \}\}/, "a route leaf closes the sheet too");
+  assert.doesNotMatch(home, /href="\/bot"/, "no such route: the phone's info button opened the landing page's top");
+});
+
+test("a phone on its side keeps the top bar's two buttons, in the sheet", () => {
+  assert.match(home, /className="mobile-more-account"/);
+  assert.match(css, /\.desktop-nav, \.mobile-top-bar \{ display: none !important; \}/);
+  assert.match(css, /\.mobile-more-grid, \.mobile-more-account \{ display: grid;/);
+});
+
+test("the look-up box leads the Trade page on a phone, and empty tiles wait for a symbol", () => {
+  assert.match(trade, /data-testid="trade-kpi" data-empty=\{sym \? undefined : "true"\}/);
+  assert.match(trade, /className="vt-bot-panel vt-bot-row vt-trade-lookup"/);
+  assert.match(css, /\.vt-bot-stack > \.vt-trade-lookup \{ order: -1;/);
+  assert.match(css, /\.vt-bot-stack > \.vt-bot-kpi\[data-empty="true"\] \{ display: none; \}/);
+  assert.match(css, /\.vt-trade-lookup \.vt-lookup-box input \{[^}]*height: 44px;[^}]*font-size: 16px;/, "finger-sized; 16 px so iPhone Safari does not zoom");
+});
+
+test("an insider trade is a three-line card that still shows every cell", () => {
+  assert.match(filings, /className="vt-filings-table vt-f4-table"/);
+  assert.match(filings, /className="vt-f4-row"/);
+  const labels = [...filings.slice(filings.indexOf('className="vt-f4-row"')).matchAll(/<td data-l="([A-Z]\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(labels, ["Ticker", "Insider", "Type", "Shares", "Price", "Value", "Traded"]);
+  for (const l of labels) assert.match(css, new RegExp(`\\.vt-f4-row td\\[data-l="${l}"\\] \\{ grid-area: \\w+;`), `${l} has its place`);
+  assert.doesNotMatch(css, /\.vt-f4-row td[^{]*\{[^}]*display: none/, "no cell is dropped");
+});
+
+test("the help button draws one question mark: the stylesheet's, not a second one in the markup", () => {
+  assert.match(read("../index.css"), /\.vt-help::before \{ content: "\?";/);
+  assert.doesNotMatch(read("../bot/help.tsx"), />\s*\?\s*<\/button>/);
+});
+
+test("the open layers sheet has its side to itself, and the altitude dock never runs under the round buttons", () => {
+  assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] :is\(\.vt-flight-profile, \.vt-card-bar\) \{ display: none; \}/, "upright");
+  assert.match(css, /\.vt-map-page\[data-vt-panel-open="true"\] :is\(\.vt-flight-profile, \.vt-legend-float, \.vt-site-card-min\) \{ display: none; \}/, "on its side");
+  assert.match(css, /\.vt-map-page \.vt-flight-profile \{ padding-right: 68px; \}/, "44 px buttons, 12 px in, 12 px clear");
+});
