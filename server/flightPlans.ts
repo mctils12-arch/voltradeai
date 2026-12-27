@@ -1113,7 +1113,7 @@ function planKeyOf(c: Candidate): string {
   return `${c.source}|${c.origin?.icao ?? ""}|${c.destination?.icao ?? ""}|${pts.length}|${sig(pts[0])}|${sig(pts[pts.length >> 1])}|${sig(pts[pts.length - 1])}`;
 }
 
-function capPoints(points: PlanPoint[]): PlanPoint[] {
+export function capPoints(points: PlanPoint[]): PlanPoint[] {
   if (points.length <= MAX_PLAN_POINTS) return points;
   const named = points.filter((p, i) => p.name || p.vectors || i === 0 || i === points.length - 1);
   if (named.length >= MAX_PLAN_POINTS) return thinPath(points, MAX_PLAN_POINTS);
@@ -1442,6 +1442,8 @@ export function planStatus(ctx: PlanContext) {
       byService: s.counters.byService, flightByType: s.counters.flightByType,
       fullParses: s.counters.fullParses, lightParses: s.counters.lightParses, parseErrors: s.counters.parseErrors,
       planStoreSize: s.storeSize,
+      // additive (2026-12-27): tail numbers the held plans name (a tail search finds a flight-numbered plan through these)
+      planRegistrations: ctx.swim.registrationCount,
       routeShape: s.routeShape,
       envVars: swimEnvVarNames(SFDPS_ENV_PREFIX),
     },
