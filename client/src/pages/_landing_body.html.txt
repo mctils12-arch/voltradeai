@@ -114,11 +114,11 @@
   <div class="di-globe-shade" aria-hidden="true"></div>
   <div class="container">
     <h2>Recorded as it happens</h2>
-    <p class="lede">The map keeps much of what it shows, so the record grows every hour. These counts come from the site itself.</p>
+    <p class="lede">The map keeps much of what it shows, so the record grows every hour. These counts come from the site itself and update on their own.</p>
     <div class="dataintel-stats" id="dataintel-stats" aria-live="polite">
-      <div class="dataintel-stat"><span class="dataintel-num" id="di-layers" data-state="loading">&mdash;</span><span class="dataintel-label">live map layers</span></div>
-      <div class="dataintel-stat"><span class="dataintel-num" id="di-streams" data-state="loading">&mdash;</span><span class="dataintel-label">data streams recording</span></div>
-      <div class="dataintel-stat"><span class="dataintel-num" id="di-samples" data-state="loading">&mdash;</span><span class="dataintel-label">archived observations</span></div>
+      <div class="dataintel-stat"><span class="dataintel-num" id="di-layers" data-state="loading">&mdash;</span><span class="dataintel-label">map layers</span></div>
+      <div class="dataintel-stat"><span class="dataintel-num" id="di-streams" data-state="loading">&mdash;</span><span class="dataintel-label">feeds with saved data</span></div>
+      <div class="dataintel-stat"><span class="dataintel-num" id="di-samples" data-state="loading">&mdash;</span><span class="dataintel-label">records saved so far</span></div>
     </div>
     <div class="di-links">
       <a href="/app#/data" class="btn btn-primary btn-xl">Open the live map</a>

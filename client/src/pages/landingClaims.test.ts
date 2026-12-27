@@ -70,3 +70,10 @@ test("the live globe hooks the visual harness drives stay in place", () => {
   for (const s of ['id="data-intel"', 'id="di-globe"']) assert.ok(body.includes(s));
   for (const s of ["__vtGlobe", '"di-air-p"', '"di-sites-p"']) assert.ok(landing.includes(s));
 });
+
+test("the feeds number is the count of feeds with saved data, never layers added to archives (owner asked, 2026-12-27)", () => {
+  // It read 331 "data streams recording": 279 map layers plus 52 archive folders.
+  assert.match(visible, /feeds with saved data/);
+  assert.ok(!/streams recording/.test(visible));
+  assert.ok(!/streams_recording/.test(read("landingStats.ts")));
+});
