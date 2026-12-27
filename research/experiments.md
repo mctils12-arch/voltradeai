@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1801; the numbers before it are taken by open drafts)
+## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".
 WHAT IT IS NOT: a worldwide replacement. It covers the Norwegian economic zone, Svalbard and Jan Mayen; Kystverket leaves out fishing vessels under 15 m and leisure craft under 45 m. A public index showed about 3,475 ships for the BarentsWatch version of this data. Ships elsewhere disappear from the map on 1 January until a paid or other source is chosen (options were compared for the owner the same day).
@@ -127229,3 +127229,15 @@ MONETIZATION TRIPWIRE (re-run this session, as the rule requires before a billin
 DOWNSTREAM (two steps): owner merges -> billing queries reach real rows -> a webhook can flip a tier and `requirePro` sees it. Checkout from the site still fails (401) until the mount-order fix; the sandbox end-to-end test stays blocked on that and on the tripwire.
 OTHER CHECKS: counter ratchet OK, pins raised (tests 1015 -> 1016, assertions 46224 -> 46257, measured after the rebase); full gated suites and deploy gate smoke: see the PR.
 STARVED: no (next: the mount-order fix if the lead orders it, else Sentry server).
+
+## 2026-12-27 (owner-asked, 15:10 ET) [PRODUCT] — Phones: buttons and links big enough for a finger, no text under 11 px, and data tables that get most of a screen (client/src/phoneLayout.css, client/src/lib/phoneLayout.test.ts) (v1.0.1802)
+TERRITORY: T-CLIENT, phone stylesheet only. No page code, no server file.
+ASK (Mike, verbatim): "i would like butter UI for my site on mobile with all feature and the 3d implementation". The two items left under NEXT in the 14:35 ET entry.
+FOUND on the live site at 360x780: Clinical trials 274 tap targets under 44 px, Analyze (AAPL) 103, Signals 36 and a page that scrolled sideways; eight pages write 9 to 10.5 px type inline; and the tables on Clinical trials, FDA events, Bank failures, Short volume and Treasury auctions were windows 16 to 62 px tall, because they shared what height was left under the introduction.
+CHANGED: an 11 px floor (named classes, and an attribute match for inline sizes, phone only); 44 px targets for table links, chips, buttons and inputs (the "?" marks keep their look and get a 44 px tap area); each data table gets max(320 px, screen less 240 px) and the page scrolls between them.
+ALSO: a single page opened on its own (News) still showed the six empty stock tiles above its content, seen on the live site after v1.0.1794; they now wait for a symbol there too.
+AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
+CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
+NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+ROLLBACK: revert.
+STARVED: no.
