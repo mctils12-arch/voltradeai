@@ -55,7 +55,10 @@ test("the next ask is armed from the rule, in one place, and nothing re-arms at 
   // moving camera ask on every settle. Same promise as before: the settle reload goes through cycle().
   assert.match(flat, /if \(!isNewQuestion\(lastFetch, lastFailedAsk, next\)\) return; \} catch \{\} void cycle\(false\);/);
   assert.doesNotMatch(flat, /if \(!needsRefetch\(lastFetch, next\)\) return; \} catch \{\} void cycle\(false\);/);
-  assert.match(flat, /const offResume = onTabResume\(\(\) => \{ if \(!document\.hidden\) void cycle\(true\); \}\);/);
+  // (2026-12-08) the resume reaches this poller through the ONE moving-layer
+  // resume path (render/motionResume.ts registerMover), which replaced its own
+  // onTabResume listener; it still goes through cycle(true), behind the gate
+  assert.match(flat, /onResume: \(ev\) => \{ if \(stop \|\| document\.hidden\) return; .*?if \(ev\.poll\) \{ followUp\.begin\(\); void cycle\(true\); \} else if \(parked\) void cycle\(true\);/);
   // load() has exactly one caller, cycle(): no one asks around the schedule
   const calls = wire.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /(^|[^.\w])load\(/.test(l.replace(/\/\/.*$/, "")));
   assert.deepEqual(calls.map((l) => l.trim()), ["const out = await load(!own);"]);
