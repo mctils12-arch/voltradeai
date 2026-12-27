@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-27 (owner-asked, 18:56 ET) [REPAIR] — The chosen button in a two-way switch keeps readable words (T-CLIENT: one rule of client/src/index.css, client/src/lib/mapSettings.test.ts; shared: package.json, research/experiments.md) (no version of its own: it ships inside the power lines release, #2183)
+FOUND: on the live map after v1.0.1818, looking at the new "Color by" switch. `.vt-preset-pill:hover` outranked `.vt-preset-pill-on`, so the chosen button's words went light blue on blue while the pointer was on it. A phone keeps a tapped button in :hover, so there they can stay that way until the next tap (from the rule; not seen on a phone).
+CHANGED: the hover colour now applies only to a button that is not chosen. Every switch that shares the class gets it: map settings, units, time, map styles, charts, space view.
+TESTS: mapSettings.test.ts holds the rule and fails if the old one returns. npm run visual NOT RUN: no Chromium here.
+ROLLBACK: revert.
+
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
 TERRITORY: T-DATACORE + shared last-and-minimal (package.json, research/*). Open PRs at start: #1973 and #2049 (manual-review), no shared file. No bot, strategy or measurement code.
 WHY: aisstream.io's own page (read 2026-12-27) says its free stream ends on 31 December 2026 and existing keys stop working. It is the only worldwide ship source here. Without a change the map keeps only Fintraffic's Finnish waters (571 ships when read) and the layer reads "feed down".
