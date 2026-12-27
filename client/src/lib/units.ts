@@ -223,3 +223,17 @@ export function fmtAcres(acres: number | null | undefined, system: UnitSystem = 
   const s = a < 10 ? (a === 0 ? "0" : v.toFixed(1)) : Math.round(v).toLocaleString("en-US");
   return `${s} ${unit}`;
 }
+
+/** Volumetric flow (river discharge) in m³/s → "4,842 m³/s" | "171,000 ft³/s".
+ *  USGS publishes ft³/s natively — callers convert to m³/s (× CFS_TO_M3S) only
+ *  for this call; archives keep the native unit. Added 2026-12-16 for the
+ *  national river-gauge card. */
+export const CFS_TO_M3S = 0.028316846592;
+export function fmtCubicMetersPerSec(m3s: number | null | undefined, system: UnitSystem = current): string {
+  if (bad(m3s)) return "no data";
+  const v = system === "imperial" ? Number(m3s) / CFS_TO_M3S : Number(m3s);
+  const unit = system === "imperial" ? "ft³/s" : "m³/s";
+  const a = Math.abs(v);
+  const s = a >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(a >= 10 ? 1 : 2);
+  return `${s} ${unit}`;
+}
