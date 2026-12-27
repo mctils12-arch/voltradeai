@@ -12,7 +12,7 @@ export interface ArchiveKindStat { files?: number; bytes?: number; oldest?: stri
 export interface ArchiveStats { kinds?: Record<string, ArchiveKindStat>; totalBytes?: number }
 
 interface TierKind { files?: number; objects?: number; bytes?: number; oldestDate?: string | null; newestDate?: string | null }
-interface PermStream { r2Objects?: number; r2Bytes?: number; localFiles?: number; oldestDate?: string | null; newestDate?: string | null }
+interface PermStream { copyOnly?: boolean; r2Objects?: number; r2Bytes?: number; localFiles?: number; oldestDate?: string | null; newestDate?: string | null }
 export interface OffloadStatus {
   configured?: boolean;
   retentionDays?: number;
@@ -81,6 +81,7 @@ function offsiteFor(kind: string, o: OffloadStatus | null | undefined): string {
   const perm = o?.permanentTier?.byStream?.[kind];
   if (perm && (perm.r2Objects ?? 0) > 0) {
     const range = perm.oldestDate && perm.newestDate ? `, ${perm.oldestDate} to ${perm.newestDate}` : "";
+    if (perm.copyOnly) return `second copy of ${plural(perm.r2Objects ?? 0, "file")}${range}`;
     return `${plural(perm.r2Objects ?? 0, "day file")} kept for good${range}`;
   }
   const hot = o?.tiers?.r2?.byKind?.[kind];

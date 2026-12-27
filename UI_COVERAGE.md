@@ -138,7 +138,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/aircraft/find` | `server/aircraftFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft/group` | `server/aircraftGroupFind.ts` | a page calls it |
 | route | `GET /api/data/aircraft` | `server/aircraftViewportRoute.ts` | a page calls it |
-| route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it |
+| route | `GET /api/data/archive/offload-status` | `server/archiveOffload.ts` | a page calls it. 2026-12-27: `permanentTier.byStream` marks copy-only streams (`copyOnly`); the Data quality archive table words them as "second copy of N files" |
 | route | `GET /api/data/argo/:wmo` | `server/argoFloat.ts` | a page calls it |
 | route | `POST /api/auth/login` | `server/auth.ts` | a page calls it |
 | route | `POST /api/auth/register` | `server/auth.ts` | a page calls it |

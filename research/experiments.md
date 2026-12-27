@@ -127226,3 +127226,16 @@ CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied 
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PIPELINE] — the market records that existed on one disk only get a second copy in R2; every local file stays (v1.0.1811)
+TERRITORY: T-DATACORE (server/archivePermanentTier.ts + test); one display line in client/src/lib/archiveView.ts.
+FOUND: about 536 MB of market records had no copy anywhere but the Railway volume: optionchains 156 MB (forward-only, can never be bought back), secmidas 183, finrashortvol 109, finraweekly 88.
+CHANGED: a copy-only kind of stream in the permanent tier. optionchains, optionchains/oi, finrashortvol, finraweekly and secmidas files go to permanent/<stream>/<file> with the tier's existing checks (signed SHA-256, size check, daily listing, never overwritten). Their local files are never evicted, so no reader changes. A copy that goes missing off-site is uploaded again from the local file.
+UI: Data quality's archive table says "second copy of N files, <first> to <last>" for these.
+COST: about 0.54 GB more in R2; the account held about 5.0 of the 10 GB free tier.
+EXPECTED: after the first few half-hour runs, offload-status byStream shows copyOnly true, r2Objects near the local file count, evictedFiles 0.
+CHECKED: permanent tier, offload, R2 and fires tests 114 of 114; archiveView 7 of 7; tsc ratchet 5 <= 5. Against a fake R2, not the live bucket.
+NOT COVERED: optionchains' derived readings (recomputed from the day files) and its _superseded folder; there is no one-press restore, a lost volume would be refilled by a script.
+OFF SWITCH: ARCHIVE_PERMANENT_TIER=0 stops the whole tier; to stop only these, empty PERMANENT_COPY_CONFIG.
+ROLLBACK: revert; copies already made stay in R2.
+STARVED: no.
