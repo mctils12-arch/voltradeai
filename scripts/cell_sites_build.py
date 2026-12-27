@@ -53,16 +53,27 @@ STRUCTURE = {"GTOWER": "guyed", "TOWER": "tower", "LTOWER": "tower", "NTOWER": "
              "NNTANN": "array", "NNLTANN": "array", "NNGTANN": "array"}
 
 
-def fetch_rows():
+def fetch_rows(cache=None):
+    """Every row, page by page; a page already in `cache` is not asked for again, so an interrupted run carries on."""
     rows, offset = [], 0
     while True:
         q = urllib.parse.urlencode({"where": "1=1", "outFields": FIELDS, "returnGeometry": "false", "orderByFields": "OBJECTID",
                                     "resultOffset": offset, "resultRecordCount": PAGE, "f": "json"})
-        req = urllib.request.Request(f"{SERVICE}/query?{q}", headers={"User-Agent": "voltradeai-datacore/1.0"})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            page = json.load(r)
-        if "features" not in page:
-            raise SystemExit(f"the service did not answer with rows at offset {offset}: {str(page)[:200]}")
+        held = os.path.join(cache, f"cell_sites_{offset}.json") if cache else None
+        if held and os.path.exists(held):
+            with open(held) as f:
+                page = json.load(f)
+        else:
+            req = urllib.request.Request(f"{SERVICE}/query?{q}", headers={"User-Agent": "voltradeai-datacore/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                page = json.load(r)
+            if "features" not in page:
+                raise SystemExit(f"the service did not answer with rows at offset {offset}: {str(page)[:200]}")
+            if held:
+                os.makedirs(cache, exist_ok=True)
+                with open(held + ".part", "w") as f:
+                    json.dump(page, f)
+                os.replace(held + ".part", held)
         rows += [f["attributes"] for f in page["features"]]
         if len(page["features"]) < PAGE:
             return rows
@@ -137,11 +148,12 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--rows", help="rows saved from the service (a list of attribute objects), instead of reading it")
     ap.add_argument("--as-of", help="with --rows: the service's data edit date")
+    ap.add_argument("--cache", help="folder for the pages read so far, so an interrupted run carries on")
     ap.add_argument("--allow-shrink", metavar="REASON")
     args = ap.parse_args(argv)
     sys.path.insert(0, HERE)
     import dataset_manifest as dm
-    rows = json.load(open(args.rows)) if args.rows else fetch_rows()
+    rows = json.load(open(args.rows)) if args.rows else fetch_rows(args.cache)
     doc = build_doc(rows, args.as_of if args.rows else source_edited(), dm.utc_now_iso())
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".candidate"

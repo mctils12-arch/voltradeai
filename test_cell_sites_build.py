@@ -2,6 +2,9 @@
 import json
 import os
 import sys
+import urllib.parse
+
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "scripts"))
@@ -46,3 +49,23 @@ def test_the_committed_file_is_this_builders_shape():
     d = json.load(open(C.OUT))
     assert d["count"] == len(d["rows"]) > 20000 and d["on_buildings"] > 400
     assert all(len(r) == 7 and r[6] and all(x[0] < len(d["holders"]) for x in r[6]) for r in d["rows"])
+
+
+def test_an_interrupted_read_carries_on_from_the_cache(tmp_path, monkeypatch):
+    monkeypatch.setattr(C, "PAGE", 2)
+    asked = []
+
+    def answer(req, timeout):
+        import io
+        off = int(urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)["resultOffset"][0])
+        asked.append(off)
+        if off == 2 and len(asked) == 2:
+            raise OSError("cut off")
+        rows = list(range(5))[off:off + 2]
+        return io.BytesIO(json.dumps({"features": [{"attributes": {"n": n}} for n in rows]}).encode())
+
+    monkeypatch.setattr(C.urllib.request, "urlopen", answer)
+    with pytest.raises(OSError):
+        C.fetch_rows(str(tmp_path))
+    assert [r["n"] for r in C.fetch_rows(str(tmp_path))] == [0, 1, 2, 3, 4]
+    assert asked == [0, 2, 2, 4], "the first page is not asked for twice"
