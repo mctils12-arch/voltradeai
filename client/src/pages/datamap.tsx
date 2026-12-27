@@ -203,6 +203,7 @@ import { frameCore, PRIORITY } from "@/render/frameCore";
 import { LayerNote } from "@/components/LayerNote";
 import { bump as bumpPerf } from "@/render/perfMetrics";
 import { SOURCE_WRITE_METRIC } from "@/lib/sourceWrite";
+import { applyFeedCredit } from "@/lib/air/feedCredit";
 import { createAircraftFeed, feedFixTimeSec, STALE_ALT_COLOR, STALE_BAND_COLORS } from "@/lib/air/globalFeed";
 // SESSION BREADCRUMBS (2026-07-18 "the data is cut off"): while a plane's
 // card is open, each live poll appends its REAL fix so the 3D trail +
@@ -10943,6 +10944,7 @@ export default function DataMapPage() {
           if (shouldWriteLivePoints(drawnMark, mark, writeHoldMs(), normalMs())) {
             src.setData(fc);
             drawnMark = mark; heldNewer = false; heldMark = null;
+            if (id === "aircraft") applyFeedCredit(src, dd.aircraft);
             bumpPerf(SOURCE_WRITE_METRIC.written);
           } else {
             heldNewer = true; heldMark = mark;
@@ -10951,6 +10953,7 @@ export default function DataMapPage() {
         } else {
           drawnMark = mark; heldNewer = false; heldMark = null;
           map.addSource(srcId, { type: "geojson", data: fc as any });
+          if (id === "aircraft") applyFeedCredit(map.getSource(srcId) as any, dd.aircraft);
           const lz = opts.lowZoom;
           map.addLayer({
             id: layerId, type: "symbol", source: srcId,
@@ -11166,6 +11169,7 @@ export default function DataMapPage() {
       if (!hsrc) return;
       hsrc.setData({ type: "FeatureCollection" as const, features: opts.toFeatures(lastPayload) });
       drawnMark = heldMark; heldNewer = false; heldMark = null;
+      if (id === "aircraft") applyFeedCredit(hsrc, lastPayload.aircraft);
       bumpPerf(SOURCE_WRITE_METRIC.written);
     };
     const onMove = () => {
